@@ -148,3 +148,13 @@ test('taskState: one state per task, so an active task with no next time never r
   assert.notEqual(TASK_STATE_LABEL.ended, TASK_STATE_LABEL.paused);
   assert.notEqual(TASK_STATE_LABEL.unscheduled, TASK_STATE_LABEL.paused);
 });
+
+test('taskState: a task only its trigger starts is watching; one with a schedule too goes by its schedule', () => {
+  const now = new Date(2026, 9, 21, 8, 0);
+  const trigger = { kind: 'github.review-requested' };
+  assert.deepEqual(taskState({ status: 'ACTIVE', trigger }, now), { kind: 'watching', trigger: 'My review is requested' });
+  assert.equal(taskState({ status: 'ACTIVE', trigger, rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0' }, now).kind, 'scheduled');
+  assert.deepEqual(taskState({ status: 'ACTIVE', trigger: { kind: 'later.kind' } }, now), { kind: 'unscheduled' });
+  assert.deepEqual(taskState({ status: 'PAUSED', trigger }, now), { kind: 'paused' });
+  assert.equal(TASK_STATE_LABEL.watching, 'On events');
+});

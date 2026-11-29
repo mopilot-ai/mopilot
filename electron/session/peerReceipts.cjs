@@ -31,6 +31,8 @@ function createPeerReceiptReader({ claudeMessages, acpHistory, codexTurns }) {
       }
       return null;
     },
+    // nothing is ever delivered into a terminal chat (PEER_AVAILABILITY), so it holds no receipt
+    terminal: async () => null,
   };
   return async (message) => {
     const { targetKind: kind, targetNativeId: nativeId, id } = message;

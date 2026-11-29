@@ -160,7 +160,8 @@ class PeerRuntime {
     const state = this.controller.state.get(target);
     const feature = (supported, blocked) => ({
       available: !!supported && !blocked,
-      reason: !supported ? 'adapter_capability_unavailable' : (blocked ?? null),
+      // an adapter that declares why it has none (a terminal chat) says that, not the generic line
+      reason: !supported ? (declared.reason ?? 'adapter_capability_unavailable') : (blocked ?? null),
     });
     return {
       peerMessaging: feature(declared.messaging, reason),

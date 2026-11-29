@@ -29,7 +29,7 @@ const button = (host: HTMLElement, label: RegExp) =>
 /**
  * Opens the chat; `answers` false keeps the Mac's read on the wire until `answer()`, which answers `snap`; `countFails` makes the Mac's
  * counts fail; `followFails` makes its read fail with that error. `away`: the Mac is asleep (the app then gives no Changes screen), until
- * `wake()`; `drop()` and `wake()` take the connection away and back as a reconnect does.
+ * `wake()`; `sleep()` loses the connection until `wake()`; `drop()` and `wake()` take the connection away and back as a reconnect does.
  */
 async function open({
   answers,
@@ -43,9 +43,10 @@ async function open({
   rowCache?: unknown;
   snap?: object;
   countFails?: boolean;
-  followFails?: Error;
+  followFails?: Error | { error: Error | null };
   away?: boolean;
 }) {
+  const failing = () => (followFails instanceof Error ? followFails : followFails?.error);
   let release: () => void = () => {};
   const listeners = new Set<(e: object) => void>();
   // the counts the Mac answers with; `held` keeps the next count on the wire until `count()`
@@ -54,7 +55,7 @@ async function open({
     snapshot: () => ({ selectedPair: 'p', generation: 1 }),
     onEvent: (l: (e: object) => void) => (listeners.add(l), () => listeners.delete(l)),
     request: (method: string) => {
-      if (method === 'chat.follow' && followFails) return Promise.reject(followFails);
+      if (method === 'chat.follow' && failing()) return Promise.reject(failing());
       if (method === 'chat.follow') return answers ? Promise.resolve(snap) : new Promise((resolve) => (release = () => resolve(snap)));
       if (method === 'diff.list' && countFails) return Promise.reject(new Error('Your computer is offline or asleep.'));
       if (method === 'diff.list')
@@ -93,6 +94,11 @@ async function open({
     },
     drop: async () => {
       await draw(false, false);
+      await flush();
+    },
+    // the runtime lost the connection and waits to reconnect, as the app draws it
+    sleep: async () => {
+      await draw(true, false);
       await flush();
     },
     counts,
@@ -274,12 +280,44 @@ test('a reconnect that takes the Changes screen away for a moment does not take 
   await t.done();
 });
 
-test('a read the socket refused shows what it means, never the code (INVALID_STATE_ERR)', async () => {
+test('a read the socket refused waits quietly while the connection comes back, then the chat reads again by itself (no code, no error line, no Retry)', async () => {
+  for (const code of ['INVALID_STATE_ERR', 'relay disconnected']) {
+    forgetRows();
+    const fails = { error: new Error(code) as Error | null };
+    const t = await open({ answers: true, followFails: fails });
+    assert.match(t.host.textContent!, /Reconnecting…/);
+    assert.doesNotMatch(t.host.textContent!, /INVALID_STATE_ERR|Could not load this chat|Couldn.t reach|offline or asleep/);
+    assert.equal(button(t.host, /^Retry$/), undefined);
+    // the relay tells the runtime the socket is lost; it reconnects (the computer away, then back) and the page reads with no tap
+    fails.error = null;
+    await t.sleep();
+    assert.match(t.host.textContent!, /Waiting for your computer…/);
+    await t.wake();
+    assert.match(t.host.textContent!, /All clean\./);
+    assert.doesNotMatch(t.host.textContent!, /Reconnecting…|Could not load this chat/);
+    await t.done();
+  }
+});
+
+test('a read that fails for another reason says why at once, with Retry', async () => {
   forgetRows();
-  const t = await open({ answers: false, followFails: new Error('INVALID_STATE_ERR') });
-  assert.match(t.host.textContent!, /Couldn’t reach your computer\. Try again\.|Couldn't reach your computer\. Try again\./);
-  assert.doesNotMatch(t.host.textContent!, /INVALID_STATE_ERR/);
+  const t = await open({ answers: true, followFails: new Error('The chat could not be read.') });
+  assert.match(t.host.textContent!, /The chat could not be read\./);
+  assert.match(t.host.textContent!, /Could not load this chat\./);
+  assert.doesNotMatch(t.host.textContent!, /Reconnecting…/);
   await t.done();
+});
+
+test('a connection that stays down is quiet for a few reads in a row, then is a failure the page says', async () => {
+  const kitPath2 = '../mobile/src/remote/useReconnecting';
+  const { reconnectingQuietly, QUIET_TRIES } = await import(kitPath2);
+  for (let tries = 1; tries <= QUIET_TRIES; tries++) {
+    assert.equal(reconnectingQuietly('relay disconnected', tries), true);
+    assert.equal(reconnectingQuietly('INVALID_STATE_ERR', tries), true);
+    assert.equal(reconnectingQuietly('Request timed out', tries), true);
+  }
+  assert.equal(reconnectingQuietly('relay disconnected', QUIET_TRIES + 1), false);
+  assert.equal(reconnectingQuietly('No such chat', 1), false);
 });
 
 test('the runtime’s transport words and bare codes are worded; anything else is shown as it is', async () => {

@@ -93,14 +93,15 @@ test('relay close, failures, timeout and events retire pending operations', asyn
   assert.equal(closed, 1);
 });
 
-test('a send the socket refuses (React Native throws INVALID_STATE_ERR on a socket that is not open) fails as a relay that is not connected; a malformed oversized message is visible', async () => {
+test('a send the socket refuses (React Native throws INVALID_STATE_ERR on a socket that is not open) is a lost connection: every request on it fails as a relay that is not connected and the owner is told once, to reconnect', async () => {
   let ws: any,
-    closed = 0;
+    closed = 0,
+    refuse = false;
   const relay = createPhoneRelay({
     open: () =>
       (ws = {
         send() {
-          throw new Error('INVALID_STATE_ERR');
+          if (refuse) throw new Error('INVALID_STATE_ERR');
         },
         close() {},
       }),
@@ -113,9 +114,34 @@ test('a send the socket refuses (React Native throws INVALID_STATE_ERR on a sock
   const connected = relay.connect('wss://example.com', 'token');
   ws.onmessage({ data: JSON.stringify({ t: 'hello' }) });
   await connected;
-  await assert.rejects(relay.join('p_12345678'), { message: 'relay disconnected' });
   // a frame that cannot be written is the caller's error, not a lost connection
   await assert.rejects(relay.send({ pair: 'p_12345678', dir: 'p2m', ctr: 1, big: 1n } as never), TypeError);
+  assert.equal(closed, 0);
+  const waiting = relay.join('p_waiting');
+  refuse = true;
+  await assert.rejects(relay.join('p_12345678'), { message: 'relay disconnected' });
+  await assert.rejects(waiting, { message: 'relay disconnected' }, 'a request on the lost socket fails too');
+  assert.equal(closed, 1);
+  assert.equal(relay.connected(), false);
+  await assert.rejects(relay.join('p_12345678'), { message: 'relay disconnected' });
+  ws.onclose();
+  assert.equal(closed, 1, 'the close that comes late is the retired socket’s');
+});
+
+test('a malformed oversized message closes the connection', async () => {
+  let ws: any,
+    closed = 0;
+  const relay = createPhoneRelay({
+    open: () => (ws = { send() {}, close() {} }),
+    onFrame: () => {},
+    onEvent: () => {},
+    onClose: () => {
+      closed++;
+    },
+  });
+  const connected = relay.connect('wss://example.com', 'token');
+  ws.onmessage({ data: JSON.stringify({ t: 'hello' }) });
+  await connected;
   ws.onmessage({ data: new Uint8Array() });
   assert.equal(closed, 1);
 });

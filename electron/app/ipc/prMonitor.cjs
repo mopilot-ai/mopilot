@@ -3,8 +3,7 @@ const { goalHolds } = require('../../session/goalStatus.cjs');
 const { fs } = require('../../platform/ports/fs.cjs');
 const path = require('node:path');
 const { PrMonitor } = require('../../session/prMonitor.cjs');
-const { readPullRequest } = require('../../platform/prGithub.cjs');
-const { readStackParents } = require('../../platform/prStackParents.cjs');
+const { providerOfUrl } = require('../../platform/codeHost/index.cjs');
 const { writeAtomic } = require('../../platform/fsutil.cjs');
 const { ownerOf } = require('../../platform/segmentOwner.cjs');
 const { killedReason } = require('../../../shared/killSwitch.cjs');
@@ -82,16 +81,26 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
         const cwd = await folder;
         if (!current()) throw new Error('PR monitoring context changed');
         if (!cwd) throw new Error('The chat has no working folder. Open it and choose a project before monitoring.');
-        const pr = await readPullRequest(run, cwd, url, comments);
+        const host = providerOfUrl(url);
+        const pr = await host.readPullRequest(run, cwd, url, comments);
         if (pr.state !== 'OPEN') return { ...pr, parents: [] };
         if (!current()) throw new Error('PR monitoring context changed');
         try {
-          return { ...pr, parents: await readStackParents(run, cwd, pr, defaultBranches, current) };
+          return { ...pr, parents: await host.readStackParents(run, cwd, pr, defaultBranches, current) };
         } catch (error) {
           // the parents are context for the cards, not the monitored PR: the monitor keeps its last stack (see poll)
           // and the card says the stack could not be read
           return { ...pr, parents: null, stackError: error.message };
         }
+      });
+    },
+    // the user's Merge when green: the same gated merge as the Merge button, pinned to the head they chose
+    merge: (url, head, id, current) => {
+      const folder = live.peerRuntime.projectOf(id);
+      return github(async () => {
+        const cwd = await folder;
+        if (!cwd) return { status: 'refused', reason: 'no_folder', text: 'The chat has no working folder.' };
+        return providerOfUrl(url).mergePullRequest(run, cwd, url, head, current);
       });
     },
     make: (id, text, show) => {
@@ -210,7 +219,8 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
         },
       },
       ['url'],
-      (id, patch) => configure(id, patch, live.mainRepair?.api?.monitorOwner(id) ?? null),
+      // Merge when green is the user's alone: an agent's call can't set or clear it
+      (id, { mergeWhenGreen: _userOnly, ...patch }) => configure(id, patch, live.mainRepair?.api?.monitorOwner(id) ?? null),
     ],
   ];
   for (const [name, policy, description, properties, required, handler] of toolSpecs) {

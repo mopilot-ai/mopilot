@@ -48,6 +48,8 @@ for (const family of ['codex', 'claude'] as const)
         expect(chatId).toBeTruthy();
         await sizeViewport(page, harness, 1440, 900);
         await reply.getByRole('link', { name: 'note.ts', exact: true }).click();
+        // the Files pane editor is CodeMirror: its content is a contenteditable textbox, one element per line (the
+        // trailing newline is the empty last one)
         const editor = page.getByRole('textbox', { name: 'Edit note.ts', exact: true });
         await editor.fill('export const retained = "unsaved draft";\n');
         await sendAppCommand(harness, 'open-terminal');
@@ -62,7 +64,7 @@ for (const family of ['codex', 'claude'] as const)
         await page.getByRole('menuitem', { name: 'Show beside current tool', exact: true }).click();
         const visible = page.locator('.tool-pane-grid > .pane-tab-body:not([hidden]):not(.pane-tab-back)');
         await expect(visible).toHaveCount(2);
-        await expect(editor).toHaveValue('export const retained = "unsaved draft";\n');
+        await expect(editor.locator('.cm-line')).toHaveText(['export const retained = "unsaved draft";', '']);
         await expect(terminal).toBeVisible();
         const divider = page.getByRole('separator', { name: 'Resize tool panes 1 and 2', exact: true });
         await divider.focus();
@@ -188,7 +190,7 @@ for (const family of ['codex', 'claude'] as const)
         await tab('second.ts').hover();
         await tabs.getByRole('button', { name: 'Close second.ts tab', exact: true }).click();
         await expect(visible).toHaveCount(3);
-        await expect(editor).toHaveValue('export const retained = "unsaved draft";\n');
+        await expect(editor.locator('.cm-line')).toHaveText(['export const retained = "unsaved draft";', '']);
         await reply.getByRole('link', { name: 'second.ts', exact: true }).click();
         await tab('Split browser').click({ button: 'right' });
         await page.getByRole('menuitem', { name: 'Show below current tool', exact: true }).click();
@@ -203,7 +205,7 @@ for (const family of ['codex', 'claude'] as const)
           .click();
         await expect(page.locator('.thread-view')).toHaveAttribute('data-thread-id', chatId!);
         await expect(visible).toHaveCount(4);
-        await expect(editor).toHaveValue('export const retained = "unsaved draft";\n');
+        await expect(editor.locator('.cm-line')).toHaveText(['export const retained = "unsaved draft";', '']);
         await expect(browser.getByRole('textbox', { name: 'Retained page' })).toHaveValue('page state survives');
         await terminal.focus();
         await expect(tab('split-tools')).toHaveAttribute('aria-current', 'true');
@@ -229,7 +231,7 @@ for (const family of ['codex', 'claude'] as const)
         await expect(visible).toHaveCount(1);
         await expect(terminal).toBeVisible();
         await tab('note.ts').click();
-        await expect(editor).toHaveValue('export const retained = "unsaved draft";\n');
+        await expect(editor.locator('.cm-line')).toHaveText(['export const retained = "unsaved draft";', '']);
       } finally {
         server.closeAllConnections();
         await new Promise<void>((resolve) => server.close(() => resolve()));

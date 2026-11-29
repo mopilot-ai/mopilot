@@ -59,7 +59,7 @@ export type Capabilities = {
 /** Permission ids in the Mac's order, weakest first; a phone is never offered full access (bypass). */
 const ORDER = ['read-only', 'default', 'auto-review', 'full-access'];
 const NEVER = 'full-access';
-const OFFLINE = 'Your computer is offline or asleep. Wake it and try again.';
+export const OFFLINE = 'Your computer is offline or asleep. Wake it and try again.';
 const STALE = 'The connected computer changed. Try again.';
 /** A request the connection lost or never answered (a relay that hangs). */
 export const UNREACHED = "Couldn't reach your computer. Try again.";

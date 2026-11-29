@@ -6,13 +6,25 @@ import { createElement as h, act, useEffect } from 'react';
 import { fakeStore, render } from './support/shell-panels-kit.ts';
 import { stubStore } from './support/stubs.ts';
 const store = fakeStore({ paneTabs: [], paneActive: '', paneFull: false, agentTabs: {}, segments: {}, prefs: {} });
-stubStore({ ...store.exports, chatOf: (id: string) => id });
+const layoutCalls: unknown[][] = [];
+stubStore({
+  ...store.exports,
+  chatOf: (id: string) => id,
+  // as src/store/panes.ts keeps it on the tab
+  setTerminalLayout: (id: string, termLayout: unknown, termFocus: string) => {
+    layoutCalls.push([id, termLayout, termFocus]);
+    store.set((s: any) => ({ paneTabs: s.paneTabs.map((t: any) => (t.id === id ? { ...t, termLayout, termFocus } : t)) }));
+  },
+});
 const empty = () => null;
 const mounts: Record<string, number> = {};
 const exits: Record<string, number> = {};
+/** each resource's latest props, handlers included */
+const latest: Record<string, any> = {};
 function resource(kind: string) {
   return (props: any) => {
     const id = props.tabId ?? props.tab?.id ?? props.threadId;
+    latest[id] = props;
     useEffect(() => {
       mounts[id] = (mounts[id] ?? 0) + 1;
       return () => {
@@ -39,7 +51,8 @@ mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: { Term
 mock.module('../src/components/composer/Composer.tsx', { namedExports: { Composer: empty } });
 mock.module('../src/components/thread/ThreadView.tsx', { namedExports: { ThreadView: resource('chat') } });
 mock.module('../src/components/tasks/TasksTab.tsx', { namedExports: { TasksTab: empty } });
-mock.module('../src/session/harness/claude.ts', { namedExports: { recheckClaude: async () => {} } });
+let rechecks = 0;
+mock.module('../src/session/harness/claude.ts', { namedExports: { recheckClaude: async () => void rechecks++ } });
 const { SidePane } = await import('../src/components/panels/SidePane.tsx');
 globalThis.ResizeObserver = class {
   observe() {}
@@ -188,4 +201,53 @@ test('plan, outputs, usage, artifacts and side-chat-owned files can share visibl
   assert.ok(!visible(v.host).includes('foreign'));
   assert.equal(mounts.side, 1);
   await v.unmount();
+});
+
+test('a side-pane terminal tab splits into panes kept on its tab, and its last pane closing closes the tab', async () => {
+  store.set({ paneTabs: [{ id: 't', kind: 'terminal', ownerChat: 'a', cwd: '/a/w', title: 'w' }], paneActive: 't', prefs: {} });
+  const v = await render(h(SidePane, { cwd: '/a', threadId: 'a' }));
+  layoutCalls.length = 0;
+  await act(async () => latest.t.onShortcut('split-terminal-right'));
+  const [[id, layout, focus]] = layoutCalls as any;
+  assert.equal(id, 't');
+  assert.equal(layout.dir, 'row');
+  assert.equal(focus, layout.b.pane);
+  store.calls.length = 0;
+  // the first close ends the new pane, the second the tab's last
+  await act(async () => latest.t.onShortcut('close-terminal-pane'));
+  assert.equal(layoutCalls.length, 2);
+  await act(async () => latest.t.onShortcut('close-terminal-pane'));
+  assert.deepEqual(
+    store.calls.filter((c) => c[0] === 'closePaneTab'),
+    [['closePaneTab', 't']],
+  );
+  await v.unmount();
+});
+
+test('a side-pane sign-in tab rechecks the sign-in when its own pane ends, split or not, and closes with its last pane', async () => {
+  store.set({
+    paneTabs: [{ id: 'si', kind: 'terminal', ownerChat: 'a', cwd: '/a', title: 'claude auth login' }],
+    paneActive: 'si',
+    prefs: {},
+  });
+  const v = await render(h(SidePane, { cwd: '/a', threadId: 'a' }));
+  rechecks = 0;
+  store.calls.length = 0;
+  await act(async () => latest.si.onShortcut('split-terminal-right'));
+  const added = (layoutCalls.at(-1) as any)[1].b.pane;
+  await act(async () => latest[added].onExit(0));
+  assert.equal(rechecks, 0, 'the user’s own pane is not the sign-in');
+  await act(async () => latest.si.onExit(0));
+  assert.equal(rechecks, 1);
+  assert.deepEqual(
+    store.calls.filter((c) => c[0] === 'closePaneTab'),
+    [['closePaneTab', 'si']],
+  );
+  await v.unmount();
+  // another terminal's end rechecks nothing
+  store.set({ paneTabs: [{ id: 'plain', kind: 'terminal', ownerChat: 'a', cwd: '/a', title: 'zsh' }], paneActive: 'plain', prefs: {} });
+  const w = await render(h(SidePane, { cwd: '/a', threadId: 'a' }));
+  await act(async () => latest.plain.onExit(0));
+  assert.equal(rechecks, 1);
+  await w.unmount();
 });

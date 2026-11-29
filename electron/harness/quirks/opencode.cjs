@@ -6,7 +6,9 @@
 // fork. Sharing a session (a public link on opncd.ai) is turned off the same way. Provider logins happen in its own
 // terminal UI (`opencode auth login`). A failing provider (a rate limit, a header timeout) is retried in silence, with
 // no update and no prompt result, so opencode prints its errors to stderr (--print-logs at ERROR) and providerError
-// reads its stream errors from there for the running prompt (acp/providerErrors.cjs, #1534).
+// reads its stream errors from there for the running prompt (acp/providerErrors.cjs, #1534). The level's spelling
+// depends on the version: 1.x takes only ERROR and 2.x only error, and either quits at once on the other.
+const { toolVersion } = require('../../platform/toolVersion.cjs');
 const { opencodeStreamError } = require('../acp/providerErrors.cjs');
 const { opencodeServers, opencodeLayer } = require('./opencodeMcp.cjs');
 const { opencodeIsolation } = require('./opencodeIsolation.cjs');
@@ -20,10 +22,22 @@ const CONFIG = {
     'mopilot-full': { mode: 'primary', description: 'Edits, runs commands and fetches without asking', permission: FULL },
   },
 };
+
+/**
+ * `opencode acp` with its errors on stderr, at the level spelled as this binary takes it; a version it doesn't tell
+ * gets opencode's default level, which both spellings' versions start with (stderr is kept as a bounded tail).
+ * @param {{ bin: string, env: Record<string, string | undefined> }} ctx
+ */
+async function launch({ bin, env }, version = toolVersion) {
+  const major = Number(/^(\d+)\./.exec((await version(bin, { env })) ?? '')?.[1] ?? NaN);
+  const level = Number.isNaN(major) ? [] : ['--log-level', major >= 2 ? 'error' : 'ERROR'];
+  return { args: ['acp', '--print-logs', ...level], env: {} };
+}
+
 module.exports = {
   label: 'opencode',
   bins: ['opencode'],
-  args: ['acp', '--print-logs', '--log-level', 'ERROR'],
+  launch,
   providerError: opencodeStreamError,
   env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(CONFIG) },
   privacyDefaults: ['session sharing (share: disabled)'],

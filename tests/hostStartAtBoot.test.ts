@@ -237,9 +237,13 @@ test('the registry keeps what the Host said of starting at boot and its system, 
   await registry.check();
   assert.deepEqual([registry.list()[0].startup, registry.list()[0].platform], [{ atBoot: 'yes', fileVault: 'on' }, 'darwin']);
   // an older Host says nothing; a foreign value is not kept
-  said = { ...said, platform: 'win32', startup: 'yes' };
+  said = { ...said, platform: 'freebsd', startup: 'yes' };
   await registry.check();
   assert.deepEqual([registry.list()[0].startup, registry.list()[0].platform], [{ atBoot: 'unknown', fileVault: 'unknown' }, '']);
+  // a Windows Host (docs/host.md, Windows and WSL) is kept as one
+  said = { ...said, platform: 'win32' };
+  await registry.check();
+  assert.equal(registry.list()[0].platform, 'win32');
   said = { ...said, startup: { atBoot: 'maybe', fileVault: 1 } };
   await registry.check();
   assert.deepEqual(registry.list()[0].startup, { atBoot: 'unknown', fileVault: 'unknown' });

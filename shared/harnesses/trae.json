@@ -24,6 +24,6 @@
     }
   },
   "dataNotes": [
-    "Native ACP integration. Ships off: its installer serves only mainland China, so it has no admission record yet."
+    "Native ACP integration. Ships off: it signs in only with TRAE enterprise SSO or a personal access token (TRAECLI_PERSONAL_ACCESS_TOKEN)."
   ]
 }

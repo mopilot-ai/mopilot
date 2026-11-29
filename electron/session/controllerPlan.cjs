@@ -7,11 +7,13 @@ const { noteIgnored } = require('../ignored.cjs');
 const { claudeNames } = require('../capabilities/contract/surfaceNote.cjs');
 
 const NO_VENDOR = Object.freeze({ chrome: null, computer: null, iab: null });
-const INVENTORY_KEY = { claude: 'key', codex: 'id', acp: 'key' };
+const INVENTORY_KEY = { claude: 'key', codex: 'id', acp: 'key', terminal: 'key' };
 const CHROME_TOOL_NAME = {
   claude: claudeNames('sage').name('chrome_tabs_context_mcp'),
   codex: 'chrome_tabs_context_mcp',
   acp: 'chrome_tabs_context_mcp',
+  // an agent's own CLI in a terminal gets none of MoPilot's tools
+  terminal: null,
 };
 
 /**
@@ -54,12 +56,13 @@ function planInputs(o) {
       };
     },
     acp: () => ({ channel: o.acp.channel(), vendor: NO_VENDOR }),
+    terminal: () => ({ channel: false, vendor: NO_VENDOR }),
   };
   return (/** @type {{ kind: string, id: string | null, key: string | null }} */ ref, /** @type {string} */ chatId) => {
     const family = familyOf(ref.kind);
     const state = families[family](ref, chatId);
     const tools = o.tools();
-    const loaded = o[family].toolsOf?.(ref[INVENTORY_KEY[family]], tools) ?? null;
+    const loaded = o[family]?.toolsOf?.(ref[INVENTORY_KEY[family]], tools) ?? null;
     return { ...state, tools: loaded ?? tools, channel: loaded === null ? state.channel : loaded.length > 0, yourChrome: o.yourChrome() };
   };
 }

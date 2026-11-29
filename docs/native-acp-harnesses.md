@@ -13,16 +13,21 @@ test and typecheck preparation regenerate it, including pre-commit's isolated in
 - Droid uses `exec --output-format acp-daemon`; Grok uses `agent stdio`; TRAE uses `acp serve`.
 - Muse uses `muse acp`, with `MUSE_EXPERIMENTAL_ACP=on` in that child only. The vendor marks this interface experimental.
 - Prime Agent uses `--mode acp`. Version 0.10.0 is blocked because of its shared-setting behavior; versions without
-  native load/resume are also unsupported.
+  native load/resume are also unsupported. Its usage metrics are switched off at launch with `PRIME_AGENT_TELEMETRY=0`.
 - Qoder CN has a separate executable/account identity and its own descriptor. OpenCode's `opencode2` installer
   alias uses the existing OpenCode identity, adapter and history.
 
 These entries ship on once each has an admission record from a real install (`tests/conformance/results/admission/`):
-an entry with none ships off, as TRAE does while its installer serves only mainland China. Shipping on does not bypass
-runtime admission. Missing executables, sign-in failures, incompatible protocols, absent native recovery and a failed
-MoPilot tool handshake keep their own visible states, so an entry whose current version cannot be admitted (Prime Agent
-without native resume, Hermes without the tool handshake, Kiro while signed out,
-MiMo Code when it quits at startup) says why on its tile instead of opening a chat. A version is
+an entry with none ships off. TRAE has a record but still ships off: it has no vendor mark yet, and it signs in only
+with TRAE enterprise SSO or a personal access token. Shipping on does not bypass runtime admission. Missing executables,
+sign-in failures, incompatible protocols, absent native recovery and a failed MoPilot tool handshake keep their own
+visible states, so an entry whose current version cannot be admitted says why on its tile instead of opening a chat:
+Kiro without native resume; Auggie, which ignores the MCP servers a client passes; Hermes, whose shared gateway daemon (not
+the `hermes acp` process) starts MCP servers once it runs, so the tool handshake's process check refuses every chat
+but the one that started it; Prime Agent, which
+starts no MCP server at session/new. A harness whose session opens without a provider and then fails its turns
+silently reads Signed out through its quirks' `setup` instead (MiMo Code until `mimo auth login` or `XIAOMI_API_KEY`;
+Goose, whose missing `GOOSE_PROVIDER` arrives as a bare "Internal error"). A version is
 listed as tested only when its record admitted it; a fake test or a documented entrypoint never adds one. A
 development build can still opt into an entry that ships off with `MOPILOT_FLAGS=harness.acp.<id>.enabled=1`.
 

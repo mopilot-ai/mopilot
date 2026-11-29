@@ -299,6 +299,14 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
     useFreshBasics: () => {},
     detectBasicHarnesses: async () => (await import('../../src/session/harness/acpDiscovery')).detectBasicHarnesses(),
   });
+  // a basic harness's new-chat selection: `ctl.basicSelection[id]`'s options, else none
+  m('session/acpControls.ts', {
+    useBasicSelection: (_threadId: string | null, id: string) => ({ options: ctl.basicSelection?.[id] ?? [] }),
+    chooseBasicConfig: record('chooseBasicConfig', async () => {
+      if (ctl.chooseBasicConfigError) throw ctl.chooseBasicConfigError;
+      return true;
+    }),
+  });
   m('session/harness/billing.ts');
   m('session/harness/claude.ts', {
     addClaudeAccount: record('addClaudeAccount'),

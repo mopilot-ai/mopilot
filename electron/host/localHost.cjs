@@ -6,7 +6,7 @@ const started = require('./started.cjs');
 const { createKeepsRunning } = require('./keepsRunning.cjs');
 
 /** The machine's id in the registry: one per macOS user, since each user's app has its own registry and Host. */
-const { LOCAL_HOST_ID: LOCAL_ID } = require('../../shared/host/localMachine.mjs');
+const { LOCAL_HOST_ID: LOCAL_ID, localAddressOf } = require('../../shared/host/localMachine.mjs');
 /** The name every surface shows. */
 const LOCAL_NAME = 'This Mac · keeps running';
 /** The chip's second line: what a closed app cannot do for a chat there. */
@@ -15,8 +15,8 @@ const LOCAL_NOTE = 'Browser tools need the app open';
 const COMMAND_MS = 120_000;
 const OUTPUT_KEEP = 64 * 1024;
 
-/** The address a local machine has in the registry: `local:<macOS user>`. @param {string} [user] */
-const localAddress = (user = os.userInfo().username) => `local:${user}`;
+/** The address a local machine has in the registry: `local:<macOS user>` (shared/host/localMachine.mjs, which the MoMo home reads too). @param {string} [user] */
+const localAddress = (user = os.userInfo().username) => localAddressOf(user);
 /** Why Remove left this Mac's Host running, by what the uninstall answered. */
 const LEFT = {
   daemon: 'Keep running is on, so the Host was left running. Turn it off first.',

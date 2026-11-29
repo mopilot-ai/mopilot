@@ -35,6 +35,21 @@ test('a mergeable pull request with green checks offers Merge; the click merges 
   }
 });
 
+test('a merge the host says more of shows its words instead', async () => {
+  fx.stored = base({ pr: ready() });
+  store.calls.length = 0;
+  const f = await mount(
+    merging(async () => ({ status: 'merged', method: 'SQUASH', text: 'Pull request merged, with commits pushed after you looked.' })),
+  );
+  try {
+    await act(async () => void (await mergeItem(f.host)).click());
+    await settle(act);
+    assert.deepEqual(store.calls, [['toast', 'Pull request merged, with commits pushed after you looked.']]);
+  } finally {
+    await f.close();
+  }
+});
+
 test('each state in the way disables Merge and says which it is', async () => {
   for (const [state, words] of [
     [undefined, /Checking the pull request…/],

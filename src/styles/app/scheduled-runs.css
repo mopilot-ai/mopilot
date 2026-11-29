@@ -117,6 +117,10 @@
 .sched-where-line {
   color: var(--text-2);
 }
+/* a trigger that can't look for events (sign-in needed, rate-limited) */
+.sched-where-line.sched-trigger-error {
+  color: var(--red-text);
+}
 .task-run.sched-made-in {
   margin-top: 10px;
   color: var(--accent);

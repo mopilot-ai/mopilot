@@ -2,12 +2,12 @@
 // each one does differently, as data. src/store and src/lib read a trait here or pick a family's entry
 // from a Record<HarnessFamily, …>, never a harness name, so a new family is a type error until it answers.
 import { currentNativeId, firstTierKind, ownerOf } from './ownership';
-import { acpHarnessOf, HARNESS_IDS, isAcpThread, type HarnessId, type Segment } from './types';
+import { acpHarnessOf, HARNESS_IDS, isAcpThread, isTerminalThread, type HarnessId, type Segment } from './types';
 import type { HarnessKind } from './adapter';
 import { PLAN_SIZES, planUnitsOf } from '../../shared/remainingCapacity.mjs';
 
-/** Codex, Claude Code, or any basic harness over ACP. */
-export type HarnessFamily = HarnessId | 'acp';
+/** Codex, Claude Code, any basic harness over ACP, or an agent's own CLI in a terminal. */
+export type HarnessFamily = HarnessId | 'acp' | 'terminal';
 
 /** A pending destination owns the composer's basic-harness controls; otherwise the current selection does. */
 export const pendingBasic = (target: HarnessKind | null | undefined, current: string | null): string | null =>
@@ -22,7 +22,7 @@ export const harnessKindFrom = (firstTier: HarnessId | null, basic: string | nul
 
 /** The family of a native session whose first-tier record says `harness`: ACP when the session is a basic-tier one. */
 export const harnessFamily = (harness: HarnessKind, nativeId: string | null | undefined): HarnessFamily =>
-  isAcpThread(nativeId) ? 'acp' : (firstTierKind(harness) ?? 'acp');
+  isTerminalThread(nativeId) ? 'terminal' : isAcpThread(nativeId) ? 'acp' : (firstTierKind(harness) ?? 'acp');
 /** The family a native session belongs to, from its own record. */
 export const nativeFamily = (nativeId: string): HarnessFamily => harnessFamily(ownerOf(nativeId), nativeId);
 /**
@@ -31,11 +31,13 @@ export const nativeFamily = (nativeId: string): HarnessFamily => harnessFamily(o
  * family (firstTierOf) and says what a basic chat does instead (lint/rules/family-collapse.grit).
  */
 export function currentFamily(segments: Segment[] | null | undefined, chatId: string): HarnessFamily {
-  if (isAcpThread(currentNativeId(segments, chatId))) return 'acp';
+  const current = currentNativeId(segments, chatId);
+  if (isTerminalThread(current)) return 'terminal';
+  if (isAcpThread(current)) return 'acp';
   return segments?.length ? (firstTierKind(segments[segments.length - 1].harness) ?? 'codex') : ownerOf(chatId);
 }
-/** The first-tier harness a family is, or null for a basic harness: it has no Codex or Claude account, selection or limits. */
-export const firstTierOf = (family: HarnessFamily): HarnessId | null => (family === 'acp' ? null : family);
+/** The first-tier harness a family is, or null for a basic harness or a terminal one: it has no Codex or Claude account, selection or limits. */
+export const firstTierOf = (family: HarnessFamily): HarnessId | null => (family === 'acp' || family === 'terminal' ? null : family);
 /** The other first-tier harness: where a chat can continue when this one runs out. */
 export const otherFirstTier = (h: HarnessId): HarnessId => HARNESS_IDS.find((x) => x !== h)!;
 
@@ -143,6 +145,25 @@ export const HARNESS_TRAITS: Record<HarnessFamily, HarnessTraits> = {
     contextBreakdown: 'tokens',
     momoKeyRefused: null,
     // its model is a session option the chat's own menu sets: a brain names none
+    everydayModel: () => null,
+    planUnits: () => null,
+  },
+  // an agent's own CLI in a terminal (docs/terminal-chats.md): it has no MoPilot turns, so none of these are MoPilot's
+  terminal: {
+    activity: 'dots',
+    feedbackUpload: false,
+    rating: 'usage',
+    readsGoalOnOpen: false,
+    backgroundTerminals: false,
+    editNeedsCheckpoint: false,
+    skills: 'commands',
+    remoteControl: 'chat',
+    realtimeVoice: false,
+    nativeChrome: false,
+    temporaryForBasic: false,
+    reportsFindings: false,
+    contextBreakdown: 'tokens',
+    momoKeyRefused: 'MoMo can’t run in a terminal chat',
     everydayModel: () => null,
     planUnits: () => null,
   },

@@ -7,6 +7,7 @@ import { followRequest } from '../presentation/follow';
 import { choiceLabel, type Receipt } from '../presentation/receipts';
 import { snapshot, update, type Data, type Thread } from '../presentation/thread';
 import { lostInFlight } from './unconfirmed';
+import { explain } from './client';
 
 /** Events that arrive before the chat is read are kept up to this many, then the read is given up. */
 const MAX_BUFFERED = 200;
@@ -62,7 +63,7 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
         setThread(value);
       })
       .catch((e) => {
-        if (active) setError(e instanceof Error ? e.message : String(e));
+        if (active) setError(explain(e));
       });
     return () => {
       active = false;
@@ -91,7 +92,7 @@ export function useChatCards(runtime: MobileRuntime, chatId: string) {
       if (!mounted.current) return false;
       if (answeredElsewhere(e)) setReceipts((old) => ({ ...old, [cardKey(card)]: { by: 'mac', card } }));
       else if (lostInFlight(e)) setUnconfirmed(true);
-      else setAnswerError(e instanceof Error ? e.message : String(e));
+      else setAnswerError(explain(e));
       return false;
     }
     if (mounted.current) {

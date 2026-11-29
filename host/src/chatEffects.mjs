@@ -28,6 +28,7 @@ export function createChatEffects({
   state = /** @type {((chatId: string, patch: Record<string, unknown>) => unknown) | undefined} */ (undefined),
   credentials = null,
   existingFolder = /** @type {((folder: string) => Promise<string>) | undefined} */ (undefined),
+  hostFolder = /** @type {(chatId: string, folder: string) => boolean} */ (() => false),
   assertAlive = /** @type {((chatId: string) => void) | undefined} */ (undefined),
 }) {
   // a chat's settled switch is a typed item of its journal (from, to, the divider's words, the turn it belongs to): every client mirrors it, and one that does not know it skips it.
@@ -77,7 +78,9 @@ export function createChatEffects({
       check(p.chatId, p.text);
       // the folder the chat runs in is still on this machine: said before anything is taken or started, as the app's own chats say it, where the agent would fail with an unrelated error of its own
       // and so is the one the chat runs in, looked at afresh at every message
-      if (existingFolder) for (const folder of await chatFoldersOf(runtime, p)) await folderThere(folder);
+      // the folder the Host itself pins for a chat (MoMo's workspace, inside its own data folder) is not one a client named, so it is not held to theirs
+      if (existingFolder)
+        for (const folder of await chatFoldersOf(runtime, p)) if (!hostFolder(p.chatId, folder)) await folderThere(folder);
       // a chat continued here starts with the handoff in front of its first message; the transcript keeps the user's own words
       const handoff = handoffs?.take(p.chatId) ?? null;
       // and on the agent it was continued on, whatever its id spells (a chat switched to another agent keeps the id it began with)

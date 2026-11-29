@@ -16,16 +16,24 @@ const { core } = require('../electron/platform/core.cjs');
 
 mock.timers.enable({ apis: ['setTimeout'] });
 
+/**
+ * Families whose windows hear no adapter events, with where their stream goes instead: a terminal chat's output is its pty's,
+ * sent on terminalChats:data and joined per tick by electron/harness/terminal/chats.cjs (tests/terminalChatsMain.test.ts).
+ */
+const OWN_STREAM: Record<string, string> = { terminal: 'terminalChats:data, joined per tick' };
+/** The families that stream through the batcher. */
+const STREAMED = Object.keys(MAIN_TRAITS).filter((f) => !Object.hasOwn(OWN_STREAM, f));
+
 test('the contract registry covers every harness family, each with a chat and a contract in the core', () => {
   const chats = familyChats({ chatOf: (key: string) => key });
-  assert.deepEqual(Object.keys(chats).sort(), Object.keys(MAIN_TRAITS).sort());
+  assert.deepEqual(Object.keys(chats).sort(), STREAMED.sort());
   const contracts = JSON.parse(String(core().dispatchSync('batcher.families', Buffer.alloc(0))));
   for (const [family, chatOf] of Object.entries<any>(chats)) {
     assert.equal(typeof chatOf, 'function', `${family} has a chat`);
     assert.ok(contracts[family]?.delta.length, `${family} has a contract in the core`);
   }
   // the remote item feed's own stream (electron/harness/remoteItemFeed.cjs) has one too
-  assert.deepEqual(Object.keys(contracts).sort(), [...Object.keys(MAIN_TRAITS), 'feed'].sort());
+  assert.deepEqual(Object.keys(contracts).sort(), [...STREAMED, 'feed'].sort());
 });
 
 /** One text delta of each family, in the shape its adapter emits. */
@@ -70,8 +78,8 @@ test("every family's emitter to windows holds its deltas for the tick, and a bro
     zoom: { chromeOptions: () => ({}), attach() {} },
   } as any);
   w.createWindow('', { hidden: true });
-  assert.deepEqual(Object.keys(DELTAS).sort(), Object.keys(MAIN_TRAITS).sort(), 'a delta for every family');
-  for (const family of Object.keys(MAIN_TRAITS)) {
+  assert.deepEqual(Object.keys(DELTAS).sort(), STREAMED.sort(), 'a delta for every family');
+  for (const family of STREAMED) {
     sent.length = 0;
     // the broadcast below leaves the tick running; let it run out so this family's first delta leads
     mock.timers.tick(BACKGROUND_MS * 2);

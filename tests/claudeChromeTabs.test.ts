@@ -94,7 +94,6 @@ process.env.MOPILOT_REAPER_TEST = '1';
 const require = createRequire(import.meta.url);
 const claude = require('../electron/harness/claude/index.cjs').createClaudeHarness();
 const { ChromeTabs, tabsOf, BLANK, INPUT_GUIDANCE } = require('../electron/harness/claude/chromeTabs.cjs');
-const { toolNamespaceNote } = require('../electron/plugins/contract/vendorSkills.cjs');
 
 const handlers = new Map<string, (...a: any[]) => any>();
 const call = (name: string, ...args: any[]) => handlers.get(name)!({}, ...args);
@@ -246,11 +245,11 @@ test('the guidance: screenshot a loaded page before its first input, then click 
 });
 
 test("only a session with Claude in Chrome gets the first-input guidance, appended to Claude Code's own prompt", async () => {
-  const base = { type: 'preset', preset: 'claude_code', snapshot: true };
-  const withChrome = { ...base, append: `${INPUT_GUIDANCE}\n\n${toolNamespaceNote({ nativeChrome: true })}` };
-  const without = { ...base, append: toolNamespaceNote({ nativeChrome: false }) };
-  assert.deepEqual(claude.buildSessionOptions({ cwd: tmp }, { nativeChrome: true }).systemPrompt, withChrome);
-  assert.deepEqual(claude.buildSessionOptions({ cwd: tmp }, { nativeChrome: false }).systemPrompt, without);
+  // the appended text for each setting is pinned in tests/claudeSystemPrompt.test.ts
+  const withChrome = claude.buildSessionOptions({ cwd: tmp }, { nativeChrome: true }).systemPrompt;
+  const without = claude.buildSessionOptions({ cwd: tmp }, { nativeChrome: false }).systemPrompt;
+  assert.ok(withChrome.append.startsWith(`${INPUT_GUIDANCE}\n\n`));
+  assert.ok(!without.append.includes(INPUT_GUIDANCE));
   assert.deepEqual(claude.buildSessionOptions({ cwd: tmp }, {}).systemPrompt, without);
   // a chat's CLI: the switch on, the guidance and --chrome go together; off, neither
   reply = () => [];

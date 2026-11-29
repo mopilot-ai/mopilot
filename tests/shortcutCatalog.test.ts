@@ -38,6 +38,16 @@ test('custom bindings replace all aliases, explicit removals remain removed, and
 });
 test('terminal and browser retain local keys; other focus scopes do not acquire those actions', () => {
   assert.equal(resolveShortcut('⌘K', {}, 'terminal')?.id, 'clear-terminal');
+  // a terminal's split keys are its own while it has focus; elsewhere ⇧⌘D stays the environment action
+  assert.equal(resolveShortcut('⌘D', {}, 'terminal')?.id, 'split-terminal-right');
+  assert.equal(resolveShortcut('⇧⌘D', {}, 'terminal')?.id, 'split-terminal-down');
+  assert.equal(resolveShortcut('⇧⌘D', {}, 'app')?.id, 'environment-action');
+  assert.equal(resolveShortcut('⌘D', {}, 'app'), null);
+  assert.equal(resolveShortcut('⌥⇧-', {}, 'terminal', 'win32')?.id, 'split-terminal-down');
+  assert.equal(resolveShortcut('⌥⇧⌘D', {}, 'terminal', 'win32'), null, 'Ctrl+Alt is AltGr off macOS');
+  // off macOS Ctrl+Alt is AltGr (~ [ ] on many layouts): pane focus is Alt+arrows there
+  assert.equal(resolveShortcut('⌥⌘]', {}, 'terminal', 'win32'), null);
+  assert.equal(resolveShortcut('⌥ArrowRight', {}, 'terminal', 'win32')?.id, 'next-terminal-pane');
   assert.equal(resolveShortcut('⌘K', {})?.id, 'command-menu');
   assert.equal(resolveShortcut('⇧⌘C', {}, 'browser')?.id, 'browser-copy-url');
   assert.equal(resolveShortcut('⇧⌘C', {})?.id, 'copy-cwd');

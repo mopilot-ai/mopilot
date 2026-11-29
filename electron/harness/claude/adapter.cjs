@@ -38,6 +38,7 @@ const {
   claudeGoalAfterTurn,
   claudeGoalClearPlan,
   claudeGoalExtended,
+  claudeGoalRestarted,
   claudeGoalOverLimit,
   claudeGoalPausePlan,
   claudeGoalResumePlan,
@@ -629,7 +630,7 @@ class ClaudeAdapter {
       let status = await read();
       if (!this.goalWorkCurrent(chatId, context)) return;
       // the CLI may still be flushing its transcript when the result arrives
-      if (!status?.met) {
+      if (!status?.met && !status?.failed) {
         await sleep(400);
         if (!this.goalWorkCurrent(chatId, context)) return;
         status = (await read()) ?? status;
@@ -739,12 +740,7 @@ class ClaudeAdapter {
     const goal = this.goal(chatId);
     const plan = claudeGoalResumePlan(goal, this.goalCrashed.delete(chatId));
     if (!goal || !plan.length) return;
-    this.setGoal(chatId, {
-      ...goal,
-      status: 'active',
-      updatedAt: this.clock() / 1000,
-      claude: { iterations: 0, lastReason: null, limit: goal.claude?.limit ?? null },
-    });
+    this.setGoal(chatId, claudeGoalRestarted(goal, this.clock() / 1000, goal.claude?.limit ?? null));
     this.goalRestarts.set(chatId, { id: crypto.randomUUID(), key: this.keyOf(chatId), goal: this.goal(chatId) });
     await this.runPlan(chatId, plan, false);
   }

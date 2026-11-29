@@ -35,7 +35,10 @@ Start with the [README](../README.md) for what MoPilot is, then the guide for wh
 - [Project navigation](project-sidebar.md), [conversation navigation](codex-conversation-navigation.md),
   [automatic chat titles](automatic-chat-titles.md) and [composer goals](composer-goal.md).
 - [Starting a chat from GitHub or Linear](start-from-github.md) and [moving from Conductor](conductor-migration.md).
-- [Keyboard shortcuts](keyboard-shortcuts.md).
+- [Scheduled tasks that start on events](scheduled-triggers.md) (GitHub and Linear triggers).
+- [Keyboard shortcuts](keyboard-shortcuts.md) and the [Files pane editor](file-editor.md).
+- [The `mopilot` command line](command-line.md): drive the running app from scripts and outside agents.
+- [Terminal split panes and restore](terminal.md).
 
 ## Hosts and the phone
 

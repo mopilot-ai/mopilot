@@ -32,6 +32,7 @@ const PICKS = {
     defaultModel: (prefs) => prefs?.claudeSelection?.model ?? null,
   },
   acp: null,
+  terminal: null,
 };
 
 const str = (v) => (typeof v === 'string' && v ? v : null);

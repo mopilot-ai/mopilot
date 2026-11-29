@@ -11,10 +11,9 @@ import { createHostFs, hostFolders } from './hostFs.mjs';
 import { auditFor, pairingAuditOf } from './auditWiring.mjs';
 import { auditCommand } from './auditExport.mjs';
 import { createHostDirs } from './hostDirs.mjs';
-import { daemonInfo, dropAgentUnderDaemon, installUnit } from './install.mjs';
+import { dropAgentUnderDaemon } from './install.mjs';
 import { pairCommand, resetApprovalCommand } from './pairingCommands.mjs';
 import { uninstallCommand } from './uninstallCommand.mjs';
-import { loginShellPath, withDir } from './loginPath.mjs';
 import { createPorts } from './ports.mjs';
 import { createLogin } from './login.mjs';
 import { createInstaller, hostPath } from './agentInstall.mjs';
@@ -57,6 +56,9 @@ import { createGitSignInCheck, gitFailFastEnv, withGitSignIn } from './gitSignIn
 import { createLocalNetworkCheck } from './localNetwork.mjs';
 import { createStartupCheck } from './startup.mjs';
 import { DAEMON_PLIST } from '../../shared/host/launchDaemon.mjs';
+import { onePath, runCommand, taskFacts, tunnelEnd } from './windowsCli.mjs';
+import { installCommand } from './installCommand.mjs';
+import { wslInterop } from './windowsService.mjs';
 const USAGE =
   'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
 /** @param {string[]} argv */
@@ -84,7 +86,7 @@ function parse(argv) {
 }
 /**
  * @param {string[]} argv
- * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown } }} [io]
+ * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, runService?: typeof runCommand, wsl?: boolean, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown } }} [io]
  * @returns {Promise<number>}
  */
 export async function main(
@@ -102,7 +104,11 @@ export async function main(
     fetchFn = fetch,
     updatePollMs,
     // the service is stopped with the system's own tool; a service that is not running is not an error
-    stopService = ({ bin, args }) => void spawnSync(bin, args, { stdio: 'ignore' }),
+    stopService = ({ bin, args }) => void spawnSync(bin, args, { stdio: 'ignore', windowsHide: true }),
+    // a Windows task is registered and started with the system's own tools (windowsService.mjs)
+    runService = runCommand,
+    // a WSL distribution's Host runs under a Windows task; only this machine's own platform is probed for it, never one a caller names
+    wsl = platform === undefined && process.platform === 'linux' && wslInterop(),
     stdin = null,
     // joining the user's app through the relay (relayEnroll.mjs); a test brings its own
     joinRelay = enroll,
@@ -121,6 +127,8 @@ export async function main(
   } = {},
 ) {
   const { command, dataDir, harness, methodId, manifest } = parse(argv);
+  // every copy of the environment below keeps one search path (Windows spells it `Path`)
+  if ((platform ?? process.platform) === 'win32') env = onePath(env);
   const ports = createPorts({ dataDir, env, print: err });
   const { paths } = ports;
   switch (command) {
@@ -409,7 +417,7 @@ export async function main(
             }),
             ...updateFacts(paths),
           });
-      out(JSON.stringify({ ...(live ?? offline), socketPath: paths.socketPath }));
+      out(JSON.stringify({ ...(live ?? offline), socketPath: tunnelEnd(paths) }));
       return 0;
     }
     case 'login':
@@ -455,27 +463,8 @@ export async function main(
       out('Update key kept.');
       return 0;
     }
-    case 'install': {
-      // the service gets the login shell's PATH (agents in Homebrew, nvm, ~/.local/bin) and the Node the Host runs on, which nothing else may have on PATH
-      const unitEnv = { ...env, PATH: withDir(loginShellPath({ env }), path.dirname(process.execPath)) };
-      const binPath = fileURLToPath(new URL('../bin/mopilot-host.mjs', import.meta.url));
-      // what a Mac's daemon needs to start this Host at boot (shared/host/launchDaemon.mjs); the app renders the plist from it
-      if (argv.includes('--print-daemon')) {
-        out(JSON.stringify(daemonInfo({ home, env: unitEnv, nodePath: process.execPath, binPath, dataDir: paths.dataDir })));
-        return 0;
-      }
-      const { file, start, daemon } = installUnit({
-        daemonPlist,
-        home,
-        env: unitEnv,
-        platform,
-        nodePath: process.execPath,
-        binPath,
-        dataDir: paths.dataDir,
-      });
-      out(daemon ? `Starts at boot from ${file}\nRestart it with: ${start}` : `Wrote ${file}\nStart it with: ${start}`);
-      return 0;
-    }
+    case 'install':
+      return installCommand({ argv, dataDir: paths.dataDir, env, home, platform, wsl, daemonPlist, runService, out, err });
     case 'pair':
     case 'reset-approval': // codes and the way out of a lost approval key (./pairingCommands.mjs)
       return (command === 'pair' ? pairCommand : resetApprovalCommand)({ argv, configDir: paths.configDir, out, err });
@@ -483,10 +472,12 @@ export async function main(
       return auditCommand({ dataDir: paths.dataDir, argv, out, err });
     case 'enroll':
       return enrollCommand({ paths, stdin, joinRelay, out, err });
-    case 'uninstall':
+    case 'uninstall': {
+      const windows = taskFacts({ platform: platform ?? process.platform, env, wsl, run: runService });
       return uninstallCommand({
         argv,
         unit: {
+          ...(windows && { wsl: windows.wsl, ...(windows.task && { task: windows.task }) }),
           home,
           env,
           platform,
@@ -501,6 +492,7 @@ export async function main(
         out,
         err,
       });
+    }
     default:
       err(USAGE);
       return 1;

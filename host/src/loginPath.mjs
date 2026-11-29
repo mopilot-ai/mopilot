@@ -11,11 +11,13 @@ const WAIT_MS = 10_000;
  * @param {object} o
  * @param {NodeJS.ProcessEnv} o.env
  * @param {typeof spawnSync} [o.spawn]
+ * @param {NodeJS.Platform} [o.platform]
  */
-export function loginShellPath({ env, spawn = spawnSync }) {
-  // an ssh session always sets SHELL to the account's shell
+export function loginShellPath({ env, spawn = spawnSync, platform = process.platform }) {
+  // an ssh session always sets SHELL to the account's shell; on Windows the PATH is the user's and the system's already (a Git Bash
+  // SHELL there would answer in its own /c/… spelling, which no Windows program reads)
   const shell = env.SHELL;
-  if (!shell) return env.PATH ?? '';
+  if (!shell || platform === 'win32') return env.PATH ?? '';
   const r = spawn(shell, ['-lic', `echo ${MARK}; printenv PATH`], {
     env,
     encoding: 'utf8',

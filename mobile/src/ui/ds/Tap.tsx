@@ -21,6 +21,8 @@ export type TapProps = Omit<
   /** The touch is only given when the feel is `none`; the native button reports a press without one. */
   onPress?: (event: GestureResponderEvent) => void;
   onLongPress?: () => void;
+  /** Called the moment a finger lands (a held choice starts its fill). */
+  onPressIn?: () => void;
   /** Called the moment a finger lifts, held or not (the end of a long press). */
   onPressOut?: () => void;
   feel?: TapFeel;

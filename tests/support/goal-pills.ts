@@ -82,7 +82,7 @@ mockSource('src/harness/adapters/codexApi.ts', { codexApi: {} });
 export const { act, createElement } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { refreshSession, useSessions } = await import('../../src/store/session/useSession.ts');
-export const { goalCardSummary, goalPillView } = await import('../../src/components/thread/GoalBar.tsx');
+export const { goalCardReason, goalCardSummary, goalPillView, goalShown } = await import('../../src/components/thread/GoalBar.tsx');
 const { ComposerPills } = await import('../../src/components/thread/ComposerPills.tsx');
 export const { CODEX_HANDLERS } = await import('../../src/session/harness/adapters/codexSemantics.ts');
 export const { CLAUDE_HANDLERS } = await import('../../src/session/harness/adapters/claudeSemantics.ts');

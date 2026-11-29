@@ -47,6 +47,11 @@ const HUGE_TURN_WINDOW = 16 * 1024 * 1024;
 /** The largest window read again for the sake of a background task's launch: a launch before it is read by guess. */
 const DANGLING_LIMIT = 16 * 1024 * 1024;
 
+/** A terminal chat's history: its output is the agent's screen, which holds no turns another chat could read. */
+const noTerminalHistory = async () => {
+  throw new Error('unsupported_history_adapter');
+};
+
 /** A Codex turn read back, with the note a policy refusal leaves in the chat (the app-server says it on the turn's error, not as an item). */
 function codexTurn(/** @type {any} */ t) {
   const turn = turnFromServer(t);
@@ -112,6 +117,8 @@ function createPeerNativeReader({
       }
       return { turns, truncated: true };
     },
+    // a terminal's output is the agent's screen, not turns: another chat can't read it as a conversation
+    terminal: noTerminalHistory,
   };
   /**
    * Each family's reader of the recent end of a segment's history, for a reader that wants only the last rows (a phone opening a
@@ -170,6 +177,7 @@ function createPeerNativeReader({
       }
       return READ.codex(seg, signal);
     },
+    terminal: noTerminalHistory,
   };
   /**
    * Each family's stamp of a segment's history (null: it cannot say, so what is made from it is not held between reads). A family opts in
@@ -181,6 +189,7 @@ function createPeerNativeReader({
     claude: async (seg) => (claudeStamp ? (await claudeStamp(seg.nativeId)) || null : null),
     acp: async () => null,
     codex: async (seg) => (await codexStamp(seg.nativeId)) || null,
+    terminal: async () => null,
   };
   const reader = async (/** @type {any} */ seg, /** @type {AbortSignal | undefined} */ signal, /** @type {any} */ options) => {
     if (signal?.aborted) throw new Error('aborted');

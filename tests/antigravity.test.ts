@@ -1,4 +1,4 @@
-// Antigravity's official ACP server: detection, launch, admission, sign-in and chat-owned tool channels.
+// Antigravity over ACP (the standalone server or `agy acp`): detection, launch, admission, sign-in and chat-owned tool channels.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -46,23 +46,43 @@ test('Antigravity is a basic harness with its own ACP binary, install guidance a
   assert.match(info.install.docs, /agentclientprotocol\/registry\/tree\/main\/antigravity-acp/);
 });
 
-test('detection accepts the official server names and a manual path, but never mistakes agy for ACP', () => {
-  const find = (name: string) => resolveBasic(ID, { env: {}, which: (bin: string) => (bin === name ? `/tools/${bin}` : null), known: [] });
-  for (const bin of ['agy_acp_server.par', 'agy_acp_server', 'agy_acp_server.exe']) assert.equal(find(bin), `/tools/${bin}`);
-  assert.equal(find('agy'), null);
+test('detection accepts the official server names, the agy CLI and a manual path, preferring the server', () => {
+  const find = (...names: string[]) =>
+    resolveBasic(ID, { env: {}, which: (bin: string) => (names.includes(bin) ? `/tools/${bin}` : null), known: [] });
+  for (const bin of ['agy_acp_server.par', 'agy_acp_server', 'agy_acp_server.exe', 'agy', 'agy.exe'])
+    assert.equal(find(bin), `/tools/${bin}`);
+  assert.equal(find('agy', 'agy_acp_server.par'), '/tools/agy_acp_server.par');
+  assert.equal(find('antigravity'), null);
   assert.equal(resolveBasic(ID, { env: {}, manual: BIN, exists: () => true }), BIN);
 });
 
 test('launch preserves the official Linux uid argument and disables startup syslog on every platform', () => {
   for (const platform of ['darwin', 'linux', 'win32']) {
-    assert.deepEqual(q().launch({ platform }), {
+    assert.deepEqual(q().launch({ bin: BIN, platform }), {
       args: [...(platform === 'linux' ? ['--uid='] : []), '--nosyslog_on_start'],
     });
   }
-  assert.deepEqual(q().launch({}), q().launch({ platform: process.platform }));
+  assert.deepEqual(q().launch({ bin: BIN }), q().launch({ bin: BIN, platform: process.platform }));
+  assert.deepEqual(q().launch({}), q().launch({ bin: BIN }), 'no path is the server as before');
   assert.equal(Q.anchorOf(q(), 'unknown-mode'), 'ask');
   assert.equal(Q.isolates(ID), false, 'no unverified isolation contract for MoMo');
   assert.equal(q().mcpScope, undefined, 'each chat owns a process until session-scoped MCP is verified');
+});
+
+test('the agy CLI runs its acp command, without the server flags it refuses', () => {
+  // agy 1.5.18 answers initialize and session/new over `agy acp`, and quits with its usage on --nosyslog_on_start
+  for (const bin of ['/Users/me/.local/bin/agy', 'C:\\tools\\agy.exe', 'C:\\npm\\agy.cmd', '/opt/AGY.EXE'])
+    for (const platform of ['darwin', 'linux', 'win32']) assert.deepEqual(q().launch({ bin, platform }), { args: ['acp'] });
+  for (const bin of ['/tools/agy_acp_server', '/tools/agy-wrapper', '/tools/notagy', '/agy/agy_acp_server.exe'])
+    assert.deepEqual(q().launch({ bin, platform: 'darwin' }).args, ['--nosyslog_on_start'], bin);
+});
+
+test('binGroups splits bins by program: every bin in exactly one non-empty group', () => {
+  assert.deepEqual(q().binGroups.flat(), q().bins);
+  const bad = (binGroups: unknown) => Q.validate({ ...q(), binGroups });
+  assert.deepEqual(bad(undefined), []);
+  for (const groups of ['agy', [['agy_acp_server.par'], 'agy'], [[], q().bins], [q().bins, ['other']], [['agy']]])
+    assert.deepEqual(bad(groups), ['binGroups'], JSON.stringify(groups));
 });
 
 test('admission requires ACP v1 and the MoPilot tool handshake; sign-in and failures remain visible', async () => {
@@ -87,7 +107,7 @@ test('admission requires ACP v1 and the MoPilot tool handshake; sign-in and fail
         end: (key: string) => ended.push(key),
       },
     });
-    assert.deepEqual(sp.calls[0].args, q().launch({}).args);
+    assert.deepEqual(sp.calls[0].args, q().launch({ bin: BIN }).args);
     assert.equal(ended.length, 1);
     assert.equal(sp.procs[0].stdin.ended, true);
     if (outcome === 'admitted') {

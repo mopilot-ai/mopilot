@@ -24,6 +24,7 @@ const CONFINED_BY = {
   codex: 'its thread starts isolated (harness/codexIsolation.cjs: tools off, strictest sandbox, memory off)',
   claude: 'the session options of a MoMo chat (harness/claude/isolation.cjs: no CLAUDE.md, no memory, no built-in tools)',
   acp: "a confined process per harness from its isolation quirk (harness/acp/isolation.cjs); a harness without one can't be MoMo's",
+  terminal: 'none: MoMo never starts a terminal chat (momo/brainStart.cjs refuses), checked below',
 };
 
 test('every family MoMo starts chats on says how it is confined', async () => {
@@ -32,6 +33,10 @@ test('every family MoMo starts chats on says how it is confined', async () => {
   const calls: any[] = [];
   await START.codex({ startCodex: (...a: any[]) => (calls.push(a), 'th') }, '/w', null, { momo: 'main' });
   assert.deepEqual(calls, [['/w', null, { meta: { momo: 'main' }, isolated: true }]]);
+  assert.throws(
+    () => START.terminal({}, '/w', null, { momo: 'main' }),
+    (e: any) => e.code === 'not_allowed',
+  );
 });
 
 test('every ACP harness the app knows is confined by its quirks or refused as MoMo’s brain, by the menus and the host', async () => {

@@ -3,13 +3,19 @@ import { ownTable } from '../../shared/ownTable.mjs';
 import { isAcpThread, type Segment } from '../harness/types';
 import { chatFamily, nativeOf } from './chats';
 
-export type Family = 'claude' | 'codex' | 'acp';
+export type Family = 'claude' | 'codex' | 'acp' | 'terminal';
 
 /** The family a harness id belongs to; anything not listed here is Codex's. */
 const FAMILY_OF_HARNESS: Record<string, Family> = ownTable({ claude: 'claude' });
 
 /** Where a family's background tasks come from: main pushes them, the app-server lists shells and agents, or the chat's own turns hold the agents. */
-export const TASK_SOURCE: Record<Family, 'main' | 'terminals' | 'turns'> = { claude: 'main', codex: 'terminals', acp: 'turns' };
+// a terminal chat has no turns, so its source holds no tasks (and its caps say tasks are its agent's own)
+export const TASK_SOURCE: Record<Family, 'main' | 'terminals' | 'turns'> = {
+  claude: 'main',
+  codex: 'terminals',
+  acp: 'turns',
+  terminal: 'turns',
+};
 
 export const taskSourceOf = (chatId: string) => TASK_SOURCE[chatFamily(chatId)];
 

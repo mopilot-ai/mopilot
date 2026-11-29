@@ -54,8 +54,11 @@ test("dsh quirks: its setup is valid, names the key and where it goes, and match
   assert.ok(!dsh.setup.error.test('Internal error: disk full'));
   assert.match(dsh.setup.reason, /DEEPSEEK_API_KEY/);
   assert.match(dsh.setup.reason, /~\/\.dsh\/\.env/);
-  // the other basic harnesses ask for a sign-in themselves (VM sweep in #1201): none names a setup
-  for (const id of quirks.ids().filter((x: string) => x !== 'dsh' && x !== 'omp')) assert.equal(quirks.quirks(id).setup, undefined, id);
+  // the harnesses whose quirks name a setup: dsh, omp, and since the re-probe of 2026-11-27 Goose (no provider arrives as a bare
+  // "Internal error") and MiMo Code (no credential ends every turn at once); the other basic harnesses ask for a sign-in themselves (VM sweep in #1201)
+  const SETUP_NAMED = ['dsh', 'omp', 'goose', 'mimo'];
+  for (const id of SETUP_NAMED) assert.ok(quirks.quirks(id).setup, `${id} names its setup`);
+  for (const id of quirks.ids().filter((x: string) => !SETUP_NAMED.includes(x))) assert.equal(quirks.quirks(id).setup, undefined, id);
 });
 
 test('quirks: setup needs a reason, and its error must be a RegExp', () => {

@@ -13,6 +13,7 @@ import {
   type Scrolled,
   atEnd,
   atRest,
+  blankOffset,
   clampOffset,
   fingersAfterStart,
   GLIDE_SILENCE,
@@ -103,7 +104,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
   const ends = {
     // a sent message on its way to its pinned place, or the pin's scroll not landed yet (the list still reports the old end): the arrow waits for the view to get there
     placing: () => pinned.current && (pending.current !== null || scrollPending.current || echo.landing()),
-    rowsMoved: () => (publish(), pinned.current || !following.current ? measure() : toEnd(true, false, 'rows')),
+    rowsMoved: () => (publish(), clamp(), pinned.current || !following.current ? measure() : toEnd(true, false, 'rows')),
     settled: () => (pinned.current && layoutHeld() ? slide.current.fullView : 0),
     state: () => ({ pinned: pinned.current, pending: pending.current, scrollPending: scrollPending.current, ...echo.state() }),
   };
@@ -253,7 +254,10 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     if (touching.current || sliding()) return false;
     // a followed view with no finger on it has no bounce to leave room for
     const idle = following.current && !pinned.current;
-    const to = shrunk ? clampOffset(size.current, 0) : idle ? clampOffset(size.current, 0, IDLE_BLANK) : clampOffset(size.current);
+    // no row in sight (rows read again ending above a view the room under a sent message holds) is a blank whatever the content's height
+    const blank = blankOffset(real(size.current));
+    const to =
+      blank ?? (shrunk ? clampOffset(size.current, 0) : idle ? clampOffset(size.current, 0, IDLE_BLANK) : clampOffset(size.current));
     if (to === null) return false;
     size.current.y = to;
     publish();

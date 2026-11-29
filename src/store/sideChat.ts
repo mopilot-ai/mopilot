@@ -71,6 +71,7 @@ export function createSideChat(actions: SideChatActions) {
     codex: codexSideChat,
     claude: (...args) => actions.openClaudeSideChat(...args),
     acp: null,
+    terminal: null,
   };
   async function forkChat(chatId: string, threadId: string, selection?: string, replaceTabId?: string) {
     try {

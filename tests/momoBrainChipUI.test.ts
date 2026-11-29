@@ -106,6 +106,7 @@ mock.module('../src/components/ui/MenuList.tsx', {
   namedExports: {
     MenuList: ({ children, label, onBack }: any) =>
       h('div', { role: 'menu', 'aria-label': label }, children, onBack ? h('button', { onClick: onBack }, `back ${label}`) : null),
+    useFlyoutHide: () => ({}),
   },
 });
 mock.module('../src/components/ui/icons.tsx', { namedExports: { ChevronDown: () => null } });

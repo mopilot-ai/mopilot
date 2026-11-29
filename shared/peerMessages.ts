@@ -60,6 +60,8 @@ export type PeerAdapterCapabilities = {
   read: boolean;
   steer: boolean;
   toolChannel?: string;
+  /** why an adapter has none of them, a PEER_REASONS code (a terminal chat's `terminal_chat`) */
+  reason?: string;
 };
 export type PeerChat = {
   id: string;

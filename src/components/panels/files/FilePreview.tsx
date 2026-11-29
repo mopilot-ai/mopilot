@@ -7,7 +7,7 @@ import { native } from '../../../lib/native';
 import { langFromPath } from '../../../lib/highlight';
 import { confirmDiscard, saveFileDraft, setFileDraft, useFileDraft } from '../../../lib/fileDrafts';
 import { Markdown, useResolvedDark } from '../../markdown/Markdown';
-import { Ellipsis, ExternalLink, RotateCw, Search, Spinner, WrapText } from '../../ui/icons';
+import { Ellipsis, ExternalLink, GitCommitHorizontal, RotateCw, Search, Spinner, WrapText } from '../../ui/icons';
 import { LangIcon } from '../DiffPanel';
 import { openPath } from '../../../session/open';
 import { useFileMenu } from '../../ui/FileMenu';
@@ -26,8 +26,13 @@ import { delimitedSheet } from '../../../lib/previewTables';
 import { previewDocument } from '../../../lib/visualization';
 import { useLocalAssets } from '../../../lib/previewAssets';
 import { FileCode, type FileCodeHandle } from './FileCode';
+import { useBlame } from './FileBlame';
+import type { BlameLine } from '../../../lib/gitBlame';
 import { PreviewSwap } from '../PreviewSwap';
 import { FileCanvasPreview } from '../FileCanvasPreview';
+
+/** The blame gutter's rows while an edit is unsaved: one list, so typing doesn't draw the gutter again. */
+const NO_LINES: BlameLine[] = [];
 
 /** How often a shown file is read again while the window shows. */
 export const FILE_WATCH_MS = 2000;
@@ -57,6 +62,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
   const isRendered = isMarkdown || kind === 'html' || kind === 'table' || kind === 'canvas';
   const externalContent = kind === 'image' || kind === 'audio' || kind === 'video' || isBinaryPreviewPath(path);
   const wrap = useStore((s) => !!s.prefs.filesWrap);
+  // blame and word wrap take turns: the gutter's commit runs read best one row per line
+  const blameOn = useStore((s) => !!s.prefs.filesBlame) && !wrap;
   const { draft, saving } = useFileDraft(path);
   const [attempt, setAttempt] = useState(0);
   const previewRevision = attempt ? `${revision ?? ''}:reload${attempt}` : revision;
@@ -131,6 +138,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
   const text = draft?.text ?? source;
   const html = useLocalAssets(kind === 'html' && !showSource ? text : null, path, { refresh: reads, tag: sourceRevision });
   const codeShown = source != null && !externalContent && (!isRendered || showSource);
+  // read for the file as saved; an unsaved edit moves lines, so the gutter waits for the save
+  const blame = useBlame(path, blameOn && codeShown, source);
   // a draft begun from other text than the file now holds: an agent or another app wrote it meanwhile
   const stale = !!draft && source != null && draft.base !== source;
   const save = () =>
@@ -185,12 +194,27 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
             </button>
             <button
               className={`cp-tool ${wrap ? 'on' : ''}`}
-              onClick={() => setPrefs({ filesWrap: !wrap })}
+              onClick={() => setPrefs(wrap ? { filesWrap: false } : { filesWrap: true, filesBlame: false })}
               aria-label="Word wrap"
               aria-pressed={wrap}
               title="Word wrap"
             >
               <WrapText size={14} />
+            </button>
+            <button
+              className={`cp-tool ${blameOn ? 'on' : ''}`}
+              onClick={() => setPrefs(blameOn ? { filesBlame: false } : { filesBlame: true, filesWrap: false })}
+              aria-label="Blame"
+              aria-pressed={blameOn}
+              title={
+                blame && 'error' in blame
+                  ? `Blame: ${blame.error}`
+                  : blameOn && draft
+                    ? 'Blame shows after you save'
+                    : 'Blame: who last changed each line'
+              }
+            >
+              <GitCommitHorizontal size={14} />
             </button>
           </>
         )}
@@ -264,11 +288,18 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
           base={draft?.base ?? source}
           text={text}
           lang={lang}
-          dark={dark}
           wrap={wrap}
           line={line}
           endLine={endLine}
           onSave={save}
+          // while an edit is unsaved its lines have moved: the column stays, blank, so the code doesn't jump
+          blame={blame && 'lines' in blame ? (draft ? NO_LINES : blame.lines) : null}
+          root={cwd}
+          // go to definition into another file opens it beside the chat, as a cited file does (the pane store is read
+          // only then: the view itself needs none of it)
+          onOpenFile={(p) =>
+            void import('../../../store/panes').then((m) => m.openPaneTab('file', { path: p, cwd, title: fileName(p, isWin) }))
+          }
         />
       )}
     </div>

@@ -91,7 +91,7 @@ class ComputerHelper extends EventEmitter {
    */
   get installed() {
     if (this.connectTo) return true;
-    return this.platform === 'darwin' && this.exists(this.appPath);
+    return require('./computerPlatforms.cjs').computerSupport(this.platform).supported && this.exists(this.appPath);
   }
 
   /** What fixes a missing or outdated helper here (helperFix). */
@@ -140,7 +140,7 @@ class ComputerHelper extends EventEmitter {
         throw e;
       }
     }
-    if (this.platform !== 'darwin') throw new Error('computer use needs macOS');
+    require('./computerPlatforms.cjs').assertComputerSupport(this.platform);
     if (!this.exists(this.appPath))
       throw new Error(
         this.packaged

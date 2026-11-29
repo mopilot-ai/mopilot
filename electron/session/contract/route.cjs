@@ -4,12 +4,12 @@
 const { parseKind } = require('../../../shared/harnessKind.mjs');
 
 /**
- * The family a segment kind belongs to: 'codex', 'claude' or 'acp:<harness>' (no session suffix).
+ * The family a segment kind belongs to: 'codex', 'claude', 'acp:<harness>' or 'terminal:<agent>' (no session suffix).
  * @returns {import('../../../shared/harnessKind.mjs').HarnessFamily} throws for any other kind
  */
 function familyOf(kind) {
   const parsed = parseKind(kind);
-  if (!parsed || parsed.basic === '' || String(kind).split(':').length > 2)
+  if (!parsed || parsed.basic === '' || parsed.agent === '' || String(kind).split(':').length > 2)
     throw new Error(`Unknown harness kind: ${JSON.stringify(kind)}`);
   return parsed.family;
 }

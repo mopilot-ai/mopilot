@@ -5,6 +5,9 @@ import { climbFloor, EPOCH_MAX, leaseWins } from './momoHomeSafety.mjs';
 export const FIRST_HOME_VERSION = '0.4.60';
 /** The oldest Host release a client lets hold a home: every start says it (`minVersion`) and a Host older than it refuses with `host_too_old` (#5626), whatever the client made of its version. The first release with the signed-entitlement gate a home's grant goes through (#5506); raise it when a home needs more of its Host. */
 export const HOME_MIN_HOST_VERSION = '0.4.67';
+/** The oldest Host release this client asks for: `HOME_MIN_HOST_VERSION`, but never newer than the version of the app asking, whose own Host archives record that version (a checkout records its package version, older than any release). @param {unknown} ownVersion */
+export const homeMinFor = (ownVersion) =>
+  olderRelease(ownVersion, HOME_MIN_HOST_VERSION) ? /** @type {string} */ (ownVersion) : HOME_MIN_HOST_VERSION;
 /** How old a Host's reported version may be and still decide "holds none": longer ago, and it may have been updated and given a home since. */
 export const VERSION_FRESH_MS = 10 * 60_000;
 

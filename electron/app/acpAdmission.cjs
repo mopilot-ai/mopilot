@@ -45,7 +45,12 @@ function openAdmission({ common, app, killed, broadcastAll }) {
   for (const id of registry.installed.keys()) if (!common.ids.includes(id)) common.ids.push(id);
   common.resolveBin = (id) => (ACP_CATALOG[id]?.registry ? registry.resolve(id) : resolveBin(id));
   if (discoverBin) common.discoverBin = (id) => (ACP_CATALOG[id]?.registry ? undefined : discoverBin(id));
-  const admission = new Admission({ ...common, file: path.join(app.getPath('userData'), 'acp-admission.json'), killed });
+  const admission = new Admission({
+    ...common,
+    file: path.join(app.getPath('userData'), 'acp-admission.json'),
+    killed,
+    appVersion: app.getVersion(),
+  });
   admission.registry = registry;
   app.on('will-quit', () => registry.dispose());
   admission.onChange((list) => broadcastAll('acp:harnesses', list));

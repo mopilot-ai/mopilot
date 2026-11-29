@@ -39,6 +39,7 @@ const { discardWorktree } = require('../platform/discardWorktree.cjs');
 const { wireHostSchedules } = require('./hostSchedulesWiring.cjs');
 const { scheduledList } = require('./scheduledList.cjs');
 const { homeChannel } = require('./homeChannel.cjs');
+const { wireTriggers } = require('./triggersWiring.cjs');
 
 /**
  * A run's message. In an idle chat it starts now and its start is awaited, so a first send that fails is the run's
@@ -83,6 +84,7 @@ function createAutomations({
   let store; // assigned at startup, before any window or IPC handler uses it
   /** @type {ReturnType<typeof wireHostSchedules>} the tasks machines fire themselves (phase 2): assigned at startup, before the scheduler or any IPC handler uses it */
   let hostScheds;
+  /** @type {ReturnType<typeof wireTriggers>} */ let triggers; // the trigger watcher, assigned at startup
   /** Whether each harness family can run a task now: installed, signed in (the kill switch is checked first). */
   const USABLE = {
     // a harness being checked (its binary just changed) is waited for, not taken as unusable; an unattended run checks
@@ -114,12 +116,12 @@ function createAutomations({
     },
   };
   /** A basic harness runs only with its tool channel on (sage-mcp carries its tools). */
-  const NEEDS_CHANNEL = { acp: true, claude: false, codex: false };
-  /** Whether a harness can run a task now: installed, signed in, and not switched off remotely. */
+  const NEEDS_CHANNEL = { acp: true, claude: false, codex: false, terminal: false };
+  /** Whether a harness can run a task now: installed, signed in, not switched off remotely; a family with no check never (a terminal chat: no prompt reaches it). */
   async function harnessUsableForRun(kind, opts) {
     const family = familyOf(kind);
     if (killedReason(kind, isFlagEnabled, { needsChannel: NEEDS_CHANNEL[family] })) return false;
-    return USABLE[family](kind, opts);
+    return (await USABLE[/** @type {'codex' | 'claude' | 'acp'} */ (family)]?.(kind, opts)) ?? false;
   }
   /** How each harness family's windows learn of a chat a run made. */
   const ANNOUNCE = {
@@ -150,14 +152,12 @@ function createAutomations({
     // the runner names one of the three families
     ANNOUNCE[e.harness](e);
   }
-  /** Windows reload the Scheduled list; `by` names the chat that changed a task, for its toast. */
-  // a machine that fires its own tasks is sent its set again (electron/app/hostSchedulesWiring.cjs)
+  /** Windows reload the Scheduled list (`by` names the chat that changed a task); machines are sent their sets again (hostSchedulesWiring.cjs). */
   const changed = (e = {}) => (broadcastAll('automation:changed', e), hostScheds?.resync());
   /** The chat a tool call came from, when it owns the segment the call names. */
   const ownerOf = (ctx) => chatOwning(live.chats?.records, ctx);
   /** The harness a chat is on now: its last segment's. */
   const harnessOf = (chatId) => live.chats?.records.get(chatId)?.segments.at(-1)?.kind ?? null;
-
   /** Validate both attended entrypoints before starting, without replacing explicit run fields. */
   async function runAttended(task, options) {
     const explicit = task && typeof task === 'object' ? task : {};
@@ -166,7 +166,6 @@ function createAutomations({
       throw new Error(`Scheduled task "${explicit.id}" no longer exists.`);
     return automationRunner.run(explicit, options);
   }
-
   /** How main makes a chat with no window (platform/chatStart.cjs): for scheduled runs and for linked sessions alike. */
   function chatStartDeps() {
     return {
@@ -295,8 +294,7 @@ function createAutomations({
     });
     // tasks an older MoPilot wrote into the Codex app's folder for another harness move out, so it doesn't run them with Codex
     store.migrate().catch((e) => console.warn(`scheduled tasks: ${e?.message ?? e}`));
-    // on unless turned off: a time runs once wherever it runs, so there's no second scheduler to keep clear of
-    // (the older runSchedules, off by default to keep clear of the Codex app, is not read)
+    // on unless turned off: a time runs once wherever it runs (the older runSchedules, off by default, is not read)
     const enabled = () => readState().prefs?.schedulerOff !== true;
     /** A scheduled task's run started or failed to: the user is told. */
     const notifyRun = (chatId, task, o) => {
@@ -310,6 +308,7 @@ function createAutomations({
       });
     };
     hostScheds = wireHostSchedules({ live, store, ledger, dir: mopilotHome(), announce: announceRunChat, notify: notifyRun, changed });
+    triggers = wireTriggers({ live, store, ledger, runner: automationRunner, run, enabled, changed, ipcMain });
     // MoMo's routines (live.momoRoutines, electron/momo/routines.cjs) run in this one scheduler, beside the user's
     // tasks and apart from them: their runs, notices and skipped times go to MoMo's service
     const tasks = withMomoTasks(
@@ -448,6 +447,7 @@ function createAutomations({
       scheduler.tick().catch((e) => console.warn(`scheduled tasks: the check on wake failed: ${e?.message ?? e}`)),
     );
     hostScheds.start();
+    triggers.start();
   }
 
   /**

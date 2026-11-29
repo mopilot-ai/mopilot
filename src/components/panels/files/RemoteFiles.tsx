@@ -165,6 +165,10 @@ export function RemoteFilePreview({
         <>
           <RemoteText text={file.value.text} line={line} endLine={endLine} />
           {file.value.truncated && <div className="remote-file-note">Showing the start of the file ({sizeOf(file.value.size)}).</div>}
+          {/* a language server runs only beside a file on this Mac (docs/file-editor.md) */}
+          <div className="remote-file-note remote-file-server">
+            Language features (diagnostics, hover, go to definition) aren’t available for files on another machine.
+          </div>
         </>
       )}
     </div>

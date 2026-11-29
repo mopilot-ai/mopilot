@@ -15,7 +15,7 @@ import { momoUnavailable } from './settings/perUse';
 import { brainChangeNote } from './settings/brainNotes';
 import type { Account } from '../../harness/accounts';
 import { Popover, useAnchor } from '../ui/Popover';
-import { MenuList } from '../ui/MenuList';
+import { MenuList, useFlyoutHide } from '../ui/MenuList';
 import { ChevronDown } from '../ui/icons';
 import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
 import { BasicRows } from '../harnessPicker/BasicPicker';
@@ -91,6 +91,8 @@ export function BrainChip() {
   const enabled = useEnabledHarnesses();
   const a = useAnchor<HTMLButtonElement>();
   const [hover, setHover] = useState<{ h: HarnessId; el: HTMLElement; byKey?: boolean } | null>(null);
+  // the pointer on a basic harness or the effort row closes the flyout beside another row
+  const flyoutHide = useFlyoutHide(hover && !hover.byKey ? () => setHover(null) : null);
   const rows = useRef<Record<string, HTMLElement | null>>({});
   // the latest change's answer wins: an earlier one settling late never shows an older brain
   const seq = useRef(0);
@@ -207,7 +209,7 @@ export function BrainChip() {
         )}
       </Popover>
       <Popover anchor={a.anchor} open={a.open && !more} onClose={a.close} placement="top-end" className="picker">
-        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label="MoMo's brain">
+        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label="MoMo's brain" {...flyoutHide}>
           {enabled.map((id) => (
             <HarnessRow
               key={id}

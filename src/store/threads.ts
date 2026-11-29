@@ -97,6 +97,8 @@ const OPEN_IN: Record<HarnessFamily, (id: string) => Promise<void> | undefined> 
   codex: (id) => openCodexThread(id),
   claude: (id) => (get().runtime[id]?.loaded ? undefined : runtime().openClaudeThread(id)),
   acp: (id) => (get().runtime[id]?.loaded ? undefined : runtime().openAcpThread(id)),
+  // its view attaches to the terminal main owns: there is no history to read
+  terminal: () => undefined,
 };
 
 export async function openThread(id: string, attempt = 0): Promise<void> {
@@ -373,6 +375,7 @@ const OLDER_IN: Record<
   codex: { read: olderCodexTurns },
   claude: { read: (id, cursor) => runtime().loadOlderClaudeTurns(id, cursor), key: claudeTurnKey },
   acp: { read: (id, cursor) => runtime().loadOlderAcpTurns(id, cursor) },
+  terminal: null,
 };
 
 /** chat id -> the older page being read, so a second request (the chat opened again meanwhile) shares it */

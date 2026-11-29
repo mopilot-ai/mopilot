@@ -12,6 +12,7 @@ import { createPhoneSession } from '../../shared/remote/phoneSession.mjs';
 import { cleanupTarget, removePending } from '../../shared/remote/phoneCleanup.mjs';
 import { pairView } from './computerName';
 import * as accountApi from './platform/auth';
+import { signedInToken } from './accountToken';
 import { openVaultStorage } from './platform/vault';
 import { onForeground } from './platform/lifecycle';
 import { openPhoneSocket } from './platform/socket';
@@ -577,10 +578,8 @@ export function createMobileRuntime(
       if (owner === generation) publish({ user: null, phase: 'signedOut', error: null });
     },
     features: async () => (auth ? accountApi.accountFeatures(await auth.token()) : null),
-    async deleteAccount(confirm) {
-      if (!auth) throw new Error('Secure storage unavailable');
-      await accountApi.deleteAccount(await auth.token(), confirm);
-    },
+    momoEntitlement: async (hostId) => accountApi.momoEntitlement(await signedInToken(auth), hostId),
+    deleteAccount: async (confirm) => void (await accountApi.deleteAccount(await signedInToken(auth), confirm)),
     async pair(qr, name) {
       if (cleanupTask) throw new Error('Pair cleanup is in progress');
       disconnect();

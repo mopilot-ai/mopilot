@@ -23,7 +23,11 @@
     "instructionFiles.cjs",
     "quirks/index.cjs",
     "routeReader.cjs",
-    "versions.cjs"
+    "versions.cjs",
+    "terminalTurns.cjs",
+    "terminal/chats.cjs",
+    "terminal/store.cjs",
+    "terminal/hooks.cjs"
   ],
   "mayImport": [
     "L0",

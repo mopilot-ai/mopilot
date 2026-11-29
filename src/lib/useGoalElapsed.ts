@@ -4,7 +4,7 @@ import type { ChatGoal } from '../../shared/model/store';
 import { type GoalClock, goalElapsedMs } from './goalClock';
 import { visiblePoll } from './visiblePoll';
 
-/** Only time-based active goals subscribe; round-based goals and stopped goals retain their reported progress. */
+/** Only active goals subscribe; a goal that is not running keeps the time it reported. */
 export function useGoalElapsed(chatId: string, goal: ChatGoal, clock: GoalClock | undefined): number {
   const active = !!clock;
   const clockId = useId();

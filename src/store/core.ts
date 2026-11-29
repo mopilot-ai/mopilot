@@ -14,6 +14,7 @@ import { codexAgentTurnsChanged } from './codexAgents';
 import { setStreamBatch } from '../lib/streamNotifications';
 import { touched } from '../lib/chatActivity';
 import { NO_SPLIT, visibleChats } from './split';
+import { saveDraft } from './draftSave';
 import {
   DEFAULT_PREFS,
   type Attachment,
@@ -369,6 +370,5 @@ function firstLine(s: string) {
 export function setDraft(key: string, d: { text: string; attachments: Attachment[]; goal?: boolean }) {
   const previous = get().drafts[key];
   set((s) => ({ drafts: { ...s.drafts, [key]: d } }));
-  if (d.attachments.some((a) => a.kind === 'audio') || previous?.attachments.some((a) => a.kind === 'audio'))
-    native.speech.draft(key, d).catch((e) => toast(`Could not save audio draft: ${errorText(e)}`, 'error'));
+  saveDraft(key, d, previous, (e) => toast(`Could not save the draft: ${errorText(e)}`, 'error'));
 }

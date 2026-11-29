@@ -35,3 +35,33 @@ test('clear is intercepted before xterm and exactly one owner handles native men
     true,
   );
 });
+
+test('split, close and focus keys reach the terminal’s owner by id; a terminal without one keeps them for its shell', () => {
+  const ran: string[] = [];
+  const press = (init: any, handles?: (id: string) => boolean, platform = 'darwin') =>
+    terminalShortcut(
+      new window.KeyboardEvent('keydown', { cancelable: true, ...init }) as unknown as KeyboardEvent,
+      {},
+      (id) => ran.push(id),
+      platform,
+      handles,
+    );
+  assert.equal(press({ key: 'd', code: 'KeyD', metaKey: true }), false);
+  assert.equal(press({ key: 'w', code: 'KeyW', metaKey: true, shiftKey: true }), false);
+  assert.equal(press({ key: ']', code: 'BracketRight', metaKey: true, altKey: true }), false);
+  // focus steps repeat while held; a split does not
+  assert.equal(press({ key: '[', code: 'BracketLeft', metaKey: true, altKey: true, repeat: true }), false);
+  assert.equal(press({ key: 'd', code: 'KeyD', metaKey: true, repeat: true }), false);
+  assert.deepEqual(ran, ['split-terminal-right', 'close-terminal-pane', 'next-terminal-pane', 'prev-terminal-pane']);
+  // off macOS Ctrl+D is the shell's end of input; Ctrl+Shift+D splits
+  ran.length = 0;
+  assert.equal(press({ key: 'd', code: 'KeyD', ctrlKey: true }, undefined, 'win32'), true);
+  assert.equal(press({ key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }, undefined, 'linux'), false);
+  assert.equal(press({ key: '_', code: 'Minus', altKey: true, shiftKey: true }, undefined, 'win32'), false);
+  assert.deepEqual(ran, ['split-terminal-right', 'split-terminal-down']);
+  // a terminal with no split owner (a sign-in, a harness install log) leaves ⌘D to its program
+  assert.equal(
+    press({ key: 'd', code: 'KeyD', metaKey: true }, (id) => id === 'clear-terminal'),
+    true,
+  );
+});

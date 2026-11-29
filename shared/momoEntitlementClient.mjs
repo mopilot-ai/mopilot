@@ -1,5 +1,5 @@
 // What a Mac or phone does to keep a Host's MoMo access backed by the server-signed entitlement (#5474): hold the token made for that Host, fetch a new one when it is missing or has under 18 hours left, and put it into the `host.momoGrant` it sends. One implementation for both clients; the fetch (the account service call) is theirs.
-import { ENTITLEMENT_REFRESH_BELOW_MS } from './host/momoEntitlement.mjs';
+import { ENTITLEMENT_REFRESH_BELOW_MS } from './host/momoEntitlementTimes.mjs';
 
 /**
  * @param {object} o

@@ -299,6 +299,8 @@ function createLifecycle({
       telemetry?.persist();
       server.stop();
       live.acpHost?.closeAll();
+      // before the ptys go: a terminal chat's agent ending at quit is not said as finished
+      live.terminalChats?.closeAll();
       pty.killAll();
       live.computerUse?.stop();
       live.devPreviews?.stopAll({ preserveSaved: true });

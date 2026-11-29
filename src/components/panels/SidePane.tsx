@@ -14,13 +14,13 @@ import { OutputsPanel } from './OutputsPanel';
 import { UsagePanel } from './UsagePanel';
 import { BrowserPanel } from './BrowserPanel';
 import { ArtifactPanel } from './ArtifactPanel';
-import { TermView } from './TerminalPanel';
+import { TerminalSplit } from './TerminalSplit';
 import { recheckClaude } from '../../session/harness/claude';
 import { Composer } from '../composer/Composer';
 import { ThreadView } from '../thread/ThreadView';
 import { TasksTab } from '../tasks/TasksTab';
 import { chatOf } from '../../store/chats';
-import { closePaneTab, openChanges } from '../../store/panes';
+import { closePaneTab, openChanges, setTerminalLayout } from '../../store/panes';
 import { frontTab, inView, paneLayer, viewChats } from '../../lib/agentTabs';
 import { usePaneSpring } from './usePaneSpring';
 import { startEdgeDrag } from '../../lib/edgeDrag';
@@ -226,7 +226,7 @@ export function SidePane({
               {t.kind === 'artifact' && <ArtifactPanel tab={t} shown={!hidden && visible} signedIn={claudeSignedIn} />}
               {t.kind === 'terminal' && (
                 <div className="pane-term">
-                  <TermView
+                  <TerminalSplit
                     tab={{
                       id: t.id,
                       cwd: t.cwd ?? cwd,
@@ -236,8 +236,13 @@ export function SidePane({
                       signIn: t.signIn,
                       env: t.env,
                     }}
+                    layout={t.termLayout}
+                    focused={t.termFocus}
                     visible={!hidden && visible}
-                    onExit={() => (closePaneTab(t.id), t.title === 'claude auth login' && void recheckClaude())}
+                    onLayout={(termLayout, termFocus) => setTerminalLayout(t.id, termLayout, termFocus)}
+                    onExit={() => closePaneTab(t.id)}
+                    onPaneExit={(pane) => pane === t.id && t.title === 'claude auth login' && void recheckClaude()}
+                    onClose={() => closePaneTab(t.id)}
                   />
                 </div>
               )}

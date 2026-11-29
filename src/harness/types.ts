@@ -40,11 +40,14 @@ export const claudeThreadId = (sessionId: string) => {
 };
 /** Basic-tier chats over ACP are 'acp:<harness>:<id>'. */
 export const isAcpThread = (id: string | null | undefined) => !!id && id.startsWith('acp:');
+/** A terminal segment (an agent's own CLI in a terminal, docs/terminal-chats.md) is 'terminal:<agent>:<id>'. */
+export const isTerminalThread = (id: string | null | undefined) => !!id && id.startsWith('terminal:');
 /** Which list a chat belongs to: the list of that harness checks its saved rows (store/sidebarSnapshot.ts). */
-export const isCodexThread = (id: string) => !isAcpThread(id) && ownerOf(id) === 'codex';
 export const isClaudeThread = (id: string) => ownerOf(id) === 'claude';
+/** A Codex thread: none of the other families' own spellings, and no Claude record (ownership.ts). */
+export const isCodexThread = (id: string) => !isAcpThread(id) && !isTerminalThread(id) && !isClaudeThread(id);
 /** Codex records a chat's pull request; Claude and ACP chats have none to show. */
-export const hasThreadPullRequest = (id: string) => !isAcpThread(id) && ownerOf(id) === 'codex';
+export const hasThreadPullRequest = (id: string) => isCodexThread(id);
 export const acpHarnessOf = (id: string | null | undefined) => (isAcpThread(id) ? id!.split(':')[1] : null);
 /**
  * Whether a turn belongs to the chat's current segment. Edit (revert or rewind) only reaches back

@@ -5,6 +5,8 @@ export function speechMock(transcribe: (...args: any[]) => any = async () => ({ 
     finishTransfer: async () => undefined,
     drafts: async () => ({}),
     draft: async () => undefined,
+    textDrafts: async () => ({}),
+    textDraft: async () => undefined,
     begin: async () => 'capture',
     current: async () => true,
     end: async () => undefined,

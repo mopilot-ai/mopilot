@@ -9,6 +9,7 @@ import { openChatFrom } from '../../session/openChat';
 import { sendOrDraft } from '../../store/send';
 import { toastFailure } from '../../store/core';
 import { PullRequestIcon } from '../markdown/PullRequestIcon';
+import { pullRequestHostName, pullRequestMark } from '../../../shared/pullRequest.mjs';
 import styles from './prInbox.module.css';
 
 /** What answering a session's question from the tray did. */
@@ -33,7 +34,8 @@ export function InboxRowItem({
 }) {
   const pr = row.pr;
   const number = pr?.number ?? Number(row.url.split('/').at(-1));
-  const title = pr?.title ?? `Pull request #${number}`;
+  const label = `${pullRequestMark(row.url)}${number}`;
+  const title = pr?.title ?? `Pull request ${label}`;
   const openSession = (e: MouseEvent) => {
     onDone();
     openChatFrom(e, row.chatId);
@@ -44,11 +46,15 @@ export function InboxRowItem({
         <PullRequestIcon state={pr?.state ?? 'open'} size={15} />
       </span>
       {/* the whole title on hover: the row cuts a long one */}
-      <button className={styles.title} title={`${title}\nOpen #${number} on GitHub`} onClick={() => openLink(row.url)}>
+      <button
+        className={styles.title}
+        title={`${title}\nOpen ${label} on ${pullRequestHostName(row.url)}`}
+        onClick={() => openLink(row.url)}
+      >
         {title}
       </button>
       <span className={styles.meta}>
-        <span className={styles.num}>#{number}</span>
+        <span className={styles.num}>{label}</span>
         <span aria-hidden="true">·</span>
         {row.session ? (
           <button className={styles.session} title="Open the session" onClick={openSession}>

@@ -14,4 +14,6 @@ export const HARNESS_DOWN: Record<HarnessFamily, { down: (s: AppState) => boolea
   codex: { down: (s) => s.conn === 'error', restart: restartCodex },
   claude: { down: () => false, restart: null },
   acp: { down: () => false, restart: null },
+  // a terminal chat's agent is started from its own view, which says when it exited
+  terminal: { down: () => false, restart: null },
 };

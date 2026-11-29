@@ -117,7 +117,7 @@ export const interpolateColor = (value: number, input: number[], output: string[
 export const useReducedMotion = () => !!(globalThis as any).__phoneReduceMotion;
 /** A CSS-transition curve, kept as data for a test to read. */
 export const cubicBezier = (...points: number[]) => ({ cubicBezier: points });
-export const Easing = { bezier: (...points: number[]) => ({ bezier: points }) };
+export const Easing = { bezier: (...points: number[]) => ({ bezier: points }), linear: (t: number) => t };
 /** Children mounted with the list do not run their entrance; a test reads that the list asked for it. */
 export const LayoutAnimationConfig = ({ children, skipEntering }: any) => (
   <div data-skip-entering={skipEntering ? 'true' : undefined}>{children}</div>

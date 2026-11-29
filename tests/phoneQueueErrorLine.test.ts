@@ -175,4 +175,7 @@ test('A: Try again sends the last message once more, shows it as sent, and takes
   assert.equal(line, 'This chat is not open on the Mac.');
   refuse('plain words');
   assert.equal(line, 'plain words');
+  // a runtime code is worded, never shown
+  refuse(new Error('INVALID_STATE_ERR'));
+  assert.equal(line, "Couldn't reach your computer. Try again.");
 });

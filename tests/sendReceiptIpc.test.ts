@@ -141,6 +141,7 @@ test('real session registration keeps every direct fixture consumer in the contr
     'tests/acpFormWiring.test.ts',
     'tests/automationUpdateIpc.test.ts',
     'tests/automationsMomoTasks.test.ts',
+    'tests/automationsTriggers.test.ts',
     'tests/controlMatrixChromeGroups.test.ts',
     'tests/harnessNamedCopy.test.ts',
     'tests/moduleBoundaries.test.ts',

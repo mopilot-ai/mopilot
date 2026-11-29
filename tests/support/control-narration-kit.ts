@@ -33,7 +33,11 @@ export async function controlNarrationFixture({ realImages = false } = {}) {
   const id = (p: any) => p;
   const nul = () => null;
   // acpHarnessOf: a linked session's card reads its tokens through src/store/contextUsage.ts
-  const acpTypes = { isAcpThread: (x: string) => x.startsWith('acp:'), acpHarnessOf: nul };
+  const acpTypes = {
+    isAcpThread: (x: string) => x.startsWith('acp:'),
+    isTerminalThread: (x: string) => x.startsWith('terminal:'),
+    acpHarnessOf: nul,
+  };
   /** Stubs for what Items.tsx and TitleBar.tsx import; anything not here is the real file. */
   // the real keyboard activation of the title bar's tabs, loaded before its module is stubbed
   const { onActivate, cancelOnEscape } = await import('../../src/lib/focus.ts');

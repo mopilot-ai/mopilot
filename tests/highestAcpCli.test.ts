@@ -127,6 +127,37 @@ test('ACP admission and a new agent use the same highest copy behind PATH, even 
   assert.equal(binaries.resolveBin('kimi'), null, 'test overrides never fall through to the real machine');
 });
 
+test('Antigravity ranks server copies only among themselves, and agy copies only when no server is installed', {
+  skip: process.platform === 'win32',
+}, async (t) => {
+  const dir = scratch(t);
+  // the known user folders (~/.local/bin, where agy installs) are this scratch home's, not this machine's
+  const home = process.env.HOME;
+  process.env.HOME = path.join(dir, 'home');
+  t.after(() => {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+  });
+  // the two programs number their versions apart: an older or unreadable server still beats any agy
+  const old = install(path.join(dir, 'server-old'), 'agy_acp_server.par', '1.4.3');
+  const unreadable = install(path.join(dir, 'server-unreadable'), 'agy_acp_server', null);
+  const cliOld = install(path.join(dir, 'cli-old'), 'agy', '1.4.7');
+  const cliNew = install(path.join(dir, 'cli-new'), 'agy', '1.5.18');
+  const binaries = createHighestBasic({ manualOf: () => undefined, which, env: childEnv });
+  const pick = async (...bins: string[]) => {
+    process.env.PATH = bins.map((p) => path.dirname(p)).join(path.delimiter);
+    await binaries.discoverBin('antigravity');
+    return binaries.resolveBin('antigravity');
+  };
+  assert.equal(await pick(cliNew, old), old);
+  assert.equal(await pick(cliOld, cliNew, unreadable), unreadable);
+  const newer = install(path.join(dir, 'server-new'), 'agy_acp_server', '1.5.2');
+  assert.equal(await pick(cliNew, old, newer), newer, 'the newest server among servers');
+  assert.equal(await pick(cliOld, cliNew), cliNew, 'the newest agy when no server is installed');
+  assert.equal(await pick(cliOld), cliOld);
+  assert.equal(await pick(path.join(dir, 'none', 'x')), null);
+});
+
 test('the first ACP send adopts only a warm process for the selected installation', async (t) => {
   const dir = scratch(t);
   const first = install(path.join(dir, 'first'), 'goose', '1.0.0');

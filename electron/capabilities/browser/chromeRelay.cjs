@@ -27,6 +27,7 @@ const { EventEmitter } = require('node:events');
 const { noteIgnored, messageOf } = require('../../ignored.cjs');
 const { ToolError } = require('../contract/registry.cjs');
 const { acceptWebSocket } = require('./wsServer.cjs');
+const { transferFiles, transferRefusal } = require('./pageFileTransfer.cjs');
 const { mayAct, stopped, unguarded } = require('../contract/actionGuard.cjs');
 const {
   ChromeLink,
@@ -58,20 +59,8 @@ const notConnected = (ms) =>
     'not_connected',
   );
 const staleTurn = () => new ToolError('This browser step belongs to a turn that already ended, so it was not run in Chrome.', 'stale_turn');
-/**
- * What a file upload Chrome refused for want of file access says: which extension needs "Allow access to file URLs"
- * (the one serving this connection, never another), so the agent relays the right fix (bu3: the Codex plugin's own
- * hint named the ChatGPT extension while MoPilot's served). Other refusals pass through as they are.
- * @param {unknown} error what the command failed with
- * @param {string} extension the extension as chrome://extensions lists it
- */
-function fileAccessRefusal(error, extension) {
-  if (!/\bNot allowed\b/.test(messageOf(error))) return error;
-  return new ToolError(
-    `Chrome refused to attach the file because the ${extension} extension can't read files on this computer. To enable file upload, open chrome://extensions in Chrome, click Details under "${extension}", and turn on "Allow access to file URLs"; then try the upload again.`,
-    'file_access',
-  );
-}
+/** Whether Chrome refused a file upload because the extension may not read local files. */
+const fileAccessRefused = (error) => /\bNot allowed\b/.test(messageOf(error));
 
 class ChromeRelay extends EventEmitter {
   /**
@@ -349,14 +338,28 @@ class ChromeRelay extends EventEmitter {
   }
 
   /**
+   * Whether Chrome shows this extension "Allow access to file URLs". It shows it only to an extension that asks for site
+   * access: the Playwright Extension does, MoPilot's own asks for none (#5871).
+   */
+  get fileAccessSwitch() {
+    return this.extensionName !== 'MoPilot';
+  }
+
+  /**
    * A CDP command on a tab, or on a child session of it (a cross-origin frame). A file upload Chrome refuses for
-   * want of file access says which extension to give it (fileAccessRefusal).
+   * want of file access hands the files to the page over the same connection instead (pageFileTransfer.cjs, #5871);
+   * when that fails too, the error names the extension that serves the chat and, where Chrome shows it, its switch.
    */
   cdp(tok, { tabId, sessionId = '' }, method, params = {}) {
-    const sent = this.command(tok, 'chrome.debugger.sendCommand', [sessionId ? { tabId, sessionId } : { tabId }, method, params], tabId);
+    const debuggee = sessionId ? { tabId, sessionId } : { tabId };
+    const send = (m, p) => this.command(tok, 'chrome.debugger.sendCommand', [debuggee, m, p], tabId);
+    const sent = send(method, params);
     if (method !== 'DOM.setFileInputFiles') return sent;
     return sent.catch((error) => {
-      throw fileAccessRefusal(error, this.extensionName);
+      if (!fileAccessRefused(error)) throw error;
+      return transferFiles(send, params).catch((e) => {
+        throw transferRefusal(e, this.extensionName, this.fileAccessSwitch);
+      });
     });
   }
 

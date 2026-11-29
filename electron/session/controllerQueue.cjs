@@ -7,6 +7,7 @@ const { ignoring } = require('../ignored.cjs');
 const { guardSend, carryInputGuard } = require('./contract/inputGuard.cjs');
 const { deliverFamily, whyWaits } = require('./familyDelivery.cjs');
 const { sameTurn, activeCompaction, holdCompaction, restoreCompaction, guardCompaction } = require('./compactionQueue.cjs');
+const { promoteReady } = require('./queueJournal.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
 
@@ -133,6 +134,9 @@ class ControllerQueue extends ControllerEvents {
     // a chat a Switch host is moving keeps its queue for the move (electron/host/remoteSendRebase.cjs)
     const held = () =>
       !!(this.remote.moving?.(chatId) || folderMutation(this, chatId) || voiceWriter(this, chatId) || activeCompaction(this, chatId));
+    // a message kept from before a restart waits for the user's review, never in front of what was queued since (queueJournal.cjs)
+    const promoted = promoteReady(this.state.get(chatId).queue);
+    if (promoted) this.state.patch(chatId, { queue: promoted });
     const next = this.state.takeNext(chatId, held);
     if (!next) return;
     // Peer deliveries own their failure/recovery record; ordinary input must stay queued.

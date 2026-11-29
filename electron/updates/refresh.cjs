@@ -9,7 +9,7 @@ async function refreshUpdate(updater) {
   const staged = updater.state.available;
   if (updater.refreshing || updater.installWork || updater.nativeOperation || !staged || !parseExactVersion(staged.version))
     return updater.state;
-  if (!updater.manual && !app.isInApplicationsFolder()) return updater.state;
+  if (process.platform === 'darwin' && !app.isInApplicationsFolder()) return updater.state;
   const context = updater.context();
   const live = () => updater.current(context) && updater.state.available === staged && !updater.installWork;
   updater.refreshing = true;

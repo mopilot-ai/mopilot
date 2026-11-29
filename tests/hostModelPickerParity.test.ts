@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import './support/dom.ts';
-import { $, $$, click, mockTsx, mount } from './support/composer-kit.ts';
+import { $, $$, click, mockTsx, mount, mouse } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 import { fakeNative } from './support/ports/native.ts';
 import { installNative } from '../src/lib/native.ts';
@@ -134,5 +134,24 @@ test('L38: the model-picker shortcut opens the machine chat picker, on the harne
     assert.equal($$('.hp-row').length, 3, 'a model the machine no longer has opens on the harness list');
   } finally {
     await gone.unmount();
+  }
+});
+
+test('the pointer resting on Manage harnesses… closes the open flyout, as on This Mac (useFlyoutHide)', async () => {
+  reset();
+  const m = await mount(withShell(h(HostModelPicker, { threadId: null, hostId: 'box' })));
+  try {
+    await click($('button[aria-label="Select model"]'));
+    await click(listButton());
+    await mouse(rowOf('Custom'), 'mousemove');
+    const flyout = () => $('[role=menu][aria-label="Custom"]');
+    assert.ok(flyout());
+    const manage = $$('.hp-harnesses .menu-item').find((r) => r.textContent === 'Manage harnesses…')!;
+    await mouse(manage, 'mousemove');
+    await act(() => new Promise<void>((r) => setTimeout(r, 200)));
+    assert.equal(flyout(), null);
+    assert.equal(rowOf('Custom').getAttribute('aria-expanded'), 'false');
+  } finally {
+    await m.unmount();
   }
 });

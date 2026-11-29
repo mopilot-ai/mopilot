@@ -28,6 +28,8 @@ const fx = {
   deleteError: null as unknown,
   /** the user's machines as main lists them (useHostMachines); none: no Runs on field */
   machines: [] as any[],
+  /** what the trigger watcher last saw of each task (native.automation.triggerStatus) */
+  watch: {} as Record<string, any>,
 };
 const { createElement: h, Fragment, act } = await import('react');
 const calls: any[] = [];
@@ -144,6 +146,7 @@ installNativeStub({
       return fx.runs[id] ?? [];
     },
     apps: async () => (calls.push(['apps']), fx.appsState),
+    triggerStatus: async (id: string) => (calls.push(['triggerStatus', id]), fx.watch[id] ?? {}),
     onChanged: (cb: () => void) => {
       changedListeners.add(cb);
       return () => changedListeners.delete(cb);

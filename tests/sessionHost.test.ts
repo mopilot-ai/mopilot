@@ -247,6 +247,18 @@ test('setTitle names the chat on its own harness and keeps the link’s title in
   await assert.rejects(s.host.setTitle('alpha', 'x'), /Session alpha is no longer available/);
 });
 
+test('setTitle names a terminal chat with its terminal, and says when main has no such terminal', async () => {
+  const s = setup();
+  s.records.set('tm', { segments: [{ kind: 'terminal:aider' }], meta: {}, updatedAt: 1 });
+  s.live.controller.ref = () => ({ kind: 'terminal:aider', id: 't1', key: 'terminal:aider:t1' });
+  const renamed: any[] = [];
+  s.live.terminalChats = { rename: (key: string, title: string) => (renamed.push([key, title]), key === 'terminal:aider:t1') };
+  await s.host.setTitle('tm', 'Fix it');
+  assert.deepEqual(renamed, [['terminal:aider:t1', 'Fix it']]);
+  s.live.controller.ref = () => ({ kind: 'terminal:aider', id: 'gone', key: 'terminal:aider:gone' });
+  await assert.rejects(s.host.setTitle('tm', 'x'), /Session tm is no longer available/);
+});
+
 test('unarchive restores the chat, tells the windows, and keeps Codex’s own archive in step without depending on it', async () => {
   const s = setup();
   await s.host.unarchive('cx');

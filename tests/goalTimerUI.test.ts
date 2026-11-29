@@ -5,6 +5,7 @@ import { act, createElement, f, mount, original, resetGoalSessions, setGoalSnaps
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useGoalElapsed } from '../src/lib/useGoalElapsed.ts';
+import { updateGoalClock } from '../src/lib/goalClock.ts';
 import { useSession } from '../src/store/session/useSession.ts';
 import type { ChatGoal } from '../src/store/types.ts';
 import { window } from './support/dom.ts';
@@ -220,9 +221,11 @@ test('goal clocks follow their owners and Strict Mode releases every poll while 
   await act(() => t.mock.timers.tick(1000));
   goal = { ...goal, claude: { iterations: 3, lastReason: null, limit: 30 } };
   await render();
+  // a Claude goal's clock is the wall time since it was set (createdAt, in seconds), and it ticks too
+  assert.equal(last!, Math.floor(Date.now() / 1000) - 2);
   const rendered = last!;
   await act(() => t.mock.timers.tick(10_000));
-  assert.equal(last!, rendered);
+  assert.equal(last!, rendered + 10);
   goal = { ...goal, claude: undefined };
   await render();
   assert.equal(last!, 20);
@@ -237,9 +240,41 @@ test('goal clocks follow their owners and Strict Mode releases every poll while 
   assert.equal(clear.mock.callCount(), interval.mock.callCount());
 });
 
-test('round-based progress remains rounds while time passes', async (t) => {
+test("a Claude goal's pill counts the time since it was set, as the CLI's own indicator does", async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
-  const m = await mount(t, { ...original, status: 'active', claude: { iterations: 3, lastReason: null, limit: 30 } });
+  const m = await mount(t, { ...original, status: 'active', createdAt: 1000 - 30, claude: { iterations: 3, lastReason: null, limit: 30 } });
+  assert.equal(m.pill().textContent, '30s');
   await act(() => t.mock.timers.tick(10_000));
-  assert.equal(m.pill().textContent, '3 turns');
+  assert.equal(m.pill().textContent, '40s');
+  // a later snapshot of the same goal (another round) keeps the clock
+  f.goal = { ...f.goal, claude: { iterations: 4, lastReason: 'not yet', limit: 30 } };
+  await m.render();
+  assert.equal(m.pill().textContent, '40s');
+  // a goal set again starts over
+  f.goal = { ...f.goal, createdAt: 1010 };
+  await m.render();
+  assert.equal(m.pill().textContent, '0s');
+});
+
+test("a Claude goal's clock: wall time since it was set, kept across its snapshots, never a Codex clock", (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const claude = { ...original, status: 'active' as const, createdAt: 990, claude: { iterations: 1, lastReason: null, limit: null } };
+  const clock = updateGoalClock(undefined, claude)!;
+  assert.deepEqual(clock, {
+    threadId: 'native-1',
+    createdAt: 990,
+    startedAt: 1_000_000,
+    reported: 0,
+    ms: 10_000,
+    at: 1_000_000,
+    wall: true,
+  });
+  assert.equal(updateGoalClock(clock, { ...claude, claude: { iterations: 2, lastReason: 'no', limit: null } }), clock);
+  // an old snapshot with no set time counts from now
+  assert.equal(updateGoalClock(undefined, { ...claude, createdAt: undefined as unknown as number })!.ms, 0);
+  // the same goal reported by Codex starts its own clock from what Codex reported
+  const codex = updateGoalClock(clock, { ...claude, claude: undefined, timeUsedSeconds: 4 })!;
+  assert.equal(codex.wall, undefined);
+  assert.equal(codex.ms, 4000);
+  assert.equal(updateGoalClock(clock, { ...claude, status: 'stopped' }), undefined);
 });

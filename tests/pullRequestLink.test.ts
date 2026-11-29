@@ -67,6 +67,16 @@ test("the reference keeps the link's casing of owner and repository", async () =
   await v.unmount();
 });
 
+test('a GitLab merge request’s chip names its whole project path and !number, from a message’s link', async () => {
+  const lab = 'https://gitlab.com/grp/sub/app/-/merge_requests/7';
+  const v = await render(chip({ url: lab, href: 'https://gitlab.com/Grp/Sub/App/-/merge_requests/7' }));
+  assert.equal(v.$('.md-pr-chip-ref')!.textContent, 'Grp/Sub/App!7');
+  await v.unmount();
+  const m = await render(h(Markdown, { text: `See ${lab}.`, cwd: '/repo' }));
+  assert.equal(m.$('.md-pr-chip-ref')?.textContent, 'grp/sub/app!7');
+  await m.unmount();
+});
+
 test('a dated reply opens a moved PR with its original query and anchor, and a current reply keeps the reused name', async () => {
   const original = 'https://github.com/mopilot-ai/mopilot/pull/1';
   const moved = 'https://github.com/mopilot-ai/mopilot-internal/pull/1';

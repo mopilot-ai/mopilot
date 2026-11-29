@@ -1,11 +1,16 @@
 // The directory and host tools in main (request_directory, change_directory, propose_branch, open_in_editor, reveal_path,
-// request_keep_awake, get_storage_usage, clean_up_worktrees, discard_kept_worktree, sync_with_base_branch): what they read
+// request_keep_awake, get_storage_usage, clean_up_worktrees, discard_kept_worktree, sync_with_base_branch, the Linear
+// tools linear_get_issue, linear_comment, linear_set_state, and the Jira tools jira_get_issue, jira_comment,
+// jira_transition): what they read
 // of the chats and the app, the keep-awake hold that ends with a chat's turn, stop, crash, deletion or archive, and the
 // card (kind hostAsk) they put in front of the user. Nothing here needs a window: a chat with none open gets the same tools.
 const fs = require('node:fs');
 const { registerDirectoryTools } = require('../capabilities/tools/directoryTools.cjs');
 const { registerHostActionTools } = require('../capabilities/tools/hostActionTools.cjs');
 const { registerWorktreeTools } = require('../capabilities/tools/worktreeTools.cjs');
+const { registerLinearTools } = require('../capabilities/tools/linearTools.cjs');
+const { registerJiraTools } = require('../capabilities/tools/jiraTools.cjs');
+const { currentLinear, currentJira } = require('../platform/startSource.cjs');
 const { createSessionFolders } = require('../capabilities/tools/sessionFolders.cjs');
 const { createDirectoryGrant } = require('../session/directoryGrant.cjs');
 const { KeepAwake, IDLE_MS } = require('../platform/keepAwake.cjs');
@@ -107,6 +112,8 @@ function registerHostTools({ live, owner, projectOf, prefs, hostApi, gitPlatform
       idleMinutes: Math.round(IDLE_MS / 60_000),
     }),
     registerWorktreeTools(registry, { owner, storage, sessionFolders, ask, git, worktreeInfo: (p) => gitPlatform.worktreeInfo(p) }),
+    registerLinearTools(registry, { owner, linear: currentLinear, ask }),
+    registerJiraTools(registry, { owner, jira: currentJira, ask }),
   ];
   // a hold ends with its turn, its idle time, or the chat: whichever harness the chat is on
   const { controller } = live;

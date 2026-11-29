@@ -30,7 +30,7 @@ import {
 import { agentOfKind, dropMachineSwitch, switchMachineChat } from '../../store/machineChatSwitch';
 import { setSession, useSessionField } from '../../store/session/useSession';
 import { Popover, useAnchor } from '../ui/Popover';
-import { MenuList, MenuRow } from '../ui/MenuList';
+import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
 import { ChevronDown, ChevronRight } from '../ui/icons';
 import { EffortPanel } from '../harnessPicker/EffortPanel';
 import { BasicBadge, BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
@@ -104,6 +104,8 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
     },
   });
   const [hover, setHover] = useState<{ id: string; el: HTMLElement; byKey?: boolean } | null>(null);
+  // the pointer on Manage harnesses… or the back row closes the flyout beside another row
+  const flyoutHide = useFlyoutHide(hover && !hover.byKey ? () => setHover(null) : null);
   const rows = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
     if (!list) setHover(null);
@@ -231,6 +233,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           style={{ width: 300 }}
           label="Harness"
           onBack={selected.model && !selected.unavailable ? () => setList(false) : undefined}
+          {...flyoutHide}
         >
           {selected.model && !selected.unavailable && (
             <MenuRow bare className="hp-head hp-back" onClick={() => setList(false)}>

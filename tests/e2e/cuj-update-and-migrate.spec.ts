@@ -5,6 +5,7 @@
 // Composer drafts are kept for the app's run only (docs/composer-goal.md); the 0.2.0 data format is persist-migration.spec.ts.
 // Then the restart itself (#1832, #1835), with fixtures/update-hook.cjs standing in for Squirrel: Restart to update and
 // the stealth restart (after ten idle, unfocused minutes, on the hook's clock) both reopen the chat the window showed.
+// e2e-lane: windows — a core journey the release runs on Windows (scripts/e2e-own-runner.mjs WINDOWS_LANE_SPEC)
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -18,8 +19,12 @@ import { standaloneNewChat } from './fixtures/sidebar';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { settingsEntry } from './fixtures/settings';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a minimized window needs a window manager, which the Linux runner’s virtual display has none of');
+// needs a Mac or Windows, so the PR check runs it on its macOS runner and win-e2e.yml and the release's Windows lane run it
+// too (scripts/e2e-own-runner.mjs MAC_AND_WINDOWS_SPEC)
+test.skip(
+  process.platform !== 'darwin' && process.platform !== 'win32',
+  'a minimized window needs a window manager, which the Linux runner’s virtual display has none of',
+);
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });

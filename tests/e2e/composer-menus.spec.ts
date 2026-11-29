@@ -1,6 +1,7 @@
 // The composer's permissions menu and model picker on both first-class harnesses (WP7-10, D-27, A17):
 // anchors with the native name and the one-line difference, a Read-only row, and the model picker's
-// model changes automatically becoming the new-chat default.
+// model changes automatically becoming the new-chat default, and the harness list closing a models flyout
+// when the pointer rests on a row that opens none.
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 
@@ -58,4 +59,28 @@ test('permissions menu and model picker on a Claude chat; model defaults', async
   await expect(page.locator('.effort-model')).toContainText('Claude Code');
   await expect(page.locator('.effort-model')).toContainText('Fake Sonnet');
   await expect(page.getByRole('button', { name: 'Make default for new chats' })).toHaveCount(0);
+});
+
+test('harness list: moving from Codex onto Auto or Manage harnesses closes the Codex models flyout', async ({ page }) => {
+  const list = page.locator('.hp-harnesses');
+  const codexRow = list.locator('.hp-row', { hasText: 'Codex' });
+  const codexFlyout = page.getByRole('menu', { name: 'Codex', exact: true });
+  await expect(home(page)).toBeVisible();
+  await modelButton(page).click();
+  await page.getByRole('button', { name: 'Select harness and model' }).click();
+  await expect(list).toBeVisible();
+
+  await codexRow.hover();
+  await expect(codexFlyout).toBeVisible();
+  await expect(codexRow).toHaveAttribute('aria-expanded', 'true');
+
+  await list.locator('.menu-item', { hasText: 'Auto (all harnesses)' }).hover();
+  await expect(codexFlyout).toHaveCount(0);
+  await expect(codexRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(codexRow).not.toHaveClass(/\bopen\b/);
+
+  await codexRow.hover();
+  await expect(codexFlyout).toBeVisible();
+  await list.locator('.menu-item', { hasText: 'Manage harnesses…' }).hover();
+  await expect(codexFlyout).toHaveCount(0);
 });

@@ -230,6 +230,8 @@ export function createProtocol(options) {
     report,
     state: hub.state,
     existingFolder: options.existingFolder,
+    // MoMo's chats run in the workspace the Host pins inside its own data folder (./momoChats.mjs): that folder, for those chats only, is the Host's own
+    hostFolder: (chatId, folder) => !!options.momo?.chats?.isMomoChat(chatId) && folder === options.momo.chats.workspace,
     ...(dataDir ? { assertAlive } : {}),
   });
   const startOnParent = sideChatStart({ epochs, continueHost, log, runtime, policy: options.policy, report });

@@ -3,7 +3,7 @@ import { selectLocalProject } from '../store/localProjectDraft';
 import { agentTabRequest } from '../lib/agentTabRequest';
 import { moveToBackground } from '../store/agentWiring';
 import { useEffect, useRef } from 'react';
-import { SHORTCUT_ACTIONS, resolveShortcut, effectiveBindings } from '../../shared/shortcuts.mjs';
+import { SHORTCUT_ACTIONS, resolveShortcut, effectiveBindings, type Keybindings } from '../../shared/shortcuts.mjs';
 import { nativeShortcutAccelerator } from '../../shared/shortcutKeys.mjs';
 import { zoomStep } from '../../shared/zoom.mjs';
 import { comboFromEvent } from '../lib/format';
@@ -55,6 +55,12 @@ import { focusedChat, focusedThread, sameView, viewToken } from '../store/split'
 import { isEnabled } from '../lib/flags';
 import { openNewChatLink } from './newChatLink';
 
+/** A terminal tab's split, close and focus actions (src/components/panels/TerminalSplit.tsx). */
+const PANE_KEYS = /^(split-terminal-|close-terminal-pane$|(next|prev)-terminal-pane$)/;
+/** A split key in a terminal no split tab holds (a sign-in, an install log) is the key's app action (⇧⌘D's environment action). */
+function paneKeyOwner<A extends { id: string }>(action: A | null | undefined, combo: string, keys: Keybindings, target: Element | null) {
+  return action && PANE_KEYS.test(action.id) && !target?.closest('.term-split') ? resolveShortcut(combo, keys, 'app', platform) : action;
+}
 /** The window's zoom one step in (1), out (-1) or back to actual size (0); main applies it (electron/app/zoom.cjs). */
 const zoomWindow = (direction: number) => setState((s) => ({ prefs: { ...s.prefs, zoomLevel: zoomStep(s.prefs.zoomLevel, direction) } }));
 
@@ -231,6 +237,11 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           return step(id === 'next-chat' ? 1 : -1);
         }
         case 'clear-terminal':
+        case 'split-terminal-right':
+        case 'split-terminal-down':
+        case 'close-terminal-pane':
+        case 'next-terminal-pane':
+        case 'prev-terminal-pane':
         case 'browser-address':
         case 'browser-back':
         case 'browser-forward':
@@ -271,7 +282,12 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           if (shortcutBlocked()) return;
           const scope = shortcutScope(document.activeElement);
           const action = d.combo
-            ? resolveShortcut(d.combo, s.prefs.keybindings, scope, platform)
+            ? paneKeyOwner(
+                resolveShortcut(d.combo, s.prefs.keybindings, scope, platform),
+                d.combo,
+                s.prefs.keybindings,
+                document.activeElement,
+              )
             : SHORTCUT_ACTIONS.find((a) => a.id === d.id);
           return action && execute(action.id, targetChat());
         }
@@ -443,7 +459,8 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
       const combo = comboFromEvent(e);
       if (textOwnsShortcut(combo, target)) return;
       const scope = shortcutScope(target);
-      const action = combo && resolveShortcut(combo, st.prefs.keybindings, scope, platform);
+      const action =
+        combo && paneKeyOwner(resolveShortcut(combo, st.prefs.keybindings, scope, platform), combo, st.prefs.keybindings, target);
       if (!action) return;
       // Native menu accelerators consume these keys. Custom bindings use the same single path.
       if (

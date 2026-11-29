@@ -31,6 +31,8 @@ export function mockContextModules(store: ReturnType<typeof fakeStore>, { mockAc
     /** what a compact request waits on before it settles */
     compactWait: Promise.resolve() as Promise<void>,
     compactReceipt: { action: 'started', id: 'compact' } as unknown,
+    /** what this window's new chat's warmed session holds, while the composer would still start it (useNewChatContext) */
+    newChatContext: null as { used: number; window: number; autoCompactAt: number | null } | null,
   };
   Object.assign(store.exports, {
     blockedReason: () => ctx.blocked,
@@ -41,6 +43,9 @@ export function mockContextModules(store: ReturnType<typeof fakeStore>, { mockAc
   });
   stubStore(store.exports);
   mock.module('../../src/session/useComposerLocation.ts', { namedExports: { useComposerLocation: () => ctx.location } });
+  mock.module('../../src/store/prewarm.ts', {
+    namedExports: { useNewChatContext: (on: boolean) => (on ? ctx.newChatContext : null) },
+  });
   installNativeStub({
     context: {
       get: (owner: string) => (ctx.asks.push(['get', owner]), ctx.answer('get', owner)),

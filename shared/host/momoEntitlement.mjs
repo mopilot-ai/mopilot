@@ -2,8 +2,8 @@
 import { createPublicKey, sign, verify } from 'node:crypto';
 import { keyIdOf } from './updateSignature.mjs';
 
-/** A token lives 12 hours and its client renews it after 6, so a withdrawal reaches an online Host within about 6.5 hours; an offline one stops at `exp` plus its grace (12 hours when entitlements are required, 72 otherwise). */
-export const ENTITLEMENT_TTL_MS = 12 * 3_600_000;
+// the token's life and its renewal point, in a module with no Node so the phone reads them too
+export { ENTITLEMENT_REFRESH_BELOW_MS, ENTITLEMENT_TTL_MS } from './momoEntitlementTimes.mjs';
 /** The longest `exp - iat` a Host accepts: a token made to live longer is not the issuer's. */
 export const ENTITLEMENT_MAX_VALIDITY_MS = 24 * 3_600_000;
 /** How long past `exp` a Host keeps MoMo going while it cannot reach a new token (its own clock only). */
@@ -12,8 +12,6 @@ export const ENTITLEMENT_GRACE_MS = 72 * 3_600_000;
 export const ENTITLEMENT_REQUIRED_GRACE_MS = 12 * 3_600_000;
 /** How far ahead of the Host's clock an `iat` may be. */
 export const ENTITLEMENT_SKEW_MS = 5 * 60_000;
-/** A client asks for a new token when the one it holds has less than this left. */
-export const ENTITLEMENT_REFRESH_BELOW_MS = 6 * 3_600_000;
 export const ENTITLEMENT_MAX_BYTES = 2048;
 const HOST_ID = /^[0-9a-f]{32}$/;
 const KEY_ID = /^[0-9a-f]{64}$/;

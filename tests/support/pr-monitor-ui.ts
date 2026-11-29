@@ -12,7 +12,7 @@ export { deferred } from './async-scenarios.ts';
 
 export const url = 'https://github.com/o/r/pull/12';
 /** What the fake monitor holds and who listens: tests set `fx.stored` and fire `listener`. */
-export const fx: { stored: PrMonitorState | null; listener: (id: string) => void; unsubscribed: number } = {
+export const fx: { stored: PrMonitorState | null; listener: (id: string) => void; unsubscribed: number; restackError?: Error | null } = {
   stored: null,
   listener: () => {},
   unsubscribed: 0,
@@ -21,6 +21,11 @@ export const calls: unknown[][] = [];
 export const api = {
   stackCandidates: async () => [],
   stack: async () => {},
+  restack: async (id: string, u: string, parentUrl: string): Promise<{ base: string; parent: string }> => {
+    calls.push(['restack', id, u, parentUrl]);
+    if (fx.restackError) throw fx.restackError;
+    return { base: 'main', parent: 'https://github.com/o/r/pull/9' };
+  },
   // the create form and the Merge item have their own suites (tests/prCreateForm.test.ts, tests/prMergeUI.test.ts)
   createDraft: async (): Promise<PrDraft> => ({ status: 'refused', reason: 'unused', text: 'unused' }),
   create: async (): Promise<PrCreateResult> => ({ status: 'refused', reason: 'unused', text: 'unused' }),

@@ -1,4 +1,5 @@
 // CUJ terminal-run on both harnesses: the agent runs a command in the user's Terminal panel with run_in_terminal (a card shows the exact line and the folder, Allow once), the shell prints its output, and read_terminal gives it back to the agent; a denied line types nothing.
+// e2e-lane: windows — a core journey the release runs on Windows (scripts/e2e-own-runner.mjs WINDOWS_LANE_SPEC)
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';

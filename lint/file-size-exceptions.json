@@ -21,8 +21,8 @@
       "reason": "Registers computer tool handlers over the shared permission anchor and control services. Refusal handling stays at the tool boundary."
     },
     "tests/appShell.test.ts": {
-      "maxLines": 602,
-      "reason": "App-shell commands and render-scope cases share one mounted shell, store and native bridge. Keep the scenario matrix with that fixture. The tray's New Chat also starts its draft from Settings' fixed default (session/newChatStart.ts), checked on the same shortcut sequence. Review this change at exactly 602 lines."
+      "maxLines": 604,
+      "reason": "App-shell commands and render-scope cases share one mounted shell, store and native bridge. Keep the scenario matrix with that fixture. The tray's New Chat also starts its draft from Settings' fixed default (session/newChatStart.ts), checked on the same shortcut sequence. The terminal pane shortcut cases live in tests/support/shortcut-terminal-cases.ts and add only their import and registration here. Review this change at exactly 604 lines."
     },
     "tests/quickChatUI.test.ts": {
       "maxLines": 532,

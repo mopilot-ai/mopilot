@@ -1,6 +1,6 @@
 // Conservative PR identity and reported status inference from completed assistant prose, shared by every harness.
 import { parseMarkdown } from '../../shared/markdownParse.mjs';
-import { movedMopilotPullRequestUrl, pullRequestUrl, recordedBeforeMopilotReuse } from '../../shared/pullRequest.mjs';
+import { movedMopilotPullRequestUrl, pullRequestParts, pullRequestUrl, recordedBeforeMopilotReuse } from '../../shared/pullRequest.mjs';
 import { PROSE_LINK, splitLinks } from '../../shared/proseLinks.mjs';
 import type { ThreadPullRequest, PullRequestState } from './threadPullRequest';
 import { memoByObject } from './memoByObject';
@@ -70,13 +70,14 @@ function linkedMergeStatement(
   if (!/\bmerged(?:\s+via)?\s+$/i.test(before)) return null;
   const number = subject.url.split('/').at(-1);
   const matchingLabels = refs.every((ref) => {
-    const [, , , owner, repo] = ref.url.split('/');
+    // `owner/repo#12` on GitHub, `group/project!12` on GitLab (the canonical link is lowercased, as the label is here)
+    const { repo, mark } = pullRequestParts(ref.url)!;
     const label = content
       .slice(ref.start - from, ref.end - from)
       .trim()
       .toLowerCase()
-      .replace(/^(?:pr|pull request)\s*(?=#)/, '');
-    return label === `${owner}/${repo}#${number}` || label === `#${number}` || pullRequestUrl(label) === ref.url;
+      .replace(/^(?:pr|pull request|mr|merge request)\s*(?=[#!])/, '');
+    return label === `${repo}${mark}${number}` || label === `${mark}${number}` || pullRequestUrl(label) === ref.url;
   });
   if (!matchingLabels) return null;
   let end = content.length;

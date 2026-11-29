@@ -21,26 +21,12 @@ const { switchAccount } = require('../session/switchAccount.cjs');
 const { switchesInPlace } = require('../session/switch.cjs');
 const acpQuirks = require('../harness/quirks/index.cjs');
 const { assertCleanWorkspace, assertConfinable } = require('./apart.cjs');
+const { START, failure } = require('./brainStart.cjs');
 
 /** MoMo's brain before the user picks one: Claude Code on Opus (with the first Claude login), when it can run. */
 const DEFAULT_BRAIN = { harness: 'claude', model: 'opus', modelLabel: 'Opus', effort: null };
 
-/** An error with a code the window can tell apart (the IPC passes both on). */
-function failure(code, message) {
-  return Object.assign(new Error(message), { code });
-}
 const notAllowed = () => failure('not_allowed', 'MoMo is not available for this account.');
-
-/**
- * How each family starts MoMo's chat (ChatStarter), tagged before any window hears of it.
- * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (s: any, cwd: string, basic: string | null, meta: object) => Promise<string> | string>}
- */
-const START = {
-  // its thread starts without Codex's own tools (harness/codexIsolation.cjs)
-  codex: (s, cwd, _basic, meta) => s.startCodex(cwd, null, { meta, isolated: true }),
-  claude: (s, cwd, _basic, meta) => s.startClaude(cwd, null, { meta }),
-  acp: (s, cwd, basic, meta) => s.startAcp(basic, cwd, null, { meta }),
-};
 
 const str = (v) => (typeof v === 'string' && v ? v : null);
 

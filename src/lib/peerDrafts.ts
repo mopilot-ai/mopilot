@@ -1,6 +1,6 @@
 // Unsent peer message drafts per chat, kept in memory for the app run only.
 
-/** Matches composer drafts: app-run state, without persisting temporary message bodies to disk. */
+/** App-run state, without persisting temporary message bodies to disk (unlike composer drafts, which main keeps: store/draftSave.ts). */
 export type PeerDraft = {
   body: string;
   target: string;

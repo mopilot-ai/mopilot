@@ -170,7 +170,7 @@ test("a first-class card's CLI location is on its own page; a harness with no co
   await v.unmount();
 });
 
-test('Antigravity installation explains the separate ACP server and locates that executable', async () => {
+test('Antigravity installation explains the ACP server or agy CLI it runs and locates the server executable', async () => {
   calls.length = 0;
   store.setState({
     status: { codex: st('ready'), claude: st('ready') },
@@ -180,7 +180,7 @@ test('Antigravity installation explains the separate ACP server and locates that
   const v = await render(h(InstallHarnesses));
   await click(fold(v.host));
   const card = v.host.querySelector('[data-install="acp:antigravity"]') as HTMLElement;
-  assert.match(card.textContent!, /MoPilot uses the separate Antigravity ACP server with localharness_external beside it/);
+  assert.match(card.textContent!, /standalone Antigravity ACP server with localharness_external beside it, or the agy CLI's acp command/);
   assert.equal(card.querySelector('[data-lines]'), null, 'do not offer the unrelated agy installer');
   await click(byText(card, 'Get it from Google ↗'));
   assert.deepEqual(calls.at(-1), ['open', 'https://github.com/agentclientprotocol/registry/tree/main/antigravity-acp']);

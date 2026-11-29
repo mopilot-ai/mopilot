@@ -10,9 +10,16 @@ const HARNESS_KEYS = {
   claude: () => ['harness.claude.enabled'],
   // a chat that runs Claude Code or Codex on a machine is no basic harness of this Mac: it answers to Host's own gate, not to a switch for an agent it is not
   acp: (basic) => (hostFamilyOfHarness(basic) ? [] : ['tier.basic.enabled', `harness.acp.${basic}.enabled`]),
+  // an agent's own CLI in a terminal talks to no service of MoPilot's: no remote switch turns it off
+  terminal: () => [],
 };
 /** Each family's tool channel (computer and browser control reach the harness only that way). */
-const CHANNEL_KEY = { codex: 'channel.codex.threadConfigMcp', claude: 'channel.claude.sdkMcp', acp: 'channel.acp.sessionMcp' };
+const CHANNEL_KEY = {
+  codex: 'channel.codex.threadConfigMcp',
+  claude: 'channel.claude.sdkMcp',
+  acp: 'channel.acp.sessionMcp',
+  terminal: null,
+};
 
 /** `codex`, `claude` or `acp:<id>` (a chat's kind, possibly with a thread suffix) → the harness switches that turn it off. */
 function harnessKeys(kind) {

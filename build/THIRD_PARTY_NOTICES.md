@@ -18,6 +18,13 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `@electron/fuses` | 2.1.3 | MIT | https://github.com/electron/fuses |
 | `onnxruntime-node` | 1.24.3 | MIT | https://github.com/microsoft/onnxruntime |
 | `sucrase` | 3.35.1 | MIT | https://github.com/alangpierce/sucrase |
+| `@codemirror/view` | 6.44.2 | MIT | https://github.com/codemirror/view |
+| `@codemirror/state` | 6.7.6 | MIT | https://github.com/codemirror/state |
+| `@codemirror/commands` | 6.11.2 | MIT | https://github.com/codemirror/commands |
+| `@codemirror/language` | 6.13.1 | MIT | https://github.com/codemirror/language |
+| `@codemirror/language-data` | 6.5.2 | MIT | https://github.com/codemirror/language-data |
+| `@lezer/highlight` | 1.2.5 | MIT | https://github.com/lezer-parser/highlight |
+| `@codemirror/lsp-client` | 6.3.1 | MIT | https://github.com/codemirror/lsp-client |
 | `pdfjs-dist` | 6.4.299 | Apache-2.0 | https://github.com/mozilla/pdf.js |
 | `docx-preview` | 0.4.1 | Apache-2.0 | https://github.com/VolodymyrBaydalka/docxjs |
 | `@office-kit/pptx` | 0.27.0 | MIT | https://github.com/office-kit/pptx |
@@ -46,11 +53,53 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `@anthropic-ai/claude-agent-sdk-win32-x64` | 0.3.295 | SEE LICENSE IN LICENSE.md |
 | `@anthropic-ai/sdk` | 0.132.1 | MIT |
 | `@babel/runtime` | 7.29.10 | MIT |
+| `@codemirror/autocomplete` | 6.20.4 | MIT |
+| `@codemirror/lang-angular` | 0.1.4 | MIT |
+| `@codemirror/lang-cpp` | 6.0.3 | MIT |
+| `@codemirror/lang-css` | 6.3.1 | MIT |
+| `@codemirror/lang-go` | 6.0.1 | MIT |
+| `@codemirror/lang-html` | 6.4.12 | MIT |
+| `@codemirror/lang-java` | 6.0.2 | MIT |
+| `@codemirror/lang-javascript` | 6.2.5 | MIT |
+| `@codemirror/lang-jinja` | 6.0.1 | MIT |
+| `@codemirror/lang-json` | 6.0.2 | MIT |
+| `@codemirror/lang-less` | 6.0.2 | MIT |
+| `@codemirror/lang-liquid` | 6.3.4 | MIT |
+| `@codemirror/lang-markdown` | 6.5.2 | MIT |
+| `@codemirror/lang-php` | 6.0.2 | MIT |
+| `@codemirror/lang-python` | 6.2.1 | MIT |
+| `@codemirror/lang-rust` | 6.0.2 | MIT |
+| `@codemirror/lang-sass` | 6.0.2 | MIT |
+| `@codemirror/lang-sql` | 6.10.0 | MIT |
+| `@codemirror/lang-vue` | 0.1.3 | MIT |
+| `@codemirror/lang-wast` | 6.0.2 | MIT |
+| `@codemirror/lang-xml` | 6.1.0 | MIT |
+| `@codemirror/lang-yaml` | 6.1.3 | MIT |
+| `@codemirror/legacy-modes` | 6.5.5 | MIT |
+| `@codemirror/lint` | 6.9.8 | MIT |
+| `@codemirror/streamparser` | 6.0.0 | MIT |
 | `@hono/node-server` | 2.1.11 | MIT |
 | `@jridgewell/gen-mapping` | 0.3.13 | MIT |
 | `@jridgewell/resolve-uri` | 3.1.2 | MIT |
 | `@jridgewell/sourcemap-codec` | 1.6.0 | MIT |
 | `@jridgewell/trace-mapping` | 0.3.31 | MIT |
+| `@lezer/common` | 1.5.7 | MIT |
+| `@lezer/cpp` | 1.1.6 | MIT |
+| `@lezer/css` | 1.3.9 | MIT |
+| `@lezer/go` | 1.0.1 | MIT |
+| `@lezer/html` | 1.3.13 | MIT |
+| `@lezer/java` | 1.2.1 | MIT |
+| `@lezer/javascript` | 1.5.7 | MIT |
+| `@lezer/json` | 1.0.3 | MIT |
+| `@lezer/lr` | 1.4.13 | MIT |
+| `@lezer/markdown` | 1.8.2 | MIT |
+| `@lezer/php` | 1.0.6 | MIT |
+| `@lezer/python` | 1.1.20 | MIT |
+| `@lezer/rust` | 1.0.3 | MIT |
+| `@lezer/sass` | 1.1.0 | MIT |
+| `@lezer/xml` | 1.0.6 | MIT |
+| `@lezer/yaml` | 1.0.4 | MIT |
+| `@marijn/find-cluster-break` | 1.0.4 | MIT |
 | `@modelcontextprotocol/sdk` | 1.32.1 | MIT |
 | `@stablelib/base64` | 1.0.1 | MIT |
 | `@vscode/ripgrep-darwin-arm64` | 1.18.0 | MIT |
@@ -92,6 +141,7 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `core-util-is` | 1.0.3 | MIT |
 | `cors` | 2.8.6 | MIT |
 | `crc-32` | 1.2.2 | Apache-2.0 |
+| `crelt` | 1.0.7 | MIT |
 | `cross-spawn` | 7.0.6 | MIT |
 | `data-uri-to-buffer` | 4.0.1 | MIT |
 | `debug` | 4.4.3 | MIT |
@@ -160,6 +210,7 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `jws` | 4.0.1 | MIT |
 | `lie` | 3.3.0 | MIT |
 | `lines-and-columns` | 1.2.4 | MIT |
+| `marked` | 15.0.12 | MIT |
 | `matcher` | 3.0.0 | MIT |
 | `math-intrinsics` | 1.1.0 | MIT |
 | `media-typer` | 1.1.1 | MIT |
@@ -215,6 +266,7 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `standardwebhooks` | 1.1.1 | MIT |
 | `statuses` | 2.0.2 | MIT |
 | `string_decoder` | 1.1.1 | MIT |
+| `style-mod` | 4.1.5 | MIT |
 | `thenify` | 3.3.1 | MIT |
 | `thenify-all` | 1.6.0 | MIT |
 | `tinyglobby` | 0.2.17 | MIT |
@@ -228,6 +280,10 @@ MoPilot includes the third-party software listed here. Each component is used un
 | `url-template` | 2.0.8 | BSD |
 | `util-deprecate` | 1.0.2 | MIT |
 | `vary` | 1.1.2 | MIT |
+| `vscode-jsonrpc` | 10.0.2 | MIT |
+| `vscode-languageserver-protocol` | 3.18.7 | MIT |
+| `vscode-languageserver-types` | 3.18.6 | MIT |
+| `w3c-keyname` | 2.2.8 | MIT |
 | `web-streams-polyfill` | 3.3.3 | MIT |
 | `which` | 2.0.2 | ISC |
 | `wrappy` | 1.0.2 | ISC |
@@ -1296,6 +1352,58 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+#### CodeMirror
+
+```text
+MIT License
+
+Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+#### Lezer
+
+```text
+MIT License
+
+Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 #### PDF.js LICENSE

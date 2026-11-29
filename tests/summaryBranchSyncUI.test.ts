@@ -63,7 +63,10 @@ test('a branch with commits to push says so, and Push sends them and reads again
   await settle();
   assert.ok(ran.includes('push'));
   assert.deepEqual(row(r.host), ['feat/rail → origin/feat/rail', 'Up to date']);
-  assert.equal(r.host.querySelector('button'), null, 'nothing to push, no Push');
+  assert.ok(
+    [...r.host.querySelectorAll('button')].every((b) => b.textContent !== 'Push'),
+    'nothing to push, no Push',
+  );
   await r.unmount();
 });
 
@@ -107,5 +110,28 @@ test('a detached head, an unreadable count or a failed read shows no row, and th
   await r.rerender(h(SummaryBranchSync, { cwd: '/other', version: 2 }));
   await settle();
   assert.deepEqual(row(r.host), ['main', 'Not pushed yet']);
+  await r.unmount();
+});
+
+test('Recent commits opens the branch history under the row and closes it again', async () => {
+  answers = {
+    'rev-parse --abbrev-ref HEAD': ok('main\n'),
+    'rev-parse --abbrev-ref --symbolic-full-name @{upstream}': ok('origin/main\n'),
+    'rev-list --left-right --count @{upstream}...HEAD': ok('0\t0\n'),
+  };
+  const r = await render(h(SummaryBranchSync, { cwd: '/repo', version: 1 }));
+  await settle();
+  const toggle = one(r.host, '[aria-label="Recent commits"]') as HTMLElement;
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  await act(() => toggle.click());
+  await settle();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.ok(
+    ran.some((k) => k.startsWith('log ')),
+    'the history reads the log',
+  );
+  assert.ok(r.host.querySelector('.commit-history-empty'), 'a log git refuses says so in place of the list');
+  await act(() => toggle.click());
+  assert.equal(r.host.querySelector('.commit-history-empty'), null);
   await r.unmount();
 });

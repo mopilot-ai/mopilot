@@ -240,6 +240,8 @@ test("after an update, Codex's app-server moves to the new binary; Claude Code a
   w.updates.o.restart('codex');
   w.updates.o.restart('claude');
   w.updates.o.restart('acp:kimi');
+  // a terminal chat starts its agent's binary afresh each time
+  w.updates.o.restart('terminal:aider');
   w.updates.o.restart('nonsense');
   assert.deepEqual(w.restarts, ['stop', 'start']);
 });

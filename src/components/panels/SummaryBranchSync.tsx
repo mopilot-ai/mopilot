@@ -1,11 +1,12 @@
 // The Changes section's branch row, as Claude Desktop's: "{branch} → {upstream}", how many commits wait to be pushed and how
-// far it is behind, and Push on the user's click. Read from git alone, so every harness's chat on this Mac has it.
+// far it is behind, Push on the user's click, and the branch's recent commits as a graph. Read from git alone, so every harness's chat on this Mac has it.
 import { useEffect, useMemo, useState } from 'react';
 import { native } from '../../lib/native';
 import { noteIgnored } from '../../lib/ignored';
 import { pluralize } from '../../lib/format';
 import { toastFailure } from '../../store/core';
-import { GitBranch } from '../ui/icons';
+import { GitBranch, GitGraph } from '../ui/icons';
+import { CommitHistory } from './CommitHistory';
 
 /** Where the branch stands against its upstream; `upstream` null when it has none yet (Push publishes it). */
 export type BranchSync = { branch: string; upstream: string | null; ahead: number; behind: number };
@@ -37,6 +38,7 @@ export function SummaryBranchSync({ cwd, version }: { cwd: string; version: unkn
   const [sync, setSync] = useState<{ cwd: string; value: BranchSync | null } | null>(null);
   const [pushing, setPushing] = useState(false);
   const [reread, setReread] = useState(0);
+  const [history, setHistory] = useState(false);
   // read again for a turn, a refresh or a push
   const request = useMemo(() => ({ cwd, version, reread }), [cwd, version, reread]);
   useEffect(() => {
@@ -78,6 +80,17 @@ export function SummaryBranchSync({ cwd, version }: { cwd: string; version: unkn
           Push
         </button>
       )}
+      <button
+        type="button"
+        className={`cp-tool summary-history-btn ${history ? 'on' : ''}`}
+        aria-label="Recent commits"
+        aria-expanded={history}
+        title="Recent commits"
+        onClick={() => setHistory((v) => !v)}
+      >
+        <GitGraph size={14} />
+      </button>
+      {history && <CommitHistory cwd={cwd} version={request} />}
     </div>
   );
 }

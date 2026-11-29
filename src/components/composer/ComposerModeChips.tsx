@@ -1,5 +1,5 @@
 // The composer's mode chips after its + menu: the chat's mode or permission picker, and the Goal chip (which clears the
-// pending goal mode) and Plan chip while they are on. A MoMo chat shows no picker (#2279): its brain chip sets the
+// pending goal mode, and words the composer's prompt in Goal mode) and Plan chip while they are on. A MoMo chat shows no picker (#2279): its brain chip sets the
 // harness, and MoMo's isolation its access. In a started chat the host chip leads them (HostChip.tsx); a new chat picks its
 // machine in the context bar's Run on chip instead (RunOnChip.tsx), so there is one place for it. The chat's Remote Control
 // link shows in the summary panel's Session section, not here.
@@ -26,6 +26,9 @@ import { dropGoneHostPick, newChatHostPick, pickNewChatHost } from '../../store/
 import { openAddMachine } from '../../lib/addMachine';
 import { HostChip } from './HostChip';
 import type { ContinueRequest } from './SwitchHostDialog';
+
+/** The composer's prompt in Goal mode: a goal works best as an end state with a way to check it (Codex's and Claude Code's guidance). */
+export const GOAL_PLACEHOLDER = 'Describe the end state and how to check it';
 
 /** Clear the pending goal mode; the draft text and any running goal stay independent. */
 export function GoalChip({ onClear }: { onClear: () => void }) {

@@ -21,6 +21,9 @@
 //   titleSessions          false when its sessions show in MoPilot's own lists (Claude Code's or Codex's): a hidden
 //                          session that writes a chat's title would show there too, so its chats keep their first words
 //   versions               { min, knownBad, tested }
+//   binGroups              bins split by program, most preferred first, when its bins name more than one program
+//                          (Antigravity's server and its agy CLI): the highest-version choice ranks copies within the
+//                          first group that has one, since the programs' version numbers don't compare
 //   loginCommand           argv for signing in in a terminal, when its authMethods don't say
 //   instructionsFiles      files it reads instructions from
 //   mcpStdio               false when it refuses stdio MCP servers from the client (plugins' local servers are then withheld)
@@ -105,6 +108,13 @@ function validate(q) {
   if (q.resumeCommand != null && typeof q.resumeCommand !== 'function') out.push('resumeCommand');
   if (q.titleSessions != null && typeof q.titleSessions !== 'boolean') out.push('titleSessions');
   if (q.versions != null && typeof q.versions !== 'object') out.push('versions');
+  if (
+    q.binGroups != null &&
+    (!Array.isArray(q.binGroups) ||
+      q.binGroups.some((g) => !Array.isArray(g) || !g.length || g.some((n) => !q.bins?.includes(n))) ||
+      q.binGroups.flat().length !== q.bins?.length)
+  )
+    out.push('binGroups');
   if (
     q.isolation != null &&
     (typeof q.isolation?.env !== 'function' ||

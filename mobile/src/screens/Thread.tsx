@@ -23,6 +23,7 @@ import { tick, type Clock } from '../presentation/toolRuns';
 import { createFollowFeed } from '../presentation/followFeed';
 import { expectReply, watchFor } from '../presentation/liveWatchDevice';
 import { FOLLOW_ROWS, followRequest } from '../presentation/follow';
+import { useReconnecting } from '../remote/useReconnecting';
 import type { Media } from '../platform/media';
 import { ChatAddSheet } from '../components/ChatAddSheet';
 import { useOwnedRequest } from '../remote/useOwnedRequest';
@@ -155,7 +156,7 @@ export function Thread({
   const [error, setError] = useState<string | null>(null);
   // a control takes back the line it set, and only that one: another control's line stays (`lost`: the follow's own failure)
   const dropLine = lineDropper(setError);
-  const [lost, setLost] = useState<string | null>(null);
+  const { lost, reconnecting, connected, failed } = useReconnecting();
   const gone = isGone(lost ?? error);
   const [refresh, setRefresh] = useState<() => void>(() => () => undefined);
   const onScreen = useRef(0);
@@ -180,7 +181,7 @@ export function Thread({
     setThread(null);
     setFollowSent(false);
     setError(null);
-    setLost(null);
+    connected();
     cards.reset();
     // while the computer is away nothing is followed; it is read again from the start when the computer is back
     if (offline) return;
@@ -204,15 +205,13 @@ export function Thread({
       on: {
         thread: (value, reread) => {
           markChat('rows-shown');
-          setLost(null);
+          connected();
           if (reread || !threadRef.current) earlier.reread(threadRef.current, value);
           setThread(value);
         },
-        failed: (message, quiet) => {
-          // a chat read before keeps its rows; the first read that fails says why
-          if (!quiet) forgetIfGone(message, rowKeys.current.historyKey, rowKeys.current.rowCache);
-          setLost(explain(message));
-        },
+        // a chat read before keeps its rows; the first read that fails says why, unless only the connection is down
+        failed: (message, quiet) =>
+          failed(message, quiet, () => forgetIfGone(message, rowKeys.current.historyKey, rowKeys.current.rowCache)),
       },
     });
     setRefresh(() => feed.refresh);
@@ -224,7 +223,7 @@ export function Thread({
         /* Cleanup is best effort after the view is retired. */
       });
     };
-  }, [runtime, chatId, cards.reset, earlier.reread, offline]);
+  }, [runtime, chatId, cards.reset, earlier.reread, offline, connected, failed]);
   async function action(method: string, params: Data, kind: Unconfirmable, handled?: (e: unknown) => boolean) {
     setBusy(true);
     setError(null);
@@ -367,9 +366,9 @@ export function Thread({
           !(error ?? lost) &&
           !saved.length &&
           // no loading text (a chat opens like Claude's); a quiet spinner says the page is not blank by mistake
-          (offline ? (
+          (offline || reconnecting ? (
             <Text accessibilityLiveRegion="polite" style={styles.muted}>
-              {'Waiting for your computer…'}
+              {offline ? 'Waiting for your computer…' : 'Reconnecting…'}
             </Text>
           ) : (
             <ActivityIndicator accessibilityLabel="Loading chat" color={theme.ink2} style={{ alignSelf: 'center', marginTop: 24 }} />

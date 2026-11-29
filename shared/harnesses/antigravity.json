@@ -5,7 +5,9 @@
   "bins": [
     "agy_acp_server.par",
     "agy_acp_server",
-    "agy_acp_server.exe"
+    "agy_acp_server.exe",
+    "agy",
+    "agy.exe"
   ],
   "docsUrl": "https://antigravity.google/docs/ide/extensions",
   "install": {
@@ -18,13 +20,13 @@
   "acp": {
     "env": {},
     "privacyDefaults": [
-      "syslog_on_start=false"
+      "syslog_on_start=false (the standalone ACP server)"
     ],
     "admission": {
       "handshakeTimeoutMs": 10000
     }
   },
   "dataNotes": [
-    "MoPilot uses the separate Antigravity ACP server with localharness_external beside it."
+    "MoPilot runs Google's standalone Antigravity ACP server with localharness_external beside it, or the agy CLI's acp command."
   ]
 }

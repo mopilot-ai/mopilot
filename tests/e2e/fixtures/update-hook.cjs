@@ -19,7 +19,7 @@ function hookUpdates({ Module, global = globalThis, env = process.env, now = Dat
     ready(version, staged = false) {
       const u = hook.updater;
       const available = { version, notes: '' };
-      if (staged) u.macInstaller = {};
+      if (staged) u.installer = {};
       u.stagedArtifact = {
         channel: u.channel,
         available,

@@ -390,6 +390,8 @@
   margin-right: 4px;
   color: var(--text-3);
 }
+.row-goal[data-tone='running'] { color: var(--text-2); }
+.row-goal[data-tone='limit'] { color: var(--orange); }
 /* Status dots are 8px across; compact summaries set their own size. */
 .row-dot {
   flex: none;

@@ -7,11 +7,13 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -118,6 +120,43 @@ export function useFocusWhileOpen(ref: RefObject<HTMLElement | null>, enabled = 
   }, [ref, enabled]);
 }
 
+/** How long a submenu stays once the pointer has left its row: time to cross a neighbouring row on the way into it. */
+export const SUBMENU_HIDE_MS = 160;
+
+/**
+ * For a parent list whose rows open flyouts the caller keeps (the model pickers' harness lists): the pointer moving on
+ * the list anywhere but a row that opens one (an Auto row, Manage harnesses…, a separator) closes the open flyout after
+ * SUBMENU_HIDE_MS, as SubMenu does, so it never stays beside a row the pointer left while another row is highlighted.
+ * The pointer reaching a row that opens one, or leaving the list (into the flyout, or off the menu), keeps it.
+ * `close` null: nothing to close (none is open, or the keyboard opened it and keeps it). Spread the result on the MenuList.
+ */
+export function useFlyoutHide(close: (() => void) | null) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const hide = useRef(close);
+  hide.current = close;
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return useMemo(() => {
+    const keep = () => {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    };
+    return {
+      onMouseMove: (e: ReactMouseEvent) => {
+        // a portal a row renders (a badge's tooltip) is outside the list in the page but inside it for React: the pointer
+        // there is on that row's own content, not on a plain row
+        if (!e.currentTarget.contains(e.target as Node)) return keep();
+        if ((e.target as Element).closest('[aria-haspopup], [data-menu-keyboard]')?.hasAttribute('aria-haspopup')) return keep();
+        if (timer.current || !hide.current) return;
+        timer.current = setTimeout(() => {
+          timer.current = undefined;
+          hide.current?.();
+        }, SUBMENU_HIDE_MS);
+      },
+      onMouseLeave: keep,
+    };
+  }, []);
+}
+
 /** The list a row is in, so it can keep the keyboard's highlight through its own re-renders. */
 const ListCtx = createContext<RefObject<HTMLDivElement | null> | null>(null);
 
@@ -129,6 +168,7 @@ export function MenuList({
   autoFocus = true,
   onBack,
   onMouseEnter,
+  onMouseMove,
   onMouseLeave,
   children,
 }: {
@@ -140,6 +180,7 @@ export function MenuList({
   /** ArrowLeft: back to the menu this one came from */
   onBack?: () => void;
   onMouseEnter?: () => void;
+  onMouseMove?: (e: ReactMouseEvent) => void;
   onMouseLeave?: () => void;
   children: ReactNode;
 }) {
@@ -155,6 +196,7 @@ export function MenuList({
       tabIndex={-1}
       data-menu-keyboard=""
       onMouseEnter={onMouseEnter}
+      onMouseMove={onMouseMove}
       onMouseLeave={onMouseLeave}
     >
       <ListCtx.Provider value={ref}>{children}</ListCtx.Provider>

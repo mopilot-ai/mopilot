@@ -4,7 +4,7 @@ import { noteIgnored } from '../../../lib/ignored';
 import { archivedClaudeMissing, readAllPages } from '../../../lib/chatSearch';
 import type { Thread } from '../../../store/types';
 import { get as getState, set as setState } from '../../../store/core';
-import { claudeSessionId, claudeThreadId, isAcpThread, isClaudeThread } from '../../../harness/types';
+import { claudeSessionId, claudeThreadId, isClaudeThread, isCodexThread } from '../../../harness/types';
 import { beginThreadVisibilityRead } from '../../../store/archiveOwnership';
 import { ownerOf } from '../../../harness/ownership';
 import { loadDesktopLineage } from './desktopLineage';
@@ -112,7 +112,7 @@ export async function loadArchivedClaudeInfo() {
  * Codex's archived list can show it, so Settings → Archived starts Codex for it.
  */
 export function archivedCodexMissing(): boolean {
-  return Object.keys(getState().claudeArchived).some((id) => !isAcpThread(id) && ownerOf(id) === 'codex' && !sessionInfo.has(id));
+  return Object.keys(getState().claudeArchived).some((id) => isCodexThread(id) && !sessionInfo.has(id));
 }
 
 export function archivedClaudeThreads(): Thread[] {

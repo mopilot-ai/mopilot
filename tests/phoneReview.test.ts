@@ -226,3 +226,30 @@ test('with no chat to hand over to, the sheet answers a plan as it always did', 
     ['deny'],
   );
 });
+
+test('a follow or an answer the socket refused says what it means, never the runtime code (INVALID_STATE_ERR)', async () => {
+  const unread = await mount(
+    sheet(
+      runtimeFor({
+        follow: () => {
+          throw new Error('INVALID_STATE_ERR');
+        },
+      }).runtime,
+    ),
+  );
+  assert.match(unread.host.textContent!, /Couldn't reach your computer\. Try again\./);
+  assert.doesNotMatch(unread.host.textContent!, /INVALID_STATE_ERR/);
+  const refused = await mount(
+    sheet(
+      runtimeFor({
+        cards: [CARD],
+        answer: () => {
+          throw new Error('INVALID_STATE_ERR');
+        },
+      }).runtime,
+    ),
+  );
+  await click('Deny');
+  assert.match(refused.host.textContent!, /Couldn't reach your computer\. Try again\./);
+  assert.doesNotMatch(refused.host.textContent!, /INVALID_STATE_ERR/);
+});

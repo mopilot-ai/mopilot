@@ -83,3 +83,23 @@ test('the IPC registers with Electron’s own keychain and fetch when none is gi
   assert.deepEqual([...handlers.keys()].sort(), ['linear:connect', 'linear:disconnect', 'linear:issue', 'linear:status']);
   setLinear(null);
 });
+
+test('a Jira link names a Jira issue; a bare key stays Linear’s; main routes the link to the Jira connection', async () => {
+  const { setJira } = require('../electron/platform/startSource.cjs');
+  assert.deepEqual(startRef('https://acme.atlassian.net/browse/eng-12?focus=1'), { kind: 'jira', key: 'ENG-12' });
+  assert.deepEqual(startRef('https://corp.example/jira/browse/OPS-7'), { kind: 'jira', key: 'OPS-7' });
+  assert.deepEqual(startRef('ENG-12'), { kind: 'linear', key: 'ENG-12' });
+  assert.equal(startRef('https://acme.atlassian.net/projects/ENG'), null);
+  const run = async () => ({ ok: false });
+  setJira(null);
+  assert.deepEqual(await findStartSource(run, '/w', 'https://acme.atlassian.net/browse/ENG-12'), {
+    ok: false,
+    error: 'Jira isn’t ready yet. Try again in a moment.',
+  });
+  setJira({ find: async (text: string) => ({ ok: true, kind: 'jira', key: 'ENG-12', asked: text }) });
+  assert.equal(
+    (await findStartSource(run, '/w', 'https://acme.atlassian.net/browse/ENG-12')).asked,
+    'https://acme.atlassian.net/browse/ENG-12',
+  );
+  setJira(null);
+});

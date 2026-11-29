@@ -13,11 +13,23 @@ export class FakeTerminal {
   rows = 24;
   options: any;
   written: string[] = [];
+  /** the terminal's own lines (its normal buffer), as a test sets them */
+  lines: string[] = [];
+  buffer: { normal: { readonly length: number; getLine(i: number): { translateToString(): string } | undefined } };
   disposed = false;
   focused = 0;
   data?: (d: string) => void;
   resize?: (r: { rows: number; cols: number }) => void;
   constructor(options: any) {
+    const lines = () => this.lines;
+    this.buffer = {
+      normal: {
+        get length() {
+          return lines().length;
+        },
+        getLine: (i) => (i < lines().length ? { translateToString: () => lines()[i] } : undefined),
+      },
+    };
     this.options = options;
     terminalInstances.push(this);
   }

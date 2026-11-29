@@ -1,0 +1,17 @@
+{
+  "layer": "L5",
+  "public": [
+    "server.cjs",
+    "policy.cjs",
+    "admission.cjs",
+    "install.cjs"
+  ],
+  "mayImport": [
+    "L0",
+    "L1",
+    "L2",
+    "L3",
+    "L4"
+  ],
+  "allow": []
+}

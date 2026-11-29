@@ -164,6 +164,7 @@ export const Pressable = ({
   children,
   onPress,
   onLongPress,
+  onPressIn,
   onPressOut,
   delayLongPress,
   disabled,
@@ -188,7 +189,7 @@ export const Pressable = ({
     <button
       // the press handlers a touch would call, for a test to trigger
       ref={(el: any) => {
-        if (el) el.__press = { onLongPress, onPressOut, delayLongPress, accessibilityActions, onAccessibilityAction };
+        if (el) el.__press = { onLongPress, onPressIn, onPressOut, delayLongPress, accessibilityActions, onAccessibilityAction };
       }}
       disabled={disabled}
       onClick={onPress}

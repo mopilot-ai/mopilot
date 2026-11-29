@@ -405,7 +405,7 @@ describe('CM-H: Settings shows the true state and a fix that works', () => {
     // off macOS the record says what is true there, not "turned off"
     assert.equal(
       computerHealth({ enabled: true, helper: { ...helper, platform: 'win32', installed: false }, permissions: null }).reason,
-      "MoPilot's computer use needs macOS.",
+      "MoPilot's computer use is not built for Windows yet.",
     );
     // a helper reachable anyway (the e2e tests' fake helper socket) is judged on what it reports
     assert.equal(

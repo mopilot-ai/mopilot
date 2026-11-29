@@ -188,7 +188,8 @@ test('a goal without a budget has no budget line; a paused one resumes; one paus
   assert.equal(text(v.$('.goal-pill')), 'Paused');
   assert.equal(v.$('.goal-pill')?.getAttribute('aria-label'), 'Goal, Paused');
   const c = await openCard(v);
-  assert.equal(text(c.querySelector('.goal-card-summary')), 'Paused when MoPilot quit');
+  // with no budget line, the card says the tokens the goal used
+  assert.equal(text(c.querySelector('.goal-card-summary')), 'Paused when MoPilot quit · 1.5k tokens used');
   assert.ok(!c.querySelector('.goal-budget'));
   assert.ok(!button(c, 'Pause'));
   await settle(() => button(c, 'Resume').click());
@@ -200,7 +201,7 @@ test('a goal without a budget has no budget line; a paused one resumes; one paus
   await v.unmount();
 });
 
-test('Claude goals: extra rounds at the limit, resume when paused, kept on screen when complete', async () => {
+test('Claude goals: extra rounds at the limit, resume when paused, gone from the pill when complete as on Codex', async () => {
   const claudeGoal = (status: string, claude: any = { iterations: 30, limit: 30, lastReason: 'not yet' }) => ({
     objective: 'Fix tests',
     status,
@@ -210,7 +211,8 @@ test('Claude goals: extra rounds at the limit, resume when paused, kept on scree
   });
   session({ goal: claudeGoal('active', { iterations: 3, limit: null, lastReason: null }) });
   const v = await render(pills());
-  assert.equal(text(v.$('.goal-pill')), '3 turns');
+  // a running goal shows its time (a snapshot with no set time starts at zero); its rounds are in the card
+  assert.equal(text(v.$('.goal-pill')), '0s');
   await settle(() => session({ goal: claudeGoal('budgetLimited') }));
   assert.equal(text(v.$('.goal-pill')), 'Round limit reached');
   assert.equal(v.$('.goal-pill')?.dataset.tone, 'limit');
@@ -226,7 +228,9 @@ test('Claude goals: extra rounds at the limit, resume when paused, kept on scree
   await settle(() => session({ goal: claudeGoal('paused') }));
   assert.ok(button(card()!, 'Resume'));
   await settle(() => session({ goal: claudeGoal('complete') }));
-  assert.equal(text(v.$('.goal-pill')), 'Complete');
+  assert.equal(v.host.innerHTML, '');
+  await settle(() => session({ goal: claudeGoal('paused') }));
+  assert.ok(v.$('.goal-pill'));
   await settle(() => session({ goal: codexGoal({ status: 'complete' }) }));
   assert.equal(v.host.innerHTML, '');
   assert.equal(card(), null);
@@ -241,6 +245,12 @@ test('the sidebar goal mark shows only for an unfinished goal', async () => {
   assert.equal(v.host.innerHTML, '');
   await settle(() => session({ goal: codexGoal() }));
   assert.equal(v.$('.row-goal')?.title, 'Goal · Active: Ship it');
+  // in the pill's tone: running, stopped by the user, or stopped short and waiting on them
+  assert.equal(v.$('.row-goal')?.dataset.tone, 'running');
+  await settle(() => session({ goal: codexGoal({ status: 'paused' }) }));
+  assert.equal(v.$('.row-goal')?.dataset.tone, 'muted');
+  await settle(() => session({ goal: codexGoal({ status: 'blocked' }) }));
+  assert.equal(v.$('.row-goal')?.dataset.tone, 'limit');
   await v.unmount();
 });
 

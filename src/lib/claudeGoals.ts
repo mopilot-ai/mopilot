@@ -11,6 +11,7 @@ export function claudeGoalStatusText(goal: ChatGoal): string {
   if (goal.status === 'budgetLimited' || goal.status === 'paused') return 'Paused';
   if (goal.status === 'stopped') return 'Stopped';
   if (goal.status === 'complete') return 'Complete';
+  if (goal.status === 'usageLimited') return 'Usage limit reached';
   return 'Active';
 }
 
@@ -21,10 +22,4 @@ export function claudeGoalDetail(goal: ChatGoal): string {
   if (goal.status === 'paused') return 'Goal paused (kept by MoPilot) · Round count restarts when resumed';
   if (goal.status === 'budgetLimited') return `Reached the limit (${rounds(c.limit ?? c.iterations)}). Goal paused · Limit set by MoPilot`;
   return c.limit != null && goal.status === 'active' ? `${c.iterations} / ${rounds(c.limit)}` : rounds(c.iterations);
-}
-
-/** The goal pill's progress while a Claude goal runs: the turns (goal checks) it has taken. */
-export function claudeGoalTurns(goal: ChatGoal): string {
-  const n = goal.claude?.iterations ?? 0;
-  return pluralize(n, 'turn');
 }

@@ -55,10 +55,10 @@ function fromRendererSegment(s) {
 }
 
 /** A chat as the renderer gets it: segments only when it spans several native sessions. */
-/** A chat's own first segment, from its id: 'acp:<harness>:<id>', 'claude:<id>' or a bare Codex id. */
+/** A chat's own first segment, from its id: 'acp:<harness>:<id>', 'terminal:<agent>:<id>', 'claude:<id>' or a bare Codex id. */
 function firstSegment(id) {
-  const acp = /^acp:([^:]+):(.+)$/.exec(id);
-  return acp ? v2.segment({ kind: `acp:${acp[1]}`, nativeId: acp[2] }) : v2.legacyFirstSegment(id);
+  const own = /^(acp|terminal):([^:]+):(.+)$/.exec(id);
+  return own ? v2.segment({ kind: `${own[1]}:${own[2]}`, nativeId: own[3] }) : v2.legacyFirstSegment(id);
 }
 
 function view(rec) {

@@ -187,6 +187,18 @@
   --status-waiting: #e2b341;
   --status-unread: #2a78d6;
   --purple: #9b7bf0;
+  /* code's token colors in the Files pane editor (src/components/panels/files/editor/editorTheme.ts) */
+  --syntax-comment: #8b8b8b;
+  --syntax-keyword: #f67576;
+  --syntax-function: #b06dff;
+  --syntax-param: #fa994c;
+  --syntax-operator: #6dcbf4;
+  --syntax-punctuation: #999999;
+  --syntax-string: #5ecb8b;
+  --syntax-constant: #68cdf2;
+  --syntax-type: #ffd479;
+  --syntax-tag: #f67576;
+  --syntax-property: #7cc7ff;
   /* MoMo's blue (src/components/momo/momoColors.ts) */
   --momo-blue: #4a93e6;
   /* Linked-session PR lifecycle colors from the reference theme. */
@@ -288,6 +300,18 @@
   --status-waiting: #c48500;
   --status-unread: #2a78d6;
   --purple: #7a55e0;
+  /* code's token colors in the Files pane editor (src/components/panels/files/editor/editorTheme.ts) */
+  --syntax-comment: #8a8a8a;
+  --syntax-keyword: #d1393c;
+  --syntax-function: #8a3ffc;
+  --syntax-param: #c26a12;
+  --syntax-operator: #0a84b8;
+  --syntax-punctuation: #7a7a7a;
+  --syntax-string: #1f8a43;
+  --syntax-constant: #0a84b8;
+  --syntax-type: #9a6700;
+  --syntax-tag: #d1393c;
+  --syntax-property: #0a84b8;
   --momo-blue: #2a78d6;
   --linked-pr-open: #1e9e3c;
   --linked-pr-merged: #8e6bd9;

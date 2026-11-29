@@ -48,6 +48,13 @@ const CHAT_TOOLS = Object.freeze([
 ]);
 const NOT_MOMO = Object.freeze([
   ...CHAT_TOOLS,
+  // a coding chat's Linear and Jira tools: MoMo has its own connectors
+  'linear_get_issue',
+  'linear_comment',
+  'linear_set_state',
+  'jira_get_issue',
+  'jira_comment',
+  'jira_transition',
   'open_terminal_tab',
   'get_session',
   'search_session_transcripts',
@@ -84,6 +91,7 @@ const NOT_MOMO = Object.freeze([
   'set_pr_monitor',
   'get_pr_stack_candidates',
   'stack_pull_request',
+  'restack_pull_request',
   'remote_computers',
   'remote_computer_tools',
   'remote_computer_call',

@@ -1,15 +1,15 @@
 {
   "id": "qoder-cn",
-  "version": "1.1.82",
-  "checkedAt": "2026-11-04T00:38:33.851Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Qoder CN 1.1.82 was installed with npm install -g @qodercn-ai/qoderclicn and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.1.100",
+  "checkedAt": "2026-11-28T01:37:12.181000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Qoder CN 1.1.100 was installed with npm install -g @qodercn-ai/qoderclicn and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "qoder-cli-cn",
       "title": "Qoder CLI CN",
-      "version": "1.1.82"
+      "version": "1.1.100"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -44,7 +44,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": "1.1.82",
+    "version": "1.1.100",
     "reason": "Sign in to Qoder CN first"
+  },
+  "humanStep": "Run `qoderclicn` in a terminal and sign in, then Re-check",
+  "previous": {
+    "version": "1.1.82",
+    "checkedAt": "2026-11-04T00:38:33.851Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Qoder CN 1.1.82 was installed with npm install -g @qodercn-ai/qoderclicn and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "1.1.82",
+      "reason": "Sign in to Qoder CN first"
+    }
   }
 }

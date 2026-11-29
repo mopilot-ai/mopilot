@@ -8,7 +8,7 @@ export interface IssueRepo {
   repo: string;
 }
 
-/** The repository a git remote names, on a host whose issue URLs are known (GitHub or GitLab), else null. */
+/** The repository a git remote names, on a host whose issue URLs are known (GitHub, GitLab or Bitbucket Cloud), else null. */
 export function repoFromRemote(remote: string | null | undefined): IssueRepo | null {
   const m =
     /^(?:https?|ssh|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(remote?.trim() ?? '') ??
@@ -19,13 +19,21 @@ export function repoFromRemote(remote: string | null | undefined): IssueRepo | n
     .toLowerCase()
     .replace(/^www\./, '')
     .replace(/^github\.com-[\w.-]+$/, 'github.com');
-  if (host !== 'github.com' && !host.includes('gitlab')) return null;
+  if (host !== 'github.com' && host !== 'bitbucket.org' && !host.includes('gitlab')) return null;
   return { host, owner: m[2], repo: m[3] };
 }
 
 /** The URL of issue or pull request `num` in `repo`. */
 export function issueRefUrl({ host, owner, repo }: IssueRepo, num: string, pr: boolean) {
-  const kind = host.includes('gitlab') ? (pr ? '-/merge_requests' : '-/issues') : pr ? 'pull' : 'issues';
+  const kind = host.includes('gitlab')
+    ? pr
+      ? '-/merge_requests'
+      : '-/issues'
+    : pr
+      ? host === 'bitbucket.org'
+        ? 'pull-requests'
+        : 'pull'
+      : 'issues';
   return `https://${host}/${owner}/${repo}/${kind}/${num}`;
 }
 

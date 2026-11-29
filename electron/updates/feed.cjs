@@ -4,7 +4,7 @@ const { statusFailure, unreachableFailure } = require('./download.cjs');
 const { messageOf } = require('../ignored.cjs');
 const { validateRollbackOffer } = require('../../shared/releaseRollback.cjs');
 
-async function readUpdateFeed({ url, channel, version, stagedVersion, platform, arch, installId, headers, fetch }) {
+async function readFeedReply({ url, channel, version, stagedVersion, platform, arch, installId, headers, fetch }) {
   const stable = channel === 'stable';
   const target = stable ? STABLE_FEED_URL : url;
   const res = await fetch(target, {
@@ -26,9 +26,21 @@ async function readUpdateFeed({ url, channel, version, stagedVersion, platform, 
     name: String(b.name || ''),
     notes: String(b.notes || ''),
     ...(b.pub_date ? { pub_date: String(b.pub_date) } : {}),
-    ...(b.rollback !== undefined && { rollback: b.rollback, sha256: b.sha256, size: b.size }),
+    ...((b.rollback !== undefined || b.sha256 !== undefined) && { sha256: b.sha256, size: b.size }),
+    ...(b.rollback !== undefined && { rollback: b.rollback }),
   };
   validateRollbackOffer(update, { version, stagedVersion, channel });
   return update;
 }
+/**
+ * The feed's update, or null when up to date. A version a Windows or Linux helper rolled back (`skip`) counts as up to
+ * date for a scheduled check, so it is not staged and restarted into again; an explicit rollback offer never is.
+ * @param {{ url: string, channel: string, version: string, stagedVersion: string | undefined, platform: string, arch: string, installId: string,
+ *   headers: Record<string, string>, fetch: (url: string, init: object) => Promise<any>, skip?: string | null }} o
+ */
+async function readUpdateFeed(o) {
+  const update = await readFeedReply(o);
+  return update && o.skip && update.name === o.skip && !update.rollback ? null : update;
+}
+
 module.exports = { readUpdateFeed };

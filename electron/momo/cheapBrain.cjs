@@ -22,6 +22,7 @@ const CHEAP = {
   codex: async (models) => codexCheapModel((await models())?.data),
   claude: () => 'haiku',
   acp: null,
+  terminal: null,
 };
 
 /** The effort MoMo's background passes ask for. */

@@ -9,6 +9,7 @@ import { typo, typoEyebrow } from '../typography';
 import { ComposerGrowthContext, FrameLift } from '../remote/frameLift';
 import { lifted } from '../remote/keyboardLift';
 import { PerfFrame } from './PerfProbe';
+import { HoldPress } from './HoldPress';
 const makeStyles = (colors: Theme) =>
   StyleSheet.create({
     page: { flex: 1, backgroundColor: colors.bg },
@@ -115,9 +116,6 @@ export function useScreenInsets() {
   const { top, bottom } = useSafeAreaInsets();
   return { paddingTop: top, paddingBottom: bottom };
 }
-/** How long a choice that must be held (a payment, a login) is pressed before it counts. */
-export const HOLD_MS = 1000;
-
 export function Button({
   title,
   onPress,
@@ -141,44 +139,56 @@ export function Button({
   selected?: boolean;
   /** What a screen reader says when the visible title alone is not enough ("Remove Studio Mac"). */
   label?: string;
-  /** A choice the Mac says must be held (a payment, a login): it answers only to a long press, and a screen reader is offered that as an action. */
+  /** A choice the Mac says must be held (a payment, a login): it answers only to a hold (HoldPress), which fills as it is held. */
   hold?: boolean;
 }) {
   const styles = useStyles();
+  const colors = useTheme();
   const main = !secondary && !danger;
+  // a press dims the button at once and it comes back when released, as the references' buttons do
+  const style = [
+    styles.button,
+    secondary && styles.secondary,
+    danger && styles.dangerButton,
+    disabled && (main ? styles.mainDisabled : { opacity: 0.45 }),
+  ];
+  const text = (
+    <Text
+      style={[
+        styles.buttonText,
+        secondary && styles.secondaryText,
+        danger && styles.dangerText,
+        quietDanger && styles.quietDangerText,
+        disabled && main && styles.mainDisabledText,
+      ]}
+    >
+      {title}
+    </Text>
+  );
+  if (hold)
+    return (
+      <HoldPress
+        label={label ?? title.replace(/^✓ /, '')}
+        onConfirm={onPress}
+        disabled={disabled}
+        style={style}
+        fill={main ? colors.btnInk : colors.ink}
+        captionStyle={[styles.buttonText, secondary && styles.secondaryText, { ...typo.caption2 }]}
+        hint="Hold to confirm"
+      >
+        {text}
+      </HoldPress>
+    );
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={label ?? title.replace(/^✓ /, '')}
       accessibilityState={{ disabled, ...(selected === undefined ? {} : { selected }) }}
-      accessibilityHint={hold ? 'Press and hold to confirm' : undefined}
       disabled={disabled}
-      onPress={hold ? undefined : onPress}
-      onLongPress={hold ? onPress : undefined}
-      delayLongPress={HOLD_MS}
-      // VoiceOver's double tap is a plain press: a held choice offers the long press as an action instead
-      accessibilityActions={hold ? [{ name: 'longpress' }] : undefined}
-      onAccessibilityAction={hold ? onPress : undefined}
-      // a press dims the button at once and it comes back when released, as the references' buttons do
-      style={[
-        styles.button,
-        secondary && styles.secondary,
-        danger && styles.dangerButton,
-        disabled && (main ? styles.mainDisabled : { opacity: 0.45 }),
-      ]}
+      onPress={onPress}
+      style={style}
     >
-      <Text
-        style={[
-          styles.buttonText,
-          secondary && styles.secondaryText,
-          danger && styles.dangerText,
-          quietDanger && styles.quietDangerText,
-          disabled && main && styles.mainDisabledText,
-        ]}
-      >
-        {title}
-      </Text>
-      {hold && <Text style={[styles.buttonText, secondary && styles.secondaryText, { ...typo.caption2 }]}>Hold to confirm</Text>}
+      {text}
     </Tap>
   );
 }

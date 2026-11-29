@@ -332,6 +332,7 @@ test('main browser handoff query and registration consumers stay explicit in the
   assert.deepEqual([...(graph.get(['electron', 'app', 'ipc', 'browser.cjs'].join('/')) ?? [])].sort(), [
     'tests/automationUpdateIpc.test.ts', // names the electron/app folder (module resolution); loads no IPC module
     'tests/automationsMomoTasks.test.ts', // the same
+    'tests/automationsTriggers.test.ts', // the same: the trigger watcher's wiring
     'tests/browserDuplicateWiring.test.ts',
     'tests/browserPreviewIpc.test.ts',
     'tests/controlMatrixChromeDefault.test.ts', // this executable source-inventory owner

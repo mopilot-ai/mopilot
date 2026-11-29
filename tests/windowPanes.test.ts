@@ -174,3 +174,40 @@ test('close_terminal closes a terminal tab of the caller’s own view, and nothi
   // another session's view is never touched
   assert.deepEqual(answerPane({ op: 'close_terminal', caller: 'nobody', tabId: file }), { outcome: 'not_on_screen' });
 });
+
+test('close_terminal on a tab the user split ends only the chat’s own pane: the user’s panes and the tab stay', async () => {
+  const { setTerminalLayout } = await import('../src/store/panes.ts');
+  const close = (tabId: string) => answerPane({ op: 'close_terminal', caller: 'top', tabId });
+  const id = answerPane({ op: 'open_terminal', caller: 'top', cwd: '/w/top' }).tab_id as string;
+  const tab = () => st().paneTabs.find((t) => t.id === id)!;
+  // the user split it twice; the chat's tools still address the first pane, the tab's own id
+  const split = {
+    dir: 'row' as const,
+    a: { pane: id },
+    b: { dir: 'column' as const, a: { pane: 'mine1' }, b: { pane: 'mine2' }, ratio: 0.5 },
+    ratio: 0.5,
+  };
+  setTerminalLayout(id, split, 'mine2');
+  setTerminalLayout('not-a-tab', split, 'x');
+  assert.deepEqual(close(id), { outcome: 'closed', tab_id: id });
+  assert.deepEqual(tab().termLayout, { dir: 'column', a: { pane: 'mine1' }, b: { pane: 'mine2' }, ratio: 0.5 });
+  assert.equal(tab().termFocus, 'mine2', 'the user’s focus stays');
+  // the chat's pane is gone: nothing more to close, and the user's panes are untouched
+  assert.deepEqual(close(id), { outcome: 'no_tab' });
+  assert.equal(st().paneTabs.length, 1);
+  // focus was on the chat's pane: it moves to the user's first
+  const id2 = answerPane({ op: 'open_terminal', caller: 'top', cwd: '/w/top' }).tab_id as string;
+  setTerminalLayout(id2, { dir: 'row', a: { pane: id2 }, b: { pane: 'u' }, ratio: 0.5 }, id2);
+  assert.deepEqual(close(id2), { outcome: 'closed', tab_id: id2 });
+  assert.deepEqual(st().paneTabs.find((t) => t.id === id2)!.termLayout, { pane: 'u' });
+  assert.equal(st().paneTabs.find((t) => t.id === id2)!.termFocus, 'u');
+  // a split tab with no focus recorded yet
+  const id3 = answerPane({ op: 'open_terminal', caller: 'top', cwd: '/w/top' }).tab_id as string;
+  store.useStore.setState({
+    paneTabs: st().paneTabs.map((t) =>
+      t.id === id3 ? { ...t, termLayout: { dir: 'row', a: { pane: 'v' }, b: { pane: id3 }, ratio: 0.5 } } : t,
+    ),
+  });
+  assert.deepEqual(close(id3), { outcome: 'closed', tab_id: id3 });
+  assert.equal(st().paneTabs.find((t) => t.id === id3)!.termFocus, 'v');
+});

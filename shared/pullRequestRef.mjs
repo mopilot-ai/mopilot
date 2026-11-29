@@ -1,5 +1,5 @@
 // What a reference typed to start from a GitHub pull request names: `#12`, or a pull request's link (and so its repository).
-import { pullRequestUrl } from './pullRequest.mjs';
+import { githubPullRequestUrl as pullRequestUrl } from './pullRequest.mjs';
 
 /**
  * `{ number, repo }` for `#12` (repo null: the folder's own) or https://github.com/owner/name/pull/12 (also any of its

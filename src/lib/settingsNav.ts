@@ -57,6 +57,21 @@ export const ROWS_MAX_GROWTH = 10;
  */
 export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[] = [
   {
+    pr: 5856,
+    rows: 1,
+    why: 'Settings › General › Command line tool: Install or Remove the `mopilot` command, as editors offer, shown only while cli.enabled is on (docs/command-line.md)',
+  },
+  {
+    pr: 5880,
+    rows: 2,
+    why: 'Settings › Connectors › Code hosts: connecting Bitbucket with the user’s own token, so its pull requests work like GitHub’s (the code-host provider task)',
+  },
+  {
+    pr: 5882,
+    rows: 1,
+    why: "Settings › Harnesses: Terminal agents, the user's own commands a terminal chat runs (the terminal tier the owner decided on 2026-11-28, docs/terminal-chats.md)",
+  },
+  {
     pr: 5768,
     rows: 2,
     why: "Settings › Harnesses › All harnesses: New chats start with (Last used or the default above) and the default's Thinking effort, the choice the owner asked for on 2026-11-26",
@@ -105,6 +120,11 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
     pr: 4684,
     rows: 2,
     why: "MoMo's Tasks tab (A1) is a page of the MoMo view, not a settings page: one row per task and one empty-state row, drawn with the settings group markup the Memory tab's loops already use",
+  },
+  {
+    pr: 5857,
+    rows: 2,
+    why: 'Connections › Jira: the site, email and token fields to connect, or the connected site with Disconnect; one row shown at a time',
   },
   {
     pr: 4663,

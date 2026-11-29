@@ -4,6 +4,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { registerAppShellPanelCases } from './support/app-shell-panels.ts';
 import { registerShortcutDispatchCases } from './support/shortcut-dispatch-cases.ts';
+import { registerTerminalPaneCases } from './support/shortcut-terminal-cases.ts';
 import { controlledReads } from './support/async-scenarios.ts';
 import { SHORTCUT_ACTIONS } from '../shared/shortcuts.mjs';
 import { window } from './support/dom.ts';
@@ -574,6 +575,7 @@ test('the agent-tab commands reach the store as agentTabRequest reads them (test
   }
 });
 
+registerTerminalPaneCases({ reset, mount, cmd, unmount });
 registerShortcutDispatchCases({
   setGroups: (value: any) => {
     groupsValue = value;

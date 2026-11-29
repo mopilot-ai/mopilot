@@ -1,5 +1,6 @@
 // window.native.git's types (git and gh), merged into NativeApi; the calls are declared in electron/bridge/git.cjs.
 import type { LinearSource } from './linear';
+import type { JiraSource } from './jira';
 import type { BranchList, GitInfo, GitStatusFile, ManagedWorktree, WorktreeCopy } from '../native';
 
 /** A pull request to start from (electron/platform/prSource.cjs): `checkout` is the branch its worktree works on. */
@@ -25,7 +26,7 @@ export type IssueSource =
   | { ok: false; error: string };
 
 /** What the branch picker's search names (electron/platform/startSource.cjs): a pull request, or (`kind`) a GitHub or Linear issue. */
-export type StartSource = PullRequestSource | IssueSource | LinearSource;
+export type StartSource = PullRequestSource | IssueSource | LinearSource | JiraSource;
 
 declare module '../native' {
   interface NativeApi {

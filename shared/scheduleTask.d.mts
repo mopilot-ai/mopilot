@@ -10,6 +10,8 @@ export interface TaskFields {
   target_thread_id?: string;
   /** the remote machine it runs on; none for this Mac */
   host_id?: unknown;
+  /** the event that starts it (shared/trigger.mjs): such a task is MoPilot's only */
+  trigger?: unknown;
 }
 export type RunWith = 'codex' | 'claude' | `acp:${string}`;
 export type OnApproval = 'wait' | 'skip';
