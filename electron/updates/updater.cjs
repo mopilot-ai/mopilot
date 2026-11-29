@@ -1,8 +1,8 @@
 // Auto-update from GitHub for stable releases and MoPilot’s authenticated feed for restricted channels (none without the MoPilot service).
 // macOS: prepare the signed bundle in the native installer, or hand it to Electron's Squirrel.Mac on legacy installs.
 // The updater downloads the zip with progress and resume. Scheduled checks are silent and run from Applications.
-// Windows: no Squirrel.Windows; the same feed is polled for win32 and its installer offered (electron/updates/windows.cjs).
-// Restricted feed: updateFeedUrl(platform, arch, version, ?channel=&iid=) → 204 or 200 { url, name, notes, pub_date } (url: the .zip, the Setup .exe).
+// Windows and Linux: an install that can replace itself stages the checked package as macOS does, others offer it (windows.cjs).
+// Restricted feed: updateFeedUrl(platform, arch, version, ?channel=&iid=) → 204 or 200 { url, name, notes, pub_date, sha256, size } (url: the .zip, the Setup .exe, the .deb).
 const { fs } = require('../platform/ports/fs.cjs');
 const path = require('node:path');
 const { app, autoUpdater, dialog, net } = require('../platform/ports/electronApi.cjs').api;
@@ -18,7 +18,7 @@ const { verifyRollbackFile, retireForRollback, stagedVersion } = require('./roll
 const { signatureReader, UNREAD_SIGNATURE } = require('./signature.cjs');
 const { scheduleUpdates } = require('./schedule.cjs');
 const { STABLE_FEED_URL } = require('../../shared/stableUpdates.cjs');
-const { checkInstallerFeed, openInstaller } = require('./windows.cjs');
+const { checkInstallerFeed, openInstaller, desktopInstaller } = require('./windows.cjs');
 const { prefsChanged, checkPlan, NEEDS_APPLICATIONS } = require('./plan.cjs');
 
 /** At most one progress broadcast per this many ms while downloading. */
@@ -29,10 +29,12 @@ class Updater {
    * @param {{ installId: string, broadcast: (s: object) => void, gate?: (reason: string) => Promise<boolean>,
    *   idle?: () => Promise<boolean>, token?: () => Promise<string | null>, team?: () => Promise<string | null>,
    *   downloadDir?: string, download?: typeof downloadUpdate, serve?: typeof import('./download.cjs').serveUpdate, endpoints?: typeof SERVICE,
-   *   macInstaller?: ReturnType<typeof macInstaller>, activationAttempt?: (version: string, channel: string) => void }} o
+   *   macInstaller?: ReturnType<typeof macInstaller>, desktopInstaller?: ReturnType<typeof desktopInstaller>,
+   *   activationAttempt?: (version: string, channel: string) => void, rolledBack?: () => string | null }} o
    *   gate: the exit gate (electron/platform/exitGate.cjs); idle: nothing would stop on exit; downloadDir: where the
    *   macOS update is downloaded (default: userData/update-download); download, serve: the macOS download and its
-   *   hand-off to Squirrel (electron/updates/download.cjs); endpoints: the MoPilot service's (null: none), for tests
+   *   hand-off to Squirrel (electron/updates/download.cjs); endpoints: the MoPilot service's (null: none), for tests;
+   *   rolledBack: the version a Windows or Linux helper rolled back from, which only Check for updates offers again
    */
   constructor(o) {
     this.o = o;
@@ -49,7 +51,7 @@ class Updater {
     this.prefs = null;
     this.generation = 0;
     this.disposed = false;
-    this.macInstaller = null;
+    this.installer = null;
     /** @type {Promise<void> | null} */
     this.activating = null;
     this.nativeOperation = null;
@@ -81,12 +83,14 @@ class Updater {
       return;
     }
     if (this.manual) {
-      this.state.manual = true;
+      this.installer = 'desktopInstaller' in o ? (o.desktopInstaller ?? null) : desktopInstaller(app);
+      this.manual = !this.installer;
+      if (this.manual) this.state.manual = true;
       this.ready = Promise.resolve(true);
       return;
     }
     this.signature = signatureReader(o.team, noteIgnored);
-    this.macInstaller = o.macInstaller === undefined ? macInstaller(app) : o.macInstaller;
+    this.installer = o.macInstaller === undefined ? macInstaller(app) : o.macInstaller;
     this.ready = this.signed();
     // Squirrel only ever reads the update the updater downloaded: its check and download are the unpacking step
     autoUpdater.on('checking-for-update', () => this.nativeProgress({ status: 'downloading', preparing: true, error: null }));
@@ -136,7 +140,7 @@ class Updater {
     if (!artifact || (artifact.valid && artifact.channel === this.channel)) return error;
     if (artifact.rollbackRevoked)
       return (
-        (this.macInstaller
+        (this.installer
           ? 'A prepared update was superseded by a rollback. Retry the rollback download.'
           : 'A prepared update was superseded by a rollback and may still apply on restart. Retry the rollback download before restarting.') +
         (error ? ` ${error}` : '')
@@ -236,8 +240,9 @@ class Updater {
    * status or network error.
    * @returns {Promise<{ url: string, name: string, notes: string, pub_date?: string, rollback?: import('../../shared/releaseRollback.cjs').RollbackIntent, sha256?: string, size?: number } | null>}
    */
-  async readFeed(context, headers) {
+  async readFeed(context, headers, manual = false) {
     return readUpdateFeed({
+      skip: manual ? null : (this.o.rolledBack?.() ?? null),
       url: this.feedUrl(context.channel),
       channel: context.channel,
       version: app.getVersion(),
@@ -296,7 +301,8 @@ class Updater {
         this.state
       );
     // A translocated or read-only copy can't replace itself.
-    const plan = checkPlan({ manual, inApplications: app.isInApplicationsFolder(), declinedMove: this.declinedMove });
+    const inApplications = process.platform !== 'darwin' || app.isInApplicationsFolder();
+    const plan = checkPlan({ manual, inApplications, declinedMove: this.declinedMove });
     if (plan === 'skip') return this.state;
     if (plan === 'blocked') return this.set({ status: 'error', error: NEEDS_APPLICATIONS }), this.state;
     if (plan === 'ask-move') {
@@ -318,7 +324,7 @@ class Updater {
       const headers = await this.authHeaders(context.channel);
       if (!this.current(context)) return this.state;
       this.set({ status: 'checking', error: this.stageError(null) });
-      const update = await this.readFeed(context, headers);
+      const update = await this.readFeed(context, headers, manual);
       if (!this.current(context)) return this.state;
       if (!update) return this.settle({ status: 'idle', checkedAt: Date.now() }, true), this.state;
       this.startDownload(context, update, headers);
@@ -385,7 +391,7 @@ class Updater {
       });
   }
 
-  /** Windows: read the feed ourselves; a newer version is offered as an installer download. */
+  /** Windows and Linux without a staged installer: read the feed ourselves; a newer version is offered as a download. */
   checkFeed(context = this.context()) {
     return checkInstallerFeed(this, context);
   }
@@ -415,7 +421,7 @@ class Updater {
     const context = this.context();
     const available = this.state.available;
     const current = () => this.current(context) && this.state.status === 'ready' && this.state.available === available;
-    // Windows: the installer is downloaded in the browser; a ready state there always carries its URL (checkFeed)
+    // an install that cannot stage its update downloads it in the browser; a ready state there carries its URL (checkFeed)
     if (this.manual) return openInstaller(/** @type {{ url: string }} */ (available).url, current);
     const idle = this.o.idle;
     if (when === 'idle' && idle) {
@@ -465,7 +471,7 @@ class Updater {
     this.installTimer = undefined;
     if (this.disposed || this.state.status !== 'installing') return;
     // a Restart when idle that got here has already stopped waiting: offer it again too
-    if (this.macInstaller) {
+    if (this.installer) {
       this.stagedArtifact?.stage?.cancel();
       this.stagedArtifact = null;
       this.set({ status: 'error', available: null, error, restartWhenIdle: false });
@@ -480,7 +486,8 @@ class Updater {
   }
 
   installOnQuit() {
-    if (!this.macInstaller) return;
+    // Windows and Linux apply an update only at a restart, which shows whether the new version starts
+    if (!this.installer || this.installer.restartOnly) return;
     if (this.state.status === 'installing') return this.activating?.catch(ignoring('finish the restart handoff'));
     const activating = commitPreparedUpdate(this, false).catch(ignoring('activate the prepared update on quit'));
     // Freeze update selection in the same turn as handing off to the installer.

@@ -37,6 +37,8 @@ const REGISTRY = {
     admission: { privacyGate: 'y' },
   },
   'acp:failed': { kind: 'acp:failed', tier: 'basic', label: 'Failed', vendor: 'D', versions: versions([]) },
+  'acp:signedout': { kind: 'acp:signedout', tier: 'basic', label: 'SignedOut', vendor: 'S', versions: versions([]) },
+  'acp:odd': { kind: 'acp:odd', tier: 'basic', label: 'Odd', vendor: 'O', versions: versions([]) },
 };
 const admission = {
   platform: 'macOS',
@@ -49,6 +51,14 @@ const admission = {
       privacyGate: { ok: true },
       sessionNew: { sageMcpHello: true },
     },
+    signedout: {
+      version: '4.0',
+      probeWithQuirksFixes: { state: 'signin', reason: 'Sign in first' },
+      initialize: {},
+      sessionNew: { ok: false },
+      humanStep: 'Run `x login`|then Re-check',
+    },
+    odd: { probeWithQuirksFixes: { state: 'constructor' } },
     nohello: { initialize: {}, privacyGate: { ok: false }, sessionNew: { ok: true } },
     failed: {
       initialize: { agentInfo: { version: '3.1' }, agentCapabilities: { promptCapabilities: { image: false } } },
@@ -149,7 +159,9 @@ test('basic harnesses show their admission, image, privacy and tool-server resul
     agentVersion: '2.0-agent',
     verified: '2.0',
     admission: 'admitted',
+    status: 'admitted',
     reason: 'a|b',
+    humanStep: null,
     initialize: 'ok',
     imagePrompts: true,
     privacyGate: 'pass',
@@ -164,7 +176,9 @@ test('basic harnesses show their admission, image, privacy and tool-server resul
     agentVersion: null,
     verified: 'unverified',
     admission: 'not probed',
+    status: 'not probed',
     reason: null,
+    humanStep: null,
     initialize: 'not probed',
     imagePrompts: null,
     privacyGate: 'none declared',
@@ -178,6 +192,9 @@ test('basic harnesses show their admission, image, privacy and tool-server resul
   assert.deepEqual([by.failed.sageTools, by.failed.imagePrompts], ['session/new failed', false]);
   // without a probe result, the version initialize reported
   assert.equal(by.failed.agentVersion, '3.1');
+  assert.deepEqual([by.signedout.status, by.signedout.humanStep], ['needs sign-in', 'Run `x login`|then Re-check']);
+  // a state the matrix has no word for reads as not probed, never as one of the object's own keys
+  assert.equal(by.odd.status, 'not probed');
   assert.equal(m.admissionPlatform, 'macOS');
 });
 
@@ -190,11 +207,21 @@ test('the markdown escapes pipes and spells out empty cells', () => {
   assert.match(md, /\| PLAN \(`plan`\) \| native \(passthrough\) `\/plan\\\|x` \|/);
   assert.match(md, /\| TASKS \(`tasks`\) \| polyfill `tasks` \| MoPilot \| X10 missing \|/);
   assert.match(md, /\| EXTRA \(`extra`\) \| none: Codex lacks extra \(harness\.undeclared\) \| - \| - \|/);
-  assert.match(md, /\| Full \(F\) \| `2\.0` \| 2\.0 \| admitted \| a\\\|b \| ok \| yes \| pass \| hello received \|/);
-  assert.match(md, /\| None \(N\) \| - \| unverified \| not probed \| - \| not probed \| - \| none declared \| not probed \|/);
-  assert.match(md, /\| Failed \(D\) \| - \| unverified \| not probed \| - \| ok \| no \| none declared \| session\/new failed \|/);
+  assert.match(md, /\| Full \(F\) \| admitted \| `2\.0` \| 2\.0 \| admitted \| a\\\|b \| - \| ok \| yes \| pass \| hello received \|/);
+  assert.match(
+    md,
+    /\| None \(N\) \| not probed \| - \| unverified \| not probed \| - \| - \| not probed \| - \| none declared \| not probed \|/,
+  );
+  assert.match(
+    md,
+    /\| Failed \(D\) \| not probed \| - \| unverified \| not probed \| - \| - \| ok \| no \| none declared \| session\/new failed \|/,
+  );
+  assert.match(
+    md,
+    /\| SignedOut \(S\) \| needs sign-in \| `4\.0` \| unverified \| signin \| Sign in first \| Run `x login`\\\|then Re-check \| ok \|/,
+  );
   assert.match(md, /Probed on macOS\. Probed by hand\./);
-  assert.match(md, /Every other harness \(Full, None, NoHello, Failed\) runs through/);
+  assert.match(md, /Every other harness \(Full, None, NoHello, Failed, SignedOut, Odd\) runs through/);
 });
 
 test('extensionless relative imports resolve to their .ts file; other failures pass through', () => {

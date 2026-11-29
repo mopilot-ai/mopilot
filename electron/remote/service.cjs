@@ -20,6 +20,7 @@ const { createChatsChanged } = require('./chatsChanged.cjs');
 const METHODS = require('./methods/index.cjs');
 const { placed, WaitingCards } = require('./phoneCards.cjs');
 const { CardUpdates, FollowedChats } = require('./cardUpdates.cjs');
+const { CLI_METHODS } = require('./cliMethods.cjs');
 
 /** What a phone reads when its answer did not fit in one frame. */
 const TOO_LARGE = 'That answer is too large to send to your phone.';
@@ -57,7 +58,7 @@ const PHONE_ONLY = new Set([
 ]);
 
 /**
- * @typedef {{ kind: 'panel' } | { kind: 'phone', pairId: string, follows: Set<string> }} Client
+ * @typedef {{ kind: 'panel' } | { kind: 'cli' } | { kind: 'phone', pairId: string, follows: Set<string> }} Client
  * @typedef {object} Policy what this Mac lets a phone do
  * @property {(pairId: string, method: string) => boolean} [allow] a method this device may call (default: all a phone may)
  * @property {() => string} [permissionCeiling] the highest permission a phone may set (default 'auto-review'); full access is never
@@ -156,6 +157,8 @@ class RemoteService {
 
   /** Whether the client may call the method on this Mac. */
   permitted(/** @type {Client} */ client, /** @type {string} */ method) {
+    // the command line: only its own list, MoMo's methods included (none is on it)
+    if (client.kind === 'cli') return CLI_METHODS.has(method);
     // MoMo's methods are a phone's: the panel never reaches MoMo
     if (method.startsWith('momo.')) return client.kind === 'phone' && this.policy.allow?.(client.pairId, method) !== false;
     if (client.kind === 'panel') return !PHONE_ONLY.has(method);

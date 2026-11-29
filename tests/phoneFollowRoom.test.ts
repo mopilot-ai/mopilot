@@ -326,3 +326,41 @@ test('the Changes chip above the composer is part of what a send gives back: the
   await p.grow(target + 600);
   assert.equal(p.out().reserve, target + 600, 'made for the view the chip gives back to, before the view has grown');
 });
+
+test('rows replaced under the room (a read again after a reconnect, the saved rows giving way to the Mac’s) never leave a blank view: the view goes to where the rows now end, with no tap on the arrow', async () => {
+  const target = 2000 - PIN_INSET;
+  const a = await probe();
+  await a.layout(600);
+  await a.report(1400, 2000, 600);
+  await a.pin();
+  await a.grow(2100);
+  await a.grow(target + 600); // the room under the sent message
+  await a.report(target, target + 600, 600); // the pin landed: the sent message at the top
+  const rows = (end: number) => act(async () => a.out().endMarker.onLayout({ nativeEvent: { layout: { y: end - 16 } } }));
+  await rows(target + 300);
+  const scrolls = a.to.length;
+  await rows(target + 200);
+  assert.equal(a.to.length, scrolls, 'rows still in sight (the sent message and a short reply): the view stays');
+  // the rows were read again and end far above the view: nothing of them is in sight
+  await rows(1200);
+  assert.deepEqual(a.to.at(-1), { y: 600, animated: false }, 'the view is put on the last screen of the rows');
+  assert.equal(a.out().away, false, 'and it is at their end: no arrow over a blank page');
+  // the native view's report of that place moves nothing again
+  const settled = a.to.length;
+  await a.report(600, target + 600, 600);
+  assert.equal(a.to.length, settled);
+  // a reader holding the list keeps the view: the blank waits for the finger to lift
+  await a.touch();
+  await a.report(target, target + 600, 600);
+  await rows(1100);
+  assert.equal(a.to.length, settled, 'not under a finger');
+});
+
+test('a view past the end of rows that fill no room is the clamp’s: one place for a short chat, none while the rows are in sight', async () => {
+  const followMathPath = '../mobile/src/remote/followMath';
+  const { blankOffset } = await import(followMathPath);
+  assert.equal(blankOffset({ y: 1500, content: 1200, view: 600 }), 600, 'past the rows: their last screen');
+  assert.equal(blankOffset({ y: 1190, content: 1200, view: 600 }), 600, 'only the padding in sight: their last screen');
+  assert.equal(blankOffset({ y: 1000, content: 1200, view: 600 }), null, 'rows in sight');
+  assert.equal(blankOffset({ y: 0, content: 10, view: 600 }), null, 'a chat shorter than the view is at its top');
+});

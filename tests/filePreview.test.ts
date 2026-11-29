@@ -5,6 +5,7 @@ import { window } from './support/dom.ts';
 import { createElement as h } from 'react';
 import { iconStubs, mockSource, popoverStubs, withStoreSlices } from './support/stubs.ts';
 import { installNativeStub } from './support/ports/native.ts';
+import { editorScrolls, scrolledLines, shownCode } from './support/code-editor-kit.ts';
 
 (window.HTMLElement.prototype as any).scrollIntoView = function (options?: ScrollIntoViewOptions) {
   this.setAttribute('data-scrolled', 'true');
@@ -62,6 +63,7 @@ registerHooks({
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { FilePreview } = await import('../src/components/panels/FilesPanel.tsx');
+await (await import('../src/components/panels/files/FileCode.tsx')).editorLoader.load();
 const { highlight, langFromPath } = await import('../src/lib/highlight.ts');
 
 async function mount(path: string, line?: number, endLine?: number) {
@@ -113,7 +115,7 @@ test('source toggle shows literal Markdown then restores rendered content', asyn
   const m = await mount('/repo/docs/guide.md');
   try {
     await click(m.host as any, 'View source');
-    assert.equal(m.host.querySelector('.file-editor-code')?.textContent, source);
+    assert.equal(shownCode(m.host), source);
     assert.equal(m.host.querySelector('h1') === null, true);
     await click(m.host as any, 'View rendered');
     assert.equal(m.host.querySelector('strong')?.textContent, 'Bold');
@@ -142,10 +144,11 @@ test('line citations open Markdown source and retain target highlighting', async
   const source = '# Document\n\nSecond paragraph';
   fixture.readText = async () => source;
   await highlight(source, 'markdown', false);
+  editorScrolls.length = 0;
   const m = await mount('/repo/docs/guide.md', 3);
   try {
     assert.equal(m.host.querySelector('.file-preview-target')?.textContent, 'Second paragraph');
-    assert.ok(m.host.querySelector('[data-scrolled="true"]'));
+    assert.deepEqual(scrolledLines(m.host), [{ line: 'Second paragraph', y: 'center' }]);
     await click(m.host as any, 'View rendered');
     assert.equal(m.host.querySelector('h1')?.textContent, 'Document');
     await m.update('/repo/docs/guide.md', 1);
@@ -159,12 +162,12 @@ test('a cited range marks every line in it and scrolls its first line to the top
   const source = 'one\ntwo\nthree\nfour\nfive';
   fixture.readText = async () => source;
   await highlight(source, 'typescript', false);
+  editorScrolls.length = 0;
   const m = await mount('/repo/range.ts', 2, 4);
   try {
     const marked = () => [...m.host.querySelectorAll('.file-preview-target')].map((el) => el.textContent);
     assert.deepEqual(marked(), ['two', 'three', 'four']);
-    assert.equal(m.host.querySelectorAll('[data-scrolled="true"]').length, 1, 'only the first line scrolls');
-    assert.equal(m.host.querySelector('[data-scrolled="true"]')?.getAttribute('data-block'), 'start');
+    assert.deepEqual(scrolledLines(m.host), [{ line: 'two', y: 'start' }], 'only the first line scrolls, to the top');
     // a range running past the end marks what is there
     await m.update('/repo/range.ts', 4, 99);
     assert.deepEqual(marked(), ['four', 'five']);
@@ -199,7 +202,7 @@ test('ordinary code files still show highlighted source without Markdown control
   await highlight(source, 'typescript', false);
   const m = await mount('/repo/value.ts');
   try {
-    assert.equal(m.host.querySelector('.file-editor-code')?.textContent, source);
+    assert.equal(shownCode(m.host), source);
     assert.equal(m.host.querySelector('.file-preview-toggle') === null, true);
     assert.equal(m.host.querySelector('.file-markdown-preview') === null, true);
     assert.equal(langFromPath('/repo/value.mdx'), 'mdx');
@@ -243,7 +246,7 @@ test('empty Markdown is a readable document with a working source toggle', async
     assert.ok(m.host.querySelector('.file-markdown-preview'));
     assert.equal(m.host.querySelector('[role="alert"]') === null, true);
     await click(m.host as any, 'View source');
-    assert.equal(m.host.querySelector('.file-editor-code')?.textContent, '');
+    assert.equal(shownCode(m.host), '');
   } finally {
     await m.close();
   }
@@ -265,7 +268,7 @@ test('theme changes preserve source mode without rereading the file', async () =
     fixture.prefs.theme = 'dark';
     await m.update('/repo/theme.md');
     assert.equal(reads, 1);
-    assert.equal(m.host.querySelector('.file-editor-code')?.textContent, source);
+    assert.equal(shownCode(m.host), source);
     assert.equal(m.host.querySelector('.file-markdown-preview') === null, true);
   } finally {
     fixture.prefs.theme = 'light';

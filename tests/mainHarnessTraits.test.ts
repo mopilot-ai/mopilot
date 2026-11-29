@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const { MAIN_TRAITS, traitsOf, agentTraitsOf } = require('../electron/harness/family.cjs');
 
 test('every family answers every trait with a boolean', () => {
-  assert.deepEqual(Object.keys(MAIN_TRAITS).sort(), ['acp', 'claude', 'codex']);
+  assert.deepEqual(Object.keys(MAIN_TRAITS).sort(), ['acp', 'claude', 'codex', 'terminal']);
   const keys = Object.keys(MAIN_TRAITS.codex).sort();
   for (const traits of Object.values(MAIN_TRAITS) as Record<string, unknown>[]) {
     assert.deepEqual(Object.keys(traits).sort(), keys);

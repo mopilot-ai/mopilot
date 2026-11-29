@@ -1,5 +1,5 @@
 // window.native.automation's types (scheduled tasks), merged into NativeApi; the calls are declared in electron/bridge/automation.cjs.
-import type { Automation, AutomationApps, AutomationRun } from '../automations';
+import type { Automation, AutomationApps, AutomationRun, TriggerStatus } from '../automations';
 
 declare module '../native' {
   interface NativeApi {
@@ -15,6 +15,8 @@ declare module '../native' {
       remove(id: string): Promise<void>;
       /** the task's scheduled times and what happened at each, newest first */
       runs(id: string): Promise<AutomationRun[]>;
+      /** what the trigger watcher last saw of a task: when it looked and last fired, and why it couldn't look */
+      triggerStatus(id: string): Promise<TriggerStatus>;
       /** whether the scheduler is on, and whether each native app that runs tasks is installed and open */
       apps(): Promise<AutomationApps>;
       /** a task changed (here, in another window, or by a chat's tool): `chatId` names the chat that changed it */

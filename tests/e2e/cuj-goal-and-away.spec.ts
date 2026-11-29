@@ -142,12 +142,12 @@ test.describe('Claude Code', () => {
     ).toEqual(['Goal complete']);
     const mine = (await notes.list()).findIndex((n) => n.title === 'Fake chat title');
     await notes.click(mine);
-    await expect(await goalCard(page)).toContainText('finish the list');
-    await expect(goalPill(page)).toContainText('Complete');
-    await expect((await goalCard(page)).locator('.goal-budget')).toHaveCount(0);
-    await expect(transcript(page).getByText('fake-claude: done with finish the list').first()).toBeVisible();
-    await (await goalCard(page)).getByRole('button', { name: 'Clear' }).click();
+    // the notification opened this chat: a met goal leaves the pill, as on Codex (#5847), and the line it leaves in the chat says so with the checks it took
+    // set once, and again on the second login the hand-over carried it to
+    await expect(transcript(page).getByText('Goal set: finish the list', { exact: true }).first()).toBeVisible();
+    await expect(transcript(page).getByText(/^Goal achieved · .*\d+ checks?$/)).toBeVisible();
     await expect(goalPill(page)).toHaveCount(0);
+    await expect(transcript(page).getByText('fake-claude: done with finish the list').first()).toBeVisible();
   });
 });
 

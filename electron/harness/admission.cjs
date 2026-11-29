@@ -149,7 +149,12 @@ async function probe(id, o, bin = o.resolveBin(id)) {
 
 /** A persisted stamp includes the path, even on older records without a separate bin field. */
 const cachedFor = (saved, bin, stamp) => (saved?.stamp === stamp && (stamp !== null || saved.bin === bin) ? saved : null);
-const needsProbe = (cached) => !cached || (cached.state === 'admitted' && !('catalog' in cached));
+/**
+ * Whether a cached result is checked again: none yet, an admission from before catalogs were kept, or a refusal made by
+ * another MoPilot version, whose quirks may since start it differently (opencode 2.x took a new log level spelling).
+ */
+const needsProbe = (cached, appVersion) =>
+  !cached || (cached.state === 'admitted' && !('catalog' in cached)) || (cached.state === 'unsupported' && cached.app !== appVersion);
 
 /**
  * Keeps each harness's admission, cached on disk by binary. 'changed' fires with the full list.
@@ -168,6 +173,7 @@ class Admission {
    * @param [o.killed] (id) => why the harness is switched off, or null
    * @param [o.pathStatus] (id, bin) => { offPath, terminal }: whether the user's terminal runs that same binary
    * @param [o.spawnFn] replaces child_process.spawn for the probe (tests)
+   * @param [o.appVersion] MoPilot's version, kept with each result: a refusal from another version is checked again
    * @param [o.now] () => ms (tests)
    */
   constructor(o) {
@@ -257,7 +263,7 @@ class Admission {
     const version = c?.version ?? seen.fileVersion;
     const offPath = seen.offPath;
     // an admission from before catalogs were kept is checked once more, so a new chat can show what it offers
-    if (this.running.get(id)?.phase === 'probe' || needsProbe(c))
+    if (this.running.get(id)?.phase === 'probe' || needsProbe(c, this.o.appVersion))
       return {
         id,
         label,
@@ -318,7 +324,7 @@ class Admission {
       const stamp = bin ? binStamp(bin) : null;
       const prior = cachedFor(this.cache[id], bin, stamp);
       if (!bin && this.o.discoverBin) return null;
-      if (!needsProbe(prior) && (!force || (preservePromptAuth && prior.promptAuth))) return prior;
+      if (!needsProbe(prior, this.o.appVersion) && (!force || (preservePromptAuth && prior.promptAuth))) return prior;
       job.phase = 'probe';
       const r = await probe(id, this.o, bin);
       // A pin or installation changed while the harness was answering. A caller waiting for admission needs the new copy.
@@ -327,7 +333,7 @@ class Admission {
       const misses = r.state === 'signin' && prior?.state === 'signin' ? (prior.misses ?? 0) + 1 : 0;
       // A check that opened no session can keep the catalog for this same copy.
       const catalog = r.catalog ?? prior?.catalog ?? null;
-      this.cache[id] = { ...r, catalog, checkedAt: this.now(), misses, stamp };
+      this.cache[id] = { ...r, catalog, checkedAt: this.now(), misses, stamp, app: this.o.appVersion };
       this.save();
       job.phase = 'checked';
       return r;

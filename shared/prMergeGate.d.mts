@@ -6,4 +6,4 @@ export interface MergeGatePr {
   failed?: number;
   pending?: number;
 }
-export function mergeBlock(pr: MergeGatePr | null | undefined): { reason: string; message: string } | null;
+export function mergeBlock(pr: MergeGatePr | null | undefined, host?: string): { reason: string; message: string } | null;

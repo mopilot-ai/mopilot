@@ -136,9 +136,15 @@ function collect() {
         worktreeInfo: any(),
       }),
     ),
-    'electron/capabilities/tools/hostToolKit.cjs', // helpers of the three above
-    'electron/capabilities/tools/sessionFolders.cjs', // helpers of the three above
-    'electron/app/hostToolsWiring.cjs', // registers the three above, at run time
+    boot('electron/capabilities/tools/linearTools.cjs', (g) =>
+      r('electron/capabilities/tools/linearTools.cjs').registerLinearTools(g, { owner: any(), linear: any(), ask: any() }),
+    ),
+    boot('electron/capabilities/tools/jiraTools.cjs', (g) =>
+      r('electron/capabilities/tools/jiraTools.cjs').registerJiraTools(g, { owner: any(), jira: any(), ask: any() }),
+    ),
+    'electron/capabilities/tools/hostToolKit.cjs', // helpers of the five above
+    'electron/capabilities/tools/sessionFolders.cjs', // helpers of the five above
+    'electron/app/hostToolsWiring.cjs', // registers the five above, at run time
     boot('electron/capabilities/tools/windowTools.cjs', (g) =>
       r('electron/capabilities/tools/windowTools.cjs').registerWindowTools(g, {
         owner: any(),

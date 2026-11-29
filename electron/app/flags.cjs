@@ -35,6 +35,8 @@ function openFlags({ app, ipcMain, broadcastAll, capsChanged, chromeState, live 
       recomputePhoneAccess();
       // Mobile Remote follows its switch (electron/remote/runtime.cjs)
       void live.remote?.sync();
+      // and the command line's endpoint (electron/app/commandLine.cjs)
+      void live.commandLine?.sync();
       // a switch may change what a surface can do (computer use, a tool channel): open settings read the status again
       broadcastAll('availability:changed');
       // a switch for a basic harness, the tier or its tool channel changes what the picker lists

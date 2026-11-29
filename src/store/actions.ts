@@ -13,7 +13,6 @@ import { editBlocked } from '../harness/claudeTranslate';
 import { codexApi } from '../harness/adapters/codexApi';
 import type { Semantic } from '../harness/adapter';
 import { refusalText, runSemantic } from './session/runSemantic';
-import { handlerFor } from '../harness/adapters/semantics';
 import { native } from '../lib/native';
 import { chatFolderHere } from '../lib/hostChats';
 import { archiveWithFamily } from './familyArchive';
@@ -22,8 +21,7 @@ import { revertRequest, reviewRequest } from '../lib/codexRequests';
 import { goalNotice } from '../lib/notify';
 import { goalStatusLabel } from '../lib/codexGoals';
 import { worktreeRootOf, type ChatGoal } from './types';
-import { ownerOf } from '../harness/ownership';
-import { inCurrentSegment, isAcpThread, type HarnessId } from '../harness/types';
+import { inCurrentSegment, type HarnessId } from '../harness/types';
 import { HARNESS_TRAITS, nativeFamily, type HarnessFamily } from '../harness/family';
 import { turnFromServer } from '../../shared/codexTurns.mjs';
 import { backgroundTerminals, type BackgroundTerminal } from '../harness/codexTranslate';
@@ -39,7 +37,7 @@ import { archivedCodexThreads } from './archivedCodex';
 import { mutateArchive } from './archiveOwnership';
 import { MESSAGE_GONE } from './liveAction';
 import { acceptChatDeletion } from './deletionReceipts';
-import { toastHostRefusal, deletionNote } from './hostRefusalToast';
+import { deletionNote } from './hostRefusalToast';
 import { deletionVisibility } from './deletionVisibility';
 import { inheritCodexPin } from './accounts';
 import { held, withLease, showThread } from './threads';
@@ -132,23 +130,8 @@ export async function showGoal(chatId: string | null) {
   );
 }
 
-export async function renameThread(threadId: string, name: string) {
-  if (isAcpThread(threadId)) {
-    // the name is kept here either way; a machine that did not take it is said, and the chat shows the name this Mac keeps
-    const refused = await runtime().acpRename(threadId, name);
-    if (refused) await toastHostRefusal(refused.error, refused.hostId);
-  } else if (get().segments[threadId]?.length) {
-    // a switched chat is listed under its first native session, the chat's own id: its name changes there,
-    // on that harness (the current segment's harness knows no session by that id)
-    const rename = await handlerFor(ownerOf(threadId), 'rename');
-    await rename?.({ chatId: threadId, args: name });
-  } else {
-    const r = await runSemantic(threadId, 'rename', name);
-    // a harness that refused keeps the chat's name: the title shows what it has
-    if (r.ok !== true) return void toast(refusalText(r, 'rename'), 'error');
-  }
-  set((s) => ({ threads: { ...s.threads, [threadId]: { ...s.threads[threadId], name } } }));
-}
+import { renameThread } from './rename';
+export { renameThread };
 
 export const archiveThread = (threadId: string) => {
   unarchiving.delete(threadId);
@@ -226,6 +209,8 @@ const ARCHIVE_IN_HARNESS: Record<HarnessFamily, ((id: string) => Promise<unknown
   codex: (id) => codexApi.threadArchive(id),
   claude: null,
   acp: null,
+  // archiving a terminal chat ends its agent's process; its scrollback stays for Unarchive
+  terminal: (id) => runtime().stopTerminal(id),
 };
 
 /** Unarchiving, per harness: Sage's archive alone, then the harness's chat list again, or Codex's own archive too. */
@@ -233,6 +218,7 @@ const UNARCHIVE: Record<HarnessFamily, (id: string, cwd: string | undefined) => 
   codex: unarchiveCodex,
   claude: (id, cwd) => unarchiveInSage(id, cwd, runtime().loadClaudeThreads),
   acp: (id, cwd) => unarchiveInSage(id, cwd, runtime().loadAcpThreads),
+  terminal: (id, cwd) => unarchiveInSage(id, cwd, runtime().loadTerminalThreads),
 };
 
 async function runUnarchive(threadId: string) {
@@ -455,6 +441,11 @@ const REVIEW_IN: Record<HarnessFamily, (id: string, target: ReviewAsk) => Promis
     const r = await runSemantic(id, 'review', reviewArgs(target));
     if (r.ok === true) return id;
     toast(refusalText(r, 'review'), 'error');
+    return false;
+  },
+  // its caps say review is the agent's own command, typed in its terminal
+  terminal: async () => {
+    toast("This chat runs its agent in a terminal. Use the agent's own review command there.", 'error');
     return false;
   },
 };

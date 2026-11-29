@@ -1,10 +1,14 @@
-// Control-matrix cases for file uploads in the user's Chrome (group Z): a refusal names the extension that serves the chat, and
+// Control-matrix cases for file uploads in the user's Chrome (group Z): a file-access refusal hands the file to the page (#5871), a failure names the extension that serves the chat, and
 // a Codex thread is told how to see that an upload worked (bu3: the Codex plugin relayed the ChatGPT extension's fix).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { extensionWorld } from './support/chrome-extension-kit.ts';
 import { playExtension } from './support/chrome-relay-kit.ts';
+import { fileInputPage } from './support/file-input-page.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 export const GUARDS = ['electron/capabilities/', 'electron/chrome-extension/', 'shared/'];
 
@@ -22,8 +26,13 @@ const code = (c: string, re?: RegExp) => (e: any) => e?.code === c && (!re || re
 /** What chrome.debugger.sendCommand rejects with when the extension may not read local files. */
 const NOT_ALLOWED = () => new Error('{"code":-32000,"message":"Not allowed"}');
 
-test('CM-Z27: a file upload Chrome refuses for want of file access says which extension to give it, the one serving the chat', async () => {
-  // MoPilot's own extension
+test('CM-Z27: a file upload Chrome refuses for want of file access reaches the page anyway; when that fails, the error names the extension serving the chat', async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-z27-'));
+  stops.push(() => fs.rmSync(work, { recursive: true, force: true }));
+  const clip = path.join(work, 'clip.mp4');
+  fs.writeFileSync(clip, 'video-bytes');
+
+  // MoPilot's own extension: Chrome shows it no "Allow access to file URLs", so the bytes go to the page
   const w = await extensionWorld();
   stops.push(w.stop);
   await w.channel.connect('c');
@@ -31,14 +40,23 @@ test('CM-Z27: a file upload Chrome refuses for want of file access says which ex
   const tab = await w.channel.createTab(started);
   const tok = { ...started, membership: tab.membership };
   await w.channel.attach(tok, tab.id);
+  const page = fileInputPage({ multiple: false });
+  Object.assign(w.chrome.cdp, page.cdp);
   w.chrome.cdp['DOM.setFileInputFiles'] = NOT_ALLOWED();
-  const upload = () => w.channel.cdp(tok, { tabId: tab.id }, 'DOM.setFileInputFiles', { backendNodeId: 7, files: ['/tmp/r.txt'] });
-  await assert.rejects(upload(), (e: any) => {
+  const upload = (files = [clip]) => w.channel.cdp(tok, { tabId: tab.id }, 'DOM.setFileInputFiles', { backendNodeId: 7, files });
+  assert.deepEqual(await upload(), {});
+  assert.deepEqual(
+    page.input.files!.map((f) => [f.name, f.type]),
+    [['clip.mp4', 'video/mp4']],
+  );
+  assert.equal(await page.input.files![0].text(), 'video-bytes');
+  assert.deepEqual(page.input.events, ['input', 'change']);
+  // what the agent can fix stays its own; any other failure names the cause and never the switch Chrome doesn't show
+  await assert.rejects(upload([clip, clip]), code('bad_args', /takes one file/));
+  await assert.rejects(upload([path.join(work, 'gone.mp4')]), (e: any) => {
     assert.equal(e.code, 'file_access');
-    assert.match(e.message, /click Details under "MoPilot", and turn on "Allow access to file URLs"/);
-    // never the vendor's own wording, which the Codex plugin would replace with the ChatGPT extension's fix
-    assert.notEqual(e.message, 'Not allowed');
-    assert.doesNotMatch(e.message, /ChatGPT/);
+    assert.match(e.message, /^MoPilot couldn't hand the file to the page: .*ENOENT/);
+    assert.doesNotMatch(e.message, /Allow access to file URLs|ChatGPT/);
     return true;
   });
   // any other refusal of an upload, and the same words from another command, pass through as Chrome said them
@@ -49,16 +67,21 @@ test('CM-Z27: a file upload Chrome refuses for want of file access says which ex
   w.chrome.cdp['Page.navigate'] = NOT_ALLOWED();
   await assert.rejects(w.channel.cdp(tok, { tabId: tab.id }, 'Page.navigate', { url: 'https://a.test/' }), code('failed', /Not allowed/));
 
-  // the Playwright Extension behind MoPilot's relay names itself
+  // the Playwright Extension behind MoPilot's relay: the page transfer too, and its switch when that fails
   const x = playExtension();
   const relay = new ChromeRelay({ openPage: x.openPage, connectMs: 2000, commandMs: 1000 });
   stops.push(() => relay.stop());
   const link = await relay.connect('p');
   const ptok = relay.token('p');
+  const ppage = fileInputPage();
+  Object.assign(x.chrome.cdp, ppage.cdp);
   x.chrome.cdp['DOM.setFileInputFiles'] = NOT_ALLOWED();
+  const pupload = (files: string[]) => relay.cdp(ptok, { tabId: link.connectTab }, 'DOM.setFileInputFiles', { backendNodeId: 7, files });
+  await pupload([clip]);
+  assert.equal(await ppage.input.files![0].text(), 'video-bytes');
   await assert.rejects(
-    relay.cdp(ptok, { tabId: link.connectTab }, 'DOM.setFileInputFiles', { backendNodeId: 1, files: ['/tmp/r.txt'] }),
-    code('file_access', /click Details under "Playwright Extension"/),
+    pupload(['/no/such/r.txt']),
+    code('file_access', /click Details under "Playwright Extension", and turn on "Allow access to file URLs"/),
   );
 });
 

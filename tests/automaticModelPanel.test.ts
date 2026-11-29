@@ -116,7 +116,7 @@ function world(harness: string, pendingSwitch?: any) {
 }
 
 for (const harness of ['codex', 'claude'])
-  test(`${harness}: effort-only edits retain Automatic; explicit model picks and choosing Automatic remain distinct`, async () => {
+  test(`${harness}: effort-only edits retain Automatic; the list checks the recommended model and has no Default (recommended) row`, async () => {
     const w = world(harness);
     await w.panel.load({ chatId: 'chat' });
     assert.equal(w.panel.now?.model, 'new');
@@ -127,13 +127,22 @@ for (const harness of ['codex', 'claude'])
     assert.equal(w.record.meta.config.effort, 'high');
     w.panel.view = 'list';
     w.panel.render();
-    assert.equal((await w.click('Default (recommended)')).attrs['aria-checked'], 'true');
+    const shown = () =>
+      w.els['model-rows'].children
+        .filter((r: any) => r.attrs.role === 'menuitemradio' && !/^(low|high)$/i.test(r.children[0]?.textContent))
+        .map((r: any) => [r.children[0]?.textContent, r.attrs['aria-checked']]);
+    assert.ok(!shown().some(([label]: string[]) => label === 'Default (recommended)'), 'no Default (recommended) row');
+    assert.deepEqual(
+      shown().find(([label]: string[]) => label === 'New'),
+      ['New', 'true'],
+      'an unpinned chat checks the model it runs on',
+    );
     await w.click('Old');
     assert.equal(w.record.meta.config.model, 'old');
-    await w.click('Default (recommended)');
-    assert.equal(w.record.meta.config.model, null);
-    await w.panel.load({ harness });
-    assert.deepEqual(w.panel.pick, { model: null, effort: 'high' }, 'a new message carries intent rather than a snapshot pin');
+    assert.deepEqual(
+      shown().find(([label]: string[]) => label === 'Old'),
+      ['Old', 'true'],
+    );
   });
 
 test('a pending Automatic switch keeps its effective model and efforts despite a pinned new-chat default', async () => {

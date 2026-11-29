@@ -4,6 +4,7 @@
 // question with answers, compact the context. On Claude Code also: 1M models named so, and a running step said once.
 // (Sending, streaming and Stop on their own are also in cuj-codex and cuj-claude.)
 // e2e-covers: src/components/composer/ContextRing.tsx src/components/composer/ComposerPlanLimits.tsx
+// e2e-lane: windows — a core journey the release runs on Windows (scripts/e2e-own-runner.mjs WINDOWS_LANE_SPEC)
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -14,8 +15,12 @@ import { openCompletedTurnWork } from './fixtures/turnWork';
 import { CONTEXT, HOOK_FAILURE, THOUGHTS } from './fixtures/fake-turn-details.mjs';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
+// needs a Mac or Windows, so the PR check runs it on its macOS runner and win-e2e.yml and the release's Windows lane run it
+// too (scripts/e2e-own-runner.mjs MAC_AND_WINDOWS_SPEC)
+test.skip(
+  process.platform !== 'darwin' && process.platform !== 'win32',
+  'the harness reaches MoPilot’s tools through sage-mcp, which the E2E setup builds only on macOS and Windows',
+);
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });

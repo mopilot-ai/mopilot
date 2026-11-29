@@ -1,18 +1,5 @@
 // The packaged picker helper follows real draft transitions and selects each harness's own model flyout.
-import {
-  test,
-  assert,
-  $,
-  click,
-  fire,
-  mount,
-  store,
-  fx,
-  createElement,
-  ModelPicker,
-  last,
-  events,
-} from './support/harness-picker-ui/fixture.ts';
+import { test, assert, $, fire, mount, store, fx, createElement, ModelPicker, last, events } from './support/harness-picker-ui/fixture.ts';
 import { pickHarness } from './packaged/harness-picker.mjs';
 
 // Only Playwright's transport is adapted; selectors and clicks act on the production React components.
@@ -41,7 +28,8 @@ class Locator {
   async click() {
     const elements = this.read();
     assert.equal(elements.length, 1, 'the packaged locator must resolve one real UI element');
-    await click(elements[0] as HTMLElement);
+    // Playwright's click is a pointer's: it carries a click count (detail 1), which the keyboard's click lacks
+    await fire(elements[0], new (window as any).MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   }
   async getAttribute(name: string) {
     const elements = this.read();

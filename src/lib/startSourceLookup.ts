@@ -60,5 +60,5 @@ export function useStartLookup(cwd: string | null, text: string, linear = false)
     };
   }, [cwd, asked]);
   if (!ref || !key) return { state: 'none' };
-  return answer?.key === key ? answer.lookup : { state: 'looking', label: ref.kind === 'linear' ? ref.key : `#${ref.number}` };
+  return answer?.key === key ? answer.lookup : { state: 'looking', label: 'key' in ref ? ref.key : `#${ref.number}` };
 }

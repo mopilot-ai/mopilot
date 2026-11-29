@@ -6,6 +6,7 @@ const { createAudioPending } = require('../../platform/audioPending.cjs');
 const { createAudioOwnership } = require('../../platform/audioOwnership.cjs');
 const { createAudioDispatch } = require('../../platform/audioDispatch.cjs');
 const { createAudioAssets } = require('../../platform/audioAssets.cjs');
+const { createComposerDrafts } = require('../../platform/composerDrafts.cjs');
 const { startVoice, stopVoice } = require('../../session/voice.cjs');
 const { ignoring, noteIgnored } = require('../../ignored.cjs');
 const { createSpeechStreams } = require('../../platform/speechStream.cjs');
@@ -25,6 +26,7 @@ const { harnessCaps } = require('../../session/harnessCaps.cjs');
 function register(ipcMain, { live, app, readState, isFlagEnabled }) {
   const windows = registerSpeechWindows(ipcMain, (owner) => {
     ownership.close(owner);
+    composer.close(owner);
     streams.close(owner);
     void speech.close(owner).catch(ignoring('end voice when its page retires'));
     try {
@@ -69,6 +71,14 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
   cleanup.unref();
   handle('speech:drafts', (owner) => {
     return ownership.drafts(owner);
+  });
+  // drafts without audio: their own file, no audio collection, and a deleted chat's draft is dropped quietly
+  const composer = createComposerDrafts(() => app.getPath('userData'));
+  live.composerDrafts = composer;
+  handle('speech:textDrafts', (owner) => composer.drafts(owner));
+  handle('speech:textDraft', (owner, key, draft) => {
+    if (live.chatDeletion?.isDeleted(key)) return composer.delete(key);
+    composer.set(key, draft, owner);
   });
   handle('speech:draft', (owner, key, draft) => {
     if (live.chatDeletion?.isDeleted(key)) throw new Error('This chat was deleted. Its old audio draft was not restored.');

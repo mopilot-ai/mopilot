@@ -1,5 +1,5 @@
 // The PRs a tracked PR is stacked on, as Claude Code's PR bar lists them: its base branch's PR, that PR's base's, and so on.
-const { pullRequestUrl } = require('../../shared/pullRequest.mjs');
+const { githubPullRequestUrl: pullRequestUrl } = require('../../shared/pullRequest.mjs');
 const { classifyCheck, json, invalid, record, string } = require('./prGithub.cjs');
 
 const FIELDS = 'url,title,state,headRefName,baseRefName,isCrossRepository,statusCheckRollup';

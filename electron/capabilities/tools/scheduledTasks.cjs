@@ -9,6 +9,7 @@
 const { ToolError } = require('../contract/registry.cjs');
 const { fromCron } = require('../../../shared/schedule.mjs');
 const { runWithOf } = require('../../../shared/scheduleTask.mjs');
+const { triggerOf, describeTrigger } = require('../../../shared/trigger.mjs');
 const { isHarnessKind } = require('../../../shared/defaultHarness.mjs');
 const { prefixCodePoints } = require('../../../shared/textPrefix.mjs');
 const { namesHarness, namesModel, cheaperModel, namesEffort, userChoice } = require('../../session/userWords.cjs');
@@ -31,6 +32,7 @@ function promptOf(value) {
 
 /** What a chat sees of a task. */
 function summary(a, nextRun, describe = (r) => r) {
+  const trigger = triggerOf(a);
   return {
     id: String(a.id),
     name: a.name,
@@ -43,10 +45,13 @@ function summary(a, nextRun, describe = (r) => r) {
     // the remote machine it runs on (its id in the machine list); null for this Mac
     machine: typeof a.host_id === 'string' && a.host_id ? a.host_id : null,
     worktree: a.execution_environment === 'worktree',
-    nextRun: a.status === 'ACTIVE' ? (nextRun(a.rrule)?.toISOString() ?? null) : null,
+    // a task only its trigger starts has no next time
+    nextRun: a.status === 'ACTIVE' && a.rrule ? (nextRun(a.rrule)?.toISOString() ?? null) : null,
     runsIn: a.runs_in?.apps ?? ['mopilot'],
     computerControl: a.computer_control === true,
     onApproval: a.on_approval === 'skip' ? 'skip' : 'wait',
+    // the event that also starts it (set in the Scheduled page)
+    ...(trigger ? { trigger: describeTrigger(trigger) } : {}),
   };
 }
 

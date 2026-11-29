@@ -18,6 +18,13 @@ The third-party components added with the multi-harness work and feature-owned n
 | `@electron/fuses` | 2.1.3 | MIT (LICENSE in the package) | Turns Electron fuses off or on when the app is packaged (scripts/package.mjs, scripts/check-fuses.mjs). | Not shipped: a build-time dependency only. | https://github.com/electron/fuses |
 | `onnxruntime-node` | 1.24.3 | MIT, Copyright (c) Microsoft Corporation (the package declares MIT and ships no license file; the text is ONNX Runtime's, in docs/licenses/onnxruntime-LICENSE.txt) | Runs the Auto router's local BGE encoder and BERT intent head (electron/autoRoute/squilla). | The N-API binding and ONNX Runtime library for the build's platform and architecture only, unpacked from the asar; macOS x64 has no build, so Auto routing is unavailable there. | https://github.com/microsoft/onnxruntime |
 | `sucrase` | 3.35.1 | MIT | Parse standalone canvas TSX into JavaScript without executing it in MoPilot's renderer. | Lazy browser parser; authored JavaScript executes only in an opaque iframe. | https://github.com/alangpierce/sucrase |
+| `@codemirror/view` | 6.44.2 | MIT | The Files pane's code editor (src/components/panels/files/editor/). | Browser code in a chunk loaded when a file's code first shows. | https://github.com/codemirror/view |
+| `@codemirror/state` | 6.7.6 | MIT | The code editor's document and transactions. | Browser code in the editor's lazy chunk. | https://github.com/codemirror/state |
+| `@codemirror/commands` | 6.11.2 | MIT | The code editor's key bindings and undo history. | Browser code in the editor's lazy chunk. | https://github.com/codemirror/commands |
+| `@codemirror/language` | 6.13.1 | MIT | The code editor's syntax highlighting, indentation and bracket matching. | Browser code in the editor's lazy chunk. | https://github.com/codemirror/language |
+| `@codemirror/language-data` | 6.5.2 | MIT | The code editor's languages, each loaded when a file of that language opens. | Browser code; each language's parser is its own lazy chunk. | https://github.com/codemirror/language-data |
+| `@lezer/highlight` | 1.2.5 | MIT | The code editor's syntax tags, colored from the app's tokens. | Browser code in the editor's lazy chunk. | https://github.com/lezer-parser/highlight |
+| `@codemirror/lsp-client` | 6.3.1 | MIT | The code editor's language-server client: diagnostics, hover, completion and go to definition from a server the user installed. | Browser code in a chunk loaded only for a language that has a server. | https://github.com/codemirror/lsp-client |
 | `pdfjs-dist` | 6.4.299 | Apache-2.0 and resource notices below | Local PDF page and text rendering. | Renderer, worker, CMaps, standard fonts, ICC and image-decoder resources. | https://github.com/mozilla/pdf.js |
 | `docx-preview` | 0.4.1 | Apache-2.0 | Local paginated Word preview. | Browser renderer bundled into the app. | https://github.com/VolodymyrBaydalka/docxjs |
 | `@office-kit/pptx` | 0.27.0 | MIT with third-party notices | Local PowerPoint parsing. | Browser parser; bundled third-party material is noticed below. | https://github.com/office-kit/pptx |
@@ -71,11 +78,53 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`@anthropic-ai/claude-agent-sdk-win32-x64`](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk-win32-x64) | 0.3.295 | SEE LICENSE IN LICENSE.md |
 | [`@anthropic-ai/sdk`](https://www.npmjs.com/package/@anthropic-ai/sdk) | 0.132.1 | MIT |
 | [`@babel/runtime`](https://www.npmjs.com/package/@babel/runtime) | 7.29.10 | MIT |
+| [`@codemirror/autocomplete`](https://www.npmjs.com/package/@codemirror/autocomplete) | 6.20.4 | MIT |
+| [`@codemirror/lang-angular`](https://www.npmjs.com/package/@codemirror/lang-angular) | 0.1.4 | MIT |
+| [`@codemirror/lang-cpp`](https://www.npmjs.com/package/@codemirror/lang-cpp) | 6.0.3 | MIT |
+| [`@codemirror/lang-css`](https://www.npmjs.com/package/@codemirror/lang-css) | 6.3.1 | MIT |
+| [`@codemirror/lang-go`](https://www.npmjs.com/package/@codemirror/lang-go) | 6.0.1 | MIT |
+| [`@codemirror/lang-html`](https://www.npmjs.com/package/@codemirror/lang-html) | 6.4.12 | MIT |
+| [`@codemirror/lang-java`](https://www.npmjs.com/package/@codemirror/lang-java) | 6.0.2 | MIT |
+| [`@codemirror/lang-javascript`](https://www.npmjs.com/package/@codemirror/lang-javascript) | 6.2.5 | MIT |
+| [`@codemirror/lang-jinja`](https://www.npmjs.com/package/@codemirror/lang-jinja) | 6.0.1 | MIT |
+| [`@codemirror/lang-json`](https://www.npmjs.com/package/@codemirror/lang-json) | 6.0.2 | MIT |
+| [`@codemirror/lang-less`](https://www.npmjs.com/package/@codemirror/lang-less) | 6.0.2 | MIT |
+| [`@codemirror/lang-liquid`](https://www.npmjs.com/package/@codemirror/lang-liquid) | 6.3.4 | MIT |
+| [`@codemirror/lang-markdown`](https://www.npmjs.com/package/@codemirror/lang-markdown) | 6.5.2 | MIT |
+| [`@codemirror/lang-php`](https://www.npmjs.com/package/@codemirror/lang-php) | 6.0.2 | MIT |
+| [`@codemirror/lang-python`](https://www.npmjs.com/package/@codemirror/lang-python) | 6.2.1 | MIT |
+| [`@codemirror/lang-rust`](https://www.npmjs.com/package/@codemirror/lang-rust) | 6.0.2 | MIT |
+| [`@codemirror/lang-sass`](https://www.npmjs.com/package/@codemirror/lang-sass) | 6.0.2 | MIT |
+| [`@codemirror/lang-sql`](https://www.npmjs.com/package/@codemirror/lang-sql) | 6.10.0 | MIT |
+| [`@codemirror/lang-vue`](https://www.npmjs.com/package/@codemirror/lang-vue) | 0.1.3 | MIT |
+| [`@codemirror/lang-wast`](https://www.npmjs.com/package/@codemirror/lang-wast) | 6.0.2 | MIT |
+| [`@codemirror/lang-xml`](https://www.npmjs.com/package/@codemirror/lang-xml) | 6.1.0 | MIT |
+| [`@codemirror/lang-yaml`](https://www.npmjs.com/package/@codemirror/lang-yaml) | 6.1.3 | MIT |
+| [`@codemirror/legacy-modes`](https://www.npmjs.com/package/@codemirror/legacy-modes) | 6.5.5 | MIT |
+| [`@codemirror/lint`](https://www.npmjs.com/package/@codemirror/lint) | 6.9.8 | MIT |
+| [`@codemirror/streamparser`](https://www.npmjs.com/package/@codemirror/streamparser) | 6.0.0 | MIT |
 | [`@hono/node-server`](https://www.npmjs.com/package/@hono/node-server) | 2.1.11 | MIT |
 | [`@jridgewell/gen-mapping`](https://www.npmjs.com/package/@jridgewell/gen-mapping) | 0.3.13 | MIT |
 | [`@jridgewell/resolve-uri`](https://www.npmjs.com/package/@jridgewell/resolve-uri) | 3.1.2 | MIT |
 | [`@jridgewell/sourcemap-codec`](https://www.npmjs.com/package/@jridgewell/sourcemap-codec) | 1.6.0 | MIT |
 | [`@jridgewell/trace-mapping`](https://www.npmjs.com/package/@jridgewell/trace-mapping) | 0.3.31 | MIT |
+| [`@lezer/common`](https://www.npmjs.com/package/@lezer/common) | 1.5.7 | MIT |
+| [`@lezer/cpp`](https://www.npmjs.com/package/@lezer/cpp) | 1.1.6 | MIT |
+| [`@lezer/css`](https://www.npmjs.com/package/@lezer/css) | 1.3.9 | MIT |
+| [`@lezer/go`](https://www.npmjs.com/package/@lezer/go) | 1.0.1 | MIT |
+| [`@lezer/html`](https://www.npmjs.com/package/@lezer/html) | 1.3.13 | MIT |
+| [`@lezer/java`](https://www.npmjs.com/package/@lezer/java) | 1.2.1 | MIT |
+| [`@lezer/javascript`](https://www.npmjs.com/package/@lezer/javascript) | 1.5.7 | MIT |
+| [`@lezer/json`](https://www.npmjs.com/package/@lezer/json) | 1.0.3 | MIT |
+| [`@lezer/lr`](https://www.npmjs.com/package/@lezer/lr) | 1.4.13 | MIT |
+| [`@lezer/markdown`](https://www.npmjs.com/package/@lezer/markdown) | 1.8.2 | MIT |
+| [`@lezer/php`](https://www.npmjs.com/package/@lezer/php) | 1.0.6 | MIT |
+| [`@lezer/python`](https://www.npmjs.com/package/@lezer/python) | 1.1.20 | MIT |
+| [`@lezer/rust`](https://www.npmjs.com/package/@lezer/rust) | 1.0.3 | MIT |
+| [`@lezer/sass`](https://www.npmjs.com/package/@lezer/sass) | 1.1.0 | MIT |
+| [`@lezer/xml`](https://www.npmjs.com/package/@lezer/xml) | 1.0.6 | MIT |
+| [`@lezer/yaml`](https://www.npmjs.com/package/@lezer/yaml) | 1.0.4 | MIT |
+| [`@marijn/find-cluster-break`](https://www.npmjs.com/package/@marijn/find-cluster-break) | 1.0.4 | MIT |
 | [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk) | 1.32.1 | MIT |
 | [`@stablelib/base64`](https://www.npmjs.com/package/@stablelib/base64) | 1.0.1 | MIT |
 | [`@vscode/ripgrep-darwin-arm64`](https://www.npmjs.com/package/@vscode/ripgrep-darwin-arm64) | 1.18.0 | MIT |
@@ -117,6 +166,7 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`core-util-is`](https://www.npmjs.com/package/core-util-is) | 1.0.3 | MIT |
 | [`cors`](https://www.npmjs.com/package/cors) | 2.8.6 | MIT |
 | [`crc-32`](https://www.npmjs.com/package/crc-32) | 1.2.2 | Apache-2.0 |
+| [`crelt`](https://www.npmjs.com/package/crelt) | 1.0.7 | MIT |
 | [`cross-spawn`](https://www.npmjs.com/package/cross-spawn) | 7.0.6 | MIT |
 | [`data-uri-to-buffer`](https://www.npmjs.com/package/data-uri-to-buffer) | 4.0.1 | MIT |
 | [`debug`](https://www.npmjs.com/package/debug) | 4.4.3 | MIT |
@@ -185,6 +235,7 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`jws`](https://www.npmjs.com/package/jws) | 4.0.1 | MIT |
 | [`lie`](https://www.npmjs.com/package/lie) | 3.3.0 | MIT |
 | [`lines-and-columns`](https://www.npmjs.com/package/lines-and-columns) | 1.2.4 | MIT |
+| [`marked`](https://www.npmjs.com/package/marked) | 15.0.12 | MIT |
 | [`matcher`](https://www.npmjs.com/package/matcher) | 3.0.0 | MIT |
 | [`math-intrinsics`](https://www.npmjs.com/package/math-intrinsics) | 1.1.0 | MIT |
 | [`media-typer`](https://www.npmjs.com/package/media-typer) | 1.1.1 | MIT |
@@ -240,6 +291,7 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`standardwebhooks`](https://www.npmjs.com/package/standardwebhooks) | 1.1.1 | MIT |
 | [`statuses`](https://www.npmjs.com/package/statuses) | 2.0.2 | MIT |
 | [`string_decoder`](https://www.npmjs.com/package/string_decoder) | 1.1.1 | MIT |
+| [`style-mod`](https://www.npmjs.com/package/style-mod) | 4.1.5 | MIT |
 | [`thenify`](https://www.npmjs.com/package/thenify) | 3.3.1 | MIT |
 | [`thenify-all`](https://www.npmjs.com/package/thenify-all) | 1.6.0 | MIT |
 | [`tinyglobby`](https://www.npmjs.com/package/tinyglobby) | 0.2.17 | MIT |
@@ -253,6 +305,10 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`url-template`](https://www.npmjs.com/package/url-template) | 2.0.8 | BSD |
 | [`util-deprecate`](https://www.npmjs.com/package/util-deprecate) | 1.0.2 | MIT |
 | [`vary`](https://www.npmjs.com/package/vary) | 1.1.2 | MIT |
+| [`vscode-jsonrpc`](https://www.npmjs.com/package/vscode-jsonrpc) | 10.0.2 | MIT |
+| [`vscode-languageserver-protocol`](https://www.npmjs.com/package/vscode-languageserver-protocol) | 3.18.7 | MIT |
+| [`vscode-languageserver-types`](https://www.npmjs.com/package/vscode-languageserver-types) | 3.18.6 | MIT |
+| [`w3c-keyname`](https://www.npmjs.com/package/w3c-keyname) | 2.2.8 | MIT |
 | [`web-streams-polyfill`](https://www.npmjs.com/package/web-streams-polyfill) | 3.3.3 | MIT |
 | [`which`](https://www.npmjs.com/package/which) | 2.0.2 | ISC |
 | [`wrappy`](https://www.npmjs.com/package/wrappy) | 1.0.2 | ISC |

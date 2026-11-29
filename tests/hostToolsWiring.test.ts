@@ -122,7 +122,7 @@ test('git prune is given every live chat folder from main: archived and MoMo cha
   t.wired.dispose();
 });
 
-test('all ten tools are there for every chat, and no window is needed for any of them', () => {
+test('all sixteen tools are there for every chat, and no window is needed for any of them', () => {
   const t = setup();
   assert.deepEqual(
     t.live.capabilities.list().map((x: any) => x.name),
@@ -137,6 +137,12 @@ test('all ten tools are there for every chat, and no window is needed for any of
       'clean_up_worktrees',
       'discard_kept_worktree',
       'sync_with_base_branch',
+      'linear_get_issue',
+      'linear_comment',
+      'linear_set_state',
+      'jira_get_issue',
+      'jira_comment',
+      'jira_transition',
     ],
   );
   t.wired.dispose();

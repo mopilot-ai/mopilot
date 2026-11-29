@@ -1,0 +1,72 @@
+/* The branch's recent commits under its row in the Changes section (src/components/panels/CommitHistory.tsx). */
+/* a graph column, then each commit's refs and subject, then its id, author and age */
+.summary-branch-sync {
+  flex-wrap: wrap;
+}
+.commit-history {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow: auto;
+}
+.commit-history-empty {
+  flex-basis: 100%;
+  padding: 4px 8px;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.commit-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  /* the graph cell is 22px; a larger Chat font grows the row with it */
+  min-height: 22px;
+  font-size: var(--fs-small);
+}
+.commit-graph {
+  flex: none;
+  stroke: var(--text-4);
+  stroke-width: 1.5;
+}
+.commit-graph circle {
+  fill: var(--accent);
+  stroke: none;
+}
+.commit-graph circle.merge {
+  fill: var(--text-3);
+}
+.commit-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.commit-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.commit-ref {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: var(--fs-micro);
+}
+.commit-meta {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}

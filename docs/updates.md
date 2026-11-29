@@ -29,8 +29,8 @@ Quit applies the prepared update without reopening MoPilot. Builds without the h
 where it cannot replace the app continue to use Electron's built-in updater.
 
 Checks continue while a downloaded update waits for its restart. When a release publishes several versions
-in a row, a strictly newer version replaces the waiting one before the restart (macOS downloads it and
-offers the restart again once it is ready; Windows offers the newer installer), so the app installs only the
+in a row, a strictly newer version replaces the waiting one before the restart (an install that stages its update
+downloads it and offers the restart again once it is ready; any other is offered the newer package), so the app installs only the
 newest version instead of upgrading once per version. A same or older version (a stale CDN copy), a failed
 check and a restart already approved keep the waiting update; a newer download that fails offers it again,
 with why. A Restart when idle waits for the newer update and restarts into it.
@@ -42,8 +42,53 @@ the target's SHA-256 and size are checked before handing it to the signed native
 stage loses restart authority before replacement starts and stays blocked if replacement fails. Its
 cached copy may still apply on restart with Electron's built-in updater, so the client retains that
 warning. The staged installer cancels its revoked helper.
-Windows and Linux retain the explicit package installer flow. See release lifecycle for pause,
-restore, compatibility and old-client limits.
+Windows and Linux installs that update themselves follow the same rule and verify the target as every other
+package (below); the others are offered the target package to install. See release lifecycle
+for pause, restore, compatibility and old-client limits.
+
+## Windows and Linux
+
+Every feed reply names the SHA-256 and size the release registered for its package: the stable manifest's rows and the
+authenticated feed's reply. A Windows or Linux install that updates itself installs nothing without them, and nothing
+that differs from them. A feed that names none (an older server), and an unsigned Windows build, are offered the
+package in the browser instead, for the rest of that run.
+
+**Windows.** A per-user install (the NSIS installer's default, with `Uninstall MoPilot.exe` beside the app in a folder
+the user can replace) updates itself like macOS: the scheduled check downloads the installer with progress and resume,
+checks its checksum, and requires a valid Authenticode signature whose signer subject is the running app's (Azure
+Artifact Signing reissues the certificate, its subject stays). An unsigned build, or an installer signed by anyone else,
+is not run. Then **Restart to Update** appears, through the same exit gate and the same stealth restart after ten idle
+minutes. At the restart a detached PowerShell helper, started outside the install folder, waits for MoPilot and every
+other process running from that folder to exit, copies the folder aside, runs the installer silently into it
+(`/S --updated /D=<folder>`, at most five minutes), and starts the new version. The new version confirms it started by
+writing `update-health.json` in its profile as soon as Electron is ready, before any window; the helper then removes
+the copy. An installer that fails or hangs, or a version that exits or does not confirm within two minutes, is
+stopped; the failed folder is renamed aside (an open file can block deleting it, not renaming it) and the copy takes
+its place and is started. When even that fails the helper starts the copy where it is, so every way out of the helper
+leaves a version running. The next start reports the failed install as macOS does, and scheduled checks do not stage
+that version again; **Check for updates** still offers it. A rollback restores the files; the Windows uninstall entry
+keeps the newer version number until the next install. A per-machine install, which would need an administrator to
+replace, is offered the installer in the browser as before. It is told apart by creating a file in the install folder
+and its parent, since Windows' access check reads only the read-only attribute.
+
+**Linux `.tar.gz`.** An unpacked `.tar.gz` in a folder the user owns updates itself the same way. Releases register a
+checksum only for the `.deb`, so the app downloads the `.deb` the feed names, checks it, and unpacks its `/opt/MoPilot`
+payload with the system `tar` into a folder beside the install, so the swap is a rename on one file system. At the
+restart a detached `/bin/sh` helper waits for MoPilot to exit, renames the install aside, renames the new version into
+its place and starts it, keeping it once it confirms it started and restoring the previous folder otherwise. The
+`.deb`'s sandbox helper is unpacked without its setuid bit, as a `.tar.gz` ships it. An install whose
+`chrome-sandbox` was made setuid root by hand is offered the package instead, because an unprivileged swap cannot keep
+that. A rolled-back version is not staged again by scheduled checks, as on Windows. Linux packages carry no code
+signature: the checksum, read from the HTTPS feed, is what ties the download to the registered release.
+
+**Linux `.deb`.** A `.deb` install (dpkg lists the running executable) defers to the system package manager and keeps
+the package download in the browser. Its files are owned by root under `/opt`, and its maintainer scripts set up the
+sandbox helper, the desktop entry and the URL handler. Replacing them from the unprivileged app would need a password
+prompt and would leave dpkg's record of the installed version wrong. Installing the downloaded `.deb` with the package
+manager keeps both right. An AppImage is also offered the download.
+
+On Windows and Linux only a restart applies a staged update: a normal Quit leaves the installed version, because only a
+launch shows that the new version starts. A staged update left at quit is prepared again at the next check.
 
 Beta and dogfood retain the authenticated MoPilot feed and use the same polling schedule as stable. Dogfood is for
 staff; beta is for staff and accounts invited to the `beta` feature in Admin → Alpha. Anyone else is served stable. App

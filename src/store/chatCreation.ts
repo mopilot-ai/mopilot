@@ -1,4 +1,5 @@
 // New-chat creation: captured draft targets, asynchronous workspace preparation and startup rows across every harness.
+import { fetchedJira } from './jiraStart';
 import type { HarnessFamily } from '../harness/family';
 import type { AppState, SavedProject } from './state';
 import { native } from '../lib/native';
@@ -27,8 +28,17 @@ import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
 import { hostPermissionFamily, startingHostMode } from '../../shared/host/permissions.mjs';
 
-/** A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness. */
-export type NewChat = { cwd: string; proj: SavedProject | null; ephemeral: true | undefined; basic: string | null };
+/**
+ * A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness, `terminal`
+ * the terminal agent a terminal chat runs (docs/terminal-chats.md).
+ */
+export type NewChat = {
+  cwd: string;
+  proj: SavedProject | null;
+  ephemeral: true | undefined;
+  basic: string | null;
+  terminal?: string | null;
+};
 const START_NEW: Record<HarnessFamily, (o: NewChat) => string | Promise<string>> = {
   codex: ({ cwd, proj, ephemeral }) => startThread({ cwd, projectId: proj?.codexId ?? null, localProjectId: proj?.id, ephemeral }),
   // a temporary chat takes no prewarmed CLI (#1664): it isn't warmed
@@ -36,6 +46,8 @@ const START_NEW: Record<HarnessFamily, (o: NewChat) => string | Promise<string>>
     runtime().startClaudeThread({ cwd, projectId: proj?.id ?? null, ephemeral, ...(ephemeral ? {} : await takeClaudeSession(cwd)) }),
   // newChatFamily is ACP only with a picked basic harness, and never for a temporary chat
   acp: ({ cwd, proj, basic }) => runtime().startAcpThread({ cwd, projectId: proj?.id ?? null, harness: basic! }),
+  // only a terminal agent's row starts one (startTerminalChat), and it names the agent
+  terminal: ({ cwd, proj, terminal }) => runtime().startTerminalThread({ cwd, projectId: proj?.id ?? null, agent: terminal! }),
 };
 
 /** A new chat on `family`'s harness (`o.basic` names the basic one), started now rather than by its first message. */
@@ -121,8 +133,14 @@ const needsWorktree = (pr: { number: number; fork: boolean }) =>
  * A new chat for the draft. `typed: false` (a voice chat) has no typed first message to carry a picked issue, so the
  * issue is neither read nor used, and its pick stays for a chat that has one.
  */
-export async function createChatThread(seed: string, { typed = true }: { typed?: boolean } = {}): Promise<string | null> {
+export async function createChatThread(
+  seed: string,
+  { typed = true, terminal = null }: { typed?: boolean; terminal?: string | null } = {},
+): Promise<string | null> {
   const s = get();
+  // a terminal chat runs its agent on this Mac, where its terminal is, and keeps its scrollback
+  if (terminal && (s.newChatHost || s.newChatTemporary))
+    return toast('A terminal chat runs on this Mac and is kept: pick a folder here and turn off Temporary.', 'error'), null;
   const locationProblem = repositoryDraftProblem(s, null);
   if (locationProblem) return toast(locationProblem, 'error'), null;
   // a temporary chat set up while the harness it runs on could run, and can't now: refused with why, the text kept
@@ -156,6 +174,8 @@ export async function createChatThread(seed: string, { typed = true }: { typed?:
     const issue = typed && !space && pick?.issue ? await fetchedIssue(cwd, pick.issue.number) : null;
     // a Linear issue the same way; with a worktree, its branch is the one Linear suggests
     const linear = typed && !space && !pr && pick?.linear ? await fetchedLinear(pick.linear.key) : null;
+    // a Jira issue the same way (Jira suggests no branch name)
+    const jira = typed && !space && !pr && pick?.jira ? await fetchedJira(pick.jira.url) : null;
     const wt = worktree ? await newWorktree(cwd, picked, pr, linear?.branch ?? null) : null;
     if (space) {
       // picked a while ago, perhaps on a page no longer shown: a workspace removed since would leave a chat with no folder
@@ -179,13 +199,21 @@ export async function createChatThread(seed: string, { typed = true }: { typed?:
       if (!sw.ok) throw new Error(sw.error);
     }
     // the harness newChatFamily names: a temporary chat picked on a basic harness runs on the first tier
-    id = await START_NEW[newChatFamily(s)]({ cwd, proj, ephemeral: s.newChatTemporary || undefined, basic: newChatBasic(s) });
+    id = await START_NEW[terminal ? 'terminal' : newChatFamily(s)]({
+      cwd,
+      proj,
+      ephemeral: s.newChatTemporary || undefined,
+      basic: newChatBasic(s),
+      terminal,
+    });
     if (repo) set((st) => ({ worktreeOf: { ...st.worktreeOf, [id]: repo } }));
     const task = issue
       ? { text: issue.context, fromTitle: `#${issue.number} ${issue.title}` }
       : linear
         ? { text: linear.context, fromTitle: `${linear.key} ${linear.title}` }
-        : null;
+        : jira
+          ? { text: jira.context, fromTitle: `${jira.key} ${jira.title}` }
+          : null;
     if (task) set((st) => ({ handoffCarry: { ...st.handoffCarry, [id]: { ...task, issue: true } } }));
     if (s.newChatTemporary) set({ newChatTemporary: false });
     // the draft's own Worktree choice and dismissed suggestion end with it: the next one starts from the saved default.
@@ -198,7 +226,7 @@ export async function createChatThread(seed: string, { typed = true }: { typed?:
     set((st) => (st.newChatWorkspace === s.newChatWorkspace ? { newChatWorkspace: null } : {}));
     // and a pull request or issue it picked: the pull request's branch is now in use (another chat starting from it would
     // be refused), and the issue went with this chat
-    const once = s.newChatBranch?.pullRequest || (typed && (s.newChatBranch?.issue || s.newChatBranch?.linear));
+    const once = s.newChatBranch?.pullRequest || (typed && (s.newChatBranch?.issue || s.newChatBranch?.linear || s.newChatBranch?.jira));
     set((st) => (st.newChatBranch === s.newChatBranch && once ? { newChatBranch: null } : {}));
     // so does the harness the draft picked: the next new chat starts on the saved default again
     set((st) => consumeDraftHarness(st, s));

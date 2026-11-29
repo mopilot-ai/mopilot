@@ -1,0 +1,56 @@
+{
+  "id": "trae",
+  "version": "0.217.0",
+  "checkedAt": "2026-11-28T01:37:15.561000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "TRAE 0.217.0 was installed with sh -c \"$(curl -fsSL https://trae.cn/trae-cli/install_v2.sh)\" and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
+  "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "traecli-acp",
+      "title": "TRAE CLI",
+      "version": "0.217.0"
+    },
+    "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": false,
+        "embeddedContext": true
+      },
+      "mcpCapabilities": {
+        "http": true,
+        "sse": false
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "list": {},
+        "close": {},
+        "fork": {}
+      }
+    },
+    "authMethods": [
+      {
+        "id": "trae-tob-browser",
+        "name": "Sign in with Enterprise SSO",
+        "description": "Open your TRAE enterprise browser login"
+      },
+      {
+        "id": "trae-tob-pat",
+        "name": "Sign in with Personal Access Token",
+        "description": "Requires `TRAECLI_PERSONAL_ACCESS_TOKEN` to be set before starting TRAE CLI."
+      }
+    ]
+  },
+  "sessionNew": {
+    "ok": false,
+    "sageMcpHello": false,
+    "error": "Sign in to TRAE first"
+  },
+  "probeWithQuirksFixes": {
+    "state": "signin",
+    "version": "0.217.0",
+    "reason": "Sign in to TRAE first"
+  },
+  "humanStep": "Sign in with enterprise SSO from Settings, or set TRAECLI_PERSONAL_ACCESS_TOKEN before MoPilot starts, then Re-check"
+}

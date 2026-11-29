@@ -120,13 +120,16 @@ export function usePhoneHome(
       sessions: direct.phones,
       // the composition is made again when the account changes, so this is the account it was made for
       account: () => user,
+      // each grant carries the token the account service signed for that Host
+      // (none on a runtime without the account service: the grant then goes alone and the Host says why)
+      entitlement: runtime.momoEntitlement,
       onChange: (fn) => direct.subscribe(fn),
       memory: kept.memory,
       newId: kept.newId,
       // a grant that is refused, or a step a Host did not take: seen in the device log, never a stalled screen
       report: (error) => console.warn('momo-home', error),
     });
-  }, [active, kept, direct, user]);
+  }, [active, kept, direct, user, runtime]);
   // the composition is made inert and started only here, and every one that was started is stopped
   useEffect(() => {
     home?.start();

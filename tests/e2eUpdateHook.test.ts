@@ -90,7 +90,7 @@ test('the staged updater fixture records the actual activation command the quit 
   const { Updater } = Module._load('../updater.cjs');
   const u = new Updater({ broadcast() {} });
   hook.ready('9.9.9', true);
-  assert.ok(u.macInstaller);
+  assert.ok(u.installer);
   await u.stagedArtifact.stage.commit(true);
   await u.stagedArtifact.stage.commit(false);
   u.stagedArtifact.stage.cancel();

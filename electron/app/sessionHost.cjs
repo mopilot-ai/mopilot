@@ -67,6 +67,9 @@ function createSessionHost({ live, orchestrator, prefs, projectOf, worktreeInfo,
     },
     claude: (id, title) => live.claudeTurns.api.rename(ref(id).id, title),
     acp: (id, title) => live.acpHost.rename(ref(id).key, title, false),
+    terminal: async (id, title) => {
+      if (!live.terminalChats?.rename(ref(id).key, title)) throw missing(id);
+    },
   };
 
   /** The plan's windows as the harness reports them, or why there is nothing to say. */

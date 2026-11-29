@@ -1,0 +1,48 @@
+/* A terminal chat (src/components/terminalChat/TerminalChat.tsx): its agent's terminal fills the chat, under one status line. */
+.terminal-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.terminal-chat-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: var(--fs-ui);
+  color: rgba(var(--ink), 0.7);
+  border-bottom: 1px solid rgba(var(--ink), 0.08);
+}
+.terminal-chat-label {
+  font-weight: 600;
+  color: rgba(var(--ink), 0.85);
+}
+.terminal-chat-status {
+  color: var(--text-4);
+}
+.terminal-chat-status.working {
+  color: var(--accent);
+}
+.terminal-chat-status.waiting {
+  color: var(--warning, var(--accent));
+}
+.terminal-chat-spacer {
+  flex: 1;
+}
+.terminal-chat-body {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 0 4px 12px;
+}
+.terminal-agent-add {
+  display: flex;
+  gap: 8px;
+}
+.terminal-agent-add .text-input {
+  flex: 1;
+}
+.terminal-row .hp-icon {
+  margin-top: 1px;
+  color: rgba(var(--ink), 0.6);
+}

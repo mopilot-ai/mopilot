@@ -50,6 +50,8 @@ const AUTH_RECOVERY: Record<HarnessFamily, (chatId: string, message: string | nu
   // a lapsed Codex sign-in is the re-verify banner's (AccountExpiredBanner), not a failed turn's
   codex: () => null,
   acp: basicAuthRecovery,
+  // a terminal agent signs in inside its own terminal
+  terminal: () => null,
 };
 
 /** A signed-out error on a chat: the buttons to recover, or null when the error is something else. */

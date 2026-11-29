@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { native } from '../../lib/native';
 import type { PrMonitorState } from '../../lib/native/prMonitor';
 import { toast } from '../../store/core';
-import { prNumber, usePrMonitor, type PrMonitorApi } from './usePrMonitor';
+import { prLabel, usePrMonitor, type PrMonitorApi } from './usePrMonitor';
 
 /** Each flag's news, and what it says of a continuation instead. */
 const NEWS: [keyof Pick<PrMonitorState, 'uncertain' | 'limited'>, string, string][] = [
@@ -25,7 +25,7 @@ export function PrMonitorAlerts({ chatId, api = native.prMonitor }: { chatId: st
       if (!state[flag]) told.delete(key);
       else if (!told.has(key)) {
         told.add(key);
-        toast(`${state.continuation ? continued : text} (#${prNumber(state.url)})`, 'error', {
+        toast(`${state.continuation ? continued : text} (${prLabel(state.url)})`, 'error', {
           action: { label: 'Retry', run: () => void mutate({ retry: true }) },
         });
       }

@@ -15,7 +15,7 @@ const { PluginStore, folderDigest } = require('../electron/plugins/store.cjs');
 const { PluginDelivery } = require('../electron/plugins/delivery.cjs');
 const { readPlugin } = require('../electron/plugins/read.cjs');
 const { VENDOR_SKILLS, vendorSkillOverrides, toolNamespaceNote } = require('../electron/plugins/contract/vendorSkills.cjs');
-const { buildSessionOptions } = require('../electron/harness/claude/sessionOptions.cjs');
+const { buildSessionOptions, SHELL_COMMAND_GUIDANCE } = require('../electron/harness/claude/sessionOptions.cjs');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-builtin-'));
 const write = (file: string, text: string) => {
@@ -227,7 +227,7 @@ test('the system prompt names the namespaces this app serves, and hands Chrome t
   assert.match(chrome, /user's Chrome is mcp__claude-in-chrome__\* \(Claude in Chrome is on\)/);
   assert.match(chrome, /mcp__Claude_Browser__\* and mcp__computer-use__\* do not exist here/);
   assert.doesNotMatch(chrome, /mopilot_chrome|mopilot:chrome-browser/);
-  assert.equal(buildSessionOptions({ cwd: tmp() }, {}).systemPrompt.append, plain);
+  assert.equal(buildSessionOptions({ cwd: tmp() }, {}).systemPrompt.append, `${plain}\n\n${SHELL_COMMAND_GUIDANCE}`);
 });
 
 test('seeding refuses a shipped folder under another name, and leaves a removal alone when builtin.json cannot be read', async () => {

@@ -9,6 +9,7 @@ import { tightestWindow } from '../../harness/usageWindows';
 import { contextLevel, contextShare, contextTokens } from '../../lib/contextFormat';
 import { contextPercent, contextTip, type ContextReading } from '../../store/contextUsage';
 import { useStore } from '../../store/core';
+import { useNewChatContext } from '../../store/prewarm';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
 import { useSessionField } from '../../store/session/useSession';
 import { useChatContext } from '../../session/useChatContext';
@@ -39,10 +40,15 @@ export function ContextRing({
   selection: HarnessKind | null;
   momo?: boolean;
 }) {
-  const context = useChatContext(threadId, "read a chat's context use for the composer");
+  const chatContext = useChatContext(threadId, "read a chat's context use for the composer");
   const auto = useContextSnapshot(threadId, "read a chat's context use for the composer")?.autoCompact;
   const owner = useContextOwner(threadId)?.owner ?? null;
   const { machineId, pending: locating } = useComposerLocation(threadId);
+  // a new chat shows what its warmed session holds before any message, as Claude Code does: only while the composer
+  // would still start that session on this Mac (useNewChatContext), never another machine's chat's or Momo's
+  const warmed = useNewChatContext(!threadId && !momo && !machineId && !locating);
+  const context = threadId ? chatContext : warmed;
+  const autoThreshold = threadId ? (auto?.enabled ? auto.threshold : null) : (warmed?.autoCompactAt ?? null);
   // Plan limits belong to the harness the picker beside the ring names: the next message spends its login's plan, also
   // before a switched chat's session changes. Context stays the open session's. Until the picker resolves, the session's.
   const servingHarness = useStore((s) =>
@@ -78,7 +84,7 @@ export function ContextRing({
       )}
       threadId={threadId}
       context={context}
-      autoThreshold={auto?.enabled ? auto.threshold : null}
+      autoThreshold={autoThreshold}
       plan={plan}
     />
   );
@@ -174,7 +180,7 @@ function UsageRing({
       <Popover anchor={anchor} open={open} onClose={close} placement="top-end" className="ctx-popover">
         {open && (
           <div id={panelId} ref={panel} tabIndex={-1} role="dialog" aria-label="Usage">
-            <UsagePanel threadId={threadId} plan={plan} onDone={close} />
+            <UsagePanel threadId={threadId} context={context} plan={plan} onDone={close} />
           </div>
         )}
       </Popover>
@@ -182,14 +188,25 @@ function UsageRing({
   );
 }
 
-function UsagePanel({ threadId, plan, onDone }: { threadId: string | null; plan: ComposerPlanUsage | null; onDone: () => void }) {
+function UsagePanel({
+  threadId,
+  context,
+  plan,
+  onDone,
+}: {
+  threadId: string | null;
+  /** with no chat yet: what its warmed session holds before any message (useNewChatContext), or null */
+  context: ContextReading | null;
+  plan: ComposerPlanUsage | null;
+  onDone: () => void;
+}) {
   const limits = plan && <ComposerPlanLimits usage={plan} threadId={threadId} onDone={onDone} />;
   if (threadId) return <LazyContextPanel threadId={threadId} onDone={onDone} compact planLimits={limits} />;
+  if (!context && limits) return limits;
   return (
-    limits ?? (
-      <div className="ctx-panel">
-        <ContextSummary used={null} window={null} state="none" />
-      </div>
-    )
+    <div className="ctx-panel">
+      <ContextSummary used={context?.used ?? null} window={context?.window ?? null} state={context ? 'ready' : 'none'} />
+      {limits}
+    </div>
   );
 }

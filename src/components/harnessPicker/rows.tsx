@@ -25,7 +25,6 @@ import { PARTS } from '../harness/parts';
 import { useAccountMenuUsageRefresh } from '../../harness/accountMenuUsage';
 import { HarnessIcon, signInHarness } from './badges';
 import { AccountChoiceRow, HarnessRowView, ModelRowsView } from './pickerViews';
-import { automaticModel } from '../../harness/automaticModel';
 import { AUTO_MODEL_ID, autoModelRow } from '../../session/harness/autoRoute';
 
 export function HarnessRow({
@@ -258,8 +257,6 @@ export function ModelList({
   h,
   chatId = null,
   currentModel,
-  automatic = false,
-  allowAutomatic = true,
   offerAuto = false,
   autoOn = false,
   onPick,
@@ -267,9 +264,8 @@ export function ModelList({
   h: HarnessId;
   /** the chat a sign-in from the empty list is for */
   chatId?: string | null;
+  /** the model the chat runs on: an unpinned chat's is the harness's recommended one, so that row is checked */
   currentModel: string | null;
-  automatic?: boolean;
-  allowAutomatic?: boolean;
   /** lead with Auto (src/harness/autoRoute.ts): main picks each message's model and effort */
   offerAuto?: boolean;
   /** Auto is on, so its row is the checked one */
@@ -279,9 +275,8 @@ export function ModelList({
   // a model released since the list was read shows up when the list opens: the harness is asked again
   useEffect(() => void refreshHarnessModels(h), [h]);
   const models = useHarnessModels(h);
-  const auto = allowAutomatic ? automaticModel(models) : undefined;
   const routed = offerAuto && models.length ? [autoModelRow()] : [];
-  const choices = [...routed, ...(auto ? [auto] : []), ...models];
+  const choices = [...routed, ...models];
   const loading = useLoadingFor(useModelsLoading(h));
   const signedOut = useAccountView(h).phase === 'signed-out';
   // nothing listed: signed out, signing in lists them; signed in, the harness's page says why it lists none
@@ -293,7 +288,7 @@ export function ModelList({
   return (
     <ModelRowsView
       models={choices.map((m) => ({ id: m.id, label: m.label, description: m.description, more: m.more }))}
-      current={autoOn && routed.length ? AUTO_MODEL_ID : automatic ? '' : currentModel}
+      current={autoOn && routed.length ? AUTO_MODEL_ID : currentModel}
       loading={loading}
       empty={empty}
       onPick={(m) => onPick(choices.find((x) => x.id === m.id)!)}

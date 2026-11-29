@@ -1,7 +1,8 @@
-// `serve`: the Host's foreground process. It owns a lock and a unix socket under its data dir and answers one-line JSON requests; a turn never depends on a client staying connected.
+// `serve`: the Host's foreground process. It owns a lock and a unix socket under its data dir (a named pipe on Windows, with a loopback port for the SSH tunnel) and answers one-line JSON requests; a turn never depends on a client staying connected.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { imageReplyForWire } from './imagePublication.mjs';
 import { IMAGE_METHODS } from '../../shared/host/images.mjs';
@@ -17,7 +18,8 @@ import { MAX_FRAME } from '../../shared/host/frames.mjs';
 import { wireError } from './protocol.mjs';
 import { VERSIONED_METHOD } from './versionedMethods.mjs';
 import { hostStatus } from './status.mjs';
-import { ensureSocketDir } from './paths.mjs';
+import { ensureSocketDir, isPipe, privateFolderCommand } from './paths.mjs';
+import { spawnSync } from 'node:child_process';
 import { takeLock } from './hostLock.mjs';
 
 /** The longest request line a client may send. */
@@ -32,8 +34,16 @@ function same(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-/** Where the CLI's token for a socket is kept: beside it, owner-only. @param {string} socketPath */
-export const tokenPath = (socketPath) => `${socketPath}.token`;
+/**
+ * Where the CLI's token for a socket is kept: beside it, owner-only. A named pipe has no folder to sit beside, so its token is in this
+ * user's own temp folder (on Windows under the profile, closed to other users), named for the pipe.
+ * @param {string} socketPath @param {string} [tmp]
+ */
+export const tokenPath = (socketPath, tmp = os.tmpdir()) =>
+  isPipe(socketPath) ? path.win32.join(tmp, `${path.win32.basename(socketPath)}.token`) : `${socketPath}.token`;
+
+/** Removes what a socket left at its path; a pipe leaves nothing (it goes with its server). @param {string} socketPath */
+const removeSocket = (socketPath) => isPipe(socketPath) || fs.rmSync(socketPath, { force: true });
 
 /** Current trusted connection identity, also rechecked when an asynchronous image reply leaves the socket. */
 function imageIdentity(conn, pairing) {
@@ -241,7 +251,7 @@ async function answer(req, runtime, login, updater, runningVersion, dirs, pairin
 }
 
 /**
- * @param {{ paths: { dataDir: string, socketPath: string, lockPath: string }, runtime?: ReturnType<typeof import('./acp.mjs').createAcpRuntime>, login?: ReturnType<typeof import('./login.mjs').createLogin>, updater?: ReturnType<typeof import('./update.mjs').createUpdater>, runningVersion?: string, dirs?: Parameters<typeof answer>[5], pairing?: ReturnType<typeof import('./pairing.mjs').createPairing>, protocol?: ReturnType<typeof import('./protocol.mjs').createProtocol>, harnesses?: () => Promise<{ id: string, detected: boolean, signedIn: boolean }[]>, updateKey?: boolean, afterLock?: () => Promise<unknown>, onActivity?: () => void, homeGate?: ReturnType<typeof import('./homeGate.mjs').createHomeGate> }} o `homeGate`: what a `home` client may do (told when it refuses one of its starts, and its damaged state is the owner's to repair); `onActivity` hears each request a paired client sends that is not a status look (a cloud machine's idle stop); `afterLock` runs once this Host holds the lock and before it listens: what the previous run left behind is cleaned up there
+ * @param {{ paths: { dataDir: string, socketPath: string, lockPath: string, forward?: { host: string, port: number } }, runtime?: ReturnType<typeof import('./acp.mjs').createAcpRuntime>, login?: ReturnType<typeof import('./login.mjs').createLogin>, updater?: ReturnType<typeof import('./update.mjs').createUpdater>, runningVersion?: string, dirs?: Parameters<typeof answer>[5], pairing?: ReturnType<typeof import('./pairing.mjs').createPairing>, protocol?: ReturnType<typeof import('./protocol.mjs').createProtocol>, harnesses?: () => Promise<{ id: string, detected: boolean, signedIn: boolean }[]>, updateKey?: boolean, afterLock?: () => Promise<unknown>, onActivity?: () => void, homeGate?: ReturnType<typeof import('./homeGate.mjs').createHomeGate>, makePrivate?: (command: { bin: string, args: string[] }) => { status: number | null, stderr?: string } }} o `makePrivate`: runs the command that closes a Windows Host's data folder to other users (a test brings its own); `homeGate`: what a `home` client may do (told when it refuses one of its starts, and its damaged state is the owner's to repair); `onActivity` hears each request a paired client sends that is not a status look (a cloud machine's idle stop); `afterLock` runs once this Host holds the lock and before it listens: what the previous run left behind is cleaned up there
  * @returns {Promise<{ close: () => Promise<void> }>}
  */
 export async function startServer({
@@ -258,14 +268,23 @@ export async function startServer({
   afterLock,
   onActivity,
   homeGate,
+  makePrivate = (c) => spawnSync(c.bin, c.args, { encoding: 'utf8', windowsHide: true }),
 }) {
   fs.mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
   fs.chmodSync(paths.dataDir, 0o700);
+  // a Windows Host (its socket is a pipe): chmod does nothing there, so the folder's access is set to this user alone
+  if (isPipe(paths.socketPath)) {
+    const r = makePrivate(privateFolderCommand(paths.dataDir, process.env));
+    if (r.status !== 0)
+      throw new Error(
+        `Could not close ${paths.dataDir} to other users (${String(r.stderr ?? '').trim() || `icacls ${r.status}`}); the Host does not serve from it.`,
+      );
+  }
   // a socket that is not in the data dir (a deep data dir) is in a folder only this user may use
-  if (path.dirname(paths.socketPath) !== paths.dataDir) ensureSocketDir(path.dirname(paths.socketPath));
+  if (!isPipe(paths.socketPath) && path.dirname(paths.socketPath) !== paths.dataDir) ensureSocketDir(path.dirname(paths.socketPath));
   await takeLock({ lockPath: paths.lockPath, socketPath: paths.socketPath });
   await afterLock?.();
-  fs.rmSync(paths.socketPath, { force: true });
+  removeSocket(paths.socketPath);
   // the token the CLI on this machine proves itself with: new at every start, owner-only
   const cliToken = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(tokenPath(paths.socketPath), cliToken, { mode: 0o600 });
@@ -290,7 +309,8 @@ export async function startServer({
       if (fp && fp !== CLI_PRINCIPAL.fingerprint && !pairing.stillKnows(fp)) c.socket?.destroy();
     }
   });
-  const server = net.createServer((socket) => {
+  /** @param {net.Socket} socket */
+  const onConnection = (socket) => {
     sockets.add(socket);
     /** One message to this client, if it is still connected. @param {object} message */
     // a line over a wire frame is not sent (the other end would refuse it and drop the connection); a client far behind is cut off rather than buffered for
@@ -359,7 +379,11 @@ export async function startServer({
         );
       }
     });
-  });
+  };
+  const server = net.createServer(onConnection);
+  // a Windows Host's far end for the SSH tunnel (Win32-OpenSSH forwards no pipe): a port on loopback only, served exactly as the pipe is, so
+  // a connection through it proves itself as one through a unix socket does (a pairing key, or the CLI's token, which only this user can read)
+  const forward = paths.forward ? net.createServer(onConnection) : null;
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -367,16 +391,34 @@ export async function startServer({
       const umask = process.umask(0o077);
       server.listen(paths.socketPath, () => (process.umask(umask), resolve(undefined)));
     });
+    if (forward && paths.forward) {
+      const { host, port } = paths.forward;
+      await new Promise((resolve, reject) => {
+        forward.once('error', (/** @type {NodeJS.ErrnoException} */ e) =>
+          reject(
+            // a port another program holds, or one Windows reserved (Hyper-V, WSL and Docker reserve ranges): the same way out
+            e.code === 'EADDRINUSE' || e.code === 'EACCES'
+              ? new Error(
+                  `Port ${port} on ${host} is in use or reserved, so the Host cannot take its SSH forward there; set MOPILOT_HOST_PORT to a free port.`,
+                )
+              : e,
+          ),
+        );
+        forward.listen(port, host, () => resolve(undefined));
+      });
+    }
   } catch (e) {
+    server.close();
     fs.rmSync(paths.lockPath, { force: true });
     throw e;
   }
-  fs.chmodSync(paths.socketPath, 0o600);
+  if (!isPipe(paths.socketPath)) fs.chmodSync(paths.socketPath, 0o600);
   return {
     close: () =>
       new Promise((resolve) => {
+        forward?.close();
         server.close(() => {
-          fs.rmSync(paths.socketPath, { force: true });
+          removeSocket(paths.socketPath);
           fs.rmSync(tokenPath(paths.socketPath), { force: true });
           fs.rmSync(paths.lockPath, { force: true });
           resolve(undefined);

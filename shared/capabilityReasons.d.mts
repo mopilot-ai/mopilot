@@ -2,6 +2,7 @@
 export const CAPABILITY_REASONS: {
   readonly 'computer.off': string;
   readonly 'computer.platform': string;
+  readonly 'computer.windows': string;
   readonly 'computer.missing': string;
   readonly 'computer.build': string;
   readonly 'computer.start': string;

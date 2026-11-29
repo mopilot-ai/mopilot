@@ -148,8 +148,10 @@ test('each tab kind renders its panel; only the active tool tabs mount, browsers
       {
         tab: { id: 't', cwd: '/tmp', title: 'claude auth login', command: ['claude', 'auth', 'login'], input: 'x', signIn: true },
         visible: false,
+        // a tab of one pane: that pane is the focused one (TerminalSplit.tsx)
+        focused: true,
       },
-      { tab: { id: 't2', cwd: '/repo', title: '' }, visible: false },
+      { tab: { id: 't2', cwd: '/repo', title: '' }, visible: false, focused: true },
     ],
   );
   assert.deepEqual(

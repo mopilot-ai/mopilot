@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/support/settings-harness.ts": {
+      "maxLines": 508,
+      "reason": "Shared Settings/Accounts fixture that stubs each module the units under test import. The profile menu's basic harness rows read and choose a harness's new-chat model through session/acpControls.ts, so every suite that loads the accounts menu needs that one stub here rather than in each test file."
+    }
+  }
+}

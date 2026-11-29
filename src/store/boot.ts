@@ -25,7 +25,8 @@ import { startPrewarm } from './prewarm';
 import { followHarnessUpdates } from '../harness/harnessUpdates';
 import { wireAgentSurfaces } from './agentWiring';
 import { ensureSession, startSessions, useSessions } from './session/useSession';
-import { beginStoreBatch, endStoreBatch, get, useStore, set, toast } from './core';
+import { beginStoreBatch, endStoreBatch, get, useStore, set, setDraft, toast } from './core';
+import { keepTextDrafts, readSavedDrafts, restoreImages } from './draftSave';
 import { followStreamFlush } from '../lib/streamFlush';
 import { migrationNotice, openSettings, startingHarness } from './chats';
 import { onCodexStatus, onCrashed, connect } from './connection';
@@ -257,6 +258,8 @@ async function confirmAcpRows() {
 }
 export async function boot(options: { quickChat?: boolean } = {}) {
   quickChatSurface = !!options.quickChat;
+  // before anything is typed: Quick Chat keeps no typed drafts (draftSave.ts)
+  keepTextDrafts(!quickChatSurface);
   launchMark('boot:start', undefined, true);
   // asked at once, so the projects are in the store with the saved chats at the first frame
   const projectsRead = readProjects();
@@ -275,10 +278,7 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   };
   pendingPrefs.length = 0;
   const saved = ((await native.state.read().catch(stopPrefsRead)) || {}) as SavedUiState;
-  const awaitedAudioDrafts = await native.speech.drafts().catch((error) => {
-    toast(`Could not restore audio drafts: ${errorText(error)}`, 'error');
-    return {};
-  });
+  const savedDrafts = await readSavedDrafts(quickChatSurface, (text) => toast(text, 'error'));
   // Subscribe at the snapshot boundary; buffer live changes until the initial maps have been installed.
   let chatPhase: 'buffering' | 'live' | 'stopped' = 'buffering';
   const pendingChats: (() => void)[] = [];
@@ -328,7 +328,7 @@ export async function boot(options: { quickChat?: boolean } = {}) {
       : null;
   set({
     home: info.home,
-    drafts: { ...awaitedAudioDrafts, ...get().drafts },
+    drafts: { ...savedDrafts, ...get().drafts },
     systemUsername: info.username ?? null,
     dark: info.dark,
     projects: saved.projects ?? [],
@@ -370,6 +370,13 @@ export async function boot(options: { quickChat?: boolean } = {}) {
     void confirmAcpRows();
   }
   launchMark('boot:stored', undefined, true);
+  // a restored draft's images come back without their inline previews: rebuilt from the files, or dropped when gone
+  void restoreImages(
+    savedDrafts,
+    (key) => get().drafts[key],
+    setDraft,
+    (text) => toast(text, 'error'),
+  );
   // prefs older builds used and this one dropped
   const retired = Object.keys(saved.prefs ?? {}).filter((k) => !(k in get().prefs));
   // the next boot drops them again
@@ -424,6 +431,7 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   // the chats are files on disk: listed now, not after the CLI's status check and model probe have answered (detection lists again)
   void listClaudeChats();
   runtime().startAcp();
+  runtime().startTerminal();
   // a new chat's harness starts while its composer is open (#1664); Quick Chat starts its chats on send
   if (!quickChatSurface) startPrewarm();
   // harness installs run in main; a window looks for the harness again when one ends

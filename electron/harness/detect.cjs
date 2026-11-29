@@ -68,13 +68,18 @@ function createHighestBasic({ manualOf, which, env }) {
   function discoverBin(id) {
     if (explicit(id) !== undefined) return;
     const q = quirks.quirks(id);
-    const seen = new Map();
-    for (const bin of toolCandidates(q?.bins ?? [], [], true)) {
-      if (!runnableTool(bin)) continue;
-      const key = fileKey(bin);
-      if (!seen.has(key)) seen.set(key, bin);
+    // copies are ranked by version only within one program: the first of its binGroups that has a copy
+    let paths = [];
+    for (const names of q?.binGroups ?? [q?.bins ?? []]) {
+      const seen = new Map();
+      for (const bin of toolCandidates(names, [], true)) {
+        if (!runnableTool(bin)) continue;
+        const key = fileKey(bin);
+        if (!seen.has(key)) seen.set(key, bin);
+      }
+      paths = [...seen.values()];
+      if (paths.length) break;
     }
-    const paths = [...seen.values()];
     const remember = (/** @type {string | undefined} */ bin) => (bin ? selected.set(id, bin) : selected.delete(id));
     if (paths.length < 2) {
       remember(paths[0]);

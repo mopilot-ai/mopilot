@@ -15,10 +15,12 @@ const answers: Record<string, { ok: boolean; stdout: string }> = {
   h2: { ok: false, stdout: '' },
   h3: { ok: true, stdout: '"words"' },
 };
+const ghCalls: string[][] = [];
 installNativeStub({
   git: {
     run: async () => ({ ok: true, stdout: '' }),
     gh: async (_cwd: string, args: string[]) => {
+      ghCalls.push(args);
       if (args[1] === 'user') return answers.user;
       if (args[0] === 'api') return answers[args[1].split('/')[4]];
       const url = args.at(-1)!;
@@ -50,4 +52,12 @@ test('a failed or empty login and unusable gate answers leave the PR without a r
     // only gh failing is "unread"; an empty or unusable answer is no status
     assert.equal(pr.details?.gateUnread, n === 2 ? true : undefined, `PR ${n}`);
   }
+});
+
+test('a GitLab merge request is not gh’s to read: its status is unknown and gh is never asked', async () => {
+  const { readPullRequest } = await import('../src/session/pullRequestReader.ts');
+  const lab = 'https://gitlab.com/grp/app/-/merge_requests/7';
+  ghCalls.length = 0;
+  assert.deepEqual(await readPullRequest.status(lab), { url: lab, number: 7, state: 'unknown' });
+  assert.deepEqual(ghCalls, []);
 });

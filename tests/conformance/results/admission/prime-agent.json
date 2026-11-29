@@ -1,18 +1,18 @@
 {
   "id": "prime-agent",
-  "version": "0.10.2",
-  "checkedAt": "2026-11-04T00:38:26.355Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Prime Agent 0.10.2 was installed with curl -fsSL https://app.primeintellect.ai/prime-agent/install.sh | sh and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: Prime Agent cannot reopen native sessions in this version). No authenticate or prompt call was sent.",
+  "version": "0.10.5",
+  "checkedAt": "2026-11-28T01:37:37.292000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Prime Agent 0.10.5 was installed with curl -fsSL https://app.primeintellect.ai/prime-agent/install.sh | sh and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs) (on Linux, the Rust sage-mcp built from core/ linked at native/sage-mcp/build/sage-mcp, where the checkout tool channel looks for it; an opencode control was admitted with it), in a scratch home with no account or key: initialize succeeded and session/new returned a session, but sage-mcp never said hello, so it was not admitted (unsupported: MoPilot can't give Prime Agent computer and browser control). No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "prime-agent",
       "title": "Prime Agent",
-      "version": "0.10.2"
+      "version": "0.10.5"
     },
     "agentCapabilities": {
-      "loadSession": false,
+      "loadSession": true,
       "promptCapabilities": {
         "image": true,
         "audio": false,
@@ -23,14 +23,31 @@
         "sse": false
       },
       "sessionCapabilities": {
+        "list": {},
         "close": {}
       }
     },
     "authMethods": []
   },
+  "sessionNew": {
+    "ok": true,
+    "sageMcpHello": false
+  },
   "probeWithQuirksFixes": {
     "state": "unsupported",
+    "version": "0.10.5",
+    "reason": "MoPilot can't give Prime Agent computer and browser control"
+  },
+  "humanStep": "Nothing a sign-in fixes: Prime Agent 0.10.5 opens a session but starts no MCP server from session/new (stdio or http), so MoPilot's tools never reach it (it also needs a provider key)",
+  "previous": {
     "version": "0.10.2",
-    "reason": "Prime Agent cannot reopen native sessions in this version"
+    "checkedAt": "2026-11-04T00:38:26.355Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Prime Agent 0.10.2 was installed with curl -fsSL https://app.primeintellect.ai/prime-agent/install.sh | sh and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: Prime Agent cannot reopen native sessions in this version). No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "unsupported",
+      "version": "0.10.2",
+      "reason": "Prime Agent cannot reopen native sessions in this version"
+    }
   }
 }

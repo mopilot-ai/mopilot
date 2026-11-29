@@ -1,7 +1,17 @@
-// Windows and Linux updates offer the published package in the browser, preserving the running app and active chats.
+// Windows and Linux: whether a copy stages its own update, and the published package offered in the browser when it cannot.
 const { dialog, shell: systemShell } = require('../platform/ports/electronApi.cjs').api;
 const shell = require('../capabilities/browser/userChrome.cjs').userShell(systemShell);
 const { noteIgnored, messageOf } = require('../ignored.cjs');
+const { windowsInstaller } = require('./windowsInstaller.cjs');
+const { linuxInstaller } = require('./linuxInstaller.cjs');
+
+/**
+ * The installer a Windows or Linux copy updates itself with, like macOS (a per-user NSIS install, a user-owned .tar.gz),
+ * or null when it cannot replace itself (a per-machine install, a .deb, an AppImage): that copy is offered the package
+ * here, and running it leaves the app and its chats as they are until the user installs it.
+ * @param {{ getPath: (name: 'exe' | 'userData') => string }} app
+ */
+const desktopInstaller = (app, platform = process.platform) => (platform === 'win32' ? windowsInstaller(app) : linuxInstaller(app));
 
 /** What a ready state offers for the feed's update on Windows: its installer's address. */
 const installerOffer = (update) => ({
@@ -10,6 +20,23 @@ const installerOffer = (update) => ({
   url: update.url,
   ...(update.rollback && { rollback: update.rollback }),
 });
+
+/**
+ * A Windows or Linux copy whose installer found it cannot install updates itself (an unsigned build, a feed without the
+ * package's checksum) is offered the package in the browser from then on, as a copy that never could.
+ * @param {{ current: (context: object) => boolean, set: (patch: object) => unknown, installer: unknown, manual: boolean,
+ *   stagedArtifact: { stage?: { cancel: () => void } } | null }} updater
+ * @param {object} context
+ * @param {{ url: string, name: string, notes: string }} update
+ */
+function offerPackage(updater, context, update) {
+  if (!updater.current(context)) return;
+  updater.stagedArtifact?.stage?.cancel();
+  updater.stagedArtifact = null;
+  updater.installer = null;
+  updater.manual = true;
+  updater.set({ status: 'ready', manual: true, available: installerOffer(update), error: null, checkedAt: Date.now() });
+}
 
 /**
  * Read the feed ourselves; a newer version is offered as an installer download.
@@ -59,4 +86,4 @@ function openInstaller(url, current) {
   );
 }
 
-module.exports = { checkInstallerFeed, installerOffer, openInstaller };
+module.exports = { checkInstallerFeed, installerOffer, openInstaller, desktopInstaller, offerPackage };

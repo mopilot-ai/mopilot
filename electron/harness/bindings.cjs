@@ -23,12 +23,14 @@ const sage = (engine) => ({ via: 'polyfill', engine });
 /** @typedef {Record<import('../../shared/model/harness').Semantic, import('../../shared/model/harness').Binding>} Bindings */
 
 /**
- * Fill every semantic: the ones given, the rest none(harness).
+ * Fill every semantic: the ones given, the rest none(harness), with `code` as their reason when given.
+ * @param {Record<string, any>} given
+ * @param {string} [code]
  * @returns {Bindings}
  */
-function all(given) {
+function all(given, code) {
   const out = /** @type {Bindings} */ ({});
-  for (const s of SEMANTICS) out[s] = given[s] ?? none();
+  for (const s of SEMANTICS) out[s] = given[s] ?? none(code);
   return out;
 }
 
@@ -185,6 +187,16 @@ function machineBindings(bindings, agent) {
   return all({ ...bindings, steer: agentTraitsOf(agent)?.steers ? rpc('chat.send followUp: steer') : none('harness.noSteer') });
 }
 
+/**
+ * An agent's own CLI in a terminal (docs/terminal-chats.md): MoPilot types nothing into it and reads none of its tool
+ * calls, so it offers nothing of its own but archive (MoPilot's record of the chat); every other semantic is the
+ * agent's own command in its terminal.
+ * @returns {Bindings}
+ */
+function terminalBindings() {
+  return all({ archive: sage('archive') }, 'harness.terminal');
+}
+
 /** Probes a semantic needs before it counts (Negotiated.probes). */
 const PROBES_FOR = {
   claude: {
@@ -207,4 +219,4 @@ const PROBES_FOR = {
   },
 };
 
-module.exports = { codexBindings, claudeBindings, acpBindings, machineBindings, PROBES_FOR };
+module.exports = { codexBindings, claudeBindings, acpBindings, terminalBindings, machineBindings, PROBES_FOR };

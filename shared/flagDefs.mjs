@@ -282,6 +282,15 @@ export const FLAG_DEFS = Object.freeze(
       description:
         'Cloud machines (Remote Run track C): New cloud machine, the Cloud group and the machine page section; off, none of it is shown and no provider is called',
     },
+    {
+      key: 'cli.enabled',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'The `mopilot` command line (docs/command-line.md): main listens on a private socket (a named pipe on Windows) for the commands electron/cli/policy.cjs exposes, and Settings → General offers Install command line tool; off, nothing listens and the row is hidden',
+    },
     kill(
       'remote.enabled',
       'Mobile Remote (electron/remote): a kill switch only; it exists for every signed-in account while it is on (electron/remote/phoneAccess.cjs)',

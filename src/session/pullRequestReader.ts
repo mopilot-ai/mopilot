@@ -11,6 +11,7 @@ import { GATE_STATUS } from '../lib/pullRequestIndicator';
 import { machineFolderOf } from '../lib/machineFolder';
 import { machineBranch } from '../lib/machinePullRequest';
 import { checkoutPullRequest, firstPullRequest, listArgs, type GhAnswer } from '../lib/pullRequestSources';
+import { githubPullRequestUrl } from '../../shared/pullRequest.mjs';
 
 /** The fields a PR read takes from `gh`, whether it finds the PR by its link, by its checkout or by its repository and branch. */
 const PR_FIELDS =
@@ -72,11 +73,14 @@ export const readPullRequest = createPullRequestReader({
     const status = JSON.parse(r.stdout || 'null');
     return status && typeof status === 'object' ? status : null;
   },
-  // Explicit URL works even when the chat's old worktree has been deleted.
+  // Explicit URL works even when the chat's old worktree has been deleted. A GitLab merge request is not gh's to read:
+  // its status here stays unknown (the PR monitor reads it through its code host).
   gh: (url, cwd) =>
-    url
-      ? native.git.gh(useStore.getState().home, ['pr', 'view', '--json', PR_FIELDS, '--', url])
-      : machineFolderOf(cwd)
-        ? machinePullRequest(cwd)
-        : checkoutPullRequest(cwd, PR_FIELDS, { gh: (c, a) => native.git.gh(c, a), git: (c, a) => native.git.run(c, a) }),
+    url && !githubPullRequestUrl(url)
+      ? Promise.resolve({ ok: false, stdout: '', stderr: 'Not a GitHub pull request.' })
+      : url
+        ? native.git.gh(useStore.getState().home, ['pr', 'view', '--json', PR_FIELDS, '--', url])
+        : machineFolderOf(cwd)
+          ? machinePullRequest(cwd)
+          : checkoutPullRequest(cwd, PR_FIELDS, { gh: (c, a) => native.git.gh(c, a), git: (c, a) => native.git.run(c, a) }),
 });

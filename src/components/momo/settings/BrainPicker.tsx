@@ -12,7 +12,7 @@ import type { Account } from '../../../harness/accounts';
 import { chooseAccount } from '../../../session/harness/select';
 import { brainAccountState, momoUnavailable, perUse } from './perUse';
 import { Popover, useAnchor } from '../../ui/Popover';
-import { MenuList, MenuRow } from '../../ui/MenuList';
+import { MenuList, MenuRow, useFlyoutHide } from '../../ui/MenuList';
 import { Check, ChevronDown } from '../../ui/icons';
 import { BasicHarnessIcon, HarnessIcon } from '../../harnessPicker/badges';
 import { BasicRows } from '../../harnessPicker/BasicPicker';
@@ -139,6 +139,8 @@ export function BrainPicker(
   const enabled = useEnabledHarnesses();
   const a = useAnchor<HTMLButtonElement>();
   const [hover, setHover] = useState<{ h: HarnessId; el: HTMLElement; byKey: boolean } | null>(null);
+  // the pointer on the unset row or a basic harness closes the flyout beside another row
+  const flyoutHide = useFlyoutHide(hover && !hover.byKey ? () => setHover(null) : null);
   const current = brain ? firstTierOf(brain.harness) : null;
   /** The brain when it is on `h`. */
   const on = (h: HarnessId) => (h === current ? brain : null);
@@ -181,7 +183,7 @@ export function BrainPicker(
         </button>
       )}
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="bottom-end" className="picker">
-        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label={label}>
+        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label={label} {...flyoutHide}>
           {props.unset !== undefined && (
             <MenuRow role="menuitemradio" aria-checked={!brain} onClick={() => (close(), props.onPick(null))}>
               <span className="menu-label">

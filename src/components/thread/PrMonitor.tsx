@@ -1,6 +1,7 @@
 // The tracked PR's rows in the summary panel's Changes card, as Claude Desktop shows them on its session rail: one row
 // per open PR in its stack, merged and closed ones folded under "earlier pull requests", each with CI and a menu that
-// holds Auto-fix and Merge (the user's click only, enabled when the shared merge gate passes).
+// holds Auto-fix, Merge and Merge when green (the user's click only: Merge enabled when the shared merge gate passes,
+// Merge when green pinned to the head shown).
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import type { NativeApi } from '../../lib/native';
 import type { PrMonitorState, PrParent } from '../../lib/native/prMonitor';
@@ -27,7 +28,8 @@ import {
   Spinner,
   Wrench,
 } from '../ui/icons';
-import { prNumber, type usePrMonitor } from './usePrMonitor';
+import { prLabel, type usePrMonitor } from './usePrMonitor';
+import { pullRequestAccess, pullRequestHostName } from '../../../shared/pullRequest.mjs';
 import { PrStackPicker } from './PrStackPicker';
 import styles from './prMonitor.module.css';
 
@@ -127,7 +129,7 @@ function Row({
   menuOpen: boolean;
   children?: ReactNode;
 }) {
-  const num = prNumber(row.url);
+  const num = prLabel(row.url);
   const branches = row.pr ? `\n${row.pr.headRefName} → ${row.pr.baseRefName}` : '';
   const context = (e: MouseEvent) => {
     e.preventDefault();
@@ -145,10 +147,10 @@ function Row({
       <button
         className={styles.prRowLink}
         title={row.title ? `${row.title}${branches}\n${row.url}` : row.url}
-        aria-label={`Open pull request #${num} on GitHub`}
+        aria-label={`Open pull request ${num} on ${pullRequestHostName(row.url)}`}
         onClick={() => open(row.url)}
       >
-        <span className={styles.prRowNum}>#{num}</span>
+        <span className={styles.prRowNum}>{num}</span>
         {row.title && <span className={styles.prRowTitle}>{row.title}</span>}
       </button>
       <CiMark row={row} />
@@ -186,6 +188,7 @@ export function PrMonitorRows({
   // a right-click on any row, or the ⋯ of a row the chat doesn't track
   const [context, setContext] = useState<{ row: PrRow; anchor: MenuAnchor } | null>(null);
   const [merging, setMerging] = useState(false);
+  const [restacking, setRestacking] = useState(false);
   // why the last merge was refused, for the pull request it was asked of
   const [refusal, setRefusal] = useState<{ url: string; text: string } | null>(null);
   // a chat that tracks no pull request shows none: the Changes card offers to attach or create one instead
@@ -196,7 +199,7 @@ export function PrMonitorRows({
   const refused = refusal?.url === state.url && !ended(state.pr?.state) ? refusal.text : '';
   const problem = refused || error || state.error;
   // the same gate main applies again on the click, over a fresh read
-  const block = mergeBlock(state.pr);
+  const block = mergeBlock(state.pr, pullRequestHostName(state.url));
   const head = state.pr?.head;
   const merge = async () => {
     const url = state.url;
@@ -205,7 +208,7 @@ export function PrMonitorRows({
     try {
       // pinned to the head this row was drawn for: commits pushed since are refused, not merged unseen
       const result = await api.merge(chatId, url, head!);
-      if (result.status === 'merged') toast('Pull request merged');
+      if (result.status === 'merged') toast(result.text ?? 'Pull request merged');
       // queued, not merged: said as it is, and the row keeps showing the pull request open until GitHub lands it
       else if (result.status === 'accepted') toast(result.text);
       else setRefusal({ url, text: result.text });
@@ -213,6 +216,23 @@ export function PrMonitorRows({
       setRefusal({ url, text: errorText(e) });
     } finally {
       setMerging(false);
+    }
+  };
+  // the PR this one is stacked on merged: its base can move onto the base that PR merged into
+  const mergedParent = !ended(state.pr?.state) && state.pr?.parents?.[0]?.state === 'MERGED' ? state.pr.parents[0] : null;
+  const restack = async () => {
+    const url = state.url;
+    const parent = mergedParent!.url;
+    setRefusal(null);
+    setRestacking(true);
+    try {
+      // the merged parent this menu showed: main refuses if the stack moved since
+      const r = await api.restack(chatId, url, parent);
+      toast(`Restacked onto ${r.base}`);
+    } catch (e) {
+      setRefusal({ url, text: errorText(e) });
+    } finally {
+      setRestacking(false);
     }
   };
   const done = ended(state.pr?.state);
@@ -235,7 +255,7 @@ export function PrMonitorRows({
   const trackedItems = (close: () => void) => (
     <>
       <MenuItem icon={<ExternalLink size={15} />} onSelect={() => open(state.url)}>
-        Open on GitHub
+        Open on {pullRequestHostName(state.url)}
       </MenuItem>
       <MenuItem icon={<Copy size={15} />} onSelect={() => copyText(state.url, 'Copied link')}>
         Copy link
@@ -248,6 +268,17 @@ export function PrMonitorRows({
           onSelect={() => void merge()}
         >
           Merge pull request
+        </MenuItem>
+      )}
+      {!done && (
+        <MenuItem
+          icon={<GitMerge size={15} />}
+          checked={!!state.mergeWhenGreen}
+          disabled={busy || (!head && !state.mergeWhenGreen)}
+          title="Merges this commit once every check passes and nothing blocks the merge. New commits turn it off. Runs while MoPilot is open."
+          onSelect={() => void mutate({ mergeWhenGreen: state.mergeWhenGreen ? null : head })}
+        >
+          Merge when green
         </MenuItem>
       )}
       <MenuSeparator />
@@ -282,6 +313,16 @@ export function PrMonitorRows({
       >
         Stack on another PR…
       </MenuItem>
+      {mergedParent && (
+        <MenuItem
+          icon={<Layers size={15} />}
+          disabled={busy || restacking}
+          title="The pull request this one is stacked on has merged. Moves this one's base onto the branch that one merged into; no branch is rewritten."
+          onSelect={() => void restack()}
+        >
+          Restack onto {mergedParent.baseRefName}
+        </MenuItem>
+      )}
       {state.continuation && (
         <MenuItem icon={<RotateCcw size={15} />} disabled={busy} onSelect={() => void mutate({ continuation: null })}>
           Cancel continuation
@@ -293,7 +334,7 @@ export function PrMonitorRows({
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuLabel>Requires GitHub CLI sign-in</MenuLabel>
+      <MenuLabel>{pullRequestAccess(state.url).signIn}</MenuLabel>
     </>
   );
   const renderRow = (row: PrRow) =>
@@ -369,7 +410,7 @@ export function PrMonitorRows({
           ) : (
             <>
               <MenuItem icon={<ExternalLink size={15} />} onSelect={() => open(context.row.url)}>
-                Open on GitHub
+                Open on {pullRequestHostName(context.row.url)}
               </MenuItem>
               <MenuItem icon={<Copy size={15} />} onSelect={() => copyText(context.row.url, 'Copied link')}>
                 Copy link

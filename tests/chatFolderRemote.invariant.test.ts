@@ -19,6 +19,10 @@ const GATED_BY_ENTRY: Record<string, string> = {
   'BrowserAnnotate.tsx': 'SidePane',
   // the Changes branch row: SummaryPanel mounts it only with this Mac's git checkout of a local chat (useLocalFolder)
   'SummaryBranchSync.tsx': 'SummaryPanel',
+  // the branch row's recent commits: mounted only by SummaryBranchSync, under the same gate
+  'CommitHistory.tsx': 'SummaryPanel',
+  // the Files pane's blame gutter: only FilePreview reads it, for a file SidePane shows from this Mac
+  'files/FileBlame.tsx': 'SidePane',
 };
 const ENTRIES = ['SidePane.tsx', 'SummaryPanel.tsx'];
 
@@ -53,7 +57,7 @@ const NOT_GATED: Record<string, string> = {
   // the approval's folder label only: nothing is opened, read or linked from it
   'thread/NeedsYouStrip.tsx': 'display only',
   // the folder shortens the paths it shows; its links go through ChatScope, which reads the chat's machine
-  'thread/ThreadView.tsx': 'display; links via ChatScope',
+  'thread/TranscriptView.tsx': 'display; links via ChatScope',
 };
 const COMPONENTS = path.join(ROOT, 'src/components');
 const THREAD_CWD = /(threads\[[^\]]+\]\??\.cwd|[tT]hread\??\.cwd)/;

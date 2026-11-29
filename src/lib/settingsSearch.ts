@@ -28,6 +28,8 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   ],
   general: [
     'Language',
+    'mopilot command',
+    'Command line tool',
     'Default permissions',
     'Full access',
     'Task folder',
@@ -191,7 +193,7 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   ],
   voice: ['Dictation engine', 'Microphone', 'Speech', 'Language', 'Voice input hotkey', 'Recent recordings', 'Delete all recordings'],
   connections: ['SSH', 'Remote hosts', 'Control this Mac', 'Control other devices', 'Allow connections'],
-  connectors: ['Built-in connectors', 'GitHub', 'Linear', 'Quick Actions', 'Services menu'],
+  connectors: ['Built-in connectors', 'GitHub', 'Linear', 'Jira', 'Quick Actions', 'Services menu'],
   git: [
     'Commits',
     'Branch prefix',

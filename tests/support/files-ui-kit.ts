@@ -1,11 +1,16 @@
 // The Files pane's UI test setup (tests/filesWorkspaceUI.test.ts, tests/fileEditorUI.test.ts): a folder's tree and files
 // on a fake disk, content search and writes answered as `fx` says, the highlighter, menus and confirm stubbed, the pane's
-// width as ResizeObserver reports it, and helpers to open, type and press keys.
+// width as ResizeObserver reports it, the editor's code loaded, and helpers to open, type and press keys.
 import { mock, beforeEach } from 'node:test';
 import './dom.ts';
 import { markdownStub, one, settle, render } from './shell-panels-kit.ts';
 import { popoverStubs } from './stubs.ts';
 import { installNativeStub } from './ports/native.ts';
+import { typeCode } from './code-editor-kit.ts';
+import { fakeLanguageServer } from './fake-language-server.ts';
+
+/** The language server a test's file talks to once `fx.lspOpen` lets one open. */
+export const lspServer = fakeLanguageServer();
 
 export const theme = { dark: false };
 export const calls: unknown[][] = [];
@@ -19,6 +24,17 @@ export const fx = {
   paneWidth: 900,
   /** while set, file reads wait for it */
   readGate: null as Promise<void> | null,
+  /** what opening a language server answers */
+  lspOpen: (async () => ({
+    ok: false,
+    reason: 'missing',
+    server: { id: 'typescript', name: 'TypeScript language server', install: 'npm install -g typescript-language-server typescript' },
+  })) as (root: string, lang: string) => Promise<any>,
+  /** what `git blame` answers for the Blame gutter */
+  blame: (async () => ({ ok: false, code: 128, stdout: '', stderr: 'fatal: not a git repository' })) as (
+    cwd: string,
+    args: string[],
+  ) => Promise<{ ok: boolean; code: number; stdout: string; stderr: string }>,
 };
 const native = {
   fs: {
@@ -34,6 +50,25 @@ const native = {
       if (fx.writeResult.ok) disk[p] = text;
       return fx.writeResult;
     },
+  },
+  git: {
+    run: (cwd: string, args: string[]) => {
+      calls.push(['git', cwd, ...args]);
+      return fx.blame(cwd, args);
+    },
+  },
+  // which chats the window shows (the pane store reports it once a tab opens)
+  app: { viewing: async () => undefined },
+  // no language server installed, unless a test says otherwise (fx.lspOpen); one that opens speaks through lspServer
+  lsp: {
+    open: async (_load: string, root: string, lang: string) => {
+      calls.push(['lspOpen', root, lang]);
+      return fx.lspOpen(root, lang);
+    },
+    send: (id: string, json: string) => lspServer.native.lsp.send(id, json),
+    close: async (id: string) => lspServer.native.lsp.close(id),
+    onMessage: (cb: (id: string, json: string) => void) => lspServer.native.lsp.onMessage(cb),
+    onEnded: (cb: (id: string, message: string) => void) => lspServer.native.lsp.onEnded(cb),
   },
   search: {
     files: async () => ({ files: [] }),
@@ -64,7 +99,11 @@ mock.module('../../src/components/panels/DiffPanel.tsx', {
 });
 export const { FilesPanel, FILES_SIDE_BY_SIDE_PX } = await import('../../src/components/panels/FilesPanel.tsx');
 export const { FilePreview } = await import('../../src/components/panels/files/FilePreview.tsx');
-export const { lineOffset, indentUnit, RECOLOR_MS } = await import('../../src/components/panels/files/FileCode.tsx');
+export const { editorLoader } = await import('../../src/components/panels/files/FileCode.tsx');
+export const { indentUnit, textChange } = await import('../../src/components/panels/files/editor/codeEditor.ts');
+// the editor's code is fetched once, as on the first file the app shows; the views then draw it at once
+await editorLoader.load();
+export { editorView, shownCode } from './code-editor-kit.ts';
 export const { filterQuery, groupMatches } = await import('../../src/components/panels/files/FileTree.tsx');
 export const { resetFilesWorkspaces, openWorkspaceFile, filesWorkspace } = await import('../../src/lib/filesWorkspace.ts');
 export const { resetFileDrafts, setFileDraft, hasDraft } = await import('../../src/lib/fileDrafts.ts');
@@ -104,7 +143,13 @@ beforeEach(() => {
   fx.paneWidth = 900;
   fx.writeResult = { ok: true };
   fx.textSearch = async () => ({ matches: [], truncated: false });
-  setState((s: any) => ({ prefs: { ...s.prefs, filesWrap: false, filesTreeSide: 'left' }, toasts: [] }));
+  fx.blame = async () => ({ ok: false, code: 128, stdout: '', stderr: 'fatal: not a git repository' });
+  fx.lspOpen = (async () => ({
+    ok: false,
+    reason: 'missing',
+    server: { id: 'typescript', name: 'TypeScript language server', install: 'npm install -g typescript-language-server typescript' },
+  })) as (root: string, lang: string) => Promise<any>;
+  setState((s: any) => ({ prefs: { ...s.prefs, filesWrap: false, filesBlame: false, filesTreeSide: 'left' }, toasts: [] }));
   for (const k of Object.keys(tree)) delete tree[k];
   for (const k of Object.keys(disk)) delete disk[k];
   tree['/repo'] = [
@@ -125,13 +170,8 @@ export const tabs = (host: HTMLElement) =>
 export const click = async (el: Element) => act(async () => (el as HTMLElement).click());
 export const key = (el: Element, init: Record<string, unknown>) =>
   act(async () => void el.dispatchEvent(new (window as any).KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
-export async function type(area: HTMLTextAreaElement, value: string) {
-  await act(async () => {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(area), 'value')!.set!;
-    setter.call(area, value);
-    area.dispatchEvent(new (window as any).Event('input', { bubbles: true }));
-  });
-}
+/** Types `value` over the whole text of the editor `el` is in, as the user would. */
+export const type = (el: Element, value: string) => act(async () => typeCode(el, value));
 export async function panel() {
   const r = await render(createElement(FilesPanel, { cwd: '/repo' }));
   await settle(act);

@@ -53,6 +53,7 @@ test("a basic chat's sign-in failure offers its terminal login, then Re-check", 
   assert.equal(authRecovery(CHAT, 'disk full'), null, 'another failure has no sign-in');
   assert.equal(authRecovery(CHAT, 'Kimi Code: sign in to GitHub first'), null, "another service's sign-in is not the harness's");
   assert.equal(authRecovery('codex-1', SIGNED_OUT), null, "Codex's sign-in lapse is the re-verify banner's");
+  assert.equal(authRecovery('terminal:aider:t1', SIGNED_OUT), null, 'a terminal agent signs in inside its own terminal');
   assert.equal(basicAuthRecovery('codex-1', 'Not logged in'), null, 'not a basic chat');
   const r = authRecovery(CHAT, SIGNED_OUT)!;
   assert.equal(r.label, 'Sign in');

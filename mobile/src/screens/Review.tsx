@@ -12,7 +12,7 @@ import { Loadable } from '../components/Loadable';
 import { Followed } from '../components/Followed';
 import { DiffView } from '../components/DiffView';
 import { FileView } from '../components/FileView';
-import { capabilities, type Capabilities } from '../remote/client';
+import { capabilities, explain, type Capabilities } from '../remote/client';
 import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { useReviewEvents } from '../remote/useReviewEvents';
 import { keepNotes, keptNotes, listChanges, notesMessage, type Change, type Changes, type Note, type Scope } from '../remote/review';
@@ -151,7 +151,7 @@ export function Review({
     try {
       runtime.send(chatId, notesMessage(notes));
     } catch (e: unknown) {
-      setSendError(e instanceof Error ? e.message : String(e));
+      setSendError(explain(e));
       return;
     }
     changeNotes([]);

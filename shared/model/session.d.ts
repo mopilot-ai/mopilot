@@ -93,6 +93,8 @@ export interface QueuedMessage {
     | 'compaction'
     | 'compactionRetry'
     | 'audioRecovery'
+    /** queued before the app restarted (electron/session/queueJournal.cjs): held until the user sends or removes it */
+    | 'restartRecovery'
     | 'voiceConversation'
     | 'host'
     | 'hostMoved'
@@ -233,7 +235,7 @@ export interface BackgroundWork {
 /** A background task the harness runs outside the turn (a sub-agent, a shell, a workflow, a review). */
 export interface BackgroundTask {
   /** Native owner of a task retained across chat segments; actions route to this source. */
-  source?: { kind: 'claude' | 'codex' | 'acp'; key: string };
+  source?: { kind: 'claude' | 'codex' | 'acp' | 'terminal'; key: string };
   id: string;
   /** local_agent, local_bash, local_workflow, … */
   type: string | null;

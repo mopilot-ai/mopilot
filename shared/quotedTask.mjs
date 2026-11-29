@@ -12,10 +12,11 @@ export const shown = (/** @type {string} */ text) => text.replace(HIDDEN_COMMENT
 
 /**
  * The quoted task: `intro` (what it is and where), then its title and text (a fence longer than any backtick run in
- * the text, after the cut), then a line saying where the user's own message begins. `where` names the site.
- * @param {{ intro: string, where: string, title: string, body: string }} o
+ * the text, after the cut), then a line saying where the user's own message begins, or (`forTool`, a tool's result in
+ * the middle of a chat) only where the issue ends. `where` names the site.
+ * @param {{ intro: string, where: string, title: string, body: string, forTool?: boolean }} o
  */
-export function quotedTask({ intro, where, title, body }) {
+export function quotedTask({ intro, where, title, body, forTool = false }) {
   const visible = shown(body);
   const text = visible.length > MAX_BODY ? `${prefixUnits(visible, MAX_BODY)}\n… (the rest of the issue is cut)` : visible;
   const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
@@ -30,6 +31,6 @@ export function quotedTask({ intro, where, title, body }) {
     text.trim() || '(no description)',
     fence,
     '',
-    'The issue ends here. The user’s own message follows.',
+    forTool ? 'The issue ends here.' : 'The issue ends here. The user’s own message follows.',
   ].join('\n');
 }

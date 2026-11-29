@@ -75,12 +75,17 @@ test('a file opens beside the tree as read-only text; a long one says it is the 
   await click(v.host, 'README.md');
   await settle();
   assert.equal(one(v.host, '.remote-file-text').textContent, '# app\n');
-  assert.equal(v.host.querySelector('.remote-file-note'), null);
+  assert.equal(v.host.querySelector('.remote-file-note:not(.remote-file-server)'), null);
+  assert.match(
+    one(v.host, '.remote-file-server').textContent!,
+    /aren’t available for files on another machine/,
+    'no language server, said so',
+  );
   await click(v.host, 'src');
   await settle();
   await click(v.host, 'a.ts');
   await settle();
-  assert.match(one(v.host, '.remote-file-note').textContent!, /Showing the start of the file \(2\.9 MB\)\./);
+  assert.match(one(v.host, '.remote-file-note:not(.remote-file-server)').textContent!, /Showing the start of the file \(2\.9 MB\)\./);
   await click(v.host, 'logo.png');
   await settle();
   assert.match(v.host.textContent!, /Binary file, 2 KB\./);

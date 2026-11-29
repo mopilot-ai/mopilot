@@ -2,6 +2,7 @@
 const { Updater } = require('../updates/updater.cjs');
 const { failureWatcher, recordActivation, reportInstalledVersion, takeActivationFailure } = require('../updates/outcome.cjs');
 const { updateChannel } = require('../updates/channel.cjs');
+const { confirmStarted } = require('../updates/desktopStage.cjs');
 const { installId } = require('../platform/install.cjs');
 const { refreshFlags, isEnabled } = require('../platform/flags.cjs');
 const { createExitGate, isEmpty, quietBlocked } = require('../platform/exitGate.cjs');
@@ -40,6 +41,8 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
   let viewSaved = false;
   /** @type {ReturnType<typeof createStealthUpdate> | undefined} */
   let stealth;
+  /** @type {string | null} the version a Windows or Linux helper rolled back from (desktopStage.cjs confirmStarted) */
+  let rolledBack = null;
   function restartView(status) {
     const dir = app.getPath('userData');
     if (status === 'installing') {
@@ -87,6 +90,7 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       idle: async () => isEmpty(await exitGate.collect()),
       token: () => live.mopilot.accessToken(),
       activationAttempt: (version, channel) => recordActivation(app.getPath('userData'), version, channel),
+      rolledBack: () => rolledBack,
     });
     {
       const p = readState().prefs || {};
@@ -105,7 +109,7 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
     }
     stealth = createStealthUpdate({
       enabled: () => isEnabled('app.update.stealth') && updatePrefs.auto !== false,
-      // Windows installs by hand (the installer is downloaded in the browser): nothing to restart into
+      // an install that downloads its package in the browser has nothing to restart into
       ready: () => updater.state.status === 'ready' && !updater.manual,
       focused: () => win.anyFocused(),
       fullScreen: () => win.anyFullScreen(),
@@ -128,7 +132,12 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
     configureUpdates,
     openUpdates,
     /** How the first main window opens: on the chat shown before a restart to update, and as it was then, once. */
-    restartLaunch: () => takeRestartView(app.getPath('userData')),
+    restartLaunch: () => {
+      // the earliest point of a start (app ready, before any window): a Windows or Linux helper waiting for this
+      // version keeps it; a rollback it made is reported once the updater opens
+      rolledBack = confirmStarted(app.getPath('userData'), app.getVersion());
+      return takeRestartView(app.getPath('userData'));
+    },
     get updatePrefs() {
       return updatePrefs;
     },

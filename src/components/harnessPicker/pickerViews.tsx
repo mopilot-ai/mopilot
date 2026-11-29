@@ -6,6 +6,8 @@ import { MenuRow } from '../ui/MenuList';
 import { Check, ChevronDown, ChevronRight, Spinner } from '../ui/icons';
 
 export interface HarnessRowViewProps {
+  /** a basic harness's id, as `data-harness` (what E2E specs and the profile menu's rows key it by) */
+  harnessId?: string;
   icon: ReactNode;
   title: string;
   /** the state word beside the title when the harness cannot be used yet ("Signed out", "Not installed") */
@@ -29,6 +31,9 @@ export interface HarnessRowViewProps {
   hovered: boolean;
   /** byKey: opened from the keyboard, so the models list takes focus */
   onOpen: (el: HTMLElement, byKey: boolean) => void;
+  /** a harness usable without picking a model (a basic one, on the model it remembers): a pointer click picks it, while
+   * hovering, or Enter / ArrowRight from the keyboard, opens its flyout as on any other row */
+  onPick?: () => void;
   rowRef: (el: HTMLElement | null) => void;
 }
 
@@ -68,6 +73,7 @@ export function HarnessRowView(p: HarnessRowViewProps) {
         className="menu-item has-desc hp-row"
         role="group"
         aria-label={p.title}
+        data-harness={p.harnessId}
         {...(p.actions ? { 'data-disabled': true } : { 'aria-disabled': true })}
       >
         {parts}
@@ -78,12 +84,14 @@ export function HarnessRowView(p: HarnessRowViewProps) {
     <MenuRow
       ref={ref}
       className={`has-desc hp-row ${p.hovered ? 'open' : ''}`}
+      data-harness={p.harnessId}
       aria-haspopup="menu"
       aria-expanded={p.hovered}
       // opens as the pointer moves over it, not on mouseenter: Chromium sends that when the layout moves rows under a
       // still pointer (a line loading in above), which would swap the flyout for the row that slid under it
       onMouseMove={p.hovered ? undefined : open}
-      onClick={open}
+      // the keyboard's click has no detail: it opens the flyout, a pointer's picks a row that can be picked as it is
+      onClick={(e) => (p.onPick && e.detail > 0 ? p.onPick() : open(e))}
     >
       {parts}
     </MenuRow>

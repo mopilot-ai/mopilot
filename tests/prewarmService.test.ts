@@ -252,6 +252,137 @@ for (const how of ['sync', 'async'] as const)
     assert.equal(claude.warms.length, 2);
   });
 
+/** A rig whose hook reads each warmed handle's context through `read`, and whose composer pushes are recorded. */
+function contextRig(read: (h: any) => Promise<any>) {
+  const pushed: [number, unknown][] = [];
+  const r = rig({}, { onContext: (slot: number, c: unknown) => void pushed.push([slot, c]) } as any);
+  r.claude.hook.context = read;
+  return { ...r, pushed };
+}
+const reading = (used: number) => ({ used, window: 200_000, autoCompactAt: null });
+
+test("a warmed entry's context goes to its composer, and leaves with the entry when it is taken or released", async () => {
+  const { pw, claude, pushed } = contextRig(async (h) => reading(h.used));
+  pw.hint(1, { kind: 'claude', k: 'a' });
+  await settle();
+  claude.warms[0].resolve({ id: 'a', used: 18_000 });
+  await settle();
+  assert.deepEqual(pushed, [[1, { ...reading(18_000), spec: { kind: 'claude', k: 'a' } }]]);
+  await pw.take(1, { kind: 'claude', k: 'a' });
+  assert.deepEqual(pushed.at(-1), [1, null]);
+
+  pw.hint(1, { kind: 'claude', k: 'b' });
+  await settle();
+  claude.warms[1].resolve({ id: 'b', used: 19_000 });
+  await settle();
+  assert.deepEqual(pushed.at(-1), [1, { ...reading(19_000), spec: { kind: 'claude', k: 'b' } }]);
+  pw.hint(1, null);
+  assert.deepEqual(pushed.at(-1), [1, null]);
+  assert.equal(pushed.length, 4);
+});
+
+test("A1/A2: a read that finishes after its entry was replaced says nothing; the replacement's own read shows", async () => {
+  const reads: { h: any; resolve: (c: any) => void }[] = [];
+  const { pw, claude, pushed } = contextRig((h) => new Promise((resolve) => reads.push({ h, resolve })));
+  pw.hint(1, { kind: 'claude', k: 'a' });
+  await settle();
+  claude.warms[0].resolve({ id: 'a' });
+  await settle();
+  // the composer picked another folder (or model, login) while the first CLI was counting its context
+  pw.hint(1, { kind: 'claude', k: 'b' });
+  await settle();
+  reads[0].resolve(reading(1));
+  await settle();
+  assert.deepEqual(pushed, [], 'the replaced entry never showed, so nothing is taken back either');
+  claude.warms[1].resolve({ id: 'b' });
+  await settle();
+  reads[1].resolve(reading(2));
+  await settle();
+  assert.deepEqual(pushed, [[1, { ...reading(2), spec: { kind: 'claude', k: 'b' } }]]);
+});
+
+test('B1: a read that fails or answers nothing leaves the composer without a reading, and the entry still serves its send', async () => {
+  const answers = [() => Promise.reject(new Error('no answer in 15s')), () => Promise.resolve(null)];
+  const { pw, claude, pushed } = contextRig(() => answers.shift()!());
+  for (const [i, k] of ['a', 'b'].entries()) {
+    pw.hint(1, { kind: 'claude', k });
+    await settle();
+    claude.warms[i].resolve({ id: k });
+    await settle();
+  }
+  assert.deepEqual(pushed, []);
+  assert.deepEqual(await pw.take(1, { kind: 'claude', k: 'b' }), { id: 'b' });
+  assert.deepEqual(pushed, [], 'nothing shown, nothing taken back');
+});
+
+test('each hint that keeps a warm entry reads its context again; only the latest read shows, and a failed one keeps the last', async () => {
+  const reads: { resolve: (c: any) => void; reject: (e: unknown) => void }[] = [];
+  const { pw, claude, pushed } = contextRig(() => new Promise((resolve, reject) => reads.push({ resolve, reject })));
+  const spec = { kind: 'claude', k: 'a' };
+  pw.hint(1, spec);
+  // a hint while it still warms reads nothing yet
+  pw.hint(1, spec);
+  await settle();
+  claude.warms[0].resolve({ id: 'a' });
+  await settle();
+  assert.equal(reads.length, 1);
+  reads[0].resolve(reading(18_000));
+  await settle();
+  // the heartbeat (or a reloaded window's first hint, or MCP tools that connected since): read again
+  pw.hint(1, spec);
+  pw.hint(1, spec);
+  await settle();
+  assert.equal(reads.length, 3);
+  // the older of two overlapping reads finishing last says nothing
+  reads[2].resolve(reading(19_000));
+  reads[1].resolve(reading(1));
+  await settle();
+  pw.hint(1, spec);
+  await settle();
+  reads[3].reject(new Error('no answer in 15s'));
+  await settle();
+  // an older read answering after a newer one began still shows when that newer one fails
+  pw.hint(1, spec);
+  pw.hint(1, spec);
+  await settle();
+  reads[4].resolve(reading(20_000));
+  await settle();
+  reads[5].reject(new Error('no answer in 15s'));
+  await settle();
+  assert.deepEqual(
+    pushed.map(([, c]: any) => c.used),
+    [18_000, 19_000, 20_000],
+  );
+  assert.equal(claude.warms.length, 1, 'a kept entry is never warmed again');
+});
+
+test("A3: a send that takes the entry while it warms gets it with no context read sent to the chat's CLI", async () => {
+  const reads: unknown[] = [];
+  const { pw, claude, pushed } = contextRig(async (h) => (reads.push(h), reading(1)));
+  pw.hint(1, { kind: 'claude', k: 'a' });
+  await settle();
+  const taking = pw.take(1, { kind: 'claude', k: 'a' });
+  claude.warms[0].resolve({ id: 'a' });
+  assert.deepEqual(await taking, { id: 'a' });
+  await settle();
+  assert.deepEqual([reads, pushed], [[], []]);
+});
+
+test('a hook with no context reader and a warm with no handle publish nothing', async () => {
+  const pushed: unknown[] = [];
+  const { pw, claude } = rig({}, { onContext: (...a: unknown[]) => void pushed.push(a) } as any);
+  pw.hint(1, { kind: 'claude', k: 'a' });
+  await settle();
+  claude.warms[0].resolve({ id: 'a' });
+  await settle();
+  const c = contextRig(async () => reading(1));
+  c.pw.hint(1, { kind: 'claude', k: 'a' });
+  await settle();
+  c.claude.warms[0].resolve(null);
+  await settle();
+  assert.deepEqual([pushed, c.pushed], [[], []]);
+});
+
 test('the defaults: real timers (unref), Date.now, and switched on', async () => {
   const claude = fakeHook();
   const pw = createPrewarm({ hooks: { claude: claude.hook, codex: null, acp: null } });

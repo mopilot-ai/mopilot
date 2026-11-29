@@ -1,29 +1,37 @@
-// Turns a finished macOS download into a staged artifact on one native installer for the life of the app.
+// Turns a finished download into a staged artifact on one native installer (macOS, Windows or Linux) for the life of the app.
 const { fs } = require('../platform/ports/fs.cjs');
 const { app, autoUpdater } = require('../platform/ports/electronApi.cjs').api;
 const { ignoring, messageOf, noteIgnored } = require('../ignored.cjs');
 const { serveUpdate } = require('./download.cjs');
 const { preparedUpdateLine } = require('../../shared/updatePreparation.cjs');
+const { offerPackage } = require('./windows.cjs');
 
 const PREPARE_TIMEOUT_MS = 10 * 60_000;
 const INSTALL_TIMEOUT_MS = 60_000;
 
 async function prepareDownload(updater, context, file, update, signal) {
-  if (updater.macInstaller) {
+  if (updater.installer) {
     updater.set({ preparing: true });
-    const stage = await updater.macInstaller.prepare(file, update.name, signal, (lost, error) => {
-      if (updater.disposed || updater.stagedArtifact?.stage !== lost) return;
+    const lost = (/** @type {unknown} */ gone, /** @type {unknown} */ error) => {
+      if (updater.disposed || updater.stagedArtifact?.stage !== gone) return;
       const installing = updater.state.status === 'installing';
       updater.stagedArtifact = null;
       if (installing) return updater.installFailed(messageOf(error));
       if (updater.state.status === 'downloading') return updater.set({ available: null });
       updater.stopIdleWait();
       updater.set({ status: 'error', available: null, error: messageOf(error), restartWhenIdle: false });
+    };
+    // Windows and Linux check the package against the feed's checksum (update)
+    const stage = await updater.installer.prepare(file, update.name, signal, lost, update).catch((error) => {
+      if (!error?.offerPackage) throw error;
+      return null;
     });
+    // a copy that cannot install updates itself after all (unsigned, no checksum in the feed) is offered the package
+    if (!stage) return offerPackage(updater, context, update);
     if (!updater.current(context)) return stage.cancel();
     await fs.promises
       .rm(updater.downloadDir(), { recursive: true, force: true })
-      .catch(ignoring('remove a zip the macOS installer unpacked'));
+      .catch(ignoring('remove a download the installer has staged'));
     if (!updater.current(context)) return stage.cancel();
     if (!stage.ready()) throw new Error('The update installer stopped. Check for updates to try again.');
     updater.stagedArtifact?.stage?.cancel();
@@ -89,13 +97,13 @@ async function restartUpdate(updater) {
   updater.installTimer = setTimeout(() => updater.installFailed('The restart to update did not finish. Try again.'), INSTALL_TIMEOUT_MS);
   updater.installTimer.unref?.();
   try {
-    if (updater.macInstaller) {
+    if (updater.installer) {
       updater.activating = commitPreparedUpdate(updater, true);
       await updater.activating;
       app.quit();
     } else autoUpdater.quitAndInstall();
   } catch (error) {
-    if (updater.macInstaller) {
+    if (updater.installer) {
       noteIgnored('begin the prepared update restart', error);
       updater.installFailed('Could not start the update. Check for updates to try again.');
     } else updater.installFailed(messageOf(error));

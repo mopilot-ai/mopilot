@@ -68,6 +68,7 @@
     "virtualMachine.cjs",
     "chatStart.cjs",
     "chats.cjs",
+    "codeHost/index.cjs",
     "disclaim.cjs",
     "env.cjs",
     "exitGate.cjs",

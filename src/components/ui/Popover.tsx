@@ -4,7 +4,7 @@ import { shortcutLabel } from '../../lib/platform';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronRight } from './icons';
-import { MenuList, MenuRow } from './MenuList';
+import { MenuList, MenuRow, SUBMENU_HIDE_MS } from './MenuList';
 import { placePopover, type Placement } from './popoverPlacement';
 
 /* ------------------------------------------------------------------ */
@@ -275,7 +275,7 @@ export function SubMenu({
   const hide = () => {
     clearTimeout(timer.current);
     // opened from the keyboard, it stays until the keyboard (or a pick, Escape, a press outside) closes it
-    if (!byKey) timer.current = setTimeout(shut, 160);
+    if (!byKey) timer.current = setTimeout(shut, SUBMENU_HIDE_MS);
   };
   return (
     <MenuRow

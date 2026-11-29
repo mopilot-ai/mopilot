@@ -10,7 +10,7 @@ import { refreshCodexUsage } from '../harness/refreshCodexUsage';
 import { native, type CodexEvent } from '../lib/native';
 import { errorText, ignoring, noteIgnored } from '../lib/ignored';
 import type { Thread } from './types';
-import { HARNESS_IDS, HARNESS_LABEL, isAcpThread, isCodexThread, type HarnessId } from '../harness/types';
+import { HARNESS_IDS, HARNESS_LABEL, isAcpThread, isCodexThread, isTerminalThread, type HarnessId } from '../harness/types';
 import type { HarnessKind } from '../harness/adapter';
 import { harnessLabelOf } from '../harness/registry';
 import { codexQuitText, codexSwitchedText } from '../harness/codexQuit';
@@ -375,7 +375,13 @@ export async function loadThreads(more = false) {
 async function readUnlistedSwitchedChats() {
   const s = get();
   const missing = Object.keys(s.chatForkOf).filter(
-    (id) => (s.segments[id]?.length ?? 0) > 1 && !id.startsWith('claude:') && !isAcpThread(id) && !s.threads[id] && !s.claudeArchived[id],
+    (id) =>
+      (s.segments[id]?.length ?? 0) > 1 &&
+      !id.startsWith('claude:') &&
+      !isAcpThread(id) &&
+      !isTerminalThread(id) &&
+      !s.threads[id] &&
+      !s.claudeArchived[id],
   );
   const read = await Promise.all(
     missing.map((id) =>
@@ -458,6 +464,10 @@ export async function loadArchived(): Promise<ArchivedFailure[]> {
   // harness is its first use); with none, it stays idle
   if (get().conn === 'idle' && runtime().archivedCodexMissing()) await ensureCodex();
   const codex = get().conn === 'idle' ? [] : await archivedCodexThreads().catch(failed('Codex'));
+  // terminal chats too: their records are main's
+  const terminal = Object.keys(get().claudeArchived).some(isTerminalThread)
+    ? await runtime().archivedTerminalThreads().catch(failed('Terminal chats'))
+    : [];
   // basic-tier chats archived in an earlier run are only in main's list
   const acpIds = Object.keys(get().claudeArchived).filter(isAcpThread);
   const acp = acpIds.length
@@ -470,7 +480,8 @@ export async function loadArchived(): Promise<ArchivedFailure[]> {
   const byId = new Map<string, Thread>();
   // MoMo's chats are in no list, the archive included (lib/momoChats.ts)
   const { momoChats, segments } = get();
-  for (const t of [...codex, ...acp, ...runtime().archivedClaudeThreads()]) if (!momoOwned(momoChats, segments, t.id)) byId.set(t.id, t);
+  for (const t of [...codex, ...acp, ...terminal, ...runtime().archivedClaudeThreads()])
+    if (!momoOwned(momoChats, segments, t.id)) byId.set(t.id, t);
   set({
     archived: [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt),
   });

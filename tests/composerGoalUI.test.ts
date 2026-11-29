@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { importsToStubWithChatVisibility as importsToStub } from './support/source-modules.ts';
 import { window } from './support/dom.ts';
 import { defined } from './support/defined.ts';
-import { f, cap } from './support/composer-goal-fakes.ts';
+import { f, cap, box } from './support/composer-goal-fakes.ts';
 
 (globalThis as any).requestAnimationFrame = (fn: FrameRequestCallback) => {
   fn(0);
@@ -102,10 +102,10 @@ test('selecting and clearing Goal preserves the text and attachments, and restor
     await m.goal();
     assert.equal(m.host.querySelector('.goal-chip')?.textContent, 'Goal');
     assert.equal(m.host.querySelector('.goal-chip')?.parentElement?.title, 'Clear goal');
-    assert.equal(m.host.querySelector('textarea')?.value, 'test');
+    assert.deepEqual(box(m.host), ['test', 'Describe the end state and how to check it']);
     await m.click('.goal-chip');
     assert.equal(m.host.querySelector('.goal-chip') === null, true);
-    assert.equal(m.host.querySelector('textarea')?.value, 'test');
+    assert.deepEqual(box(m.host), ['test', 'Do anything']);
     await m.goal();
     await m.render('side');
     await m.render('main');

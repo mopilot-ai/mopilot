@@ -48,6 +48,13 @@ export interface HarnessRuntime {
   acpInterrupt(threadId: string, turnId?: string): Promise<'retired' | boolean | undefined>;
   loadAcpAgentThread: AgentThreadLoader;
   resolveAcpRequest(req: PendingRequest, result: unknown): Promise<boolean>;
+  // terminal chats: an agent's own CLI in a terminal main owns (src/session/harness/terminal.ts)
+  startTerminal(): void;
+  loadTerminalThreads(): Promise<void>;
+  archivedTerminalThreads(): Promise<Thread[]>;
+  startTerminalThread(o: { cwd: string; projectId?: string | null; agent: string }): Promise<string>;
+  stopTerminal(chatId: string): Promise<boolean>;
+  renameTerminal(key: string, name: string): Promise<boolean>;
   // Codex, and a chat that switched harnesses
   pauseCodexGoal(chatId: string, turnId?: string): Promise<void>;
   openCompositeThread(chatId: string): Promise<void>;

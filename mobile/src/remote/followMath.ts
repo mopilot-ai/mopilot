@@ -34,6 +34,17 @@ export function clampOffset(r: Report, slack = BLANK_PAST, grace = 0): number | 
   const max = Math.max(0, r.content - r.view);
   return r.y > max + r.view * slack + grace ? max : null;
 }
+/** How much of the rows' end (points: the container's padding and a sliver of the last row) must be in sight for the view to show rows at all. */
+export const ROWS_SHOWN = 24;
+/**
+ * Where to put the offset when nothing of the rows is in sight, judged against where the rows end (`r` with the real content): the last
+ * screen of the rows, or null. The room under a sent message keeps the content tall when rows are read again and end higher, so the
+ * native view never clamps and the plain clamp sees no blank; this one does (a blank chat until the arrow was tapped).
+ */
+export function blankOffset(r: Report): number | null {
+  const max = Math.max(0, r.content - r.view);
+  return r.y > r.content - ROWS_SHOWN && r.y > max + 1 ? max : null;
+}
 /**
  * How far past the end a view that follows the chat may stand with no finger on it, in points. A bounce only happens under a finger
  * (or its momentum), so a followed, idle view past the end is blank space, not a bounce: a cold open of a long reply was left 107

@@ -18,6 +18,16 @@ const RETRY_MS = 60_000;
  * @property {(handle: any) => unknown} dispose lets an unused handle go
  * @property {(handle: any) => boolean} [valid] whether a ready handle can still serve the send (a process that is still running)
  * @property {(handle: any) => any} [claim] the send takes it: what the take answers (absent: the take answers null)
+ * @property {(handle: any) => Promise<NewChatContext | null>} [context] what the warmed session's context holds before
+ *   any message (Claude Code's get_context_usage), or null when it cannot say
+ */
+
+/** @typedef {{ used: number, window: number, autoCompactAt: number | null }} NewChatContext */
+/**
+ * @typedef {{ id: string, spec: any, hook: PrewarmHook, handle: any, disposed: boolean, failedAt: number | null,
+ *   timer: any, ready: Promise<any> | null, shown: boolean, reads: number, published: number }} Entry `spec`: the hint it
+ *   was warmed for; `shown`: its context reading went to the composer; `reads`: context reads begun; `published`: the
+ *   latest of them that went to the composer (an older answer never replaces it)
  */
 
 /**
@@ -29,9 +39,13 @@ const RETRY_MS = 60_000;
  * @param {number} [o.retryMs]
  * @param {() => number} [o.now]
  * @param {{ setTimeout: typeof setTimeout, clearTimeout: typeof clearTimeout }} [o.timers]
+ * @param {(slot: any, context: (NewChatContext & { spec: any }) | null) => void} [o.onContext] the composer's context
+ *   before its first send: its entry's reading once warmed, with the hint it was warmed for (so the composer shows it
+ *   only while it would still start that), null when that entry goes (replaced, released, taken)
  */
 function createPrewarm(o) {
   const hooks = o.hooks;
+  const onContext = o.onContext ?? (() => undefined);
   const enabled = o.enabled ?? (() => true);
   const idleMs = o.idleMs ?? IDLE_MS;
   const retryMs = o.retryMs ?? RETRY_MS;
@@ -54,6 +68,36 @@ function createPrewarm(o) {
       noteIgnored("read what a new chat's prewarm depends on", error);
       return null;
     }
+  }
+
+  /**
+   * Read a ready entry's context for its composer, when it is warm and again on each hint that keeps it (MCP tools that
+   * connected since, an edited memory file, a window that reloaded). Only the slot's current entry publishes, and never
+   * an answer older than one already shown: a read that finishes after the entry was replaced, released or taken, or
+   * after a newer read's answer went out, says nothing. A failed or empty read leaves what the composer has: nothing
+   * yet, or the last reading of a CLI still live.
+   */
+  function showContext(slot, entry) {
+    if (!entry.hook.context || slots.get(slot) !== entry) return;
+    const read = ++entry.reads;
+    Promise.resolve()
+      .then(() => entry.hook.context(entry.handle))
+      .then(
+        (context) => {
+          if (!context || slots.get(slot) !== entry || read < entry.published) return;
+          entry.published = read;
+          entry.shown = true;
+          onContext(slot, { ...context, spec: entry.spec });
+        },
+        (error) => noteIgnored("read a new chat's context before its first send", error),
+      );
+  }
+
+  /** An entry leaving its slot takes the reading it published with it. */
+  function hideContext(slot, entry) {
+    if (!entry.shown) return;
+    entry.shown = false;
+    onContext(slot, null);
   }
 
   function letGo(entry) {
@@ -87,10 +131,25 @@ function createPrewarm(o) {
     const it = enabled() ? identify(spec) : null;
     if (!it) return release(slot);
     const cur = slots.get(slot);
-    if (cur && cur.id === it.id && keeps(cur)) return arm(slot, cur);
+    if (cur && cur.id === it.id && keeps(cur)) {
+      if (cur.handle != null) showContext(slot, cur);
+      return arm(slot, cur);
+    }
     release(slot);
-    /** @type {{ id: string, hook: PrewarmHook, handle: any, disposed: boolean, failedAt: number | null, timer: any, ready: Promise<any> | null }} */
-    const entry = { id: it.id, hook: it.hook, handle: null, disposed: false, failedAt: null, timer: null, ready: null };
+    /** @type {Entry} */
+    const entry = {
+      id: it.id,
+      spec,
+      hook: it.hook,
+      handle: null,
+      disposed: false,
+      failedAt: null,
+      timer: null,
+      ready: null,
+      shown: false,
+      reads: 0,
+      published: 0,
+    };
     entry.ready = Promise.resolve()
       .then(() => it.hook.warm(spec))
       .then(
@@ -98,6 +157,7 @@ function createPrewarm(o) {
           entry.handle = handle ?? null;
           // replaced, released or timed out while it warmed: it goes now
           if (entry.disposed) letGo(entry);
+          else if (entry.handle != null) showContext(slot, entry);
           return entry.handle;
         },
         (error) => {
@@ -118,6 +178,7 @@ function createPrewarm(o) {
     const entry = slots.get(slot);
     if (!entry) return null;
     slots.delete(slot);
+    hideContext(slot, entry);
     timers.clearTimeout(entry.timer);
     // what the send needs changed since it warmed: it can't serve it
     if (identify(spec)?.id !== entry.id) {
@@ -139,6 +200,7 @@ function createPrewarm(o) {
     const entry = slots.get(slot);
     if (!entry) return;
     slots.delete(slot);
+    hideContext(slot, entry);
     letGo(entry);
   }
 

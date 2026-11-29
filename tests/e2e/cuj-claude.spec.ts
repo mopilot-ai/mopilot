@@ -204,10 +204,9 @@ test.describe('Codex and Claude', () => {
   test('/goal on Claude: the CLI runs the command as typed; the goal runs its rounds to complete', async ({ page, harness }) => {
     await claudeChat(page, 'start here');
     await send(page, '/goal all tests pass');
-    await expect(await goalCard(page)).toContainText('all tests pass');
-    await expect(goalPill(page)).toContainText('Complete');
-    // the card says how many rounds it took; the pill only that it is complete
-    await expect(await goalCard(page)).toContainText(/\d+ rounds?/);
+    // a met goal leaves the pill, as on Codex; the line it leaves in the chat says so, with the checks it took
+    await expect(transcript(page).getByText(/^Goal achieved · .*\d+ checks?$/)).toBeVisible();
+    await expect(goalPill(page)).toHaveCount(0);
     await expect(transcript(page).getByText('Goal set: all tests pass', { exact: true })).toBeVisible();
     await expect(transcript(page).getByText('Goal not met yet: round 2 not done yet', { exact: true })).toBeVisible();
     await expect(transcript(page).getByText('fake-claude: done with all tests pass', { exact: true })).toBeVisible();
@@ -269,7 +268,8 @@ test.describe('Codex and Claude', () => {
 
     await (await goalCard(page)).getByRole('button', { name: 'Resume' }).click();
     // the reopened session still held the goal, so it is cleared before the condition is set again
-    await expect(goalPill(page)).toContainText('Complete');
+    await expect(transcript(page).getByText(/^Goal achieved\b/)).toBeVisible();
+    await expect(goalPill(page)).toHaveCount(0);
     await expect(transcript(page).getByText('Goal cleared: finish CRASH', { exact: true })).toBeVisible();
     await expect
       .poll(() => chatMessages(harness).map(textOf))

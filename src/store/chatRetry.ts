@@ -17,6 +17,8 @@ const BEFORE_REREAD: Record<HarnessFamily, () => Promise<void>> = {
   codex: restartCodexIfDown,
   claude: async () => undefined,
   acp: async () => undefined,
+  // its scrollback is main's, read again with the view
+  terminal: async () => undefined,
 };
 
 /** The harnesses a chat's history is read from: a switched chat reads every part it ran on, each on its own harness. */

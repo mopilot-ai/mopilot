@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isPipe } from './paths.mjs';
 
 /** How often Claude Code asks the helper again, at most: a renewed token is used within this. */
 export const HELPER_TTL_MS = 5 * 60_000;
@@ -47,7 +48,11 @@ export function createOrgKeyHelper({ dir, leaseOf, node = process.execPath, rand
     }
     return cap;
   };
-  const socketPath = path.join(dir, `org-key-${process.pid}.sock`);
+  // a Windows Host's socket is a named pipe (./paths.mjs), whose folder is the pipe namespace every user shares: the helper's pipe gets a
+  // name no other user can guess and take first, and the capability still decides what it answers
+  const socketPath = isPipe(dir)
+    ? `${dir.replace(/\\?$/, '\\')}mopilot-org-key-${process.pid}-${randomBytes(8).toString('hex')}`
+    : path.join(dir, `org-key-${process.pid}.sock`);
   /** @type {net.Server | null} */
   let server = null;
   /** @type {Promise<void> | null} */
@@ -78,7 +83,7 @@ export function createOrgKeyHelper({ dir, leaseOf, node = process.execPath, rand
     listen() {
       listening ??= new Promise((resolve, reject) => {
         // a Host killed hard with this pid left its socket: the folder is this user's own, so the name is ours to take
-        fs.rmSync(socketPath, { force: true });
+        if (!isPipe(socketPath)) fs.rmSync(socketPath, { force: true });
         server = net.createServer(serve);
         server.once('error', reject);
         server.listen(socketPath, () => resolve());

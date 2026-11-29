@@ -106,6 +106,19 @@ test('when the previous version comes back after activation, About reports the m
   assert.deepEqual(tracked, [['update_failed', { stage: 'install', version: '3.0.0', channel: 'beta' }]]);
 });
 
+test('the start confirms a Windows or Linux update before any window, and the updater learns a version the helper rolled back', () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'updates-view-'));
+  const health = path.join(userData, 'update-health.json');
+  fs.writeFileSync(health, JSON.stringify({ version: '2.0.0', state: 'waiting' }));
+  const { updates } = load({}, '2.0.0', userData);
+  assert.equal(opts.rolledBack(), null);
+  updates.restartLaunch();
+  assert.deepEqual(JSON.parse(fs.readFileSync(health, 'utf8')), { version: '2.0.0', state: 'started' });
+  fs.writeFileSync(health, JSON.stringify({ version: '3.0.0', state: 'rolled-back' }));
+  updates.restartLaunch();
+  assert.equal(opts.rolledBack(), '3.0.0');
+});
+
 test('the exit gate asks the live keeps-running handle, and has none until the app wires one', () => {
   const { live } = load();
   assert.equal(gateOpts.keepsRunning(), null);

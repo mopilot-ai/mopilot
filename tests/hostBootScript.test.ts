@@ -36,6 +36,8 @@ function machine(t: any, uname = 'Darwin arm64', build = 'darwin-arm64') {
   spawnSync('tar', ['-czf', tgz, '-C', path.join(root, 'src'), 'host']);
   const sha = crypto.createHash('sha256').update(fs.readFileSync(tgz)).digest('hex');
   const write = (name: string, body: string) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  // never a WSL distribution, also where the test runs in one: its install would register a task on that machine's Windows
+  write('wslpath', 'exit 1');
   write('uname', `case "$1" in -sm) echo '${uname}' ;; -s) echo '${uname.split(' ')[0]}' ;; *) echo '${uname}' ;; esac`);
   write(
     'curl',

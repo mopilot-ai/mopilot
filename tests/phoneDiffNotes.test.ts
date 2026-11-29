@@ -251,6 +251,20 @@ test('a refused send keeps the notes and says why; Discard drops them', async ()
   await press(odd.host, /^Save note$/);
   await press(odd.host, /^Send 1 note to this chat$/);
   assert.match(odd.host.textContent!, /busy/);
+  // a runtime code is worded, never shown
+  const coded = await open(
+    diff,
+    () => undefined,
+    () => {
+      throw new Error('INVALID_STATE_ERR');
+    },
+  );
+  await press(coded.host, /^Added, line 2/);
+  await write(coded.host, 'Coded');
+  await press(coded.host, /^Save note$/);
+  await press(coded.host, /^Send 1 note to this chat$/);
+  assert.match(coded.host.textContent!, /Couldn't reach your computer\. Try again\./);
+  assert.doesNotMatch(coded.host.textContent!, /INVALID_STATE_ERR/);
 });
 
 test('notes outlive the screen but not the chat they belong to', async () => {

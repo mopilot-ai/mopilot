@@ -59,10 +59,10 @@ export function createPhoneRelay(o) {
       try {
         socket.send(text);
       } catch {
-        // a socket that is not open throws (React Native says INVALID_STATE_ERR): to the callers it is a relay that is not connected
-        clearTimeout(timer);
-        pending.delete(key);
-        reject(new Error('relay disconnected'));
+        // a socket that is not open throws (React Native says INVALID_STATE_ERR, a phone back from the background before the close arrives):
+        // the connection is lost, so every request on it fails as a relay that is not connected and the owner is told, to reconnect now
+        retire();
+        o.onClose();
       }
     });
   }

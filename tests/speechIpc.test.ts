@@ -81,6 +81,15 @@ test('speech IPC owns captures across windows, validates the original chat, and 
   };
   const { sender, invoke } = makePage(1);
   const second = makePage(2);
+  // drafts without audio: kept per window in their own store, and a deleted chat's save is dropped without an error
+  invoke('textDraft', 'chat', { text: 'Typed', attachments: [] });
+  assert.deepEqual(invoke('textDrafts'), { chat: { text: 'Typed', attachments: [] } });
+  assert.deepEqual(second.invoke('textDrafts'), {}, "another window does not take this window's draft");
+  live.chatDeletion = { isDeleted: (key: string) => key === 'chat' };
+  assert.doesNotThrow(() => invoke('textDraft', 'chat', { text: 'After delete', attachments: [] }));
+  delete live.chatDeletion;
+  assert.deepEqual(invoke('textDrafts'), {}, "the deleted chat's draft went with it");
+  assert.ok(fs.existsSync(path.join(dir, 'composer-drafts.json')));
   const options = await invoke('options', 'chat', {});
   assert.equal(options.engine, 'chatgpt');
   assert.equal(options.choices[0].state, 'ready', 'the Darwin helper boundary is exercised on every CI platform');

@@ -486,8 +486,8 @@ function mergeItems(local: ThreadItem[], server: ThreadItem[]) {
   return out;
 }
 
-/** What a finished turn refreshes: Codex's usage limits come from its app-server; Claude Code and a basic harness report their own. */
-const AFTER_TURN: Record<HarnessFamily, (() => Promise<unknown>) | null> = { codex: refreshRateLimits, claude: null, acp: null };
+/** What a finished turn refreshes: Codex's usage limits come from its app-server; every other family reports its own. */
+const AFTER_TURN: Partial<Record<HarnessFamily, () => Promise<unknown>>> = { codex: refreshRateLimits };
 
 function onTurnFinished(threadId: string, turn: { id: string; status?: TurnState['status'] }) {
   const s = get();

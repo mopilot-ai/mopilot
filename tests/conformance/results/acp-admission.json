@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "generatedAt": "2026-10-10",
-  "platform": "macOS arm64 (Darwin), Node v24.21.0",
-  "how": "node tests/conformance/acp/probe.mjs with SAGE_ACP_BINS pointing at ~/.sage-harnesses installs; plus a raw initialize and session/new (one sage_<nonce> stdio MCP server) per harness. No prompt was sent and nothing was signed in. Copilot CLI was probed again on 2026-10-17 with the http tool channel the app gives a harness that takes no stdio MCP server.",
+  "platform": "macOS arm64 (Darwin), Node v24.21.0; linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1 for Kimi Code, Qwen Code, Cursor, Gemini and Goose",
+  "how": "node tests/conformance/acp/probe.mjs with SAGE_ACP_BINS pointing at ~/.sage-harnesses installs; plus a raw initialize and session/new (one sage_<nonce> stdio MCP server) per harness. No prompt was sent and nothing was signed in. Copilot CLI was probed again on 2026-10-17 with the http tool channel the app gives a harness that takes no stdio MCP server. Kimi Code 2.8.1, Qwen Code 0.28.7, Cursor 2026.11.22-e9042b2, Gemini 0.71.1 and Goose 1.61.1 were installed again and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: each initialize succeeded and session/new required sign-in or a provider. Each entry keeps its earlier result under previous.",
   "note": "probeOnMain is the result of the shipped admission probe against the quirks on origin/main (before the quirks fixes); probeWithQuirksFixes is the same probe with the quirks fixes PR applied.",
   "harnesses": {
     "dsh": {
@@ -189,17 +189,15 @@
       }
     },
     "kimi": {
-      "package": "@moonshot-ai/kimi-code@2.1.1",
-      "version": "2.1.1",
-      "binary": "~/.sage-harnesses/kimi/node_modules/.bin/kimi",
-      "launchArgs": [
-        "acp"
-      ],
+      "version": "2.8.1",
+      "checkedAt": "2026-11-28T01:36:48.827000Z",
+      "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+      "how": "Kimi Code 2.8.1 was installed with npm install -g @moonshot-ai/kimi-code and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
       "initialize": {
         "protocolVersion": 1,
         "agentInfo": {
           "name": "Kimi Code CLI",
-          "version": "2.1.1"
+          "version": "2.8.1"
         },
         "agentCapabilities": {
           "loadSession": true,
@@ -208,73 +206,138 @@
             "audio": false,
             "embeddedContext": true
           },
-          "sessionCapabilities": {
-            "list": {},
-            "resume": {},
-            "close": {},
-            "delete": {},
-            "fork": {},
-            "additionalDirectories": {}
-          },
           "mcpCapabilities": {
             "http": true,
             "sse": true
           },
-          "auth": {
-            "logout": {}
+          "sessionCapabilities": {
+            "resume": {},
+            "list": {},
+            "close": {},
+            "fork": {}
           }
         },
         "authMethods": [
           {
             "id": "login",
-            "name": "Login with Kimi account",
             "type": "terminal",
-            "loginCommand": [
-              "~/.sage-harnesses/kimi/node_modules/.bin/kimi",
-              "login"
-            ]
+            "name": "Login with Kimi account",
+            "description": "Open the device-code login flow in a terminal.",
+            "args": [
+              "--login"
+            ],
+            "env": {},
+            "_meta": {
+              "terminal-auth": {
+                "type": "terminal",
+                "label": "Login with Kimi account",
+                "command": "~/.cache/mopilot-acp-probe/npm/bin/kimi",
+                "args": [
+                  "login"
+                ],
+                "env": {}
+              }
+            }
           }
-        ],
-        "mcpCapabilities": {
-          "http": true,
-          "sse": true
-        },
-        "initializeMs": 639
+        ]
       },
-      "privacyGate": null,
       "sessionNew": {
         "ok": false,
-        "error": {
-          "code": -32000,
-          "message": "Authentication required"
-        },
         "sageMcpHello": false,
-        "commands": null
-      },
-      "probeOnMain": {
-        "state": "signin",
-        "reason": "Sign in to Kimi Code first",
-        "version": "2.1.1"
+        "error": "Sign in to Kimi Code first"
       },
       "probeWithQuirksFixes": {
         "state": "signin",
-        "reason": "Sign in to Kimi Code first",
-        "version": "2.1.1"
+        "version": "2.8.1",
+        "reason": "Sign in to Kimi Code first"
+      },
+      "humanStep": "Run `kimi login` (a device code in the browser) in a terminal, or Sign in from Settings, then Re-check",
+      "previous": {
+        "package": "@moonshot-ai/kimi-code@2.1.1",
+        "version": "2.1.1",
+        "binary": "~/.sage-harnesses/kimi/node_modules/.bin/kimi",
+        "launchArgs": [
+          "acp"
+        ],
+        "initialize": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "Kimi Code CLI",
+            "version": "2.1.1"
+          },
+          "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": false,
+              "embeddedContext": true
+            },
+            "sessionCapabilities": {
+              "list": {},
+              "resume": {},
+              "close": {},
+              "delete": {},
+              "fork": {},
+              "additionalDirectories": {}
+            },
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "auth": {
+              "logout": {}
+            }
+          },
+          "authMethods": [
+            {
+              "id": "login",
+              "name": "Login with Kimi account",
+              "type": "terminal",
+              "loginCommand": [
+                "~/.sage-harnesses/kimi/node_modules/.bin/kimi",
+                "login"
+              ]
+            }
+          ],
+          "mcpCapabilities": {
+            "http": true,
+            "sse": true
+          },
+          "initializeMs": 639
+        },
+        "privacyGate": null,
+        "sessionNew": {
+          "ok": false,
+          "error": {
+            "code": -32000,
+            "message": "Authentication required"
+          },
+          "sageMcpHello": false,
+          "commands": null
+        },
+        "probeOnMain": {
+          "state": "signin",
+          "reason": "Sign in to Kimi Code first",
+          "version": "2.1.1"
+        },
+        "probeWithQuirksFixes": {
+          "state": "signin",
+          "reason": "Sign in to Kimi Code first",
+          "version": "2.1.1"
+        }
       }
     },
     "qwen": {
-      "package": "@qwen-code/qwen-code@0.25.0",
-      "version": "0.25.0",
-      "binary": "~/.sage-harnesses/qwen/node_modules/.bin/qwen",
-      "launchArgs": [
-        "--acp"
-      ],
+      "version": "0.28.7",
+      "checkedAt": "2026-11-28T01:36:49.716000Z",
+      "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+      "how": "Qwen Code 0.28.7 was installed with npm install -g @qwen-code/qwen-code and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
       "initialize": {
         "protocolVersion": 1,
         "agentInfo": {
           "name": "qwen-code",
           "title": "Qwen Code",
-          "version": "0.25.0"
+          "version": "0.28.7"
         },
         "agentCapabilities": {
           "loadSession": true,
@@ -283,70 +346,126 @@
             "audio": true,
             "embeddedContext": true
           },
-          "sessionCapabilities": {
-            "list": {},
-            "resume": {}
-          },
           "mcpCapabilities": {
-            "sse": true,
-            "http": true
+            "http": true,
+            "sse": true
           },
-          "_meta": {
-            "imageCapability": {
-              "autoHandlesWrongModel": true,
-              "maxBytes": 10380902,
-              "maxImagesPerTurn": 4
-            }
+          "sessionCapabilities": {
+            "resume": {},
+            "list": {}
           }
         },
         "authMethods": [
           {
             "id": "openai",
             "name": "Use OpenAI API key",
-            "type": "terminal",
-            "loginCommand": null
+            "description": "Requires setting the `OPENAI_API_KEY` environment variable",
+            "_meta": {
+              "type": "terminal",
+              "args": [
+                "--auth-type=openai"
+              ]
+            }
           }
-        ],
-        "mcpCapabilities": {
-          "sse": true,
-          "http": true
-        },
-        "initializeMs": 965
+        ]
       },
-      "privacyGate": null,
       "sessionNew": {
         "ok": false,
-        "error": {
-          "code": -32000,
-          "message": "Authentication required: Use Qwen Code CLI to authenticate first.",
-          "data": {
-            "authMethods": [
-              {
-                "id": "openai",
-                "name": "Use OpenAI API key",
-                "description": "Requires setting the `OPENAI_API_KEY` environment variable",
-                "_meta": {
-                  "type": "terminal",
-                  "args": [
-                    "--auth-type=openai"
-                  ]
-                }
-              }
-            ]
-          }
-        },
         "sageMcpHello": false,
-        "commands": null
-      },
-      "probeOnMain": {
-        "state": "signin",
-        "reason": "Sign in to Qwen Code first",
-        "version": "0.25.0"
+        "error": "Sign in to Qwen Code first"
       },
       "probeWithQuirksFixes": {
         "state": "signin",
-        "reason": "Sign in to Qwen Code first",
-        "version": "0.25.0"
+        "version": "0.28.7",
+        "reason": "Sign in to Qwen Code first"
+      },
+      "humanStep": "Run `qwen` in a terminal and sign in with /auth (or configure a model), or set OPENAI_API_KEY for its openai method, then Re-check",
+      "previous": {
+        "package": "@qwen-code/qwen-code@0.25.0",
+        "version": "0.25.0",
+        "binary": "~/.sage-harnesses/qwen/node_modules/.bin/qwen",
+        "launchArgs": [
+          "--acp"
+        ],
+        "initialize": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "qwen-code",
+            "title": "Qwen Code",
+            "version": "0.25.0"
+          },
+          "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": true,
+              "embeddedContext": true
+            },
+            "sessionCapabilities": {
+              "list": {},
+              "resume": {}
+            },
+            "mcpCapabilities": {
+              "sse": true,
+              "http": true
+            },
+            "_meta": {
+              "imageCapability": {
+                "autoHandlesWrongModel": true,
+                "maxBytes": 10380902,
+                "maxImagesPerTurn": 4
+              }
+            }
+          },
+          "authMethods": [
+            {
+              "id": "openai",
+              "name": "Use OpenAI API key",
+              "type": "terminal",
+              "loginCommand": null
+            }
+          ],
+          "mcpCapabilities": {
+            "sse": true,
+            "http": true
+          },
+          "initializeMs": 965
+        },
+        "privacyGate": null,
+        "sessionNew": {
+          "ok": false,
+          "error": {
+            "code": -32000,
+            "message": "Authentication required: Use Qwen Code CLI to authenticate first.",
+            "data": {
+              "authMethods": [
+                {
+                  "id": "openai",
+                  "name": "Use OpenAI API key",
+                  "description": "Requires setting the `OPENAI_API_KEY` environment variable",
+                  "_meta": {
+                    "type": "terminal",
+                    "args": [
+                      "--auth-type=openai"
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          "sageMcpHello": false,
+          "commands": null
+        },
+        "probeOnMain": {
+          "state": "signin",
+          "reason": "Sign in to Qwen Code first",
+          "version": "0.25.0"
+        },
+        "probeWithQuirksFixes": {
+          "state": "signin",
+          "reason": "Sign in to Qwen Code first",
+          "version": "0.25.0"
+        }
       }
     },
     "copilot": {
@@ -484,25 +603,23 @@
       }
     },
     "cursor": {
-      "package": "https://downloads.cursor.com/lab/2026.10.01-e373342/darwin/arm64/agent-cli-package.tar.gz",
-      "version": "2026.10.01-e373342",
-      "binary": "~/.sage-harnesses/cursor/2026.10.01-e373342/cursor-agent",
-      "launchArgs": [
-        "acp"
-      ],
+      "version": "2026.11.22-e9042b2",
+      "checkedAt": "2026-11-28T01:36:50.639000Z",
+      "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+      "how": "Cursor 2026.11.22-e9042b2 was installed with curl https://cursor.com/install -fsS | bash and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
       "initialize": {
         "protocolVersion": 1,
         "agentInfo": null,
         "agentCapabilities": {
           "loadSession": true,
+          "promptCapabilities": {
+            "image": true,
+            "audio": false,
+            "embeddedContext": false
+          },
           "mcpCapabilities": {
             "http": true,
             "sse": true
-          },
-          "promptCapabilities": {
-            "audio": false,
-            "embeddedContext": false,
-            "image": true
           },
           "sessionCapabilities": {
             "list": {}
@@ -512,54 +629,97 @@
           {
             "id": "cursor_login",
             "name": "Cursor Login",
-            "type": null,
-            "loginCommand": null
+            "description": "Authenticate using existing Cursor login credentials. Run 'agent login' first if not logged in."
           }
-        ],
-        "mcpCapabilities": {
-          "http": true,
-          "sse": true
-        },
-        "initializeMs": 430,
-        "note": "initialize returns no agentInfo, so the probe reports no version; `cursor-agent --version` prints 2026.10.01-e373342"
+        ]
       },
-      "privacyGate": null,
       "sessionNew": {
         "ok": false,
-        "error": {
-          "code": -32000,
-          "message": "Authentication required",
-          "data": {
-            "message": "Authentication required. Please run 'agent login' first, then call authenticate() with methodId 'cursor_login'."
-          }
-        },
         "sageMcpHello": false,
-        "commands": null
-      },
-      "probeOnMain": {
-        "state": "signin",
-        "reason": "Sign in to Cursor CLI first",
-        "version": null
+        "error": "Sign in to Cursor first"
       },
       "probeWithQuirksFixes": {
         "state": "signin",
-        "reason": "Sign in to Cursor CLI first",
-        "version": null
+        "version": "2026.11.22-e9042b2",
+        "reason": "Sign in to Cursor first"
+      },
+      "humanStep": "Run `cursor-agent login` (or `agent login`) in a terminal, then Re-check",
+      "previous": {
+        "package": "https://downloads.cursor.com/lab/2026.10.01-e373342/darwin/arm64/agent-cli-package.tar.gz",
+        "version": "2026.10.01-e373342",
+        "binary": "~/.sage-harnesses/cursor/2026.10.01-e373342/cursor-agent",
+        "launchArgs": [
+          "acp"
+        ],
+        "initialize": {
+          "protocolVersion": 1,
+          "agentInfo": null,
+          "agentCapabilities": {
+            "loadSession": true,
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            },
+            "promptCapabilities": {
+              "audio": false,
+              "embeddedContext": false,
+              "image": true
+            },
+            "sessionCapabilities": {
+              "list": {}
+            }
+          },
+          "authMethods": [
+            {
+              "id": "cursor_login",
+              "name": "Cursor Login",
+              "type": null,
+              "loginCommand": null
+            }
+          ],
+          "mcpCapabilities": {
+            "http": true,
+            "sse": true
+          },
+          "initializeMs": 430,
+          "note": "initialize returns no agentInfo, so the probe reports no version; `cursor-agent --version` prints 2026.10.01-e373342"
+        },
+        "privacyGate": null,
+        "sessionNew": {
+          "ok": false,
+          "error": {
+            "code": -32000,
+            "message": "Authentication required",
+            "data": {
+              "message": "Authentication required. Please run 'agent login' first, then call authenticate() with methodId 'cursor_login'."
+            }
+          },
+          "sageMcpHello": false,
+          "commands": null
+        },
+        "probeOnMain": {
+          "state": "signin",
+          "reason": "Sign in to Cursor CLI first",
+          "version": null
+        },
+        "probeWithQuirksFixes": {
+          "state": "signin",
+          "reason": "Sign in to Cursor CLI first",
+          "version": null
+        }
       }
     },
     "gemini": {
-      "package": "@google/gemini-cli@0.63.0",
-      "version": "0.63.0",
-      "binary": "~/.sage-harnesses/gemini/node_modules/.bin/gemini",
-      "launchArgs": [
-        "--acp"
-      ],
+      "version": "0.71.1",
+      "checkedAt": "2026-11-28T01:36:51.179000Z",
+      "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+      "how": "Gemini 0.71.1 was installed with npm install -g @google/gemini-cli and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
       "initialize": {
         "protocolVersion": 1,
         "agentInfo": {
           "name": "gemini-cli",
           "title": "Gemini CLI",
-          "version": "0.63.0"
+          "version": "0.71.1"
         },
         "agentCapabilities": {
           "loadSession": true,
@@ -571,73 +731,144 @@
           "mcpCapabilities": {
             "http": true,
             "sse": true
-          }
+          },
+          "sessionCapabilities": {}
         },
         "authMethods": [
           {
             "id": "oauth-personal",
             "name": "Log in with Google",
-            "type": null,
-            "loginCommand": null
+            "description": "Log in with your Google account"
           },
           {
             "id": "gemini-api-key",
             "name": "Gemini API key",
-            "type": null,
-            "loginCommand": null
+            "description": "Use an API key with Gemini Developer API",
+            "_meta": {
+              "api-key": {
+                "provider": "google"
+              }
+            }
           },
           {
             "id": "vertex-ai",
             "name": "Vertex AI",
-            "type": null,
-            "loginCommand": null
+            "description": "Use an API key with Vertex AI GenAI API"
           },
           {
             "id": "gateway",
             "name": "AI API Gateway",
-            "type": null,
-            "loginCommand": null
+            "description": "Use a custom AI API Gateway",
+            "_meta": {
+              "gateway": {
+                "protocol": "google",
+                "restartRequired": "false"
+              }
+            }
           }
-        ],
-        "mcpCapabilities": {
-          "http": true,
-          "sse": true
-        },
-        "initializeMs": 902
+        ]
       },
-      "privacyGate": null,
       "sessionNew": {
         "ok": false,
-        "error": {
-          "code": -32000,
-          "message": "Gemini API key is missing or not configured."
-        },
         "sageMcpHello": false,
-        "commands": null
-      },
-      "probeOnMain": {
-        "state": "signin",
-        "reason": "Sign in to Gemini CLI first",
-        "version": "0.63.0"
+        "error": "Gemini API key is missing or not configured."
       },
       "probeWithQuirksFixes": {
         "state": "signin",
-        "reason": "Sign in to Gemini CLI first",
-        "version": "0.63.0"
+        "version": "0.71.1",
+        "reason": "Gemini API key is missing or not configured."
+      },
+      "humanStep": "Log in with Google from Settings (oauth-personal), or set GEMINI_API_KEY in the environment MoPilot starts from, then Re-check",
+      "previous": {
+        "package": "@google/gemini-cli@0.63.0",
+        "version": "0.63.0",
+        "binary": "~/.sage-harnesses/gemini/node_modules/.bin/gemini",
+        "launchArgs": [
+          "--acp"
+        ],
+        "initialize": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "gemini-cli",
+            "title": "Gemini CLI",
+            "version": "0.63.0"
+          },
+          "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": true,
+              "embeddedContext": true
+            },
+            "mcpCapabilities": {
+              "http": true,
+              "sse": true
+            }
+          },
+          "authMethods": [
+            {
+              "id": "oauth-personal",
+              "name": "Log in with Google",
+              "type": null,
+              "loginCommand": null
+            },
+            {
+              "id": "gemini-api-key",
+              "name": "Gemini API key",
+              "type": null,
+              "loginCommand": null
+            },
+            {
+              "id": "vertex-ai",
+              "name": "Vertex AI",
+              "type": null,
+              "loginCommand": null
+            },
+            {
+              "id": "gateway",
+              "name": "AI API Gateway",
+              "type": null,
+              "loginCommand": null
+            }
+          ],
+          "mcpCapabilities": {
+            "http": true,
+            "sse": true
+          },
+          "initializeMs": 902
+        },
+        "privacyGate": null,
+        "sessionNew": {
+          "ok": false,
+          "error": {
+            "code": -32000,
+            "message": "Gemini API key is missing or not configured."
+          },
+          "sageMcpHello": false,
+          "commands": null
+        },
+        "probeOnMain": {
+          "state": "signin",
+          "reason": "Sign in to Gemini CLI first",
+          "version": "0.63.0"
+        },
+        "probeWithQuirksFixes": {
+          "state": "signin",
+          "reason": "Sign in to Gemini CLI first",
+          "version": "0.63.0"
+        }
       }
     },
     "goose": {
-      "package": "https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-aarch64-apple-darwin.tar.bz2",
-      "version": "1.54.0",
-      "binary": "~/.sage-harnesses/goose/bin/goose",
-      "launchArgs": [
-        "acp"
-      ],
+      "version": "1.61.1",
+      "checkedAt": "2026-11-28T01:36:52.362000Z",
+      "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+      "how": "Goose 1.61.1 was installed with curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
       "initialize": {
         "protocolVersion": 1,
         "agentInfo": {
           "name": "goose",
-          "version": "1.54.0"
+          "version": "1.61.1"
         },
         "agentCapabilities": {
           "loadSession": true,
@@ -652,94 +883,143 @@
           },
           "sessionCapabilities": {
             "list": {},
-            "delete": {},
             "close": {}
-          },
-          "auth": {},
-          "_meta": {
-            "goose": {
-              "recipeParameterScopes": {},
-              "localInference": {}
-            }
           }
         },
         "authMethods": [
           {
             "id": "goose-provider",
             "name": "Configure Provider",
-            "type": null,
-            "loginCommand": null
+            "description": "Run `goose configure` to set up your AI provider and API key"
           }
-        ],
-        "mcpCapabilities": {
-          "http": true,
-          "sse": false
-        },
-        "initializeMs": 79
+        ]
       },
-      "privacyGate": null,
       "sessionNew": {
         "ok": false,
-        "error": {
-          "code": -32603,
-          "message": "Internal error",
-          "data": "Failed to resolve provider: Configuration value not found: GOOSE_PROVIDER"
-        },
         "sageMcpHello": false,
-        "commands": null,
-        "note": "needs a provider (GOOSE_PROVIDER or `goose configure`) before session/new works"
-      },
-      "sessionNewWithProviderConfigured": {
-        "note": "session/new needs a provider; with GOOSE_PROVIDER=ollama and GOOSE_MODEL=llama3.2 (no credentials involved) it succeeds",
-        "ok": true,
-        "modes": {
-          "current": "auto",
-          "ids": [
-            "auto",
-            "approve",
-            "smart_approve",
-            "chat"
-          ]
-        },
-        "commands": [
-          "prompts",
-          "prompt",
-          "compact",
-          "clear",
-          "skills",
-          "doctor",
-          "goal",
-          "grind",
-          "status",
-          "rednote-guide-search",
-          "morning",
-          "deep-research",
-          "xlsx",
-          "pdf",
-          "import-memory",
-          "docs",
-          "skill-creator",
-          "pptx",
-          "google-workspace",
-          "chrome-browser",
-          "built-in-browser",
-          "computer-use",
-          "docx",
-          "goose-doc-guide",
-          "web-search"
-        ],
-        "sageMcpHello": true,
-        "helloMs": 218
-      },
-      "probeOnMain": {
-        "state": "signin",
-        "reason": "Sign in to Goose first",
-        "version": "1.54.0"
+        "error": "Set a Goose provider first: run `goose configure` in a terminal (or set GOOSE_PROVIDER), then Re-check"
       },
       "probeWithQuirksFixes": {
         "state": "signin",
-        "reason": "Sign in to Goose first",
-        "version": "1.54.0"
+        "version": "1.61.1",
+        "reason": "Set a Goose provider first: run `goose configure` in a terminal (or set GOOSE_PROVIDER), then Re-check"
+      },
+      "humanStep": "Run `goose configure` in a terminal to pick a provider and key (or set GOOSE_PROVIDER), then Re-check",
+      "previous": {
+        "package": "https://github.com/aaif-goose/goose/releases/download/v1.54.0/goose-aarch64-apple-darwin.tar.bz2",
+        "version": "1.54.0",
+        "binary": "~/.sage-harnesses/goose/bin/goose",
+        "launchArgs": [
+          "acp"
+        ],
+        "initialize": {
+          "protocolVersion": 1,
+          "agentInfo": {
+            "name": "goose",
+            "version": "1.54.0"
+          },
+          "agentCapabilities": {
+            "loadSession": true,
+            "promptCapabilities": {
+              "image": true,
+              "audio": false,
+              "embeddedContext": true
+            },
+            "mcpCapabilities": {
+              "http": true,
+              "sse": false
+            },
+            "sessionCapabilities": {
+              "list": {},
+              "delete": {},
+              "close": {}
+            },
+            "auth": {},
+            "_meta": {
+              "goose": {
+                "recipeParameterScopes": {},
+                "localInference": {}
+              }
+            }
+          },
+          "authMethods": [
+            {
+              "id": "goose-provider",
+              "name": "Configure Provider",
+              "type": null,
+              "loginCommand": null
+            }
+          ],
+          "mcpCapabilities": {
+            "http": true,
+            "sse": false
+          },
+          "initializeMs": 79
+        },
+        "privacyGate": null,
+        "sessionNew": {
+          "ok": false,
+          "error": {
+            "code": -32603,
+            "message": "Internal error",
+            "data": "Failed to resolve provider: Configuration value not found: GOOSE_PROVIDER"
+          },
+          "sageMcpHello": false,
+          "commands": null,
+          "note": "needs a provider (GOOSE_PROVIDER or `goose configure`) before session/new works"
+        },
+        "sessionNewWithProviderConfigured": {
+          "note": "session/new needs a provider; with GOOSE_PROVIDER=ollama and GOOSE_MODEL=llama3.2 (no credentials involved) it succeeds",
+          "ok": true,
+          "modes": {
+            "current": "auto",
+            "ids": [
+              "auto",
+              "approve",
+              "smart_approve",
+              "chat"
+            ]
+          },
+          "commands": [
+            "prompts",
+            "prompt",
+            "compact",
+            "clear",
+            "skills",
+            "doctor",
+            "goal",
+            "grind",
+            "status",
+            "rednote-guide-search",
+            "morning",
+            "deep-research",
+            "xlsx",
+            "pdf",
+            "import-memory",
+            "docs",
+            "skill-creator",
+            "pptx",
+            "google-workspace",
+            "chrome-browser",
+            "built-in-browser",
+            "computer-use",
+            "docx",
+            "goose-doc-guide",
+            "web-search"
+          ],
+          "sageMcpHello": true,
+          "helloMs": 218
+        },
+        "probeOnMain": {
+          "state": "signin",
+          "reason": "Sign in to Goose first",
+          "version": "1.54.0"
+        },
+        "probeWithQuirksFixes": {
+          "state": "signin",
+          "reason": "Sign in to Goose first",
+          "version": "1.54.0"
+        }
       }
     }
   }

@@ -1,14 +1,16 @@
 {
   "id": "antigravity",
-  "version": "1.4.3",
-  "checkedAt": "2026-10-26T22:48:13.814Z",
-  "platform": "darwin arm64, Node v26.0.0",
-  "how": "Antigravity ACP 1.4.3 was probed on 2026-10-26 with the production admission check and sage-mcp, in a scratch home using gemini-api-key auth without a key. initialize succeeded; session/new required sign-in. No authenticate or prompt call was sent.",
-  "package": "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.4.3-darwin-arm64.zip",
-  "sha256": "c57db0a9b8b712daa9c3c17cdb990a61842ea569f279e8bd79d7aa85a303b20b",
-  "binary": "agy_acp_server.par (with localharness_external beside it)",
+  "version": "1.5.2",
+  "checkedAt": "2026-11-28T01:36:47.647000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Antigravity 1.5.2 was installed with the registry archive https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-arm64.zip and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
+    "agentInfo": {
+      "name": "antigravity-acp",
+      "title": "Google Antigravity",
+      "version": "1.5.2"
+    },
     "agentCapabilities": {
       "loadSession": true,
       "promptCapabilities": {
@@ -21,19 +23,8 @@
         "sse": true
       },
       "sessionCapabilities": {
-        "list": {},
-        "resume": {}
-      },
-      "auth": {
-        "logout": {}
-      },
-      "_meta": {
-        "antigravity": {
-          "tier": true,
-          "systemPrompt": {
-            "append": true
-          }
-        }
+        "resume": {},
+        "list": {}
       }
     },
     "authMethods": [
@@ -57,22 +48,29 @@
         "name": "Gemini Enterprise Agent Platform",
         "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials or an API key"
       }
-    ],
-    "agentInfo": {
-      "name": "antigravity-acp",
-      "title": "Google Antigravity",
-      "version": "1.4.3"
-    }
+    ]
   },
   "sessionNew": {
     "ok": false,
     "sageMcpHello": false,
-    "error": "auth.type is set to 'gemini-api-key' in settings.json ($GEMINI_HOME/antigravity-acp/settings.json) but the GEMINI_API_KEY environment variable is not set. Set GEMINI_API_KEY in the environment the ACP server is launched from, then restart the editor."
+    "error": "Sign in to Antigravity first"
   },
   "probeWithQuirksFixes": {
     "state": "signin",
+    "version": "1.5.2",
+    "reason": "Sign in to Antigravity first"
+  },
+  "humanStep": "Sign in with Google (Sign in in Settings → Other harnesses), or set GEMINI_API_KEY in the environment MoPilot starts from",
+  "previous": {
     "version": "1.4.3",
-    "reason": "auth.type is set to 'gemini-api-key' in settings.json ($GEMINI_HOME/antigravity-acp/settings.json) but the GEMINI_API_KEY environment variable is not set. Set GEMINI_API_KEY in the environment the ACP server is launched from, then restart the editor.",
-    "durationMs": 1311
+    "checkedAt": "2026-10-26T22:48:13.814Z",
+    "platform": "darwin arm64, Node v26.0.0",
+    "how": "Antigravity ACP 1.4.3 was probed on 2026-10-26 with the production admission check and sage-mcp, in a scratch home using gemini-api-key auth without a key. initialize succeeded; session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "1.4.3",
+      "reason": "auth.type is set to 'gemini-api-key' in settings.json ($GEMINI_HOME/antigravity-acp/settings.json) but the GEMINI_API_KEY environment variable is not set. Set GEMINI_API_KEY in the environment the ACP server is launched from, then restart the editor.",
+      "durationMs": 1311
+    }
   }
 }

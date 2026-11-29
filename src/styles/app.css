@@ -27,9 +27,11 @@
 @import './app/thread-questions.css';
 @import './app/popovers.css';
 @import './app/summary-panel.css';
+@import './app/commit-history.css';
 @import './app/remote-folder.css';
 @import './app/diff-panel.css';
 @import './app/terminal-panel.css';
+@import './app/terminal-chat.css';
 @import './app/palette.css';
 @import './app/toasts.css';
 @import './app/controls.css';

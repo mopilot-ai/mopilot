@@ -1,27 +1,60 @@
 {
   "id": "mimo",
-  "version": null,
-  "checkedAt": "2026-11-04T00:38:10.105Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "MiMo Code was installed with npm install -g @mimo-ai/cli and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: MiMo Code quit unexpectedly.). No authenticate or prompt call was sent.",
+  "version": "0.1.18",
+  "checkedAt": "2026-11-28T01:53:36.766Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "MiMo Code 0.1.18 was installed with npm install -g @mimo-ai/cli and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs; on Linux, the Rust sage-mcp built from core/ linked at native/sage-mcp/build/sage-mcp), in a scratch home with no account or key: initialize succeeded and session/new returned a session on its default Xiaomi model, then the setup check in its quirks found no login or key and read it signed out; without that check (the quirks before this record) the same probe admitted it with sage-mcp's hello verified, and a prompt then ended at once with no output (its own log: 401 Invalid API Key). No authenticate call was sent; the one raw prompt used no account.",
   "initialize": {
-    "protocolVersion": null,
-    "agentInfo": null,
-    "agentCapabilities": {
-      "loadSession": false,
-      "promptCapabilities": {
-        "image": false,
-        "audio": false,
-        "embeddedContext": false
-      },
-      "mcpCapabilities": {},
-      "sessionCapabilities": {}
+    "protocolVersion": 1,
+    "agentInfo": {
+      "name": "MiMoCode",
+      "version": "0.1.18"
     },
-    "authMethods": []
+    "agentCapabilities": {
+      "loadSession": true,
+      "promptCapabilities": {
+        "image": true,
+        "audio": false,
+        "embeddedContext": true
+      },
+      "mcpCapabilities": {
+        "http": true,
+        "sse": true
+      },
+      "sessionCapabilities": {
+        "resume": {},
+        "list": {},
+        "fork": {}
+      }
+    },
+    "authMethods": [
+      {
+        "description": "Run `mimo auth login` in the terminal",
+        "name": "Login with MiMoCode",
+        "id": "opencode-login"
+      }
+    ]
+  },
+  "sessionNew": {
+    "ok": true,
+    "sageMcpHello": true,
+    "note": "hello verified by the same probe without the setup check; with it, the probe stops at the setup check"
   },
   "probeWithQuirksFixes": {
-    "state": "unsupported",
+    "state": "signin",
+    "version": "0.1.18",
+    "reason": "Sign in to MiMo Code first: run `mimo auth login` in a terminal, then Re-check (or export XIAOMI_API_KEY in your shell profile and restart MoPilot)"
+  },
+  "humanStep": "Run `mimo auth login` in a terminal, then Re-check (or export XIAOMI_API_KEY or another provider key MiMo reads in your shell profile and restart MoPilot)",
+  "previous": {
     "version": null,
-    "reason": "MiMo Code quit unexpectedly."
+    "checkedAt": "2026-11-04T00:38:10.105Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "MiMo Code was installed with npm install -g @mimo-ai/cli and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: MiMo Code quit unexpectedly.). No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "unsupported",
+      "version": null,
+      "reason": "MiMo Code quit unexpectedly."
+    }
   }
 }

@@ -7,8 +7,9 @@ Auto lets MoPilot choose the model and effort for a chat, and optionally the har
   model and effort for each turn the same way.
 
 A chat's mode is saved in `meta.config.autoRoute` (`'harness'`, `'global'`, or absent/null for picking by hand). New
-chats start in `prefs.autoRouteNewChats`. The model menu's former "Automatic" entry is now **Default (recommended)**: it
-saves no model and uses the harness's recommended one, with no routing.
+chats start in `prefs.autoRouteNewChats`. The model menu has no separate default entry: a chat with no model picked
+saves no model and uses the harness's recommended one, with no routing, and the menu checks that model's row. Picking a
+row pins that model.
 
 ## Harness Auto
 

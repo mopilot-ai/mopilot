@@ -243,6 +243,9 @@ const BASIC_STATE: Record<BasicState, { text: string; tone: '' | 'ok' | 'warn' |
   missing: { text: 'Not installed', tone: '' },
 };
 
+/** What a basic harness says where its models go when it lists none: it starts on its own. */
+export const OWN_DEFAULT = 'Starts on its own default model';
+
 export interface BasicAccountView {
   id: string;
   label: string;
@@ -254,6 +257,8 @@ export interface BasicAccountView {
   managedNote: string;
   /** "Managed by Kimi Code · Ready" */
   line: string;
+  /** under its name in the picker's Account section: "Signs in and bills on its own · Ready" */
+  detail: string;
   tone: '' | 'warn';
   signedOut: boolean;
 }
@@ -268,6 +273,7 @@ export const basicAccountView = (b: { id: string; label: string; state: BasicSta
     managedBy,
     managedNote: `${managedBy}: it signs in and bills on its own. MoPilot can't see its usage.`,
     line: `${managedBy} · ${BASIC_STATE[b.state].text}`,
+    detail: `Signs in and bills on its own · ${BASIC_STATE[b.state].text}`,
     tone: b.state === 'admitted' ? '' : 'warn',
     signedOut: b.state === 'signin',
   };

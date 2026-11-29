@@ -1,5 +1,6 @@
 // Linked sessions in main: the orchestrator and its journal, the ChatController hooks it shares with the other
 // services, its agent tools on every harness, and what windows read of it.
+const { computerSupport } = require('../capabilities/computerPlatforms.cjs');
 const { OrchestrationJournal } = require('../session/orchestration/journal.cjs');
 const { Orchestrator } = require('../session/orchestration/service.cjs');
 const { ChatStarter } = require('../platform/chatStart.cjs');
@@ -95,7 +96,7 @@ function orchestrationView(data, now = Date.now(), defaultWorktree = (_parentId)
 
 /**
  * What a harness can't do now that a brief may need (start_session `needs`, autoHarness.cjs): computer use needs
- * macOS, its remote switch on, and the tool channel that carries MoPilot's tools to that harness.
+ * a system it is built for (computerPlatforms.cjs), its remote switch on, and the tool channel that carries MoPilot's tools to that harness.
  * @param {(key: string) => boolean} isEnabled the remote flags (electron/platform/flags.cjs)
  * @param {string} [platform]
  * @returns {(kind: string, need: string) => boolean}
@@ -104,7 +105,7 @@ function harnessLacks(isEnabled, platform = process.platform) {
   return (kind, need) => {
     if (need !== 'computer_use') return false;
     const channel = channelKey(kind);
-    return platform !== 'darwin' || !isEnabled('shared.computerUse.enabled') || (!!channel && !isEnabled(channel));
+    return !computerSupport(platform).supported || !isEnabled('shared.computerUse.enabled') || (!!channel && !isEnabled(channel));
   };
 }
 

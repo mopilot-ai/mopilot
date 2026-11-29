@@ -19,7 +19,13 @@ test('the stand-in account: signing in, refreshing, a relay token and deleting s
     throw new Error('no request may leave');
   });
   try {
-    for (const call of [auth.authorize('install'), auth.refresh('rt', 'op'), auth.relayToken('at'), auth.deleteAccount('at', 'DELETE')])
+    for (const call of [
+      auth.authorize('install'),
+      auth.refresh('rt', 'op'),
+      auth.relayToken('at'),
+      auth.deleteAccount('at', 'DELETE'),
+      auth.momoEntitlement('at', 'host-a'),
+    ])
       await assert.rejects(call, { message: auth.UNAVAILABLE });
     assert.equal(await auth.revoke('rt'), false, 'no service reached');
     assert.equal(await auth.accountFeatures('at'), null, 'no answer is not a no');

@@ -1,4 +1,4 @@
-// window.native.speech: current-chat voice options, capture ownership and durable audio messages.
+// window.native.speech: current-chat voice options, capture ownership, durable audio messages and saved composer drafts.
 const { ownedInvoke, on } = require('./spec.cjs');
 const invoke = (channel, count) => ownedInvoke(channel, count, 'speech:document');
 module.exports = {
@@ -6,6 +6,8 @@ module.exports = {
   finishTransfer: invoke('speech:finishTransfer', 2),
   drafts: invoke('speech:drafts', 0),
   draft: invoke('speech:draft', 2),
+  textDrafts: invoke('speech:textDrafts', 0),
+  textDraft: invoke('speech:textDraft', 2),
   options: invoke('speech:options', 2),
   available: invoke('speech:available', 2),
   begin: invoke('speech:begin', 2),

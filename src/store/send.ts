@@ -39,6 +39,14 @@ import { cloudSidebarAccount } from '../lib/cloudSidebarAccount';
 import { environmentRepository } from '../../shared/sidebarRepository.mjs';
 import { TEXT_METHODS } from '../../shared/streamDelta.mjs';
 
+/**
+ * A new terminal chat running `agent` (a terminal agent's row in the harness picker), in the draft's folder, project and
+ * worktree: its agent starts now, and the user types to it in its terminal, so it takes no first message.
+ */
+export function startTerminalChat(agent: string, label: string): Promise<string | null> {
+  return createChatThread(label, { typed: false, terminal: agent });
+}
+
 /** A typed message and its attachments as the input the turn shows (shared/userInput.mjs, as main shows and sends them). */
 export const buildInput = (text: string, attachments: Attachment[]) => userInput(text, attachments) as UserInput[];
 

@@ -50,10 +50,11 @@ const STOPPED = 'stopped';
  * @param {Set<string>} o.told the step lists already done or refused
  * @param {(error: unknown) => void} o.report
  * @param {() => number} [o.now]
+ * @param {string} [o.minVersion] the oldest Host release a start asks for (`homeMinFor` of the app's own version)
  * @param {() => boolean} [o.alive] false once the home was stopped: nothing is begun, and the list is not counted as done; but once a call of the list was sent, the rest goes (every rung of a start's climb and the stand-down that follows), or two homes would stay live
  * @returns {(steps: import('./host/momoHomeClient.mjs').Step[], again?: boolean) => Promise<{ ran: boolean, failure: string | null }>}
  */
-export function createSteps({ call, told, report, now = Date.now, alive = () => true }) {
+export function createSteps({ call, told, report, now = Date.now, alive = () => true, minVersion = HOME_MIN_HOST_VERSION }) {
   /** When a step list that a Host did not know is tried again. @type {Map<string, number>} */
   const retryAt = new Map();
   return async (steps, again = false) => {
@@ -76,11 +77,7 @@ export function createSteps({ call, told, report, now = Date.now, alive = () => 
       const { climbTo, own, ...params } = /** @type {any} */ (step.params);
       try {
         // every start names the oldest Host that may hold a home: the Host checks its own version (an older Host ignores it, and the machine row's Update covers it)
-        const r = await call(
-          step.host,
-          step.call,
-          step.call === 'host.momoHomeStart' ? { ...params, minVersion: HOME_MIN_HOST_VERSION } : params,
-        );
+        const r = await call(step.host, step.call, step.call === 'host.momoHomeStart' ? { ...params, minVersion } : params);
         // a start answers with the home it holds now: the lease it ACTUALLY got
         return step.call === 'host.momoHomeStart'
           ? { ok: true, leaseEpoch: r?.home?.leaseEpoch, homeId: r?.home?.homeId }

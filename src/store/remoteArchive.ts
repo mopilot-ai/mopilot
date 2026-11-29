@@ -13,6 +13,7 @@ const RELOAD: Record<HarnessFamily, () => Promise<unknown> | unknown> = {
   codex: () => loadThreads(),
   claude: () => runtime().loadClaudeThreads(),
   acp: () => runtime().loadAcpThreads(),
+  terminal: () => runtime().loadTerminalThreads(),
 };
 
 /** Call with main's view of the chat before it is applied: compares it with what this window knew. */

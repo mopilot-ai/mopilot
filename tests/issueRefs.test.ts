@@ -14,7 +14,7 @@ const pull = (n: number | string) => `https://github.com/mopilot-ai/mopilot/pull
 const refs = (text: string, options: Partial<Parameters<typeof findIssueRefs>[1]> = {}) =>
   findIssueRefs(text, { repo, known: new Map(), ...options }).map((r) => [text.slice(r.start, r.end), r.url]);
 
-test('a git remote names its repository on GitHub and GitLab, in https, ssh and scp form', () => {
+test('a git remote names its repository on GitHub, GitLab and Bitbucket Cloud, in https, ssh and scp form', () => {
   assert.deepEqual(repoFromRemote('https://github.com/mopilot-ai/mopilot.git'), repo);
   assert.deepEqual(repoFromRemote('https://www.GitHub.com/mopilot-ai/mopilot/'), repo);
   assert.deepEqual(repoFromRemote('git@github.com:mopilot-ai/mopilot.git'), repo);
@@ -23,7 +23,8 @@ test('a git remote names its repository on GitHub and GitLab, in https, ssh and 
   assert.deepEqual(repoFromRemote('git@github.com-work:mopilot-ai/mopilot.git'), repo, 'an ssh alias for a second account');
   assert.deepEqual(repoFromRemote('git@gitlab.example.com:team/app.git'), { host: 'gitlab.example.com', owner: 'team', repo: 'app' });
   // a host whose issue URLs are not known, a nested path, nothing
-  assert.equal(repoFromRemote('https://bitbucket.org/team/app.git'), null);
+  assert.deepEqual(repoFromRemote('https://bitbucket.org/team/app.git'), { host: 'bitbucket.org', owner: 'team', repo: 'app' });
+  assert.equal(repoFromRemote('https://gitea.com/team/app.git'), null);
   assert.equal(repoFromRemote('https://github.com/a/b/c'), null);
   assert.equal(repoFromRemote('/local/bare.git'), null);
   assert.equal(repoFromRemote(''), null);

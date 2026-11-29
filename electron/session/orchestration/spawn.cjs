@@ -94,6 +94,7 @@ const FORK = {
   codex: (starter, w) => starter.forkCodex(w.parentNativeId, w.cwd, w.worktreeOf, w.options),
   claude: (starter, w) => starter.forkClaude(w.parentNativeId, w.cwd, w.worktreeOf, { parentCwd: w.parentCwd, ...w.options }),
   acp: null,
+  terminal: null,
 };
 
 /**
@@ -104,6 +105,10 @@ const FRESH = {
   codex: (starter, w) => starter.startCodex(w.cwd, w.worktreeOf, w.options),
   claude: (starter, w) => starter.startClaude(w.cwd, w.worktreeOf, w.options),
   acp: (starter, w) => starter.startAcp(w.basic, w.cwd, w.worktreeOf, w.options),
+  // a linked session is sent its task as a message, which no agent in a terminal takes (docs/terminal-chats.md)
+  terminal: () => {
+    throw new Error('A linked session cannot start in a terminal chat: MoPilot cannot send it its task');
+  },
 };
 
 /**

@@ -15,6 +15,7 @@ import { BillingRow } from './settings/BillingRow';
 import { limitChoice } from '../../../shared/switch.mjs';
 import { AllHarnesses } from '../harness/AllHarnesses';
 import { InstallHarnesses } from '../harness/InstallHarnesses';
+import { TerminalAgents } from '../terminalChat/TerminalAgents';
 
 export { endpointLabel } from './settings/BillingRow';
 
@@ -50,6 +51,7 @@ export function HarnessSettings() {
     <>
       <AllHarnesses ids={HARNESS_IDS} />
       <InstallHarnesses />
+      <TerminalAgents />
     </>
   );
 }

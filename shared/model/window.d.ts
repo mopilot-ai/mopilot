@@ -204,6 +204,8 @@ export interface AppState {
     issue?: { number: number; title: string };
     /** a Linear issue, like `issue`; with Worktree on, the worktree's branch is Linear's suggested one (`branch`) */
     linear?: { key: string; title: string; branch: string | null };
+    /** a Jira issue picked by its link: the chat starts with its text */
+    jira?: { url: string; key: string; title: string };
   } | null;
   /** A draft's pick of an existing worktree (one adopted in place) of the project at `root` to run in, instead of a new one. */
   newChatWorkspace: { root: string; path: string; name: string } | null;
@@ -277,6 +279,9 @@ export interface AppState {
   migrationIssue: MigrationStatus | null;
 }
 
+/** A terminal tab's split panes (src/lib/terminalLayout.ts): each pane a shell under a stable id. */
+export type TerminalPaneNode = { pane: string } | { dir: 'row' | 'column'; a: TerminalPaneNode; b: TerminalPaneNode; ratio: number };
+
 export interface PaneTab {
   id: string;
   kind: 'changes' | 'files' | 'file' | 'browser' | 'terminal' | 'chat' | 'skill' | 'tasks' | 'artifact' | 'plan' | 'outputs' | 'usage';
@@ -305,6 +310,9 @@ export interface PaneTab {
   signIn?: boolean;
   /** terminal tabs: environment the command runs with (a harness's sign-in may ask for some) */
   env?: Record<string, string>;
+  /** terminal tabs: the split panes (unset: one pane under the tab's id) and the pane in focus */
+  termLayout?: TerminalPaneNode;
+  termFocus?: string;
   url?: string;
   title?: string;
   /** browser tabs: the name the user gave the tab (Rename), shown instead of the page's title */

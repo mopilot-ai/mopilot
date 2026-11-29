@@ -15,6 +15,7 @@ import { workspacesShowing } from '../lib/filesWorkspace';
 import { isEnabled } from '../lib/flags';
 import { noteIgnored, errorText } from '../lib/ignored';
 import type { Route } from './types';
+import type { TerminalPaneNode } from '../../shared/model/window';
 import { toast, get, set, useStore } from './core';
 import { chatOf } from './chats';
 import { quickChatSurface } from './boot';
@@ -397,6 +398,10 @@ export function closePaneTab(id: string) {
   const chats = viewChats(focusedChat(s), tabs);
   if (!tabs.some((t) => inView(t, chats, chatOf))) return set({ paneTabs: tabs, paneActive: '', diffPanel: { open: false } });
   set({ paneTabs: tabs, paneActive: s.paneActive === id ? tabs[tabs.length - 1].id : s.paneActive });
+}
+/** A terminal tab's split panes and the pane in focus (src/components/panels/TerminalSplit.tsx). */
+export function setTerminalLayout(id: string, termLayout: TerminalPaneNode, termFocus: string) {
+  set((s) => ({ paneTabs: s.paneTabs.map((t) => (t.id === id && t.kind === 'terminal' ? { ...t, termLayout, termFocus } : t)) }));
 }
 /** The tab menu's Close other tabs / Close tabs to the right: only tabs this view shows, and `id` stays in front. */
 export function closeOtherPaneTabs(id: string, which: 'others' | 'right') {

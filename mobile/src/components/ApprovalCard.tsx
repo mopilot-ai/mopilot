@@ -8,60 +8,74 @@ import { useTheme } from '../theme';
 import { Icon } from './Icon';
 import type { CardData } from './RequestCard';
 import { TargetLine } from './TargetLine';
-import { HOLD_MS } from './ui';
+import { HoldPress } from './HoldPress';
+import { splitApprovalRisk } from '../presentation/approvalRisk';
+import { RiskNote } from './RiskNote';
 import { useLargeText } from '../useLargeText';
 import { typo } from '../typography';
 
 type Choice = NonNullable<CardData['choices']>[number];
 
-/** One 44 pt pill: the primary one in ink, the others on the grey fill. A `hold` pill answers only to a long press, and says so. */
+/** One 44 pt pill: the primary one in ink, the others on the grey fill. A `hold` pill answers only to a hold, fills as it is held, and a short tap says to hold. */
 function Pill({
   title,
   onPress,
   primary = false,
   disabled,
   hold = false,
+  deny = false,
 }: {
   title: string;
   onPress: () => void;
   primary?: boolean;
   disabled: boolean;
   hold?: boolean;
+  /** A refusal: a short tap on a held one says "Hold to deny". */
+  deny?: boolean;
 }) {
   const theme = useTheme();
   // at a large text size the label wraps instead of being cut ("Allo…"), and the button takes the row to itself (the card stacks them)
   const large = useLargeText();
+  const style = {
+    ...(large ? { alignSelf: 'stretch' as const } : { flex: 1 }),
+    minHeight: 44,
+    borderRadius: 22,
+    paddingHorizontal: 12,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: primary ? theme.btn : theme.sunken,
+    opacity: disabled ? 0.45 : 1,
+  };
+  const ink = primary ? theme.btnInk : theme.ink;
+  const label = (
+    <Text numberOfLines={large ? undefined : 1} style={{ ...typo.calloutMedium, color: ink, textAlign: 'center' }}>
+      {title}
+    </Text>
+  );
+  if (hold)
+    return (
+      <HoldPress
+        label={title}
+        onConfirm={onPress}
+        disabled={disabled}
+        style={style}
+        fill={ink}
+        captionStyle={{ ...typo.caption2, color: primary ? theme.btnInk : theme.ink2 }}
+        hint={deny ? 'Hold to deny' : 'Hold to allow'}
+      >
+        {label}
+      </HoldPress>
+    );
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={title}
-      accessibilityHint={hold ? 'Press and hold to confirm' : undefined}
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={hold ? undefined : onPress}
-      onLongPress={hold ? onPress : undefined}
-      // VoiceOver's double tap is a plain press: a held choice offers the long press as an action instead
-      accessibilityActions={hold ? [{ name: 'longpress' }] : undefined}
-      onAccessibilityAction={hold ? onPress : undefined}
-      delayLongPress={HOLD_MS}
-      style={{
-        ...(large ? { alignSelf: 'stretch' as const } : { flex: 1 }),
-        minHeight: 44,
-        borderRadius: 22,
-        paddingHorizontal: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: primary ? theme.btn : theme.sunken,
-        opacity: disabled ? 0.45 : 1,
-      }}
+      onPress={onPress}
+      style={style}
     >
-      <Text
-        numberOfLines={large ? undefined : 1}
-        style={{ ...typo.calloutMedium, color: primary ? theme.btnInk : theme.ink, textAlign: 'center' }}
-      >
-        {title}
-      </Text>
-      {hold && <Text style={{ ...typo.caption2, color: primary ? theme.btnInk : theme.ink2 }}>Hold to confirm</Text>}
+      {label}
     </Tap>
   );
 }
@@ -121,6 +135,8 @@ export function ApprovalCard({
   }
   const off = pending || !online;
   const large = useLargeText();
+  // a tainted turn's reason and quote go under the box, so the box holds the action alone
+  const risk = card.detail ? splitApprovalRisk(card.detail) : null;
   return (
     <View
       style={{
@@ -141,7 +157,7 @@ export function ApprovalCard({
         </Text>
       </View>
       <TargetLine card={card} />
-      {!!card.detail && (
+      {!!risk && (
         <Text
           selectable
           style={{
@@ -155,18 +171,19 @@ export function ApprovalCard({
             overflow: 'hidden',
           }}
         >
-          {card.detail}
+          {risk.action}
         </Text>
       )}
+      {!!risk && <RiskNote risk={risk} />}
       <View style={{ flexDirection: large ? 'column' : 'row', gap: 8 }}>
-        {deny && <Pill title={deny.label} hold={deny.hold} disabled={off} onPress={() => void pick(deny.key)} />}
+        {deny && <Pill deny title={deny.label} hold={deny.hold} disabled={off} onPress={() => void pick(deny.key)} />}
         {allow && <Pill primary title={allow.label} hold={allow.hold} disabled={off} onPress={() => void pick(allow.key)} />}
       </View>
       {more ? (
         <View style={{ gap: 8 }}>
           {rest.map((choice) => (
             <View key={choice.key} style={{ flexDirection: 'row' }}>
-              <Pill title={choice.label} hold={choice.hold} disabled={off} onPress={() => void pick(choice.key)} />
+              <Pill title={choice.label} hold={choice.hold} deny={choice.deny} disabled={off} onPress={() => void pick(choice.key)} />
             </View>
           ))}
           {deny && (
@@ -187,6 +204,7 @@ export function ApprovalCard({
           </Tap>
         )
       )}
+      {pending && online && <Text style={{ ...typo.footnote, color: theme.ink2, textAlign: 'center' }}>Sending…</Text>}
       {!online && <Text style={{ ...typo.footnote, color: theme.ink2, textAlign: 'center' }}>{APPROVAL_OFFLINE_LINE}</Text>}
     </View>
   );

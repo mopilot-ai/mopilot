@@ -1,4 +1,4 @@
-// Settings → General: chat defaults, notifications, folders and the "open in" destination.
+// Settings → General: chat defaults, notifications, folders, the "open in" destination and the command line tool.
 
 import { Group, Row, Toggle, Select, Segmented } from './Controls';
 import { isMac } from '../../../lib/platform';
@@ -8,6 +8,7 @@ import { useStore, setPrefs, toast, toastFailure } from '../../../store/core';
 import { projectlessFolderOf } from '../../../store/types';
 import { AutoArchiveRow } from './AutoArchiveRow';
 import { LanguageRow } from './LanguageRow';
+import { CommandLineRow } from './CommandLineRow';
 import { TimeInput } from '../../momo/settings/Proactivity';
 import { autoApplyReviewFixes } from '../../../../shared/reviewAutoFix.mjs';
 import { resumeAfterQuotaReset, switchHarnessAtLimit } from '../../../../shared/limitPolicy.mjs';
@@ -274,6 +275,7 @@ export function General() {
           <Toggle on={prefs.showReasoning} onChange={(v) => setPrefs({ showReasoning: v })} />
         </Row>
       </Group>
+      <CommandLineRow />
     </>
   );
 }

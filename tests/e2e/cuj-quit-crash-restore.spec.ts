@@ -1,8 +1,9 @@
 // CUJ quit-crash-restore: the Claude Code CLI exits mid-turn while an approval waits (Codex: harness-crash.spec.ts), and
 // the app itself is killed while a turn waits on an approval with a message queued, then opened again on the same
 // profile: the chat and its history are there, nothing is sent twice, and the approval was never answered. An ACP
-// harness's restart is in acp.spec.ts. Queued messages and composer drafts are kept for the app's run only
-// (src/lib/peerDrafts.ts, docs/composer-goal.md), so across a restart only "not sent" is asserted for them.
+// harness's restart is in acp.spec.ts. A queued message comes back after the restart held for review
+// (electron/session/queueJournal.cjs): it is never sent by itself, a new message still goes, and Send now sends it once.
+// e2e-lane: windows — a core journey the release runs on Windows (scripts/e2e-own-runner.mjs WINDOWS_LANE_SPEC)
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +30,8 @@ const TITLE = /as a short chat title/;
 async function send(page: Page, text: string) {
   await composer(page).fill(text);
   await expect(composer(page)).toHaveText(text);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  // the composer's own Send: a queued row held for review has a Send of its own
+  await page.locator('.send-btn[aria-label="Send"]').click();
 }
 
 /** What each harness's fake got as chat messages, in order (title helpers left out). */
@@ -70,8 +72,15 @@ async function killHard(h: Harness) {
   const pid = h.app.process().pid!;
   const closed = new Promise<void>((r) => h.app.once('close', () => r()));
   // Windows has no pgrep, and its processes keep no group: the whole tree ends at once, as a crash would leave it
+  // taskkill exits non-zero when a process in the tree ended before it reached it (the windows-lane run 46116843708),
+  // so its answer counts only if the app has not closed
   if (process.platform === 'win32') {
-    execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' });
+    try {
+      execFileSync('taskkill.exe', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' });
+    } catch (error) {
+      const gone = await Promise.race([closed.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 10_000))]);
+      if (!gone) throw error;
+    }
     await closed;
     return;
   }
@@ -183,6 +192,8 @@ for (const c of CASES) {
       await p.waitForTimeout(1000);
       expect(c.sent(harness)).toEqual([c.trigger]);
       expect(c.answered(harness)).toBe(false);
+      // the queued message is back, held until the user sends or removes it
+      await expect(queued(p, 'kept for later')).toContainText('Queued before the restart · Review before sending');
       // #1744: a Claude transcript MoPilot left mid-turn reads as another app's for up to a minute after the crash
       if (c.harnesses === 'claude') return;
       await expect(composer(p)).toBeEnabled();
@@ -190,6 +201,11 @@ for (const c of CASES) {
       await send(p, 'after restart');
       await expect(transcript(p).getByText(c.reply, { exact: true })).toBeVisible();
       expect(c.sent(harness)).toEqual([c.trigger, 'after restart']);
+      // the held row never went by itself; Send now sends it, once
+      await expect(queued(p, 'kept for later')).toBeVisible();
+      await queued(p, 'kept for later').getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(queued(p, 'kept for later')).toHaveCount(0);
+      await expect.poll(() => c.sent(harness)).toEqual([c.trigger, 'after restart', 'kept for later']);
     });
   });
 }

@@ -1,14 +1,14 @@
 {
   "id": "command-code",
-  "version": "1.88.2",
-  "checkedAt": "2026-11-04T00:37:32.460Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Command Code 1.88.2 was installed with npm install -g command-code and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.93.5",
+  "checkedAt": "2026-11-28T01:37:06.118000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Command Code 1.93.5 was installed with npm install -g command-code and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "Command Code",
-      "version": "1.88.2"
+      "version": "1.93.5"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -42,7 +42,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": "1.88.2",
+    "version": "1.93.5",
     "reason": "Not authenticated. Run `cmd login` in a terminal first."
+  },
+  "humanStep": "Run `cmd login` in a terminal, then Re-check",
+  "previous": {
+    "version": "1.88.2",
+    "checkedAt": "2026-11-04T00:37:32.460Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Command Code 1.88.2 was installed with npm install -g command-code and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "1.88.2",
+      "reason": "Not authenticated. Run `cmd login` in a terminal first."
+    }
   }
 }

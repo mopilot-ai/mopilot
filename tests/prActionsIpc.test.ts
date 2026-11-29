@@ -194,7 +194,13 @@ test('a merge needs the window’s click: it merges the tracked head, refreshes 
       assert.equal(f.execs.length, 0);
     }
     // the agent's whole PR surface: reading, settings and stacking. Nothing creates or merges.
-    assert.deepEqual([...f.tools.keys()].sort(), ['get_pr_monitor', 'get_pr_stack_candidates', 'set_pr_monitor', 'stack_pull_request']);
+    assert.deepEqual([...f.tools.keys()].sort(), [
+      'get_pr_monitor',
+      'get_pr_stack_candidates',
+      'restack_pull_request',
+      'set_pr_monitor',
+      'stack_pull_request',
+    ]);
     for (const name of ['prMonitor:createDraft', 'prMonitor:create', 'prMonitor:merge'])
       assert.throws(() => f.handlers.get(name)({ sender: { isDestroyed: () => false } }, 'merge-codex', url, head), /Unknown app window/);
   } finally {

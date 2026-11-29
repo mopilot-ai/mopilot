@@ -1,5 +1,6 @@
 // What MoMo's home needs of its machines, from the phone's own Host sessions (shared/remote/phoneHosts.mjs): the machines the phone holds an enrollment with, one request on a machine's session, and the grant that tells a Host the signed-in account may see MoMo. The shared home (shared/momoHomeReal.mjs) runs on this the way it runs on the Mac's machines service.
 import type { createRealHome } from '../../../../shared/momoHomeReal.mjs';
+import { createEntitlementClient } from '../../../../shared/momoEntitlementClient.mjs';
 import { HANDED_OFF_METHODS } from './handOff';
 
 type Hosts = Parameters<typeof createRealHome>[0]['hosts'];
@@ -27,12 +28,35 @@ const agentsOf = (list: ReturnType<PhoneSessions['agents']>) =>
  * @param o.sessions the phone's Host sessions
  * @param o.account the signed-in account's id, or null when nobody is signed in (nothing is granted then)
  * @param o.onChange tells when a machine's answer changed (a machine came back, went away)
+ * @param o.entitlement the account service's token for one Host (#5619); without it (or for a Host whose id the phone does not know) the grant goes alone and the Host says why
  */
 export function phoneMomoHosts(o: {
   sessions: PhoneSessions;
   account: () => string | null;
   onChange: (fn: () => void) => () => void;
+  entitlement?: (hostId: string) => Promise<{ entitlement: string; expiresAt: number }>;
+  now?: () => number;
 }): Hosts & { grant: (id: string) => Promise<void> } {
+  /** The token held for each account and Host, kept and refreshed by the shared client the Mac uses too. */
+  const clients = new Map<string, ReturnType<typeof createEntitlementClient>>();
+  const grantParams = (account: string, hostId: string | undefined) => {
+    const grant = { account, features: ['momo'] };
+    const fetch = o.entitlement;
+    if (!hostId || !fetch) return Promise.resolve(grant);
+    const key = JSON.stringify([account, hostId]);
+    let client = clients.get(key);
+    if (!client) {
+      let held: { entitlement: string; expiresAt: number } | null = null;
+      client = createEntitlementClient({
+        hostId,
+        fetchEntitlement: fetch,
+        now: o.now ?? Date.now,
+        store: { get: () => held, set: (v) => void (held = v) },
+      });
+      clients.set(key, client);
+    }
+    return client.grantParams(grant);
+  };
   const machines = (): Machine[] =>
     o.sessions.records().map((r) => ({
       id: r.machineId,
@@ -58,7 +82,9 @@ export function phoneMomoHosts(o: {
     call,
     grant: async (id) => {
       const account = o.account();
-      if (account) await call(id, 'host.momoGrant', { account, features: ['momo'] });
+      if (!account) return;
+      const hostId = o.sessions.records().find((r) => r.machineId === id)?.hostKey;
+      await call(id, 'host.momoGrant', await grantParams(account, hostId));
     },
     onChange: o.onChange,
   };

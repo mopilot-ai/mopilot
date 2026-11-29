@@ -1,7 +1,7 @@
 // Real file viewers stage image/media/PDF/HTML replacements and retain valid source across failed or reversed reads.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { FilePreview, createElement as h, act, disk, fx, click, setFileDraft, calls } from './support/files-ui-kit.ts';
+import { FilePreview, createElement as h, act, disk, fx, click, setFileDraft, calls, shownCode } from './support/files-ui-kit.ts';
 import { render } from './support/shell-panels-kit.ts';
 import { deferred } from './support/async-scenarios.ts';
 import { native } from '../src/lib/native.ts';
@@ -142,7 +142,7 @@ test('failed and invalid rereads keep source and drafts; explicit recovery clear
     disk['/repo/a.ts'] = bad;
     await r.rerender(view('/repo/a.ts', bad.slice(0, 10)));
     assert.match(r.host.textContent!, /last readable version/);
-    assert.equal((r.host.querySelector('textarea') as HTMLTextAreaElement).value, 'my draft');
+    assert.equal(shownCode(r.host), 'my draft');
   }
   delete disk['/repo/a.ts'];
   await r.rerender(view('/repo/a.ts', 'missing'));
@@ -161,7 +161,7 @@ test('a late obsolete text read cannot overwrite a newer explicit revision, and 
   read.mock.mockImplementation(async () => 'newest');
   await r.rerender(view('/repo/a.ts', 'new'));
   await act(() => old.resolve('obsolete'));
-  assert.equal(r.host.querySelector('.file-editor-code')?.textContent, 'newest');
+  assert.equal(shownCode(r.host), 'newest');
   const late = deferred<string>();
   read.mock.mockImplementation(() => late.promise);
   await r.rerender(view('/repo/a.ts', 'pending'));
@@ -179,7 +179,7 @@ test('polling waits for an in-flight read rather than starving it with repeated 
     window.dispatchEvent(new window.Event('focus'));
     pending.resolve();
   });
-  assert.equal(r.host.querySelector('.file-editor-code')?.textContent, 'finished');
+  assert.equal(shownCode(r.host), 'finished');
   await r.unmount();
 });
 

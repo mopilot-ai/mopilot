@@ -2,6 +2,7 @@
 import { RRule } from 'rrule';
 import { native } from './native';
 import { scheduleRules } from '../../shared/schedule.mjs';
+import { describeTrigger, triggerOf, type Trigger } from '../../shared/trigger.mjs';
 
 export interface Automation {
   version: number;
@@ -10,7 +11,12 @@ export interface Automation {
   name: string;
   prompt: string;
   status: 'ACTIVE' | 'PAUSED' | string;
-  rrule: string;
+  /** the schedule; none for a task only its trigger starts */
+  rrule?: string;
+  /** the event that starts it too, or instead (shared/trigger.mjs); MoPilot's only, never the Codex app's or Claude Desktop's */
+  trigger?: Trigger;
+  /** the events before this were there already (a new trigger, or one resumed) */
+  trigger_from?: number;
   model?: string;
   reasoning_effort?: string;
   execution_environment?: string;
@@ -61,6 +67,20 @@ export interface AutomationRun {
   manual?: boolean;
   /** 'codex-app' for a run the Codex app made itself; MoPilot's runs name no app */
   by?: unknown;
+  /** a run the task's trigger started: the event, in a line, and its link */
+  event?: { what: string; url: string; title?: string };
+}
+
+/** What the trigger watcher last saw of a task (electron/platform/runLedger.cjs triggerStatus). */
+export interface TriggerStatus {
+  checkedAt?: number;
+  firedAt?: number;
+  /** why it couldn't look, in words */
+  error?: string | null;
+  /** 'sign-in', 'rate-limited', 'unavailable' or 'failed' */
+  reason?: string | null;
+  /** why the last run an event started didn't start */
+  runError?: string | null;
 }
 
 /** Whether the scheduler is on, and each native app that runs tasks too (main's automation:apps). */
@@ -115,6 +135,8 @@ export type TaskState =
   | { kind: 'scheduled'; next: Date }
   /** active, but its rule has no time left (an exhausted COUNT or UNTIL) */
   | { kind: 'ended' }
+  /** active, with no schedule: only its trigger starts it */
+  | { kind: 'watching'; trigger: string }
   /** active, with no rule this page can read (a cron-only Claude Desktop task, a rule that doesn't parse) */
   | { kind: 'unscheduled' };
 
@@ -127,15 +149,17 @@ function ruleParses(rule: string) {
 }
 
 /** The task's state at `now`: paused unless ACTIVE, and otherwise by whether its rule has a next time. */
-export function taskState(a: Pick<Automation, 'status' | 'rrule'>, now = new Date()): TaskState {
+export function taskState(a: Pick<Automation, 'status' | 'rrule' | 'trigger'>, now = new Date()): TaskState {
   if (a.status !== 'ACTIVE') return { kind: 'paused' };
   const next = a.rrule ? nextRun(a.rrule, now) : null;
   if (next) return { kind: 'scheduled', next };
+  const trigger = triggerOf(a);
+  if (!a.rrule && trigger) return { kind: 'watching', trigger: describeTrigger(trigger) };
   return a.rrule && ruleParses(a.rrule) ? { kind: 'ended' } : { kind: 'unscheduled' };
 }
 
 /** The short label for a state with no next time; a scheduled task shows its time instead. */
-export const TASK_STATE_LABEL = { paused: 'Paused', ended: 'Ended', unscheduled: 'No next run' } as const;
+export const TASK_STATE_LABEL = { paused: 'Paused', ended: 'Ended', unscheduled: 'No next run', watching: 'On events' } as const;
 
 export const PRESETS: { label: string; rule: string }[] = [
   { label: 'Every hour', rule: 'FREQ=HOURLY;INTERVAL=1' },

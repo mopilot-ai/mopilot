@@ -1,6 +1,6 @@
 // Compaction adapter dispatch: native Codex requests and the current command of Claude Code or an ACP session.
 const { byFamily } = require('../session/contract/route.cjs');
-const { acpBindings, claudeBindings } = require('./bindings.cjs');
+const { acpBindings, claudeBindings, terminalBindings } = require('./bindings.cjs');
 const { assertCodexRef } = require('./codexRef.cjs');
 const { assertInputCurrent, carryInputGuard, guardSend } = require('../session/contract/inputGuard.cjs');
 
@@ -39,6 +39,8 @@ const BINDING = {
   codex: () => null,
   claude: () => claudeBindings().compact,
   acp: (session) => acpBindings({ commands: session.acp?.commands }).compact,
+  // the agent's own terminal takes its own compact command; MoPilot sends nothing into it (none, never Codex's own null)
+  terminal: () => terminalBindings().compact,
 };
 
 /**

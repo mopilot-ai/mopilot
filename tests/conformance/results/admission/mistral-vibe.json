@@ -1,15 +1,15 @@
 {
   "id": "mistral-vibe",
-  "version": "3.0.4",
-  "checkedAt": "2026-11-04T00:38:20.798Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Mistral Vibe 3.0.4 was installed with the vendor archive https://github.com/mistralai/mistral-vibe/releases/download/v3.0.4/vibe-acp-darwin-aarch64-3.0.4.tar.gz and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "3.1.5",
+  "checkedAt": "2026-11-28T01:37:07.409000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Mistral Vibe 3.1.5 was installed with the vendor archive https://github.com/mistralai/mistral-vibe/releases/download/v3.1.5/vibe-acp-linux-aarch64-3.1.5.tar.gz and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "@mistralai/mistral-vibe",
       "title": "Mistral Vibe",
-      "version": "3.0.4"
+      "version": "3.1.5"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -43,7 +43,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": "3.0.4",
+    "version": "3.1.5",
     "reason": "Missing API key for mistral provider."
+  },
+  "humanStep": "Sign in in the browser from Settings (browser-auth), or set MISTRAL_API_KEY, then Re-check",
+  "previous": {
+    "version": "3.0.4",
+    "checkedAt": "2026-11-04T00:38:20.798Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Mistral Vibe 3.0.4 was installed with the vendor archive https://github.com/mistralai/mistral-vibe/releases/download/v3.0.4/vibe-acp-darwin-aarch64-3.0.4.tar.gz and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "3.0.4",
+      "reason": "Missing API key for mistral provider."
+    }
   }
 }

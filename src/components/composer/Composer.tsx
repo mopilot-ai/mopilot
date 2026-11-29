@@ -71,7 +71,7 @@ import { useSlashPick } from './useSlashPick';
 import { blocked, type SlashCommand, SLASH_COMMANDS, runBang, remoteOffWhy, useSlashItems, useChatFolderHere } from './ComposerSlash';
 import { usePluginSlashItems } from '../../session/harness/pluginSkills';
 import { AttachMenu } from './ComposerMenus';
-import { ComposerModeChips } from './ComposerModeChips';
+import { ComposerModeChips, GOAL_PLACEHOLDER } from './ComposerModeChips';
 import { MomoModel, MomoPlaceholder, useMomoChat } from '../momo/useMomoChat';
 import { momoMenu, momoNames, momoTypedAsText } from '../../../shared/momoCommands.mjs';
 import { ContextBar, FullAccessBanner, VoiceBar } from './ComposerBars';
@@ -563,7 +563,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
           commandPresentation={commandPresentation}
           attachments={attachments}
           hidden={voiceOn}
-          placeholder={busyNote ?? nextStep ?? (running && !goalMode ? sendHint : momo ? momoPlaceholder : 'Do anything')}
+          placeholder={busyNote ?? nextStep ?? (goalMode ? GOAL_PLACEHOLDER : running ? sendHint : momo ? momoPlaceholder : 'Do anything')}
           disabled={busy}
           busyWhy={busyWhy}
           onChange={(value, nextAttachments, caret) => {

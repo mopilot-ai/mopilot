@@ -1,7 +1,8 @@
 // User-facing capability-health reasons shared by every settings surface; diagnostic text is never presentation copy.
 export const CAPABILITY_REASONS = Object.freeze({
   'computer.off': 'MoPilot turned computer use off for now. It comes back on its own; nothing to change here.',
-  'computer.platform': 'Computer use needs macOS.',
+  'computer.platform': 'Computer use isn’t available on this system.',
+  'computer.windows': 'Computer use isn’t built for Windows yet.',
   'computer.missing': 'Computer use is missing from this installation. Update or reinstall MoPilot.',
   'computer.build': 'Computer use isn’t available in this build.',
   'computer.start': 'Computer use couldn’t start. Try again.',

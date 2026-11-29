@@ -285,46 +285,61 @@
 .file-stale > span {
   flex: 1;
 }
-.file-editor-stack {
-  display: grid;
-  min-width: 100%;
-  width: max-content;
-}
-.file-editor.wrap .file-editor-stack {
-  width: 100%;
-}
-.file-editor-stack > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-}
-.file-editor.wrap pre,
-.file-editor.wrap .file-editor-input {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.file-editor-input {
-  margin: 0;
-  padding: 12px 8px;
-  border: 0;
-  outline: 0;
-  resize: none;
+/* the file's CodeMirror editor (src/components/panels/files/editor/): it scrolls itself, so the pane only holds it */
+.file-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: hidden;
-  background: transparent;
-  color: transparent;
-  caret-color: var(--text);
-  font-family: var(--font-mono);
-  font-size: inherit;
-  line-height: 1.55;
+}
+.file-editor[hidden] {
+  display: none;
+}
+.file-editor > .cm-editor {
+  flex: 1;
+  min-height: 0;
+}
+/* the blame gutter: the commit and author on the first line of each run, its age at the end */
+.file-editor .file-blame {
+  width: 26ch;
+  color: var(--text-3);
+  user-select: none;
+}
+.file-blame-row {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 0 10px;
   white-space: pre;
-  tab-size: 4;
 }
-.file-editor-input::selection {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
+.file-blame-who {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.file-editor-code pre {
-  tab-size: 4;
+.file-blame-age {
+  flex: none;
 }
-/* a file ending in a newline has an empty last line the editor field draws: the code under it gets one too */
-.file-editor-code code::after {
-  content: '\200b';
+/* the line under a file's code that says what its language server is doing (FileServerStatus.tsx) */
+.file-server {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border-top: 0.5px solid var(--hairline-strong);
+  font-size: var(--fs-ui);
+  color: var(--text-3);
+}
+.file-server-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-server-failed .file-server-text,
+.file-server-stopped .file-server-text {
+  color: var(--red-text);
 }

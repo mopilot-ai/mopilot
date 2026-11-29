@@ -31,6 +31,8 @@ module.exports = {
   prewarm: send('session:prewarm', 1),
   /** that send takes it: what main warmed for it, or null */
   prewarmTake: invoke('session:prewarmTake', 1),
+  /** what that warmed session's context holds before any message ({used, window, autoCompactAt}), null once it goes */
+  onPrewarmContext: on('session:prewarmContext'),
   /** this window is open: events about a message it sent come back to it */
   ready: send('session:ready'),
   /** a new chat on a basic harness: the summary the harness the chat is on writes (text, or error) */

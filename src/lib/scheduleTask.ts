@@ -176,7 +176,7 @@ export function appStatusRows(
 
 /** A recorded scheduled time, as its row in Recent runs shows it. */
 export function runRow(
-  r: { status?: string; reason?: string; catchUp?: boolean },
+  r: { status?: string; reason?: string; catchUp?: boolean; event?: { what: string } },
   chatTitle: string | null,
 ): { status: string; tone: 'ran' | 'catchup' | 'skipped' | 'failed'; detail: string } {
   if (r.status === 'failed') return { status: 'Didn’t start', tone: 'failed', detail: r.reason || 'Unknown error' };
@@ -188,6 +188,8 @@ export function runRow(
   if (r.status === 'needs-approval')
     return { status: 'Needs approval', tone: 'skipped', detail: chatTitle ?? 'It stopped at a step that needs you' };
   if (r.status === 'starting') return { status: 'Starting', tone: 'ran', detail: chatTitle ?? '' };
+  // a run the task's trigger started says which event
+  if (r.event) return { status: 'On event', tone: 'ran', detail: chatTitle ? `${r.event.what}: ${chatTitle}` : r.event.what };
   if (r.catchUp) return { status: 'Catch-up', tone: 'catchup', detail: chatTitle ?? 'A missed time, run when MoPilot opened' };
   return { status: 'Ran', tone: 'ran', detail: chatTitle ?? '' };
 }

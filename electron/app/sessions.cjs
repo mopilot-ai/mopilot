@@ -5,6 +5,7 @@ const os = require('node:os');
 const { adapterSettings } = require('../session/adapterSettings.cjs');
 const { TranscriptWriter } = require('../platform/transcriptWriter.cjs');
 const { SessionStore } = require('../session/state.cjs');
+const { mainQueueJournal } = require('../session/queueJournal.cjs');
 const { localHostFor, remoteRoutes, capsFollowHost } = require('../host/wiring.cjs');
 const { createLazyContinueInbox } = require('../host/continueInbox.cjs');
 const { remoteNotice } = require('./computerAccess.cjs');
@@ -40,6 +41,9 @@ const { OwnMcp } = require('../harness/acp/ownMcp.cjs');
 const { resolveBasic: resolveBasicBin, createHighestBasic } = require('../harness/detect.cjs');
 const { pathStatus } = require('../platform/userTools.cjs');
 const { openAdmission, NO_SAGE_MCP } = require('./acpAdmission.cjs');
+const { createPeerAvailability } = require('./peerAvailability.cjs');
+const { createTemporarySegment } = require('./temporarySegments.cjs');
+const { terminalCwdReader } = require('../harness/terminal/chats.cjs');
 const { ItemsLog } = require('../platform/chats.cjs');
 const { turnLedger } = require('../capabilities/turnEnd.cjs');
 const { callTurnThread } = require('../capabilities/contract/turnTokens.cjs');
@@ -93,6 +97,7 @@ function createChatSessions({
   let codex; // assigned at startup, before any window or IPC handler uses it
   /** @type {InstanceType<typeof ClaudeAdapter>} */
   let claudeTurns; // assigned at startup, before any window or IPC handler uses it
+  const isTemporary = createTemporarySegment(live);
   /** @type {InstanceType<typeof AcpTurns>} */
   let acpTurns; // assigned at startup, before any window or IPC handler uses it
   /** @type {InstanceType<typeof SwitchRunner>} a harness switch's segments and handoff record (electron/session/switch.cjs); assigned at startup, before any window or IPC handler uses it */
@@ -247,6 +252,7 @@ function createChatSessions({
   function openSessions() {
     // a quit sends what the chats streamed last, and writes the request ledger's last lines and the context snapshots
     app.on('before-quit', () => (streams.flushAll(), taps.flush(), turnChanges.flush()));
+    const queueJournal = mainQueueJournal(app.getPath('userData'), live, () => controller, temporarySegment);
     sessions = new SessionStore({
       ownGoal: (chatId) => codex?.ownGoalStatus(chatId),
       publish: (p) => {
@@ -256,7 +262,8 @@ function createChatSessions({
           () => controller.ref(p.chatId),
         );
         broadcastAll('session:patch', p);
-        for (const o of [live.computerUse, live.computerAccess, live.chromeRelay, live.chromePanel?.service]) o?.onSessionPatch(p);
+        queueJournal.sessionPatch(p);
+        for (const o of [live.computerUse, live.computerAccess, live.chromeRelay, live.chromePanel?.service, taps]) o?.onSessionPatch(p);
         // ChatController.onFinished is taken over by PeerRuntime, so a turn's end is read from the patches
         turnEnds.sessionPatch(p);
       },
@@ -432,6 +439,7 @@ function createChatSessions({
         }),
     });
     new TurnSnapshots({ changes: turnChanges, state: sessions, ...appWindows.turnDiffSink }).attach(controller);
+    queueJournal.restoreInto(controller);
     live.host = localHostFor({ live, controller, sessions, claudeTurns });
     capsService = new CapsService({
       ref: (chatId) => controller.ref(chatId),
@@ -503,50 +511,18 @@ function createChatSessions({
     peerNotices.start(peerRuntime.service.data);
     setInterval(() => codex.releaseIdle(), 2_000).unref();
   }
-  /**
-   * Each family's temporary native sessions (kept off disk): a basic harness never runs one (a temporary chat picked
-   * there runs on Claude Code).
-   * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (ref: { id: string, key: string }) => boolean>}
-   */
-  const TEMPORARY = {
-    codex: (ref) => !!codex.meta.get(ref.id)?.ephemeral,
-    claude: (ref) => !!claudeTurns.sessions.get(ref.key)?.ephemeral,
-    acp: () => false,
-  };
-  /** Whether a chat's segment (its NativeRef) is a temporary native session. */
+  /** Whether a chat's segment (its NativeRef) is a temporary native session (a declaration: main's wiring above takes it first). */
   function temporarySegment(ref) {
-    return byFamily(TEMPORARY, ref.kind)(ref);
+    return isTemporary(ref);
   }
-  /**
-   * The login a first-tier chat runs on, to check before a peer message is delivered to it; a basic harness's is its
-   * admission (signed in, or not usable).
-   */
-  const firstTierLogin = (own) => (ref, record) => {
-    const instances = live.identity?.instances(ref.kind) ?? [];
-    const pinned = own(ref, record);
-    const selected = pinned ? instances.find((i) => i.account === pinned) : instances.find((i) => i.active);
-    return !selected || selected.status !== 'ok' ? 'login_required' : null;
-  };
-  /**
-   * Why a peer message can't be delivered to a chat's harness now, by family, or null when it can.
-   * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (ref: { kind: string, id: string }, record: any) => string | null | Promise<string | null>>}
-   */
-  const PEER_AVAILABILITY = {
-    codex: firstTierLogin((ref) => live.accounts.pins.get(ref.id)?.id),
-    claude: firstTierLogin((_ref, record) => claudeTurns.pickedLogin(record.id)),
-    // checked again when it reads signed out (it may have been signed in elsewhere since), and waited for while checked
-    acp: async (ref) => {
-      const admission = await acpAdmission?.current(String(parseKind(ref.kind)?.basic), { again: true });
-      if (admission?.state === 'admitted') return null;
-      return admission?.state === 'signin' ? 'login_required' : 'harness_unavailable';
-    },
-  };
+  const PEER_AVAILABILITY = createPeerAvailability({ live, claudeTurns: () => claudeTurns, admission: () => acpAdmission });
   const { peerProject, chatProject } = createChatProjects({
     chats: () => live.chats,
     codexCwd: (id) => codex.folderOf(id),
     claudeCwd: (ref) => claudeTurns.cwdOf(ref),
     acpCwd: (key) => acpTurns.sessions.get(key)?.cwd,
     acpHistory: (key) => acpHost.history(key),
+    terminalCwd: terminalCwdReader(live),
   });
   function peerNativeReader() {
     return createPeerNativeReader({

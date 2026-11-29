@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 // @ts-ignore: plain ESM without declarations
 import { createMomoHome } from '../../../host/src/momoHome.mjs';
+// @ts-ignore: plain ESM without declarations
+import { createEntitlementGate } from '../../../host/src/momoEntitlementGate.mjs';
 // @ts-ignore
 import { createMomoMove } from '../../../host/src/momoMove.mjs';
 // @ts-ignore
@@ -15,7 +17,8 @@ export const A = { homeId: 'home-aaaa-1111', name: 'Studio' };
 export const B = { homeId: 'home-bbbb-2222', name: 'Mac mini' };
 
 /** One Host's MoMo: its own data folder, its own Host key and its own MoMo data key, as `momoHomeFor` makes them. */
-export async function host(t: any, id: { homeId: string; name: string }, { granted = true } = {}) {
+/** `gated`: with the entitlement gate the serve entry gives a Host (mode off, no key: a grant is the client's word until a signed one is taken). */
+export async function host(t: any, id: { homeId: string; name: string }, { granted = true, gated = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'momo-move-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const clock = { at: 1_700_000_000_000, now: () => clock.at };
@@ -29,6 +32,7 @@ export async function host(t: any, id: { homeId: string; name: string }, { grant
     clock,
     isMomoChat: (c: string) => c === 'momo-chat',
     report: () => undefined,
+    ...(gated ? { entitlement: createEntitlementGate({ hostId: id.homeId, keys: [], mode: 'off', now: clock.now }) } : {}),
   });
   home.move = createMomoMove({ home });
   if (granted) await home.grant({ account: 'a1', features: MOMO });

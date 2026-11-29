@@ -22,6 +22,9 @@ import { useHostMachines } from '../../../lib/hostMachines';
 import { THIS_MAC, agentIdOf, machineRunWith } from '../../../lib/scheduleMachine';
 import { SchedSelect, Toggle } from './controls';
 import { RunsOnField } from './RunsOnField';
+import { TriggerField } from './TriggerField';
+import { STARTS_CHOICES, cleanTrigger, draftProblem, startsOf, type Starts } from '../../../lib/triggerDraft';
+import type { Trigger } from '../../../../shared/trigger.mjs';
 
 type Repeat = 'interval' | 'daily' | 'weekdays' | 'weekly' | 'custom';
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
@@ -85,7 +88,11 @@ export function ScheduleDialog({
   const [hostFolder, setHostFolder] = useState(initialHost === THIS_MAC ? '' : (initial.cwds?.[0] ?? ''));
   const onMachine = runsOn !== THIS_MAC;
   const machine = machines.find((m) => m.id === runsOn);
-  const p0 = parseRule(initial.rrule);
+  const p0 = parseRule(initial.rrule ?? '');
+  // what starts it: its schedule, an event (its trigger), or both
+  const [starts, setStarts] = useState<Starts>(startsOf(initial));
+  const [trigger, setTrigger] = useState<Trigger>(initial.trigger ?? { kind: 'github.check-failed' });
+  const triggerProblem = starts === 'schedule' ? null : draftProblem(trigger);
   const [harness, setHarness] = useState<RunWith>(runWithOf(initial));
   const [computer, setComputer] = useState(computerAllowed(initial));
   const [onApproval, setOnApproval] = useState<OnApproval>(approvalOf(initial));
@@ -95,7 +102,7 @@ export function ScheduleDialog({
   const [day, setDay] = useState(p0.day);
   const [every, setEvery] = useState(p0.every);
   const [unit, setUnit] = useState(p0.unit);
-  const [custom, setCustom] = useState(initial.rrule);
+  const [custom, setCustom] = useState(initial.rrule ?? '');
   const [advanced, setAdvanced] = useState(false);
   const [local, setLocal] = useState((initial.execution_environment ?? 'local') === 'local');
   const [newChat, setNewChat] = useState(initial.id ? initial.kind !== 'heartbeat' : false);
@@ -156,7 +163,9 @@ export function ScheduleDialog({
       ...initial,
       name: initial.name || prefixCodePoints(prompt.split('\n')[0], 60),
       prompt,
-      rrule: rule,
+      // a task only an event starts has no schedule; a task with a trigger is MoPilot's alone (shared/scheduleTask.mjs)
+      rrule: starts === 'event' ? undefined : rule,
+      trigger: starts === 'schedule' ? undefined : cleanTrigger(trigger),
       kind: newChat ? 'cron' : 'heartbeat',
       execution_environment: local ? 'local' : 'worktree',
       model: model || undefined,
@@ -191,70 +200,81 @@ export function ScheduleDialog({
         />
         <div className="sched-card">
           <div className="sched-field">
-            <span>Repeat</span>
-            <SchedSelect
-              label="Repeat schedule"
-              value={repeat}
-              options={[
-                ['interval', 'Interval'],
-                ['daily', 'Daily'],
-                ['weekdays', 'Weekdays'],
-                ['weekly', 'Weekly'],
-                ['custom', 'Custom'],
-              ]}
-              onChange={(v) => setRepeat(v as Repeat)}
-            />
+            <span>Starts</span>
+            <SchedSelect label="Starts" value={starts} options={STARTS_CHOICES} onChange={(v) => setStarts(v as Starts)} />
           </div>
-          {repeat === 'interval' ? (
+          {starts !== 'schedule' && <TriggerField value={trigger} onChange={setTrigger} problem={triggerProblem} />}
+        </div>
+        {starts !== 'event' && (
+          <div className="sched-card">
             <div className="sched-field">
-              <span>Every</span>
-              <span className="sched-inline">
-                <input
-                  className="text-input slim num"
-                  type="number"
-                  min={1}
-                  value={every}
-                  onChange={(e) => setEvery(Number(e.target.value) || 1)}
-                />
-                <SchedSelect
-                  label="Unit"
-                  value={unit}
-                  options={[
-                    ['HOURLY', 'hours'],
-                    ['MINUTELY', 'minutes'],
-                  ]}
-                  onChange={setUnit}
-                />
-              </span>
+              <span>Repeat</span>
+              <SchedSelect
+                label="Repeat schedule"
+                value={repeat}
+                options={[
+                  ['interval', 'Interval'],
+                  ['daily', 'Daily'],
+                  ['weekdays', 'Weekdays'],
+                  ['weekly', 'Weekly'],
+                  ['custom', 'Custom'],
+                ]}
+                onChange={(v) => setRepeat(v as Repeat)}
+              />
             </div>
-          ) : repeat === 'custom' ? (
-            <div className="sched-field">
-              <span>Rule</span>
-              <input className="text-input slim wide mono" value={custom} onChange={(e) => setCustom(e.target.value)} />
-            </div>
-          ) : (
-            <>
-              {repeat === 'weekly' && (
-                <div className="sched-field">
-                  <span>Day</span>
-                  <SchedSelect label="Day" value={day} options={DAYS.map((d) => [d, DAY_LABEL[d]])} onChange={setDay} />
-                </div>
-              )}
+            {repeat === 'interval' ? (
               <div className="sched-field">
-                <span>Time</span>
-                <SchedSelect
-                  label="Time"
-                  value={String(time)}
-                  options={Array.from(
-                    { length: 96 },
-                    (_, i) => [String(i * 15), fmtTime(Math.floor(i / 4), (i % 4) * 15)] as [string, string],
-                  )}
-                  display={`${fmtTime(h, m)} ${tzAbbr()}`}
-                  onChange={(v) => setTime(Number(v))}
-                />
+                <span>Every</span>
+                <span className="sched-inline">
+                  <input
+                    className="text-input slim num"
+                    type="number"
+                    min={1}
+                    value={every}
+                    onChange={(e) => setEvery(Number(e.target.value) || 1)}
+                  />
+                  <SchedSelect
+                    label="Unit"
+                    value={unit}
+                    options={[
+                      ['HOURLY', 'hours'],
+                      ['MINUTELY', 'minutes'],
+                    ]}
+                    onChange={setUnit}
+                  />
+                </span>
               </div>
-            </>
-          )}
+            ) : repeat === 'custom' ? (
+              <div className="sched-field">
+                <span>Rule</span>
+                <input className="text-input slim wide mono" value={custom} onChange={(e) => setCustom(e.target.value)} />
+              </div>
+            ) : (
+              <>
+                {repeat === 'weekly' && (
+                  <div className="sched-field">
+                    <span>Day</span>
+                    <SchedSelect label="Day" value={day} options={DAYS.map((d) => [d, DAY_LABEL[d]])} onChange={setDay} />
+                  </div>
+                )}
+                <div className="sched-field">
+                  <span>Time</span>
+                  <SchedSelect
+                    label="Time"
+                    value={String(time)}
+                    options={Array.from(
+                      { length: 96 },
+                      (_, i) => [String(i * 15), fmtTime(Math.floor(i / 4), (i % 4) * 15)] as [string, string],
+                    )}
+                    display={`${fmtTime(h, m)} ${tzAbbr()}`}
+                    onChange={(v) => setTime(Number(v))}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        <div className="sched-card">
           {(machines.length > 0 || onMachine) && (
             <RunsOnField
               machines={machines}
@@ -364,7 +384,7 @@ export function ScheduleDialog({
           <button className="btn-pill soft lg" onClick={onCancel}>
             Cancel
           </button>
-          <button className="btn-white lg" disabled={!prompt.trim() || (onMachine && !hostFolder)} onClick={save}>
+          <button className="btn-white lg" disabled={!prompt.trim() || (onMachine && !hostFolder) || !!triggerProblem} onClick={save}>
             {initial.id ? 'Save' : 'Create'}
           </button>
         </div>

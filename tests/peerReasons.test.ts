@@ -15,14 +15,16 @@ function emitted() {
     .filter((f) => /^peer.*\.cjs$/.test(f))
     .flatMap((f) => codes(fs.readFileSync(`electron/session/${f}`, 'utf8')));
   const sessions = fs.readFileSync('electron/app/sessions.cjs', 'utf8');
-  const availability = /const PEER_AVAILABILITY = \{[\s\S]*?\n {2}\};/.exec(sessions)?.[0] ?? '';
+  // each family's availability is its own module; the terminal turn adapter declares why it has no peer capability
+  const availability = fs.readFileSync('electron/app/peerAvailability.cjs', 'utf8');
+  const adapters = fs.readFileSync('electron/harness/terminalTurns.cjs', 'utf8');
   const wiring = /new PeerRuntime\(\{[\s\S]*?\n {4}\}\);/.exec(sessions)?.[0] ?? '';
-  assert.ok(availability && wiring, 'the peer wiring in electron/app/sessions.cjs moved: update this test');
+  assert.ok(wiring && sessions.includes('createPeerAvailability('), 'the peer wiring in electron/app/sessions.cjs moved: update this test');
   const controller = /onDispatchResult\?\.\(\{ chatId, item, result: \{ started: false, blocked: off[^}]*\}/.exec(
     fs.readFileSync('electron/session/controller.cjs', 'utf8'),
   )?.[0];
   assert.ok(controller, "the turned-off start's result in electron/session/controller.cjs moved: update this test");
-  return new Set([...peer, ...codes(availability), ...codes(wiring), ...codes(controller)]);
+  return new Set([...peer, ...codes(availability), ...codes(adapters), ...codes(wiring), ...codes(controller)]);
 }
 
 test('every reason code main gives for peer messaging has a line', () => {
@@ -31,7 +33,7 @@ test('every reason code main gives for peer messaging has a line', () => {
   const missing = [...all].filter((code) => !Object.hasOwn(PEER_REASONS, code));
   assert.deepEqual(missing, [], 'add a line to shared/peerReasons.mjs for each');
   // the turned-off harness, the receiving chat's sign-in and the tool channel all arrive as codes
-  for (const code of ['harness_turned_off', 'login_required', 'tool_bridge_disabled', 'adapter_capability_unavailable'])
+  for (const code of ['harness_turned_off', 'login_required', 'tool_bridge_disabled', 'adapter_capability_unavailable', 'terminal_chat'])
     assert.ok(all.has(code), code);
 });
 

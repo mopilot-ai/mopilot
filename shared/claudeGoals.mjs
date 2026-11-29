@@ -48,6 +48,11 @@ export function parseClaudeGoalMessage(m) {
     const set = /^\s*Goal set: ([\s\S]+?)\s*$/.exec(textOf(m.message?.content));
     return set ? { kind: 'set', condition: set[1] } : null;
   }
+  // the CLI clears a goal itself when a turn ends on an error it can't retry (no goal_status says why)
+  if (m.type === 'system' && m.subtype === 'informational' && typeof m.content === 'string') {
+    const r = /^Goal cleared after an unrecoverable error \(([^)]*)\)/.exec(m.content.trim());
+    return r ? { kind: 'error', reason: r[1].trim() } : null;
+  }
   const out = claudeLocalOutput(m);
   if (out != null) {
     const t = out.trim();
@@ -103,20 +108,43 @@ export function reduceClaudeGoal(goal, e, ctx) {
     case 'cleared':
     case 'none':
       return goal && (goal.status === 'active' || goal.status === 'stopped') ? null : undefined;
+    case 'error':
+      // the CLI has already let go of it: Resume sets it again
+      if (goal?.status !== 'active') return undefined;
+      return { ...stoppedAt(goal, ctx.now), stopReason: { kind: 'error', detail: e.reason || null } };
   }
   return undefined;
 }
 
+/** A goal that ended now: its time is the wall time since it was set, as the CLI times it (an old snapshot may lack one). */
+function stoppedAt(goal, now, status = 'stopped') {
+  const next = { ...goal, status, updatedAt: now };
+  if (Number.isFinite(goal.createdAt)) next.timeUsedSeconds = Math.max(0, Math.round(now - goal.createdAt));
+  return next;
+}
+
 /**
  * The goal when a turn that ran its loop ends: complete if the transcript's last check says it was
- * met, stopped otherwise (or when the transcript can't be read). Goals Sage paused keep their state.
+ * met, stopped otherwise (or when the transcript can't be read), and stopped as impossible when the
+ * check judged it can't be met. The record's time and tokens replace Sage's estimate. Goals Sage
+ * paused keep their state.
  */
 export function claudeGoalAfterTurn(goal, status, now) {
   if (!goal || goal.status !== 'active') return undefined;
-  const met = !!status?.met && (!status.condition || status.condition === goal.objective);
+  const ours = !status?.condition || status.condition === goal.objective;
+  const met = !!status?.met && ours;
+  const impossible = !!status?.failed && ours;
   const c = goal.claude ?? { iterations: 0, lastReason: null, limit: null };
-  return { ...goal, status: met ? 'complete' : 'stopped', updatedAt: now, claude: { ...c, lastReason: status?.reason ?? c.lastReason } };
+  const next = { ...stoppedAt(goal, now, met ? 'complete' : 'stopped'), claude: { ...c, lastReason: status?.reason ?? c.lastReason } };
+  if ((met || impossible) && status.durationMs != null) next.timeUsedSeconds = Math.round(status.durationMs / 1000);
+  if ((met || impossible) && status.tokens != null) next.tokensUsed = status.tokens;
+  // the CLI's count includes the check that ended it
+  if ((met || impossible) && status.iterations != null) next.claude.iterations = Math.max(c.iterations, status.iterations);
+  if (impossible) next.stopReason = { kind: 'impossible', detail: status.reason ?? null };
+  return next;
 }
+
+const count = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 
 /** The goal attachment a decoded transcript record actually carries. */
 export function goalStatusAttachment(record) {
@@ -131,12 +159,21 @@ export function lastGoalStatus(jsonl) {
     const parsed = parseJsonRecord(lines[i]);
     if (!parsed.ok) continue;
     const a = goalStatusAttachment(parsed.record);
-    if (a)
-      return {
-        met: !!a.met && (a.condition === undefined || a.condition === null || typeof a.condition === 'string'),
+    if (a) {
+      const validCondition = a.condition === undefined || a.condition === null || typeof a.condition === 'string';
+      const out = {
+        // a sentinel record marks a goal cleared (by /goal clear or an error), not met: the CLI reads it so too
+        met: !!a.met && !a.sentinel && validCondition,
         condition: typeof a.condition === 'string' ? a.condition : undefined,
         reason: typeof a.reason === 'string' ? a.reason : undefined,
       };
+      if (a.failed === true && !a.met && validCondition) out.failed = true;
+      for (const key of ['iterations', 'durationMs', 'tokens']) {
+        const v = count(a[key]);
+        if (v !== undefined) out[key] = v;
+      }
+      return out;
+    }
   }
   return null;
 }
@@ -167,9 +204,25 @@ export function canExtendClaudeGoal(goal) {
   return !!goal?.claude && goal.status === 'budgetLimited';
 }
 
-/** The goal as "10 more rounds" restarts it: active, the count back at zero, the limit the extra rounds. */
+/**
+ * The goal as Resume or "10 more rounds" restarts it: active, set again now (as the CLI's "Goal set" will say), its
+ * count back at zero with the given limit, and nothing left of why it stopped.
+ */
+export function claudeGoalRestarted(goal, now, limit) {
+  const { stopReason: _, ...rest } = goal;
+  return {
+    ...rest,
+    status: 'active',
+    createdAt: now,
+    updatedAt: now,
+    timeUsedSeconds: 0,
+    claude: { iterations: 0, lastReason: null, limit },
+  };
+}
+
+/** The goal as "10 more rounds" restarts it: the limit the extra rounds. */
 export function claudeGoalExtended(goal, now) {
-  return { ...goal, status: 'active', updatedAt: now, claude: { iterations: 0, lastReason: null, limit: CLAUDE_GOAL_EXTRA_ROUNDS } };
+  return claudeGoalRestarted(goal, now, CLAUDE_GOAL_EXTRA_ROUNDS);
 }
 
 /**

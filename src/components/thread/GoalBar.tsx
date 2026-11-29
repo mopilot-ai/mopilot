@@ -13,24 +13,29 @@ import {
   canResumeClaudeGoal,
   claudeGoalDetail,
   claudeGoalStatusText,
-  claudeGoalTurns,
 } from '../../lib/claudeGoals';
 import { useSessions } from '../../store/session/useSession';
 import { goalBarDetail } from '../../lib/goalBarDetail';
 import type { ChatGoal } from '../../store/types';
 import { errorText } from '../../lib/ignored';
-import { formatDuration } from '../../lib/format';
+import { formatDuration, formatTokens } from '../../lib/format';
 import type { GoalClock } from '../../lib/goalClock';
 import { useGoalElapsed } from '../../lib/useGoalElapsed';
 import { Popover } from '../ui/Popover';
 
 const PAUSED_AT_QUIT = 'Paused when MoPilot quit';
 
+/** A stopped goal's status when the harness said why it stopped short. */
+function stopStatus(goal: ChatGoal): string | null {
+  if (goal.status !== 'stopped' || !goal.stopReason) return null;
+  return goal.stopReason.kind === 'impossible' ? "Can't be met" : 'Stopped after an error';
+}
+
 /** The status label, detail line and which buttons to draw, from the goal alone. */
 export function goalBarView(goal: ChatGoal) {
   const claude = !!goal.claude;
   return {
-    status: claude ? claudeGoalStatusText(goal) : goal.pausedAtQuit ? PAUSED_AT_QUIT : goalStatusLabel(goal.status),
+    status: stopStatus(goal) ?? (claude ? claudeGoalStatusText(goal) : goal.pausedAtQuit ? PAUSED_AT_QUIT : goalStatusLabel(goal.status)),
     detail: goalBarDetail(goal, { codex: goalBudgetLabel, claude: claudeGoalDetail }),
     canPause: goal.status === 'active',
     // at Sage's round limit the bar offers "10 more rounds" instead of a plain Resume
@@ -40,8 +45,8 @@ export function goalBarView(goal: ChatGoal) {
   };
 }
 
-/** A Claude goal's end is only visible in the bar (the CLI keeps no goal once met), so it stays until cleared. */
-export const goalShown = (goal: ChatGoal | null | undefined): goal is ChatGoal => !!goal && !(goal.status === 'complete' && !goal.claude);
+/** A met goal leaves the pill on every harness: the line its end left in the chat says so (electron/session/goalOutcomeNotes.cjs). */
+export const goalShown = (goal: ChatGoal | null | undefined): goal is ChatGoal => !!goal && goal.status !== 'complete';
 
 /** Keep seconds visible even after an hour, so a long-running goal still visibly ticks. */
 function goalDuration(seconds: number): string {
@@ -50,33 +55,44 @@ function goalDuration(seconds: number): string {
   return whole < 3600 ? duration : `${duration} ${whole % 60}s`;
 }
 
+/** A goal that stopped at a limit or short of its condition, which the user has to act on: drawn in the limit tone. */
+const SHORT: ReadonlySet<ChatGoal['status']> = new Set(['budgetLimited', 'blocked', 'usageLimited']);
+const atLimit = (goal: ChatGoal) => SHORT.has(goal.status) || !!goal.stopReason;
+
 /**
- * The pill's short progress, never the words "Goal" or "Active" (a shown goal is the chat's goal): a running Codex goal's
- * time, a running Claude goal's turns, else where it stopped. `tone` mutes the icon of a goal that is not running.
+ * The pill's short progress, never the words "Goal" or "Active" (a shown goal is the chat's goal): a running goal's
+ * time on every harness, as Claude Code's own indicator and Codex show it (a Claude goal's rounds are in the card),
+ * else where it stopped. `tone` mutes the icon of a goal that is not running and marks one that stopped short.
  */
 export function goalPillView(
   goal: ChatGoal,
   timeUsedSeconds = goal.timeUsedSeconds || 0,
 ): { text: string; tone: 'running' | 'muted' | 'limit'; label: string } {
   if (goal.status === 'active') {
-    if (goal.claude) {
-      const turns = claudeGoalTurns(goal);
-      return { text: turns, tone: 'running', label: `Goal, ${turns}` };
-    }
     const elapsed = goalDuration(timeUsedSeconds);
     return { text: elapsed, tone: 'running', label: `Goal, running for ${elapsed}` };
   }
-  if (canExtendClaudeGoal(goal)) return { text: 'Round limit reached', tone: 'limit', label: 'Goal, Round limit reached' };
-  const text = goal.status === 'paused' ? 'Paused' : goalBarView(goal).status;
-  return { text, tone: 'muted', label: `Goal, ${text}` };
+  const text = canExtendClaudeGoal(goal) ? 'Round limit reached' : goal.status === 'paused' ? 'Paused' : goalBarView(goal).status;
+  return { text, tone: atLimit(goal) ? 'limit' : 'muted', label: `Goal, ${text}` };
 }
 
-/** The card's muted line: a Claude goal's rounds or who holds it; a Codex goal's stop and time used. */
+/**
+ * The card's muted line: how long the goal ran, a Claude goal's rounds or who holds it, a Codex goal's stop, and the
+ * tokens used when no budget line says them.
+ */
 export function goalCardSummary(goal: ChatGoal, timeUsedSeconds = goal.timeUsedSeconds): string | null {
-  if (goal.claude) return claudeGoalDetail(goal);
-  const status = goal.status === 'active' ? null : goalBarView(goal).status;
   const elapsed = timeUsedSeconds > 0 ? `${goalDuration(timeUsedSeconds)} elapsed` : null;
-  return [status, elapsed].filter(Boolean).join(' · ') || null;
+  const tokens = goal.tokensUsed > 0 && goal.tokenBudget == null ? `${formatTokens(goal.tokensUsed)} tokens used` : null;
+  const first = goal.claude ? claudeGoalDetail(goal) : goal.status === 'active' ? null : goalBarView(goal).status;
+  return [first, elapsed, tokens].filter(Boolean).join(' · ') || null;
+}
+
+/** The card's line on why the goal stopped short, or the goal check's last word while it runs. */
+export function goalCardReason(goal: ChatGoal): string | null {
+  if (goal.stopReason?.detail)
+    return goal.stopReason.kind === 'impossible' ? `Why: ${goal.stopReason.detail}` : `Error: ${goal.stopReason.detail}`;
+  if (goal.stopReason?.kind === 'error') return 'Resume to set the goal again';
+  return goal.claude?.lastReason ? `Last check: ${goal.claude.lastReason}` : null;
 }
 
 function GoalIcon() {
@@ -152,6 +168,7 @@ function GoalCard({ threadId, goal, timeUsedSeconds }: { threadId: string; goal:
   const [saving, setSaving] = useState(false);
   const v = goalBarView(goal);
   const summary = goalCardSummary(goal, timeUsedSeconds);
+  const reason = goalCardReason(goal);
   const budget = goalBudgetLabel(goal);
   // the card renders at the end of the page, so the keyboard moves into it when it opens
   const ref = useRef<HTMLDivElement>(null);
@@ -262,18 +279,21 @@ function GoalCard({ threadId, goal, timeUsedSeconds }: { threadId: string; goal:
         </div>
       )}
       {summary && <div className="goal-card-summary">{summary}</div>}
-      {goal.claude?.lastReason && <div className="goal-card-summary">Last check: {goal.claude.lastReason}</div>}
+      {reason && <div className="goal-card-summary goal-card-reason">{reason}</div>}
       {budget && <div className="goal-budget">{budget}</div>}
     </div>
   );
 }
 
-/** A chat row's marker in the sidebar: the chat has a goal that is not finished (only for chats this window already follows). */
+/**
+ * A chat row's marker in the sidebar: the chat has a goal that is not finished (only for chats this window already
+ * follows), in the pill's tone: running, stopped by the user, or stopped short and waiting on them.
+ */
 export function GoalMark({ threadId }: { threadId: string }) {
   const goal = useSessions((s) => s.sessions[threadId]?.goal);
-  if (!goal || goal.status === 'complete') return null;
+  if (!goalShown(goal)) return null;
   return (
-    <span className="row-goal" title={`Goal · ${goalBarView(goal).status}: ${goal.objective}`}>
+    <span className="row-goal" data-tone={goalPillView(goal).tone} title={`Goal · ${goalBarView(goal).status}: ${goal.objective}`}>
       <Target size={12} strokeWidth={1.8} />
     </span>
   );

@@ -6,7 +6,9 @@ import { ACP_CATALOG, ACP_PUBLIC_IDS, catalogResume, registerRegistryAgents } fr
 import type { NativeAcpDescriptor } from '../../shared/harnessCatalog.mjs';
 import { acpSessionOf } from './acpSessions';
 import type { HarnessKind, StaticInfo } from './adapter';
-import { HARNESS_LABEL, acpHarnessOf, cliSessionId, isAcpThread } from './types';
+import { HARNESS_LABEL, acpHarnessOf, cliSessionId, isAcpThread, isTerminalThread } from './types';
+import { terminalLabelOf } from './terminalLabels';
+import { parseTerminalKey } from '../../shared/terminalAgents.mjs';
 import { ownerOf } from './ownership';
 import { hostFamilyOfHarness } from '../../shared/host/chatIds.mjs';
 
@@ -82,8 +84,13 @@ export function registerInstalledRegistryHarnesses(list: { descriptor?: NativeAc
   for (const descriptor of registerRegistryAgents(agents)) REGISTRY[`acp:${descriptor.id}`] = basic(descriptor);
 }
 
-/** The registry key of the harness a native session belongs to: 'codex', 'claude' or 'acp:<id>'. */
-export const harnessKindOf = (nativeId: string): string => (isAcpThread(nativeId) ? `acp:${acpHarnessOf(nativeId)}` : ownerOf(nativeId));
+/** The registry key of the harness a native session belongs to: 'codex', 'claude', 'acp:<id>' or 'terminal:<agent>'. */
+export const harnessKindOf = (nativeId: string): string =>
+  isTerminalThread(nativeId)
+    ? `terminal:${parseTerminalKey(nativeId)?.agent ?? ''}`
+    : isAcpThread(nativeId)
+      ? `acp:${acpHarnessOf(nativeId)}`
+      : ownerOf(nativeId);
 /** Codex's thread projectId is native; Claude and ACP carry the local project id. */
 export const threadProjectIdField = (nativeId: string): 'id' | 'codexId' => (harnessKindOf(nativeId) === 'codex' ? 'codexId' : 'id');
 const resumeIn = (kind: string, id: string): string | null => (id ? (REGISTRY[kind]?.resumeCommand(id) ?? null) : null);
@@ -101,7 +108,10 @@ export const resumeCommandFor = (nativeId: string): string | null => {
 };
 /** What the harness a native session belongs to is called ('Codex', 'Claude Code', 'Kimi Code'). */
 export const harnessLabelOf = (nativeId: string): string =>
-  hostFamilyLabel(acpHarnessOf(nativeId) ?? '') ?? REGISTRY[harnessKindOf(nativeId)]?.label ?? (acpHarnessOf(nativeId) || 'Assistant');
+  terminalLabelOf(nativeId) ??
+  hostFamilyLabel(acpHarnessOf(nativeId) ?? '') ??
+  REGISTRY[harnessKindOf(nativeId)]?.label ??
+  (acpHarnessOf(nativeId) || 'Assistant');
 /** The agent a chat's ACP harness name stands for when it runs Claude Code or Codex on a machine ('host-claude' is Claude Code), else null. */
 export const hostFamilyLabel = (harness: string): string | null => {
   const family = hostFamilyOfHarness(harness);

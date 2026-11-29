@@ -1,9 +1,9 @@
 {
   "id": "grok",
-  "version": null,
-  "checkedAt": "2026-11-04T00:37:37.011Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Grok was installed with npm install -g @xai-official/grok and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.0.92",
+  "checkedAt": "2026-11-28T01:37:07.322000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Grok 1.0.92 was installed with npm install -g @xai-official/grok and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": null,
@@ -39,7 +39,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": null,
+    "version": "1.0.92",
     "reason": "Sign in to Grok first"
+  },
+  "humanStep": "Sign in with Grok (grok.com) from Settings, then Re-check",
+  "previous": {
+    "version": null,
+    "checkedAt": "2026-11-04T00:37:37.011Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Grok was installed with npm install -g @xai-official/grok and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": null,
+      "reason": "Sign in to Grok first"
+    }
   }
 }

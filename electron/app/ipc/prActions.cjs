@@ -1,11 +1,11 @@
 // Create and merge a chat's pull request from a window's click: window-only IPC (no agent tool), one action per chat, bound to the chat's scope.
-const { draftPullRequest, createPullRequest } = require('../../platform/prCreate.cjs');
-const { mergePullRequest } = require('../../platform/prMerge.cjs');
+const { providerOfFolder, providerOfUrl } = require('../../platform/codeHost/index.cjs');
 
 const CHANGED = 'The chat or its pull request changed. Try again.';
 
 /**
- * The same service for every harness: the chat's folder comes from its current adapter, GitHub from the shared queue.
+ * The same service for every harness: the chat's folder comes from its current adapter, its code host from the folder's
+ * origin (create) or the PR's link (merge), GitHub CLI from the shared queue.
  * These are deliberately not registered as capabilities: a merge and a new pull request need the user's own click.
  */
 function registerPrActions(ipcMain, { live, monitor, run, scope, validWindow, github, configure, worktreeInfo }) {
@@ -47,14 +47,19 @@ function registerPrActions(ipcMain, { live, monitor, run, scope, validWindow, gi
   const queued = (cmd, args, opts) => (cmd === 'gh' ? github(() => run(cmd, args, opts)) : run(cmd, args, opts));
   const draft = async (id) => {
     const { cwd, current } = await capture(id);
-    const result = await draftPullRequest(run, cwd, { sourceBranch: worktreeInfo(cwd)?.sourceBranch, stackParent: stackParent(id) });
+    const at = await providerOfFolder(run, cwd);
+    const result = await at.host.draftPullRequest(at.run, cwd, {
+      sourceBranch: worktreeInfo(cwd)?.sourceBranch,
+      stackParent: stackParent(id),
+    });
     if (!current()) throw new Error(CHANGED);
     return result;
   };
   const create = (id, input) =>
     exclusive(id, async () => {
       const { cwd, current } = await capture(id);
-      const result = await createPullRequest(queued, cwd, input);
+      const at = await providerOfFolder(queued, cwd);
+      const result = await at.host.createPullRequest(at.run, cwd, input);
       if (result.status !== 'created' && result.status !== 'exists') return result;
       // the pull request exists on GitHub whatever happened here; it binds only to the chat that asked, as it was
       if (!current()) return { ...result, bound: false };
@@ -69,7 +74,8 @@ function registerPrActions(ipcMain, { live, monitor, run, scope, validWindow, gi
   const merge = (id, url, head) =>
     exclusive(id, async () => {
       const { cwd, current } = await capture(id, url);
-      const result = await github(() => mergePullRequest(run, cwd, url, head, current));
+      const host = providerOfUrl(url);
+      const result = await github(() => host.mergePullRequest(run, cwd, url, head, current));
       // merged or refused, the rows then show GitHub's answer rather than the read the click was made on; the click's
       // own answer does not wait for that read (its stack, its comments, a follow-up it may start)
       if (current()) void monitor.refresh(id, true);

@@ -39,8 +39,11 @@ function controller(owner: any) {
   return { c, state };
 }
 
-/** Starts one turn of the family in /work through its production path; the native key it runs on. */
-const START: Record<string, (owner: any) => Promise<string>> = {
+/**
+ * Starts one turn of the family in /work through its production path; the native key it runs on. null: the family runs
+ * no MoPilot turn at all (a terminal chat's agent takes what is typed in its own terminal), which its test checks instead.
+ */
+const START: Record<string, ((owner: any) => Promise<string>) | null> = {
   codex: async (owner) => {
     const { a } = setup({}, { turnChanges: owner });
     a.hold('native', thread('native', { preview: 'existing' }));
@@ -58,13 +61,19 @@ const START: Record<string, (owner: any) => Promise<string>> = {
     c.onAcpEvent({ key: 'acp:kimi:acp1', kind: 'turnStart', turnId: 'at-p1', cwd: '/work' });
     return 'acp:kimi:acp1';
   },
+  terminal: null,
 };
+const { TERMINAL_TURNS } = require('../electron/harness/terminalTurns.cjs');
 
 test('every harness family has a turn start in the snapshot matrix', () => {
   assert.deepEqual(Object.keys(START).sort(), Object.keys(MAIN_TRAITS).sort());
 });
 
-for (const family of Object.keys(MAIN_TRAITS)) {
+test('terminal: it starts no turn, so there is nothing to snapshot', async () => {
+  assert.equal((await TERMINAL_TURNS.startTurn()).started, false);
+});
+
+for (const family of Object.keys(MAIN_TRAITS).filter((f) => START[f] !== null)) {
   test(`${family}: a turn snapshots its folder on the shared TurnChanges`, async () => {
     const begun: [string, string][] = [];
     const owner = {
@@ -92,7 +101,7 @@ test('main builds TurnChanges in one place only', () => {
   assert.deepEqual(builds, [join('electron', 'session', 'turnSnapshots.cjs')]);
 });
 
-function defined<T>(value: T | undefined): T {
+function defined<T>(value: T | null | undefined): T {
   assert.ok(value);
   return value;
 }

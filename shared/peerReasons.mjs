@@ -17,6 +17,7 @@ export const PEER_REASONS = Object.freeze({
   approval_pending: 'That chat is waiting for an approval.',
   harness_switch_pending: 'That chat is switching harnesses.',
   adapter_capability_unavailable: 'That chat’s harness can’t take messages.',
+  terminal_chat: 'That chat runs in a terminal. Type there instead.',
   native_steer_unavailable: 'That chat’s harness can’t take messages mid-turn.',
   native_rejected: 'That chat’s harness didn’t accept the message.',
   tool_bridge_unavailable: 'Chat tools aren’t available for this harness.',

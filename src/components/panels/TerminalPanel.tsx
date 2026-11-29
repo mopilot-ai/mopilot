@@ -3,6 +3,7 @@
 import { defaultShellName, isWin, platform } from '../../lib/platform';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useEffectOn } from '../../lib/effects';
+import { visiblePoll } from '../../lib/visiblePoll';
 import { onActivate } from '../../lib/focus';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -19,6 +20,9 @@ import { startEdgeDrag } from '../../lib/edgeDrag';
 import { noteIgnored, errorText } from '../../lib/ignored';
 import { defaultPalette } from '../../../shared/defaultPalette.mjs';
 import type { Tab, TermEvents, TermIo, TermTransport } from '../../session/terminalTransport';
+import type { SavedTerminals } from '../../lib/native/terminals';
+import { TerminalSplit } from './TerminalSplit';
+import { paneLines, restoredTabs, saveTerminals, savedTerminals, takeSaved, untaken, type PanelTab } from './terminalRestore';
 
 export type { Tab, TermEvents, TermIo, TermTransport };
 
@@ -40,17 +44,68 @@ function shellTab(cwd: string, machine?: ShellMachine | null): Tab {
 
 /** The bottom terminal keeps 120px and leaves the chat above it 200px, through the shared split clamp. */
 const TERMINAL_SPLIT = { min: 120, keep: 200 };
+/** How often the panel's tabs and their newest lines are kept for a restore. */
+const KEEP_EVERY_MS = 5000;
 
 export function TerminalPanel({ cwd, machine = null }: { cwd: string; machine?: ShellMachine | null }) {
-  // the panel opens with one shell
+  // the panel opens with the tabs it had before a reload or the last quit (fresh shells under their old lines), else one shell
   // a chat on a machine this Mac has no ssh to has no shell: none is started here in its place
   const noShell = !!machine && !sshTargetOf(machine.id);
-  const [tabs, setTabs] = useState<Tab[]>(() => (noShell ? [] : [shellTab(cwd, machine)]));
-  const [active, setActive] = useState<string | null>(() => tabs[0]?.id ?? null);
+  // null while the kept tabs are read
+  const [tabs, setTabs] = useState<PanelTab[] | null>(null);
+  const [active, setActive] = useState<string | null>(null);
   const [height, setHeight] = useState(260);
   const panel = useRef<HTMLDivElement>(null);
   const stopDrag = useRef<(() => void) | null>(null);
+  const lines = useRef(paneLines());
+  // one read per panel, which Strict Mode's second effect run shares: the record is handed out once
+  const taking = useRef<Promise<SavedTerminals | null> | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
+  const opening = useEffectEvent((saved: SavedTerminals | null) => {
+    const back = restoredTabs(saved);
+    const first = back.tabs.length ? back.tabs : noShell ? [] : [shellTab(cwd, machine)];
+    setTabs(first);
+    setActive(back.active ?? first[0]?.id ?? null);
+  });
+  useEffect(() => {
+    let alive = true;
+    taking.current ??= takeSaved();
+    // a panel gone before the read ends gives the record back, so the next one opens with it
+    void taking.current.then((saved) => (alive ? opening(saved) : saved && saveTerminals(untaken(saved))));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // kept as they change, every few seconds for new output, when the page goes and when the panel is hidden
+  // (only a record that changed: an idle panel sends nothing, and main writes nothing)
+  const sent = useRef('');
+  // its last tab closed: the panel goes before that empty list is committed, and its unmount must not send the old one
+  const ended = useRef(false);
+  const keep = useEffectEvent(() => {
+    if (!tabs || ended.current) return;
+    const record = savedTerminals(tabs, active, lines.current.lines);
+    const text = JSON.stringify(record);
+    if (text === sent.current) return;
+    sent.current = text;
+    saveTerminals(record);
+  });
+  useEffectOn([tabs, active], () => {
+    keep();
+  });
+  useEffect(() => {
+    // the shared poll parks while the window is hidden: what it had is kept as it hides
+    const stop = visiblePoll('terminal-restore', KEEP_EVERY_MS, keep, { wake: false });
+    const gone = () => keep();
+    const hidden = () => document.visibilityState === 'hidden' && keep();
+    window.addEventListener('pagehide', gone);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      stop();
+      window.removeEventListener('pagehide', gone);
+      document.removeEventListener('visibilitychange', hidden);
+      keep();
+    };
+  }, []);
   // a window made shorter after the panel opened must not leave the chat above it without room
   useEffect(() => {
     const lane = panel.current!.parentElement!;
@@ -62,29 +117,37 @@ export function TerminalPanel({ cwd, machine = null }: { cwd: string; machine?: 
 
   // a chat on another machine or folder than the shells open: its own shell comes up beside them, so "Open terminal" is never one on this Mac
   const where = machine && machineShellTab(machine, cwd) ? shellWhere(machine) : null;
-  useEffectOn([where, noShell], () => {
+  useEffectOn([where, noShell, !tabs], () => {
     // (a chat on this Mac after one on a machine without ssh finds no tab: it gets one)
-    if (noShell || (where ? tabs.some((x) => x.where === where) : tabs.length > 0)) return;
+    if (!tabs || noShell || (where ? tabs.some((x) => x.where === where) : tabs.length > 0)) return;
     const tab = shellTab(cwd, machine);
-    setTabs((t) => [...t, tab]);
+    setTabs((t) => [...t!, tab]);
     setActive(tab.id);
   });
 
   const newTab = () => {
+    ended.current = false;
     const tab = shellTab(cwd, machine);
-    setTabs((t) => [...t, tab]);
+    setTabs((t) => [...t!, tab]);
     setActive(tab.id);
   };
 
-  // Unmounting the tab's TermView kills its pty.
+  // Unmounting the tab's panes kills their ptys.
   const close = (id: string) => {
     setTabs((t) => {
-      const rest = t.filter((x) => x.id !== id);
-      if (!rest.length) setState({ bottomPanelOpen: false });
+      const rest = t!.filter((x) => x.id !== id);
+      // the panel unmounts with its last tab, before this list is committed: nothing is kept for it to bring back
+      if (!rest.length) {
+        ended.current = true;
+        saveTerminals({ active: null, tabs: [] });
+        setState({ bottomPanelOpen: false });
+      }
       if (active === id) setActive(rest[rest.length - 1]?.id ?? null);
       return rest;
     });
   };
+  const update = (id: string, patch: Partial<PanelTab>) => setTabs((x) => x!.map((y) => (y.id === id ? { ...y, ...patch } : y)));
+  const shown = tabs ?? [];
 
   return (
     <div className="bottom-panel" ref={panel} style={{ height }}>
@@ -113,7 +176,7 @@ export function TerminalPanel({ cwd, machine = null }: { cwd: string; machine?: 
         }}
       />
       <div className="bottom-tabs">
-        {tabs.map((t) => (
+        {shown.map((t) => (
           // a tab, not a <button>: it holds its close button
           <div
             key={t.id}
@@ -140,7 +203,7 @@ export function TerminalPanel({ cwd, machine = null }: { cwd: string; machine?: 
             </button>
           </div>
         ))}
-        {!noShell && (
+        {!noShell && tabs && (
           <button className="icon-btn xs" onClick={newTab} title="New terminal">
             <Plus size={14} />
           </button>
@@ -152,12 +215,18 @@ export function TerminalPanel({ cwd, machine = null }: { cwd: string; machine?: 
       </div>
       <div className="bottom-body">
         {noShell && <div className="bottom-note">{machine!.name} has no ssh from this Mac, so there is no terminal here.</div>}
-        {tabs.map((t) => (
-          <TermView
+        {shown.map((t) => (
+          <TerminalSplit
             key={t.id}
             tab={t}
+            layout={t.layout}
+            focused={t.focused}
             visible={t.id === active}
-            onExit={(code) => setTabs((x) => x.map((y) => (y.id === t.id ? { ...y, exited: code } : y)))}
+            restored={t.restored}
+            onLayout={(layout, focused) => update(t.id, { layout, focused })}
+            onExit={(code) => update(t.id, { exited: code })}
+            onClose={() => close(t.id)}
+            onTerminal={lines.current.set}
           />
         ))}
       </div>
@@ -211,6 +280,11 @@ export function TermView({
   onError,
   transport,
   readOnly = false,
+  focused = true,
+  restored,
+  onTerminal,
+  onShortcut,
+  takesShortcut = () => true,
 }: {
   tab: Tab;
   visible: boolean;
@@ -220,6 +294,16 @@ export function TermView({
   transport?: TermTransport;
   /** A shared package log accepts no terminal input. */
   readOnly?: boolean;
+  /** a split tab's pane takes focus when shown only if it is the tab's focused one */
+  focused?: boolean;
+  /** text shown before the shell starts: an earlier shell's lines and the line saying so (TerminalSplit.tsx restoredText) */
+  restored?: string;
+  /** the terminal once it is open, and null once it is gone: its owner reads its lines to keep them (restore) */
+  onTerminal?: (term: Terminal | null) => void;
+  /** a terminal action other than Clear (split, close or focus a pane), for the split tab that holds this view */
+  onShortcut?: (id: string) => void;
+  /** which of those actions it takes now (focus steps only in a split tab); the others stay the program's keys */
+  takesShortcut?: (id: string) => boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -230,6 +314,9 @@ export function TermView({
   const exited = useEffectEvent(onExit);
   const failed = useEffectEvent((message: string) => onError?.(message));
   const acceptsInput = useEffectEvent(() => !readOnly);
+  const shortcut = useEffectEvent((id: string) => (id === 'clear-terminal' ? termRef.current?.clear() : onShortcut?.(id)));
+  const handles = useEffectEvent((id: string) => id === 'clear-terminal' || (!!onShortcut && takesShortcut(id)));
+  const opened = useEffectEvent((term: Terminal | null) => onTerminal?.(term));
 
   // One shell per session id: a new id ends this one and starts another. The rest of `tab` (command, folder, input)
   // is how the session starts, and callers rebuild it each render, so it is no reason to start again; a new terminal
@@ -253,6 +340,9 @@ export function TermView({
     fitRef.current = fit;
     // no size yet: the ResizeObserver fits it later
     fitTerminal(fit);
+    // an earlier shell's lines go above this one's, never to it
+    if (restored) term.write(restored);
+    opened(term);
     const io = (transport ?? ptyTransport)(
       tab,
       { cols: term.cols, rows: term.rows },
@@ -274,7 +364,7 @@ export function TermView({
     };
     window.addEventListener('workspace-shortcut', clear);
     term.attachCustomKeyEventHandler((event) =>
-      alive ? terminalShortcut(event, getState().prefs.keybindings, () => term.clear(), platform) : true,
+      alive ? terminalShortcut(event, getState().prefs.keybindings, shortcut, platform, handles) : true,
     );
     const dataSub = term.onData((d) => {
       if (acceptsInput()) io.write(d);
@@ -290,6 +380,7 @@ export function TermView({
       dataSub.dispose();
       resizeSub.dispose();
       ro.disconnect();
+      opened(null);
       term.dispose();
     };
   });
@@ -309,9 +400,10 @@ export function TermView({
     term.options.fontSize = fontSize;
     fitTerminal(fitRef.current);
   }, [fontSize]);
-  // fit and focus the terminal when shown, and its replacement when the session changes while shown
-  useEffectOn([visible, tab.id], () => {
-    if (visible) {
+  // fit and focus the terminal when shown, and its replacement when the session changes while shown; in a split tab, the
+  // focused pane only (the others are fitted by their ResizeObserver)
+  useEffectOn([visible, tab.id, focused], () => {
+    if (visible && focused) {
       const frame = requestAnimationFrame(() => {
         try {
           fitRef.current?.fit();

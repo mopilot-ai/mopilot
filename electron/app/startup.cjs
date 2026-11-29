@@ -5,6 +5,7 @@ const { startStallLogger } = require('../perf/stalls.cjs');
 const { startRendererLog } = require('../perf/rendererLog.cjs');
 const { installUserTurns } = require('../capabilities/browser/userTurn.cjs');
 const { openMobileRemote } = require('./mobileRemote.cjs');
+const { openCommandLine } = require('./commandLine.cjs');
 const { openRoutines } = require('./routines.cjs');
 const { openAlwaysOn, openStartupWindow, startRemote } = require('./alwaysOnWiring.cjs');
 const { registerSpeechWindows } = require('../platform/speechWindows.cjs');
@@ -142,6 +143,9 @@ function startApp({
       const flags = openFlags();
       // Mobile Remote's sealed channel, running only while remote.enabled is on (electron/remote/runtime.cjs)
       openMobileRemote({ userData: app.getPath('userData'), live, safeStorage, fs: fsPromises });
+      // the `mopilot` command line's endpoint, while cli.enabled is on (electron/app/commandLine.cjs, docs/command-line.md)
+      live.commandLine = openCommandLine({ app, live, shellEnv, window: showMainWindow });
+      void live.commandLine.sync();
       // always-on follows the runtime once it settled (and opens the window if a quiet start has no menu-bar item)
       void startRemote({ live, quiet, showMainWindow });
       // Install the tools before any harness session can start.

@@ -123,12 +123,12 @@ export function registerNavigation() {
     await openHarnesses();
     assert.match(row('Codex').className, /open/);
     const list = () => $$('.hp-models .menu-item').map((x) => x.textContent);
-    assert.deepEqual(list(), ['Auto', 'Default (recommended)', 'Old', 'New', 'More versions']);
+    assert.deepEqual(list(), ['Auto', 'Old', 'New', 'More versions']);
     assert.ok(item('Old').querySelector('svg'));
     await click(item('More versions'));
-    assert.deepEqual(list(), ['Auto', 'Default (recommended)', 'Old', 'New', 'More versions', 'V1']);
+    assert.deepEqual(list(), ['Auto', 'Old', 'New', 'More versions', 'V1']);
     await click(item('More versions'));
-    assert.deepEqual(list(), ['Auto', 'Default (recommended)', 'Old', 'New', 'More versions']);
+    assert.deepEqual(list(), ['Auto', 'Old', 'New', 'More versions']);
     await mouse(item('New').parentElement!, 'mouseover');
     await flush(260, 1);
     assert.equal($('.tooltip').textContent, 'The newest');
@@ -197,8 +197,6 @@ export function registerKeyboard() {
     await press('ArrowDown');
     assert.equal(active(), 'Auto');
     await press('ArrowDown');
-    assert.equal(active(), 'Default (recommended)');
-    await press('ArrowDown');
     assert.equal(active(), 'Old');
     await press('ArrowLeft');
     await flush();
@@ -207,7 +205,6 @@ export function registerKeyboard() {
     assert.match(active()!, /^Codex/, 'its row stays active through the re-render that closed the models');
     await press('ArrowRight');
     await flush();
-    await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowDown');
     await press('ArrowDown');

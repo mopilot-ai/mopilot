@@ -1,15 +1,15 @@
 {
   "id": "droid",
-  "version": "1.2.0",
-  "checkedAt": "2026-11-04T00:37:35.771Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Droid 1.2.0 was installed with npm install -g droid and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.23.0",
+  "checkedAt": "2026-11-28T01:37:06.689000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Droid 1.23.0 was installed with npm install -g droid and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "@factory/cli",
       "title": "Factory Droid",
-      "version": "1.2.0"
+      "version": "1.23.0"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -49,7 +49,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": "1.2.0",
+    "version": "1.23.0",
     "reason": "Sign in to Droid first"
+  },
+  "humanStep": "Log in with a device pairing code from Settings, or set FACTORY_API_KEY, then Re-check",
+  "previous": {
+    "version": "1.2.0",
+    "checkedAt": "2026-11-04T00:37:35.771Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Droid 1.2.0 was installed with npm install -g droid and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "1.2.0",
+      "reason": "Sign in to Droid first"
+    }
   }
 }

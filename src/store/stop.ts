@@ -27,6 +27,8 @@ const STOP: Record<HarnessFamily, { pending: boolean; run(chatId: string, turn?:
   claude: { pending: true, run: (id, turn) => (turn?.main ? runtime().claudeStop(id, turn.main) : runtime().claudeStop(id)) },
   // an ACP chat may still be starting its agent (no turn id from it yet): main keeps the message from going
   acp: { pending: true, run: (id, turn) => (turn?.main ? runtime().acpInterrupt(id, turn.main) : runtime().acpInterrupt(id)) },
+  // a terminal chat runs no MoPilot turn: its Stop ends the agent's process (its own view's button)
+  terminal: { pending: false, run: (id) => runtime().stopTerminal(id) },
 };
 
 /**

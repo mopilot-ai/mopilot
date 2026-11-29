@@ -38,10 +38,19 @@ const answers = (o: { pr?: Answer; issue?: Answer; origin?: string | null } = {}
 };
 
 test('a reference is #12 (either kind), or a pull request’s or an issue’s link; anything else is none', () => {
-  assert.deepEqual(startRef('#12'), { number: 12, repo: null, kind: null });
-  assert.deepEqual(startRef('https://github.com/acme/app/pull/12/files'), { number: 12, repo: 'acme/app', kind: 'pull' });
+  assert.deepEqual(startRef('#12'), { number: 12, repo: null, kind: null, host: null });
+  assert.deepEqual(startRef('https://github.com/acme/app/pull/12/files'), {
+    number: 12,
+    repo: 'acme/app',
+    kind: 'pull',
+    host: 'github.com',
+  });
   for (const tail of ['', '/', '#issuecomment-1', '?q=1'])
-    assert.deepEqual(startRef(` https://github.com/Acme/App/issues/34${tail} `), { number: 34, repo: 'acme/app', kind: 'issue' }, tail);
+    assert.deepEqual(
+      startRef(` https://github.com/Acme/App/issues/34${tail} `),
+      { number: 34, repo: 'acme/app', kind: 'issue', host: 'github.com' },
+      tail,
+    );
   for (const none of [
     '34',
     'https://github.com/acme/app/issues/0',

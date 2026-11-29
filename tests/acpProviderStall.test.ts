@@ -151,8 +151,22 @@ test('opencodeStreamError reads the main agent’s stream error, in the provider
   assert.equal(opencodeStreamError(undefined as any), null);
 });
 
-test('opencode runs with its errors on stderr, and its quirk reads them', () => {
-  assert.deepEqual(opencode.args, ['acp', '--print-logs', '--log-level', 'ERROR']);
+test('opencode runs with its errors on stderr, the level spelled as its version takes it, and its quirk reads them', async () => {
+  const asked: unknown[] = [];
+  const at = (v: string | null) => (bin: string, o: unknown) => (asked.push([bin, o]), Promise.resolve(v));
+  const ctx = { bin: '/x/opencode', env: { PATH: '/x' } };
+  const args = async (v: string | null) => (await opencode.launch(ctx, at(v))).args;
+  // 1.x takes only the upper case and 2.x (2.4.2 quits with "Invalid value for flag --log-level") only the lower case
+  assert.deepEqual(await args('1.18.35'), ['acp', '--print-logs', '--log-level', 'ERROR']);
+  assert.deepEqual(await args('2.4.2'), ['acp', '--print-logs', '--log-level', 'error']);
+  assert.deepEqual(await args('3.0.0-beta.1'), ['acp', '--print-logs', '--log-level', 'error']);
+  // a version it can't tell gets opencode's own default level, which every version takes
+  assert.deepEqual(await args(null), ['acp', '--print-logs']);
+  assert.deepEqual(await args('nightly'), ['acp', '--print-logs']);
+  assert.deepEqual(asked[0], ['/x/opencode', { env: { PATH: '/x' } }], 'the binary that starts is the one asked');
+  assert.deepEqual((await opencode.launch(ctx, at('2.4.2'))).env, {});
+  assert.equal(opencode.args, undefined, 'no fixed argv that one of the versions refuses');
+  assert.equal(require('../electron/harness/quirks/index.cjs').quirks('opencode').args, undefined, 'nor one from its manifest');
   assert.equal(opencode.providerError, opencodeStreamError);
 });
 

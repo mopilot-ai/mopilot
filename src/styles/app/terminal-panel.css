@@ -71,3 +71,49 @@
   background: transparent !important;
 }
 
+
+/* a terminal tab's split panes (TerminalSplit.tsx): laid out flat by their share of the tab, a divider between each two */
+.term-split {
+  position: relative;
+  height: 100%;
+}
+.pane-term .term-split {
+  flex: 1;
+}
+.term-pane {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 4px;
+}
+/* the pane that takes typing, once there are two or more */
+.term-pane[data-focused='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.6;
+}
+.term-divider {
+  position: absolute;
+  z-index: 1;
+  background: var(--divider);
+}
+.term-divider[data-dir='row'] {
+  width: 1px;
+  margin-left: -0.5px;
+  cursor: col-resize;
+}
+.term-divider[data-dir='column'] {
+  height: 1px;
+  margin-top: -0.5px;
+  cursor: row-resize;
+}
+/* a wider grab area than the line it draws */
+.term-divider::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}

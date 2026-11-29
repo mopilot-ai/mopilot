@@ -1,5 +1,5 @@
-// GitHub-owned PR base relationships: validated parent choices and serialized, cycle-safe base changes.
-const { pullRequestUrl } = require('../../shared/pullRequest.mjs');
+// GitHub-owned PR base relationships: validated parent choices, serialized cycle-safe base changes, and restacking a PR whose parent merged onto that parent's base.
+const { githubPullRequestUrl: pullRequestUrl } = require('../../shared/pullRequest.mjs');
 
 const FIELDS = 'url,title,state,headRefName,baseRefName,isCrossRepository';
 const LIMIT = 1000;
@@ -100,7 +100,45 @@ function createPrStacker(run) {
     );
     return task;
   };
-  return { candidates, stack };
+  /**
+   * The PR `url` is stacked on, `parentUrl` (the one the user's menu named), merged: move `url`'s base onto the base
+   * that PR merged into. Read again when it runs: the PR must still be on that parent's branch, and that branch's own PR
+   * (an open one first, as the stack reads it) must be that merged parent. Only the base changes: no branch is
+   * rewritten or pushed; the monitor then reads the PR again, and Auto-fix takes any conflict it shows.
+   * @returns {Promise<{ base: string, parent: string }>}
+   */
+  const restack = (cwd, url, parentUrl, current) => {
+    const task = tail.then(async () => {
+      if (pullRequestUrl(url) !== url) throw new Error('Enter a GitHub pull request URL.');
+      const parentLink = pullRequestUrl(parentUrl);
+      const repo = repository(url);
+      if (!parentLink || repository(parentLink) !== repo) throw new Error('Name the merged pull request this one is stacked on.');
+      const pr = validate(await read(cwd, ['pr', 'view', url, '--json', FIELDS], current), repo);
+      if (pr.url !== url) throw new Error('GitHub returned another pull request. Retry to reload.');
+      if (pr.state !== 'OPEN') throw new Error('Only an open pull request can be restacked.');
+      const list = await read(
+        cwd,
+        ['pr', 'list', '--repo', repo, '--state', 'all', '--head', pr.baseRefName, '--limit', '30', '--json', FIELDS],
+        current,
+      );
+      if (!Array.isArray(list)) throw new Error('GitHub returned incomplete PR branches. Retry to reload.');
+      const own = list.map((p) => validate(p, repo)).filter((p) => !p.isCrossRepository && p.headRefName === pr.baseRefName);
+      // the branch's PR as the stack shows it: an open one first, else the newest
+      const parent = own.find((p) => p.state === 'OPEN') ?? own[0];
+      if (!parent || parent.url !== parentLink || parent.state !== 'MERGED')
+        throw new Error('This pull request is no longer stacked on that merged one. Refresh to see its stack again.');
+      if (parent.baseRefName === pr.headRefName) throw new Error('That would stack the pull request on itself.');
+      assertPrStackCurrent(current);
+      await command(cwd, ['pr', 'edit', url, '--base', parent.baseRefName], current);
+      return { base: parent.baseRefName, parent: parent.url };
+    });
+    tail = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  };
+  return { candidates, stack, restack };
 }
 
-module.exports = { createPrStacker, assertPrStackCurrent };
+module.exports = { createPrStacker, assertPrStackCurrent, parentSafety };

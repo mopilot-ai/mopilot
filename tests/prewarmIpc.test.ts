@@ -9,7 +9,7 @@ import { tick as settle } from './support/async-scenarios.ts';
 
 const { register } = createRequire(import.meta.url)('../electron/app/ipc/prewarm.cjs');
 
-function rig(on = true, o: { takeThrows?: boolean } = {}) {
+function rig(on = true, o: { takeThrows?: boolean; context?: boolean } = {}) {
   const log: any[] = [];
   const ons = new Map<string, (...a: any[]) => any>();
   const handles = new Map<string, (...a: any[]) => any>();
@@ -28,7 +28,11 @@ function rig(on = true, o: { takeThrows?: boolean } = {}) {
       billingSig: () => 'subscription',
       artifactsOf: () => ({ on: true }),
       nativeChromeFor: () => false,
-      turnApi: { isLive: (key: string) => live.has(key) },
+      turnApi: {
+        isLive: (key: string) => live.has(key),
+        control: async (key: string, method: string) =>
+          method === 'contextUsage' && o.context ? { totalTokens: 18_400, maxTokens: 200_000, key } : null,
+      },
     },
     live: {
       claudeTurns: {
@@ -91,6 +95,46 @@ test('with shared.prewarm switched off nothing starts', async () => {
   hint(window(1), { kind: 'codex', params: null });
   await settle();
   assert.deepEqual(log, []);
+});
+
+test("the window hears its new chat's context once the CLI is warm, and null when the send takes it; a closed window hears nothing", async () => {
+  const { window, hint, take } = rig(true, { context: true });
+  const heard = (w: any) => w.sent.map(([c, v]: any[]) => (c === 'session:prewarmContext' ? v : ['other', c]));
+  const make = (id: number) =>
+    Object.assign(
+      window(id),
+      { sent: [] as unknown[][], gone: false },
+      {
+        send(this: any, ...a: unknown[]) {
+          this.sent.push(a);
+        },
+        isDestroyed(this: any) {
+          return this.gone;
+        },
+      },
+    );
+  const w = make(1);
+  hint(w, { kind: 'claude', cwd: '/w' });
+  await settle();
+  assert.deepEqual(heard(w), [{ used: 18_400, window: 200_000, autoCompactAt: null, spec: { kind: 'claude', cwd: '/w' } }]);
+  await take(w, { kind: 'claude', cwd: '/w' });
+  assert.deepEqual(heard(w).at(-1), null);
+
+  // a window already destroyed (before its 'destroyed' event) is never sent to
+  const gone = make(2);
+  gone.gone = true;
+  hint(gone, { kind: 'claude', cwd: '/w' });
+  await settle();
+  assert.deepEqual(gone.sent, []);
+
+  // a window that closes takes its entry with it, and the reading's withdrawal goes nowhere
+  const closing = make(3);
+  hint(closing, { kind: 'claude', cwd: '/w' });
+  await settle();
+  assert.equal(closing.sent.length, 1);
+  closing.emit('destroyed');
+  await settle();
+  assert.equal(closing.sent.length, 1);
 });
 
 test('a take that fails answers null, so the send starts cold', async () => {

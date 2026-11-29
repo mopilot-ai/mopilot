@@ -2,7 +2,7 @@
 import { ownsComposerCommand } from '../../lib/shortcutFocus';
 import { useEffect, useRef, useState } from 'react';
 import { useStore, toast } from '../../store/core';
-import { defaultHarness, pickNewChatHarness, chatFamily, chatBasicHarness, newChatHarness } from '../../store/chats';
+import { defaultHarness, pickNewChatHarness, chatFamily, newChatHarness } from '../../store/chats';
 import { navigate } from '../../store/panes';
 import { useSession } from '../../store/session/useSession';
 import { useChatCaps } from '../../store/session/useCaps';
@@ -25,12 +25,15 @@ import {
 } from '../../session/harness/select';
 import { fastBillingNote, type Account } from '../../harness/accounts';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
-import { MenuList, MenuRow } from '../ui/MenuList';
+import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
 import { Check, ChevronDown, Zap } from '../ui/icons';
 import { EffortPanel } from './EffortPanel';
 import { PARTS } from '../harness/parts';
 import { HarnessIcon } from './badges';
-import { BasicRows } from './BasicPicker';
+import { BasicFlyout, BasicHarnessRows, onIt, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
+import { chooseBasicConfig } from '../../session/acpControls';
+import { isFirstTier, type HarnessKind } from '../../harness/adapter';
+import { TerminalRows } from '../terminalChat/TerminalRows';
 import { HarnessRow, AccountList, ModelList } from './rows';
 import { clearPendingSwitch } from './SwitchChip';
 import { applySwitch, switchModel } from './applySwitch';
@@ -57,7 +60,7 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const [sheet, setSheet] = useState<{ target: HarnessId; model: HarnessModel; account?: string | null } | null>(null);
   // ACP uses the same chat, with its native settings supplied when the session opens.
   const [basicSheet, setBasicSheet] = useState<string | null>(null);
-  const { modelId, model, automatic, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(h, threadId);
+  const { modelId, model, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(h, threadId);
   // a new chat's draft keeps what is picked here over Settings' fixed default (session/newChatStart.ts)
   const select = (patch: Parameters<typeof composerSelect>[1]) => composerSelect(h, patch, threadId);
   const allowAutomatic = useStore((s) => !threadId || !s.momoModels?.[threadId]);
@@ -70,7 +73,18 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const hStatus = useHarnessStatus(h);
   const a = useAnchor();
   const l1 = useAnchor<HTMLButtonElement>();
-  const [hover, setHover] = useState<{ h: HarnessId; el: HTMLElement; byKey?: boolean } | null>(null);
+  const [hover, setHover] = useState<{ h: HarnessKind; el: HTMLElement; byKey?: boolean } | null>(null);
+  // the flyout open beside a first-tier row, or beside a basic harness's (its id)
+  const hoverFirst = hover && isFirstTier(hover.h) ? hover.h : null;
+  const hoverBasic = hover && !isFirstTier(hover.h) ? hover.h.slice(4) : null;
+  // the pointer on Auto (all harnesses), Manage harnesses… or the back row closes the flyout beside another row
+  const flyoutHide = useFlyoutHide(hover && !hover.byKey ? () => setHover(null) : null);
+  // a basic harness that leaves the list (uninstalled, turned off) takes its flyout with it, rather than leaving it
+  // anchored to a row that is gone
+  const basics = useStore((s) => s.basicHarnesses);
+  useEffect(() => {
+    if (hoverBasic && !basics.some((b) => b.id === hoverBasic && b.state === 'admitted')) setHover(null);
+  }, [hoverBasic, basics]);
   const rows = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
     const open = (event: Event) => {
@@ -138,6 +152,32 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
     a.close();
     // without per-chat accounts there the chat runs on the one in use, which the sheet names
     setSheet({ target, model: m, account: canPinChats(target) ? (acct?.id ?? null) : undefined });
+  };
+  // a model picked by hand ends Auto
+  const endAuto = () => autoMode && setAutoMode(threadId, null);
+  /**
+   * A basic harness picked from its row or flyout, on `model` or (null) the one it remembers. The chat on it keeps it, with
+   * the model applied from its next message; a new chat starts on it; another chat confirms the switch first, and chooses
+   * the model once on it (its flyout offers none: BasicHarnessRows.tsx, AFTER_SWITCH).
+   */
+  const pickBasic = (b: string, model: BasicModelPick | null) => {
+    l1.close();
+    a.close();
+    if (threadId && !onIt(threadId, b)) return setBasicSheet(b);
+    if (model) {
+      endAuto();
+      void chooseBasicConfig(threadId, b, model.sel, model.configId, model.value);
+    } else if (!threadId) endGlobal();
+    if (threadId) clearPendingSwitch(threadId);
+    else pickNewChatHarness(`acp:${b}`);
+  };
+  // Auto on a basic harness's own model, offered only where the pick is the new chat's or the chat on it
+  const autoBasic = (b: string) => {
+    l1.close();
+    a.close();
+    if (threadId && pending) clearPendingSwitch(threadId);
+    if (!threadId) pickNewChatHarness(`acp:${b}`);
+    setAutoMode(threadId, 'harness');
   };
   const fastNote = fastBillingNote(h, useHarnessAccounts(h).active);
   const fastTip =
@@ -232,7 +272,7 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
       </Popover>
       {/* Replaces the effort popover (never shown together); the Models flyout opens beside it. */}
       <Popover anchor={a.anchor} open={l1.open && a.open} onClose={a.close} placement="top-end" className="picker picker-view">
-        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label="Harness" onBack={l1.close}>
+        <MenuList className="menu hp-harnesses" style={{ width: 300 }} label="Harness" onBack={l1.close} {...flyoutHide}>
           <MenuRow bare className="hp-head hp-back" onClick={l1.close}>
             ‹ Harness
           </MenuRow>
@@ -265,15 +305,15 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
               rowRef={(el) => (rows.current[id] = el)}
             />
           ))}
-          <BasicRows
-            current={null}
-            onPick={(b) => {
-              a.close();
-              if (threadId && chatBasicHarness(threadId) === b) clearPendingSwitch(threadId);
-              else if (threadId) setBasicSheet(b);
-              else endGlobal(), pickNewChatHarness(`acp:${b}`);
-            }}
+          <BasicHarnessRows
+            threadId={threadId}
+            hovered={hoverBasic}
+            onOpen={(kind: BasicKind, el, byKey) => setHover({ h: kind, el, byKey })}
+            onPick={(b) => pickBasic(b, null)}
+            rowRef={(kind, el) => (rows.current[kind] = el)}
           />
+          {/* a new chat only: an existing chat moves to its agent's terminal through the switch, not a new row */}
+          {!threadId && <TerminalRows onPicked={a.close} />}
           <div className="menu-sep" role="separator" />
           <MenuRow
             onClick={() => {
@@ -294,29 +334,40 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
         placement="right-start"
         offset={8}
       >
-        {hover && (
-          <MenuList style={{ width: 280 }} label={HARNESS_LABEL[hover.h]} autoFocus={!!hover.byKey} onBack={() => setHover(null)}>
+        {hover && hoverFirst && (
+          <MenuList style={{ width: 280 }} label={HARNESS_LABEL[hoverFirst]} autoFocus={!!hover.byKey} onBack={() => setHover(null)}>
             <AccountList
-              h={hover.h}
+              h={hoverFirst}
               chatId={threadId}
               busy={busy}
-              onSwitch={threadId && hover.h !== onHarness ? (acct) => pickAccount(hover.h, acct) : undefined}
-              pendingAccount={pendingAccountOf(pending, hover.h)}
+              onSwitch={threadId && hoverFirst !== onHarness ? (acct) => pickAccount(hoverFirst, acct) : undefined}
+              pendingAccount={pendingAccountOf(pending, hoverFirst)}
               // choosing this chat's own harness while a switch away from it waits cancels that switch, as a model pick does
-              onKept={threadId && pending && hover.h === onHarness ? () => clearPendingSwitch(threadId) : undefined}
+              onKept={threadId && pending && hoverFirst === onHarness ? () => clearPendingSwitch(threadId) : undefined}
             />
             <div className="hp-head">Models</div>
             <ModelList
-              h={hover.h}
+              h={hoverFirst}
               chatId={threadId}
-              currentModel={hover.h === h ? modelId : null}
-              automatic={hover.h === h && automatic && !autoMode}
-              allowAutomatic={allowAutomatic}
-              offerAuto={allowAutomatic && (!threadId || hover.h === onHarness)}
-              autoOn={hover.h === h && autoMode === 'harness'}
-              onPick={(m) => pick(hover.h, m)}
+              currentModel={hoverFirst === h ? modelId : null}
+              offerAuto={allowAutomatic && (!threadId || hoverFirst === onHarness)}
+              autoOn={hoverFirst === h && autoMode === 'harness'}
+              onPick={(m) => pick(hoverFirst, m)}
             />
           </MenuList>
+        )}
+        {hover && hoverBasic && (
+          <BasicFlyout
+            key={hoverBasic}
+            id={hoverBasic}
+            threadId={threadId}
+            allowAutomatic={allowAutomatic}
+            autoOn={onIt(threadId, hoverBasic) && autoMode === 'harness'}
+            autoFocus={!!hover.byKey}
+            onBack={() => setHover(null)}
+            onPick={(model) => pickBasic(hoverBasic, model)}
+            onAuto={() => autoBasic(hoverBasic)}
+          />
         )}
       </Popover>
       {threadId && basicSheet && (

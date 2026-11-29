@@ -23,9 +23,13 @@ export const useHarnessRuns = create<{
   settled: Record<string, true>;
 }>(() => ({ runs: [], tools: null, settled: {} }));
 
-/** A registry kind's family: Codex, Claude Code, or a basic harness (with its id). */
+/** A registry kind's family: Codex, Claude Code, a terminal agent, or a basic harness (with its id). */
 const familyOf = (kind: string): { family: HarnessFamily; basic: string } =>
-  isFirstTier(kind as HarnessKind) ? { family: kind as HarnessId, basic: '' } : { family: 'acp', basic: kind.slice('acp:'.length) };
+  isFirstTier(kind as HarnessKind)
+    ? { family: kind as HarnessId, basic: '' }
+    : kind.startsWith('terminal:')
+      ? { family: 'terminal', basic: '' }
+      : { family: 'acp', basic: kind.slice('acp:'.length) };
 
 /**
  * Look for a harness again, per family: Codex by starting its app-server again, Claude Code by detecting it, a basic
@@ -45,6 +49,8 @@ const RECHECK: Record<HarnessFamily, (basic: string, say?: Say) => Promise<unkno
     return recheckClaude(undefined, say);
   },
   acp: async (basic) => (await import('./acp')).recheckBasic(basic),
+  // a terminal agent is looked for when the new-chat picker lists them
+  terminal: async () => undefined,
 };
 
 /**
@@ -55,6 +61,7 @@ const AFTER_RUN: Record<HarnessFamily, () => Promise<unknown>> = {
   codex: async () => (await import('../../store/connection')).connect(),
   claude: () => RECHECK.claude(''),
   acp: async () => undefined,
+  terminal: async () => undefined,
 };
 
 /** `say`: where what it found is said (Claude Code says it; a toast unless given), e.g. under the welcome page's row. */

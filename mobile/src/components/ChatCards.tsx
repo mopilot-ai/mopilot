@@ -9,6 +9,8 @@ import { Icon } from './Icon';
 import { PlanReminder } from './PlanSheet';
 import { cardKey, RequestCard, type CardData } from './RequestCard';
 import { WaitingCard } from './WaitingCard';
+import { RiskNote } from './RiskNote';
+import { splitApprovalRisk } from '../presentation/approvalRisk';
 import { typo } from '../typography';
 
 /** An answered approval: a check (or a cross for a refusal), where and how it was answered, and the command in mono (else the question). */
@@ -16,8 +18,11 @@ export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?
   const theme = useTheme();
   const refused = !!choice && !!card.choices?.some((c) => c.deny && c.label === choice);
   const words = receiptLine({ by, choice });
+  // the action alone in mono; a tainted turn's reason is one quiet line under it
+  const risk = card.detail ? splitApprovalRisk(card.detail) : null;
+  const what = risk?.action || card.title;
   return (
-    <View accessible accessibilityLabel={`${words}: ${card.detail || card.title}`} style={{ gap: 2, paddingTop: 5, paddingBottom: 10 }}>
+    <View accessible accessibilityLabel={`${words}: ${what}`} style={{ gap: 2, paddingTop: 5, paddingBottom: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Icon name={refused ? 'xmark' : 'checkmark'} glyph={refused ? '✕' : '✓'} size={14} color={theme.ink2} />
         <Text style={{ flex: 1, ...typo.subhead, color: theme.ink2 }}>{words}</Text>
@@ -31,8 +36,9 @@ export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?
           paddingLeft: 22,
         }}
       >
-        {card.detail || card.title}
+        {what}
       </Text>
+      {!!risk && <RiskNote risk={risk} quiet indent={22} />}
     </View>
   );
 }

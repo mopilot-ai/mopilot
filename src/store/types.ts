@@ -130,6 +130,7 @@ export const DEFAULT_PREFS: Prefs = {
   newChatDefault: null,
   claudeSelection: { model: null, effort: null, fast: false },
   acpBins: {},
+  terminalAgents: [],
   preferHighestCli: false,
   basicDefaults: {},
   acpMcp: {},
