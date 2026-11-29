@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { cliInstaller, cliPaths, launcherText, MARK, FILES, PATH_SCRIPT } = require('../electron/cli/install.cjs');
@@ -44,6 +45,17 @@ test('macOS and Linux: Install copies the client, writes an executable launcher,
   assert.equal(s.installed, true);
   assert.equal(fs.statSync(s.path).mode & 0o777, 0o755);
   for (const f of FILES) assert.deepEqual(fs.readFileSync(path.join(userData, 'cli/lib', f)), fs.readFileSync(path.join(ROOT, f)));
+  // the copy runs from its own folder: it reads the app's data folder name from the edition file copied with it
+  const profile = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `console.log((await import(${JSON.stringify(pathToFileURL(path.join(userData, 'cli/lib/host/src/appCli.mjs')).href)})).PROFILE)`,
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(profile.trim(), JSON.parse(fs.readFileSync(path.join(ROOT, 'shared/edition.json'), 'utf8')).desktop.profile);
   const text = fs.readFileSync(s.path, 'utf8');
   assert.ok(text.includes(MARK));
   assert.ok(text.includes(`MOPILOT_CLI_ENDPOINT='${path.join(userData, 'cli/endpoint.json')}'`));

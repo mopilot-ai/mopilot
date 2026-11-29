@@ -1,7 +1,7 @@
 // The `mopilot` command: drives a running MoPilot app from a script or another agent, over the app's private command line endpoint (electron/cli/server.cjs).
 //
-// It needs only Node (22 or later) and its own folder: Settings → General → Command line tool copies this file and
-// host/bin/mopilot.mjs out of the app (electron/cli/install.cjs). The app decides what each command may do
+// It needs only Node (22 or later) and its own folder: Settings → General → Command line tool copies this file,
+// host/bin/mopilot.mjs and shared/edition.json out of the app (electron/cli/install.cjs). The app decides what each command may do
 // (electron/cli/policy.cjs); this side turns argv into one request, sends it after the token, and prints the answer.
 import fs from 'node:fs';
 import net from 'node:net';
@@ -9,8 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 const PROTOCOL = 1;
-/** The app's data folder name (shared/edition.json desktop.profile; a test holds them equal). */
-export const PROFILE = 'MoPilot Code';
+/** The app's data folder name: this edition's desktop.profile, from the shared/edition.json copied beside this file. */
+export const PROFILE = JSON.parse(fs.readFileSync(new URL('../../shared/edition.json', import.meta.url), 'utf8')).desktop.profile;
 /** Exit codes a script can tell apart. */
 export const EXIT = Object.freeze({ ok: 0, failed: 1, usage: 2, notRunning: 3, refused: 4 });
 

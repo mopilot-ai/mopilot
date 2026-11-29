@@ -247,7 +247,10 @@ async function until(check: () => boolean, ms = 8000) {
   }
 }
 
-test('the WSL run script runs the Host supervised, and a newer run takes over: the older one and its Host end', async () => {
+// the run script finds the run before it in /proc, which only Linux (WSL's own) has
+test('the WSL run script runs the Host supervised, and a newer run takes over: the older one and its Host end', {
+  skip: process.platform !== 'linux',
+}, async () => {
   const dataDir = tmp('wsl-run-');
   fs.mkdirSync(path.join(dataDir, 'service'));
   const unitFile = path.join(dataDir, 'service', 'task.xml');

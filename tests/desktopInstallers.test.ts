@@ -20,6 +20,8 @@ const {
 } = require('../electron/updates/desktopStage.cjs');
 const { windowsInstaller, authenticode, checkSigner } = require('../electron/updates/windowsInstaller.cjs');
 const { linuxInstaller, debData, unpackDeb, HELPER: LINUX_HELPER } = require('../electron/updates/linuxInstaller.cjs');
+// this edition's names, as its installers and packages carry them
+const { name: NAME, linuxExecutable: EXE, artifactPrefix: PREFIX } = require('../shared/edition.json').desktop;
 
 const tmp = () => nodeFs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-desktop-update-'));
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
@@ -147,7 +149,7 @@ test('a Windows stage replaced by a newer one keeps the newer installer when the
   await new Promise((resolve) => setTimeout(resolve, 50));
   const base = path.join(userData, 'update-install');
   const [left] = nodeFs.readdirSync(base);
-  assert.deepEqual(nodeFs.readdirSync(path.join(base, left)).sort(), ['MoPilot-Setup-2.1.0.exe', 'install.ps1']);
+  assert.deepEqual(nodeFs.readdirSync(path.join(base, left)).sort(), [`${PREFIX}-Setup-2.1.0.exe`, 'install.ps1']);
   assert.equal(newer.ready(), true);
 });
 
@@ -217,11 +219,11 @@ test('Authenticode: the installer must be validly signed by the same signer as t
 /** A per-user NSIS install: the app and its uninstaller in a folder of a writable parent. */
 function windowsInstall() {
   const root = tmp();
-  const dir = path.join(root, 'Programs', 'MoPilot');
+  const dir = path.join(root, 'Programs', NAME);
   nodeFs.mkdirSync(dir, { recursive: true });
-  const exe = path.join(dir, 'MoPilot.exe');
+  const exe = path.join(dir, `${NAME}.exe`);
   nodeFs.writeFileSync(exe, '');
-  nodeFs.writeFileSync(path.join(dir, 'Uninstall MoPilot.exe'), '');
+  nodeFs.writeFileSync(path.join(dir, `Uninstall ${NAME}.exe`), '');
   const userData = path.join(root, 'userData');
   return { exe, dir, userData, app: { getPath: (name: string) => (name === 'exe' ? exe : userData) } };
 }
@@ -240,8 +242,8 @@ test('only a per-user NSIS install on Windows stages its own update', () => {
     },
   };
   assert.equal(windowsInstaller(app, { platform: 'win32', disk: programFiles }), null);
-  assert.deepEqual(nodeFs.readdirSync(dir).sort(), ['MoPilot.exe', 'Uninstall MoPilot.exe']);
-  nodeFs.rmSync(path.join(dir, 'Uninstall MoPilot.exe'));
+  assert.deepEqual(nodeFs.readdirSync(dir).sort(), [`${NAME}.exe`, `Uninstall ${NAME}.exe`]);
+  nodeFs.rmSync(path.join(dir, `Uninstall ${NAME}.exe`));
   assert.equal(windowsInstaller(app, { platform: 'win32' }), null);
 });
 
@@ -255,7 +257,7 @@ test('a Windows update copies the checked, signed installer and hands the helper
   const update = { url: 'https://example.com/MoPilot-Setup.exe', sha256: sha(Buffer.from('setup')), size: 5 };
   const stage = await installer.prepare(download, '2.0.0', signal(), null, update);
   const [scratch] = nodeFs.readdirSync(path.join(userData, 'update-install')).map((name) => path.join(userData, 'update-install', name));
-  const setup = path.join(scratch, 'MoPilot-Setup-2.0.0.exe');
+  const setup = path.join(scratch, `${PREFIX}-Setup-2.0.0.exe`);
   assert.equal(nodeFs.readFileSync(setup, 'utf8'), 'setup');
   assert.match(
     nodeFs.readFileSync(path.join(scratch, 'install.ps1'), 'utf8'),
@@ -300,9 +302,9 @@ const ar = (...members: Buffer[]) => Buffer.concat([Buffer.from('!<arch>\n'), ..
 /** A .deb of the app as electron-builder lays it out under /opt, its sandbox helper setuid as the package ships it. */
 function deb(dir: string, { app = true } = {}) {
   const src = path.join(dir, 'src');
-  const opt = path.join(src, 'opt', 'MoPilot');
+  const opt = path.join(src, 'opt', NAME);
   nodeFs.mkdirSync(opt, { recursive: true });
-  if (app) nodeFs.writeFileSync(path.join(opt, 'mopilot'), '#!/bin/sh\n', { mode: 0o755 });
+  if (app) nodeFs.writeFileSync(path.join(opt, EXE), '#!/bin/sh\n', { mode: 0o755 });
   nodeFs.writeFileSync(path.join(opt, 'chrome-sandbox'), '', { mode: 0o755 });
   nodeFs.chmodSync(path.join(opt, 'chrome-sandbox'), 0o4755);
   const data = path.join(dir, 'data.tar');
@@ -366,7 +368,7 @@ function linuxInstall() {
   const root = tmp();
   const dir = path.join(root, 'MoPilot-1.0.0-x64');
   nodeFs.mkdirSync(dir);
-  const exe = path.join(dir, 'mopilot');
+  const exe = path.join(dir, EXE);
   nodeFs.writeFileSync(exe, '#!/bin/sh\n', { mode: 0o755 });
   const userData = path.join(root, 'userData');
   return { root, dir, exe, userData, app: { getPath: (name: string) => (name === 'exe' ? exe : userData) } };
@@ -379,14 +381,14 @@ test('only a user-owned .tar.gz install on Linux stages its own update; a .deb i
   assert.equal(qualifies({ platform: 'win32' }), null);
   assert.equal(qualifies({ env: { APPIMAGE: '/x/MoPilot.AppImage' } }), null);
   assert.equal(qualifies({}, { getPath: () => path.join(dir, 'electron') }), null);
-  assert.equal(qualifies({}, { getPath: () => 'mopilot' }), null);
+  assert.equal(qualifies({}, { getPath: () => EXE }), null);
   const disk = (o: object) => ({ ...nodeFs, ...o });
   const dpkg = (list: string) =>
     disk({
       readFileSync: (file: string, ...rest: any[]) => (file.startsWith('/var/lib/dpkg/') ? list : nodeFs.readFileSync(file, ...rest)),
     });
-  assert.equal(qualifies({ disk: dpkg(`/opt/MoPilot\n${exe}\n`) }), null);
-  assert.equal(qualifies({ disk: dpkg('/opt/MoPilot/mopilot\n') })?.restartOnly, true);
+  assert.equal(qualifies({ disk: dpkg(`/opt/${NAME}\n${exe}\n`) }), null);
+  assert.equal(qualifies({ disk: dpkg(`/opt/${NAME}/${EXE}\n`) })?.restartOnly, true);
   const denied = (target: string) =>
     disk({
       accessSync: (file: string, mode: number) => {
@@ -411,8 +413,8 @@ test('a Linux update unpacks the checked .deb beside the install and hands the h
   const stage = await installer.prepare(file, '2.0.0', signal(), null, update);
   const base = path.join(root, '.MoPilot-1.0.0-x64-update');
   const [scratch] = nodeFs.readdirSync(base).map((name) => path.join(base, name));
-  const staged = path.join(scratch, 'root', 'opt', 'MoPilot');
-  assert.equal(nodeFs.statSync(path.join(staged, 'mopilot')).isFile(), true);
+  const staged = path.join(scratch, 'root', 'opt', NAME);
+  assert.equal(nodeFs.statSync(path.join(staged, EXE)).isFile(), true);
   assert.equal(nodeFs.statSync(path.join(staged, 'chrome-sandbox')).mode & 0o7777, 0o755);
   assert.equal(nodeFs.existsSync(path.join(scratch, 'data.tar')), false);
   await stage.commit(true);
@@ -423,7 +425,7 @@ test('a Linux update unpacks the checked .deb beside the install and hands the h
 
   const empty = deb(tmp(), { app: false });
   const emptyUpdate = { ...update, sha256: sha(nodeFs.readFileSync(empty)), size: nodeFs.statSync(empty).size };
-  await assert.rejects(installer.prepare(empty, '2.0.0', signal(), null, emptyUpdate), /has no MoPilot app/);
+  await assert.rejects(installer.prepare(empty, '2.0.0', signal(), null, emptyUpdate), new RegExp(`has no ${NAME} app`));
   await assert.rejects(installer.prepare(file, '2.0.0', signal(), null, { url: update.url }), /did not name/);
   const aborted = new AbortController();
   aborted.abort(new Error('retired'));

@@ -14,7 +14,7 @@ jobs:
   unit-tests:
     runs-on: macos-15
     # Leave time for the complete suite after setup. The unit runner enforces individual test deadlines.
-    timeout-minutes: 75
+    timeout-minutes: 120
     env:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:

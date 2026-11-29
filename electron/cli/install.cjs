@@ -11,8 +11,8 @@ const path = require('node:path');
 
 /** The line each launcher carries: what makes it this app's to replace or remove. */
 const MARK = 'Installed by MoPilot (Settings > General > Command line tool).';
-/** The client's files, relative to the app's root and to the copy's root. */
-const FILES = ['host/bin/mopilot.mjs', 'host/src/appCli.mjs'];
+/** The client's files, relative to the app's root and to the copy's root; edition.json names the app's data folder. */
+const FILES = ['host/bin/mopilot.mjs', 'host/src/appCli.mjs', 'shared/edition.json'];
 /** What a path must not hold to be written into a launcher as it is. */
 const UNSAFE = { win32: /["%!\r\n^&|<>]/, posix: /[\r\n]/ };
 
