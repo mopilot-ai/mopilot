@@ -61,7 +61,8 @@ const NONE: BasicDefaults = {};
 
 /**
  * A chat whose session isn't open but can reopen shows the choices its transcript recorded, which main reopens it on
- * (the agent's own values until they are read); a new chat shows the harness's defaults.
+ * (the agent's own values until they are read), as does a chat on another harness that ran on this one, for a switch back;
+ * a new chat, or a switch to a harness the chat never ran on, shows the harness's defaults.
  */
 export function useBasicSelection(threadId: string | null, harness: string): BasicSelection {
   const session = useSessionField(threadId, (s) => ({ acp: s.acp }));
@@ -69,7 +70,11 @@ export function useBasicSelection(threadId: string | null, harness: string): Bas
   const live = same ? session.acp : null;
   const catalog = useStore((s) => s.basicHarnesses.find((h) => h.id === harness)?.catalog);
   const defaults = useStore((s) => s.prefs.basicDefaults?.[harness]);
-  const key = same ? nativeOf(threadId!) : null;
+  // a chat now on another harness that ran on this one: a switch back resumes its latest session there (main's SwitchRunner)
+  const earlier = useStore((s) =>
+    threadId && !same ? (s.segments?.[threadId]?.findLast((g) => g.harness === `acp:${harness}`)?.nativeId ?? null) : null,
+  );
+  const key = same ? nativeOf(threadId!) : earlier;
   const reopens = !!key && !(live?.modes || live?.configOptions) && !!acpSessionOf(key);
   const [recorded, setRecorded] = useState<{ key: string; settings: BasicDefaults } | null>(null);
   useEffect(() => {

@@ -17,21 +17,15 @@ const { span } = require('./contract/callPhases.cjs');
 const { notePermissions, recheckPermissions } = require('./computerPermissionState.cjs');
 const {
   helperFix,
-  outdatedHelperText,
   GIVES_BACK,
   READ_ONLY,
   NO_LAUNCH,
-  BUILT_IN_DENY,
   withFloor,
-  HELPER_NAME,
-  HELPER_BUNDLE_ID,
   helperAppPath,
-  launchArgs,
-  lineDecoder,
   attachHelperSocket,
   HelperError,
-  openHelper,
 } = require('./computerContract.cjs');
+const { buildHint, helperSocketPath, launchHelper } = require('./computerLaunch.cjs');
 const { stampRefusal, launchStamped } = require('./computerStamp.cjs');
 
 const NOTIFICATIONS = { 'control.paused': 'paused', 'record.event': 'record', 'click.dispatched': 'clicked' }; // helper notification -> event
@@ -40,7 +34,9 @@ class ComputerHelper extends EventEmitter {
   /**
    * @param {{appPath?: string, mainPid?: number, denyBundleIds?: string[], spawn?: typeof proc.spawn,
    *          connectTimeoutMs?: number, callTimeoutMs?: number, connectTo?: string | null, platform?: string,
-   *          packaged?: boolean, expectedDigest?: string | null | (() => string | null), exists?: (p: string) => boolean, now?: () => number, recheckMs?: number}} [opts]
+   *          packaged?: boolean, expectedDigest?: string | null | (() => string | null), exists?: (p: string) => boolean, now?: () => number, recheckMs?: number,
+   *          windowsHelper?: boolean, socketFor?: (dir: string) => string}} [opts]
+   * `windowsHelper`: the Windows switch (computerPlatforms.cjs; default the flag); `socketFor`: where a launch listens (tests).
    * `packaged`: the helper ships inside the app (its errors never name developer scripts).
    * `recheckMs`: how often a request that worked reads permissions reported missing again (recheckPermissions).
    * `connectTo`: the socket of a helper that is already listening, used instead of launching one (the
@@ -56,6 +52,8 @@ class ComputerHelper extends EventEmitter {
     this.callTimeoutMs = opts.callTimeoutMs ?? 30000;
     this.connectTo = opts.connectTo || null;
     this.platform = opts.platform || process.platform;
+    this.windowsHelper = opts.windowsHelper;
+    this.socketFor = opts.socketFor || ((dir) => helperSocketPath(dir, this.platform));
     this.packaged = opts.packaged === true;
     this.exists = opts.exists || ((p) => fs.existsSync(p));
     this.now = opts.now || Date.now;
@@ -91,7 +89,7 @@ class ComputerHelper extends EventEmitter {
    */
   get installed() {
     if (this.connectTo) return true;
-    return require('./computerPlatforms.cjs').computerSupport(this.platform).supported && this.exists(this.appPath);
+    return require('./computerPlatforms.cjs').computerSupport(this.platform, this.windowsHelper).supported && this.exists(this.appPath);
   }
 
   /** What fixes a missing or outdated helper here (helperFix). */
@@ -140,26 +138,22 @@ class ComputerHelper extends EventEmitter {
         throw e;
       }
     }
-    require('./computerPlatforms.cjs').assertComputerSupport(this.platform);
+    require('./computerPlatforms.cjs').assertComputerSupport(this.platform, this.windowsHelper);
     if (!this.exists(this.appPath))
-      throw new Error(
-        this.packaged
-          ? `computer-use helper not found at ${this.appPath} (${this.fix})`
-          : `computer-use helper not found at ${this.appPath} (run node scripts/build-helper.mjs)`,
-      );
+      throw new Error(`computer-use helper not found at ${this.appPath} (${this.packaged ? this.fix : buildHint(this.platform)})`);
     // A short private directory: sun_path is limited to 104 bytes.
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mpcu-'));
     fs.chmodSync(this.dir, 0o700);
-    const socketPath = path.join(this.dir, 'h.sock');
+    const socketPath = this.socketFor(this.dir);
     const token = crypto.randomBytes(32).toString('hex');
     const configPath = path.join(this.dir, 'launch.json');
     const denyBundleIds = withFloor(this.denyBundleIds);
     writePrivate(configPath, JSON.stringify({ socket: socketPath, token, mainPid: this.mainPid, denyBundleIds }));
     try {
-      await openHelper(this.spawn, this.appPath, configPath);
-      const sock = await this.#connect(socketPath);
-      this.#attach(sock);
-      this.info = await this.#send('hello', { token }, this.callTimeoutMs);
+      const launched = await launchHelper(this.spawn, this.platform, this.appPath, configPath);
+      this.#attach(await launched.until(this.#connect(socketPath, () => !!this.dir)));
+      this.info = await launched.until(this.#send('hello', { token }, this.callTimeoutMs));
+      launched.check(this.info);
       return this.info;
     } catch (e) {
       this.stop();
@@ -167,7 +161,8 @@ class ComputerHelper extends EventEmitter {
     }
   }
 
-  async #connect(socketPath) {
+  /** `live`: false once the launch it waits for was given up (its helper exited), which ends the retries. */
+  async #connect(socketPath, live = () => true) {
     const deadline = Date.now() + this.connectTimeoutMs;
     for (;;) {
       try {
@@ -177,7 +172,7 @@ class ComputerHelper extends EventEmitter {
           s.once('error', reject);
         });
       } catch (e) {
-        if (Date.now() > deadline) throw new Error(`computer-use helper did not start: ${e.message}`);
+        if (Date.now() > deadline || !live()) throw new Error(`computer-use helper did not start: ${e.message}`);
         await new Promise((r) => setTimeout(r, 100));
       }
     }
@@ -511,21 +506,5 @@ class ComputerHelper extends EventEmitter {
   }
 }
 
-module.exports = {
-  helperFix,
-  outdatedHelperText,
-  GIVES_BACK,
-  READ_ONLY,
-  NO_LAUNCH,
-  BUILT_IN_DENY,
-  withFloor,
-  HELPER_NAME,
-  HELPER_BUNDLE_ID,
-  helperAppPath,
-  launchArgs,
-  openHelper,
-  lineDecoder,
-  ComputerHelper,
-  attachHelperSocket,
-  HelperError,
-};
+// the contract's names too, so callers that reach the helper through this module keep their imports
+module.exports = { ...require('./computerContract.cjs'), ComputerHelper };

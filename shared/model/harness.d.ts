@@ -360,8 +360,8 @@ export interface PendingSwitch {
   multiAgent?: boolean; // carry multiple agents over (off unless ticked)
   /** the account the chat goes on there, chosen in the picker (null: the chat's own, else the harness's) */
   account?: string | null;
-  /** Explicitly clear a prior account pin when switching. */
-  automaticAccount?: boolean;
+  automaticAccount?: boolean; // explicitly clear a prior account pin when switching
+  config?: Record<string, unknown>; // a basic harness's model picked with the switch, set on its session once it opens
 }
 
 /** A basic harness and its runtime admission. */

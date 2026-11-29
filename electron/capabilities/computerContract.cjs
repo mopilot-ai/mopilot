@@ -48,8 +48,14 @@ function withFloor(bundleIds) {
   });
 }
 
-/** Where the helper app lives: Contents/Helpers in a packaged app, native/helper/build in a checkout. */
-function helperAppPath({ packaged = false, resourcesPath = process.resourcesPath, repoRoot = path.join(__dirname, '../..') } = {}) {
+/** Where the helper app lives: Contents/Helpers in a packaged app, native/helper/build in a checkout (Windows: computerLaunch.cjs). */
+function helperAppPath({
+  packaged = false,
+  resourcesPath = process.resourcesPath,
+  repoRoot = path.join(__dirname, '../..'),
+  platform = process.platform,
+} = {}) {
+  if (platform === 'win32') return require('./computerLaunch.cjs').windowsHelperPath({ packaged, resourcesPath, repoRoot });
   return packaged
     ? path.join(resourcesPath, '..', 'Helpers', `${HELPER_NAME}.app`)
     : path.join(repoRoot, 'native/helper/build', `${HELPER_NAME}.app`);

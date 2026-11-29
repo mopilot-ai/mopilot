@@ -1,4 +1,4 @@
-// Each chat's context snapshot in main, on every harness and with no window open: Codex and ACP token reports and Claude Code's own breakdown (read when its turn ends) become one snapshot per owner ([chat, harness, native id]), published to the windows and kept on disk.
+// Each chat's context snapshot in main, on every harness and with no window open: Codex and ACP token reports, Claude Code's per-request usage and its own breakdown (read when its turn ends) become one snapshot per owner ([chat, harness, native id]), published to the windows and kept on disk.
 const { noteIgnored } = require('../ignored.cjs');
 const { withTimeout } = require('../platform/timeout.cjs');
 const { codexCompaction, claudeCompaction } = require('../harness/compactionSignals.cjs');
@@ -19,7 +19,7 @@ const {
  * @typedef {import('../../shared/contextSnapshot.mjs').ContextSnapshot} ContextSnapshot
  * @typedef {'summary' | 'full'} Detail
  * @typedef {{ firstChars: number | null, fresh: boolean, turns: number, counted: string[], seq: number,
- *   reading: Promise<ContextSnapshot | null> | null, again: Detail | null }} OwnerState
+ *   reading: Promise<ContextSnapshot | null> | null, again: Detail | null, liveAsked: boolean }} OwnerState
  */
 
 /** Turn ids remembered per owner, so a turn's usage is added to the session once. */
@@ -72,7 +72,7 @@ class ContextService {
   state(owner) {
     let s = this.owners.get(owner);
     if (!s) {
-      s = { firstChars: null, fresh: false, turns: 0, counted: [], seq: 0, reading: null, again: null };
+      s = { firstChars: null, fresh: false, turns: 0, counted: [], seq: 0, reading: null, again: null, liveAsked: false };
       this.owners.set(owner, s);
       for (const [old, o] of this.owners) {
         if (this.owners.size <= MAX_STATES) break;
@@ -164,9 +164,29 @@ class ContextService {
     const signal = claudeCompaction(evt);
     if (signal?.phase === 'reset' || signal?.phase === 'complete') {
       // a read already under way measured the conversation before this: its answer is dropped
-      this.state(owner).seq++;
-      if (signal.phase === 'reset') this.update(owner, (prev) => ({ ...emptySnapshot(owner, this.now()), model: prev.model }));
-      else this.compacted(owner);
+      const st = this.state(owner);
+      st.seq++;
+      // the next request reads the breakdown again: a reset session names its window anew, and a compaction left the
+      // split of what was there before it
+      st.liveAsked = false;
+      if (signal.phase === 'reset') {
+        this.update(owner, (prev) => ({ ...emptySnapshot(owner, this.now()), model: prev.model }));
+      } else this.compacted(owner);
+    } else if (m.type === 'assistant' && typeof m.parent_tool_use_id !== 'string') {
+      // as Claude Code's own meter does: each of the chat's requests tells what the window holds now, so a turn shows
+      // its use while it runs instead of only when it ends
+      const u = m.message?.usage;
+      const used = u
+        ? count((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0))
+        : null;
+      if (!used) return;
+      const prev = this.update(owner, (p) => (p.used === used ? null : withTokens(p, { used, at: this.now() })));
+      // a session's first reading names no window, and one after a compaction would sit on the split from before it:
+      // the running session's breakdown, read once until the next reset or compaction, settles both
+      const st = this.state(owner);
+      if ((prev?.window && prev.stale !== 'compacted') || st.liveAsked || st.reading) return;
+      st.liveAsked = true;
+      this.refresh(owner, 'summary').catch((error) => noteIgnored("read a running Claude Code chat's context", error));
     } else if (m.type === 'result' && typeof m.parent_tool_use_id !== 'string') {
       // the chat's own turn ended (a subagent's result is its own): its tokens now, its breakdown read next
       const prevSession = this.store.get(owner)?.session;

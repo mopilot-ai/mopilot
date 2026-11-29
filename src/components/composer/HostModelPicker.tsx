@@ -1,5 +1,4 @@
 // The machine composer's model picker: This Mac's two-level picker (chip, effort panel, harness list, models beside it) fed by that machine's report and chat-scoped choices.
-import { connectionsRoute } from '../../lib/connectionsRoute';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { useHostAgentChoice } from '../../session/useHostAgentChoice';
 import { useHostMachines } from '../../lib/hostMachines';
@@ -68,7 +67,10 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
   // a chat on a machine can move to any other agent there: the Host holds the choice until the next message (D13). Ready ones first.
   // the agent the chat is on (or a new chat wants) is listed even when the machine lacks it, with its fix
   const wanted = threadId ? harness : (draft?.want ?? '');
-  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null).sort(
+  // the harnesses This Mac's picker lists (its added agents) are listed here too, with their fix when the machine lacks them
+  const basics = useStore((s) => s.basicHarnesses);
+  const own = (basics ?? []).filter((b) => b.state === 'admitted').map((b) => ({ id: b.id, label: b.label }));
+  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, own).sort(
     (x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'),
   );
   const agent = machine?.agents.find((a) => a.id === harness);
@@ -305,7 +307,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           <MenuRow
             onClick={() => {
               a.close();
-              navigate(connectionsRoute('other'));
+              navigate({ name: 'settings', section: 'harnesses' });
             }}
           >
             <span className="menu-label">

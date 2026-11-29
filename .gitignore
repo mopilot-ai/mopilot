@@ -14,6 +14,11 @@ conformance/logs
 native/helper/.build
 /build/vendor/
 native/helper/build
+# the Windows computer-use helper's .NET output (docs/computer-use-platforms.md)
+native/windows-helper/build
+native/windows-helper/**/bin
+native/windows-helper/**/obj
+native/windows-helper/**/TestResults
 native/sage-mcp/.build
 native/sage-mcp/build
 native/sage-mcp/.build.lock

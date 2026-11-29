@@ -38,8 +38,12 @@ export type State = {
 export function machineReason(note: string, agents?: readonly { id: string; label: string }[]): string;
 export const CORE_AGENTS: readonly string[];
 export function shownAgents<T extends LineAgent>(agents: readonly T[]): T[];
-/** `shownAgents` plus the wanted agent when the machine lacks it (reported missing, or not named at all). */
-export function shownWithWanted<T extends LineAgent>(agents: readonly T[], wanted: { id: string; label: string } | null | undefined): T[];
+/** `shownAgents` plus the wanted agent, then the agents added on This Mac (`own`), each when the machine lacks it (reported missing, or not named at all). */
+export function shownWithWanted<T extends LineAgent>(
+  agents: readonly T[],
+  wanted: { id: string; label: string } | null | undefined,
+  own: readonly { id: string; label: string }[],
+): T[];
 export function signinAgents<T extends LineAgent>(agents: readonly T[]): T[];
 export function needsSignin(agent: LineAgent): boolean;
 export function missingAgents<T extends LineAgent>(agents: readonly T[]): T[];

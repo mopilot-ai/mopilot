@@ -3,7 +3,8 @@
 import { UpdateAvailable } from '../harness/UpdateAvailable';
 import { useStore } from '../../store/core';
 import { chatBasicHarness } from '../../store/chats';
-import { acpModelName, basicLabel, useFreshBasics } from '../../session/harness/acp';
+import { acpModelName, basicLabel, optionValues, useFreshBasics } from '../../session/harness/acp';
+import type { SwitchConfig } from './applySwitch';
 import { useBasicSelection, type BasicSelection } from '../../session/acpControls';
 import { OWN_DEFAULT, basicAccountView } from '../../harness/accountView';
 import { MenuList, MenuRow } from '../ui/MenuList';
@@ -22,17 +23,18 @@ export interface BasicModelPick {
 
 export { OWN_DEFAULT };
 
-/**
- * What it says in a chat on another harness. A model can't be chosen ahead there: a chat returning to the harness resumes
- * its earlier session on the settings that session recorded, so a choice made here would not reach it.
- */
-export const AFTER_SWITCH = 'Choose its model after switching';
-
 /** Whether `threadId` is a chat on the basic harness `id`. */
 export const onIt = (threadId: string | null, id: string) => !!threadId && chatBasicHarness(threadId) === id;
 
-/** Whether a model picked for `id` here is the one used: a new chat's start, or the chat on it. */
+/** Whether a pick for `id` here is the new chat's or the chat on it (Auto is offered there); another chat switches to it with the pick. */
 const choosable = (threadId: string | null, id: string) => !threadId || onIt(threadId, id);
+
+/** A model picked for a switch to its harness: the value the switch sets on the session it opens, and the model's name the switch chip says. */
+export function switchConfigOf(m: BasicModelPick): SwitchConfig {
+  const o = m.sel.options.find((x) => x.id === m.configId);
+  const name = o ? optionValues(o).find((v) => v.value === m.value)?.name : undefined;
+  return { values: { [m.configId]: m.value }, label: name ?? String(m.value) };
+}
 
 /** The admitted basic harnesses as harness rows: a chevron, the model each starts on, and its flyout opened by `onOpen`. */
 export function BasicHarnessRows({
@@ -88,7 +90,7 @@ function BasicHarnessRow({
   rowRef: (kind: BasicKind, el: HTMLElement | null) => void;
 }) {
   const kind: BasicKind = `acp:${id}`;
-  // the model a chat on it runs, else the one new chats on it start with; MoPilot can't see its usage
+  // the model a chat on it runs, else the one new chats on it start with (a switch to it too, unless one is picked); MoPilot can't see its usage
   const model = acpModelName(useBasicSelection(threadId, id).options);
   return (
     <HarnessRowView
@@ -96,7 +98,7 @@ function BasicHarnessRow({
       icon={<BasicHarnessIcon id={id} size={18} />}
       title={basicLabel(id)}
       titleBadge={<BasicBadge id={id} />}
-      usage={choosable(threadId, id) ? model || OWN_DEFAULT : AFTER_SWITCH}
+      usage={model || OWN_DEFAULT}
       usageKey={kind}
       trailing={<UpdateAvailable kind={kind} />}
       disabled={false}
@@ -142,8 +144,8 @@ export function BasicFlyout({
   const view = basicAccountView({ id, label: b.label ?? label, state: b.state });
   const own = onIt(threadId, id);
   const here = choosable(threadId, id);
-  // checked: the model the chat on it runs, else the one a new chat starts on (what a click on its row picks)
-  const shown = here ? sel.options.find((o) => o.category === 'model' && o.type !== 'boolean') : undefined;
+  // the models it offers, as Codex's and Claude Code's flyouts list theirs: a chat on another harness switches to it on the one picked
+  const shown = sel.options.find((o) => o.category === 'model' && o.type !== 'boolean');
   return (
     <MenuList style={{ width: 280 }} label={label} autoFocus={autoFocus} onBack={onBack}>
       <div className="hp-head">Account</div>
@@ -153,19 +155,24 @@ export function BasicFlyout({
       {shown ? (
         <>
           <OptionValues
-            o={shown}
+            // checked: the model the chat on it runs, else the one a new chat starts on; nothing is this other chat's choice yet
+            o={here ? shown : { ...shown, currentValue: undefined }}
             onPick={(value) => onPick({ sel, configId: shown.id, value })}
-            auto={allowAutomatic ? { on: autoOn, pick: onAuto } : undefined}
+            auto={allowAutomatic && here ? { on: autoOn, pick: onAuto } : undefined}
           />
           <div className="menu-desc hp-note">
-            {own ? 'Applies from the next message' : `New ${label} chats start with the model picked`}
+            {own
+              ? 'Applies from the next message'
+              : here
+                ? `New ${label} chats start with the model picked`
+                : `Switches this chat to ${label} on the model picked`}
           </div>
         </>
       ) : (
         <MenuRow className="has-desc" role="menuitem" onClick={() => onPick(null)}>
           <span className="menu-label">
             <span className="menu-title">{own ? `Stay on ${label}` : threadId ? `Switch to ${label}` : `Use ${label}`}</span>
-            <span className="menu-desc">{here ? OWN_DEFAULT : AFTER_SWITCH}</span>
+            <span className="menu-desc">{OWN_DEFAULT}</span>
           </span>
         </MenuRow>
       )}

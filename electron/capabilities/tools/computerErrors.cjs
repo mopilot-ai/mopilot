@@ -60,6 +60,9 @@ function helperError(e) {
     // the helper exited during an input call and was relaunched: the call may have happened, so look again
     case 'helper_restarted':
       return new ToolError(e.message, 'changed');
+    // a macOS-only part of computer use the Windows helper does not have (speech, scripts, background app control...)
+    case 'unsupported':
+      return new ToolError(`That isn't available in computer use on this computer: ${e.message}. Use another way to do it.`, 'unavailable');
     case 'helper_unavailable':
       return new ToolError(`Computer use isn't available: ${e.message} Ask the user to ${CHECK}.`, 'unavailable');
     case 'helper_stopped':

@@ -29,7 +29,7 @@ const {
   sessionOf,
 } = f;
 storeRef = store;
-const { OWN_DEFAULT, AFTER_SWITCH } = await import('../src/components/harnessPicker/BasicHarnessRows.tsx');
+const { OWN_DEFAULT, switchConfigOf } = await import('../src/components/harnessPicker/BasicHarnessRows.tsx');
 
 const MODELS = Array.from({ length: 4 }, (_, i) => ({ value: `p/m${i}`, name: `Model ${i}` }));
 const CATALOG = {
@@ -149,7 +149,7 @@ test('a harness that lists no models offers itself on its own default: Use it, S
   await m.render(createElement(ModelPicker, { threadId: 'c' }));
   await openHarnesses();
   await mouse(row('Kimi'), 'mousemove');
-  await click(item(`Switch to Kimi${AFTER_SWITCH}`));
+  await click(item(`Switch to Kimi${OWN_DEFAULT}`));
   assert.equal($('#bs-confirm').textContent, 'switch to acp:kimi');
   await click($('#bs-confirm'));
   assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:kimi');
@@ -169,29 +169,53 @@ test('a harness that lists no models offers itself on its own default: Use it, S
   await n.unmount();
 });
 
-test('in a chat on another harness: no model is chosen ahead, the switch is confirmed first and leaves the default alone', async () => {
-  // a chat returning to a harness resumes its earlier session on that session's own settings, so a model picked here
-  // would never reach it: the row and flyout say it is chosen after switching
-  store.set({ basicHarnesses: BASICS, harnessOf: { c: 'codex' }, chatConfig: {} });
+test('in a chat on another harness: its models are listed, the one picked goes with the confirmed switch, and the default is left alone', async () => {
+  store.set({ basicHarnesses: BASICS, harnessOf: { c: 'codex' }, chatConfig: { c: { autoRoute: 'harness' } } });
   const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
   await openHarnesses();
-  assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, AFTER_SWITCH);
+  // the line names the model a switch starts on, as for a new chat
+  assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, 'Model 1');
   assert.equal(row('Opencode').getAttribute('data-harness'), 'opencode');
   await mouse(row('Opencode'), 'mousemove');
-  assert.ok(!flyout('Opencode')!.querySelector('[role=menuitemradio]'), 'no model values, and no Auto');
-  assert.match(flyout('Opencode')!.textContent!, /Managed by Opencode/);
-  await click(item(`Switch to Opencode${AFTER_SWITCH}`));
+  const fly = flyout('Opencode')!;
+  assert.match(fly.textContent!, /Managed by Opencode/);
+  // its models as Codex and Claude Code list theirs, without Auto, and none is this chat's choice yet
+  assert.deepEqual(
+    [...fly.querySelectorAll('[role=menuitemradio] .menu-title')].map((x) => x.textContent),
+    ['Model 0', 'Model 1', 'Model 2', 'Model 3'],
+  );
+  assert.ok([...fly.querySelectorAll('[role=menuitemradio]')].every((x) => x.getAttribute('aria-checked') === 'false'));
+  assert.match(fly.textContent!, /Switches this chat to Opencode on the model picked/);
+  await click(radio('Model 3'));
   assert.equal($('#bs-confirm').textContent, 'switch to acp:opencode');
   await click($('#bs-cancel'));
   assert.equal(sessionOf('c').pendingSwitch, null);
-  // a pointer click on the row is the same switch
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  await click(radio('Model 3'));
+  await click($('#bs-confirm'));
+  await flush();
+  const ps = sessionOf('c').pendingSwitch;
+  assert.equal(ps.harness, 'acp:opencode');
+  assert.deepEqual(ps.config, { model: 'p/m3' });
+  assert.equal(ps.modelLabel, 'Model 3', 'the switch chip names the model');
+  assert.ok(!events.some((e) => e[0] === 'acpConfig'), 'nothing is sent to a session the chat is not on yet');
+  assert.equal(defaults(), undefined, 'the default new chats start with is left alone');
+  assert.equal(store.get().chatConfig.c.autoRoute, null, 'a model picked by hand ends Auto');
+  // a pointer click on the row is the switch on the model it would start on: no model goes with it, and Auto stays
+  store.set((s: any) => ({
+    sessions: { ...s.sessions, c: { ...sessionOf('c'), pendingSwitch: null } },
+    chatConfig: { c: { autoRoute: 'harness' } },
+  }));
+  await flush();
   await openHarnesses();
   await tap(row('Opencode'));
   assert.equal($('#bs-confirm').textContent, 'switch to acp:opencode');
   await click($('#bs-confirm'));
   await flush();
   assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
-  assert.equal(defaults(), undefined, 'the default new chats start with is left alone');
+  assert.equal(sessionOf('c').pendingSwitch.config, undefined);
+  assert.equal(store.get().chatConfig.c.autoRoute, 'harness');
   await m.unmount();
 });
 
@@ -285,4 +309,14 @@ test("MoMo's chat on a basic harness: its models without Auto, which MoMo's brai
   );
   store.set({ momoModels: {} });
   await m.unmount();
+});
+
+test('a model picked for a switch is named as its harness lists it, else by its value', () => {
+  const sel: any = { options: CATALOG.configOptions };
+  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/m2' }), { values: { model: 'p/m2' }, label: 'Model 2' });
+  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/new' }), { values: { model: 'p/new' }, label: 'p/new' });
+  assert.deepEqual(switchConfigOf({ sel: { options: [] } as any, configId: 'model', value: 'p/m2' }), {
+    values: { model: 'p/m2' },
+    label: 'p/m2',
+  });
 });

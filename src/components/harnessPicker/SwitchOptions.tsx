@@ -17,11 +17,13 @@ export function SwitchOptions({ threadId, p }: { threadId: string; p: PendingSwi
   const from = firstTierOf(chatFamily(threadId));
   // the account the switch was made on stays: Automatic, the one picked, or the chat's own there
   const account = p.automaticAccount ? null : (p.account ?? undefined);
+  // so does a basic harness's model picked with it
+  const config = p.config ? { values: p.config, label: p.modelLabel } : null;
   // only reached from a sheet, which shows only with a model
   const confirm = (c: SwitchChoices) => {
     const m = model!;
     a.close();
-    void applySwitch(threadId, { target, model: m, account }, c, (effort) => {
+    void applySwitch(threadId, { target, model: m, account, config }, c, (effort) => {
       if (isFirstTier(target)) setSelection(target, { model: m.id || null, effort }, null);
     });
   };

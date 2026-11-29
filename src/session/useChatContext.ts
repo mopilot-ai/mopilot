@@ -1,6 +1,7 @@
 // A chat's context use for every display (the composer ring, the context panel and card, the summary card, Status): main's snapshot (useContextSnapshot), else the reading this window was reported.
 import { useStore } from '../store/core';
 import { contextReading, reportedTokenUsage, type ContextReading } from '../store/contextUsage';
+import type { ContextSnapshot } from '../lib/native/context';
 import { useContextAsk, useContextOwner, useContextSnapshot } from './useContextSnapshot';
 
 /**
@@ -13,6 +14,9 @@ export function useChatContext(threadId: string | null, purpose: string): Contex
   return useChatContextState(threadId, purpose).reading;
 }
 
+/** A session's spend as the agent reported it, in its own currency. */
+export type ContextCost = NonNullable<ContextSnapshot['cost']>;
+
 /**
  * Where the reading stands, for a display that says why it has none: `reading` while a read for this owner runs with
  * no snapshot to show, `unavailable` when that read answered with nothing usable or failed, `none` when the harness has
@@ -21,7 +25,10 @@ export function useChatContext(threadId: string | null, purpose: string): Contex
 export type ContextState = 'ready' | 'reading' | 'unavailable' | 'none';
 
 /** useChatContext's reading with where it stands (ContextState). */
-export function useChatContextState(threadId: string | null, purpose: string): { reading: ContextReading | null; state: ContextState } {
+export function useChatContextState(
+  threadId: string | null,
+  purpose: string,
+): { reading: ContextReading | null; state: ContextState; cost: ContextCost | null } {
   const usage = useStore((s) => (threadId ? reportedTokenUsage(s, threadId) : null));
   const snapshot = useContextSnapshot(threadId, purpose);
   const ask = useContextAsk(useContextOwner(threadId)?.owner ?? null);
@@ -29,5 +36,6 @@ export function useChatContextState(threadId: string | null, purpose: string): {
   const reading = snapshot
     ? contextReading(snapshot.used, snapshot.window)
     : contextReading(usage?.last?.totalTokens, usage?.modelContextWindow);
-  return { reading, state: reading ? 'ready' : (ask ?? 'none') };
+  // only main's snapshot carries a cost: what the agent itself said its session spent (an ACP usage_update)
+  return { reading, state: reading ? 'ready' : (ask ?? 'none'), cost: snapshot?.cost ?? null };
 }

@@ -1,23 +1,132 @@
 # Computer use on Windows and Linux
 
-MoPilot's computer use is built for macOS only: main talks to the macOS helper (`native/helper`) over a private socket with newline-delimited JSON-RPC 2.0 (`electron/capabilities/computer.cjs`). One module decides which systems have a helper, `electron/capabilities/computerPlatforms.cjs`, and every surface reads it: capability health (Settings, the welcome page, what works), the helper's start, and the briefs that need computer use (`electron/app/orchestration.cjs` `harnessLacks`).
+MoPilot's computer use runs on macOS, and on Windows behind a switch that ships off: main talks to the macOS helper (`native/helper`) over a private socket, or to the Windows helper (`native/windows-helper`) over a named pipe, with the same newline-delimited JSON-RPC 2.0 (`electron/capabilities/computer.cjs`, the launch in `computerLaunch.cjs`). One module decides which systems have a helper, `electron/capabilities/computerPlatforms.cjs`, and every surface reads it: capability health (Settings, the welcome page, what works), the helper's start, and the briefs that need computer use (`electron/app/orchestration.cjs` `harnessLacks`).
 
 | System | State | Reason code | What it says |
 |---|---|---|---|
 | macOS | supported | — | the helper's own states (permissions, missing, starting) |
-| Windows | unavailable | `computer.windows` | "Computer use isn’t built for Windows yet." |
+| Windows, switch off (the default) | unavailable | `computer.windows` | "Computer use on Windows is in preview and turned off." (#5881 said "isn’t built for Windows yet" until the helper existed) |
+| Windows, switch on | supported | — | the Windows helper's states (missing, starting); it has no permissions to grant |
 | Linux and the rest | unavailable | `computer.platform` | "Computer use isn’t available on this system." (health: "unavailable on Linux") |
 
 The tools are hidden where it is unavailable, and a brief that needs computer use is not given to a harness there (`harnessLacks` reads the system only, so this holds even while a fake helper is connected). A helper that is already listening (`connectTo`, the e2e tests' fake helper) is still used by the tools on any system and judged on what it reports: that is the seam a Windows helper plugs into. A Host's own desktop (docs/host.md, "The Host's own desktop") keeps its own macOS gate in `host/src/helperClient.mjs`, and a Host without its helper reports `desktop: false`, so the app offers nothing there.
 
-## Follow-up: a Windows helper
+## The Windows helper
 
-Not built, and not to be merged until it has been compiled and run: a native Windows helper speaking the macOS helper's protocol. It needs a Windows build-and-test lane first (CI on a Windows runner, or a Windows VM in `scripts/vm-exec.sh`); unit CI is Linux. The work, from the protocol as the macOS helper implements it:
+`native/windows-helper` is a C#/.NET 8 helper, `MoPilotComputerUse.exe`, speaking the macOS helper's protocol. It runs
+only while `shared.computerUse.windowsHelper` (a `toggle` flag, off) and `shared.computerUse.enabled` (off on Windows)
+are both on; in an unpackaged build, `MOPILOT_FLAGS=shared.computerUse.enabled=1,shared.computerUse.windowsHelper=1`.
+The Windows installer ships the helper in `resources/computer-use`, signed with the app's certificate. The release
+job `core-win` publishes it, `scripts/package.mjs` packs it, `scripts/package-win.mjs` signs it, and `windows-verify`
+checks its signature in the installed app (`scripts/windows-helper-package.mjs`). It is published self-contained as one
+compressed exe of about 66 MB, so it runs on any Windows 10 or 11 with no .NET installed; .NET unpacks its native parts
+to a cache folder on first launch. `DOTNET_DISABLE_GUI_ERRORS` keeps .NET's own dialog away should the bundle fail to
+start (its error reaches main through stderr). A package built without the published helper still builds and says so.
 
-- **Launch and transport.** A named pipe with the peer checked to be main (`GetNamedPipeClientProcessId`), the `launch.json` token read once and deleted, one connection at a time; `computerSupport('win32')` turns supported and `ComputerHelper` launches it.
-- **Coordinates.** One point space across monitors with per-monitor DPI and negative origins, consistent between `displays.list`, `screenshot` (`pixelsPerPoint`), every input call, element frames and `app.windows` bounds.
-- **App identity.** A stable Windows app id (an app user model id, else the exe) in place of bundle ids, with Windows entries in the deny floor (MoPilot itself, UAC's consent and credential prompts, the lock and sign-in screens, Windows Security, password managers) and in the tiers (browsers read-only, terminals and IDEs click-only).
-- **The guard.** Low-level keyboard and mouse hooks for Esc (swallowed) and take-over (a person's input pauses control; the helper's own injected input is told apart), surviving Windows dropping a slow hook; with no guard, input fails `guard_unavailable`. Elevated windows refuse input without UI access, which must be reported, not retried.
-- **The tree.** UI Automation mapped onto the roles the tools read (`AXButton`, `AXTextField`, the secure-field role for password boxes), with the same element ids and `element_changed` checks.
-- **Keys and the clipboard.** What `cmd` means on Windows (`input.paste` sends cmd+v), the system combinations to guard (alt+tab, alt+f4, the Windows key), and saving the clipboard in every format.
-- **Screenshots of granted apps only**, without MoPilot's or denied apps' windows, and the macOS-only ideas (Spaces, hiding other apps) given Windows meanings or refused as `unsupported`.
+- `src/Core`: everything that is not a Win32 call, built for any OS: the launch config, the JSON-RPC connection, the
+  dispatcher (`Service.cs`, a port of `Helper.swift`), the deny floor, tiers, guard decisions, turn tokens, keys,
+  coordinates and roles. `tests/Core.Tests` tests it against a fake desktop and runs on Linux as well.
+- `src/Helper`: the exe. Win32 and UI Automation behind the core's `IDesktop`.
+- `tests/Helper.Tests` and `tests/TestWindow`: the built exe driven over its pipe on a real desktop, against a window
+  the tests open.
+
+Build a checkout's helper where main looks for it with
+`dotnet publish native/windows-helper/src/Helper -c Release -o native/windows-helper/build`. Run the core's tests
+anywhere with `dotnet test native/windows-helper/tests/Core.Tests`. The helper's tests move the real mouse and type on
+the real keyboard, so they run on CI's Windows runner and never on a person's computer.
+
+### How it maps the protocol
+
+- **Launch and transport.** Main spawns the exe with `--launch <config>`. The config holds a random pipe name
+  (`\\.\pipe\mopilot-cu-<hex>`), the token and main's pid. The helper reads the config and deletes it, then creates the pipe
+  as its only instance, for the current user only. It accepts a connection only from main's pid
+  (`GetNamedPipeClientProcessId`) and needs `hello` with the token first. Main in turn requires the `hello` pid to be
+  the process it spawned. The helper exits when main exits or disconnects, or 30 seconds after starting without a
+  connection. A helper that exits at start is reported with its stderr. The Windows helper carries no build stamp yet,
+  so main does not check one (`computerStamp.cjs`).
+- **Coordinates.** The helper is per-monitor DPI aware (v2). A point is a physical pixel divided by its monitor's
+  scale, and each monitor's point origin is its physical origin divided by its scale (`Coordinates.cs`). Displays,
+  screenshots (`pixelsPerPoint`), input, element frames and window bounds all use this space. Negative origins work.
+- **App identity.** An app id is a packaged app's user model id, else the lowercase exe name. A UWP frame
+  (ApplicationFrameHost) counts as the app it hosts. An Explorer window showing the Control Panel is
+  `microsoft.windows.controlpanel`; if the shell cannot answer, the window counts as Control Panel, so the floor fails
+  closed. `shared/computerWindowsApps.json` holds the deny floor and the tiers. The helper embeds it, and main's
+  `desktopPolicy.cjs` reads the same file for `tierOf`.
+- **The floor.** The helper never sends input to, reads or shows any of these: MoPilot (its pids, `mopilot.exe`,
+  `ai.mopilot.code*`), User Account Control (`consent.exe`), credential prompts (`credentialuibroker.exe`), Credential
+  Manager and the Control Panel, Windows Settings, the sign-in and lock screens, Windows Security, Microsoft sign-in
+  prompts and password managers. Main can add ids but never remove these. A password box is never typed or pasted
+  into and its value is never read (UI Automation's `IsPassword`, or an Edit control's `ES_PASSWORD`). Whenever the
+  input desktop is not `Default` (UAC's secure desktop, the sign-in screen), every screenshot, tree read and input is
+  refused. A click is checked twice: once before it starts and again after the pointer arrives. Typing checks the app in front again before each character, so text never goes on into a prompt or MoPilot window that came forward mid-type. If another window came in front in between (seen on the CI runner, where a terminal window rose over the target), the click is refused and nothing is pressed. An app running at a higher integrity level than the helper (as administrator) is refused input, because
+  Windows would drop that input silently (UIPI). The helper says so rather than retrying.
+- **Tiers.** Main grants tiers as on macOS. The helper also refuses what an app's tier does not allow: browsers are
+  view only, and terminals, IDEs, `regedit`, `mmc` and Task Manager allow only left clicks and scrolling.
+- **The guard.** Low-level keyboard and mouse hooks run on the helper's UI thread. The helper's own input carries a
+  marker in `dwExtraInfo`. Esc from anyone else is swallowed and pauses control as `escape`. Any other key, a button,
+  the wheel, or a move of more than 8 pixels from where its burst started pauses as `takeover`. A move that echoes the
+  helper's own does not, and neither does input that lands on MoPilot. Input another program injects counts as a
+  person's: Windows does not say who injected it, and erring that way only stops control. `input.escape` reports
+  such an Esc as `unknown`. While the agent is in control, another program's injected clicks and keys that land on
+  MoPilot's own windows are dropped (an Esc still stops control), so only a person answers MoPilot's cards. An
+  injected key Windows leaves unassigned (a keep-awake tool's) is no take-over. Windows removes a hook that runs too slowly without saying so. So the hooks decide only
+  whether to swallow, the rest runs on the thread pool, and an own event the hooks have not seen within a second
+  means they were dropped: they are installed again before the next input, and input fails `guard_unavailable` if
+  that fails.
+- **The tree.** UI Automation's control view. The app is `0`, its top-level windows are `0.<n>` in handle order (z-order
+  changes between a screenshot and a press, handles don't), then child indexes. Control types map onto AX roles, a
+  password box is `AXTextField` with subrole `AXSecureTextField`, and `element_changed` compares role, title and
+  description as on macOS. `ax.press` uses Invoke, Toggle, SelectionItem or ExpandCollapse, and `text.insert`
+  replaces the selection through the Value and Text patterns.
+- **Keys and the clipboard.** `cmd` means Ctrl, so main's `cmd+v` pastes. `win` is the Windows key. The helper refuses
+  combinations Windows itself takes: Windows-key shortcuts, alt+tab, alt+f4, ctrl+alt+del, ctrl+shift+esc and
+  ctrl+esc. Text is typed as Unicode, whatever the keyboard layout. `pasteboard.save` keeps every clipboard format
+  that is a memory block; bitmaps and metafiles come back through their memory-block twins.
+- **Screenshots.** One monitor in physical pixels (`CopyFromScreen` with `CAPTUREBLT`). For granted apps, only their
+  visible window area is kept and everything else is black, walking windows front to back (a click-through overlay
+  covers nothing). A display capture blacks out MoPilot's, denied apps' and unnameable processes' windows whole,
+  whatever is above them, and reads the window list after the capture. The clipboard runs on its own thread, so a
+  slow clipboard owner never holds up the input hooks or the pipe.
+- **Not on Windows.** These answer `unsupported` (code 15), which main reads as unavailable rather than as an outdated
+  helper: speech, EventKit, watch-and-record, Computer History, OCR, hiding other apps, scripts and app-scoped
+  background control (`app.*`). There is no glow around the window (`glow.*` answer `shown: false`), and
+  `screen.settle` is a short fixed wait reported as not known to be stable.
+
+### The Windows lane
+
+Job `windows-helper` in `.github/release-repo/pr-unit-tests.yml` runs on `windows-latest` for any change under
+`native/windows-helper` or to `shared/computerWindowsApps.json`, and `unit-tests` fails when it fails. It builds the four
+projects, runs the core's tests with coverage (the rates go to the run's summary), then runs the helper's tests on the
+runner's desktop, one at a time, each with a hang deadline. Those tests cover hello, the pipe's peer and token checks,
+displays, apps, the tree (roles, frames, no password values), press and focus by id with `element_changed`, click,
+type, keys, scroll, move, drag and release, the password box, paste with the clipboard restored, screenshots of the
+display, of a granted app and by pid (including JPEG and size), the floor (main's ids at launch and through
+`deny.set`, and the built-in ids by exe: copies of the test window named `keepass.exe`, `consent.exe` and
+`credentialuibroker.exe`), MoPilot's own window (the test process plays main), Esc (swallowed, stops typing, `unknown`
+sender, resume), a person's mouse and key taking over, another desktop standing in for the secure desktop, one
+controller at a time, a revoked turn, and exit on shutdown.
+
+### What has and hasn't run on real Windows
+
+The core's tests run on Linux and on the Windows runner. The helper has run only on GitHub's `windows-latest` runner:
+one monitor at 100% scale, the runner's own account, a Windows Terminal window and nothing else open. There, all of
+the lane's tests pass. The runner also showed what the code now handles: a mouse hook gets only the low 32 bits of
+`dwExtraInfo`; a program there injects the reserved key `0xB9` (an injected unassigned key is no take-over); and a
+terminal window can come in front of the target between the check and the click (the click checks again). The
+console can also keep the foreground through a click, so the tests wait for the keyboard to reach the window and,
+if it doesn't, bring the window forward themselves before control.
+
+These have **not** run on real Windows:
+
+- more than one monitor, any scale other than 100%, and negative monitor origins (the coordinate math is tested in
+  `Core.Tests` only);
+- UAC's real consent prompt and the real secure desktop (a desktop the test creates stands in for it), the sign-in and
+  lock screens, Windows Security, Credential Manager, the Control Panel check, and real password managers (only
+  renamed copies of the test window);
+- input refused to an elevated app (the runner runs everything at one integrity level), and a hook Windows dropped (the
+  detection is tested in `Core.Tests` only);
+- packaged (UWP) apps, ApplicationFrameHost, `apps.open` of a packaged app, and Start-menu lookup in `apps.resolve`;
+- a person's real keyboard and mouse: the tests inject input the way another program would;
+- the whole app on Windows (Electron main launching the exe, the desktop tools, Settings), and the installed helper
+  running (the release's `windows-verify` checks only that it is installed and signed). Main's side is covered by
+  fake-helper unit tests (`tests/computerWindowsHelper.test.ts`).

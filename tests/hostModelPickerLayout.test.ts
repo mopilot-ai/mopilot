@@ -148,7 +148,7 @@ test('one layout for every selection: the effort is always named, the head is on
   }
 });
 
-test("the account the agent runs on is in the panel, and opens the list; Manage harnesses goes to the machine's settings", async () => {
+test('the account the agent runs on is in the panel, and opens the list; Manage harnesses opens Settings › All agents, as on This Mac', async () => {
   setup([CLAUDE()]);
   const m = await mount(h(HostModelPicker, { threadId: null, hostId: 'box' }));
   try {
@@ -159,7 +159,7 @@ test("the account the agent runs on is in the panel, and opens the list; Manage 
     await click(account);
     assert.ok($('.hp-harnesses'), 'the list gave way to the panel');
     await click($$('.menu-item').find((x) => /Manage harnesses/.test(x.textContent ?? ''))!);
-    assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'connections', tab: 'other' }]);
+    assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'harnesses' }]);
   } finally {
     await m.unmount();
   }

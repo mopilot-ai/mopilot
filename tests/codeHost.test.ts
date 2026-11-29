@@ -47,7 +47,8 @@ test('the providers folder holds GitHub as the one full fallback provider and de
 });
 
 test('a provider file that breaks the interface is refused by name at discovery', (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'code-host-'));
+  // real path: require.cache keys are resolved, and macOS's tmpdir is a symlink
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'code-host-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const full = Object.fromEntries(OPERATIONS.map((op: string) => [op, `() => null`]));
   const body = (o: Record<string, string>) =>
