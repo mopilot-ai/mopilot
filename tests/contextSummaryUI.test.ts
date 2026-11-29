@@ -45,7 +45,7 @@ test('missing window size shows tokens without inventing a percentage; empty and
   await r.unmount();
   for (const state of ['none', 'unavailable'] as const) {
     r = await render(h(ContextSummary, { used: null, window: null, state }));
-    assert.equal(one(r.host, '.ctx-summary-value').textContent, '—');
+    assert.equal(r.host.querySelector('.ctx-summary-value'), null);
     assert.equal(r.host.querySelector('[role="meter"]'), null);
     assert.equal(r.host.querySelector('.ctx-retry'), null);
     assert.match(r.host.textContent!, state === 'none' ? /No context usage reported yet/ : /Context unavailable/);
@@ -86,7 +86,7 @@ test('a pending summary stays small, a failure ends loading, and Retry recovers'
     const r = await draw();
     assert.equal(one(r.host, '[role="status"]').getAttribute('aria-busy'), 'true');
     assert.equal(r.host.querySelector('.ctx-loading-row'), null);
-    assert.equal(one(r.host, '.ctx-summary-value').textContent, '—');
+    assert.equal(r.host.querySelector('.ctx-summary-value'), null);
     await act(async () => (reject ? answer.reject(new Error('offline')) : answer.resolve(null)));
     assert.equal(r.host.querySelector('[aria-busy="true"]'), null);
     assert.match(r.host.textContent!, /Context unavailable/);

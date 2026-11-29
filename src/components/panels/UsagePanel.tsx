@@ -4,10 +4,11 @@ import { reportedTokenUsage } from '../../store/contextUsage';
 import { useChatContextState } from '../../session/useChatContext';
 import { contextTokens } from '../../lib/contextFormat';
 import { PlanUsage } from './PlanUsage';
+import { money } from '../context/ContextLists';
 
 export function UsagePanel({ threadId }: { threadId: string }) {
   const usage = useStore((s) => reportedTokenUsage(s, threadId));
-  const { reading, state } = useChatContextState(threadId, 'read usage in the side pane');
+  const { reading, state, cost } = useChatContextState(threadId, 'read usage in the side pane');
   const total = usage?.total.totalTokens;
   const hasTotal = typeof total === 'number' && Number.isFinite(total) && total > 0;
   return (
@@ -26,9 +27,9 @@ export function UsagePanel({ threadId }: { threadId: string }) {
         <dt>Reported token total</dt>
         <dd>{hasTotal ? contextTokens(total) : 'Not reported'}</dd>
         <dt>Cost</dt>
-        <dd>Not reported</dd>
+        <dd>{cost ? money(cost) : 'Not reported'}</dd>
       </dl>
-      <p>Token totals and context size measure different things. Cost is shown only when the service supplies it.</p>
+      <p>Token totals and context size measure different things. Cost is shown only when the agent reports it.</p>
     </section>
   );
 }

@@ -21,8 +21,8 @@ test('macOS is supported; Windows has no helper built yet; Linux and the rest ar
   assert.deepEqual(computerSupport('win32'), {
     supported: false,
     reasonCode: 'computer.windows',
-    reason: "MoPilot's computer use is not built for Windows yet.",
-    startError: 'computer use is not built for Windows yet',
+    reason: "MoPilot's computer use on Windows is in preview and turned off.",
+    startError: 'computer use on Windows is in preview and turned off',
   });
   assert.equal(computerSupport('linux').reason, "MoPilot's computer use is unavailable on Linux.");
   assert.equal(computerSupport('linux').reasonCode, 'computer.platform');
@@ -39,7 +39,7 @@ test('health says it on each system, with copy for each reason; on macOS a missi
     );
     assert.ok(CAPABILITY_REASONS[h.reasonCode], h.reasonCode);
   }
-  assert.equal(CAPABILITY_REASONS['computer.windows'], 'Computer use isn’t built for Windows yet.');
+  assert.equal(CAPABILITY_REASONS['computer.windows'], 'Computer use on Windows is in preview and turned off.');
   assert.equal(
     computerHealth({ enabled: true, helper: { ...helper, platform: 'darwin' }, permissions: null }).reasonCode,
     'computer.missing',

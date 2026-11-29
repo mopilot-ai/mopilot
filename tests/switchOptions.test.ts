@@ -52,7 +52,7 @@ test('Options reopens the first-tier sheet, always asking, and applies the choic
   const [thread, args, choices, after] = callsTo('apply:applySwitch')[0];
   assert.deepEqual(
     [thread, args, choices],
-    ['c1', { target: 'claude', model: models[0], account: null }, { mode: 'summary', effort: 'low' }],
+    ['c1', { target: 'claude', model: models[0], account: null, config: null }, { mode: 'summary', effort: 'low' }],
   );
   after('low');
   assert.deepEqual(callsTo('sel:setSelection'), [['claude', { model: 'opus', effort: 'low' }, null]]);
@@ -85,9 +85,17 @@ test('a basic harness target uses the ACP sheet and applies no selection', async
   assert.equal(v.$('[data-sheet]')!.dataset.sheet, 'acp');
   await settle(() => v.$('#ok')!.click());
   const [, args, , after] = callsTo('apply:applySwitch')[0];
-  assert.deepEqual(args, { target: 'acp:gemini', model: fallback, account: undefined });
+  assert.deepEqual(args, { target: 'acp:gemini', model: fallback, account: undefined, config: null });
   after('low');
   assert.deepEqual(callsTo('sel:setSelection'), []);
+  await v.unmount();
+  // the model picked with the switch stays with it
+  moduleCalls.length = 0;
+  const picked = await mount({ ...P, harness: 'acp:opencode', modelLabel: 'Model 3', config: { model: 'p/m3' } });
+  await settle(() => picked.$('button')!.click());
+  await settle(() => picked.$('#ok')!.click());
+  assert.deepEqual(callsTo('apply:applySwitch')[0][1].config, { values: { model: 'p/m3' }, label: 'Model 3' });
+  await picked.unmount();
   // a chat that is not first-tier asks with the ACP sheet for a first-tier target too
   from = null;
   const acpChat = await mount();

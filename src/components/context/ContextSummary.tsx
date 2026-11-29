@@ -32,9 +32,12 @@ export function ContextSummary({
     <div className="ctx-top ctx-summary" aria-busy={state === 'reading'}>
       <div className="ctx-head">
         <span className="ctx-title">Context window</span>
-        <span className="ctx-summary-value" data-level={reading ? contextLevel(percent) : undefined}>
-          {reading ? `${contextShare(reading.used, reading.window)} used` : used !== null ? `${contextTokens(used)} tokens used` : '—'}
-        </span>
+        {/* nothing known shows no value: the note says why, and a lone dash reads as a control */}
+        {used !== null && (
+          <span className="ctx-summary-value" data-level={reading ? contextLevel(percent) : undefined}>
+            {reading ? `${contextShare(reading.used, reading.window)} used` : `${contextTokens(used)} tokens used`}
+          </span>
+        )}
       </div>
       {reading && (
         <div

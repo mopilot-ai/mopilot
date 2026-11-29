@@ -35,7 +35,8 @@ export function registerBusySelection() {
       fx.models.codex = [models[0], { ...models[1], fast: false }];
       const m = await mount(createElement(ModelPicker, { threadId: 'chat' }));
       await openPicker();
-      if (busy) assert.match(document.body.textContent!, /Applies from the next message/);
+      // a running chat names no 'next message' note in the effort popover
+      assert.doesNotMatch(document.body.textContent!, /Applies from the next message/);
       await click($('[aria-label="Select harness and model"]'));
       await flush();
       assert.ok(

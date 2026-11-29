@@ -30,7 +30,7 @@ import { Check, ChevronDown, Zap } from '../ui/icons';
 import { EffortPanel } from './EffortPanel';
 import { PARTS } from '../harness/parts';
 import { HarnessIcon } from './badges';
-import { BasicFlyout, BasicHarnessRows, onIt, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
+import { BasicFlyout, BasicHarnessRows, onIt, switchConfigOf, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
 import { chooseBasicConfig } from '../../session/acpControls';
 import { isFirstTier, type HarnessKind } from '../../harness/adapter';
 import { TerminalRows } from '../terminalChat/TerminalRows';
@@ -58,8 +58,8 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const onHarness = threadId ? firstTierOf(chatFamily(threadId)) : h;
   // account: picked in another harness's Accounts list, for this chat only (never the harness's default)
   const [sheet, setSheet] = useState<{ target: HarnessId; model: HarnessModel; account?: string | null } | null>(null);
-  // ACP uses the same chat, with its native settings supplied when the session opens.
-  const [basicSheet, setBasicSheet] = useState<string | null>(null);
+  // ACP uses the same chat, with its native settings supplied when the session opens, and the model picked in its flyout set on it
+  const [basicSheet, setBasicSheet] = useState<{ id: string; model: BasicModelPick | null } | null>(null);
   const { modelId, model, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(h, threadId);
   // a new chat's draft keeps what is picked here over Settings' fixed default (session/newChatStart.ts)
   const select = (patch: Parameters<typeof composerSelect>[1]) => composerSelect(h, patch, threadId);
@@ -157,13 +157,13 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const endAuto = () => autoMode && setAutoMode(threadId, null);
   /**
    * A basic harness picked from its row or flyout, on `model` or (null) the one it remembers. The chat on it keeps it, with
-   * the model applied from its next message; a new chat starts on it; another chat confirms the switch first, and chooses
-   * the model once on it (its flyout offers none: BasicHarnessRows.tsx, AFTER_SWITCH).
+   * the model applied from its next message; a new chat starts on it; another chat confirms the switch first, which sets
+   * the model picked on the session it opens (pendingSwitch.config), leaving the default new chats start with alone.
    */
   const pickBasic = (b: string, model: BasicModelPick | null) => {
     l1.close();
     a.close();
-    if (threadId && !onIt(threadId, b)) return setBasicSheet(b);
+    if (threadId && !onIt(threadId, b)) return setBasicSheet({ id: b, model });
     if (model) {
       endAuto();
       void chooseBasicConfig(threadId, b, model.sel, model.configId, model.value);
@@ -265,7 +265,6 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
               ))}
             </div>
           )}
-          {busy && <div className="menu-desc hp-note">Applies from the next message</div>}
           {/* the account is named here, never on the model button */}
           <AccountRow h={h} chatId={threadId} onOpen={l1.toggle} />
         </EffortPanel>
@@ -374,12 +373,14 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
         <Popover anchor={a.anchor} open onClose={() => setBasicSheet(null)} placement="top-end" className="picker">
           <AcpSwitchSheet
             threadId={threadId}
-            target={`acp:${basicSheet}`}
+            target={`acp:${basicSheet.id}`}
             onCancel={() => setBasicSheet(null)}
             onConfirm={(choices) => {
-              const target = `acp:${basicSheet}` as const;
+              const target = `acp:${basicSheet.id}` as const;
+              const config = basicSheet.model && switchConfigOf(basicSheet.model);
               setBasicSheet(null);
-              void applySwitch(threadId, { target, model: switchModel(target)! }, choices, endGlobal);
+              // a model picked by hand ends Auto, which would otherwise pick over it from the first message there
+              void applySwitch(threadId, { target, model: switchModel(target)!, config }, choices, config ? endAuto : endGlobal);
             }}
           />
         </Popover>

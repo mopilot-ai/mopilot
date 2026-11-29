@@ -21,7 +21,10 @@ const TIERS = ['read', 'click', 'full'];
 const TIER_LABEL = { read: 'View only', click: 'Click and scroll', full: 'Full control' };
 const tierRank = (t) => TIERS.indexOf(t);
 
-/** "com.example.*" matches com.example and anything under it; otherwise an exact, case-insensitive id. */
+/**
+ * "com.example.*" matches com.example and anything under it; another pattern ending in "*" (a Windows app id's,
+ * shared/computerWindowsApps.json) any id it begins; otherwise an exact, case-insensitive id.
+ */
 function matches(pattern, bundleId) {
   if (!bundleId) return false;
   const id = String(bundleId).toLowerCase();
@@ -30,8 +33,10 @@ function matches(pattern, bundleId) {
     const stem = p.slice(0, -2);
     return id === stem || id.startsWith(stem + '.');
   }
-  return id === p;
+  return p.endsWith('*') ? id.startsWith(p.slice(0, -1)) : id === p;
 }
+/** Windows app ids (a packaged app's user model id, else the exe), shared with the Windows helper. */
+const WINDOWS_APPS = require('../../../shared/computerWindowsApps.json');
 const anyMatch = (list, bundleId) => list.some((p) => matches(p, bundleId));
 
 /** Web browsers: visible in screenshots, never clicked or typed into (use the browser tools for the web). */
@@ -61,6 +66,7 @@ const BROWSERS = [
   'net.imput.helium',
   'org.waterfoxproject.waterfox',
   'org.mozilla.librewolf',
+  ...WINDOWS_APPS.read,
 ];
 
 /** Terminals, IDEs and script runners: left clicks and scrolling only (typing there runs code). */
@@ -92,6 +98,7 @@ const CLICK_ONLY = [
   'org.gnu.Emacs',
   'com.apple.ScriptEditor2',
   'com.apple.Automator',
+  ...WINDOWS_APPS.click,
 ];
 
 /** The tier an app gets, whatever the user grants: browsers read, terminals and IDEs click, the rest full. */
@@ -102,7 +109,15 @@ function tierOf(bundleId) {
 }
 
 /** MoPilot itself, and the Electron runtime a development build runs as: never granted. */
-const HOST_BUNDLES = ['ai.mopilot.code', 'ai.mopilot.code.*', 'com.github.Electron', 'com.github.Electron.*'];
+const HOST_BUNDLES = [
+  'ai.mopilot.code',
+  'ai.mopilot.code.*',
+  'com.github.Electron',
+  'com.github.Electron.*',
+  'mopilot.exe',
+  'mopilotcomputeruse.exe',
+  'electron.exe',
+];
 /**
  * Whether an app name is MoPilot itself (or one of its helper apps, or the Electron a development build runs as),
  * known without asking the computer-use helper: a program that names it is refused even when no lookup can run (#1362).
@@ -111,7 +126,7 @@ const HOST_BUNDLES = ['ai.mopilot.code', 'ai.mopilot.code.*', 'com.github.Electr
 const isHostName = (name) => {
   const n = String(name)
     .trim()
-    .replace(/\.app$/i, '')
+    .replace(/\.(app|exe)$/i, '')
     .toLowerCase();
   return n === 'mopilot' || n.startsWith('mopilot ') || n === 'electron';
 };

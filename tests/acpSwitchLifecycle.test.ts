@@ -26,6 +26,7 @@ function setup(
     replaySettings?: boolean;
     responseSettings?: boolean;
     newSession?: () => Promise<any>;
+    setConfig?: (p: any) => any;
     linked?: boolean;
     anchors?: Record<string, string>;
   } = {},
@@ -66,6 +67,7 @@ function setup(
     },
     'session/prompt': () => ({ stopReason: 'end_turn' }),
     'session/set_mode': () => ({}),
+    'session/set_config_option': (p) => (o.setConfig ? o.setConfig(p) : {}),
   });
   let controller: any;
   const host = new AcpHost({
@@ -186,6 +188,64 @@ test('a real ACP session starts under the stable chat, gets its handoff and owns
   assert.match(prompt.params.prompt[0].text, /sage-handoff/);
   assert.equal(s.state.get('chat').acp.modes.currentModeId, 'ask');
   assert.equal(s.events.find((e) => e.kind === 'turnStarting').note.kind, 'switch');
+});
+
+const MODEL_OPTION = {
+  id: 'model',
+  name: 'Model',
+  category: 'model',
+  type: 'select',
+  currentValue: 'p/a',
+  options: [
+    { value: 'p/a', name: 'A' },
+    { value: 'p/b', name: 'B' },
+  ],
+};
+
+test('the model picked with a switch is set on the session it opens before the first prompt, and recorded so a reopen keeps it', async (t) => {
+  const s = setup(t, { newSession: async () => ({ sessionId: 'native-model', configOptions: [MODEL_OPTION] }) });
+  s.state.patch('chat', {
+    pendingSwitch: { harness: 'acp:opencode', model: '', modelLabel: 'B', mode: 'auto', config: { model: 'p/b' } },
+  });
+  const result = await s.controller.send('chat', message('first'), null, true);
+  assert.equal(result.action, 'started');
+  const sentToAgent = s.sp.procs[0].received.map((m: any) => m.method).filter(Boolean);
+  const set = s.sp.procs[0].received.find((m: any) => m.method === 'session/set_config_option');
+  assert.deepEqual(set.params, { sessionId: 'native-model', configId: 'model', value: 'p/b' });
+  assert.ok(sentToAgent.indexOf('session/set_config_option') < sentToAgent.indexOf('session/prompt'), 'before the first prompt');
+  const key = s.controller.ref('chat').key;
+  assert.ok((await s.items.readAsync(key)).some((r: any) => r.t === 'config' && r.configId === 'model' && r.value === 'p/b'));
+  assert.equal(s.state.get('chat').acp.configOptions[0].currentValue, 'p/b');
+  assert.ok(!s.events.some((e) => e.kind === 'toast' && e.level === 'error'));
+});
+
+test('a model the agent refuses with the switch is said, and the switch still goes ahead on its own model', async (t) => {
+  const s = setup(t, {
+    newSession: async () => ({ sessionId: 'native-refuses', configOptions: [MODEL_OPTION] }),
+    setConfig: () => {
+      throw new Error('unknown model');
+    },
+  });
+  s.state.patch('chat', {
+    pendingSwitch: { harness: 'acp:opencode', model: '', modelLabel: 'Gone', mode: 'auto', config: { model: 'p/gone' } },
+  });
+  const result = await s.controller.send('chat', message('first'), null, true);
+  assert.equal(result.action, 'started');
+  assert.equal(s.controller.ref('chat').kind, 'acp:opencode');
+  const toast = s.events.find((e) => e.kind === 'toast' && e.level === 'error');
+  // a value its options don't name is said as it is
+  assert.equal(toast.text, "opencode didn't take p/gone; it keeps its own");
+  // a first-tier target takes no basic config: the switch goes ahead without it
+  const away = await s.runner.perform('chat', { harness: 'claude', model: '', mode: 'auto', config: { model: 'p/b' } });
+  assert.equal(away.ready, true);
+  assert.equal(s.controller.ref('chat').kind, 'claude');
+  const sets = () => s.sp.procs[0].received.filter((m: any) => m.method === 'session/set_config_option');
+  assert.equal(sets().length, 1);
+  // a switch back resumes that session and sets the model picked on it too; a refusal names the model as the agent lists it
+  const back = await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', config: { model: 'p/b' } });
+  assert.equal(back.ready, true);
+  assert.deepEqual(sets().at(-1).params, { sessionId: 'native-refuses', configId: 'model', value: 'p/b' });
+  assert.equal(s.events.findLast((e) => e.kind === 'toast' && e.level === 'error').text, "opencode didn't take B; it keeps its own");
 });
 
 for (const reopen of [false, true]) {

@@ -1,6 +1,7 @@
 // Native-session preparation and activation for stable-chat switches on every harness family.
 const crypto = require('node:crypto');
 const { latestAcpSessionRecords } = require('../../shared/acpSessionRecords.mjs');
+const { selectValues } = require('../../shared/acpMode.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { HARNESS_LABEL, SUMMARY_PROMPT } = require('../../shared/handoff.mjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
@@ -42,8 +43,8 @@ const ADAPTERS = {
     cwd: async (r, ref) => r.acpHost.chats.get(ref.key)?.cwd ?? (await r.acpHost.history(ref.key)).find((x) => x.t === 'session')?.cwd,
     // Generic ACP has no isolated summarization fork; the UI offers transcript handoff instead.
     summarize: null,
-    start: (r, cwd, _model, claim, chatId, kind) => prepareAcp(r, kind, crypto.randomUUID(), cwd, claim, chatId),
-    resume: (r, seg, cwd, claim, chatId) => prepareAcp(r, seg.kind, seg.nativeId, cwd, claim, chatId),
+    start: (r, cwd, _model, claim, chatId, kind, config) => prepareAcp(r, kind, crypto.randomUUID(), cwd, claim, chatId, config),
+    resume: (r, seg, cwd, claim, chatId, config) => prepareAcp(r, seg.kind, seg.nativeId, cwd, claim, chatId, config),
     activate: (r, prepared) => {
       const chat = prepared.chat;
       // session/new answers before the segment commits; publish its options again under the committed owner.
@@ -61,10 +62,11 @@ const ADAPTERS = {
   },
 };
 
-async function prepareAcp(r, kind, nativeId, cwd, claim, chatId) {
+async function prepareAcp(r, kind, nativeId, cwd, claim, chatId, config) {
   const key = segmentKey(kind, nativeId);
   claim(key);
   const chat = await r.acpHost.ensure(key, { cwd, chatId });
+  if (config) await configure(r, kind, chat, config);
   // A prepared replacement can outlive a refused segment write or a restart. Its durable session record
   // does not establish conversation ownership until a prompt completed after it. Keep sending full context
   // until then, even when ensure now returns that replacement as a live or successfully loaded session.
@@ -74,6 +76,25 @@ async function prepareAcp(r, kind, nativeId, cwd, claim, chatId) {
     if (record.t === 'end' && record.stopReason === 'end_turn' && !record.error) context = true;
   }
   return { nativeId, fresh: false, needsContext: !context, chat };
+}
+
+/**
+ * The config values (its model) picked with a switch, set on the session just opened, new or reopened, after its own
+ * settings: setConfigOption records each in the transcript, so a later reopen keeps it. One the agent refuses is said by
+ * its name, and the switch goes on with the agent's own value.
+ */
+async function configure(r, kind, chat, config) {
+  const missed = [];
+  for (const [configId, value] of Object.entries(config)) {
+    try {
+      await r.acpHost.setConfigOption(chat.key, configId, value);
+    } catch (error) {
+      noteIgnored('set the model picked with a switch on the basic session', error);
+      const opt = chat.state?.configOptions?.find((o) => o.id === configId);
+      missed.push(selectValues(opt).find((v) => v.value === value)?.name ?? String(value));
+    }
+  }
+  if (missed.length) r.toast('error', `${r.label(kind)} didn't take ${missed.join(', ')}; it keeps its own`);
 }
 
 /** Unknown or malformed kinds never become valid switch destinations. */

@@ -9,6 +9,7 @@
 // rows say why with the step that fixes it, and a native Codex thread's note never sends the model to it.
 
 const { computerSupport } = require('./computerPlatforms.cjs');
+const { buildHint } = require('./computerLaunch.cjs');
 const { TRY_AGAIN } = require('../../shared/uiLabels.mjs');
 
 const COMPUTER_FLAG = 'shared.computerUse.enabled';
@@ -74,7 +75,7 @@ function computerHealth({ enabled, helper, permissions }) {
       reasonCode: helper.packaged ? 'computer.missing' : 'computer.build',
       reason: helper.packaged
         ? `${HELPER} is missing from this installation (${helper.path}); update or reinstall MoPilot.`
-        : `${HELPER} isn't built in this checkout (${helper.path}); rebuild it (node scripts/build-helper.mjs).`,
+        : `${HELPER} isn't built in this checkout (${helper.path}); rebuild it (${buildHint(helper.platform).slice('run '.length)}).`,
       fix: null,
     };
   // a launch that failed is tried again by the next call: the tools stay, the status says it failed

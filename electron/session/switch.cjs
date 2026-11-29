@@ -320,13 +320,13 @@ class SwitchRunner {
   /**
    * A new native session for the target; the first message starts it. It is claimed for the chat before it
    * can send anything (a Codex thread: as thread/start answers, before its lease and notifications), and
-   * `claimed` lists the keys so perform() drops the claims once the segment is committed or the switch fails.
+   * `claimed` lists the keys so perform() drops the claims once the segment is committed or the switch fails; `config`: a basic harness's model picked with it.
    */
-  async startNative(chatId, harness, cwd, model, claimed) {
+  async startNative(chatId, harness, cwd, model, claimed, config) {
     const claim = (key) => (claimed.push(key), this.claim(key, chatId));
     const own = inPlace(harness);
     if (!own) throw new Error(NOT_IN_PLACE);
-    return own.start(this, cwd, configuredSwitchModel(harness, model), claim, chatId, harness);
+    return own.start(this, cwd, configuredSwitchModel(harness, model), claim, chatId, harness, config);
   }
 
   /**
@@ -393,14 +393,14 @@ class SwitchRunner {
     const claim = (key) => (claimed.push(key), this.claim(key, chatId));
     try {
       if (prev) {
-        prepared = own.resume ? await own.resume(this, prev, cwd, claim, chatId) : { nativeId: prev.nativeId, fresh: false };
+        prepared = own.resume ? await own.resume(this, prev, cwd, claim, chatId, ps.config) : { nativeId: prev.nativeId, fresh: false };
         ({ nativeId, fresh } = prepared);
         if (!fresh && !prepared.needsContext) {
           since = prev.start + (prev.count ?? 0);
           if (ps.mode === 'auto') mode = 'delta';
         }
       } else {
-        prepared = await this.startNative(chatId, ps.harness, cwd, ps.model, claimed);
+        prepared = await this.startNative(chatId, ps.harness, cwd, ps.model, claimed, ps.config);
         ({ nativeId, fresh } = prepared);
       }
     } catch (e) {

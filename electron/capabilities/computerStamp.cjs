@@ -33,8 +33,9 @@ function stampRefusal(h) {
  * @param {any} h the ComputerHelper @param {() => Promise<any>} launch
  */
 async function launchStamped(h, launch) {
-  // read at each launch: a checkout's helper rebuilt while the app runs is compared with the sources as they are now
-  const want = () => (typeof h.expectedDigest === 'function' ? h.expectedDigest() : h.expectedDigest);
+  // read at each launch: a checkout's helper rebuilt while the app runs is compared with the sources as they are now.
+  // The Windows helper carries no build stamp yet (its digest is of the Swift sources): nothing is expected of it
+  const want = () => (h.platform === 'win32' ? null : typeof h.expectedDigest === 'function' ? h.expectedDigest() : h.expectedDigest);
   let info = await launch();
   let bad = h.connectTo ? null : stampProblem(info, want());
   if (bad) {

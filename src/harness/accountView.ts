@@ -253,7 +253,7 @@ export interface BasicAccountView {
   state: { text: string; tone: '' | 'ok' | 'warn' | 'err' };
   /** "Managed by Kimi Code": it signs in and bills on its own */
   managedBy: string;
-  /** its account on its own page: who manages it, and that MoPilot can't see its usage */
+  /** its account on its own page: who manages it, and that MoPilot can't see its plan limits (docs/acp-usage.md) */
   managedNote: string;
   /** "Managed by Kimi Code · Ready" */
   line: string;
@@ -271,7 +271,7 @@ export const basicAccountView = (b: { id: string; label: string; state: BasicSta
     label: b.label,
     state: BASIC_STATE[b.state],
     managedBy,
-    managedNote: `${managedBy}: it signs in and bills on its own. MoPilot can't see its usage.`,
+    managedNote: `${managedBy}: it signs in and bills on its own. MoPilot can't see its plan limits.`,
     line: `${managedBy} · ${BASIC_STATE[b.state].text}`,
     detail: `Signs in and bills on its own · ${BASIC_STATE[b.state].text}`,
     tone: b.state === 'admitted' ? '' : 'warn',

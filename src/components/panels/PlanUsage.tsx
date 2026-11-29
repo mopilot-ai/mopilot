@@ -1,7 +1,8 @@
-// The side pane's plan limits: every Claude Code and Codex login with what each window has left and when it resets, the one this chat runs on and the one new chats use marked, read again when shown; the account view (useAccountView) decides what each login says.
+// The side pane's plan limits (a chat on a basic agent says it keeps its own to itself): every Claude Code and Codex login with what each window has left and when it resets, the one this chat runs on and the one new chats use marked, read again when shown; the account view (useAccountView) decides what each login says.
 import { useEffect } from 'react';
 import { useStore } from '../../store/core';
-import { chatFamily } from '../../store/chats';
+import { chatBasicHarness, chatFamily } from '../../store/chats';
+import { harnessInfo, hostFamilyLabel } from '../../harness/registry';
 import { firstTierOf } from '../../harness/family';
 import { useAccountView } from '../../session/harness/useAccountView';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
@@ -49,6 +50,13 @@ export function PlanUsage({ threadId }: { threadId: string }) {
   // the chat's harness and the login it runs on (one pinned or moved), as its composer popover and Status name it
   const h = useStore(() => firstTierOf(chatFamily(threadId)));
   const { account } = useChatAccountView(h ?? 'codex', threadId);
+  // a basic agent's plan is its own: none documents its limits where MoPilot can read them (docs/acp-usage.md); Claude
+  // Code or Codex on a machine (acp:host-claude:…) is no basic agent, and its plan is a login's like any other
+  const basic = useStore(() => {
+    const b = chatBasicHarness(threadId);
+    return b && !hostFamilyLabel(b) ? b : null;
+  });
+  const basicLabel = basic ? (harnessInfo(`acp:${basic}`)?.label ?? basic) : null;
   const chatAccount = (v: HarnessAccountView) => (h === v.harness ? (account?.id ?? null) : null);
   useEffect(() => {
     void refresh('surface');
@@ -67,9 +75,14 @@ export function PlanUsage({ threadId }: { threadId: string }) {
           <RefreshCw size={13} />
         </button>
       </header>
+      {basicLabel && (
+        <p className="plan-usage-basic" data-harness={basic}>
+          {basicLabel} doesn't share its plan limits with MoPilot, so this chat's aren't shown.
+        </p>
+      )}
       {views.some((v) => v.accounts.length) ? (
         views.map((v) => <HarnessLimits key={v.harness} view={v} chatAccount={chatAccount(v)} />)
-      ) : (
+      ) : basicLabel ? null : (
         <p>Sign in with a subscription plan to see its limits here.</p>
       )}
     </section>
