@@ -11,6 +11,8 @@ const require = createRequire(import.meta.url);
 const Q = require('../electron/harness/quirks/index.cjs');
 const { resolveBasic } = require('../electron/harness/detect.cjs');
 const { probe } = require('../electron/harness/admission.cjs');
+/** What a harness whose quirks check its setup (setup.ready) needs in the environment to be admitted. */
+const READY_ENV: Record<string, Record<string, string>> = { mimo: { XIAOMI_API_KEY: 'test' } };
 const profiles: [string, string[]][] = [
   ['auggie', ['--acp']],
   ['autohand', ['--acp']],
@@ -76,7 +78,7 @@ for (const [id, args] of profiles) {
       const result = await probe(id, {
         quirks: Q.quirks,
         resolveBin: () => `/tools/${id}`,
-        env: () => ({}),
+        env: () => READY_ENV[id] ?? {},
         dataDir: dir,
         spawnFn: sp.spawnFn,
         tools: {

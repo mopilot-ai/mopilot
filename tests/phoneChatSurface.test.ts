@@ -10,7 +10,7 @@ const cardsPath = '../mobile/src/components/ChatCards';
 const approvalPath = '../mobile/src/components/ApprovalCard';
 const threadScreenPath = '../mobile/src/screens/Thread';
 const requestPath = '../mobile/src/components/RequestCard';
-const uiPath = '../mobile/src/components/ui';
+const holdPath = '../mobile/src/components/HoldPress';
 const { surfaceLine, useSurface } = await import(surfacePath);
 const { snapshot, update } = await import(threadPath);
 const { ChatCards } = await import(cardsPath);
@@ -18,7 +18,20 @@ const { ApprovalCard } = await import(approvalPath);
 const { Thread } = await import(threadScreenPath);
 const { withOutbox } = await import('./support/phone/outbox-kit');
 const { RequestCard } = await import(requestPath);
-const { HOLD_MS } = await import(uiPath);
+const { HOLD_MS } = await import(holdPath);
+
+/** A finger held on a held choice until its fill completes (the timing is held open and finished here). */
+async function holdDown(button: any) {
+  const g = globalThis as any;
+  g.__phoneHoldTimings = true;
+  try {
+    await act(async () => button.__press.onPressIn());
+    await act(async () => g.__phoneFinishTiming(true));
+  } finally {
+    g.__phoneHoldTimings = undefined;
+  }
+  await flush();
+}
 
 async function mount(node: any) {
   const host = document.createElement('div');
@@ -174,14 +187,13 @@ test('a choice that must be held answers only to a long press, and says so', asy
   assert.match(allow.textContent, /Hold to confirm/);
   await act(async () => allow.click());
   assert.deepEqual(picked, [], 'a tap does nothing');
-  assert.equal(allow.__press.delayLongPress, HOLD_MS);
   // a screen reader's double tap is a plain press, so the held choice is offered to it as the long press action
   assert.deepEqual(allow.__press.accessibilityActions, [{ name: 'longpress' }]);
   await act(async () => allow.__press.onAccessibilityAction());
   await flush();
   assert.deepEqual(picked, ['yes']);
-  await act(async () => allow.__press.onLongPress());
-  await flush();
+  await holdDown(allow);
+  assert.equal((globalThis as any).__phoneTimings.at(-1).config.duration, HOLD_MS);
   assert.deepEqual(picked, ['yes', 'yes']);
   // the plain Deny is an ordinary tap
   const deny = v.host.querySelector('button[aria-label="Deny"]') as any;
@@ -191,8 +203,7 @@ test('a choice that must be held answers only to a long press, and says so', asy
   await act(async () => (more.host.querySelector('button[aria-label="More options"]') as HTMLElement).click());
   const once = more.host.querySelector('button[aria-label="Allow once"]') as any;
   assert.match(once.textContent, /Hold to confirm/);
-  await act(async () => once.__press.onLongPress());
-  await flush();
+  await holdDown(once);
   assert.deepEqual(picked, ['yes', 'yes', 'once']);
   await more.done();
 });
@@ -224,8 +235,7 @@ test('the quick review and a plain request card hold a choice too, in the main b
     await act(async () => button.click());
     assert.equal(picked.includes(key), false, 'a tap does nothing');
     assert.deepEqual(button.__press.accessibilityActions, [{ name: 'longpress' }]);
-    await act(async () => button.__press.onLongPress());
-    await flush();
+    await holdDown(button);
     assert.ok(picked.includes(key));
   }
   const deny = v.host.querySelector('button[aria-label="Deny"]') as any;

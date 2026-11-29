@@ -8,6 +8,18 @@ const { vendorSkillOverrides, toolNamespaceNote } = require('../../plugins/contr
 /** Background helper queries never attach a browser. User sessions opt into Claude in Chrome (nativeChromeFor). */
 const noChrome = () => ({ 'no-chrome': null });
 
+/**
+ * Claude Code reads every Bash command with a bash parser first and asks the user about one it cannot read for sure, in
+ * every permission mode (Full access included). Code in a heredoc is the usual cause, so every session is told how to avoid it.
+ */
+const SHELL_COMMAND_GUIDANCE = [
+  'Bash tool commands: Claude Code reads each command with a bash parser before it runs and asks the user to approve one it cannot read for sure, even in Full access (bypassPermissions). Avoid that stop:',
+  '- Edit files with the Edit or Write tools, not with a script piped through the shell. When a script is needed, write it to a file with the Write tool and run that file (for example `python3 -I /path/to/script.py`).',
+  "- Don't put code in a heredoc, even a quoted one (`<<'EOF'`): `$(…)`, `$$`, backticks, `!` or non-ASCII characters in its body make the parser give up.",
+  '- The same goes for commit messages and pull request bodies, which often hold such text: write them to a file with the Write tool and pass it with `git commit -F <file>` or `gh pr create --body-file <file>`. This takes precedence over advice to pass them, or edit files, through a heredoc.',
+  '- Use syntax bash and zsh read the same way; no zsh-only forms such as `${(f)x}`, `${arr:#pattern}` or `*(N)`.',
+].join('\n');
+
 /** How long the model notes MoPilot sends as MCP server instructions may be before the CLI cuts them. */
 const MCP_INSTRUCTIONS_CHARS = 16384;
 
@@ -115,12 +127,17 @@ function buildSessionOptions(opts, extra = {}) {
     // User-facing hook feedback arrives as informational messages, as in Claude Desktop; raw hook events stay internal.
     // Running sub-agents get a one-line progress summary (task_progress).
     agentProgressSummaries: true,
-    // with Claude in Chrome, how to make its first click or typing in a page land (harness/claude/chromeTabs.cjs)
+    // with Claude in Chrome, how to make its first click or typing in a page land (harness/claude/chromeTabs.cjs); always,
+    // how to write Bash commands the CLI's parser reads without asking (SHELL_COMMAND_GUIDANCE)
     systemPrompt: {
       type: 'preset',
       preset: 'claude_code',
       snapshot: true,
-      append: [extra.nativeChrome ? CHROME_INPUT_GUIDANCE : '', toolNamespaceNote({ nativeChrome: !!extra.nativeChrome })]
+      append: [
+        extra.nativeChrome ? CHROME_INPUT_GUIDANCE : '',
+        toolNamespaceNote({ nativeChrome: !!extra.nativeChrome }),
+        SHELL_COMMAND_GUIDANCE,
+      ]
         .filter(Boolean)
         .join('\n\n'),
     },
@@ -201,6 +218,7 @@ function elicitationResult(r) {
 
 module.exports = {
   MCP_INSTRUCTIONS_CHARS,
+  SHELL_COMMAND_GUIDANCE,
   noChrome,
   Channel,
   permissionMode,

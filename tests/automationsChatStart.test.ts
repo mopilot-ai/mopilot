@@ -161,6 +161,8 @@ test('scheduled runs and linked sessions start Codex threads, forks and Claude/A
   assert.deepEqual(calls.at(-1), ['startOrKeep', 'child']);
   // a harness is usable for a linked session as for an attended run: the kill switch, then its own check
   assert.equal(typeof (await d.usable('codex')), 'boolean');
+  // never a terminal chat: a linked session is sent its task as a message, which no agent in a terminal takes
+  assert.equal(await d.usable('terminal:aider'), false);
   assert.equal(typeof d.ipcMain.handle, 'function');
   // Chrome's side panel starts chats through the same hooks, harness check and run message
   automations.registerChromePanel('/user-data');

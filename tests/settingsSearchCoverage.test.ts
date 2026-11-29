@@ -14,6 +14,7 @@ const FILES: Record<string, string[]> = {
   'src/components/pages/settings/General.tsx': ['general'],
   'src/components/pages/settings/AutoArchiveRow.tsx': ['general'],
   'src/components/pages/settings/LanguageRow.tsx': ['general'],
+  'src/components/pages/settings/CommandLineRow.tsx': ['general'],
   'src/components/pages/settings/Appearance.tsx': ['appearance'],
   'src/components/pages/settings/Mini.tsx': ['mini'],
   'src/components/pages/MoPilotSettings.tsx': ['privacy', 'accounts'],
@@ -115,7 +116,7 @@ test('the words people type for General and Voice rows find them', () => {
       searchSettings(NAV, q).some((h) => h.item.id === page),
       `"${q}" finds ${page}`,
     );
-  for (const q of ['notifications', 'scheduled tasks', 'send with', 'follow-up', 'steer', 'reasoning', 'archive inactive'])
+  for (const q of ['command line', 'notifications', 'scheduled tasks', 'send with', 'follow-up', 'steer', 'reasoning', 'archive inactive'])
     finds(q, 'general');
   finds('language', 'voice');
   finds('request log', 'about');

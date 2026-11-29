@@ -22,7 +22,7 @@ test('default registry discovery resolves package managers through the shared lo
   const dir = directory();
   const admission = openAdmission({
     common: { ids: [], quirks, resolveBin: () => null, env: () => ({}), dataDir: dir, tools: NO_SAGE_MCP },
-    app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+    app: Object.assign(new EventEmitter(), { getPath: () => dir, getVersion: () => '1.0.0' }),
     broadcastAll: () => {},
   });
   t.after(() => admission.registry.dispose());
@@ -122,7 +122,7 @@ test('startup preserves the native admission set and adds only registry agents i
   const common = { ids: ['kimi'], quirks, resolveBin: () => null, env: () => ({}), dataDir: dir, tools: NO_SAGE_MCP };
   const admission = openAdmission({
     common,
-    app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+    app: Object.assign(new EventEmitter(), { getPath: () => dir, getVersion: () => '1.0.0' }),
     broadcastAll: () => {},
   });
   try {
@@ -136,7 +136,7 @@ test('startup preserves the native admission set and adds only registry agents i
 test('main installs and admits agents with no window, restores managed paths on restart and refuses missing resume or tool handshakes', async () => {
   for (const blocked of ['none', 'resume', 'tools']) {
     const dir = directory();
-    const app = Object.assign(new EventEmitter(), { getPath: () => dir });
+    const app = Object.assign(new EventEmitter(), { getPath: () => dir, getVersion: () => '1.0.0' });
     const broadcasts: any[] = [];
     const discovered: string[] = [];
     const common = {
@@ -174,7 +174,7 @@ test('main installs and admits agents with no window, restores managed paths on 
     assert.equal(broadcasts.find(([ch]) => ch === 'flags:changed')[1][`harness.acp.${installed.id}.enabled`], true);
     const restored = openAdmission({
       common: { ...common, ids: ['kimi'] },
-      app: Object.assign(new EventEmitter(), { getPath: () => dir }),
+      app: Object.assign(new EventEmitter(), { getPath: () => dir, getVersion: () => '1.0.0' }),
       broadcastAll: () => {},
     });
     assert.equal(restored.registry.resolve(installed.id), installed.file);

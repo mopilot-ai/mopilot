@@ -27,6 +27,12 @@ focus scopes and the deferred feature list. Settings → Keyboard shortcuts show
 - Move to background remains assignable without a default, preserving shell Ctrl+B input.
 - Terminal clear clears xterm scrollback without sending input to the shell. Ordinary terminal input stays
   with xterm. Toggling a right-pane terminal preserves its existing shell.
+- Terminal split right (⌘D; Ctrl+Shift+D elsewhere), split down (⇧⌘D; Alt+Shift+- elsewhere), close pane (⇧⌘W)
+  and focus next/previous pane (⌥⌘] / ⌥⌘[; Alt+Right / Alt+Left elsewhere, since Ctrl+Alt is AltGr there) apply to
+  the terminal tab holding focus, in the bottom panel and the side pane. The focus keys stay the shell's in a tab of
+  one pane. ⇧⌘D is also the environment action's menu key: in a split-capable terminal it splits; in a terminal
+  with no split owner (a sign-in, an install log) it stays the environment action, and the other split keys pass to
+  its program. See [terminal.md](terminal.md).
 - Voice shortcuts target the active composer and share its cancellation and cross-harness confirmation flow.
 - Font shortcuts change the existing chat font-size preference. Native full screen, quit and editor
   undo/redo remain provided by Electron. Composer prompt recall and approval Enter/Escape remain provided

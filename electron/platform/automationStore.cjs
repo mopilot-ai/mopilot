@@ -11,6 +11,7 @@ const crypto = require('node:crypto');
 const { parse, stringify } = require('smol-toml');
 const { isTaskFolderId, canRememberChat, canonicalTask, storeHomeOf, desktopRuns, machineOf } = require('../../shared/scheduleTask.mjs');
 const { writeAtomic } = require('./fsutil.cjs');
+const { hasTrigger, triggerOf, triggerProblem } = require('../../shared/trigger.mjs');
 
 /** Keys a listed task carries that describe it, not what the user set: never written to a file. */
 const DERIVED = ['home', 'native_app', 'runs_in', 'cron', 'fired_by'];
@@ -67,10 +68,21 @@ async function writeTask(dir, a) {
   writeAtomic(path.join(folder, 'automation.toml'), stringify(clean));
 }
 
+/** Whether two values are the same whatever their keys' order (a trigger read from TOML and one an editor sent back). */
+const sameValue = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const sorted = (v) =>
+  v && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(
+        Object.keys(v)
+          .sort()
+          .map((k) => [k, sorted(v[k])]),
+      )
+    : v;
+
 /** Whether Claude Desktop runs the task too: a Claude Code task on this Mac, never one on a remote machine. */
 const isClaude = desktopRuns;
-/** A task in the Codex app's folder that is the Codex app's own: Codex (or no harness) on this Mac; migrate() moves out the rest. */
-const codexOwned = (a) => (a.harness === undefined || a.harness === 'codex') && !machineOf(a);
+/** A task in the Codex app's folder that is the Codex app's own: Codex (or no harness) on this Mac with no trigger; migrate() moves out the rest. */
+const codexOwned = (a) => (a.harness === undefined || a.harness === 'codex') && !machineOf(a) && !hasTrigger(a);
 /** The folder a task's file lives in: the Codex app's for a Codex task on this Mac, else MoPilot's. */
 const dirOf = (store, a) => (storeHomeOf(a) === 'codex' ? store.o.codexDir() : store.o.mopilotDir());
 
@@ -236,8 +248,18 @@ class AutomationStore {
     delete task.transfer_from;
     delete task.transfer_claude;
     delete task.transfer_status;
+    // a trigger this MoPilot can't read (a newer build's, a hand edit) is kept as written by an edit that leaves it alone
+    const keptAsIs = !!prev && sameValue(prev.trigger, task.trigger);
+    if (task.trigger === null || task.trigger === undefined) delete task.trigger;
+    else if (triggerProblem(task.trigger)) {
+      if (!keptAsIs) throw new Error(String(triggerProblem(task.trigger)));
+    } else task.trigger = triggerOf(task);
+    const resumed = !!prev && prev.status !== 'ACTIVE' && task.status === 'ACTIVE';
     // a new schedule, or one resumed, counts from now: the times before it are not runs it missed
-    if (!prev || prev.rrule !== task.rrule || (prev.status !== 'ACTIVE' && task.status === 'ACTIVE')) task.schedule_from = now;
+    if (!prev || prev.rrule !== task.rrule || resumed) task.schedule_from = now;
+    // a new trigger, or one resumed, is a new watch: what already matches is not an event it missed
+    if (!task.trigger) delete task.trigger_from;
+    else if (!prev || JSON.stringify(triggerOf(prev)) !== JSON.stringify(task.trigger) || resumed) task.trigger_from = now;
     // a heartbeat's chat is on the machine it started on: a task that moves starts a new one where it runs now
     if (prev && machineOf(prev) !== machineOf(task)) delete task.target_thread_id;
     // a run on a machine uses the folder picked there: no worktree of this Mac (the dialog and the chat tools alike)

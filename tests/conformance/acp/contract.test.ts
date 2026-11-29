@@ -27,6 +27,8 @@ const fixture = transcriptFixture(dir);
 process.env.DSH_HOME = path.join(dir, 'dsh-home');
 fs.mkdirSync(process.env.DSH_HOME, { recursive: true });
 fs.writeFileSync(path.join(process.env.DSH_HOME, '.env'), 'DEEPSEEK_API_KEY=placeholder\n');
+// MiMo Code reads Signed out with no credential (electron/harness/quirks/mimo.cjs `setup.ready`): its mimic is given a placeholder key, as dsh is
+process.env.XIAOMI_API_KEY = 'placeholder';
 let tools_: ReturnType<typeof toolChannel> | null = null;
 after(() => {
   fixture.stopWith(() => tools_?.close());

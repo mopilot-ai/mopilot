@@ -10,6 +10,7 @@ import { pauseCodexGoal } from './adapters/codexSemantics';
 import { openCompositeThread } from './switch';
 import { forkSwitchedChat } from './forkSwitched';
 import { followHarnessRuns } from './harnessRuns';
+import * as terminal from './terminal';
 
 /** Each function the store calls on the harnesses, by the name the store's HarnessRuntime gives it. */
 export const harnessRuntime = () => ({
@@ -47,6 +48,12 @@ export const harnessRuntime = () => ({
   acpInterrupt: acp.acpInterrupt,
   loadAcpAgentThread,
   resolveAcpRequest: acp.resolveAcpRequest,
+  startTerminal: terminal.startTerminal,
+  loadTerminalThreads: terminal.loadTerminalThreads,
+  archivedTerminalThreads: terminal.archivedTerminalThreads,
+  startTerminalThread: terminal.startTerminalThread,
+  stopTerminal: terminal.stopTerminal,
+  renameTerminal: terminal.renameTerminal,
   pauseCodexGoal,
   openCompositeThread,
   forkSwitchedChat,

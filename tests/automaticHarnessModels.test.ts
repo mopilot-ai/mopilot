@@ -27,10 +27,10 @@ test('automatic intent remains distinct from a concrete model, an unread receipt
   assert.equal(effectiveModel('picked', 'recommended'), 'picked');
 });
 
-test('the Automatic menu choice uses current capabilities and never stores its current recommended version', () => {
+test('an unpinned switch model is named and equipped as the recommended one but never stores its version', () => {
   const model = { id: 'recommended', label: 'Recommended', efforts: ['high'], defaultEffort: 'high', fast: true, isDefault: true };
   assert.equal(automaticModel([]), undefined);
-  assert.deepEqual(automaticModel([model]), { ...model, id: '', label: 'Default (recommended)', description: undefined, more: false });
+  assert.deepEqual(automaticModel([model]), { ...model, id: '', description: undefined, more: false });
   assert.equal(automaticModel([{ ...model, isDefault: false }])?.id, '');
 });
 

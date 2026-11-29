@@ -1,7 +1,7 @@
 // A <textarea> standing in for ComposerInput in composer tests that mock it: value, onChange and onKeyDown as the editor reports them, plus the editor contract's replaceRange and setCaretAfter (ComposerInputElement).
 import React, { createElement } from 'react';
 
-export const TextareaEditor = React.forwardRef(({ value, attachments, onChange, onKeyDown, disabled }: any, ref: any) =>
+export const TextareaEditor = React.forwardRef(({ value, attachments, onChange, onKeyDown, disabled, placeholder }: any, ref: any) =>
   createElement('textarea', {
     ref: (el: any) => {
       if (el) {
@@ -19,6 +19,7 @@ export const TextareaEditor = React.forwardRef(({ value, attachments, onChange, 
     },
     value,
     disabled,
+    placeholder,
     onKeyDown,
     onChange: (e: any) => onChange(e.target.value, attachments, e.target.selectionStart),
   }),

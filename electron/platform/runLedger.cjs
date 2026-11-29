@@ -3,9 +3,11 @@
 // userData). Claiming a scheduled time creates <task>/<time>.json with O_EXCL: the process that creates it
 // starts the run, and every other one sees the file and leaves that time alone. The file then records what
 // happened (started, skipped, failed) for the Scheduled page's run history.
+// A triggered task's events are claimed the same way: <task>/events/<hash of the event's key>.json, once each.
 const fs = require('node:fs');
 const path = require('node:path');
-const { writeAtomic, withAsyncCleanup } = require('./fsutil.cjs');
+const crypto = require('node:crypto');
+const { writeAtomic, writePrivate, temporarySibling, withAsyncCleanup } = require('./fsutil.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { scheduleTime } = require('../../shared/schedule.mjs');
 const { parseJsonRecord } = require('../../shared/jsonRecord.mjs');
@@ -178,6 +180,69 @@ class RunLedger {
     let time = this.now();
     // Negative file keys keep a manual run distinct from an RRULE occurrence at the same millisecond.
     while (!(await this.claim(taskId, -time, { scheduledFor: time, status: 'started', chatId, harness, manual: true }))) time++;
+  }
+
+  /** Record a run an event started (like a manual one, it doesn't advance the scheduler's last handled time): its key. */
+  async recordEvent(taskId, fields) {
+    let time = this.now();
+    while (!(await this.claim(taskId, -time, { scheduledFor: time, status: 'starting', ...fields }))) time++;
+    return -time;
+  }
+
+  eventFile(taskId, key) {
+    return path.join(
+      this.dir,
+      folderOf(taskId),
+      'events',
+      `${crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 40)}.json`,
+    );
+  }
+
+  /** Whether an event (or a watch's start) of a task was claimed, here or by another MoPilot. */
+  async seen(taskId, key) {
+    try {
+      await fs.promises.access(this.eventFile(taskId, key));
+      return true;
+    } catch (error) {
+      if (error?.code === 'ENOENT') return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Claim one event of a task, exclusively: the record, or null when it was already claimed. The record is written
+   * whole beside it, then linked into place: a link never replaces a file, and nobody reads half of one.
+   */
+  async claimEvent(taskId, key, fields) {
+    const file = this.eventFile(taskId, key);
+    await fs.promises.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+    const record = { key: String(key), claimedAt: this.now(), by: this.by, ...fields };
+    const whole = temporarySibling(file);
+    writePrivate(whole, JSON.stringify(record));
+    try {
+      await fs.promises.link(whole, file);
+    } catch (error) {
+      if (error?.code === 'EEXIST') return null;
+      throw error;
+    } finally {
+      await fs.promises.rm(whole, { force: true });
+    }
+    return record;
+  }
+
+  /** Forget an event (its item left): when it comes back, it is a new event. */
+  async forgetEvent(taskId, key) {
+    await fs.promises.rm(this.eventFile(taskId, key), { force: true });
+  }
+
+  /** What the trigger watcher last saw of a task: when it looked and fired, and why it couldn't look. */
+  async triggerStatus(taskId) {
+    return readRecord(path.join(this.dir, folderOf(taskId), 'trigger.json'));
+  }
+
+  async setTriggerStatus(taskId, patch) {
+    const file = path.join(this.dir, folderOf(taskId), 'trigger.json');
+    writeAtomic(file, JSON.stringify({ ...(await readRecord(file)), ...patch }));
   }
 
   /** Remove every record of a task (the task was deleted). */

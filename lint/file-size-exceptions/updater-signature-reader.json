@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/updates/updater.cjs": {
-      "maxLines": 529,
-      "reason": "Coordinates one update attempt and signature eligibility. Bundle-signature reading and retry policy are delegated to the signature reader."
+      "maxLines": 512,
+      "reason": "Coordinates one update attempt and signature eligibility. Bundle-signature reading and retry policy are delegated to the signature reader. Windows and Linux self-update reuse this state machine instead of forking it, adding only which installer a copy has and the version a helper rolled back; the installers, their helpers and the choice between staging and the browser offer live in windowsInstaller.cjs, linuxInstaller.cjs, desktopStage.cjs and windows.cjs."
     }
   }
 }

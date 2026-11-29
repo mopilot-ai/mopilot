@@ -77,7 +77,7 @@ export function BasicRows({ current, onPick, momo = false }: { current: string |
 const LONG_LIST = 8;
 
 /** One select option's values as radio rows; a long list scrolls, with the current value in view when it opens. */
-function OptionValues({
+export function OptionValues({
   o,
   onPick,
   auto,

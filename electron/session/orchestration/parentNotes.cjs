@@ -2,12 +2,14 @@
 const { byFamily } = require('../contract/route.cjs');
 
 /** Native runtime updates are a Claude capability; the other adapters retain the directory for future native turns. */
-const RUNTIME_GRANT = { claude: (live) => live.claudeTurns.api, codex: () => null, acp: () => null };
+const RUNTIME_GRANT = { claude: (live) => live.claudeTurns.api, codex: () => null, acp: () => null, terminal: () => null };
 const DEFERRED_GRANT = {
   claude: null,
   codex:
     'The shared notes directory is granted to future turns; this native process may still ask for permission when accessing it during the current turn.',
   acp: 'This harness cannot grant shared notes access automatically; accessing the saved directory may require native approval in current and future turns.',
+  terminal:
+    'This chat runs its agent in a terminal, which MoPilot does not configure; accessing the saved directory may require its own approval.',
 };
 
 function createParentNotesGrant({ live }) {

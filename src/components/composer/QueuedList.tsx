@@ -8,6 +8,7 @@ import { prefersReducedMotion } from '../../lib/paneMotion';
 import { giveBackToComposer, removeQueued, sendQueuedNow } from '../../store/send';
 import { toast, useStore } from '../../store/core';
 import { isUserQueued, peerQueued, queuedLabel, sideQueued } from '../../lib/queued';
+import { waitLabel } from '../../lib/queueWait';
 import { sideSessionForItem, useOrchestrationSelect } from '../../lib/sideSessions';
 import { useChatName } from '../markdown/useChatName';
 import { authoredFor } from '../../lib/authoredInput';
@@ -70,30 +71,7 @@ function QueuedText({ q, label }: { q: QueuedMessage; label: string }) {
   return (
     <>
       {q.pendingStart && <span className="queue-wait">Delivery unconfirmed{q.error ? `: ${q.error}` : ''} · </span>}
-      {!q.pendingStart && q.waitingFor && (
-        <span className="queue-wait">
-          {q.waitingFor === 'compaction'
-            ? 'Will send after compaction'
-            : q.waitingFor === 'voiceConversation'
-              ? 'Waiting for voice conversation to close'
-              : q.waitingFor === 'audioRecovery'
-                ? 'Recovered audio · Review before sending'
-                : q.waitingFor === 'host'
-                  ? 'Waiting for host'
-                  : q.waitingFor === 'hostMoving'
-                    ? `Waiting for the switch${q.movingTo ? ` to ${q.movingTo}` : ''}`
-                    : q.waitingFor === 'hostMoved'
-                      ? 'Chat moved to another machine'
-                      : q.waitingFor === 'hostRefused'
-                        ? (q.refusal?.own || q.refusal?.named) && q.error
-                          ? q.error
-                          : `Host did not accept it${q.error ? `: ${q.error}` : ''}`
-                        : q.waitingFor === 'orgSignin'
-                          ? 'Organization sign-in needed'
-                          : 'Retry when ready'}{' '}
-          ·{' '}
-        </span>
-      )}
+      {!q.pendingStart && q.waitingFor && <span className="queue-wait">{waitLabel(q)} · </span>}
       {label}
     </>
   );

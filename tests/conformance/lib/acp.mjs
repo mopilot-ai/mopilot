@@ -12,6 +12,7 @@ import { acpFixtureStop, acpFixtureProcesses } from '../../support/acp-fixture-s
 
 const require = createRequire(import.meta.url);
 const load = (p) => require(path.join(REPO, p));
+const { scrubDeep } = require('../../../shared/scrub.cjs');
 
 /** tests/fixtures/fake-acp-agent.mjs: the scripted agent a launcher runs. */
 export const AGENT = path.join(REPO, 'tests/fixtures/fake-acp-agent.mjs');
@@ -186,7 +187,8 @@ export async function probeInstalled(ids, { outDir, onResult = (/** @type {strin
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(
         path.join(outDir, `${id}@${r.version ?? 'unknown'}.json`),
-        JSON.stringify({ ...r, bin: path.basename(r.bin ?? '') }, null, 2) + '\n',
+        // the agent's own reply can name paths under this user's home (Kimi's terminal-auth command)
+        JSON.stringify(scrubDeep({ ...r, bin: path.basename(r.bin ?? '') }, { home: os.homedir() }), null, 2) + '\n',
       );
     }
   } finally {

@@ -1,15 +1,15 @@
 {
   "id": "auggie",
-  "version": "0.36.0 (commit 7c61e5bb)",
-  "checkedAt": "2026-11-04T00:37:27.083Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Auggie 0.36.0 (commit 7c61e5bb) was installed with npm install -g @augmentcode/auggie and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.2.3",
+  "checkedAt": "2026-11-28T01:36:52.583000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Auggie 1.2.3 was installed with npm install -g @augmentcode/auggie and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs) (on Linux, the Rust sage-mcp built from core/ linked at native/sage-mcp/build/sage-mcp, where the checkout tool channel looks for it; an opencode control was admitted with it), in a scratch home with no account or key: initialize succeeded and session/new returned a session, but sage-mcp never said hello, so it was not admitted (unsupported: MoPilot can't give Auggie computer and browser control). No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "auggie",
-      "title": "Auggie Agent",
-      "version": "0.36.0 (commit 7c61e5bb)"
+      "title": "Auggie Coding Agent",
+      "version": "1.2.3"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -23,19 +23,32 @@
         "sse": false
       },
       "sessionCapabilities": {
-        "list": {}
+        "resume": {},
+        "list": {},
+        "close": {}
       }
     },
     "authMethods": []
   },
   "sessionNew": {
-    "ok": false,
-    "sageMcpHello": false,
-    "error": "Sign in to Auggie first"
+    "ok": true,
+    "sageMcpHello": false
   },
   "probeWithQuirksFixes": {
-    "state": "signin",
+    "state": "unsupported",
+    "version": "1.2.3",
+    "reason": "MoPilot can't give Auggie computer and browser control"
+  },
+  "humanStep": "Nothing a sign-in fixes: Auggie 1.2.3 ignores the MCP servers a client passes in session/new (it reads only cwd and additionalDirectories), so MoPilot's tools never reach it",
+  "previous": {
     "version": "0.36.0 (commit 7c61e5bb)",
-    "reason": "Sign in to Auggie first"
+    "checkedAt": "2026-11-04T00:37:27.083Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Auggie 0.36.0 (commit 7c61e5bb) was installed with npm install -g @augmentcode/auggie and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "0.36.0 (commit 7c61e5bb)",
+      "reason": "Sign in to Auggie first"
+    }
   }
 }

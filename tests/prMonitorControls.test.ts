@@ -340,3 +340,74 @@ test('a waiting continuation can be cancelled or retried after uncertain accepta
     await f.close();
   }
 });
+
+test('Merge when green is pinned to the head the row shows, and turns off on a second click', async () => {
+  const head = 'a'.repeat(40);
+  fx.stored = base({ pr: pr({ head }) });
+  calls.length = 0;
+  const f = await mount();
+  try {
+    await openMenu(f.host);
+    const item = () => menuItem(f.host, 'Merge when green')!;
+    assert.equal(item().getAttribute('aria-checked'), 'false');
+    await act(async () => item().click());
+    assert.deepEqual(calls.at(-1), ['chat', { mergeWhenGreen: head }]);
+    await openMenu(f.host);
+    assert.equal(item().getAttribute('aria-checked'), 'true');
+    await act(async () => item().click());
+    assert.deepEqual(calls.at(-1), ['chat', { mergeWhenGreen: null }]);
+  } finally {
+    await f.close();
+  }
+  // before the head is read there is nothing to pin
+  fx.stored = base({ pr: pr() });
+  const unread = await mount();
+  try {
+    await openMenu(unread.host);
+    assert.equal(
+      menuItem(unread.host, 'Merge when green')!.getAttribute('aria-disabled') ??
+        String(menuItem(unread.host, 'Merge when green')!.hasAttribute('disabled')),
+      'true',
+    );
+  } finally {
+    await unread.close();
+  }
+});
+
+test('Restack shows only when the PR it is stacked on merged, and says the new base or why not', async () => {
+  const parentRow = (state: string) => ({
+    url: 'https://github.com/o/r/pull/9',
+    title: 'Parent',
+    state,
+    pending: 0,
+    failed: 0,
+    headRefName: 'feature/parent',
+    baseRefName: 'main',
+  });
+  fx.stored = base({ pr: pr({ parents: [parentRow('OPEN')] }) });
+  calls.length = 0;
+  const open = await mount();
+  try {
+    await openMenu(open.host);
+    assert.equal(menuItem(open.host, 'Restack onto'), undefined, 'the parent is still open');
+  } finally {
+    await open.close();
+  }
+  fx.stored = base({ pr: pr({ parents: [parentRow('MERGED')] }) });
+  const f = await mount();
+  try {
+    await openMenu(f.host);
+    await act(async () => menuItem(f.host, 'Restack onto main')!.click());
+    await settle(act);
+    assert.deepEqual(calls.at(-1), ['restack', 'chat', url, 'https://github.com/o/r/pull/9']);
+    assert.deepEqual(store.calls.at(-1), ['toast', 'Restacked onto main']);
+    fx.restackError = new Error('GitHub refused it');
+    await openMenu(f.host);
+    await act(async () => menuItem(f.host, 'Restack onto main')!.click());
+    await settle(act);
+    assert.match(f.host.textContent!, /GitHub refused it/);
+  } finally {
+    fx.restackError = null;
+    await f.close();
+  }
+});

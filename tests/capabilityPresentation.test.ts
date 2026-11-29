@@ -45,6 +45,7 @@ test('every health and native-control reason code has user copy; every family re
   const cases: [any, string][] = [
     [computer({ enabled: false }), 'computer.off'],
     [computer({ helper: { ...helper, installed: false, platform: 'linux' } }), 'computer.platform'],
+    [computer({ helper: { ...helper, installed: false, platform: 'win32' } }), 'computer.windows'],
     [computer({ helper: { ...helper, installed: false } }), 'computer.missing'],
     [computer({ helper: { ...helper, installed: false, packaged: false } }), 'computer.build'],
     [computer({ helper: { ...helper, running: false, error: raw } }), 'computer.start'],
@@ -68,8 +69,8 @@ test('every health and native-control reason code has user copy; every family re
       assert.equal(out.actions.includes(surface.fix), Boolean(surface.fix));
     }
   }
-  assert.match(cases[3][0].reason, /build-helper/);
-  assert.match(cases[4][0].reason, /\/Users\/private/);
+  assert.match(cases[4][0].reason, /build-helper/);
+  assert.match(cases[5][0].reason, /\/Users\/private/);
   const relay = (o: any) => chromeRelayHealth({ enabled: true, running: true, extension: '1', ...o });
   for (const [o, code] of [
     [{ enabled: false }, 'chrome.relayOff'],

@@ -6,6 +6,7 @@ import { openLink } from '../../session/open';
 import { PullRequestIcon } from '../markdown/PullRequestIcon';
 import { ChevronRight } from '../ui/icons';
 import styles from './prInboxRail.module.css';
+import { pullRequestMark } from '../../../shared/pullRequest.mjs';
 
 export function PrInboxRail({ view, children }: { view: InboxView; children: ReactNode }) {
   const [showAll, setShowAll] = useState(false);
@@ -21,21 +22,22 @@ export function PrInboxRail({ view, children }: { view: InboxView; children: Rea
   const row = (r: InboxRow) => {
     const pr = r.pr;
     const number = pr?.number ?? Number(r.url.split('/').at(-1));
-    const title = pr?.title || `Pull request #${number}`;
+    const label = `${pullRequestMark(r.url)}${number}`;
+    const title = pr?.title || `Pull request ${label}`;
     const state = pr?.state ?? 'unknown';
     const status = pullRequestPresentation(pr ?? { state, url: r.url, number }).label;
     return (
       <li key={r.url}>
         <button
           className={styles.row}
-          aria-label={`Open pull request #${number}: ${title}`}
+          aria-label={`Open pull request ${label}: ${title}`}
           title={`${title} · ${pr?.source === 'response' ? 'reported ' : ''}${status}`}
           onClick={() => openLink(r.url)}
         >
           <span className={styles.icon} data-state={state}>
             <PullRequestIcon state={state} size={15} />
           </span>
-          <span className={styles.number}>#{number}</span>
+          <span className={styles.number}>{label}</span>
           <span className={styles.title}>{title}</span>
         </button>
       </li>

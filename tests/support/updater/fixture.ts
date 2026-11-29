@@ -110,6 +110,8 @@ const make = (o: any = {}) => {
     download: fakeDownload,
     serve: fakeServe,
     endpoints: ENDPOINTS,
+    // Windows and Linux offer the package in the browser unless a test stages it (tests/desktopUpdater.test.ts)
+    desktopInstaller: null,
     ...o,
   });
   return { u, seen };

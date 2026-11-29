@@ -21,6 +21,7 @@ const READERS: Record<Family, (chatId: string) => TaskOutputReader | null> = {
   claude: () => (task) => runtime().readClaudeTaskOutput(task),
   codex: (chatId) => async (task) => codexTaskOutput(chatId, task),
   acp: () => null,
+  terminal: () => null,
 };
 
 /** Point the agent page and tasks pane at the chat's current harness. Called once at boot. */
@@ -30,11 +31,14 @@ export function wireAgentSurfaces() {
     claude: (chatId, run) => runtime().loadClaudeAgentThread(chatId, run),
     codex: loadCodexAgentThread,
     acp: (chatId, run) => runtime().loadAcpAgentThread(chatId, run),
+    // a terminal chat's agent runs no agents MoPilot can read
+    terminal: async () => [],
   };
   const stoppers: Record<Family, TaskStopper | null> = {
     claude: (chatId, task) => runtime().stopClaudeTask(chatId, task),
     codex: stopCodexTask,
     acp: null,
+    terminal: null,
   };
   setAdapterTaskSourceResolver(taskSourceKey);
   setAgentThreadLoaderResolver((chatId, run) => {
@@ -74,6 +78,7 @@ const MOVERS: Record<Family, ((chatId: string) => Promise<boolean>) | null> = {
   claude: (chatId) => runtime().claudeMoveToBackground(chatId),
   codex: null,
   acp: null,
+  terminal: null,
 };
 
 /**

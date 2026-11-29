@@ -1,5 +1,5 @@
 // Merge a tracked pull request through gh, pinned to the head the user saw, with the repository's allowed method and a named refusal.
-const { pullRequestUrl } = require('../../shared/pullRequest.mjs');
+const { githubPullRequestUrl: pullRequestUrl } = require('../../shared/pullRequest.mjs');
 const { mergeBlock } = require('../../shared/prMergeGate.mjs');
 const { readPullRequest, json, invalid, record, string } = require('./prGithub.cjs');
 const { signInProblem, SIGN_IN, NO_ANSWER } = require('./prCreate.cjs');

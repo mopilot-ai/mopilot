@@ -1,14 +1,14 @@
 {
   "id": "muse",
-  "version": "1.4.14",
-  "checkedAt": "2026-11-04T00:38:22.992Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Muse 1.4.14 was installed with curl -fsSL https://dev.meta.ai/install.sh | bash and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+  "version": "1.4.25",
+  "checkedAt": "2026-11-28T01:37:08.744000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Muse 1.4.25 was installed with curl -fsSL https://dev.meta.ai/install.sh | bash and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: initialize succeeded and session/new required sign-in. No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "muse",
-      "version": "1.4.14"
+      "version": "1.4.25"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -28,9 +28,9 @@
     },
     "authMethods": [
       {
+        "description": "Sign in with a device code shown in your browser.",
         "id": "muse-login",
-        "name": "Log in to Muse",
-        "description": "Sign in with a device code shown in your browser."
+        "name": "Log in to Muse"
       }
     ]
   },
@@ -41,7 +41,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "signin",
-    "version": "1.4.14",
+    "version": "1.4.25",
     "reason": "log in to Muse before opening a session"
+  },
+  "humanStep": "Log in to Muse with a device code from Settings, then Re-check",
+  "previous": {
+    "version": "1.4.14",
+    "checkedAt": "2026-11-04T00:38:22.992Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Muse 1.4.14 was installed with curl -fsSL https://dev.meta.ai/install.sh | bash and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): initialize succeeded and session/new required sign-in. No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "signin",
+      "version": "1.4.14",
+      "reason": "log in to Muse before opening a session"
+    }
   }
 }

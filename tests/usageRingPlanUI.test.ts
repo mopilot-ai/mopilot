@@ -211,6 +211,29 @@ test('a draft can open plan usage before a context reading, and expired windows 
   }
 });
 
+test("a new Claude chat's popover shows its warmed session's context above the plan limits, and the limits alone without it", async () => {
+  reset([login('claude', 'default', [limit('Weekly', 30)])]);
+  ctx.newChatContext = { used: 18_400, window: 200_000, autoCompactAt: null };
+  try {
+    const r = await render(usageRing('claude', null));
+    const ring = one(r.host, '.context-ring');
+    // the ring's arc follows the plan; its label names both
+    assert.equal(ring.getAttribute('aria-label'), 'Context: 9% used, 18.4k of 200k tokens. Plan usage: Weekly · All models, 30% used');
+    await act(() => ring.click());
+    assert.match(one(panel(), '.ctx-summary').textContent!, /Context window9% used/);
+    assert.match(panel().textContent!, /Weekly/);
+    await act(() => ring.click());
+    ctx.newChatContext = null;
+    await r.rerender(usageRing('claude', null));
+    await act(() => ring.click());
+    assert.equal(panel().querySelector('.ctx-summary'), null);
+    assert.match(panel().textContent!, /Weekly/);
+    await r.unmount();
+  } finally {
+    ctx.newChatContext = null;
+  }
+});
+
 test('a pending harness choice shows its own plan limits at once, beside the open session’s context', async () => {
   const windows = [limit('5h', 50)];
   reset([

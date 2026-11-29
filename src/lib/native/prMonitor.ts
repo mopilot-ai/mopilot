@@ -9,6 +9,8 @@ export interface PrMonitorState {
   url: string;
   autoFix: boolean;
   addressComments: boolean;
+  /** The head the user chose to merge once its checks pass (Merge when green), or none. */
+  mergeWhenGreen?: string | null;
   uncertain: boolean;
   limited: boolean;
   message?: string;
@@ -53,6 +55,8 @@ export interface PrMonitorPatch {
   addressComments?: boolean;
   retry?: boolean;
   continuation?: PrContinuation | null;
+  /** The head to merge once green, or null to turn it off; the user's click only (an agent's call drops it). */
+  mergeWhenGreen?: string | null;
 }
 /** The create form's starting values, or why the folder cannot have a pull request yet. */
 export type PrDraft =
@@ -73,7 +77,7 @@ export interface PrCreateInput {
 /** `web`: gh could not create it here and opened GitHub's form instead, for the reason in `why`. */
 export type PrCreateResult = { status: 'created' | 'exists'; url: string; bound: boolean } | { status: 'web'; why: string } | PrRefusal;
 /** `accepted`: GitHub took the merge but the pull request is not merged yet (a merge queue); never shown as merged. */
-export type PrMergeResult = { status: 'merged'; method: string } | { status: 'accepted'; text: string } | PrRefusal;
+export type PrMergeResult = { status: 'merged'; method: string; text?: string } | { status: 'accepted'; text: string } | PrRefusal;
 declare module '../native' {
   interface NativeApi {
     prMonitor: {
@@ -82,6 +86,8 @@ declare module '../native' {
       refresh(chatId: string): Promise<PrMonitorState | null>;
       stackCandidates(chatId: string, url: string): Promise<PrStackCandidate[]>;
       stack(chatId: string, url: string, parentUrl: string): Promise<void>;
+      /** `parentUrl`, the PR it is stacked on, merged: move its base onto that PR's base. Says the new base. */
+      restack(chatId: string, url: string, parentUrl: string): Promise<{ base: string; parent: string }>;
       createDraft(chatId: string): Promise<PrDraft>;
       create(chatId: string, input: PrCreateInput): Promise<PrCreateResult>;
       /** Merges only the head commit named: a click made on an older read is refused. */

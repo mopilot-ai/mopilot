@@ -54,6 +54,7 @@ export type FlagKey =
   | 'momo.enabled'
   | 'superagent'
   | 'remote.enabled'
+  | 'cli.enabled'
   | 'host.cloud';
 
 export function isEnabled(key: FlagKey): boolean {

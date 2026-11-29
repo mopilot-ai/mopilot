@@ -9,9 +9,10 @@ const PROJECT_READS = 3;
 /**
  * @param {{ chats: () => { records: Map<string, any>, record: (id: string) => { segments: { kind: string, nativeId: string }[] } },
  *           codexCwd: (threadId: string) => Promise<string | null>, claudeCwd: (ref: { key: string, id: string }) => Promise<string | null>,
- *           acpCwd: (key: string) => string | null | undefined, acpHistory: (key: string) => Promise<any[]> }} o
+ *           acpCwd: (key: string) => string | null | undefined, acpHistory: (key: string) => Promise<any[]>,
+ *           terminalCwd?: (key: string) => string | null }} o
  *   chats: the chat store (read when asked); codexCwd: CodexAdapter.folderOf; claudeCwd: ClaudeAdapter.cwdOf; acpCwd: the running session's;
- *   acpHistory: the chat's transcript records (AcpHost.history)
+ *   acpHistory: the chat's transcript records (AcpHost.history); terminalCwd: a terminal segment's folder (TerminalChats.cwdOf)
  */
 function createChatProjects(o) {
   /**
@@ -22,6 +23,8 @@ function createChatProjects(o) {
     codex: (seg) => o.codexCwd(seg.nativeId),
     claude: (seg, key) => o.claudeCwd({ key, id: seg.nativeId }),
     acp: async (_seg, key) => o.acpCwd(key) ?? (await o.acpHistory(key)).find((r) => r.t === 'session')?.cwd ?? null,
+    // the folder its terminal runs in, as kept with the segment (electron/terminal/store.cjs)
+    terminal: async (_seg, key) => o.terminalCwd?.(key) ?? null,
   };
   /** A segment's project folder (a segment keeps its folder), or null for a harness MoPilot doesn't know. */
   async function peerProject(seg) {

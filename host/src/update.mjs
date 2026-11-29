@@ -189,6 +189,14 @@ function readFloor(dataDir) {
 }
 
 /**
+ * The tar that unpacks an update. On Windows it is the system's own (bsdtar, in every Windows since 10 1803): a Git for Windows GNU tar
+ * found first on PATH would read `C:\…` as a remote host.
+ * @param {NodeJS.Platform} [platform] @param {NodeJS.ProcessEnv} [env]
+ */
+export const tarBin = (platform = process.platform, env = process.env) =>
+  platform === 'win32' ? path.win32.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+
+/**
  * Why this machine's Node does not load `file`, or '': asked in a child, so a Host never restarts into a core that would stop it starting, and one that crashes takes only the child with it.
  * @param {string} file @param {typeof spawnSync} [run]
  */
@@ -275,7 +283,7 @@ export async function stageUpdate({ source, dataDir, fetchFn = fetch, keys, keyS
     const unpacking = `${p.version(sha256)}.${process.pid}.tmp`;
     fs.rmSync(unpacking, { recursive: true, force: true });
     fs.mkdirSync(unpacking, { mode: 0o700 });
-    const tar = spawnSync('tar', ['-xzf', p.blob(sha256), '--no-same-owner', '--no-same-permissions', '-C', unpacking], {
+    const tar = spawnSync(tarBin(), ['-xzf', p.blob(sha256), '--no-same-owner', '--no-same-permissions', '-C', unpacking], {
       encoding: 'utf8',
       timeout: 30_000,
       killSignal: 'SIGKILL',

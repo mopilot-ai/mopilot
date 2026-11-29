@@ -62,6 +62,10 @@ declare module '../native' {
       prewarm(spec: { kind: string; cwd?: string; params?: Record<string, unknown> | null } | null): void;
       /** that send takes it: a Claude chat's session id, a Codex thread/start answer, or null (start cold) */
       prewarmTake(spec: { kind: string; cwd?: string; params?: Record<string, unknown> | null }): Promise<unknown>;
+      /** what that warmed session's context holds before any message (Claude Code only) and the spec it was warmed for, null once it goes */
+      onPrewarmContext(
+        cb: (context: { used: number; window: number; autoCompactAt: number | null; spec: unknown } | null) => void,
+      ): () => void;
       /** this window is open: events about a message it sent come back to it */
       ready(): void;
       /** a new chat on a basic harness: the summary the harness the chat is on writes */

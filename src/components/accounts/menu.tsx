@@ -1,6 +1,6 @@
 // Harness-neutral account menus: the account switcher (the profile submenu and a harness page's Switch
-// menu share it), each harness's row in the profile menu, and the row of an installed basic harness.
-import { useEffect } from 'react';
+// menu share it), each harness's row in the profile menu, and the row of an installed basic harness with its models.
+import { useEffect, type ReactNode } from 'react';
 import { useStore } from '../../store/core';
 import { navigate } from '../../store/panes';
 import { savedDefaultHarness } from '../../store/chats';
@@ -12,11 +12,14 @@ import { signInHarness } from '../harnessPicker/HarnessPicker';
 import { PARTS } from '../harness/parts';
 import { addHarnessAccount, chooseAccount } from '../../session/harness/select';
 import { useAccountView } from '../../session/harness/useAccountView';
-import { basicAccountView, type AccountRowView } from '../../harness/accountView';
+import { OWN_DEFAULT, basicAccountView, type AccountRowView } from '../../harness/accountView';
 import type { BasicHarness } from '../../harness/types';
 import { HARNESS_LABEL, type HarnessId } from '../../harness/types';
 import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/HarnessPicker';
-import { Check, Plus, AlertTriangle, SquarePen, UserRound } from '../ui/icons';
+import { Check, Plus, AlertTriangle, Settings, SquarePen, UserRound } from '../ui/icons';
+import { chooseBasicConfig, useBasicSelection } from '../../session/acpControls';
+import { selectValues } from '../../../shared/acpMode.mjs';
+import { setAutoMode, useAutoMode } from '../../session/harness/autoRoute';
 
 import { AccountAvatar, accountAvatars } from './presentation';
 
@@ -125,21 +128,83 @@ function AccountLine({ row }: { row: AccountRowView }) {
   );
 }
 
+/** More models than this scroll in their own list (opencode lists every model of every provider). */
+const LONG_MODELS = 8;
+
+/** Above a basic harness's models while Auto is on for new chats: no model is checked, and picking one ends Auto. */
+const AUTO_NOTE = 'Auto picks the model for new chats';
+
 /**
  * An installed basic (ACP) harness in the profile menu: it signs in and bills on its own, so its row says that and
- * whether it is signed in, and opens Other harnesses, where its sign-in lives.
+ * whether it is signed in. A ready one opens its models (the one new chats on it start with is checked; picking one
+ * makes it that), the default-for-new-chats choice and its settings; one that isn't ready opens Other harnesses, where
+ * its sign-in lives.
  */
 export function BasicHarnessMenuRow({ b: harness }: { b: BasicHarness }) {
   const b = basicAccountView(harness);
+  const description = <span className={`acct-line acct-status ${b.tone}`}>{b.line}</span>;
+  if (harness.state === 'admitted') return <ReadyBasicMenu id={b.id} label={b.label} description={description} />;
   return (
     <MenuItem
       dataAccount={`acp:${b.id}`}
       icon={<BasicHarnessIcon id={b.id} size={15} />}
-      description={<span className={`acct-line acct-status ${b.tone}`}>{b.line}</span>}
+      description={description}
       right={b.signedOut ? <AlertTriangle size={13} className="acct-warn" /> : undefined}
       onSelect={() => navigate({ name: 'settings', section: 'other-harnesses' })}
     >
       {b.label}
     </MenuItem>
+  );
+}
+
+function ReadyBasicMenu({ id, label, description }: { id: string; label: string; description: ReactNode }) {
+  const kind = `acp:${id}` as const;
+  // the defaults a new chat on it starts with, not a chat's own
+  const sel = useBasicSelection(null, id);
+  const isDefault = useStore((s) => savedDefaultHarness(s) === kind);
+  // with Auto on for new chats no model is theirs to check, and one picked by hand ends Auto, as in the composer's picker
+  const auto = useAutoMode(null);
+  const model = sel.options.find((o) => o.category === 'model' && o.type !== 'boolean');
+  const values = model ? selectValues(model) : [];
+  const rows = values.map((v) => (
+    <MenuItem
+      key={String(v.value)}
+      checked={!auto && v.value === model!.currentValue}
+      onSelect={() => {
+        if (auto) setAutoMode(null, null);
+        void chooseBasicConfig(null, id, sel, model!.id, v.value).catch((e) => noteIgnored(`choose a ${label} model for new chats`, e));
+      }}
+    >
+      {v.name}
+    </MenuItem>
+  ));
+  return (
+    <SubMenu
+      icon={<BasicHarnessIcon id={id} size={15} />}
+      label={label}
+      description={<span data-account={kind}>{description}</span>}
+      width={290}
+    >
+      <MenuLabel>{`${label} models`}</MenuLabel>
+      {auto && values.length > 0 && <MenuItem disabled>{AUTO_NOTE}</MenuItem>}
+      {!values.length ? (
+        <MenuItem disabled>{OWN_DEFAULT}</MenuItem>
+      ) : values.length > LONG_MODELS ? (
+        <div className="menu-scroll">{rows}</div>
+      ) : (
+        rows
+      )}
+      <MenuSeparator />
+      <MenuItem
+        icon={<SquarePen size={15} />}
+        right={isDefault ? <Check size={14} aria-label="Default" /> : undefined}
+        onSelect={() => chooseDefaultHarness(kind)}
+      >
+        Default for new chats
+      </MenuItem>
+      <MenuItem icon={<Settings size={15} />} onSelect={() => navigate({ name: 'settings', section: 'other-harnesses' })}>
+        {label} settings…
+      </MenuItem>
+    </SubMenu>
   );
 }

@@ -9,15 +9,15 @@ const segmentKey = (/** @type {string} */ kind, /** @type {string} */ nativeId) 
 const CODEX_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The harness a segment key names, the inverse of segmentKey: 'claude', 'acp:<harness>', 'codex' for a bare thread
+ * The harness a segment key names, the inverse of segmentKey: 'claude', 'acp:<harness>', 'terminal:<agent>', 'codex' for a bare thread
  * id, or 'unknown' for anything else.
  * @param {string} key
  */
 function harnessOfSegment(key) {
   const k = String(key ?? '');
   if (k.startsWith('claude:')) return 'claude';
-  const acp = /^acp:([^:]+):/.exec(k);
-  if (acp) return `acp:${acp[1]}`;
+  const own = /^(acp|terminal):([^:]+):/.exec(k);
+  if (own) return `${own[1]}:${own[2]}`;
   return CODEX_ID.test(k) ? 'codex' : 'unknown';
 }
 

@@ -260,6 +260,8 @@ export interface Prefs {
   changesWhitespace?: boolean;
   /** the side pane's file views wrap long lines (their Word wrap button) */
   filesWrap?: boolean;
+  /** the side pane's file views show who last changed each line (their Blame button); off while word wrap is on */
+  filesBlame?: boolean;
   /** the Files pane's tree beside the open file: on its left (the default) or right */
   filesTreeSide?: 'left' | 'right';
   worktreeRoot: string | null;
@@ -368,6 +370,8 @@ export interface Prefs {
   claudeSelection: Selection;
   /** a path the user gave for a basic harness's binary, by harness id (Settings → Other harnesses) */
   acpBins: Record<string, string>;
+  /** the user's own terminal-mode agents: any CLI, run as typed in a chat's terminal (shared/terminalAgents.mjs) */
+  terminalAgents: { id: string; label: string; command: string }[];
   /** At app startup, prefer the highest detected CLI version for unpinned local harnesses. */
   preferHighestCli: boolean;
   /** by basic harness id: the mode and config option values (model, effort, …) new chats on it start with */
@@ -409,4 +413,11 @@ export type ChatGoal = Omit<ThreadGoal, 'status'> & {
   claude?: { iterations: number; lastReason: string | null; limit: number | null };
   /** Codex: paused by MoPilot as it quit (main sets it, electron/harness/codex.cjs) */
   pausedAtQuit?: boolean;
+  /**
+   * Why a stopped goal ended short, when the harness said: the check judged it impossible, or an error ended it
+   * (Claude Code, shared/claudeGoals.mjs). `detail` is the harness's own words.
+   */
+  stopReason?: GoalStopReason;
 };
+
+export type GoalStopReason = { kind: 'impossible' | 'error'; detail: string | null };

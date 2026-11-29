@@ -3,9 +3,13 @@
 // work out (ClaudeAdapter.settings), so the send only writes the prompt. The CLI writes no transcript before its first
 // message.
 const crypto = require('node:crypto');
+const { withTimeout } = require('../../platform/timeout.cjs');
+const { emptySnapshot, withClaudeBreakdown } = require('../../../shared/contextSnapshot.mjs');
 
 /** A chat with no pick of its own yet: the defaults and the login a new chat runs on. */
 const NEW_CHAT = 'claude:new-chat';
+/** How long the warmed CLI may take to say what its context holds (a summary is counted locally). */
+const CONTEXT_MS = 15_000;
 
 /**
  * @param {object} o
@@ -13,7 +17,8 @@ const NEW_CHAT = 'claude:new-chat';
  * @param {{ prewarm: (key: string, opts: object) => Promise<void>, prewarmTaken: (key: string) => unknown,
  *           prewarmDrop: (key: string) => Promise<unknown>, billingSig: () => string, nativeChromeFor: (account: string) => boolean,
  *           artifactsOf: (key: string | null) => { on: boolean }, isLive: (key: string) => boolean,
- *           gatewayDenials?: () => object[] }} o.api
+ *           gatewayDenials?: () => object[],
+ *           turnApi: { control: (key: string, method: string, arg?: any) => Promise<unknown> } }} o.api
  *   electron/harness/claude/index.cjs
  * @returns {import('../../session/contract/prewarm.cjs').PrewarmHook}
  */
@@ -74,6 +79,24 @@ function claudePrewarm({ adapter, api }) {
     dispose(h) {
       adapter.live.delete(h.key);
       return api.prewarmDrop(h.key);
+    },
+    /**
+     * What the warmed CLI's context holds before any message (system prompt, tools, memory files, MCP tools), as
+     * Claude Code's /context counts it, so the new chat's composer shows it as Claude Code does. Null when it can't say.
+     */
+    async context(h) {
+      const reply = await withTimeout(
+        Promise.resolve(api.turnApi.control(h.key, 'contextUsage', { detail: 'summary' })),
+        CONTEXT_MS,
+        `no answer in ${CONTEXT_MS / 1000}s`,
+        { unref: true },
+      );
+      // a breakdown always counts both what the context holds and its window: an answer without them is none
+      const s = withClaudeBreakdown(emptySnapshot(h.key, 0), reply, 0);
+      if (!s) return null;
+      const used = /** @type {number} */ (s.used);
+      const window = /** @type {number} */ (s.window);
+      return { used, window, autoCompactAt: s.autoCompact?.enabled ? s.autoCompact.threshold : null };
     },
   };
 }

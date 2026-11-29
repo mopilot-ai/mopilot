@@ -190,7 +190,7 @@ test('B-1: entries saved by an older version (no check time or misses) are due a
 });
 
 test('B-1: the app checks signed-out harnesses again when a window gets focus; a failed check is recorded', async () => {
-  const app = Object.assign(new EventEmitter(), { getPath: () => dir });
+  const app = Object.assign(new EventEmitter(), { getPath: () => dir, getVersion: () => '9.8.7' });
   const sent: any[] = [];
   const adm = openAdmission({
     common: { quirks: () => Q, ids: ['x'], resolveBin: () => BIN, env: () => ({}), tools: NO_SAGE_MCP, dataDir: dir },
@@ -199,6 +199,7 @@ test('B-1: the app checks signed-out harnesses again when a window gets focus; a
     broadcastAll: (...a: any[]) => sent.push(a),
   });
   assert.equal(adm.file, path.join(dir, 'acp-admission.json'));
+  assert.equal(adm.o.appVersion, '9.8.7', 'a refusal is kept with the version that made it');
   adm.emit();
   assert.equal(sent[0][0], 'acp:harnesses');
   clearIgnored();

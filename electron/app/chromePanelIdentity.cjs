@@ -8,6 +8,7 @@ const TITLES = {
   codex: (live, _claude, chatId) => live.codex?.chatName(chatId),
   claude: async (_live, claude, _chatId, ref) => (await claude?.info?.(ref.id))?.customTitle,
   acp: async (live, _claude, _chatId, ref) => (await live.acpHost?.titleOf?.(ref.key))?.name,
+  terminal: async (live, _claude, _chatId, ref) => live.terminalChats?.view(ref.key)?.title ?? undefined,
 };
 
 async function panelIdentity(live, claude, chatId) {

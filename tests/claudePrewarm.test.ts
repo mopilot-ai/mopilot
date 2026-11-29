@@ -1,7 +1,7 @@
 // Claude Code's prewarm hook (electron/harness/claude/prewarm.cjs, #1664) over the real ClaudeAdapter: the CLI it starts
 // is the one the chat's first turn would start, its key follows every setting that turn depends on, and a model picked
 // after the warm is applied to the warmed CLI in place.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -25,6 +25,8 @@ function setup() {
   const prewarmed: any[] = [];
   const taken: string[] = [];
   const dropped: string[] = [];
+  const contextAsks: unknown[][] = [];
+  let contextReply: () => unknown = () => Promise.resolve(null);
   const adapter = new ClaudeAdapter({
     api: {
       isLive: (k: string) => live.has(k),
@@ -76,6 +78,9 @@ function setup() {
       nativeChromeFor: () => chrome,
       artifactsOf: () => ({ on: artifacts }),
       isLive: (key: string) => live.has(key),
+      turnApi: {
+        control: (key: string, method: string, arg?: unknown) => (contextAsks.push([key, method, arg]), contextReply()),
+      },
     },
   });
   return {
@@ -93,6 +98,8 @@ function setup() {
     setBilling: (b: string) => (billing = b),
     setChrome: (on: boolean) => (chrome = on),
     setArtifacts: (on: boolean) => (artifacts = on),
+    contextAsks,
+    setContextReply: (fn: () => unknown) => (contextReply = fn),
   };
 }
 
@@ -163,4 +170,50 @@ test('a warmed CLI no chat took is dropped and forgotten; one that quit meanwhil
   assert.deepEqual(t.dropped, [h.key]);
   assert.equal(t.adapter.live.has(h.key), false);
   assert.equal(t.hook.valid?.(h), false);
+});
+
+test("the warmed CLI's context before any message is Claude Code's own summary count: what it holds, its window and auto-compact point", async () => {
+  const t = setup();
+  const h = await t.hook.warm({ kind: 'claude', cwd: '/w' });
+  t.setContextReply(async () => ({
+    totalTokens: 18_400,
+    maxTokens: 180_000,
+    rawMaxTokens: 200_000,
+    model: 'sonnet',
+    categories: [
+      { name: 'System prompt', tokens: 3_000 },
+      { name: 'System tools', tokens: 15_400 },
+    ],
+    isAutoCompactEnabled: true,
+    autoCompactThreshold: 167_000,
+  }));
+  assert.deepEqual(await t.hook.context(h), { used: 18_400, window: 200_000, autoCompactAt: 167_000 });
+  assert.deepEqual(t.contextAsks, [[h.key, 'contextUsage', { detail: 'summary' }]]);
+  t.setContextReply(async () => ({ totalTokens: 18_400, maxTokens: 200_000, isAutoCompactEnabled: false, autoCompactThreshold: 167_000 }));
+  assert.deepEqual(await t.hook.context(h), { used: 18_400, window: 200_000, autoCompactAt: null });
+  t.setContextReply(async () => ({ totalTokens: 18_400, maxTokens: 200_000 }));
+  assert.deepEqual(await t.hook.context(h), { used: 18_400, window: 200_000, autoCompactAt: null });
+});
+
+test('a CLI that is gone or answers no count gives no reading, never zero', async () => {
+  const t = setup();
+  const h = await t.hook.warm({ kind: 'claude', cwd: '/w' });
+  for (const reply of [null, {}, { totalTokens: 10 }, { totalTokens: 10, maxTokens: 0 }]) {
+    t.setContextReply(async () => reply);
+    assert.equal(await t.hook.context(h), null);
+  }
+});
+
+test('B1: a CLI that never answers gives up after 15s', async () => {
+  const t = setup();
+  const h = await t.hook.warm({ kind: 'claude', cwd: '/w' });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    t.setContextReply(() => new Promise(() => {}));
+    const asking = t.hook.context(h);
+    mock.timers.tick(15_000);
+    await assert.rejects(asking, /no answer in 15s/);
+  } finally {
+    mock.timers.reset();
+  }
 });

@@ -37,6 +37,14 @@ add('toggle-sidebar', 'Toggle sidebar', ['⌘B', '⇧⌘S'], 'app', { menu: true
 add('toggle-bottom-panel', 'Toggle bottom panel', ['⌘J'], 'app', { menu: true });
 add('open-terminal', 'Toggle terminal', ['⌃`'], 'app', { menu: true, windows: ['⌘`'] });
 add('clear-terminal', 'Clear terminal', ['⌃L', '⌘K'], 'terminal', { windows: ['⌘L', '⌘K'] });
+// a terminal tab's split panes (src/components/panels/TerminalSplit.tsx), as iTerm's; off macOS Ctrl+D stays the shell's EOF
+add('split-terminal-right', 'Split terminal right', ['⌘D'], 'terminal', { windows: ['⇧⌘D'] });
+// off macOS Alt+Shift+- (Windows Terminal's): Ctrl+Alt is AltGr there
+add('split-terminal-down', 'Split terminal down', ['⇧⌘D'], 'terminal', { windows: ['⌥⇧-'] });
+add('close-terminal-pane', 'Close terminal pane', ['⇧⌘W'], 'terminal');
+// off macOS Ctrl+Alt is AltGr, which types ~ [ ] on many layouts: Alt+arrows there, as Windows Terminal's
+add('next-terminal-pane', 'Focus next terminal pane', ['⌥⌘]'], 'terminal', { repeat: true, windows: ['⌥ArrowRight'] });
+add('prev-terminal-pane', 'Focus previous terminal pane', ['⌥⌘['], 'terminal', { repeat: true, windows: ['⌥ArrowLeft'] });
 add('clear-unreads', 'Clear all unread indicators', ['⇧Escape'], 'app', { menu: true });
 add('close-tab', 'Close current tab or window', ['⌘W'], 'workspace', { windows: ['⌘W', '⌘F4'] });
 add('close-other-tabs', 'Close other tabs', ['⌥⌘W'], 'workspace');

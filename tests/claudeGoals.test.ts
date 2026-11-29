@@ -8,6 +8,7 @@ import {
   CLAUDE_GOAL_EXTRA_ROUNDS,
   canExtendClaudeGoal,
   claudeGoalExtended,
+  claudeGoalRestarted,
   canResumeClaudeGoal,
   claudeGoalAfterTurn,
   claudeGoalClearPlan,
@@ -178,6 +179,7 @@ test('goal bar text: rounds, and who holds a paused goal', () => {
   assert.equal(claudeGoalStatusText(goal('active')), 'Active');
   assert.equal(claudeGoalStatusText(goal('budgetLimited')), 'Paused');
   assert.equal(claudeGoalStatusText(goal('stopped')), 'Stopped');
+  assert.equal(claudeGoalStatusText(goal('usageLimited')), 'Usage limit reached');
   assert.equal(claudeGoalDetail(goal('active', 1)), '1 round');
   assert.equal(claudeGoalDetail(goal('active', 2, 30)), '2 / 30 rounds');
   assert.equal(claudeGoalDetail(goal('complete', 2)), '2 rounds');
@@ -191,6 +193,8 @@ test('10 more rounds: only a goal paused at the limit, restarted with a fresh li
   assert.equal(canExtendClaudeGoal(goal('active', 3, 30)), false);
   const g = claudeGoalExtended(goal('budgetLimited', 30, 30), 200);
   assert.deepEqual([g.status, g.claude?.iterations, g.claude?.limit], ['active', 0, CLAUDE_GOAL_EXTRA_ROUNDS]);
+  // set again now: its clock starts over, as the CLI's "Goal set" will
+  assert.deepEqual([g.createdAt, g.updatedAt, g.timeUsedSeconds], [200, 200, 0]);
   assert.deepEqual(claudeGoalResumePlan(goal('budgetLimited', 30, 30)), [{ kind: 'send', text: `/goal ${COND}` }]);
   // "Goal set" from the CLI restarts the goal; the limit Sage just gave it stays
   const set = reduceClaudeGoal(g, { kind: 'set', condition: COND }, { ...ctx, limit: 30 });
@@ -389,4 +393,102 @@ test('notes: a check without its condition, printed output trimmed or empty, and
   assert.equal(claudeGoalNote({ kind: 'cleared' }, ' Goal cleared (by you) '), 'Goal cleared (by you)');
   assert.equal(claudeGoalNote({ kind: 'cleared' }, ''), 'Goal cleared');
   assert.equal(claudeGoalNote({ kind: 'active', condition: 'a' }), 'Goal active: a');
+});
+
+// Measured on the bundled CLI (2.1.295): a turn that ends on an error it can't retry clears the goal with this
+// informational line, and the transcript's goal_status for a met or impossible check carries the CLI's own counts.
+const informational = (content: unknown) => ({ type: 'system', subtype: 'informational', level: 'warning', content });
+
+test('parse: the CLI clearing a goal after an unrecoverable error', () => {
+  const line = 'Goal cleared after an unrecoverable error (the context limit was reached): "all tests pass". Run /goal again to continue.';
+  assert.deepEqual(parseClaudeGoalMessage(informational(line)), { kind: 'error', reason: 'the context limit was reached' });
+  // other informational lines, and a non-string body, say nothing about the goal
+  assert.equal(parseClaudeGoalMessage(informational('Goal still active · retrying in 1 min')), null);
+  assert.equal(parseClaudeGoalMessage(informational(42)), null);
+});
+
+test('an unrecoverable error stops a running goal with its reason and time, and leaves any other goal', () => {
+  const running = { ...goal('active', 2), createdAt: 40 };
+  const stopped = defined(reduceClaudeGoal(running, { kind: 'error', reason: 'context limit' }, ctx));
+  assert.equal(stopped.status, 'stopped');
+  assert.deepEqual(stopped.stopReason, { kind: 'error', detail: 'context limit' });
+  assert.equal(stopped.timeUsedSeconds, 60);
+  assert.equal(stopped.updatedAt, 100);
+  assert.deepEqual(reduceClaudeGoal(running, { kind: 'error', reason: '' }, ctx)?.stopReason, { kind: 'error', detail: null });
+  assert.equal(reduceClaudeGoal(goal('paused', 2), { kind: 'error', reason: 'x' }, ctx), undefined);
+  assert.equal(reduceClaudeGoal(null, { kind: 'error', reason: 'x' }, ctx), undefined);
+  // Resume sets it again: the CLI's next "Goal set" starts a fresh goal with no stop reason
+  assert.equal(reduceClaudeGoal(stopped, { kind: 'set', condition: COND }, ctx)?.stopReason, undefined);
+});
+
+test('transcript: a sentinel goal_status marks a cleared goal, never a met one', () => {
+  const row = (attachment: object) =>
+    JSON.stringify({ type: 'attachment', attachment: { type: 'goal_status', condition: COND, ...attachment } });
+  assert.equal(lastGoalStatus(row({ met: true, sentinel: true }))?.met, false);
+  assert.equal(claudeGoalAfterTurn(goal('active'), lastGoalStatus(row({ met: true, sentinel: true })), 1)?.status, 'stopped');
+});
+
+test("transcript: an impossible verdict and the CLI's own time, checks and tokens", () => {
+  const row = (attachment: object) =>
+    JSON.stringify({ type: 'attachment', attachment: { type: 'goal_status', condition: COND, ...attachment } });
+  const failed = lastGoalStatus(
+    row({ met: false, failed: true, reason: 'the endpoint was removed', iterations: 4, durationMs: 125_400, tokens: 88_000 }),
+  );
+  assert.deepEqual(failed, {
+    met: false,
+    failed: true,
+    condition: COND,
+    reason: 'the endpoint was removed',
+    iterations: 4,
+    durationMs: 125_400,
+    tokens: 88_000,
+  });
+  // counts that are not counts are dropped; a failed flag on a met record, or a malformed condition, is not one
+  assert.deepEqual(lastGoalStatus(row({ met: true, iterations: -1, durationMs: 'x', tokens: Number.NaN })), {
+    met: true,
+    condition: COND,
+    reason: undefined,
+  });
+  assert.equal(lastGoalStatus(row({ met: true, failed: true }))?.failed, undefined);
+  assert.equal(lastGoalStatus(row({ met: false, failed: true, condition: 42 }))?.failed, undefined);
+
+  const running = { ...goal('active', 2), createdAt: 10 };
+  const impossible = defined(claudeGoalAfterTurn(running, failed, 200));
+  assert.equal(impossible.status, 'stopped');
+  assert.deepEqual(impossible.stopReason, { kind: 'impossible', detail: 'the endpoint was removed' });
+  assert.equal(impossible.timeUsedSeconds, 125);
+  assert.equal(impossible.tokensUsed, 88_000);
+  assert.equal(impossible.claude?.iterations, 4);
+  assert.equal(impossible.claude?.lastReason, 'the endpoint was removed');
+  // without a reason the stop still says it can't be met
+  assert.deepEqual(claudeGoalAfterTurn(running, { met: false, failed: true }, 200)?.stopReason, { kind: 'impossible', detail: null });
+  // another goal's verdict is not this one's
+  assert.equal(claudeGoalAfterTurn(running, { met: false, failed: true, condition: 'other' }, 200)?.stopReason, undefined);
+
+  const met = defined(claudeGoalAfterTurn(running, { met: true, condition: COND, durationMs: 61_000, tokens: 5_000, iterations: 1 }, 200));
+  assert.equal(met.status, 'complete');
+  assert.equal(met.timeUsedSeconds, 61);
+  assert.equal(met.tokensUsed, 5_000);
+  // Sage's own count stays when it is the larger
+  assert.equal(met.claude?.iterations, 2);
+  // with no record, the time is the wall time since the goal was set
+  const unknown = defined(claudeGoalAfterTurn(running, null, 200));
+  assert.equal(unknown.timeUsedSeconds, 190);
+  assert.equal(unknown.tokensUsed, 0);
+});
+
+test('Resume restarts a stopped goal clean: set now, no old reason, nothing counted', () => {
+  const stopped = {
+    ...goal('stopped', 6, 30),
+    createdAt: 10,
+    timeUsedSeconds: 500,
+    stopReason: { kind: 'impossible' as const, detail: 'the endpoint was removed' },
+  };
+  const g = claudeGoalRestarted(stopped, 900, 30);
+  assert.equal('stopReason' in g, false);
+  assert.deepEqual([g.status, g.createdAt, g.updatedAt, g.timeUsedSeconds], ['active', 900, 900, 0]);
+  assert.deepEqual(g.claude, { iterations: 0, lastReason: null, limit: 30 });
+  // a restart that never got its "Goal set" ends with no reason carried over
+  const ended = defined(claudeGoalAfterTurn(g, null, 960));
+  assert.deepEqual([ended.status, ended.stopReason, ended.timeUsedSeconds], ['stopped', undefined, 60]);
 });

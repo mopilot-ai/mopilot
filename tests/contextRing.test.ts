@@ -73,6 +73,66 @@ test('a draft shows the ring once it has an agent and can explain the missing re
   await r.unmount();
 });
 
+test("before the first send a new chat shows its warmed session's context, and never for another machine's chat or Momo", async () => {
+  reset();
+  store.set({ runtime: {}, segments: {} });
+  ctx.newChatContext = { used: 18_400, window: 200_000, autoCompactAt: 167_000 };
+  const r = await render(h(ContextRing, { threadId: null, selection: 'claude' }));
+  const ring = one(r.host, '.context-ring');
+  assert.equal(ringLabel(r.host), 'Context: 9% used, 18.4k of 200k tokens');
+  assert.equal(ring.hasAttribute('data-empty'), false);
+  assert.ok(r.host.querySelector('.context-ring-fill'));
+  await act(() => ring.click());
+  const popover = one(document.body, '.ctx-popover');
+  assert.match(popover.textContent!, /Context window/);
+  assert.match(popover.textContent!, /9% used/);
+  assert.ok(popover.querySelector('[role="meter"]'));
+  await act(() => ring.click());
+
+  // a remote machine's chat (or one whose machine is still being found) and a Momo composer show none of it: the
+  // reading is this Mac's warmed session's alone (which harness and folder it was warmed for: prewarmComposer.test.ts)
+  for (const [location, momo] of [
+    [{ machineId: 'm1', pending: false }, false],
+    [{ machineId: null, pending: true }, false],
+    [ctx.location, true],
+  ] as const) {
+    const before = ctx.location;
+    ctx.location = location as any;
+    await r.rerender(h(ContextRing, { threadId: null, selection: 'claude', momo }));
+    assert.notEqual(ringLabel(r.host), 'Context: 9% used, 18.4k of 200k tokens');
+    ctx.location = before;
+  }
+
+  // an open chat keeps its own reading: the new chat's never stands in for it
+  reported('chat-1', 'claude', 50_000, 200_000);
+  await r.rerender(h(ContextRing, { threadId: 'chat-1', selection: 'claude' }));
+  assert.equal(ringLabel(r.host), 'Context: 25% used, 50k of 200k tokens');
+  ctx.newChatContext = null;
+  await r.unmount();
+});
+
+test("a new chat's tooltip counts down to its warmed session's auto-compact point, and not when it has none", async () => {
+  reset();
+  store.set({ runtime: {}, segments: {} });
+  ctx.newChatContext = { used: 162_000, window: 200_000, autoCompactAt: 167_000 };
+  const r = await render(h(ContextRing, { threadId: null, selection: 'claude' }));
+  const hover = async () => {
+    await act(() =>
+      one(r.host, '.context-ring').parentElement!.dispatchEvent(
+        new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }),
+      ),
+    );
+    await settle(act, 500);
+    return document.querySelector('.tooltip')!.textContent;
+  };
+  assert.equal(await hover(), '81% used · 162k / 200kAuto-compacts in 5k tokens');
+  ctx.newChatContext = { used: 162_000, window: 200_000, autoCompactAt: null };
+  await r.rerender(h(ContextRing, { threadId: null, selection: 'claude' }));
+  assert.equal(await hover(), '81% used · 162k / 200kClick for usage');
+  ctx.newChatContext = null;
+  await r.unmount();
+});
+
 test('the ring stays open through a remote Claude turn’s first and later context reports', async () => {
   reset();
   const chat = 'acp:host-claude:chat';

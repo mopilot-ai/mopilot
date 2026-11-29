@@ -73,3 +73,25 @@ test('a deleted Codex chat’s file checkpoints go with it; an unknown folder or
     );
   }
 });
+
+test('a deleted terminal chat’s terminal goes with it: its process, record, scrollback and events', async () => {
+  const s = seg('terminal:aider', 't1');
+  const id = nativeKey(s);
+  const f = fixture([rec(id, [s])]);
+  const handlers = new Map();
+  const removed: string[] = [];
+  register(
+    { handle: (name: any, fn: any) => handlers.set(name, fn) } as any,
+    {
+      live: { chats: f.store, terminalChats: { remove: (key: string) => removed.push(key) } },
+      claude: {},
+      registerChats: () => ({ patchPrefs: () => true }),
+      broadcastAll: () => {},
+      STATE_FILE: () => '',
+      readState: () => {},
+    } as any,
+  );
+  const result = await handlers.get('chats:delete')({}, id);
+  assert.deepEqual(removed, ['terminal:aider:t1']);
+  assert.equal(result.chatId, id);
+});

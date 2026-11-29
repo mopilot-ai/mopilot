@@ -16,8 +16,12 @@
       "--mode",
       "acp"
     ],
-    "env": {},
-    "privacyDefaults": [],
+    "env": {
+      "PRIME_AGENT_TELEMETRY": "0"
+    },
+    "privacyDefaults": [
+      "usage and performance metrics (PRIME_AGENT_TELEMETRY=0)"
+    ],
     "admission": {
       "handshakeTimeoutMs": 10000,
       "requireResume": true,

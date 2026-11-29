@@ -64,7 +64,7 @@ test('without a folder, a repository or a known host, a bare #N stays text', asy
     assert.equal(v.$('a'), null, String(cwd));
     await v.unmount();
   }
-  remotes['/lab'] = 'https://bitbucket.org/t/a';
+  remotes['/lab'] = 'https://git.example.com/t/a';
   const v = await md('tracked in #2030', '/lab');
   assert.equal(v.$('a'), null);
   await v.unmount();

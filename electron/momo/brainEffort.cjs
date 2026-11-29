@@ -27,6 +27,7 @@ const LISTS = {
     return info ? claudeModels(info.models ?? []) : null;
   },
   acp: null,
+  terminal: null,
 };
 
 /**

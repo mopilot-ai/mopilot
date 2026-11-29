@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const hostsPath = '../mobile/src/momoPhone/phoneHome/hosts';
 const { phoneMomoHosts } = await import(hostsPath);
 
-const rig = (account: string | null = 'acct-1') => {
+const rig = (account: string | null = 'acct-1', more: object = {}) => {
   const sent: [string, string, object][] = [];
   const listeners = new Set<() => void>();
   const up = new Map<string, boolean | null>([
@@ -39,6 +39,7 @@ const rig = (account: string | null = 'acct-1') => {
     sessions,
     account: () => account,
     onChange: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
+    ...more,
   });
   return { hosts, sent, listeners };
 };
@@ -84,4 +85,25 @@ test('nothing is granted when nobody is signed in, and a change is passed on unt
   stop();
   listeners.forEach((fn) => fn());
   assert.equal(told, 1);
+});
+
+test('with the account service, each grant carries the token signed for that machine’s own Host id; it is held, and a machine whose Host id is unknown is granted alone', async () => {
+  const asked: string[] = [];
+  const { hosts, sent } = rig('acct-1', {
+    entitlement: async (hostId: string) => (asked.push(hostId), { entitlement: `tok-${hostId}`, expiresAt: 10 * 86_400_000 }),
+    now: () => 0,
+  });
+  await hosts.grant('studio');
+  await hosts.grant('studio');
+  await hosts.grant('mini');
+  assert.deepEqual(asked, ['host-studio'], 'held, and nothing fetched for a Host the phone has no id for');
+  assert.deepEqual(sent, [
+    ['studio', 'host.momoGrant', { account: 'acct-1', features: ['momo'], entitlement: 'tok-host-studio' }],
+    ['studio', 'host.momoGrant', { account: 'acct-1', features: ['momo'], entitlement: 'tok-host-studio' }],
+    ['mini', 'host.momoGrant', { account: 'acct-1', features: ['momo'] }],
+  ]);
+  // the service refuses and nothing is held: the grant goes alone, and the Host says why
+  const down = rig('acct-1', { entitlement: async () => Promise.reject(new Error('HTTP 503')) });
+  await down.hosts.grant('studio');
+  assert.deepEqual(down.sent, [['studio', 'host.momoGrant', { account: 'acct-1', features: ['momo'] }]]);
 });

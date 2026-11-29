@@ -1,5 +1,5 @@
 // Create a pull request for a folder's branch without the browser: its prefilled draft, the push, gh pr create, and the web form as fallback.
-const { pullRequestUrl } = require('../../shared/pullRequest.mjs');
+const { githubPullRequestUrl: pullRequestUrl } = require('../../shared/pullRequest.mjs');
 
 /** @typedef {(cmd: string, args: string[], opts: { cwd: string, timeout: number }) => Promise<{ ok: boolean, stdout: string, stderr: string }>} Run */
 

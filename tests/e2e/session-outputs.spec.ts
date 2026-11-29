@@ -101,6 +101,11 @@ for (const family of ['codex', 'claude'] as const)
       await openSessionPanel(page, 'Outputs');
       const outputs = page.getByRole('region', { name: 'Session outputs' });
       await outputs.getByRole('button', { name: 'hello.txt', exact: true }).click();
-      await expect(page.getByRole('textbox', { name: 'Edit hello.txt', exact: true })).toHaveValue('hello\nworld\n');
+      // the Files pane editor (CodeMirror) draws one element per line: the file's trailing newline is the empty last line
+      await expect(page.getByRole('textbox', { name: 'Edit hello.txt', exact: true }).locator('.cm-line')).toHaveText([
+        'hello',
+        'world',
+        '',
+      ]);
     });
   });

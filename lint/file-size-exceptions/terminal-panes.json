@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "shared/model/window.d.ts": {
+      "maxLines": 506,
+      "reason": "Holds the window state types, PaneTab among them. A terminal tab's split layout and focused pane are PaneTab fields with the layout's node type beside it; splitting PaneTab out of the window model is a separate change."
+    }
+  }
+}

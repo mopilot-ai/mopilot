@@ -47,6 +47,7 @@ export const FRESH_MS = 10 * 60_000; // how long the owner's confirmed Start fre
  * @param {(error: unknown) => void} o.report told of a failure nobody else is
  * @param {(fn: () => void, ms: number) => unknown} [o.schedule] how a debounce waits (a test's own)
  * @param {(handle: unknown) => void} [o.cancel] how a wait that was scheduled is given up
+ * @param {string} [o.minHostVersion] the oldest Host release a new home may start on (shared/host/momoHomeClient.mjs `homeMinFor`)
  * @param {{ status?: number, call?: number }} [o.timeouts] how long a Host may take to say what it keeps, and to do something (a test's own)
  * @param {{ sealer: import('./momoGoogle/seal.mjs').Sealer, startCatcher: () => Promise<import('./momoGoogle/signIn.mjs').Catcher>, client?: 'desktop' | 'ios' }} [o.google] this device's own Google sign-in (its browser catcher): the Google lane is a device lane, so without it those kinds stay pending
  */
@@ -65,6 +66,7 @@ export function createRealHome({
   cancel = (handle) => clearTimeout(/** @type {any} */ (handle)),
   timeouts = {},
   google,
+  minHostVersion,
 }) {
   const statusMs = timeouts.status ?? STATUS_TIMEOUT_MS;
   const callMs = timeouts.call ?? CALL_TIMEOUT_MS;
@@ -135,7 +137,7 @@ export function createRealHome({
   // the lease and stand-down steps the shared rules ask for (a client that hands them off runs none)
   const runSteps = handOff
     ? async () => ({ ran: false, failure: handOff })
-    : createSteps({ call: (id, m, p) => callWithin(id, m, p, callMs), told, report, now, alive: () => alive });
+    : createSteps({ call: (id, m, p) => callWithin(id, m, p, callMs), told, report, now, alive: () => alive, minVersion: minHostVersion });
 
   /** @param {HomeNote | null} next */
   function remember(next) {
@@ -360,15 +362,9 @@ export function createRealHome({
     remembered: () => remembered,
     remember,
     older,
-    checkAgain: () => {
-      told.clear();
-      failure = null;
-    },
+    checkAgain: () => void (told.clear(), (failure = null)),
     startedFresh: () => void (freshUntil = now() + FRESH_MS),
-    dropRows: () => {
-      rows = new Map();
-      rowsNext = 0;
-    },
+    dropRows: () => void ((rows = new Map()), (rowsNext = 0)),
   });
   const chooseHome = createChooseHome({
     machines: () => hosts.machines(),

@@ -35,6 +35,7 @@ export function WorktreeChip({ path }: { path: string }) {
   const pr = pick?.pullRequest;
   const issue = pick?.issue;
   const linear = pick?.linear;
+  const jira = pick?.jira;
   const menu = useAnchor<HTMLButtonElement>();
   // a folder on a machine (its key): its branches come from that machine, and a pull request or issue is looked up on this Mac's own checkout of it only
   const onMachine = machineFolderOf(path) !== null;
@@ -46,7 +47,8 @@ export function WorktreeChip({ path }: { path: string }) {
   const worktree = wanted && !unsupported;
   const shown = branchShown(list, picked, worktree) ?? 'HEAD';
   const from = pr ?? issue;
-  const label = linear ? `${linear.key} ${shown}` : from ? `#${from.number} ${shown}` : shown;
+  const tracker = linear ?? jira;
+  const label = tracker ? `${tracker.key} ${shown}` : from ? `#${from.number} ${shown}` : shown;
 
   return (
     <div className="ctx-wt">
@@ -60,8 +62,8 @@ export function WorktreeChip({ path }: { path: string }) {
             ? `Pull request #${pr.number}: ${pr.title}`
             : issue
               ? `Issue #${issue.number}: ${issue.title}. Your first message carries its text.`
-              : linear
-                ? `Linear issue ${linear.key}: ${linear.title}. Your first message carries its text.`
+              : tracker
+                ? `${linear ? 'Linear' : 'Jira'} issue ${tracker.key}: ${tracker.title}. Your first message carries its text.`
                 : worktree
                   ? 'Branch the worktree starts from'
                   : 'Branch to work on'
@@ -95,7 +97,9 @@ export function WorktreeChip({ path }: { path: string }) {
             : (found) => {
                 // an issue keeps the branch picked before it (none: the default, which follows the Worktree switch), since the
                 // chat's text carries the issue; a pull request works on its own head
-                if ('kind' in found && found.kind === 'linear')
+                if ('kind' in found && found.kind === 'jira')
+                  setState({ newChatBranch: { path, branch: picked, jira: { url: found.url, key: found.key, title: found.title } } });
+                else if ('kind' in found && found.kind === 'linear')
                   setState({
                     newChatBranch: { path, branch: picked, linear: { key: found.key, title: found.title, branch: found.branch } },
                   });
@@ -119,20 +123,26 @@ export function WorktreeChip({ path }: { path: string }) {
 
 type Found = Extract<StartLookup, { state: 'found' }>['found'];
 
+/** How the found row names it: a tracker issue by its key, a pull request or issue by its number. */
+const foundName = (found: Found) =>
+  'kind' in found && (found.kind === 'linear' || found.kind === 'jira') ? found.key : `#${found.number}`;
+
 /** What the menu says about a pull request or issue being looked up, or that the lookup failed; null once it is found. */
 const lookupText = (lookup: StartLookup) =>
   lookup.state === 'looking' ? `Looking up ${lookup.label}…` : lookup.state === 'failed' ? lookup.error : null;
 
 /** What the found row says under its title: where a pull request's branch goes, or what starting from an issue does. */
 const foundDesc = (found: Found) =>
-  'kind' in found && found.kind === 'linear'
-    ? `Linear issue · a new chat that starts with its text${found.branch ? `, on ${found.branch} with a worktree` : ''}${found.done ? ` · ${found.state.toLowerCase()}` : ''}`
-    : ('kind' in found
-        ? `Issue · a new chat that starts with its text`
-        : found.own
-          ? `${found.head} into ${found.base}`
-          : `${found.head}${found.fork ? ' from a fork' : ''}, as pr/${found.number} into ${found.base}`) +
-      (found.state === 'OPEN' ? '' : ` · ${found.state.toLowerCase()}`);
+  'kind' in found && found.kind === 'jira'
+    ? `Jira issue · a new chat that starts with its text${found.done ? ` · ${found.state.toLowerCase()}` : ''}`
+    : 'kind' in found && found.kind === 'linear'
+      ? `Linear issue · a new chat that starts with its text${found.branch ? `, on ${found.branch} with a worktree` : ''}${found.done ? ` · ${found.state.toLowerCase()}` : ''}`
+      : ('kind' in found
+          ? `Issue · a new chat that starts with its text`
+          : found.own
+            ? `${found.head} into ${found.base}`
+            : `${found.head}${found.fork ? ' from a fork' : ''}, as pr/${found.number} into ${found.base}`) +
+        (found.state === 'OPEN' ? '' : ` · ${found.state.toLowerCase()}`);
 
 /**
  * The branch list with the search field under it; arrows and Enter pick without the mouse. With `onPickSource`, search
@@ -173,7 +183,7 @@ export function BranchMenu({
   const box = useListbox(first + list.length, (i) => (found && i === 0 ? onPickSource?.(found) : onPick(list[i - first])));
   const { setIndex } = box;
   // the found row arriving moves the branches down one: the highlight starts again at the top, on it
-  const foundKey = found ? ('kind' in found && found.kind === 'linear' ? found.key : `#${found.number}`) : null;
+  const foundKey = found ? foundName(found) : null;
   useEffect(() => {
     if (foundKey) setIndex(0);
   }, [foundKey, setIndex]);
@@ -192,7 +202,7 @@ export function BranchMenu({
             <MenuRow className={box.index === 0 ? 'kbd-active' : ''} {...box.option(0)} onClick={() => onPickSource?.(found)}>
               <span className="menu-label">
                 <span className="menu-title">
-                  {'kind' in found && found.kind === 'linear' ? found.key : `#${found.number}`} {found.title}
+                  {foundName(found)} {found.title}
                 </span>
                 <span className="menu-desc">{foundDesc(found)}</span>
               </span>

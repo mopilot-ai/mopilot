@@ -11,5 +11,7 @@ module.exports = {
   remove: invoke('automation:delete', 1),
   runs: invoke('automation:runs', 1),
   apps: invoke('automation:apps'),
+  /* what the trigger watcher last saw of a task (electron/app/triggersWiring.cjs) */
+  triggerStatus: invoke('automation:triggerStatus', 1),
   onChanged: on('automation:changed'),
 };

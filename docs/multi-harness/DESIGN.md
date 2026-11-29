@@ -104,10 +104,11 @@ Delivery: one target design and eleven work packages (WP0–WP10), ordered only 
 **snapshotSources**: 
 - 'Goal set: <condition>' synthetic assistant message (model '<synthetic>'): status=active, objective=<condition>, rounds=0, and the condition is also written into the chat metadata (needed after an account switch or crash).
 - 'Stop hook feedback:\n[<condition>]: <reason>' synthetic user message (isSynthetic:true): rounds+1, lastReason=<reason>; folded in the chat into one line "Goal check #n: <reason>".
-- The transcript jsonl's goal_status record (met, condition, reason, sentinel): when met=true, status=complete; Sage already watches this file (#17).
+- The transcript jsonl's goal_status record (met, failed, condition, reason, sentinel, iterations, durationMs, tokens): when met=true and it is not a sentinel, status=complete; failed=true is the check's "impossible" verdict, status=stopped with stopReason impossible and its reason; a sentinel record (written when a goal is cleared or dropped after an error) is never a met goal, as the CLI reads it too. A met or impossible record's durationMs, tokens and iterations replace Sage's own estimate. Sage already watches this file (#17).
+- 'Goal cleared after an unrecoverable error (<cause>): …' (an informational system message, when a turn ends on an error the CLI does not retry, such as the context limit): status=stopped with stopReason error and the cause; Resume sets the goal again. The CLI's "Goal paused · …" and "Goal still active · retrying …" notices and its idle check-ins run only in interactive sessions, never in the SDK sessions Sage runs (measured on the bundled 2.1.295 binary).
 - 'Goal cleared: <condition>' and 'No goal set': status is cleared; if it is a clear Sage issued for a pause, status=paused, pauseBy=sage.
 - 'Goal active: <condition> (not yet evaluated)' (when the user manually sends '/goal' to look): used for reconciliation and does not change rounds.
-- active_goal is not used (it is emitted only under CLAUDE_CODE_REMOTE), and CLAUDE_CODE_REMOTE is not set (the side effects are too big).
+- active_goal is not used (it is emitted only under CLAUDE_CODE_REMOTE, re-measured on the bundled 2.1.295 binary), and CLAUDE_CODE_REMOTE is not set (the side effects are too big).
 
 **controls**: 
 **pause**: Stop or Pause: first interrupt(), and if the goal is still active send '/goal clear' (a local command that costs no tokens and executes immediately only after the interrupt takes effect), and store the condition in meta.goalHeld = {condition, heldAt, roundsBefore}. GoalBar: "Goal paused (kept by MoPilot) · Round count restarts when resumed [Resume] [Clear]".

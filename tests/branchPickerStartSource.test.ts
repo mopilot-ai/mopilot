@@ -309,3 +309,26 @@ test('without Linear connected, a key like JIRA-123 is a branch search; with it,
   await found.unmount();
   linearOn = false;
 });
+
+test('a Jira issue’s link shows by its key; picking it keeps the branch picked, and the chip names it as Jira’s', async () => {
+  const url = 'https://acme.atlassian.net/browse/ENG-12';
+  for (const [over, desc] of [
+    [{}, 'Jira issue · a new chat that starts with its text'],
+    [{ done: true, state: 'Done' }, 'Jira issue · a new chat that starts with its text · done'],
+  ] as const) {
+    reset();
+    answer = () => ({ ok: true, kind: 'jira', key: 'ENG-12', title: 'Fix login', url, state: 'To Do', done: false, branch: null, ...over });
+    const { host, unmount } = await openChip();
+    await type(search(host), url);
+    assert.equal(empty(host), 'Looking up ENG-12…');
+    await settle();
+    assert.equal(rows(host)[0].querySelector('.menu-title')!.textContent, 'ENG-12 Fix login');
+    assert.equal(rows(host)[0].querySelector('.menu-desc')!.textContent, desc);
+    await press(search(host), 'Enter');
+    await flush();
+    assert.deepEqual(store.getState().newChatBranch, { path: '/repo', branch: null, jira: { url, key: 'ENG-12', title: 'Fix login' } });
+    assert.equal(branchBtn(host).textContent, 'ENG-12 main');
+    assert.equal(branchBtn(host).title, 'Jira issue ENG-12: Fix login. Your first message carries its text.');
+    await unmount();
+  }
+});

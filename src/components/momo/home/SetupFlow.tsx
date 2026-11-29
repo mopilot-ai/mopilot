@@ -1,6 +1,7 @@
 // MoMo's first run as the design draws it (MacSetup, W2.1–W2.3, W3.4): where it lives → what it can read → how it reaches you. The step is the home's: a button asks the home to go on and the next screen is drawn when it says so.
 import { useState } from 'react';
 import { navigate } from '../../../store/panes';
+import { connectionsRoute } from '../../../lib/connectionsRoute';
 import type { MomoMachineView, MomoSettingsView, MomoSetupView } from '../../../../shared/momoView';
 import { hm12 } from './homeCopy';
 import { Refusal } from './Refusal';
@@ -13,6 +14,7 @@ const INDEX = { where: 0, read: 1, reach: 2 } as const;
 function Where({ machines }: { machines: MomoMachineView[] }) {
   const { act, busy, failed } = useMomoAct();
   const usable = machines.filter((m) => m.status === 'online');
+  const setUp = machines.filter((m) => m.status === 'not-set-up');
   const [picked, setPicked] = useState(usable.find((m) => m.recommended)?.machineId ?? usable[0]?.machineId ?? '');
   const name = machines.find((m) => m.machineId === picked)?.name ?? '';
   // arrow keys move through the machines that can be picked, as a radio group does
@@ -65,6 +67,23 @@ function Where({ machines }: { machines: MomoMachineView[] }) {
         >
           Continue with {name}
         </button>
+        {/* a machine with no Host yet (this Mac before its background Host runs) is set up from here, and with none to pick a machine is added: never a list with no way on (#5815) */}
+        {setUp.map((m) => (
+          <button
+            key={m.machineId}
+            type="button"
+            className={styles.btn}
+            disabled={busy}
+            onClick={() => void act({ type: 'machine.setUp', machineId: m.machineId })}
+          >
+            Set up {m.name}
+          </button>
+        ))}
+        {usable.length === 0 && setUp.length === 0 ? (
+          <button type="button" className={styles.btn} onClick={() => navigate(connectionsRoute('other'))}>
+            Add a machine
+          </button>
+        ) : null}
       </div>
       <Refusal failed={failed} />
       <p className={styles.meta}>Everything MoMo knows stays on that machine, encrypted.</p>

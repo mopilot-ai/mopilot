@@ -1,6 +1,6 @@
 // Read and validate PR checks, conflicts and trusted review feedback through GitHub CLI.
 const { createHash } = require('node:crypto');
-const { pullRequestUrl } = require('../../shared/pullRequest.mjs');
+const { githubPullRequestUrl: pullRequestUrl } = require('../../shared/pullRequest.mjs');
 
 const FIELDS = 'url,state,title,headRefOid,headRefName,baseRefName,mergeable,statusCheckRollup,mergeStateStatus,labels,autoMergeRequest';
 /** Labels that hand a PR to a merge robot (this repository's merge train), as src/lib/pullRequestIndicator.ts LANDING_LABELS. */
@@ -121,6 +121,8 @@ async function readPullRequest(run, cwd, url, addressComments) {
     baseRefName: pr.baseRefName,
     pending,
     checksPassed,
+    // how many checks ran on the head: Merge when green waits for at least one
+    checks: pr.statusCheckRollup.length,
     // what decides whether the user's click is the only merge it will get (src/lib/prInbox.ts)
     mergeable: pr.mergeable,
     mergeState: typeof pr.mergeStateStatus === 'string' ? pr.mergeStateStatus : 'UNKNOWN',

@@ -85,6 +85,9 @@ mock.module('../src/components/sidebar/SidebarUpdate.tsx', {
   namedExports: { SidebarUpdate: () => createElement('i', { 'data-sidebar-update': '' }) },
 });
 // Computer History's row has its own test (computerHistorySettingsUI.test.ts)
+mock.module('../src/session/harness/acp.ts', {
+  namedExports: { detectBasicHarnesses: async () => void calls.push(['detectBasics']) },
+});
 mock.module('../src/components/sidebar/SidebarHistory.tsx', { namedExports: { SidebarHistory: () => null } });
 mock.module('../src/lib/mopilot.ts', { namedExports: { formatCredits: (m: number) => `$${m / 1e6}`, useMoPilot: () => mp } });
 
@@ -190,7 +193,10 @@ test('installed basic harnesses get a row in the profile menu, and one asking fo
   });
   reset({ basicHarnesses: [basic('opencode', 'admitted'), basic('gemini', 'missing')] });
   const { host, unmount } = await render(createElement(SidebarFooter));
+  // the list is read again each time the menu opens, so one installed since shows up
+  assert.equal(calls.filter((c) => c[0] === 'detectBasics').length, 0);
   await click(button(host));
+  assert.equal(calls.filter((c) => c[0] === 'detectBasics').length, 1);
   // a harness that is not installed gets no row
   assert.deepEqual(
     [...host.querySelectorAll('[data-basic]')].map((e) => e.getAttribute('data-basic')),

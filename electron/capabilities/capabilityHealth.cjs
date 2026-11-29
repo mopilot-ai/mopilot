@@ -8,6 +8,7 @@
 // A surface that cannot work is not `usable`: its tools are hidden from sessions (visibility.cjs), the status
 // rows say why with the step that fixes it, and a native Codex thread's note never sends the model to it.
 
+const { computerSupport } = require('./computerPlatforms.cjs');
 const { TRY_AGAIN } = require('../../shared/uiLabels.mjs');
 
 const COMPUTER_FLAG = 'shared.computerUse.enabled';
@@ -62,15 +63,9 @@ function computerHealth({ enabled, helper, permissions }) {
       reason: "MoPilot's computer use is turned off.",
       fix: null,
     };
-  if (!helper.installed && helper.platform !== 'darwin')
-    return {
-      ...base,
-      state: 'unavailable',
-      usable: false,
-      reasonCode: 'computer.platform',
-      reason: "MoPilot's computer use needs macOS.",
-      fix: null,
-    };
+  const support = computerSupport(helper.platform);
+  if (!helper.installed && !support.supported)
+    return { ...base, state: 'unavailable', usable: false, reasonCode: support.reasonCode, reason: support.reason, fix: null };
   if (!helper.installed)
     return {
       ...base,

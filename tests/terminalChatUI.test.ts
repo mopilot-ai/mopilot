@@ -1,0 +1,183 @@
+// The terminal chat's view, its picker rows and its Settings section (src/components/terminalChat), and ThreadView
+// showing a chat's terminal while its current segment is one.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement as h } from 'react';
+import { autoMock, mockStore, resetStore, render, settle, callsTo, impl } from './support/thread-kit.ts';
+
+const views: Record<string, any> = {};
+let agents: any[] | null = null;
+const terminalStore = (selector: (s: any) => any) => selector({ views, agents });
+mockStore({ setPrefs: (p: any) => impl.setPrefs?.(p) });
+autoMock('src/components/panels/TerminalPanel.tsx', 'term', {
+  // the terminal's exit is main's to say (the status line), so the view's own exit callback does nothing
+  TermView: ({ tab, readOnly, onExit }: { tab: { id: string }; readOnly: boolean; onExit: (code: number) => unknown }) =>
+    h('div', { 'data-term': tab.id, 'data-readonly': String(readOnly), 'data-exit': String(onExit(0)) }),
+});
+autoMock('src/session/harness/terminal.ts', 'terminal', {
+  useTerminalChats: terminalStore,
+  terminalKeyOf: (chatId: string, s: any) => s.segments?.[chatId]?.at(-1)?.nativeId ?? chatId,
+  terminalTransport: (key: string) => `transport:${key}`,
+});
+autoMock('src/components/thread/TranscriptView.tsx', 'transcript', {
+  TranscriptView: ({ threadId }: any) => h('div', { 'data-transcript': threadId }),
+});
+
+const { TerminalChat, terminalStatusText, startChoices } = await import('../src/components/terminalChat/TerminalChat.tsx');
+const { TerminalRows, terminalRowLine } = await import('../src/components/terminalChat/TerminalRows.tsx');
+const { TerminalAgents, addedAgent } = await import('../src/components/terminalChat/TerminalAgents.tsx');
+const { ThreadView } = await import('../src/components/thread/ThreadView.tsx');
+
+/** Type into a controlled input as a person does: React hears the native value setter's input event. */
+function typeInto(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+const KEY = 'terminal:aider:t1';
+const view = (over: any = {}) => ({
+  key: KEY,
+  label: 'Aider',
+  process: 'running',
+  exitCode: null,
+  status: null,
+  hooks: false,
+  session: null,
+  resumes: null,
+  ...over,
+});
+
+test('the status line says only what MoPilot knows', () => {
+  assert.equal(terminalStatusText(undefined), 'Not running');
+  assert.equal(terminalStatusText(view({ process: 'idle' })), 'Not running');
+  assert.equal(terminalStatusText(view({ process: 'exited', exitCode: 0 })), 'Exited');
+  assert.equal(terminalStatusText(view({ process: 'exited', exitCode: 3 })), 'Exited with code 3');
+  assert.equal(terminalStatusText(view({ status: 'working' })), 'Working');
+  assert.equal(terminalStatusText(view({ status: 'waiting' })), 'Waiting for you');
+  assert.equal(terminalStatusText(view({ status: 'done' })), 'Done');
+  assert.equal(terminalStatusText(view()), 'Running');
+});
+
+test('Start (again) is always offered while nothing runs, and Resume session too once the hooks named one', () => {
+  assert.deepEqual(startChoices(undefined), []);
+  assert.deepEqual(startChoices(view()), []);
+  assert.deepEqual(startChoices(view({ process: 'idle' })), [{ label: 'Start', resume: false }]);
+  assert.deepEqual(startChoices(view({ process: 'exited' })), [{ label: 'Start again', resume: false }]);
+  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: true })), [
+    { label: 'Resume session', resume: true },
+    { label: 'Start again', resume: false },
+  ]);
+  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: false })), [{ label: 'Start again', resume: false }]);
+});
+
+test('the view shows its terminal, read-only while nothing runs, and Start asks main to start it', async () => {
+  resetStore({ segments: {} });
+  views[KEY] = view({ process: 'exited', exitCode: 1 });
+  const r = await render(h(TerminalChat, { threadId: KEY }));
+  assert.equal(r.$('[data-term]')!.getAttribute('data-term'), `terminal-chat:${KEY}`);
+  assert.equal(r.$('[data-term]')!.getAttribute('data-readonly'), 'true');
+  assert.equal(r.$('[role=status]')!.textContent, 'Exited with code 1');
+  const button = r.$('button')!;
+  assert.equal(button.textContent, 'Start again');
+  await settle(() => (button as HTMLButtonElement).click());
+  assert.deepEqual(callsTo('terminal:startTerminalAgent').at(-1), [KEY, { resume: false }]);
+  await r.unmount();
+  // a read-only view can't type or start
+  const ro = await render(h(TerminalChat, { threadId: KEY, readOnly: true }));
+  assert.equal(ro.$('button'), null);
+  assert.equal(ro.$('[data-term]')!.getAttribute('data-readonly'), 'true');
+  await ro.unmount();
+  views[KEY] = view({ process: 'exited', session: 's', hooks: true });
+  const two = await render(h(TerminalChat, { threadId: KEY }));
+  assert.deepEqual(
+    two.$$('button').map((b) => b.textContent),
+    ['Resume session', 'Start again'],
+  );
+  await settle(() => two.$$('button')[0].click());
+  assert.deepEqual(callsTo('terminal:startTerminalAgent').at(-1), [KEY, { resume: true }]);
+  await settle(() => two.$$('button')[1].click());
+  assert.deepEqual(callsTo('terminal:startTerminalAgent').at(-1), [KEY, { resume: false }]);
+  await two.unmount();
+  // one main hasn't told this window of yet: its preset's label, no Start until main says it isn't running
+  delete views[KEY];
+  const unknown = await render(h(TerminalChat, { threadId: KEY }));
+  assert.match(unknown.$('.terminal-chat-label')!.textContent!, /Aider/);
+  await unknown.unmount();
+  const other = await render(h(TerminalChat, { threadId: 'terminal:u-x:9' }));
+  assert.equal(other.$('.terminal-chat-label')!.textContent, 'u-x');
+  await other.unmount();
+  const plain = await render(h(TerminalChat, { threadId: 'not-a-terminal' }));
+  assert.equal(plain.$('.terminal-chat-label')!.textContent, 'Terminal');
+  await plain.unmount();
+  views[KEY] = view();
+  const running = await render(h(TerminalChat, { threadId: KEY }));
+  assert.equal(running.$('button'), null);
+  assert.equal(running.$('[data-term]')!.getAttribute('data-readonly'), 'false');
+  await running.unmount();
+});
+
+test('ThreadView shows the terminal while the chat’s current segment is one, else its transcript', async () => {
+  resetStore({ segments: {} });
+  views[KEY] = view();
+  const t = await render(h(ThreadView, { threadId: KEY }));
+  assert.ok(t.$('[data-terminal-chat]'));
+  await t.unmount();
+  const ro = await render(h(ThreadView, { threadId: KEY, readOnly: true }));
+  assert.equal(ro.$('[data-term]')!.getAttribute('data-readonly'), 'true');
+  await ro.unmount();
+  const c = await render(h(ThreadView, { threadId: 'claude:c1' }));
+  assert.equal(c.$('[data-transcript]')!.getAttribute('data-transcript'), 'claude:c1');
+  await c.unmount();
+});
+
+test('the picker lists installed terminal agents and the user’s own, and picking one starts it', async () => {
+  assert.equal(terminalRowLine({ preset: false, hooks: null, command: 'mine --go' }), 'mine --go');
+  assert.equal(terminalRowLine({ preset: true, hooks: 'claude', command: 'claude' }), 'In its own terminal · status from its hooks');
+  assert.equal(terminalRowLine({ preset: true, hooks: null, command: 'aider' }), 'In its own terminal');
+  agents = null;
+  const none = await render(h(TerminalRows, { onPicked: () => undefined }));
+  assert.equal(none.$('[data-terminal-agent]'), null);
+  await none.unmount();
+  assert.ok(callsTo('terminal:refreshTerminalAgents').length >= 1);
+  agents = [
+    { id: 'aider', label: 'Aider', preset: true, command: 'aider', found: true, hooks: null, resume: false },
+    { id: 'amp', label: 'Amp', preset: true, command: 'amp', found: false, hooks: null, resume: false },
+  ];
+  const picked: any[] = [];
+  const r = await render(h(TerminalRows, { onPicked: () => picked.push('closed') }));
+  const rows = r.$$('[data-terminal-agent]');
+  assert.deepEqual(
+    rows.map((el: Element) => el.getAttribute('data-terminal-agent')),
+    ['aider'],
+  );
+  assert.equal(rows[0].getAttribute('aria-label'), 'Aider in a terminal');
+  assert.equal(rows[0].classList.contains('hp-row'), false);
+  await settle(() => (rows[0] as HTMLElement).click());
+  assert.deepEqual(picked, ['closed']);
+  assert.deepEqual(callsTo('store:startTerminalChat').at(-1), ['aider', 'Aider']);
+  await r.unmount();
+});
+
+test('Settings adds and removes the user’s own terminal commands', async () => {
+  assert.equal(addedAgent(' ', 'x'), null);
+  assert.equal(addedAgent('x', ' '), null);
+  assert.deepEqual(addedAgent(' Mine ', ' mine --go ', 'ABCDEF12'), { id: 'u-abcdef12', label: 'Mine', command: 'mine --go' });
+  assert.match(addedAgent('a', 'b')!.id, /^u-[0-9a-f]{12}$/);
+  const saved: any[] = [];
+  impl.setPrefs = (p: any) => saved.push(p);
+  resetStore({ prefs: { terminalAgents: [{ id: 'u-a', label: 'Old', command: 'old' }] } });
+  const r = await render(h(TerminalAgents));
+  assert.match(r.host.textContent!, /Old/);
+  const add = [...r.$$('button')].find((b: Element) => b.textContent === 'Add') as HTMLButtonElement;
+  assert.equal(add.disabled, true);
+  const [name, command] = r.$$('input') as HTMLInputElement[];
+  await settle(() => typeInto(name, 'Mine'));
+  await settle(() => typeInto(command, 'mine --go'));
+  await settle(() => add.click());
+  assert.equal(saved.at(-1).terminalAgents.length, 2);
+  assert.equal(saved.at(-1).terminalAgents[1].label, 'Mine');
+  const remove = [...r.$$('button')].find((b: Element) => b.textContent === 'Remove') as HTMLButtonElement;
+  await settle(() => remove.click());
+  assert.deepEqual(saved.at(-1), { terminalAgents: [] });
+  await r.unmount();
+});

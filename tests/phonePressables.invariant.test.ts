@@ -8,7 +8,7 @@ import ts from '../mobile/node_modules/typescript/lib/typescript.js';
 const SRC = path.resolve(import.meta.dirname, '../mobile/src');
 /** Components whose whole purpose is to be pressed. GroupItem is also a read-only info row, so it is checked only when it can turn dead. */
 const MUST_HANDLE = new Set(['Pressable', 'Tap', 'TouchableOpacity', 'Button', 'ComposerButton', 'Chip', 'IconButton', 'Switch']);
-const HANDLERS = ['onPress', 'onValueChange', 'onLongPress'];
+const HANDLERS = ['onPress', 'onValueChange', 'onLongPress', 'onPressIn'];
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
     e.isDirectory() ? walk(path.join(dir, e.name)) : e.name.endsWith('.tsx') ? [path.join(dir, e.name)] : [],

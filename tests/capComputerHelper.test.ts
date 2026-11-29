@@ -88,7 +88,8 @@ test('HelperError carries the code and reason', () => {
 });
 
 test('start: not on macOS, or without the helper app, it refuses', async () => {
-  await assert.rejects(new ComputerHelper({ appPath, platform: 'linux' }).start(), /needs macOS/);
+  await assert.rejects(new ComputerHelper({ appPath, platform: 'linux' }).start(), /computer use is unavailable on Linux/);
+  await assert.rejects(new ComputerHelper({ appPath, platform: 'win32' }).start(), /computer use is not built for Windows yet/);
   await assert.rejects(new ComputerHelper({ appPath: path.join(dir, 'missing.app'), platform: 'darwin' }).start(), /helper not found/);
 });
 

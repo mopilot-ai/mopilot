@@ -7,6 +7,7 @@ import { readPullRequest } from '../../session/pullRequestReader';
 import type { ThreadPullRequest } from '../../lib/threadPullRequest';
 import { pullRequestPresentation } from '../../lib/pullRequestIndicator';
 import { PullRequestIcon } from './PullRequestIcon';
+import { pullRequestParts } from '../../../shared/pullRequest.mjs';
 
 /** How often a shown PR's status is read again; focus also refreshes, and merged PRs remain cached. */
 export const REFRESH_MS = 60_000;
@@ -61,9 +62,10 @@ export function PullRequestLink({
   });
   // a status read for another link (the href changed meanwhile) is not this one's
   const pr = result?.url === url ? result.pr : null;
-  // the link as written keeps GitHub's casing of owner and repository; the canonical one is lowercased
-  const [, owner, repo, , number] = new URL(href).pathname.split('/');
-  const ref = `${owner}/${repo}#${number}`;
+  // the link as written keeps the host's casing of its repository; the canonical one is lowercased
+  // href is the pull request's link as written (Markdown.tsx checked it), so it has parts
+  const parts = pullRequestParts(href)!;
+  const ref = `${parts.repo}${parts.mark}${parts.number}`;
   const state = pr?.state ?? 'unknown';
   const status = pr ? pullRequestPresentation(pr).label : 'loading status';
   return (

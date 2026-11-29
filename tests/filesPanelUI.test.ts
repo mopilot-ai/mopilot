@@ -4,6 +4,7 @@ import './support/dom.ts';
 import { markdownStub, one, byText, settle, render, typeInto } from './support/shell-panels-kit.ts';
 import { popoverStubs } from './support/stubs.ts';
 import { installNativeStub } from './support/ports/native.ts';
+import { editorScrolls, editorView, scrolledLines, shownCode } from './support/code-editor-kit.ts';
 
 const theme = { dark: true };
 const calls: unknown[][] = [];
@@ -12,8 +13,6 @@ const texts: Record<string, string | null | Error> = {};
 // reads that fail with something other than an Error (an IPC rejection can carry a bare string)
 const rawFailures: Record<string, unknown> = {};
 const pending = new Map<string, (v: string | null) => void>();
-let highlightGate: Promise<void> | null = null;
-let highlightFailure: Error | null = null;
 let searchOverride: ((cwd: string, query: string) => Promise<{ files: { path: string }[] }>) | null = null;
 let searchResult: { files: { path: string }[] } | Error = { files: [] };
 const native = {
@@ -43,8 +42,6 @@ const native = {
 };
 const highlight = async (code: string, lang: string, dark: boolean) => {
   calls.push(['highlight', lang, dark]);
-  if (highlightGate) await highlightGate;
-  if (highlightFailure) throw highlightFailure;
   return code
     .split('\n')
     .map((l) => `<span class="line">${l}</span>`)
@@ -65,6 +62,7 @@ mock.module('../src/components/panels/DiffPanel.tsx', {
   namedExports: { LangIcon: ({ path }: { path: string }) => createElement('i', { 'data-icon': path }) },
 });
 const { FilesPanel, FilePreview } = await import('../src/components/panels/FilesPanel.tsx');
+await (await import('../src/components/panels/files/FileCode.tsx')).editorLoader.load();
 const { resetFilesWorkspaces } = await import('../src/lib/filesWorkspace.ts');
 
 const scrolled: string[] = [];
@@ -77,8 +75,6 @@ beforeEach(() => {
   calls.length = 0;
   scrolled.length = 0;
   pending.clear();
-  highlightGate = null;
-  highlightFailure = null;
   searchOverride = null;
   for (const k of Object.keys(tree)) delete tree[k];
   for (const k of Object.keys(texts)) delete texts[k];
@@ -158,31 +154,27 @@ test('filtering searches the project after a pause and lists matches; failures l
   assert.deepEqual(calls.at(-1), ['readDir', '/repo']);
 });
 
-test('a preview highlights the file, marks the requested line and opens the file', async () => {
+test('a preview shows the file in its language, marks the requested line and opens the file', async () => {
   texts['/repo/a.ts'] = 'one\ntwo\nthree';
+  editorScrolls.length = 0;
   const r = await render(createElement(FilePreview, { path: '/repo/a.ts', cwd: '/repo', line: 2 }));
   await settle(act);
-  assert.deepEqual(
-    calls.filter((c) => c[0] === 'highlight'),
-    [['highlight', 'typescript', true]],
-  );
+  const { language } = await import('@codemirror/language');
+  assert.equal(editorView(r.host)!.state.facet(language)?.name, 'typescript', 'its language, loaded when it opens');
   assert.equal(one(r.host, '.file-preview-target').textContent, 'two');
-  assert.deepEqual(scrolled, ['two']);
+  assert.deepEqual(scrolledLines(r.host), [{ line: 'two', y: 'center' }]);
   assert.equal(r.host.querySelector('[aria-label="Back to files"]'), null);
   await r.rerender(createElement(FilePreview, { path: '/repo/a.ts', cwd: '/repo', line: 9 }));
   assert.equal(r.host.querySelector('.file-preview-target'), null, 'a line past the end marks nothing');
-  const view = one(r.host, '.file-preview');
+  const view = one(r.host, '.cm-scroller');
   view.scrollTop = 50;
   await r.rerender(createElement(FilePreview, { path: '/repo/a.ts', cwd: '/repo', line: 0 }));
   assert.equal(view.scrollTop, 0);
   await r.rerender(createElement(FilePreview, { path: '/repo/a.ts', cwd: '/repo' }));
   await act(async () => one(r.host, '[aria-label="Open file"]').click());
   assert.deepEqual(calls.at(-1), ['openPath', '/repo/a.ts']);
-  theme.dark = false;
   await r.rerender(createElement(FilePreview, { path: '/repo/a.ts', cwd: '/elsewhere' }));
   await settle(act);
-  theme.dark = true;
-  assert.deepEqual(calls.filter((c) => c[0] === 'highlight').at(-1), ['highlight', 'typescript', false]);
   assert.equal(
     one(r.host, '.file-preview-head .file-node-name').textContent,
     '/repo/a.ts',
@@ -215,20 +207,11 @@ test('missing, binary and oversized files say they cannot be previewed; an unrea
 test('results for a file the preview has moved past are dropped', async () => {
   const r = await render(createElement(FilePreview, { path: '/slow-read', cwd: '/' }));
   assert.ok(r.host.querySelector('.center-pad'));
-  await r.rerender(createElement(FilePreview, { path: '/second', cwd: '/' }));
-  await act(async () => pending.get('/slow-read')!('late'));
-  let gate!: () => void;
-  highlightGate = new Promise((res) => (gate = res));
-  texts['/slow-highlight'] = 'h';
   texts['/final'] = 'final';
-  await r.rerender(createElement(FilePreview, { path: '/slow-highlight', cwd: '/' }));
-  await settle(act);
-  highlightGate = null;
   await r.rerender(createElement(FilePreview, { path: '/final', cwd: '/' }));
+  await act(async () => pending.get('/slow-read')!('late'));
   await settle(act);
-  await act(async () => gate());
-  assert.equal(one(r.host, '.file-editor-code').textContent, 'final');
-  assert.equal(calls.filter((c) => c[0] === 'highlight').length, 2, 'the stale read was never highlighted');
+  assert.equal(shownCode(r.host), 'final');
 });
 
 test('a read that fails after the preview moved on is ignored', async () => {
@@ -242,7 +225,7 @@ test('a read that fails after the preview moved on is ignored', async () => {
   await act(async () => fail(new Error('late')));
   native.fs.readText = orig;
   assert.equal(r.host.querySelector('.empty-state'), null);
-  assert.equal(one(r.host, '.file-editor-code').textContent, 'fine');
+  assert.equal(shownCode(r.host), 'fine');
 });
 
 test('preview path labels respect directory boundaries, roots and Windows separators', async () => {
@@ -262,44 +245,19 @@ test('preview path labels respect directory boundaries, roots and Windows separa
   }
 });
 
-test('highlight failure preserves escaped source text and citation navigation', async () => {
+test('source that looks like markup shows as its text, with citation navigation', async () => {
   const source = '<script>unsafe()</script>\nsecond line\n';
   texts['/repo/readable.ts'] = source;
-  highlightFailure = new Error('temporary syntax failure');
+  editorScrolls.length = 0;
   const r = await render(createElement(FilePreview, { path: '/repo/readable.ts', cwd: '/repo', line: 2 }));
   await settle(act);
   assert.ok(!r.host.querySelector('[role="alert"]'));
-  assert.equal(one(r.host, '.file-editor-code').textContent, source);
+  assert.equal(shownCode(r.host), source);
   assert.equal(r.host.querySelector('script'), null);
   assert.equal(one(r.host, '.file-preview-target').textContent, 'second line');
-  assert.deepEqual(scrolled, ['second line']);
+  assert.deepEqual(scrolledLines(r.host), [{ line: 'second line', y: 'center' }]);
   await r.rerender(createElement(FilePreview, { path: '/repo/readable.ts', cwd: '/repo', line: 99 }));
   assert.equal(r.host.querySelector('.file-preview-target'), null);
-  highlightFailure = null;
-  theme.dark = false;
-  await r.rerender(createElement(FilePreview, { path: '/repo/readable.ts', cwd: '/repo' }));
-  await settle(act);
-  theme.dark = true;
-  assert.equal(r.host.querySelector('.shiki-fallback'), null);
-  assert.ok(one(r.host, '.file-editor-code').textContent!.includes('second line'));
-});
-
-test('a late highlighting failure cannot replace the current file preview', async () => {
-  texts['/repo/first.ts'] = 'first source';
-  texts['/repo/next.ts'] = 'next source';
-  let reject!: (error: Error) => void;
-  highlightGate = new Promise((_, fail) => {
-    reject = fail;
-  });
-  const r = await render(createElement(FilePreview, { path: '/repo/first.ts', cwd: '/repo' }));
-  await settle(act);
-  highlightGate = null;
-  await r.rerender(createElement(FilePreview, { path: '/repo/next.ts', cwd: '/repo' }));
-  await settle(act);
-  await act(async () => reject(new Error('stale syntax failure')));
-  assert.equal(one(r.host, '.file-editor-code').textContent, 'next source');
-  assert.ok(!r.host.querySelector('.shiki-fallback'));
-  assert.ok(!r.host.querySelector('[role="alert"]'));
 });
 
 for (const change of ['query', 'clear', 'folder'])
@@ -362,7 +320,7 @@ for (const oldState of ['cached', 'pending result', 'pending failure']) {
     texts['/new-tree/fresh.ts'] = 'fresh source';
     await act(async () => one(r.host, '.file-node', 'fresh.ts').click());
     await settle(act);
-    assert.equal(one(r.host, '.file-editor-code').textContent, 'fresh source');
+    assert.equal(shownCode(r.host), 'fresh source');
     assert.ok(calls.some((call) => call[0] === 'readText' && call[1] === '/new-tree/fresh.ts'));
   });
 }
@@ -432,7 +390,7 @@ for (const failure of [new Error('search unavailable'), 'search unavailable', nu
     texts['/repo/recovered.ts'] = 'recovered source';
     await act(async () => one(r.host, '.file-node', 'recovered.ts').click());
     await settle(act);
-    assert.equal(one(r.host, '.file-editor-code').textContent, 'recovered source');
+    assert.equal(shownCode(r.host), 'recovered source');
     await r.unmount();
   });
 }
@@ -458,7 +416,7 @@ test('switching folders closes the old file preview and shows the new tree', asy
   await settle(act);
   await act(async () => one(r.host, '.file-node', 'old.ts').click());
   await settle(act);
-  assert.equal(one(r.host, '.file-editor-code').textContent, 'old source');
+  assert.equal(shownCode(r.host), 'old source');
   await r.rerender(createElement(FilesPanel, { cwd: '/new' }));
   await settle(act);
   assert.ok(!r.host.querySelector('.file-preview'), 'the previous preview closes');

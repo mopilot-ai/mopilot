@@ -1,14 +1,14 @@
 {
   "id": "hermes",
-  "version": "0.22.7",
-  "checkedAt": "2026-11-04T00:37:38.489Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Hermes Agent 0.22.7 was installed with curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: MoPilot can't give Hermes Agent computer and browser control). No authenticate or prompt call was sent.",
+  "version": "0.23.4",
+  "checkedAt": "2026-11-28T01:37:17.389000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Hermes Agent 0.23.4 was installed with curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-setup and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs) (on Linux, the Rust sage-mcp built from core/ linked at native/sage-mcp/build/sage-mcp, where the checkout tool channel looks for it; an opencode control was admitted with it), in a scratch home with no account or key: initialize succeeded and session/new returned a session. With no Hermes gateway running, that process started the gateway and sage-mcp said hello (admitted); probed again while that gateway was still up, every MCP server was started by the gateway, not by the new `hermes acp` process, and the hello was refused (process not one the harness started), so it was not admitted (unsupported: MoPilot can't give Hermes Agent computer and browser control). No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "hermes-agent",
-      "version": "0.22.7"
+      "version": "0.23.4"
     },
     "agentCapabilities": {
       "loadSession": true,
@@ -39,13 +39,25 @@
       }
     ]
   },
-  "probeWithQuirksFixes": {
-    "state": "unsupported",
-    "version": "0.22.7",
-    "reason": "MoPilot can't give Hermes Agent computer and browser control"
-  },
   "sessionNew": {
     "ok": true,
     "sageMcpHello": false
+  },
+  "probeWithQuirksFixes": {
+    "state": "unsupported",
+    "version": "0.23.4",
+    "reason": "MoPilot can't give Hermes Agent computer and browser control"
+  },
+  "humanStep": "Nothing a sign-in fixes: Hermes 0.23 starts MCP servers in its shared gateway daemon, so only the chat whose process happened to start that daemon gets MoPilot's tools; any later chat, or one while the user's own Hermes gateway runs, has its tool hello refused",
+  "previous": {
+    "version": "0.22.7",
+    "checkedAt": "2026-11-04T00:37:38.489Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Hermes Agent 0.22.7 was installed with curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: MoPilot can't give Hermes Agent computer and browser control). No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "unsupported",
+      "version": "0.22.7",
+      "reason": "MoPilot can't give Hermes Agent computer and browser control"
+    }
   }
 }

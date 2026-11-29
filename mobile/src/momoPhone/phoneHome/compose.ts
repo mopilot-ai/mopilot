@@ -16,6 +16,8 @@ export const GOOGLE_METHOD = 'momo.home.google';
 export function createPhoneHome(o: {
   sessions: PhoneSessions;
   account: () => string | null;
+  /** The account service's MoMo entitlement for one Host (#5619), put into each grant. */
+  entitlement?: (hostId: string) => Promise<{ entitlement: string; expiresAt: number }>;
   /** Tells when a machine's answer changed (a machine came back, went away). */
   onChange: (fn: () => void) => () => void;
   memory: Memory;
@@ -26,7 +28,7 @@ export function createPhoneHome(o: {
   report?: (error: unknown) => void;
 }) {
   const now = o.now ?? Date.now;
-  const base = phoneMomoHosts({ sessions: o.sessions, account: o.account, onChange: o.onChange });
+  const base = phoneMomoHosts({ sessions: o.sessions, account: o.account, onChange: o.onChange, entitlement: o.entitlement, now });
   /** The machines that refused the grant last time (until one is taken): said in the view, as the Mac's own grant failures are, with the one way on. */
   const refused = new Set<string>();
   const hosts = {

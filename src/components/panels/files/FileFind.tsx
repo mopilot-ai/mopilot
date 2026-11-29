@@ -1,21 +1,23 @@
 // The Files pane's bars over a file's code: find in file (⌘F), its matches highlighted and Enter / ⇧Enter between them, and go to line (⌃G).
-import { useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { foldTerm, stepMatch } from '../../../lib/textFind';
-import { showFindHighlights, textRanges } from '../../thread/view/chatFindRanges';
 import { useEffectOn } from '../../../lib/effects';
 import { ChevronDown, ChevronUp, Search, X } from '../../ui/icons';
 
 /**
- * Find in the code under `root`: every match highlighted, the current one set apart and scrolled into view. `version`
- * changes whenever the code is drawn again (another highlight, wrapping), so the ranges are read again.
+ * Where find looks (the file's editor): marks every match of a folded `needle` (src/lib/textFind.ts), sets apart the one
+ * at `index` (clamped), scrolls to it when `reveal`, and says how many there are. An empty needle clears the marks.
  */
+export type FindTarget = { find: (needle: string, index: number, reveal: boolean) => number };
+
+/** Find in the code `target` shows. `version` changes whenever its text does, so the matches are found again. */
 export function FileFindBar({
-  root,
+  target,
   version,
   focusKey,
   onClose,
 }: {
-  root: RefObject<HTMLElement | null>;
+  target: FindTarget;
   version: unknown;
   /** changes each time find is asked for again while open: the field takes focus and selects its term */
   focusKey: number;
@@ -26,18 +28,14 @@ export function FileFindBar({
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const owner = useRef({});
   const reveal = useRef(false);
+  const latest = useRef(target);
+  latest.current = target;
   const paint = useEffectEvent(() => {
-    // the bar shows only over drawn code, so the code's element is there by the time effects run
-    const ranges = textRanges(root.current!, needle);
-    if (ranges.length !== count) setCount(ranges.length);
-    const at = ranges.length ? Math.min(index, ranges.length - 1) : -1;
-    const current = at >= 0 ? ranges[at] : null;
-    showFindHighlights(owner.current, needle ? { all: ranges, current } : null);
-    if (!current || !reveal.current) return;
-    reveal.current = false;
-    current.startContainer.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const found = target.find(needle, index, reveal.current);
+    if (found !== count) setCount(found);
+    // scrolled to once there is a match to show
+    if (found) reveal.current = false;
   });
   // a new term starts at its first match
   useEffectOn([needle], () => {
@@ -48,7 +46,7 @@ export function FileFindBar({
   useEffectOn([needle, index, version], () => {
     paint();
   });
-  useEffect(() => () => showFindHighlights(owner.current, null), []);
+  useEffect(() => () => void latest.current.find('', 0, false), []);
   useEffectOn([focusKey], () => {
     input.current?.focus();
     input.current?.select();

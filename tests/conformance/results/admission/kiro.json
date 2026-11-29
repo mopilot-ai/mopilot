@@ -1,15 +1,15 @@
 {
   "id": "kiro",
-  "version": "2.37.1",
-  "checkedAt": "2026-11-04T00:38:09.792Z",
-  "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
-  "how": "Kiro 2.37.1 was installed with the vendor archive https://prod.download.cli.kiro.dev/stable/2.37.1/kirocli-universal-darwin.tar.gz and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: Kiro cannot reopen native sessions in this version). No authenticate or prompt call was sent.",
+  "version": "3.6.2",
+  "checkedAt": "2026-11-28T01:37:28.939000Z",
+  "platform": "linux arm64 (Ubuntu 26.04 on WSL2), Node v26.13.1",
+  "how": "Kiro 3.6.2 was installed with curl -fsSL https://cli.kiro.dev/install | bash and probed on 2026-11-28 with the production admission check and sage-mcp (node tests/conformance/acp/probe.mjs), in a scratch home with no account or key: it was not admitted (unsupported: Kiro cannot reopen native sessions in this version). No authenticate call was sent.",
   "initialize": {
     "protocolVersion": 1,
     "agentInfo": {
       "name": "Kiro CLI Agent",
       "title": "Kiro CLI Agent",
-      "version": "2.37.1"
+      "version": "3.6.2"
     },
     "agentCapabilities": {
       "loadSession": false,
@@ -34,7 +34,19 @@
   },
   "probeWithQuirksFixes": {
     "state": "unsupported",
-    "version": "2.37.1",
+    "version": "3.6.2",
     "reason": "Kiro cannot reopen native sessions in this version"
+  },
+  "humanStep": "Nothing a sign-in fixes: Kiro 3.6.2 still has no loadSession or resume, so a chat cannot be reopened (it also needs `kiro-cli login` or KIRO_API_KEY)",
+  "previous": {
+    "version": "2.37.1",
+    "checkedAt": "2026-11-04T00:38:09.792Z",
+    "platform": "darwin arm64, Node v24.22.1, a clean GitHub Actions macOS runner",
+    "how": "Kiro 2.37.1 was installed with the vendor archive https://prod.download.cli.kiro.dev/stable/2.37.1/kirocli-universal-darwin.tar.gz and probed on 2026-11-04 with the production admission check and sage-mcp, with no account (https://github.com/mopilot-ai/mopilot-code-release/actions/runs/41747573591): it was not admitted (unsupported: Kiro cannot reopen native sessions in this version). No authenticate or prompt call was sent.",
+    "probeWithQuirksFixes": {
+      "state": "unsupported",
+      "version": "2.37.1",
+      "reason": "Kiro cannot reopen native sessions in this version"
+    }
   }
 }

@@ -1,5 +1,6 @@
 // Main-owned whole-chat native deletion receipts and monotonic, process-local metadata admission.
 const { parseKey } = require('../harness/acp.cjs');
+const { parseTerminalKey } = require('../../shared/terminalAgents.mjs');
 const { toRendererSegment } = require('../platform/chats.cjs');
 const { familyOf } = require('./contract/route.cjs');
 const { segmentAliases } = require('../../shared/segmentAlias.mjs');
@@ -25,7 +26,12 @@ function nativeKey(segment) {
   if (typeof segment.nativeId !== 'string' || !segment.nativeId.trim() || segment.nativeId.includes('\0'))
     throw new Error('Invalid native chat identity');
   const key = storedKey(segment);
-  const accepts = { codex: () => true, claude: () => true, acp: () => parseKey(key) !== null };
+  const accepts = {
+    codex: () => true,
+    claude: () => true,
+    acp: () => parseKey(key) !== null,
+    terminal: () => parseTerminalKey(key) !== null,
+  };
   if (!accepts[family]()) throw new Error('Native chat identity is not supported by its delete adapter');
   return key;
 }

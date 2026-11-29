@@ -11,18 +11,33 @@ import { HostRefusal } from './hostFs.mjs';
 import { INDETERMINATE } from './ledger.mjs';
 
 /**
+ * A hooks folder that holds no hook and that no repository or other user can fill. On Windows `/dev/null` can be read as `\dev\null` on the
+ * current drive, a folder any signed-in user may create (with a `post-checkout` in it), so the folder named there is one under the system
+ * folder, which only administrators can make.
+ * @param {NodeJS.Platform} [platform] @param {NodeJS.ProcessEnv} [env]
+ */
+export const noHooksPath = (platform = process.platform, env = process.env) =>
+  platform === 'win32'
+    ? path.win32.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', 'mopilot-host-no-hooks')
+    : '/dev/null';
+
+/**
  * What every git the Host runs is told, so a repository (or the machine's system config) cannot make it run code or reach a transport it was not asked to: a bare repository found
  * in a folder is not entered unless named, no hook, fsmonitor or `ext::` helper runs, and only https, ssh and local paths are fetched from.
+ * @param {NodeJS.Platform} [platform] @param {NodeJS.ProcessEnv} [env]
  */
-export const GIT_HARDENING = Object.freeze([
-  ['safe.bareRepository', 'explicit'],
-  ['core.hooksPath', '/dev/null'],
-  ['core.fsmonitor', 'false'],
-  ['protocol.allow', 'never'],
-  ['protocol.https.allow', 'always'],
-  ['protocol.ssh.allow', 'always'],
-  ['protocol.file.allow', 'user'],
-]);
+export const gitHardening = (platform, env) =>
+  Object.freeze([
+    ['safe.bareRepository', 'explicit'],
+    ['core.hooksPath', noHooksPath(platform, env)],
+    ['core.fsmonitor', 'false'],
+    ['protocol.allow', 'never'],
+    ['protocol.https.allow', 'always'],
+    ['protocol.ssh.allow', 'always'],
+    ['protocol.file.allow', 'user'],
+  ]);
+/** This machine's hardening. */
+export const GIT_HARDENING = gitHardening();
 
 /** The arguments of a git command with the hardening in front. @param {string[]} args */
 export const hardenedArgs = (args) => [...GIT_HARDENING.flatMap(([k, v]) => ['-c', `${k}=${v}`]), ...args];

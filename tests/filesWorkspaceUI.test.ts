@@ -16,7 +16,8 @@ import {
   groupMatches,
   hasDraft,
   indentUnit,
-  lineOffset,
+  textChange,
+  shownCode,
   openFile,
   openWorkspaceFile,
   panel,
@@ -42,10 +43,11 @@ test('the filter reads a ? at its start as a content search, and matches group b
   );
 });
 
-test('an editor goes to a line by its offset, and indents as the file does', () => {
-  assert.equal(lineOffset('one\ntwo\nthree', 1), 0);
-  assert.equal(lineOffset('one\ntwo\nthree', 3), 8);
-  assert.equal(lineOffset('one', 5), 3, 'a line past the end is the end');
+test('an editor shows a file’s new text as the smallest change, and indents as the file does', () => {
+  assert.deepEqual(textChange('one\ntwo\nthree', 'one\nTWO\nthree'), { from: 4, to: 7, insert: 'TWO' });
+  assert.deepEqual(textChange('aaa', 'aaaa'), { from: 3, to: 3, insert: 'a' }, 'an insertion keeps both sides');
+  assert.deepEqual(textChange('abc', ''), { from: 0, to: 3, insert: '' });
+  assert.deepEqual(textChange('', 'x'), { from: 0, to: 0, insert: 'x' });
   assert.equal(indentUnit('a\n\tb'), '\t');
   assert.equal(indentUnit('a\n  b'), '  ');
 });
@@ -60,7 +62,7 @@ test('files open as tabs beside the tree; a tab click brings its file forward an
   await click(one(r.host, '.files-tab-name', 'a.ts'));
   await settle(act);
   assert.deepEqual(tabs(r.host), ['a.ts*', 'b.ts']);
-  assert.equal(one(r.host, '.file-editor-code').textContent, 'one\ntwo\nthree');
+  assert.equal(shownCode(r.host), 'one\ntwo\nthree');
   await click(one(r.host, '[aria-label="Close a.ts"]'));
   await settle(act);
   assert.deepEqual(tabs(r.host), ['b.ts*']);
@@ -80,7 +82,7 @@ test('files open as tabs beside the tree; a tab click brings its file forward an
 test('a tab with unsaved edits closes only once the user agrees to lose them', async () => {
   const r = await panel();
   await openFile(r, 'a.ts');
-  await type(one(r.host, 'textarea') as HTMLTextAreaElement, 'edited');
+  await type(one(r.host, '.cm-content'), 'edited');
   assert.equal(one(r.host, '.files-tab').querySelector('[aria-label="Unsaved changes"]') !== null, true);
   fx.confirmAnswer = false;
   await click(one(r.host, '[aria-label="Close a.ts"]'));
@@ -203,18 +205,18 @@ test('a name filter with no match says so', async () => {
 test('clicking the file already in front (its tab or row) leaves its editor as it is', async () => {
   const r = await panel();
   await openFile(r, 'a.ts');
-  const area = one(r.host, 'textarea');
+  const area = one(r.host, '.cm-content');
   await click(one(r.host, '.files-tab-name', 'a.ts'));
   await click(one(r.host, '.files-tree .file-node', 'a.ts'));
   await settle(act);
-  assert.equal(one(r.host, 'textarea'), area);
+  assert.equal(one(r.host, '.cm-content'), area);
   await r.unmount();
 });
 
 test('closing one of two views of an edited file keeps the edit without asking', async () => {
   const r = await panel();
   await openFile(r, 'a.ts');
-  await type(one(r.host, 'textarea') as HTMLTextAreaElement, 'edited');
+  await type(one(r.host, '.cm-content'), 'edited');
   setState({ paneTabs: [{ id: 'f', kind: 'file', path: '/repo/a.ts' }] });
   await click(one(r.host, '[aria-label="Close a.ts"]'));
   assert.deepEqual([tabs(r.host), asked, hasDraft('/repo/a.ts')], [[], [], true]);

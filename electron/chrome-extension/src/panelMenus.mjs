@@ -205,18 +205,14 @@ export class PanelMenus {
             ),
           ),
         );
-      // a model's description is its tooltip, as in the app's list
+      // a model's description is its tooltip, as in the app's list; an unpinned chat checks the model it runs on, the recommended one
+      const current = now?.automatic ? now.recommendedModel : now?.model;
       const modelRow = (/** @type {Model} */ m) => {
-        const b = item(m.label, '', now?.automatic ? m.id === '' : m.id === now?.model, () => void this.choose(m.id));
+        const b = item(m.label, '', m.id === current, () => void this.choose(m.id));
         if (m.description) b.title = m.description;
         return b;
       };
-      const recommended = models.find((m) => m.id === now?.recommendedModel);
-      rows.push(
-        head('Models'),
-        ...(recommended ? [modelRow({ ...recommended, id: '', label: 'Default (recommended)', description: null })] : []),
-        ...main.map(modelRow),
-      );
+      rows.push(head('Models'), ...main.map(modelRow));
       if (more.length) {
         const t = document.createElement('button');
         t.type = 'button';

@@ -191,3 +191,15 @@ test('with pairing by code on and a software approval key, Control this Mac says
   t.after(() => off.unmount());
   assert.doesNotMatch(text(off.host), /no Secure Enclave/);
 });
+
+test('Settings › Connectors lists Jira beside Linear', async () => {
+  useStore.setState({ ...defaultState(), route: { name: 'settings', section: 'connectors' } }, true);
+  Object.assign(responses, {
+    'linear.status': { connected: false, last4: null },
+    'jira.status': { connected: false, site: null, last4: null },
+  });
+  const v = await render(h(Settings, { section: 'connectors' }));
+  await waitFor(() => /Jira/.test(text(v.host)));
+  assert.match(text(v.host), /Let agents read, comment on and move Jira issues/);
+  await v.unmount?.();
+});

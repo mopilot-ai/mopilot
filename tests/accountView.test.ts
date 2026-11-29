@@ -145,6 +145,7 @@ test('a basic harness is managed by itself; MoPilot credits read the same everyw
     managedBy: 'Managed by opencode',
     managedNote: "Managed by opencode: it signs in and bills on its own. MoPilot can't see its usage.",
     line: 'Managed by opencode · Ready',
+    detail: 'Signs in and bills on its own · Ready',
     tone: '',
     signedOut: false,
   });

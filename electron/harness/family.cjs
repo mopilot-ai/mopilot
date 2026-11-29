@@ -47,6 +47,16 @@ const MAIN_TRAITS = {
     nativePlanApproval: false,
     reportsFindings: false,
   },
+  // the agent's CLI in a terminal: MoPilot types nothing into it, so it answers none of these itself
+  terminal: {
+    steers: false,
+    nativeGoal: false,
+    namesTurnLate: false,
+    holdsGoal: false,
+    nativeChrome: false,
+    nativePlanApproval: false,
+    reportsFindings: false,
+  },
 };
 
 /**

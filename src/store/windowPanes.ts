@@ -4,7 +4,8 @@
 
 import { chatOf } from './chats';
 import { get as getState, set as setState } from './core';
-import { closePaneTab, openAgentBrowserTab, openChanges, openPaneTab } from './panes';
+import { closePaneTab, openAgentBrowserTab, openChanges, openPaneTab, setTerminalLayout } from './panes';
+import { closePane, leaf, panesOf } from '../lib/terminalLayout';
 import type { PaneTab } from './state';
 import { focusedChat, visibleChats } from './split';
 import { frontTab, inView, viewChats } from '../lib/agentTabs';
@@ -84,10 +85,14 @@ export function answerPane(raw: unknown): PaneReply {
     return { outcome: 'closed' };
   }
   if (req.op === 'close_terminal') {
-    // only a terminal tab of this chat's own view; closing it ends its shell
+    // only a terminal tab of this chat's own view, by its first pane (the one the chat's tools address); closing it ends
+    // that shell, and the tab goes with it unless the user split it: their own panes stay
     const tab = s.paneTabs.find((t) => t.id === req.tabId && mine(t));
-    if (!tab) return { outcome: 'no_tab' };
-    closePaneTab(tab.id);
+    const layout = tab && (tab.termLayout ?? leaf(tab.id));
+    if (!tab || !layout || !panesOf(layout).includes(tab.id)) return { outcome: 'no_tab' };
+    const rest = closePane(layout, tab.id);
+    if (rest) setTerminalLayout(tab.id, rest, panesOf(rest).includes(tab.termFocus ?? '') ? (tab.termFocus as string) : panesOf(rest)[0]);
+    else closePaneTab(tab.id);
     return { outcome: 'closed', tab_id: tab.id };
   }
   if (req.op === 'open_terminal') {

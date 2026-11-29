@@ -9,6 +9,10 @@ declare module '../native' {
       finishTransfer(id: string, preserve?: boolean): Promise<void>;
       drafts(): Promise<Record<string, { text: string; attachments: Attachment[]; goal?: boolean }>>;
       draft(key: string, draft: { text: string; attachments: Attachment[]; goal?: boolean }): Promise<void>;
+      /** Drafts without audio this window takes back after a reload or restart (electron/platform/composerDrafts.cjs). */
+      textDrafts(): Promise<Record<string, { text: string; attachments: Attachment[]; goal?: boolean }>>;
+      /** Saves a draft without audio; an empty one clears the saved copy. */
+      textDraft(key: string, draft: { text: string; attachments: Attachment[]; goal?: boolean }): Promise<void>;
       options(chatId?: string | null, hint?: CapsHint): Promise<SpeechOptions>;
       /** false only when every dictation service is known to be blocked here; never launches the speech helper */
       available(chatId?: string | null, hint?: CapsHint): Promise<boolean>;

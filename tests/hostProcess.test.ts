@@ -201,8 +201,8 @@ test('ops commands: usage, not-yet commands, offline status, and install into a 
   assert.match(fs.readFileSync(plist, 'utf8'), new RegExp(`<key>StandardErrorPath</key><string>${path.join(dir, 'host.log')}</string>`));
   assert.equal(await main(['uninstall', '--data-dir', dir], r.io), 0);
   assert.deepEqual(r.stopped, [{ bin: '/bin/sh', args: ['-c', launchdStop()] }]);
-  // with no platform given, the one this process runs on decides
-  r = io({ home, env: { XDG_CONFIG_HOME: path.join(home, '.config') } });
+  // with no platform given, the one this process runs on decides (never a WSL task: that would register one on this machine's Windows)
+  r = io({ home, env: { XDG_CONFIG_HOME: path.join(home, '.config') }, wsl: false });
   assert.equal(await main(['install', '--data-dir', dir], r.io), 0);
 });
 
@@ -347,7 +347,7 @@ test('uninstall stops the service with the system’s own tool, found on the PAT
     assert.equal(fs.readFileSync(log, 'utf8').trim(), '--user disable --now mopilot-host');
     fs.rmSync(path.join(bin, 'systemctl'));
     // no platform given: this machine's own tool, which the empty PATH does not have
-    const missing = io({ home, env: {} });
+    const missing = io({ home, env: {}, wsl: false });
     delete (missing.io as any).stopService;
     assert.equal(await main(['uninstall', '--data-dir', tmp()], missing.io), 0);
   } finally {

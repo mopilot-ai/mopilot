@@ -54,6 +54,8 @@ function register(ipcMain, deps) {
         await live.acpHost.remove(target.key);
         return remoteDeletion;
       },
+      // its process ends and its record, scrollback and events go (electron/terminal/chats.cjs)
+      terminal: async (target) => live.terminalChats?.remove(target.key),
     },
     broadcast: (receipt) => broadcastAll('chats:deleted', receipt),
   });
@@ -62,6 +64,8 @@ function register(ipcMain, deps) {
   ipcMain.handle('chats:delete', async (_e, id) => {
     const result = await deletion.delete(id);
     try {
+      live.queueJournal?.delete(id);
+      live.composerDrafts?.delete(id);
       live.audioOwnership?.delete(id, result.nativeKeys);
       await live.audioOwnership?.collect();
     } catch (error) {

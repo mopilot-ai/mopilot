@@ -118,3 +118,9 @@ export const f: any = {
   },
   ComposerInput: TextareaEditor,
 };
+
+/** The composer box's text and its prompt (Goal mode asks for an end state and how to check it). */
+export const box = (host: Element) => {
+  const ta = host.querySelector('textarea');
+  return [ta?.value, ta?.placeholder];
+};

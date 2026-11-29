@@ -24,7 +24,7 @@ test('a delta renders the transcript, not the composer area; runtime fields and 
 
   resetCommits();
   await settle(() => show([live('ab')]));
-  assert.equal(rendersOf('ThreadView').length, 1);
+  assert.equal(rendersOf('TranscriptView').length, 1);
   // nor what sits under it: the composer and the strips beside it
   assert.deepEqual(rendersOf('ComposerArea'), []);
   // the command's output is not on the rail: its entries keep their array, so the memoized rail does not re-render
@@ -43,10 +43,10 @@ test('a delta renders the transcript, not the composer area; runtime fields and 
   resetCommits();
   await settle(() => show(turns, { activeTurnId: null, tokenUsage: { total: 1 }, held: { text: 'x' } }));
   await settle(() => show(turns, { activeTurnId: null, tokenUsage: { total: 2 } }, { id: T, cwd: '/repo', title: 'Renamed' }));
-  assert.deepEqual(rendersOf('ThreadView'), []);
+  assert.deepEqual(rendersOf('TranscriptView'), []);
   // the same props from its parent render nothing either
   await v.rerender(view());
-  assert.deepEqual(rendersOf('ThreadView'), []);
+  assert.deepEqual(rendersOf('TranscriptView'), []);
 
   // the chat's folder is the composer area's: it renders with it
   resetCommits();

@@ -23,6 +23,7 @@
     ]
   },
   "enabled": true,
+  "runtimeQuirks": true,
   "acp": {
     "args": [
       "acp"

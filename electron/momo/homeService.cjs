@@ -1,13 +1,15 @@
 // The Mac's real MoMo home API (shared/momoHomeReal.mjs) over this app's paired machines: maps the machines service's rows to the records the home view reads, asks a machine's Host through one paired session per request, keeps where MoMo lives and the newest lease seen in a file under the app's data folder, keeps the messages not yet delivered sealed with the system key, and holds the result in the home slot for the windows' IPC and the phone channel. Both files belong to one account: another account, or a sign-out, never sees them. Absent unless MoMo is allowed and the `momo.home` flag is on, and it follows the flag turning on late; the scripted home (shared/momoHomeFake.mjs) stays for UI tests and a dev run.
+const os = require('node:os');
 const path = require('node:path');
 const { readJson, writeAtomic } = require('../platform/fsutil.cjs');
 const { readSecret, writeSecret } = require('../platform/secretFile.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { setHomeApi, getHomeApi } = require('./homeSlot.cjs');
-const { LOCAL_HOST_ID } = require('../../shared/host/localMachine.mjs');
+const { LOCAL_HOST_ID, localAddressOf } = require('../../shared/host/localMachine.mjs');
 const { momoAllowed, onMomoAccess, onMomoState, momoUserId } = require('./access.cjs');
 const { createLoopbackCatcher } = require('./googleCatcher.cjs');
 const { isEnabled } = require('../platform/flags.cjs');
+const { createGrantSender } = require('./grantSender.cjs');
 
 /**
  * @typedef {object} Machines what the machines service gives this module (electron/host/machines.cjs): the list, a row, a paired session, the row-change watch, and what it does for a machine
@@ -18,9 +20,16 @@ const { isEnabled } = require('../platform/flags.cjs');
  * @property {() => string} [appBuild] the Host build this app carries
  * @property {(id: string) => Promise<unknown>} [updateHost]
  * @property {(id: string) => Promise<unknown>} [startHost]
+ * @property {(destination: string) => Promise<{ ok: boolean, error?: string }>} [add] installs, starts and pairs a Host (this Mac's own, at its local address)
  * @property {(id: string, harness: string) => Promise<unknown>} [installAgent]
  * @property {(id: string, harness: string, recoveryKey?: string, openHere?: boolean) => Promise<unknown>} [signIn]
  */
+
+/** The id a machine's Host named itself with when it was paired (its entitlement is made for it), or undefined when the app does not know it (a machine gone from the list meanwhile). @param {any} row @param {any} reg */
+function hostIdOf(row, reg) {
+  const hostId = reg?.hostKey || row?.repositoryScope;
+  return typeof hostId === 'string' && hostId ? hostId : undefined;
+}
 
 /**
  * What a machine of the real machines service says, in the shape the home view reads (shared/momoHomeView.mjs MachineRecord): its row of the list (status,
@@ -30,10 +39,9 @@ const { isEnabled } = require('../platform/flags.cjs');
  */
 function machineRecordOf(row, reg, { isThisDevice, needBuild }) {
   const agents = Array.isArray(row.agents) ? row.agents : [];
-  const hostId = reg?.hostKey || row.repositoryScope;
   return {
     id: row.id,
-    hostId: typeof hostId === 'string' && hostId ? hostId : undefined,
+    hostId: hostIdOf(row, reg),
     name: row.name,
     isThisDevice: isThisDevice(row),
     // 'attention' is a machine that answers and needs something done on it: its Host can still be asked
@@ -54,6 +62,29 @@ function machineRecordOf(row, reg, { isThisDevice, needBuild }) {
     hostVersionAt: reg?.lastHeartbeat ?? undefined,
     needBuild,
   };
+}
+
+/**
+ * This Mac as a machine MoMo can live on before it runs a Host (#5815): with no Host here there is nothing to ask, so it holds no home, and the first-run picker offers
+ * to set it up (the background Host of electron/host/localHost.cjs) instead of a list with no way forward. Absent once this Mac's Host is in the list, or while the
+ * background Host is off.
+ * @param {any[]} rows the machines service's rows @param {boolean} offered the `host.local` flag
+ */
+function withThisMac(rows, offered) {
+  if (!offered || rows.some((r) => r.id === LOCAL_HOST_ID)) return [];
+  return [
+    {
+      id: LOCAL_HOST_ID,
+      name: 'This Mac',
+      isThisDevice: true,
+      reachable: true,
+      current: true,
+      stays: /** @type {const} */ ('on'),
+      setUp: false,
+      hasHost: false,
+      agents: [],
+    },
+  ];
 }
 
 /** The two files this Mac keeps for MoMo's home, under MoMo's folder: where MoMo lives with the newest lease seen (a note, not secret), and the messages not yet delivered (sealed). */
@@ -163,13 +194,13 @@ const GRANT_EVERY_MS = 30 * 60_000;
 const GRANT_WAIT_MS = 6_000;
 
 /**
- * Tells every machine's Host that the signed-in account may see MoMo (`host.momoGrant`, the closed-alpha grant the client asserts for an invited account; the
- * server-signed entitlement replaces it later): without it a Host veils MoMo from this Mac. Sent when the service starts, again every half hour, and when a
- * machine comes back up; a machine that cannot be told now is told with the next look.
- * @param {{ machines: Machines, call: (id: string, method: string, params: object, how: { timeoutMs: number }) => Promise<any>, account: string, refresh: () => Promise<unknown>, now: () => number }} o
+ * Tells every machine's Host that the signed-in account may see MoMo (`host.momoGrant` with the server-signed entitlement made for that Host, ./grantSender.cjs):
+ * without it a Host veils MoMo from this Mac. Sent when the service starts, again every half hour, and when a machine comes back up; a machine that cannot be
+ * told now is told with the next look.
+ * @param {{ machines: Machines, call: (id: string, method: string, params: object, how: { timeoutMs: number }) => Promise<any>, grantParams: (id: string) => Promise<object>, refresh: () => Promise<unknown>, now: () => number }} o
  * @returns {() => void} stops it
  */
-function keepGranted({ machines, call, account, refresh, now }) {
+function keepGranted({ machines, call, grantParams, refresh, now }) {
   /** @type {Map<string, number>} */
   const toldAt = new Map();
   /** A machine that did not take the grant is not asked again at every heartbeat: its failures and when it is asked next (30 s, doubling to 5 min). @type {Map<string, { fails: number, until: number }>} */
@@ -187,7 +218,7 @@ function keepGranted({ machines, call, account, refresh, now }) {
           if (toldAt.has(r.id) && now() - /** @type {number} */ (toldAt.get(r.id)) < GRANT_EVERY_MS - 60_000) return;
           if ((failed.get(r.id)?.until ?? 0) > now()) return;
           try {
-            await call(r.id, 'host.momoGrant', { account, features: ['momo'] }, { timeoutMs: GRANT_WAIT_MS });
+            await call(r.id, 'host.momoGrant', await grantParams(r.id), { timeoutMs: GRANT_WAIT_MS });
             toldAt.set(r.id, now());
             failed.delete(r.id);
             any = true;
@@ -233,7 +264,10 @@ function keepGranted({ machines, call, account, refresh, now }) {
  * @param {{ status?: number, call?: number }} [o.timeouts] how long a Host may take (a test's own)
  * @param {boolean} [o.testHostCall] expose a call to the home's own Host to an e2e spec (`globalThis.__momoHostCall`)
  * @param {() => number} [o.now] the clock the grants' back-off is counted by (a test's own)
+ * @param {(pathname: string, init?: RequestInit) => Promise<Response | null>} [o.api] the account's authorized call, for the entitlement each grant carries (none: no session, so a grant goes without one and its Host says why)
  * @param {() => Promise<typeof import('../../shared/momoHomeReal.mjs')>} [o.load]
+ * @param {() => boolean} [o.localOffered] whether this Mac's background Host may be set up (the `host.local` flag): then this Mac is offered as a home before it runs one
+ * @param {() => string} [o.appVersion] this app's version, which its own Host archives record ('' when unknown: then the home minimum): a home is never asked of a Host newer than that
  */
 function startHomeService({
   machines,
@@ -251,8 +285,12 @@ function startHomeService({
   wake,
   timeouts,
   load,
+  api = async () => null,
+  localOffered = () => isEnabled('host.local'),
+  appVersion = () => '',
 }) {
   const importReal = load ?? (() => import('../../shared/momoHomeReal.mjs'));
+  const sendGrant = createGrantSender({ api, now });
   /** @type {{ dispose: () => void, forget: () => void, account: string | null, stopGrants: () => void } | null} */
   let running = null;
   let starting = false;
@@ -265,7 +303,11 @@ function startHomeService({
     const id = intent.machineId;
     const agent = intent.agent ?? '';
     if (intent.kind === 'update-machine' && machines.updateHost) await machines.updateHost(id);
-    else if (intent.kind === 'set-up-machine' && machines.startHost) await machines.startHost(id);
+    else if (intent.kind === 'set-up-machine' && id === LOCAL_HOST_ID && machines.add) {
+      // this Mac's own background Host: installed, started and paired here, as Settings does it; a failure says its cause
+      const added = await machines.add(localAddressOf(os.userInfo().username));
+      if (!added.ok) throw new Error(added.error || 'MoPilot couldn’t set up this Mac.');
+    } else if (intent.kind === 'set-up-machine' && machines.startHost) await machines.startHost(id);
     else if (intent.kind === 'install-agent' && machines.installAgent) await machines.installAgent(id, agent);
     else if (intent.kind === 'sign-in-agent' && machines.signIn) await machines.signIn(id, agent, undefined, true);
     else if (intent.kind === 'wake' && wake) await wake(id);
@@ -277,10 +319,11 @@ function startHomeService({
     starting = true;
     const mine = account();
     try {
-      const [{ createRealHome }, { createMomoOutbox }, { createSealer }] = await Promise.all([
+      const [{ createRealHome }, { createMomoOutbox }, { createSealer }, { homeMinFor }] = await Promise.all([
         importReal(),
         import('../../shared/momoOutbox.mjs'),
         import('../../shared/momoGoogle/seal.mjs'),
+        import('../../shared/host/momoHomeClient.mjs'),
       ]);
       // turned off, or another account signed in, while the modules loaded
       // turned off, or another account signed in, while the modules loaded: nothing is made, and what is wanted now is looked at again
@@ -289,6 +332,15 @@ function startHomeService({
         return void check();
       }
       const stateFile = stateStore(stateFileName, /** @type {string} */ (mine), account);
+      /** One machine's grant: the account (the server's user id, the token's `sub`) with the entitlement made for that machine's Host. @param {string} id */
+      const grantParams = (id) =>
+        sendGrant(
+          hostIdOf(
+            machines.list().machines.find((/** @type {any} */ r) => r.id === id),
+            machines.row(id),
+          ),
+          /** @type {string} */ (mine),
+        );
       /** One paired session for one call; a call that takes too long closes it, so a hung machine leaves no connection behind. @param {string} id @param {string} method @param {object} params @param {{ timeoutMs: number }} how */
       const callHost = async (id, method, params, how) => {
         /** @type {{ call: (method: string, params?: object, opts?: { timeoutMs?: number }) => Promise<any>, close: () => void } | undefined} */
@@ -311,15 +363,18 @@ function startHomeService({
       };
       const real = createRealHome({
         hosts: {
-          machines: () =>
-            machines
-              .list()
-              .machines.map((/** @type {any} */ row) =>
+          machines: () => {
+            const rows = machines.list().machines;
+            return [
+              ...rows.map((/** @type {any} */ row) =>
                 machineRecordOf(row, machines.row(row.id), { isThisDevice, needBuild: machines.appBuild?.() }),
               ),
+              ...withThisMac(rows, localOffered()),
+            ];
+          },
           call: callHost,
           // a Host whose grant lapsed is told again before its look is read
-          grant: (id) => callHost(id, 'host.momoGrant', { account: mine, features: ['momo'] }, { timeoutMs: GRANT_WAIT_MS }),
+          grant: async (id) => callHost(id, 'host.momoGrant', await grantParams(id), { timeoutMs: GRANT_WAIT_MS }),
           heardAt: (id) => machines.row(id)?.lastHeartbeat ?? null,
           onChange: (fn) => machines.onRowChange(fn),
           act,
@@ -337,6 +392,8 @@ function startHomeService({
         outbox: createMomoOutbox({ store: sealedList(outboxFile, /** @type {string} */ (mine), account, safeStorage), now: Date.now }),
         sent: sealedList(sentFile, /** @type {string} */ (mine), account, safeStorage),
         report: (error) => noteIgnored('MoMo’s home: a call to a machine or a write failed', error),
+        // never ask a Host to be newer than the one this app carries (a checkout's is its package version)
+        minHostVersion: homeMinFor(appVersion()),
         ...(timeouts ? { timeouts } : {}),
         // Google is signed in on this Mac: the loopback catcher is where the system browser's redirect lands
         ...(openExternal
@@ -352,7 +409,7 @@ function startHomeService({
       const stopGrants = keepGranted({
         machines,
         call: callHost,
-        account: /** @type {string} */ (mine),
+        grantParams,
         refresh: () => real.refresh(),
         now,
       });
@@ -396,8 +453,8 @@ function startHomeService({
 /**
  * The app's own wiring: the real home over `machines`, while MoMo is allowed and the `momo.home` flag is on, following the account and the switches.
  * @param {Machines} machines
- * @param {{ app: { getPath: (name: string) => string, isPackaged?: boolean }, shell: { openExternal: (url: string) => unknown } }} d the app's own handles
- * @param {{ hello: Parameters<typeof startHomeService>[0]['hello'], wake?: (id: string) => Promise<unknown>, safeStorage?: any }} more what the app gives besides: the protocol's hello, waking a machine that sleeps, and Electron's system key
+ * @param {{ app: { getPath: (name: string) => string, getVersion?: () => string, isPackaged?: boolean }, shell: { openExternal: (url: string) => unknown }, live?: { mopilot?: { api: (pathname: string, init?: RequestInit) => Promise<Response | null> } } }} d the app's own handles (`live.mopilot`: the account, whose call fetches each grant's entitlement)
+ * @param {{ hello: Parameters<typeof startHomeService>[0]['hello'], wake?: (id: string) => Promise<unknown>, safeStorage?: any, api?: Parameters<typeof startHomeService>[0]['api'] }} more what the app gives besides: the protocol's hello, waking a machine that sleeps, Electron's system key and the account's authorized call
  */
 const homeOptions = (machines, d, more) => ({
   machines,
@@ -416,7 +473,14 @@ const homeOptions = (machines, d, more) => ({
   // a spec's own hook, never in a packaged app (`isPackaged` must say so: an app that does not say is not trusted)
   testHostCall: d.app.isPackaged === false && !!process.env.MOPILOT_MOMO_TEST_HOST_CALL,
   wake: more.wake,
+  // each grant carries the entitlement the account service signed for that Host (#5619)
+  api:
+    more.api ??
+    (async (/** @type {string} */ pathname, /** @type {RequestInit | undefined} */ init) =>
+      (await d.live?.mopilot?.api(pathname, init)) ?? null),
+  // the version this app's Host archives record (electron/host/bundle.cjs writes the app's own): a checkout's is its package version
+  appVersion: () => d.app.getVersion?.() ?? '',
 });
 const attachMomoHome = (machines, d, more) => startHomeService(homeOptions(machines, d, more));
 
-module.exports = { startHomeService, attachMomoHome, homeOptions, machineRecordOf, eraseHomeClient };
+module.exports = { startHomeService, attachMomoHome, homeOptions, machineRecordOf, hostIdOf, eraseHomeClient };

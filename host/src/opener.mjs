@@ -26,13 +26,17 @@ exit 0
 `;
 
 /**
- * @param {{ dataDir: string }} o
+ * @param {{ dataDir: string, platform?: NodeJS.Platform }} o
  */
-export function createOpener({ dataDir }) {
-  const dir = path.join(dataDir, 'opener');
-  const file = path.join(dataDir, 'opened.links');
+export function createOpener({ dataDir, platform = process.platform }) {
+  // Windows has no opener: PATH finds only programs with an extension, a `.cmd` one would hand a link's `&` to cmd.exe as a command
+  // separator, and the CLIs open pages through the shell (ShellExecute), which PATH does not reach (docs/host.md, Windows and WSL)
+  const win = platform === 'win32';
+  const p = win ? path.win32 : path;
+  const dir = p.join(dataDir, 'opener');
+  const file = p.join(dataDir, 'opened.links');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (const name of OPENER_NAMES) fs.writeFileSync(path.join(dir, name), OPENER_SCRIPT, { mode: 0o700 });
+  if (!win) for (const name of OPENER_NAMES) fs.writeFileSync(path.join(dir, name), OPENER_SCRIPT, { mode: 0o700 });
   // a link may carry a sign-in's one-time state: the file is the user's alone, and starts empty with each Host
   fs.writeFileSync(file, '', { mode: 0o600 });
   return {
@@ -42,12 +46,15 @@ export function createOpener({ dataDir }) {
      * @param {NodeJS.ProcessEnv} env
      * @returns {NodeJS.ProcessEnv}
      */
-    env: (env) => ({
-      ...env,
-      PATH: env.PATH ? `${dir}${path.delimiter}${env.PATH}` : dir,
-      BROWSER: path.join(dir, 'open'),
-      [OPENED_ENV]: file,
-    }),
+    env: (env) =>
+      win
+        ? { ...env }
+        : {
+            ...env,
+            PATH: env.PATH ? `${dir}${path.delimiter}${env.PATH}` : dir,
+            BROWSER: path.join(dir, 'open'),
+            [OPENED_ENV]: file,
+          },
     /** The links written since the last call, and the file emptied (a sign-in under way relays them). @returns {string[]} */
     take() {
       // moved aside first, so a line the opener writes meanwhile lands in the new file, never lost between a read and an emptying

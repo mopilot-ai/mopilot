@@ -24,6 +24,8 @@ const RESTART = {
   },
   claude: () => undefined,
   acp: () => undefined,
+  // a terminal chat runs the binary afresh each time it starts
+  terminal: () => undefined,
 };
 
 /** How long the run after an update may take: a busy machine's first start of a CLI just written. */

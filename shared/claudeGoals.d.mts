@@ -6,13 +6,21 @@ export type ClaudeGoalEvent =
   | { kind: 'check'; condition: string; reason: string }
   | { kind: 'active'; condition: string }
   | { kind: 'cleared' }
-  | { kind: 'none' };
+  | { kind: 'none' }
+  /** the CLI cleared the goal after a turn ended on an error it can't retry */
+  | { kind: 'error'; reason: string };
 
 /** The goal_status record Claude Code writes to the session transcript when a check runs. */
 export interface ClaudeGoalStatus {
   met: boolean;
+  /** the check judged the condition impossible */
+  failed?: boolean;
   condition?: string;
   reason?: string;
+  /** what the CLI counted for the goal when it ended: checks, wall time and tokens */
+  iterations?: number;
+  durationMs?: number;
+  tokens?: number;
 }
 
 /** A step Sage takes for a goal button: stop the running loop, or send a /goal command to the CLI. */
@@ -34,6 +42,7 @@ export function claudeGoalOverLimit(goal: ChatGoal | null | undefined): boolean;
 export function claudeGoalPausePlan(goal: ChatGoal | null | undefined, running: boolean): ClaudeGoalAction[];
 export function canResumeClaudeGoal(goal: ChatGoal | null | undefined): boolean;
 export function canExtendClaudeGoal(goal: ChatGoal | null | undefined): boolean;
+export function claudeGoalRestarted(goal: ChatGoal, now: number, limit: number | null): ChatGoal;
 export function claudeGoalExtended(goal: ChatGoal, now: number): ChatGoal;
 export function claudeGoalResumePlan(goal: ChatGoal | null | undefined, afterCrash?: boolean): ClaudeGoalAction[];
 export function claudeGoalClearPlan(goal: ChatGoal | null | undefined, running: boolean): ClaudeGoalAction[];

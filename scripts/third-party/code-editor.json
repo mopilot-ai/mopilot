@@ -1,0 +1,79 @@
+{
+  "direct": [
+    {
+      "name": "@codemirror/view",
+      "use": "The Files pane's code editor (src/components/panels/files/editor/).",
+      "ships": "Browser code in a chunk loaded when a file's code first shows.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/view"
+    },
+    {
+      "name": "@codemirror/state",
+      "use": "The code editor's document and transactions.",
+      "ships": "Browser code in the editor's lazy chunk.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/state"
+    },
+    {
+      "name": "@codemirror/commands",
+      "use": "The code editor's key bindings and undo history.",
+      "ships": "Browser code in the editor's lazy chunk.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/commands"
+    },
+    {
+      "name": "@codemirror/language",
+      "use": "The code editor's syntax highlighting, indentation and bracket matching.",
+      "ships": "Browser code in the editor's lazy chunk.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/language"
+    },
+    {
+      "name": "@codemirror/language-data",
+      "use": "The code editor's languages, each loaded when a file of that language opens.",
+      "ships": "Browser code; each language's parser is its own lazy chunk.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/language-data"
+    },
+    {
+      "name": "@lezer/highlight",
+      "use": "The code editor's syntax tags, colored from the app's tokens.",
+      "ships": "Browser code in the editor's lazy chunk.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/lezer-parser/highlight"
+    },
+    {
+      "name": "@codemirror/lsp-client",
+      "use": "The code editor's language-server client: diagnostics, hover, completion and go to definition from a server the user installed.",
+      "ships": "Browser code in a chunk loaded only for a language that has a server.",
+      "license": "MIT",
+      "lockLicense": "MIT",
+      "url": "https://github.com/codemirror/lsp-client"
+    }
+  ],
+  "runtimeRoots": [
+    "@codemirror/view",
+    "@codemirror/state",
+    "@codemirror/commands",
+    "@codemirror/language",
+    "@codemirror/language-data",
+    "@lezer/highlight",
+    "@codemirror/lsp-client"
+  ],
+  "notices": [
+    {
+      "title": "CodeMirror",
+      "path": "node_modules/@codemirror/view/LICENSE"
+    },
+    {
+      "title": "Lezer",
+      "path": "node_modules/@lezer/highlight/LICENSE"
+    }
+  ]
+}

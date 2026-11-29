@@ -85,6 +85,7 @@ mockSource('src/components/ui/MenuList.tsx', {
     ),
   MenuRow: ({ children, onClick, ...rest }: any) =>
     h('button', { onClick, disabled: rest.disabled, 'aria-checked': rest['aria-checked'], 'data-account': rest['data-account'] }, children),
+  useFlyoutHide: () => ({}),
 });
 mockSource('src/components/ui/icons.tsx', { ChevronDown: () => null, Check: () => h('i', null, '✓') });
 mockSource('src/components/harnessPicker/badges.tsx', {

@@ -4,6 +4,7 @@ import type { NativeApi } from '../../lib/native';
 import type { PrMonitorPatch, PrMonitorState } from '../../lib/native/prMonitor';
 import { errorText } from '../../lib/ignored';
 import { windowReady } from '../../lib/windowReady';
+import { pullRequestMark } from '../../../shared/pullRequest.mjs';
 
 export type PrMonitorApi = NativeApi['prMonitor'];
 
@@ -64,7 +65,12 @@ export function usePrMonitor(chatId: string, api: PrMonitorApi) {
   return { state, error, busy, mutate };
 }
 
-/** The PR number from a canonical pull request URL (`…/pull/123`). */
+/** The PR number from a canonical pull request URL (`…/pull/123`, GitLab's `…/-/merge_requests/123`, Bitbucket's `…/pull-requests/123`, Gitea's `…/pulls/123`, Azure DevOps's `…/pullrequest/123`). */
 export function prNumber(url: string) {
-  return /\/pull\/(\d+)$/.exec(url)?.[1] ?? '';
+  return /\/(?:pull|pulls|-\/merge_requests|pull-requests|pullrequest)\/(\d+)$/.exec(url)?.[1] ?? '';
+}
+
+/** The PR's number as its host writes it: `#123` on GitHub, `!123` on GitLab and Azure DevOps. */
+export function prLabel(url: string) {
+  return `${pullRequestMark(url)}${prNumber(url)}`;
 }

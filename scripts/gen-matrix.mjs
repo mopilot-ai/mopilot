@@ -14,6 +14,7 @@ import path from 'node:path';
 import { createRequire, registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadAdmission } from './harness-admission-records.mjs';
+import { BASIC_CONTRACT, TERMINAL_CONTRACT, terminalRows, renderTerminal } from './matrix-tiers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_MD = path.join(ROOT, 'docs/harness-matrix.md');
@@ -82,40 +83,7 @@ export const CHECKS_FOR = {
   },
 };
 
-/** Contract of the basic tier (design basicTierContract), in the words Settings uses. */
-export const BASIC_CONTRACT = {
-  admission: [
-    'The harness is found on your PATH and its quirks file declares privacy defaults and an admission check.',
-    'The privacy check the quirks declare passes before the harness starts (dsh: --dump-config shows its session log is off).',
-    'initialize succeeds (ACP v1).',
-    'session/new with the MoPilot tool server succeeds and the server says hello within 10 seconds.',
-    'Anything else keeps the harness out of the picker, and Settings says "Installed · Can\'t run in MoPilot" with the reason.',
-  ],
-  guaranteed: [
-    "Sign-in through the harness's own methods, in a terminal inside Settings when it needs one.",
-    'New chats in a local folder or a worktree; text and image prompts (images when the harness accepts them); streamed messages, thinking, tool calls and diffs.',
-    "Approvals: the harness's own options on one common card; MoPilot's own tools are allowed once per action.",
-    'Stop, and Esc, send session/cancel.',
-    'Reopening a chat after a restart shows the full history and can carry on.',
-    'Computer use and browser control, with the same tools, approval card, no-go list, takeover rules and Esc stop as the first-class harnesses.',
-    "MoPilot's plugins: their MCP servers in session/new (local ones unless its quirks refuse them, remote ones when the harness advertises http or sse), and their skills and commands in the / menu and over plugin_skills. Their hooks, agents and app connectors don't run.",
-    'Title, rename, archive, pin, unread, project, search, export and copy session ID; terminal panel, @ files, Files panel, instruction file editor, notifications.',
-    "The harness's default uploads and telemetry are switched off at launch and checked first.",
-  ],
-  ifDeclared: [
-    "The harness's own slash commands pass through as typed (goal, review, init, compact, skills and so on) once it lists them.",
-    'Plan chip: only when its quirks mark which mode or option is plan.',
-    "Modes and permissions under the harness's own names; model and thinking-level options as generic controls.",
-    'Fork from a message when the harness can fork; context readings when the harness reports usage; Copy resume command when its quirks provide it.',
-  ],
-  notProvided: [
-    'MoPilot does not fill in goal, plan, review, init, compact, ! shell, one-turn deeper thinking or speed tiers.',
-    'No goal bar, task panel, temporary chats, hand-over between harnesses (new chat with a summary only), rewind or message editing.',
-    'No managed providers, keys, MoPilot credits, multiple accounts, account switching or usage bars.',
-    'No Extensions, MCP or Skills pages of their own: plugins come from the shared Plugins page, and scheduled tasks run on it through MoPilot.',
-    'MoPilot does not ship or pin the harness: you install it, and its own terminal chats show in the sidebar.',
-  ],
-};
+export { BASIC_CONTRACT };
 
 const SOURCE_NOTES = [
   "Browser and computer control work for every harness. Codex threads use Codex's own Browser and Computer use (the bundled unified-computer-use plugin), and Claude Code sessions on a claude.ai subscription start with --chrome (Claude in Chrome), each with its own approvals, but only where that vendor runtime is installed on this Mac; MoPilot then hides its own equivalent tools. Everywhere else (managed and helper Codex threads, other Claude logins with --no-chrome, a missing runtime, basic-tier harnesses) MoPilot's own browser_* and desktop_* tools are the fallback. The user is never asked to open the ChatGPT or Claude desktop apps.",
@@ -331,7 +299,9 @@ export function assembleMatrix({
         agentVersion: a?.probeWithQuirksFixes?.version ?? a?.initialize?.agentInfo?.version ?? null,
         verified: h.versions.tested.length > 0 ? h.versions.tested.join(', ') : 'unverified',
         admission: p?.state ?? 'not probed',
+        status: { __proto__: null, admitted: 'admitted', signin: 'needs sign-in', unsupported: 'unsupported' }[p?.state] ?? 'not probed',
         reason: p?.reason ?? null,
+        humanStep: a?.humanStep ?? null, // what a person must do first (a sign-in, a provider key), as its record says
         initialize: a?.initialize ? 'ok' : 'not probed',
         imagePrompts: a?.initialize?.agentCapabilities?.promptCapabilities?.image ?? null,
         privacyGate: h.admission?.privacyGate ? (a?.privacyGate?.ok ? 'pass' : 'fail') : 'none declared',
@@ -359,6 +329,7 @@ export function assembleMatrix({
     notes: SOURCE_NOTES,
     contract: BASIC_CONTRACT,
     basic,
+    terminal: { contract: TERMINAL_CONTRACT, agents: terminalRows() },
     admissionPlatform: admission.platform,
     admissionNote: admission.how,
   };
@@ -451,20 +422,21 @@ export function renderMarkdown(m) {
   L.push('', '### Admission results', '');
   L.push(`Probed on ${m.admissionPlatform}. ${m.admissionNote}`, '');
   L.push(
-    '| Harness | Probed version | Version status | Admission | Reason | initialize | Images | Privacy check | MoPilot tools |',
-    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    '| Harness | Status | Probed version | Version status | Admission | Reason | What it needs | initialize | Images | Privacy check | MoPilot tools |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   );
   for (const b of m.basic) {
     const img = b.imagePrompts === null ? '-' : b.imagePrompts ? 'yes' : 'no';
     L.push(
-      `| ${b.label} (${b.vendor}) | ${b.probedVersion ? code(b.probedVersion) : '-'} | ${b.verified} | ${b.admission} | ${esc(b.reason ?? '-')} | ${b.initialize} | ${img} | ${b.privacyGate} | ${b.sageTools} |`,
+      `| ${b.label} (${b.vendor}) | ${b.status} | ${b.probedVersion ? code(b.probedVersion) : '-'} | ${b.verified} | ${b.admission} | ${esc(b.reason ?? '-')} | ${esc(b.humanStep ?? '-')} | ${b.initialize} | ${img} | ${b.privacyGate} | ${b.sageTools} |`,
     );
   }
   L.push(
     '',
-    '"signin" means the harness wants a login before it can open a session, so it has not been admitted and no turn has been run on it. "unverified" means no full conformance run exists for that version yet.',
+    'Status: "admitted" harnesses are in the picker; "needs sign-in" ones want a login or a provider key that only a person can give (the What it needs column says the exact step; Settings → Other harnesses then reads Ready after Re-check); "unsupported" ones cannot run in MoPilot for the reason given, whatever the account. "signin" in the Admission column is the same as "needs sign-in": the harness wants a login before it can open a session, so no turn has been run on it. "unverified" means no full conformance run exists for that version yet.',
     '',
   );
+  L.push(...renderTerminal(m.terminal));
   return L.join('\n');
 }
 

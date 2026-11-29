@@ -41,6 +41,8 @@ export interface MobileRuntime {
   /** The closed-alpha features this account was invited to (Mobile Remote and Host no longer need one); null when the service doesn't say. */
   features(): Promise<string[] | null>;
   deleteAccount(confirm: string): Promise<void>;
+  /** The MoMo entitlement the account service signs for one Host (#5619); rejects when there is no session or the service refuses. */
+  momoEntitlement?(hostId: string): Promise<{ entitlement: string; expiresAt: number }>;
   pair(qr: string, name: string): Promise<void>;
   cancelPairing(): Promise<void>;
   connect(pairId: string): Promise<void>;

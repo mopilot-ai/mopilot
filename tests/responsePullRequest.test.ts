@@ -277,3 +277,15 @@ test('responsePullRequests lists every PR the replies identified, the latest rep
   assert.deepEqual(responsePullRequests('not turns' as never), []);
   assert.equal(responsePullRequest([]), null);
 });
+
+test('a GitLab merge request is named as GitLab writes it: !7, MR !7 or its project path with !7', () => {
+  const lab = 'https://gitlab.com/grp/sub/app/-/merge_requests/7';
+  for (const label of ['!7', 'MR !7', 'merge request !7', 'grp/sub/app!7', 'Grp/Sub/App!7'])
+    assert.deepEqual(
+      responsePullRequest([report(`Merged [${label}](${lab}) into main.`)]),
+      { url: lab, number: 7, state: 'merged', source: 'response' },
+      label,
+    );
+  // GitHub's way of writing another project's number is not this merge request's label
+  assert.notEqual(responsePullRequest([report(`Merged [grp/sub#7](${lab}) into main.`)])?.state, 'merged');
+});

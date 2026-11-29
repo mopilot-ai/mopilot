@@ -30,6 +30,8 @@ const AFTER_EXIT = {
   },
   claude: () => undefined,
   acp: ({ live }, basic) => live.acpAdmission.refresh({ force: true, only: basic }),
+  // nothing installs a terminal agent through these runs
+  terminal: () => undefined,
 };
 
 /** @param {{ live: any, server: any }} deps */
@@ -82,6 +84,7 @@ const FIND = {
     });
     return p ? sig(p) : null;
   },
+  terminal: () => null,
 };
 
 /**

@@ -43,19 +43,17 @@ test('a MoMo composer offers explicit brain models and cannot clear its brain pi
 });
 
 for (const h of ['codex', 'claude'] as const)
-  test(`${h}: Automatic is checked separately from its effective model and can be selected after a pin`, async () => {
+  test(`${h}: an unpinned chat checks its recommended model, with no Default (recommended) row`, async () => {
     store.set({ harnessOf: { c: h }, newHarness: h });
-    fx.sel = { ...fx.sel, automatic: true };
+    // an unpinned chat's effective model is the recommended one (useEffectiveSelection)
+    fx.sel = { ...fx.sel, modelId: 'new', model: models[1], automatic: true };
     const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
     await openHarnesses();
-    assert.equal(item('Default (recommended)').getAttribute('aria-checked'), 'true');
+    assert.ok(!$('.hp-models')!.textContent?.includes('Default (recommended)'));
+    assert.equal(item('New').getAttribute('aria-checked'), 'true');
     assert.equal(item('Old').getAttribute('aria-checked'), 'false');
-    await click(item('New'));
-    assert.equal(last('selection')?.[2].model, 'new');
-    fx.sel = { ...fx.sel, automatic: false };
-    await openHarnesses();
-    await click(item('Default (recommended)'));
-    assert.deepEqual(last('selection')?.slice(0, 3), ['selection', h, { model: null, effort: 'high', fast: false }]);
+    await click(item('Old'));
+    assert.equal(last('selection')?.[2].model, 'old');
     await m.unmount();
   });
 

@@ -49,7 +49,7 @@ function completePromptSuggestion(c, chatId, turn, completed) {
   const turnId = turn.id;
   const owner = { source, turnId, writer };
   finished.set(s, owner);
-  const read = byFamily({ codex: c.codex?.promptSuggestion?.bind(c.codex), claude: null, acp: null }, ref.kind);
+  const read = byFamily({ codex: c.codex?.promptSuggestion?.bind(c.codex), claude: null, acp: null, terminal: null }, ref.kind);
   if (read && !c.remote?.owns?.(chatId)) {
     void read(ref.id, turnId)
       .then((text) => {

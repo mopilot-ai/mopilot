@@ -203,12 +203,45 @@ function fileStamp(file) {
   return stat ? `${stat.mtimeMs}:${stat.size}` : 'none';
 }
 
+/**
+ * A path's kind, size and time, as fs.stat reads them; it throws as fs.stat does (a missing file).
+ * @param {string} file
+ * @returns {Promise<{ isFile: boolean, size: number, mtimeMs: number }>}
+ */
+async function fileInfo(file) {
+  const s = await fs.promises.stat(file);
+  return { isFile: s.isFile(), size: s.size, mtimeMs: s.mtimeMs };
+}
+
+/**
+ * A file's bytes, at most `chunkBytes` at a time, so a big file never sits in memory whole. Each chunk is a fresh view
+ * of one buffer: use it before asking for the next.
+ * @param {string} file
+ * @param {number} chunkBytes
+ */
+async function* fileChunks(file, chunkBytes) {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(chunkBytes);
+    for (let at = 0; ; ) {
+      const { bytesRead } = await fh.read(buf, 0, chunkBytes, at);
+      if (!bytesRead) break;
+      yield buf.subarray(0, bytesRead);
+      at += bytesRead;
+    }
+  } finally {
+    await fh.close();
+  }
+}
+
 /** Removes files that may not exist. @param {...string} files */
 function removeFiles(...files) {
   for (const f of files) fs.rmSync(f, { force: true });
 }
 
 module.exports = {
+  fileInfo,
+  fileChunks,
   temporarySibling,
   removeFiles,
   fileStamp,

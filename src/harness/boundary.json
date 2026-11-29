@@ -69,7 +69,8 @@
     "claude/presencePolling.ts",
     "codexAgentRun.ts",
     "onlyChatStreams.ts",
-    "newChatEffort.ts"
+    "newChatEffort.ts",
+    "terminalLabels.ts"
   ],
   "mayImport": [
     "L0",

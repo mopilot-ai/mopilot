@@ -4,12 +4,14 @@
 const { byFamily } = require('./contract/route.cjs');
 
 /** The native process that can take a folder mid-turn: Claude's. The other adapters read the saved configuration per turn. */
-const RUNTIME = { claude: (live) => live.claudeTurns?.api ?? null, codex: () => null, acp: () => null };
+const RUNTIME = { claude: (live) => live.claudeTurns?.api ?? null, codex: () => null, acp: () => null, terminal: () => null };
 /** What a chat is told when its harness applies the folder later than now. */
 const LATER = {
   claude: null,
   codex: 'This harness applies it from the next turn, so it may ask for approval for that folder until then.',
   acp: 'This harness may still ask for approval when it first uses that folder.',
+  terminal:
+    'This chat runs its agent in a terminal, which MoPilot does not configure: the agent may ask for approval when it uses that folder.',
 };
 
 /**

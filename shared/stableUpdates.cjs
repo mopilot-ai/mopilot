@@ -86,7 +86,10 @@ function selectStableUpdate(manifest, { version, stagedVersion, platform, arch, 
     .filter((row) => row.platform === platform && row.arch === arch && !blocked.has(row.version) && compareStable(row.version, version) > 0)
     .sort((a, b) => compareStable(b.version, a.version));
   const row = candidates.find((r) => rolloutBucket(installId, r.version) < r.rolloutPct);
-  return row ? { url: row.url, name: row.version, notes: row.notes, pub_date: row.pub_date } : null;
+  if (!row) return null;
+  const update = { url: row.url, name: row.version, notes: row.notes, pub_date: row.pub_date };
+  // the registered checksum lets Windows and Linux verify the package they install themselves
+  return row.sha256 !== undefined ? { ...update, sha256: row.sha256, size: row.size } : update;
 }
 
 module.exports = { STABLE_FEED_URL, rolloutBucket, selectStableUpdate, isHttpsUrl };

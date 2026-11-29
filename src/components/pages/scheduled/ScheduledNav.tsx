@@ -32,7 +32,7 @@ export function ScheduledNav() {
   const shown = (list ?? [])
     .filter((a) => filter === 'all' || (filter === 'active' ? a.status === 'ACTIVE' : a.status !== 'ACTIVE'))
     .filter((a) => !query || a.name.toLowerCase().includes(query.toLowerCase()))
-    .sort((a, b) => (nextRun(a.rrule)?.getTime() ?? Infinity) - (nextRun(b.rrule)?.getTime() ?? Infinity));
+    .sort((a, b) => ((a.rrule && nextRun(a.rrule)?.getTime()) || Infinity) - ((b.rrule && nextRun(b.rrule)?.getTime()) || Infinity));
   return (
     <aside className="sidebar">
       <div className="sidebar-header">

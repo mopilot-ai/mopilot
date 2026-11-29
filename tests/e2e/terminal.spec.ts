@@ -1,4 +1,5 @@
 // The bottom terminal panel runs a local pty (electron/platform/pty.cjs), with or without Codex.
+// e2e-lane: windows — a core journey the release runs on Windows (scripts/e2e-own-runner.mjs WINDOWS_LANE_SPEC)
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect, type Harness } from './fixtures/app';

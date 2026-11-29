@@ -7,7 +7,7 @@ import type { ChatGoal } from '../src/store/types.ts';
 import { appCss } from './support/app-css.ts';
 import { paletteToken } from './support/palette.ts';
 import { window } from './support/dom.ts';
-import { act, f, failWith, goalCardSummary, goalPillView, mount, original } from './support/goal-pills.ts';
+import { act, f, failWith, goalCardReason, goalCardSummary, goalPillView, goalShown, mount, original } from './support/goal-pills.ts';
 
 for (const theme of ['dark', 'light']) {
   test(`${theme}: the goal pill sits alone in the centered row, truncating its text`, async (t) => {
@@ -58,31 +58,48 @@ for (const theme of ['dark', 'light']) {
 }
 
 test('the pill shows short progress only, per harness and state, never "Goal", "Active" or tokens', () => {
-  const claude = (status: ChatGoal['status'], iterations = 3) =>
-    ({ ...original, status, claude: { iterations, lastReason: null, limit: 30 } }) as ChatGoal;
+  const claude = (status: ChatGoal['status'], iterations = 3, extra: Partial<ChatGoal> = {}) =>
+    ({ ...original, status, claude: { iterations, lastReason: null, limit: 30 }, ...extra }) as ChatGoal;
   const cases: [ChatGoal, string, string, string][] = [
     [{ ...original, status: 'active', timeUsedSeconds: 720 }, '12m', 'running', 'Goal, running for 12m'],
     [{ ...original, status: 'active', timeUsedSeconds: 0 }, '0s', 'running', 'Goal, running for 0s'],
     [{ ...original, status: 'active', timeUsedSeconds: undefined } as unknown as ChatGoal, '0s', 'running', 'Goal, running for 0s'],
-    [claude('active'), '3 turns', 'running', 'Goal, 3 turns'],
-    [claude('active', 1), '1 turn', 'running', 'Goal, 1 turn'],
+    // a running Claude goal shows its time too, as Claude Code's own indicator does; its rounds are in the card
+    [claude('active'), '3s', 'running', 'Goal, running for 3s'],
+    [claude('active', 1, { timeUsedSeconds: 75 }), '1m 15s', 'running', 'Goal, running for 1m 15s'],
     [{ ...original, status: 'active', claude: undefined }, '3s', 'running', 'Goal, running for 3s'],
     [{ ...original, status: 'paused' }, 'Paused', 'muted', 'Goal, Paused'],
     [{ ...original, status: 'paused', pausedAtQuit: true }, 'Paused', 'muted', 'Goal, Paused'],
     [claude('paused'), 'Paused', 'muted', 'Goal, Paused'],
     [claude('budgetLimited'), 'Round limit reached', 'limit', 'Goal, Round limit reached'],
-    [{ ...original, status: 'budgetLimited' }, 'Budget reached', 'muted', 'Goal, Budget reached'],
-    [{ ...original, status: 'blocked' }, 'Blocked', 'muted', 'Goal, Blocked'],
-    [{ ...original, status: 'usageLimited' }, 'Usage limit reached', 'muted', 'Goal, Usage limit reached'],
+    // stopped short of the condition: the limit tone, on either harness
+    [{ ...original, status: 'budgetLimited' }, 'Budget reached', 'limit', 'Goal, Budget reached'],
+    [{ ...original, status: 'blocked' }, 'Blocked', 'limit', 'Goal, Blocked'],
+    [{ ...original, status: 'usageLimited' }, 'Usage limit reached', 'limit', 'Goal, Usage limit reached'],
     [claude('stopped'), 'Stopped', 'muted', 'Goal, Stopped'],
+    [claude('stopped', 3, { stopReason: { kind: 'impossible', detail: 'no such API' } }), "Can't be met", 'limit', "Goal, Can't be met"],
+    [
+      claude('stopped', 3, { stopReason: { kind: 'error', detail: null } }),
+      'Stopped after an error',
+      'limit',
+      'Goal, Stopped after an error',
+    ],
     [claude('complete'), 'Complete', 'muted', 'Goal, Complete'],
   ];
   for (const [goal, text, tone, label] of cases) {
     assert.deepEqual(goalPillView(goal), { text, tone, label }, JSON.stringify(goal));
     assert.doesNotMatch(text, /Goal|Active|token/);
   }
-  // a Claude goal's count reads its own rounds even when the snapshot has none yet
-  assert.equal(goalPillView({ ...original, status: 'active', claude: {} as any }).text, '0 turns');
+});
+
+test('a finished goal leaves the pill on every harness; one stopped short or paused stays', () => {
+  const claude = { iterations: 2, lastReason: null, limit: null };
+  assert.equal(goalShown({ ...original, status: 'complete' }), false);
+  assert.equal(goalShown({ ...original, status: 'complete', claude }), false);
+  assert.equal(goalShown(null), false);
+  assert.equal(goalShown(undefined), false);
+  for (const status of ['active', 'paused', 'stopped', 'budgetLimited', 'blocked', 'usageLimited'] as const)
+    assert.equal(goalShown({ ...original, status, claude }), true, status);
 });
 
 test("the card's summary: a Claude goal's rounds or holder; a Codex goal's stop and time, or nothing", () => {
@@ -90,7 +107,24 @@ test("the card's summary: a Claude goal's rounds or holder; a Codex goal's stop 
   assert.equal(goalCardSummary({ ...original, status: 'active', timeUsedSeconds: 125 }), '2m 5s elapsed');
   assert.equal(goalCardSummary({ ...original, status: 'paused', pausedAtQuit: true }), 'Paused when MoPilot quit · 3s elapsed');
   assert.equal(goalCardSummary({ ...original, status: 'blocked', timeUsedSeconds: 0 }), 'Blocked');
-  assert.equal(goalCardSummary({ ...original, status: 'active', claude: { iterations: 4, lastReason: null, limit: 30 } }), '4 / 30 rounds');
+  assert.equal(
+    goalCardSummary({ ...original, status: 'active', claude: { iterations: 4, lastReason: null, limit: 30 } }),
+    '4 / 30 rounds · 3s elapsed',
+  );
+  // tokens are said here only when no budget line says them
+  assert.equal(goalCardSummary({ ...original, status: 'active', tokenBudget: null, tokensUsed: 1500 }), '3s elapsed · 1.5k tokens used');
+  assert.equal(goalCardSummary({ ...original, status: 'active', tokenBudget: 200000, tokensUsed: 1500 }), '3s elapsed');
+  assert.equal(
+    goalCardSummary({
+      ...original,
+      status: 'stopped',
+      tokenBudget: null,
+      tokensUsed: 42_000,
+      timeUsedSeconds: 600,
+      claude: { iterations: 5, lastReason: null, limit: null },
+    }),
+    '5 rounds · 10m elapsed · 42k tokens used',
+  );
   assert.match(
     goalCardSummary({ ...original, status: 'paused', claude: { iterations: 4, lastReason: null, limit: 30 } })!,
     /kept by MoPilot/,
@@ -138,7 +172,6 @@ test("the card offers exactly the controls the goal's harness and state allow", 
     [claude('paused'), ['Resume', 'Clear'], false],
     [claude('budgetLimited'), ['10 more rounds', 'Clear'], false],
     [claude('stopped'), ['Resume', 'Clear'], false],
-    [claude('complete'), ['Clear'], false],
   ];
   for (const [goal, controls, editable] of cases) {
     const m = await mount(t, goal);
@@ -158,13 +191,47 @@ test('the token budget line is in the card only when the goal has a budget, neve
   assert.equal(none.card()!.querySelector('.goal-budget'), null);
 });
 
-test("a Claude goal's last check follows its summary", async (t) => {
-  const m = await mount(t, { ...original, status: 'active', claude: { iterations: 2, lastReason: 'tests still fail', limit: null } });
+test("a Claude goal's last check follows its summary, timed from when it was set", async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 });
+  const m = await mount(t, {
+    ...original,
+    status: 'active',
+    createdAt: 1000 - 65,
+    claude: { iterations: 2, lastReason: 'tests still fail', limit: null },
+  });
   await m.open();
   assert.deepEqual(
     [...m.card()!.querySelectorAll('.goal-card-summary')].map((e) => e.textContent),
-    ['2 rounds', 'Last check: tests still fail'],
+    ['2 rounds · 1m 5s elapsed', 'Last check: tests still fail'],
   );
+});
+
+test('why a goal stopped short replaces its last check in the card', () => {
+  const claude = { iterations: 2, lastReason: 'tests still fail', limit: null };
+  const stopped = { ...original, status: 'stopped', claude } as const;
+  assert.equal(
+    goalCardReason({ ...stopped, stopReason: { kind: 'impossible', detail: 'the API was removed' } }),
+    'Why: the API was removed',
+  );
+  assert.equal(goalCardReason({ ...stopped, stopReason: { kind: 'error', detail: 'context limit' } }), 'Error: context limit');
+  assert.equal(goalCardReason({ ...stopped, stopReason: { kind: 'error', detail: null } }), 'Resume to set the goal again');
+  assert.equal(goalCardReason({ ...stopped, stopReason: { kind: 'impossible', detail: null } }), 'Last check: tests still fail');
+  assert.equal(goalCardReason(stopped), 'Last check: tests still fail');
+  assert.equal(goalCardReason({ ...original, status: 'active' }), null);
+});
+
+test('the card shows why a goal stopped short in its reason line', async (t) => {
+  const m = await mount(t, {
+    ...original,
+    status: 'stopped',
+    stopReason: { kind: 'impossible', detail: 'the API was removed' },
+    claude: { iterations: 2, lastReason: 'the API was removed', limit: null },
+  });
+  assert.equal(m.pill().textContent, "Can't be met");
+  assert.equal(m.pill().dataset.tone, 'limit');
+  await m.open();
+  assert.equal(m.card()!.querySelector('.goal-card-reason')?.textContent, 'Why: the API was removed');
+  assert.deepEqual(m.controls(), ['Resume', 'Clear']);
 });
 
 test('an outside click closes the card', async (t) => {

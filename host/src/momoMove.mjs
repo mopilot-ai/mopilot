@@ -33,7 +33,7 @@ export function createMomoMove({ home }) {
   /**
    * The moves this process offered to take, by move id: a restart forgets them, so a move that was cut by one fails before the switch and
    * starts again. `phase` is the rules' (shared/host/momoMovePhases.mjs); what the switch answered is in the home record (receipts), not here.
-   * @type {Map<string, { phase: 'offered' | 'received' | 'committed' | 'discarded', pub: { targetKey: string, signKey: string, fingerprint: string }, privateKey: import('node:crypto').KeyObject, signPrivate: import('node:crypto').KeyObject, expiresAt: number, received: { hash: string } | null }>}
+   * @type {Map<string, { phase: 'offered' | 'received' | 'committed' | 'discarded', pub: { targetKey: string, signKey: string, fingerprint: string }, privateKey: import('node:crypto').KeyObject, signPrivate: import('node:crypto').KeyObject, expiresAt: number, received: { hash: string, entitlementRequired: boolean } | null }>}
    */
   const offers = new Map();
   /** The move whose files are in the stage folder: a step of another move does not touch them. @type {string | null} */
@@ -146,7 +146,14 @@ export function createMomoMove({ home }) {
         // the key is made on first use: a home that never sealed anything still has one to give
         if (!keyFile) throw new HostRefusal('move_unavailable', 'MoMo’s data on this machine is not kept with a key that can move.');
         home.data.safeStorage.encryptString('');
-        const sealedBundle = sealBundle({ moveId, files, dataKey: fs.readFileSync(keyFile), targetKey });
+        const sealedBundle = sealBundle({
+          moveId,
+          files,
+          dataKey: fs.readFileSync(keyFile),
+          targetKey,
+          // a home that took a signed entitlement hands that on: the new Host must not go back to a bare grant
+          entitlementRequired: home.entitlement?.required() ?? false,
+        });
         if (sealedBundle.sealed.length > MAX_BUNDLE_BYTES)
           throw new HostRefusal('bundle_too_large', 'MoMo’s data is too large to move in one piece yet.');
         // and again inside the write: the record must still be this move's, unsealed
@@ -292,7 +299,7 @@ export function createMomoMove({ home }) {
         }
         stageOwner = moveId;
         mine.phase = 'received';
-        mine.received = { hash: opened.hash };
+        mine.received = { hash: opened.hash, entitlementRequired: opened.entitlementRequired };
         return { received: true, bundleHash: opened.hash, files: opened.files.length };
       }),
 
@@ -319,7 +326,7 @@ export function createMomoMove({ home }) {
         });
         if ('error' in rule) throw raise(rule);
         const mine = /** @type {NonNullable<typeof offer>} */ (offer);
-        const hash = /** @type {{ hash: string }} */ (mine.received).hash;
+        const { hash, entitlementRequired } = /** @type {{ hash: string, entitlementRequired: boolean }} */ (mine.received);
         home.canAdopt(leaseEpoch);
         const stage = /** @type {string} */ (incomingOf(dir));
         const stageKeys = /** @type {string} */ (incomingOf(keyDir));
@@ -355,6 +362,8 @@ export function createMomoMove({ home }) {
           wipe(stageKeys);
           stageOwner = null;
           home.data.safeStorage.forget?.();
+          // before this machine is the home: it now needs a signed entitlement too (a failure here undoes the switch)
+          if (entitlementRequired) await home.entitlement?.require();
           await home.adopt({ homeId, name, leaseEpoch, bundleHash: hash, moveId, receipt });
         } catch (error) {
           // whatever was put in place goes again at once: a switch that did not happen leaves no MoMo data, no key and no stage behind

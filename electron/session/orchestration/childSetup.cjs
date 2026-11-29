@@ -18,13 +18,20 @@ const SETTINGS = {
     const permission = inheritedPermission(live.controller.state?.get(id));
     return { ...live.chats.records.get(id)?.meta?.config, permission, planBasePermission: permission };
   },
+  // an agent's own CLI in a terminal calls no MoPilot tool, so no linked session starts from one
+  terminal: () => {
+    throw new Error(TERMINAL_PARENT);
+  },
 };
-const NATIVE_SELECTION = { codex: true, claude: true, acp: false };
+const TERMINAL_PARENT = 'A chat running its agent in a terminal cannot start linked sessions';
+const NATIVE_SELECTION = { codex: true, claude: true, acp: false, terminal: false };
 const reportedPermission = (own, state) => (state.plan ? 'plan' : (appPermission(state.permission) ?? own.permission));
 const CURRENT_PERMISSION = {
   codex: reportedPermission,
   claude: reportedPermission,
   acp: (own, state, live, kind) => (acpPlanOn(state.acp, live.controller.acpPlan?.(kind)) ? 'plan' : own.permission),
+  // never read: SETTINGS refuses a terminal parent first
+  terminal: reportedPermission,
 };
 
 /** Never raises a setting whose relative cost or permission order is unknown. */

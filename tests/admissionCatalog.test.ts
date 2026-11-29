@@ -1,6 +1,7 @@
 // What a basic harness offers new chats, kept by electron/harness/admission.cjs: the probe's session/new catalog, a
 // check that opens no session keeping the last one, a chat's new session updating it, the permission rows its quirks
-// map, and an admission from before catalogs were kept being checked once more.
+// map, an admission from before catalogs were kept being checked once more, and a refusal from another MoPilot
+// version being checked again after an update.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -29,9 +30,10 @@ const tools = { prepare: async () => ({ mcpServers: [] }), admission: async () =
 const MODEL = { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'a', options: [{ value: 'a', name: 'A' }] };
 const MODES = { currentModeId: 'ask', availableModes: [{ id: 'ask', name: 'Ask' }] };
 
-function admission(handlers: any, q: any = Q(), file = path.join(dir, `${Math.random().toString(36).slice(2)}.json`)) {
+function admission(handlers: any, q: any = Q(), file = path.join(dir, `${Math.random().toString(36).slice(2)}.json`), extra: object = {}) {
   const s = fakeSpawn(handlers);
   const a = new Admission({
+    ...extra,
     ids: ['x'],
     file,
     quirks: () => q,
@@ -111,6 +113,39 @@ test('Admission: an admission cached before catalogs were kept is checked once m
   assert.equal(s.calls.length, 1);
   const gone = new Admission({ ids: ['x'], file, quirks: () => null, resolveBin: () => null, env: () => ({}), tools, dataDir: dir });
   assert.deepEqual([gone.list()[0].state, gone.list()[0].catalog, gone.list()[0].permissionModes], ['missing', null, {}]);
+});
+
+test('Admission: a refusal made by another MoPilot version is checked again once; one made by this version is kept', async () => {
+  const file = path.join(dir, 'refused.json');
+  // what 0.4.91 kept for opencode 2.4.2, which quit on the log level spelling those quirks passed
+  const refused = { state: 'unsupported', reason: 'Fake quit unexpectedly.', version: null, stamp: binStamp(BIN), app: '0.4.91' };
+  const kept = () => JSON.parse(fs.readFileSync(file, 'utf8')).x;
+  for (const [saved, app, probes] of [
+    [refused, '0.4.91', 0],
+    [refused, '0.4.92', 1],
+    [{ ...refused, app: undefined }, '0.4.92', 1],
+    [{ ...refused, state: 'signin', reason: 'Sign in to Fake first' }, '0.4.92', 0],
+    [{ ...refused, state: 'admitted', reason: null, catalog: null }, '0.4.92', 0],
+  ] as const) {
+    fs.writeFileSync(file, JSON.stringify({ x: saved }));
+    const { a, s } = admission({ 'session/new': () => ({ sessionId: 's' }) }, Q(), file, { appVersion: app });
+    assert.equal(a.list()[0].state, probes ? 'checking' : saved.state, `${saved.state} from ${saved.app} under ${app}`);
+    await a.refresh();
+    assert.equal(s.calls.length, probes);
+    if (!probes) continue;
+    assert.deepEqual([a.list()[0].state, kept().app], ['admitted', app]);
+    // checked under this version now: no further check until the next one
+    await a.refresh();
+    assert.equal(s.calls.length, 1);
+  }
+  // a harness this version still refuses keeps its refusal, and is not checked again at every launch
+  fs.writeFileSync(file, JSON.stringify({ x: { ...refused, app: '0.4.90' } }));
+  const { a, s } = admission({ initialize: () => ({ protocolVersion: 2 }) }, Q(), file, { appVersion: '0.4.92' });
+  await a.refresh();
+  assert.deepEqual([s.calls.length, a.list()[0].state, kept().app], [1, 'unsupported', '0.4.92']);
+  const again = admission({}, Q(), file, { appVersion: '0.4.92' });
+  await again.a.refresh();
+  assert.deepEqual([again.s.calls.length, again.a.list()[0].state], [0, 'unsupported']);
 });
 
 test('Admission.noteCatalog: a cached entry without a catalog takes the first one a session shows', () => {

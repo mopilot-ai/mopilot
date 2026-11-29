@@ -2,6 +2,7 @@
 const { launchdStart, launchdStop } = require('../../shared/host/launchd.mjs');
 const { quote } = require('./daemonInstall.cjs');
 const { HOST_NODE } = require('./installRuntime.cjs');
+const { WSL_INTEROP_TEST } = require('../../shared/host/wsl.mjs');
 
 /** Where the Host's files go on the machine: `versions/<sha256>` unpacked, `current` pointing at the one in use, `incoming` for the upload. */
 const HOST_HOME = '$HOME/.mopilot-host';
@@ -15,7 +16,8 @@ const HOST_CLI = `${HOST_RUN_NODE} "${BUNDLE_BIN}"`;
 function startCommand(os) {
   return os === 'Darwin'
     ? launchdStart('"$HOME/Library/LaunchAgents/ai.mopilot.host.plist"')
-    : 'systemctl --user daemon-reload && systemctl --user enable mopilot-host && systemctl --user restart mopilot-host';
+    : // a WSL distribution's Host runs under a Windows task its own install registers and (re)starts (host/src/windowsService.mjs)
+      `if ${WSL_INTEROP_TEST}; then if [ -e "${BUNDLE_BIN}" ]; then ${HOST_CLI} install; else mopilot-host install; fi >/dev/null; else systemctl --user daemon-reload && systemctl --user enable mopilot-host && systemctl --user restart mopilot-host; fi`;
 }
 
 /**

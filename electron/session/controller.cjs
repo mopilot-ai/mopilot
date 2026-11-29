@@ -20,6 +20,8 @@ const { readImage } = require('../harness/claude/message.cjs');
 const { mergeTaskLists, settleTaskList } = require('../harness/claude/tasks.cjs');
 const { familyOf, byFamily, matchesSource } = require('./contract/route.cjs');
 const { traitsOf } = require('../harness/family.cjs');
+const { TERMINAL_TURNS } = require('../harness/terminalTurns.cjs');
+const { STOP } = require('./controllerStop.cjs');
 const { noteIgnored, ignoring } = require('../ignored.cjs');
 const { queueItem } = require('./queueItem.cjs');
 const { inputIsGuarded } = require('./contract/inputGuard.cjs');
@@ -42,29 +44,6 @@ const {
 
 /** How long a Codex turn may stay unnamed after turn/start returned before it counts as not started. */
 const START_GRACE_MS = 15_000;
-
-/**
- * Stop, by the family of the chat's current segment. Codex interrupts in main, Claude Code interrupts and pauses the goal
- * MoPilot holds, ACP cancels the prompt (acpCancel lets go of the chat's tool calls itself).
- * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (c: ChatController, chatId: string, ref: { key: string }) => Promise<boolean | 'pending'>>}
- */
-const STOP = {
-  codex: async (c, chatId) => {
-    // a turn still starting has no Codex turn to interrupt: its turn/start is not sent (stopGuard)
-    c.noteStop(chatId);
-    c.interrupting(chatId);
-    return c.codex.stopTurn(chatId);
-  },
-  claude: async (c, chatId) => {
-    c.interrupting(chatId);
-    await c.claudeTurns.stop(chatId);
-    return true;
-  },
-  acp: async (c, _chatId, ref) => {
-    await c.acpCancel(ref.key);
-    return true;
-  },
-};
 
 /**
  * The thread whose chat a request from `thread` is shown in: up its spawn chain, stopping at a thread that is a chat
@@ -289,7 +268,7 @@ class ChatController extends ControllerApprovals {
   }
   /** The turn adapter of a segment kind's family. */
   adapterFor(kind) {
-    return byFamily({ codex: this.codex, claude: this.claudeTurns, acp: this.acpTurns }, kind);
+    return byFamily({ codex: this.codex, claude: this.claudeTurns, acp: this.acpTurns, terminal: TERMINAL_TURNS }, kind);
   }
   /**
    * A message into the running turn. That turn can end while the steer is on its way (main hears the

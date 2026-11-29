@@ -91,12 +91,14 @@ export function collectFiles(dir, skip) {
  * @param {{ path: string, data: Buffer }[]} o.files MoMo's sealed files, as they are on the disk
  * @param {Buffer} o.dataKey the key those files are sealed with
  * @param {string} o.targetKey the target's move key (base64 of its raw public key)
+ * @param {boolean} [o.entitlementRequired] the old home took a signed entitlement, so the new one must not go back to a bare grant (#5619); the Host-bound `entitlement.json` itself never travels
  * @returns {{ sealed: string, hash: string }} `hash`: the SHA-256 of what is inside, which the target checks and the home record keeps
  */
-export function sealBundle({ moveId, files, dataKey, targetKey }) {
+export function sealBundle({ moveId, files, dataKey, targetKey, entitlementRequired = false }) {
   const inner = JSON.stringify({
     v: 1,
     moveId,
+    ...(entitlementRequired ? { entitlementRequired: true } : {}),
     dataKey: dataKey.toString('base64'),
     files: files.map((f) => ({ path: f.path, data: f.data.toString('base64') })),
   });
@@ -116,7 +118,7 @@ export function sealBundle({ moveId, files, dataKey, targetKey }) {
 /**
  * @param {object} o
  * @param {string} o.moveId @param {string} o.sealed @param {import('node:crypto').KeyObject} o.privateKey
- * @returns {{ files: { path: string, data: Buffer }[], dataKey: Buffer, hash: string }}
+ * @returns {{ files: { path: string, data: Buffer }[], dataKey: Buffer, hash: string, entitlementRequired: boolean }} `entitlementRequired`: false for a bundle that does not say (one sealed before it was carried)
  */
 export function openBundle({ moveId, sealed, privateKey }) {
   const raw = Buffer.from(sealed, 'base64');
@@ -133,6 +135,7 @@ export function openBundle({ moveId, sealed, privateKey }) {
   if (dataKey.length !== 32) throw new Error('That bundle carries no usable key.');
   return {
     dataKey,
+    entitlementRequired: v.entitlementRequired === true,
     hash: crypto.createHash('sha256').update(inner).digest('hex'),
     files: v.files.map((/** @type {any} */ f) => ({ path: String(f.path), data: Buffer.from(String(f.data), 'base64') })),
   };

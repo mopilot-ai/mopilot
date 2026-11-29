@@ -5,7 +5,8 @@ const { SEMANTICS, resolveCaps, present } = require('../../shared/caps.mjs');
 const { gatewayEntry, gatewayDrops } = require('../../shared/mopilotCaps.mjs');
 const { harnessOff, channelKey } = require('../../shared/killSwitch.cjs');
 const { claudeProbes } = require('../harness/versions.cjs');
-const { codexBindings, claudeBindings, acpBindings, machineBindings, PROBES_FOR } = require('../harness/bindings.cjs');
+const { codexBindings, claudeBindings, machineBindings, PROBES_FOR } = require('../harness/bindings.cjs');
+const { BASIC_CAPS, acpNegotiated } = require('./basicCaps.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { chatModelChoice, effectiveModel } = require('../../shared/modelChoice.mjs');
@@ -148,11 +149,6 @@ function firstTierNegotiated(d, o) {
   };
 }
 
-/** What main knows of a basic harness's session: its account lane comes from the ACP identity driver. */
-function acpNegotiated(o) {
-  return { cliVersion: o.version ?? '', versionStatus: 'ok', probes: {}, accounts: o.accounts };
-}
-
 /**
  * @typedef {object} Read what a family's harness says about a chat, read for its capabilities
  * @property {import('../../shared/model/harness').ModelInfo | null} model
@@ -272,27 +268,8 @@ const FAMILY_CAPS = {
       };
     },
   },
-  acp: {
-    tier: 'basic',
-    bindings: (i) => acpBindings(i.acp, i.kind),
-    probes: {},
-    perChat: false,
-    negotiated: (o) => acpNegotiated(o),
-    read: async (o, c, q = o.acpQuirks?.(c.kind)) => ({
-      model: null,
-      negotiated: acpNegotiated({ accounts: o.accounts?.('acp') ?? { failover: 'none', perChat: false, usage: 'none' } }),
-      harnessFlags: {},
-      inst: null,
-      fastBlocked: null,
-      accountExtra: {},
-      // a chat as it opens (c.opened): the catalog its harness's admission check saw stands in for the session
-      acp: {
-        ...(c.session?.acp ?? c.opened?.acp ?? {}),
-        plan: q?.plan ?? null,
-        agentModes: q?.agentModes ?? null,
-      },
-    }),
-  },
+  // the basic tier and terminal chats: what each one's session declares (basicCaps.cjs)
+  ...BASIC_CAPS,
 };
 
 /** A kind's entry of FAMILY_CAPS ('codex', 'claude', 'acp:<id>'), or null for a kind this build doesn't know. */
@@ -329,7 +306,7 @@ function view(b) {
 
 /**
  * The pure part: everything the layers need, already gathered. Returns { semantic: {state, via, why?, fix?} }.
- * @param {Omit<import('../../shared/caps.mjs').CapsInput, 'tier' | 'bindings' | 'probesFor'> & { kind: string, acp?: Parameters<typeof acpBindings>[0], agent?: unknown }} i
+ * @param {Omit<import('../../shared/caps.mjs').CapsInput, 'tier' | 'bindings' | 'probesFor'> & { kind: string, acp?: Parameters<typeof import('../harness/bindings.cjs').acpBindings>[0], agent?: unknown }} i
  *   kind: 'codex' | 'claude' | 'acp:<id>'; acp: a basic harness's session (modes, config options) and plan; agent: the Host's agent of a chat on a machine
  */
 function computeCaps(i) {

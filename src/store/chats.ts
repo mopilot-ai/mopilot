@@ -8,7 +8,7 @@ import { harnessEnabled } from '../lib/flags';
 import { codexBlocked, codexIncompatible } from '../harness/codexCompat';
 import { codexState } from '../harness/codexState';
 import type { ChatNote } from '../lib/chatMeta';
-import { rememberedNewChatHost, type PermissionMode, type ThreadItem, type StatusNoteItem } from './types';
+import type { PermissionMode, ThreadItem, StatusNoteItem } from './types';
 import { admittedBasics } from '../harness/launch';
 import { basicIdOf, defaultHarnessNote, resolveDefaultHarness, type DefaultFallback, type DefaultHarness } from '../harness/defaultHarness';
 import { ownTable } from '../../shared/ownTable.mjs';
@@ -16,9 +16,10 @@ import { currentNativeId } from '../harness/ownership';
 import { HARNESS_IDS, HARNESS_LABEL, acpHarnessOf, type HarnessId, type HarnessModel } from '../harness/types';
 import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, otherFirstTier, type HarnessFamily } from '../harness/family';
 import { harnessKindOf } from '../harness/registry';
+import { terminalLabelOf } from '../harness/terminalLabels';
 import { setSession } from './session/useSession';
 import { segmentAliases } from '../../shared/segmentAlias.mjs';
-import { get, set, setPrefs, toast, toastFailure, patchTurn } from './core';
+import { get, set, setPrefs, toast, patchTurn } from './core';
 import { openMachines, openSettings } from './settingsLink';
 import { isMomoChat } from '../lib/momoChats';
 import { dispatchComposerCommand } from '../lib/shortcutFocus';
@@ -65,7 +66,7 @@ export const chatKind = (chatId: string, s: AppState = get()): HarnessKind => {
 /** What the chat's current harness is called ('Codex', 'Claude Code', 'Kimi Code'). */
 export const chatHarnessLabel = (chatId: string) => {
   const h = firstTierOf(chatFamily(chatId));
-  return h ? HARNESS_LABEL[h] : runtime().acpLabelOf(nativeOf(chatId));
+  return h ? HARNESS_LABEL[h] : (terminalLabelOf(nativeOf(chatId)) ?? runtime().acpLabelOf(nativeOf(chatId)));
 };
 /** Codex is connected and signed in. */
 export const codexUsable = (s: AppState = get()) =>
@@ -79,6 +80,7 @@ const HARNESS_BLOCKED: Record<HarnessFamily, (s: Semantic) => string | null> = {
   codex: (s) => codexBlocked(get().codexCompat, s),
   claude: () => null,
   acp: () => null,
+  terminal: () => null,
 };
 /** Why a semantic can't be used in this chat (or a new one) right now, or null. Only that capability is greyed out. */
 export function blockedReason(chatId: string | null, s: Semantic): string | null {
@@ -156,23 +158,7 @@ export const pickNewChatHarness = (kind: HarnessKind) => set((s) => replaceDraft
  * run), and Codex's or Claude's side of things when the default is a basic harness.
  */
 export const newChatHarness = (s: AppState = get()): HarnessId => defaultHarness(s).firstTier;
-/**
- * A new chat from the tray or the Mini bar starts from the default harness's own defaults: what the
- * last new chat set up (a temporary chat, a Codex Cloud environment, its own Worktree choice) doesn't
- * carry over. The model, effort, Fast and the Worktree switch's setting come from the saved prefs.
- */
-export function resetNewChatDefaults() {
-  set((s) => ({
-    newChatTemporary: false,
-    newChatCloudEnv: null,
-    newChatRepositoryGroup: undefined,
-    newChatWorktree: null,
-    newChatWorktreeHintOff: null,
-    newChatBranch: null,
-    newChatWorkspace: null,
-    ...replaceDraftHarness(s, null),
-  }));
-}
+export { clearNewChatProject, rememberRunOn, resetNewChatDefaults } from './newChatDraft';
 /** Whether the next new chat asks for a worktree: this draft's own choice, else the saved default (off until the user turns it on). */
 export function newChatWorktreeOn(s: AppState = get()): boolean {
   return s.newChatWorktree ?? s.prefs.worktreeDefault === true;
@@ -183,29 +169,6 @@ export function setNewChatWorktree(on: boolean) {
   setPrefs({ worktreeDefault: on });
 }
 
-/** An explicit Run on choice changes the default for later drafts. */
-export function rememberRunOn({ id, name }: { id: string; name: string }) {
-  const lastNewChatHost = id === 'local' ? null : { id, name };
-  if (get().prefs.lastNewChatHost?.id !== lastNewChatHost?.id) setPrefs({ lastNewChatHost });
-  else void native.prefs.patch({ lastNewChatHost }, []).catch(toastFailure("Couldn't save the Run on choice"));
-}
-
-/** Clear the local project. Regular New chat uses the last Run on choice. */
-export function clearNewChatProject(reuseRunOn = false) {
-  const local = { newChatProjectId: 'none', newChatCwd: null, newChatRepositoryGroup: undefined };
-  if (!reuseRunOn) return set((s) => (s.newChatRepositoryGroup ? { ...local, newChatCloudEnv: null } : local));
-  set((s) => {
-    const active = s.newChatHost?.id === s.prefs.lastNewChatHost?.id ? s.newChatHost : null;
-    const remembered = rememberedNewChatHost(s.prefs, active?.path);
-    return {
-      ...local,
-      newChatProjectId: remembered ? null : 'none',
-      newChatHost: remembered,
-      newChatCloudEnv: remembered || s.newChatRepositoryGroup ? null : s.newChatCloudEnv,
-      newChatTemporary: false,
-    };
-  });
-}
 /** The basic harness new chats start on ('opencode' for 'acp:opencode'), or null when they start on Codex or Claude Code. */
 export function newChatBasic(s: AppState = get()): string | null {
   return basicIdOf(defaultHarness(s).kind);
@@ -394,6 +357,11 @@ const LIMIT_WAY_FORWARD: Record<HarnessFamily, (chatId: string) => LimitWayForwa
       },
     };
   },
+  // a terminal agent says its own limit in its terminal; MoPilot reads none of it
+  terminal: (chatId) => ({
+    text: `${chatHarnessLabel(chatId)} reached a limit. Its terminal says what to do.`,
+    action: { label: 'Harness settings', run: openSettings('harnesses') },
+  }),
 };
 
 /** A chat's way on at its usage limit (limitNote.ts's text, and the action), worked out now. */

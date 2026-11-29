@@ -31,3 +31,5 @@ export const revoke = async (_token: string) => false;
 /** No service to say which features the account has (no answer is not a no). */
 export const accountFeatures = async (_accessToken: string): Promise<string[] | null> => null;
 export const deleteAccount: (accessToken: string, confirm: string) => Promise<void> = unavailable;
+/** No service signs a MoMo entitlement: the grant goes without one and the Host says why. */
+export const momoEntitlement: (accessToken: string, hostId: string) => Promise<{ entitlement: string; expiresAt: number }> = unavailable;

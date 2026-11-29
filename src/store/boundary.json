@@ -52,6 +52,7 @@
     "useDeletionVisibility.ts",
     "computerHistory.ts",
     "contextUsage.ts",
+    "prewarm.ts",
     "unsentDraft.ts",
     "sidebarSnapshot.ts"
   ],

@@ -6,6 +6,8 @@ import type { Data } from '../presentation/thread';
 import { receiptLine, type Receipt } from '../presentation/receipts';
 import { Markdown } from './Markdown';
 import { TargetLine } from './TargetLine';
+import { RiskNote } from './RiskNote';
+import { splitApprovalRisk } from '../presentation/approvalRisk';
 import { WaitingCard } from './WaitingCard';
 type Choice = { key: string; label: string; deny?: boolean; hold?: boolean };
 type Question = { id: string; question?: string; header?: string; options?: { label: string }[]; isOther?: boolean; multiSelect?: boolean };
@@ -76,6 +78,8 @@ export function RequestCard({
   // one main action: the first choice that is not a refusal; the others are quieter, and the refusal is red text
   const main = choices.find((c) => !c.deny);
   const others = choices.filter((c) => c !== main);
+  // a tainted turn's reason goes under the action, as on the approval card
+  const risk = card.detail ? splitApprovalRisk(card.detail) : null;
   return (
     <Box style={bare ? { gap: 10 } : undefined}>
       <Heading>{card.title}</Heading>
@@ -85,7 +89,8 @@ export function RequestCard({
         </Text>
       ) : null}
       {!done && <TargetLine card={card} />}
-      {!done && !!card.detail && <Text style={styles.text}>{card.detail}</Text>}
+      {!done && !!risk && <Text style={styles.text}>{risk.action}</Text>}
+      {!done && !!risk && <RiskNote risk={risk} />}
       {!done && card.kind === 'plan' && !!card.plan && (
         <View style={{ gap: 8 }}>
           <ScrollView nestedScrollEnabled style={{ maxHeight: 320 }}>

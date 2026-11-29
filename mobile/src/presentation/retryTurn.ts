@@ -2,6 +2,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import type { MobileRuntime } from '../contracts';
 import { withSent, type RowLike, type Sent } from './sentMessages';
+import { explain } from '../remote/client';
 
 /**
  * @param o.runtime the phone's runtime @param o.chatId the chat @param o.text the message to send again
@@ -34,7 +35,7 @@ export function retryTurn(o: {
       o.pin();
       o.setError(null);
     } catch (e: unknown) {
-      o.setError(e instanceof Error ? e.message : String(e));
+      o.setError(explain(e));
     }
   };
 }

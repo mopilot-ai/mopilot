@@ -17,6 +17,7 @@ mock.module('../mobile/src/platform/auth.ts', {
     revoke: async (token: string) => (revoked.push(token), true),
     deleteAccount: async (token: string, confirm: string) => void deleted.push([token, confirm]),
     accountFeatures: async (token: string) => [token === 'token' ? 'phone' : 'wrong token'],
+    momoEntitlement: async (token: string, hostId: string) => ({ entitlement: `${token}:${hostId}`, expiresAt: 1 }),
   },
 });
 mock.module('../mobile/src/platform/vault.ts', { namedExports: { openVaultStorage: async () => ({}) } });
@@ -62,4 +63,11 @@ test('the invite is asked with the access token, and before start there is nothi
   assert.equal(await runtime.features(), null);
   await runtime.start();
   assert.deepEqual(await runtime.features(), ['phone']);
+});
+
+test('MoMo’s entitlement for a Host is asked with the access token, and before start there is nothing to ask with', async () => {
+  const runtime = createMobileRuntime(TEST_RELAY);
+  await assert.rejects(runtime.momoEntitlement!('host-a'), /Secure storage unavailable/);
+  await runtime.start();
+  assert.deepEqual(await runtime.momoEntitlement!('host-a'), { entitlement: 'token:host-a', expiresAt: 1 });
 });

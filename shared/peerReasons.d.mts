@@ -15,6 +15,7 @@ export type PeerReason =
   | 'approval_pending'
   | 'harness_switch_pending'
   | 'adapter_capability_unavailable'
+  | 'terminal_chat'
   | 'native_steer_unavailable'
   | 'native_rejected'
   | 'tool_bridge_unavailable'

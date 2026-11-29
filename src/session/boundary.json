@@ -82,7 +82,8 @@
     "machineAgent.ts",
     "machineAuthBox.ts",
     "useHostSigninNeed.ts",
-    "useTerminalMachine.ts"
+    "useTerminalMachine.ts",
+    "harness/terminal.ts"
   ],
   "mayImport": [
     "L0",

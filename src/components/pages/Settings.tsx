@@ -49,6 +49,8 @@ import { Shortcuts } from './settings/Shortcuts';
 import { ConnectionsTabs } from './settings/ConnectionsTabs';
 import { BuiltinConnectors, QuickActions } from './settings/Integrations';
 import { LinearConnection } from './settings/LinearConnection';
+import { JiraConnection } from './settings/JiraConnection';
+import { CodeHostConnections } from './settings/CodeHostConnections';
 import { GitSettings, Worktrees } from './settings/Git';
 import { Archived } from './settings/Archived';
 import { About } from './settings/About';
@@ -300,6 +302,8 @@ export function Settings({ section: rawSection = 'general' }: { section?: string
           <>
             <BuiltinConnectors />
             <LinearConnection />
+            <JiraConnection />
+            <CodeHostConnections />
             <QuickActions />
           </>
         )}

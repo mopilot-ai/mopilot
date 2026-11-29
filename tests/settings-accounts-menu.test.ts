@@ -2,7 +2,20 @@
 // Accounts & billing.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, calls, ctl, resetCtl, defaultState, useStore, render, click, text, button, flush } from './support/settings-harness.ts';
+import {
+  setup,
+  calls,
+  ctl,
+  resetCtl,
+  defaultState,
+  useStore,
+  render,
+  click,
+  text,
+  button,
+  buttons,
+  flush,
+} from './support/settings-harness.ts';
 
 await setup();
 const { createElement: h } = await import('react');
@@ -159,25 +172,18 @@ test('profile menu row: a harness left for first use says when it starts, not "C
   await unmount();
 });
 
-test('an installed basic harness in the profile menu: managed by itself, signed in or not, opening Other harnesses', async () => {
-  const b = (state: string) => ({
-    id: 'oc',
-    label: 'opencode',
-    state,
-    reason: null,
-    bin: null,
-    version: null,
-    authMethods: [],
-    login: null,
-  });
-  const { host, unmount } = await render(h(BasicHarnessMenuRow, { b: b('admitted') as any }));
-  const item = host.querySelector('.menu-item')!;
-  assert.equal(text(item), 'opencodeManaged by opencode · Ready');
-  assert.equal(!!item.querySelector('.acct-warn'), false);
-  assert.equal(!!item.querySelector('.acct-status.warn'), false);
-  await click(item);
-  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'other-harnesses' }]);
-  await unmount();
+const basic = (state: string) => ({
+  id: 'oc',
+  label: 'opencode',
+  state,
+  reason: null,
+  bin: null,
+  version: null,
+  authMethods: [],
+  login: null,
+});
+
+test('an installed basic harness that is not ready: managed by itself, its state, opening Other harnesses', async () => {
   for (const [state, line] of [
     // never signed in, or lapsed: both read true (#2034)
     ['signin', 'Not signed in'],
@@ -186,12 +192,102 @@ test('an installed basic harness in the profile menu: managed by itself, signed 
     ['off', 'Turned off'],
     ['missing', 'Not installed'],
   ]) {
-    const r = await render(h(BasicHarnessMenuRow, { b: b(state) as any }));
+    const r = await render(h(BasicHarnessMenuRow, { b: basic(state) as any }));
     const it = r.host.querySelector('.menu-item')!;
+    assert.equal(r.host.querySelector('.submenu'), null);
     assert.equal(text(it), `opencodeManaged by opencode · ${line}`);
     assert.ok(it.querySelector('.acct-status.warn'));
     // only a sign-in it is waiting for gets the warning mark
     assert.equal(!!it.querySelector('.acct-warn'), state === 'signin');
+    await click(it);
+    assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'other-harnesses' }]);
     await r.unmount();
   }
+});
+
+const modelOption = (n: number, current = 'm1') => ({
+  id: 'model',
+  category: 'model',
+  type: 'select',
+  currentValue: current,
+  options: Array.from({ length: n }, (_, i) => ({ value: `m${i + 1}`, name: `Model ${i + 1}` })),
+});
+
+test('a ready basic harness opens its models: the one new chats start on is checked, and picking one makes it that', async () => {
+  ctl.basicSelection = { oc: [{ id: 'think', category: 'thought_level', type: 'boolean' }, modelOption(3, 'm2')] };
+  const { host, unmount } = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  const label = host.querySelector('.submenu-label')!;
+  assert.equal(text(label), 'opencodeManaged by opencode · Ready');
+  assert.ok(label.querySelector('[data-account="acp:oc"]'));
+  assert.equal(!!label.querySelector('.acct-status.warn'), false);
+  assert.equal(text(host.querySelector('header')), 'opencode models');
+  const models = [...host.querySelectorAll('.menu-item[aria-checked]')];
+  assert.deepEqual(
+    models.map((m) => [text(m), m.getAttribute('aria-checked')]),
+    [
+      ['Model 1', 'false'],
+      ['Model 2', 'true'],
+      ['Model 3', 'false'],
+    ],
+  );
+  // a short list is not put in a scrolling box
+  assert.equal(host.querySelector('.menu-scroll'), null);
+  await click(models[2]);
+  const chosen = calls.filter((c) => c[0] === 'chooseBasicConfig').at(-1)!;
+  assert.deepEqual([chosen[1], chosen[2], chosen[4], chosen[5]], [null, 'oc', 'model', 'm3']);
+  // the default for new chats, and its settings
+  useStore.setState({ prefs: { ...useStore.getState().prefs, defaultHarness: 'codex' } });
+  await click(button(host, 'Default for new chats'));
+  assert.deepEqual(calls.at(-1), ['setPrefs', { defaultHarness: 'acp:oc' }]);
+  await flush();
+  assert.ok(button(host, 'Default for new chats')!.querySelector('[aria-label=Default]'));
+  await click(button(host, 'opencode settings…'));
+  assert.deepEqual(calls.at(-1), ['navigate', { name: 'settings', section: 'other-harnesses' }]);
+  await unmount();
+});
+
+test('a ready basic harness with many models scrolls them; one that lists none starts on its own default', async () => {
+  ctl.basicSelection = { oc: [modelOption(9)] };
+  let r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  assert.equal(r.host.querySelectorAll('.menu-scroll .menu-item[aria-checked]').length, 9);
+  await r.unmount();
+  // a refused or failed choice is noted, not thrown
+  ctl.chooseBasicConfigError = new Error('boom');
+  ctl.basicSelection = { oc: [modelOption(2)] };
+  r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  await click(r.host.querySelectorAll('.menu-item[aria-checked]')[1]);
+  await flush();
+  await r.unmount();
+  ctl.basicSelection = {};
+  r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  const none = button(r.host, 'Starts on its own default model')!;
+  assert.ok(none.disabled);
+  assert.equal(r.host.querySelectorAll('.menu-item[aria-checked]').length, 0);
+  await r.unmount();
+});
+
+test('with Auto on for new chats no model is checked, and a model picked by hand ends Auto', async () => {
+  ctl.basicSelection = { oc: [modelOption(2, 'm1')] };
+  useStore.setState({ prefs: { ...useStore.getState().prefs, autoRouteNewChats: 'harness' } });
+  const { host, unmount } = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  assert.ok(button(host, 'Auto picks the model for new chats')!.disabled);
+  const models = () => [...host.querySelectorAll('.menu-item[aria-checked]')];
+  assert.deepEqual(
+    models().map((m) => m.getAttribute('aria-checked')),
+    ['false', 'false'],
+  );
+  await click(models()[1]);
+  assert.ok(calls.some((c) => c[0] === 'setPrefs' && c[1].autoRouteNewChats === null));
+  assert.deepEqual(
+    calls
+      .filter((c) => c[0] === 'chooseBasicConfig')
+      .at(-1)!
+      .slice(4),
+    ['model', 'm2'],
+  );
+  await flush();
+  // Auto is off: the saved model is checked again and the note is gone
+  assert.equal(buttons(host, 'Auto picks the model for new chats').length, 0);
+  assert.equal(models()[0].getAttribute('aria-checked'), 'true');
+  await unmount();
 });

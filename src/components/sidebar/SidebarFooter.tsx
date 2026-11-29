@@ -1,4 +1,5 @@
 // The sidebar's foot: the update row, Computer History's status row and the account button with its profile menu (MoPilot credits, harness accounts, settings, help), beside a Report a bug button.
+import { useEffect } from 'react';
 import { useShortcutHint } from '../../session/shortcutHints';
 import { profileIdentity } from '../../lib/profileIdentity';
 import { useProfileAttention } from '../../session/profileAttention';
@@ -13,6 +14,7 @@ import { hasMoPilotService } from '../../lib/mopilotService';
 import { useCreditsView } from '../../harness/useCreditsView';
 import { openConnectPhone, usePhoneEntry } from '../../lib/phoneEntry';
 import { installedBasics } from '../../harness/launch';
+import { detectBasicHarnesses } from '../../session/harness/acp';
 import { useHarnessAccounts } from '../../session/harness/select';
 import { profileSummary } from '../../harness/accounts';
 import { BasicHarnessMenuRow, HarnessAccountsMenu, avatarColor } from '../accounts/Accounts';
@@ -40,6 +42,10 @@ export function SidebarFooter() {
   const profile = useAnchor();
   // a report from the footer is about the chat on screen, as the Help menu's Report a Bug… is (appShortcuts)
   const chatId = useStore(focusedChat);
+  // a harness installed since the app last looked gets its row when the menu opens, as Settings' list does
+  useEffect(() => {
+    if (profile.open) void detectBasicHarnesses();
+  }, [profile.open]);
 
   return (
     <div className="sidebar-footer">

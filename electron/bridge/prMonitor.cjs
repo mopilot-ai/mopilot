@@ -6,6 +6,7 @@ module.exports = {
   refresh: invoke('prMonitor:refresh', 1),
   stackCandidates: invoke('prMonitor:stackCandidates', 2),
   stack: invoke('prMonitor:stack', 3),
+  restack: invoke('prMonitor:restack', 3),
   createDraft: invoke('prMonitor:createDraft', 1),
   create: invoke('prMonitor:create', 2),
   merge: invoke('prMonitor:merge', 3),

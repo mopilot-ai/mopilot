@@ -24,6 +24,9 @@ import { native } from '../../../lib/native';
 import { errorText } from '../../../lib/ignored';
 import { useSched, reload } from './state';
 import { createLatestLoader } from '../../../lib/latestLoader';
+import { describeTrigger, triggerOf } from '../../../../shared/trigger.mjs';
+import { watchLine } from '../../../lib/triggerDraft';
+import type { TriggerStatus } from '../../../lib/automations';
 
 import { useActionView } from '../../../session/useActionView';
 
@@ -45,10 +48,21 @@ export function TaskDetail({ a }: { a: Automation }) {
   const active = state.kind !== 'paused';
   const { machines } = useHostMachines();
   const [runs, setRuns] = useState<AutomationRun[] | null>(null);
+  const trigger = triggerOf(a);
+  const watched = !!a.trigger;
+  const [watch, setWatch] = useState<TriggerStatus | null>(null);
+  const line = watchLine(watch, (ms) => relativeTime(ms / 1000));
   useEffect(() => {
+    // the runs, and what the trigger watcher last saw (a task with no trigger has nothing to ask)
     const loader = createLatestLoader(
-      () => native.automation.runs(a.id),
-      setRuns,
+      async () => ({
+        runs: await native.automation.runs(a.id),
+        watch: watched ? await native.automation.triggerStatus(a.id) : null,
+      }),
+      (r) => {
+        setRuns(r.runs);
+        setWatch(r.watch);
+      },
       () => setRuns([]),
     );
     void loader.load();
@@ -57,7 +71,7 @@ export function TaskDetail({ a }: { a: Automation }) {
       loader.stop();
       off();
     };
-  }, [a.id]);
+  }, [a.id, watched]);
   const shownRuns = (runs ?? []).slice(0, 10);
   const apps = useAutomationApps();
   // the switch here is the user's, so it shows before main next answers
@@ -103,7 +117,9 @@ export function TaskDetail({ a }: { a: Automation }) {
         <div>
           <h1 className="page-title">{a.name}</h1>
           <div className="auto-meta">
-            <span>{a.rrule ? describeRule(a.rrule) : (a.cron ?? '')}</span>
+            {/* a task only its trigger starts names its trigger instead of a schedule */}
+            {(!trigger || a.rrule || a.cron) && <span>{a.rrule ? describeRule(a.rrule) : (a.cron ?? '')}</span>}
+            {trigger && <span data-testid="task-trigger">{describeTrigger(trigger)}</span>}
             <span>{runWithLabel(runWithOf(a), basics)}</span>
             {a.host_id && <span data-testid="task-machine">On {machineName}</span>}
             {a.cwds?.[0] && (
@@ -155,6 +171,20 @@ export function TaskDetail({ a }: { a: Automation }) {
           </div>
         ))}
       </section>
+      {trigger && (
+        <section className="sched-where" aria-labelledby="sched-trigger-title">
+          <div className="sched-where-head">
+            <h2 id="sched-trigger-title">Trigger</h2>
+            <span>Each event runs once, in MoPilot only, while it is open</span>
+          </div>
+          <div className="sched-where-row">
+            <span className="sched-where-name">{describeTrigger(trigger)}</span>
+            <span className={`sched-where-line${line.tone === 'error' ? ' sched-trigger-error' : ''}`} role="status">
+              {line.text}
+            </span>
+          </div>
+        </section>
+      )}
       {a.created_by_chat && threads[a.created_by_chat] && (
         <button className="task-run sched-made-in" onClick={() => navigate({ name: 'thread', id: a.created_by_chat! })}>
           <MessageSquare size={14} />

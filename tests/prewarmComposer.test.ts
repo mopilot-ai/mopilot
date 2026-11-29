@@ -86,6 +86,54 @@ test('the composer tells main once per change, again every minute while in front
   }
 });
 
+test('a model or login picked for a new Claude chat sends the same spec again, so main warms what the send will start', async () => {
+  set({ newChatCwd: '/w', newChatProjectId: null, focused: true });
+  onClaude();
+  const stop = P.startPrewarm();
+  try {
+    const sent = () => callsOf('session.prewarm').map(([spec]) => spec);
+    mock.timers.tick(P.SETTLE_MS);
+    assert.deepEqual(sent(), [{ kind: 'claude', cwd: '/w' }]);
+    // the spec's text stays { kind, cwd }, but main's key follows the model, permission, binary and login
+    set({ prefs: { ...st().prefs, claudeSelection: { model: 'opus', effort: 'low', fast: false } } as any });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 2);
+    set({ prefs: { ...st().prefs, permission: 'full-access' } as any });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 3);
+    set({ claudeAccounts: { ...st().claudeAccounts, active: 'work' } as any });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 4);
+    // what main's key doesn't read sends nothing while the spec is the same: other preferences, a plan-usage reading,
+    // the chat list's order
+    set({ prefs: { ...st().prefs, theme: 'light' } as any });
+    set({ claude: { ...st().claude, status: { state: 'apikey', usage: { windows: [] } } as any } });
+    set({ threadOrder: ['x'] });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 4);
+
+    // behind other windows a pick (made in another window) waits, so main's entry can go idle; coming to the front
+    // sends it at once, though no heartbeat is due yet
+    set({ focused: false });
+    mock.timers.tick(P.SETTLE_MS);
+    set({ prefs: { ...st().prefs, claudeBin: '/opt/claude' } as any });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 4);
+    set({ focused: true });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 5);
+    // a pick while the composer would start nothing says nothing more than that
+    set({ newChatTemporary: true });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().at(-1), null);
+    set({ prefs: { ...st().prefs, permission: 'default' } as any });
+    mock.timers.tick(P.SETTLE_MS);
+    assert.equal(sent().length, 6);
+  } finally {
+    stop();
+  }
+});
+
 test("a new Codex chat's first send takes the warmed thread with the same params; without one it starts its own", async () => {
   set({ newChatCwd: '/w', newChatProjectId: null });
   impl['session.prewarmTake'] = async () => ({ thread: { id: 'warm-1', cwd: '/w' } });

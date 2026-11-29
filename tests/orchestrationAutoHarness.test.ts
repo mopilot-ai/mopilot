@@ -401,10 +401,11 @@ test('a restart of a session in the parent’s folder names no branch; one start
   assert.match(brief, /Continue the task of the session shared/);
 });
 
-test('harnessLacks: computer use needs macOS, its switch and the harness’s tool channel', () => {
+test('harnessLacks: computer use needs a system it is built for, its switch and the harness’s tool channel', () => {
   const on = () => true;
   assert.equal(harnessLacks(on, 'darwin')('codex', 'computer_use'), false);
   assert.equal(harnessLacks(on, 'linux')('codex', 'computer_use'), true);
+  assert.equal(harnessLacks(on, 'win32')('codex', 'computer_use'), true, 'no Windows helper is built yet');
   assert.equal(harnessLacks((k: string) => k !== 'shared.computerUse.enabled', 'darwin')('claude', 'computer_use'), true);
   const noAcpChannel = harnessLacks((k: string) => !k.includes('acp'), 'darwin');
   assert.equal(noAcpChannel('acp:kimi', 'computer_use'), true);
