@@ -42,6 +42,15 @@ export const FLAG_DEFS = Object.freeze(
       "while a chat holds the desktop, MoPilot's windows and the apps it may not use are hidden",
       NOT_ON_WINDOWS,
     ),
+    {
+      key: 'shared.computerUse.windowsHelper',
+      default: false,
+      owner: 'platform',
+      remove: '2027-02-28',
+      mode: 'toggle',
+      description:
+        'the native Windows computer-use helper (native/windows-helper, docs/computer-use-platforms.md): on Windows, with computer use itself on, main launches it over a named pipe; off, Windows says computer use there is in preview and turned off',
+    },
     kill(
       'shared.computerAccess.enabled',
       "computer access (#1364): a kill switch only; the person's own switch (Settings → Computer access) is off by default",

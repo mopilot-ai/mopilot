@@ -342,7 +342,7 @@ test('a reading without an account identity shows its limits while context has y
   assert.equal(ring.getAttribute('aria-label'), 'Plan usage: Weekly, 35% used');
   await act(() => ring.click());
   await settle(act);
-  assert.equal(one(panel(), '.ctx-summary-value').textContent, '—');
+  assert.equal(panel().querySelector('.ctx-summary-value'), null);
   assert.equal(panel().querySelector('.ctx-limits .ctx-sub'), null);
   assert.equal(one(panel(), '.usage-limit-value').textContent, '35% used');
 

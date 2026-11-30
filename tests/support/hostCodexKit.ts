@@ -20,7 +20,8 @@ import { helloParams } from '../../shared/host/schema.mjs';
 const ROOT = path.join(import.meta.dirname, '../..');
 const FAKE = path.join(ROOT, 'tests/fixtures/fake-codex-app-server.mjs');
 export const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-codex-')));
-after(() => fs.rmSync(base, { recursive: true, force: true }));
+// a fake app-server may still be writing as the file ends: retry what it adds
+after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 export const until = async (fn: () => any, ms = 8000) => {
   const end = Date.now() + ms;
   for (;;) {

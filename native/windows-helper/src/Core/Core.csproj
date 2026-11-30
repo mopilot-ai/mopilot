@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The helper's platform-neutral logic (protocol, policy, guard decisions, dispatch): tested on any OS. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>MoPilot.ComputerUse.Core</RootNamespace>
+    <AssemblyName>MoPilot.ComputerUse.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../../shared/computerWindowsApps.json" LogicalName="computerWindowsApps.json" />
+  </ItemGroup>
+</Project>

@@ -110,6 +110,10 @@ test('Usage distinguishes context, reported session totals and unavailable cost,
     v.$$('dd').map((d) => d.textContent),
     ['4k', '200k', '8k', 'Not reported'],
   );
+  // the cost only the agent can tell (an ACP usage_update), in its own currency
+  context = { reading: { used: 4000, window: 200000 }, state: 'ready', cost: { amount: 0.42, currency: 'USD' } };
+  await v.rerender(h(UsagePanel, { threadId: 'a' }));
+  assert.equal(v.$$('dd')[3].textContent, '$0.42');
   context = { reading: null, state: 'none' };
   await settle(() => setStore({ segments: { a: [{ harness: 'claude', nativeId: 'changed' }] } }));
   assert.equal(v.$$('dd')[2].textContent, 'Not reported');

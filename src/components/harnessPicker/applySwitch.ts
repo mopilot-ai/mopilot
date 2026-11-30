@@ -25,13 +25,19 @@ export function switchModel(target: HarnessKind, requested?: string | null): Har
   return models.find((x) => x.id === want) ?? models.find((x) => x.isDefault) ?? models[0];
 }
 
+/** A basic harness's model picked with a switch: its config values and the model's name, which the switch chip says. */
+export interface SwitchConfig {
+  values: Record<string, unknown>;
+  label: string;
+}
+
 /**
- * Record the confirmed switch of `threadId` to `target` on `model` (and `account`, when one was picked). `select`
- * sets the target's model and effort the way the asking picker does.
+ * Record the confirmed switch of `threadId` to `target` on `model` (and `account`, when one was picked; `config`, a basic
+ * harness's model picked with it). `select` sets the target's model and effort the way the asking picker does.
  */
 export async function applySwitch(
   threadId: string,
-  { target, model, account }: { target: HarnessKind; model: HarnessModel; account?: string | null },
+  { target, model, account, config }: { target: HarnessKind; model: HarnessModel; account?: string | null; config?: SwitchConfig | null },
   c: SwitchChoices,
   select: (effort: string | null) => void,
 ) {
@@ -92,12 +98,13 @@ export async function applySwitch(
     pendingSwitch: {
       harness: target,
       model: model.id || null,
-      modelLabel: model.label,
+      modelLabel: config?.label || model.label,
       mode: c.mode,
       goal: c.goal,
       multiAgent: c.multiAgent,
       account: account ?? null,
       ...(account === null ? { automaticAccount: true } : {}),
+      ...(config ? { config: config.values } : {}),
     },
   });
   window.dispatchEvent(new Event('focus-composer'));

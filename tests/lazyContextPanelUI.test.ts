@@ -36,7 +36,7 @@ test('the composer lazy fallback stays compact before its code loads and forward
     assert.equal(one(r.host, '.test-limits').textContent, 'Weekly 60% left');
     ctx.answer = async () => null;
     await r.rerender(h(LazyContextPanel, { threadId: 'next', compact: true }));
-    assert.equal(one(r.host, '.ctx-summary-value').textContent, '—');
+    assert.equal(r.host.querySelector('.ctx-summary-value'), null);
     assert.equal(r.host.querySelector('.test-limits'), null);
     const pending = gate;
     gate = null;

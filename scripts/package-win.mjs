@@ -2,7 +2,7 @@
 // folder scripts/package.mjs made. Runs on macOS too: electron-builder brings makensis; nothing is
 // signed here. The full release flow, with signing as separate steps (jsign + Azure Artifact Signing):
 //   npm run package:win:dir                   1. vite build + out/MoPilot-win32-x64/
-//   <sign "out/MoPilot-win32-x64/MoPilot.exe">               2. sign the app (optional)
+//   <sign "out/MoPilot-win32-x64/MoPilot.exe">               2. sign the app and its computer-use helper (optional)
 //   node scripts/package-win.mjs              3. out/MoPilot-Setup-<version>-x64.exe
 //   <sign out/MoPilot-Setup-<version>-x64.exe>                     4. sign the installer
 // `npm run package:win` does 1 and 3 in one go (unsigned). With MOPILOT_WIN_SIGN set to an
@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { flagValue } from './argv.mjs';
 import { packageExit } from './package-exit.mjs';
+import { helperFilesToSign } from './windows-helper-package.mjs';
 import edition from '../shared/edition.json' with { type: 'json' };
 
 const { desktop } = edition;
@@ -69,6 +70,7 @@ export async function packageWin(
     exec = execFileSync,
     exists = existsSync,
     stat = statSync,
+    helperFiles = helperFilesToSign,
     log = console.log,
     warn = console.warn,
   } = {},
@@ -90,6 +92,10 @@ export async function packageWin(
   };
 
   sign(exe);
+  // the computer-use helper (resources/computer-use), signed as the app is; a package without one says so
+  const helper = helperFiles(dir);
+  for (const f of helper) sign(f);
+  if (!helper.length) warn(`${dir} carries no Windows computer-use helper: computer use on Windows cannot be turned on in it.`);
   await builder(builderOptions(arch, dir));
   if (!exists(setup)) throw new Error(`electron-builder finished without ${setup}`);
   sign(setup);

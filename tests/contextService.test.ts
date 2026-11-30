@@ -183,6 +183,117 @@ test("Claude Code: the chat's own result reports its tokens and reads the breakd
   assert.equal(s.breakdownUsed, 900);
 });
 
+test("Claude Code: each of the chat's requests shows its use while the turn runs; the window is read once, again after a reset", async () => {
+  const reads: ReturnType<typeof deferred>[] = [];
+  const { svc, published } = service({
+    claude: () => {
+      const d = deferred();
+      reads.push(d);
+      return d.promise;
+    },
+  });
+  const key = 'claude:s1';
+  const owner = ownerKey(`chat-${key}`, 'claude', key);
+  const msg = (m: any) => svc.claudeEvent({ key, kind: 'message', msg: { session_id: 'sid', ...m } });
+  const assistant = (usage: any, extra = {}) => msg({ type: 'assistant', message: { usage }, ...extra });
+  // a subagent's request, one without usage and one with nothing used measure nothing
+  assistant({ input_tokens: 50 }, { parent_tool_use_id: 'sub' });
+  msg({ type: 'assistant', message: {} });
+  msg({ type: 'assistant' });
+  assistant({});
+  assert.equal(svc.get(owner), null);
+  assert.equal(reads.length, 0);
+  assistant({ input_tokens: 10, cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 5 });
+  assert.equal(svc.get(owner).used, 355);
+  assert.equal(svc.get(owner).window, null);
+  assert.equal(reads.length, 1);
+  // the same request's next block repeats its usage: nothing new is published, and the window is asked for once
+  const count = published.length;
+  assistant({ input_tokens: 10, cache_read_input_tokens: 300, cache_creation_input_tokens: 40, output_tokens: 5 });
+  assert.equal(published.length, count);
+  reads[0].resolve(null);
+  await flush();
+  assistant({ input_tokens: 400, output_tokens: 20 });
+  assert.equal(svc.get(owner).used, 420);
+  assert.equal(reads.length, 1);
+  // a reset session's first request asks for its window again; one known already is not asked for
+  msg({ type: 'conversation_reset', new_conversation_id: 'n' });
+  assistant({ input_tokens: 30 });
+  assert.equal(reads.length, 2);
+  reads[1].resolve({ totalTokens: 30, rawMaxTokens: 2000 });
+  await flush();
+  assert.equal(svc.get(owner).window, 2000);
+  msg({ type: 'conversation_reset', new_conversation_id: 'm' });
+  svc.update(owner, (p: any) => ({ ...p, window: 2000 }));
+  assistant({ input_tokens: 60 });
+  assert.equal(svc.get(owner).used, 60);
+  assert.equal(svc.get(owner).window, 2000);
+  assert.equal(reads.length, 2);
+});
+
+test("Claude Code: the first request after a compaction mid-turn reads the breakdown again, so the split matches what's left", async () => {
+  const reads: ReturnType<typeof deferred>[] = [];
+  const { svc } = service({
+    claude: () => {
+      const d = deferred();
+      reads.push(d);
+      return d.promise;
+    },
+  });
+  const key = 'claude:s4';
+  const owner = ownerKey(`chat-${key}`, 'claude', key);
+  const msg = (m: any) => svc.claudeEvent({ key, kind: 'message', msg: { session_id: 'sid', ...m } });
+  const assistant = (input_tokens: number) => msg({ type: 'assistant', message: { usage: { input_tokens } } });
+  assistant(1600);
+  reads[0].resolve({ totalTokens: 1600, rawMaxTokens: 2000, categories: [{ name: 'Messages', tokens: 1600, kind: 'used' }] });
+  await flush();
+  assert.equal(svc.get(owner).quality, 'breakdown');
+  // a later request with the window known and nothing compacted reads nothing
+  assistant(1700);
+  assert.equal(reads.length, 1);
+  msg({ type: 'system', subtype: 'compact_boundary' });
+  assistant(300);
+  assert.equal(svc.get(owner).used, 300);
+  assert.equal(svc.get(owner).stale, 'compacted');
+  assert.equal(reads.length, 2);
+  // asked once per compaction
+  assistant(350);
+  assert.equal(reads.length, 2);
+  reads[1].resolve({ totalTokens: 350, rawMaxTokens: 2000, categories: [{ name: 'Messages', tokens: 350, kind: 'used' }] });
+  await flush();
+  assert.equal(svc.get(owner).stale, null);
+  assert.equal(svc.get(owner).used, 350);
+});
+
+test('Claude Code: a running read is not doubled by a request that names no window', async () => {
+  const reads: ReturnType<typeof deferred>[] = [];
+  const { svc } = service({
+    claude: () => {
+      const d = deferred();
+      reads.push(d);
+      return d.promise;
+    },
+  });
+  const key = 'claude:s2';
+  const owner = ownerKey(`chat-${key}`, 'claude', key);
+  const pending = svc.refresh(owner);
+  svc.claudeEvent({ key, kind: 'message', msg: { type: 'assistant', message: { usage: { input_tokens: 70 } } } });
+  assert.equal(reads.length, 1);
+  assert.equal(svc.state(owner).liveAsked, false);
+  reads[0].resolve(null);
+  await pending;
+});
+
+test('Claude Code: a failed window read is noted, not thrown', async () => {
+  clearIgnored();
+  const { svc } = service({ claude: async () => null });
+  svc.read = () => Promise.reject(new Error('boom'));
+  svc.claudeEvent({ key: 'claude:s3', kind: 'message', msg: { type: 'assistant', message: { usage: { output_tokens: 9 } } } });
+  await flush();
+  assert.equal(svc.get(ownerKey('chat-claude:s3', 'claude', 'claude:s3')).used, 9);
+  assert.ok(recentIgnored().some((e: any) => /running Claude Code/.test(JSON.stringify(e))));
+});
+
 test('Claude Code: a compaction or reset drops the read under way; a reset empties the snapshot but keeps the model', async () => {
   const reads: ReturnType<typeof deferred>[] = [];
   const { svc } = service({

@@ -176,7 +176,10 @@ function earlierRun() {
   };
 }
 
-test('WSL start: stops the run an earlier install left (never a process its pid now names), retires a systemd unit, registers, runs and checks the task', async () => {
+// the start and stop scripts find the earlier run in /proc, which only Linux (WSL's own) has
+test('WSL start: stops the run an earlier install left (never a process its pid now names), retires a systemd unit, registers, runs and checks the task', {
+  skip: process.platform !== 'linux',
+}, async () => {
   const w = fakeWindows();
   const e = earlierRun();
   const unit = path.join(e.dataDir, 'mopilot-host.service');

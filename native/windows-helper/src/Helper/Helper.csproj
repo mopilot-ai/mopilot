@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- MoPilotComputerUse.exe: the Windows computer-use helper MoPilot's main launches (docs/computer-use-platforms.md). -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>MoPilot.ComputerUse</RootNamespace>
+    <AssemblyName>MoPilotComputerUse</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>0.1.0</Version>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj" />
+    <!-- the WPF SDK (UI Automation) leaves System.IO out of the implicit usings -->
+    <Using Include="System.IO" />
+    <!-- the core's names win over WinForms', WPF's and System.Drawing's of the same name -->
+    <Using Include="MoPilot.ComputerUse.Core.Keys" Alias="Keys" />
+    <Using Include="MoPilot.ComputerUse.Core.Monitor" Alias="Monitor" />
+    <Using Include="MoPilot.ComputerUse.Core.Rect" Alias="Rect" />
+    <Using Include="MoPilot.ComputerUse.Core.CoordinateSpace" Alias="CoordinateSpace" />
+    <InternalsVisibleTo Include="MoPilot.ComputerUse.Helper.Tests" />
+  </ItemGroup>
+</Project>

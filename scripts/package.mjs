@@ -73,6 +73,7 @@ import { flagValue } from './argv.mjs';
 import { packageExit } from './package-exit.mjs';
 import { checkHostBundle } from './host-bundle-check.mjs';
 import { analyticsMode, verifyAnalyticsBundle } from './analytics-boundary.mjs';
+import { helperResources } from './windows-helper-package.mjs';
 
 const PKG = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -222,8 +223,7 @@ export async function packageApp(
   const arch = /** @type {any} */ (flagValue(argv, 'arch') || hostArch);
   const otherArch = arch === 'arm64' ? 'x64' : 'arm64';
 
-  // The packages main loads must survive the prune below (scripts/runtime-deps.mjs): refused before a long build,
-  // and checked again in the pruned app folder.
+  // The packages main loads must survive the prune below (scripts/runtime-deps.mjs): refused before a build, checked again after.
   const runtimeDeps = checkRuntimeDependencies(path.resolve('.'));
 
   // ripgrep 15.2.0 is fetched from its release page and checked against a pinned SHA-256
@@ -270,6 +270,7 @@ export async function packageApp(
     log(`Host core builds ${Object.keys(recordHosts(hostCoreDir, hostCoreHashFile)).length}`);
   } else log(`The package carries no Host builds of the Rust core: none were built in ${hostCoreDir}.`);
 
+  const winHelper = helperResources({ platform, arch, log });
   // macOS: the helper and sage-mcp are built unsigned here; osx-sign signs them with the app below.
   /** @type {string | null} */
   let nativeOut = null;
@@ -386,11 +387,10 @@ export async function packageApp(
     out: 'out',
     overwrite: true,
     // Settings > About opens this from Contents/Resources (electron/support/notices.cjs); npm run third-party writes it.
-    extraResource: ['build/THIRD_PARTY_NOTICES.md', rgDir, coreDir, autoRoute.resource, ...(hostCores ? [hostCoreDir] : [])],
-    // Native code can't load from inside app.asar: node-pty's pty.node and spawn-helper are unpacked to
-    // app.asar.unpacked (node-pty looks there), and osx-sign signs them like any other Mach-O (and the
-    // ripgrep in Resources). Windows unpacks all of node-pty (conpty.dll,
-    // OpenConsole.exe, winpty-agent.exe and the conout worker script; electron/platform/pty.cjs loads it from there).
+    extraResource: ['build/THIRD_PARTY_NOTICES.md', rgDir, coreDir, autoRoute.resource, ...(hostCores ? [hostCoreDir] : []), ...winHelper],
+    // Native code can't load from inside app.asar: node-pty's pty.node and spawn-helper are unpacked to app.asar.unpacked
+    // (node-pty looks there), and osx-sign signs them like any other Mach-O (and the ripgrep in Resources). Windows unpacks
+    // all of node-pty (conpty.dll, OpenConsole.exe, winpty-agent.exe, the conout worker; electron/platform/pty.cjs loads it).
     asar: {
       unpack: `{**/*.node,${mac ? '**/node-pty/prebuilds/*/spawn-helper' : '**/node_modules/node-pty/**'},${autoRoute.unpack}}`,
     },

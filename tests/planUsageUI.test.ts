@@ -12,8 +12,13 @@ mock.module('../src/session/harness/useAccountView.ts', { namedExports: { useAcc
 mock.module('../src/session/harness/planUsage.ts', {
   namedExports: { refreshPlanUsage: (harness: string, reason: string) => (refreshes.push([harness, reason]), answer(harness)) },
 });
-const chat: { family: string; account: { id: string } | null; asked: unknown[] } = { family: 'claude', account: null, asked: [] };
-mock.module('../src/store/chats.ts', { namedExports: { chatFamily: () => chat.family } });
+const chat: { family: string; basic: string | null; account: { id: string } | null; asked: unknown[] } = {
+  family: 'claude',
+  basic: null,
+  account: null,
+  asked: [],
+};
+mock.module('../src/store/chats.ts', { namedExports: { chatFamily: () => chat.family, chatBasicHarness: () => chat.basic } });
 mock.module('../src/session/harness/chatAccountView.ts', {
   namedExports: { useChatAccountView: (harness: string, id: string) => ((chat.asked = [harness, id]), { account: chat.account }) },
 });
@@ -124,14 +129,50 @@ test("the chat's own login is marked on its harness only; a basic harness's chat
   ]);
   await r.unmount();
   // an ACP chat runs on no login here
-  Object.assign(chat, { family: 'acp', account: { id: 'b' } });
+  Object.assign(chat, { family: 'acp', basic: 'kimi', account: { id: 'b' } });
   r = await render(h(PlanUsage, { threadId: 't' }));
   assert.deepEqual(chat.asked, ['codex', 't']);
   assert.equal(r.host.textContent!.includes('This chat'), false);
   await r.unmount();
   // a chat with no login known marks none either
-  Object.assign(chat, { family: 'codex', account: null });
+  Object.assign(chat, { family: 'codex', basic: null, account: null });
   r = await render(h(PlanUsage, { threadId: 't' }));
   assert.equal(r.host.textContent!.includes('This chat'), false);
   await r.unmount();
+});
+
+test("a basic agent's chat says its plan limits are the agent's own, beside any logins or alone", async () => {
+  views.claude = view('claude', 'Claude Code', [row('claude:default', { windows: [w('5h', 10)] })]);
+  views.codex = view('codex', 'Codex', []);
+  Object.assign(chat, { family: 'acp', basic: 'kimi', account: null });
+  let r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  const line = one(r.host, '.plan-usage-basic');
+  assert.equal(
+    [line.dataset.harness, line.textContent].join('|'),
+    "kimi|Kimi Code doesn't share its plan limits with MoPilot, so this chat's aren't shown.",
+  );
+  // the logins' meters still show: the user may switch the chat to one
+  assert.equal(r.host.querySelectorAll('.plan-usage-harness').length, 1);
+  await r.unmount();
+  // with no login anywhere it doesn't also ask for a sign-in; an agent the registry doesn't know is named by its id
+  views.claude = view('claude', 'Claude Code', []);
+  Object.assign(chat, { basic: 'someagent' });
+  r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  assert.deepEqual(
+    [...r.host.querySelectorAll('p')].map((p) => p.textContent),
+    ["someagent doesn't share its plan limits with MoPilot, so this chat's aren't shown."],
+  );
+  await r.unmount();
+  // Claude Code or Codex on a machine is no basic agent: its chat has no such line, and a sign-in is asked for as usual
+  for (const host of ['host-claude', 'host-codex']) {
+    Object.assign(chat, { basic: host });
+    r = await render(h(PlanUsage, { threadId: 't' }));
+    await settle(act);
+    assert.equal(r.host.querySelector('.plan-usage-basic'), null, host);
+    assert.equal(one(r.host, 'p').textContent, 'Sign in with a subscription plan to see its limits here.');
+    await r.unmount();
+  }
+  Object.assign(chat, { family: 'claude', basic: null });
 });

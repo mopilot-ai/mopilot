@@ -31,14 +31,21 @@ test('installer: signs the app and the installer with MOPILOT_WIN_SIGN around th
     exec,
     exists: () => true,
     stat: () => ({ size: 3 * 1048576 }) as any,
+    helperFiles: (d: string) => [
+      path.join(d, 'resources', 'computer-use', 'MoPilot.ComputerUse.Core.dll'),
+      path.join(d, 'resources', 'computer-use', 'MoPilotComputerUse.exe'),
+    ],
     log,
-    warn: () => assert.fail('signed'),
+    warn: () => assert.fail('signed, with the helper'),
   });
   assert.equal(setup, path.join('out', `${desktop.artifactPrefix}-Setup-1.2.0-arm64.exe`));
   assert.deepEqual(
     exec.calls.map((c) => c.slice(0, 2)),
     [
       ['/sign', [path.join('out', `${desktop.name}-win32-arm64`, `${desktop.name}.exe`)]],
+      // the computer-use helper's exe and libraries, signed as the app is, before the installer packs them
+      ['/sign', [path.join('out', `${desktop.name}-win32-arm64`, 'resources', 'computer-use', 'MoPilot.ComputerUse.Core.dll')]],
+      ['/sign', [path.join('out', `${desktop.name}-win32-arm64`, 'resources', 'computer-use', 'MoPilotComputerUse.exe')]],
       ['/sign', [setup]],
     ],
   );
@@ -58,7 +65,13 @@ test('installer: unsigned without MOPILOT_WIN_SIGN; a missing app or installer i
     log: () => {},
     warn,
   });
-  assert.deepEqual(warn.calls, [['MOPILOT_WIN_SIGN not set: the app and installer are unsigned.']]);
+  // a package without the helper still builds, and says so
+  assert.deepEqual(warn.calls, [
+    [
+      `${path.join('out', `${desktop.name}-win32-x64`)} carries no Windows computer-use helper: computer use on Windows cannot be turned on in it.`,
+    ],
+    ['MOPILOT_WIN_SIGN not set: the app and installer are unsigned.'],
+  ]);
   const error = recorder();
   assert.equal(await win.main([], { env: {}, pkg, builder: async () => {}, exists: (f: string) => !f.includes('Setup'), error } as any), 1);
   assert.equal(error.calls[0][0], `electron-builder finished without ${path.join('out', `${desktop.artifactPrefix}-Setup-1.2.0-x64.exe`)}`);
