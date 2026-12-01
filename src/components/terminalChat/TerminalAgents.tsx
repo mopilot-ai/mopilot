@@ -20,11 +20,7 @@ export function TerminalAgents() {
   const [command, setCommand] = useState('');
   const added = addedAgent(label, command);
   return (
-    <Group
-      id="terminal-agents"
-      title="Terminal agents"
-      desc="Any coding agent you run in a terminal can be a chat. Its chat is its own terminal, in the chat's folder: no tool cards or approvals in MoPilot."
-    >
+    <Group id="terminal-agents" title="Terminal agents" desc="Run any terminal agent as a chat.">
       {list.map((a) => (
         <Row key={a.id} title={a.label} desc={a.command} mono>
           <button className="btn sm" onClick={() => setPrefs({ terminalAgents: list.filter((x) => x.id !== a.id) })}>

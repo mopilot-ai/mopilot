@@ -1,5 +1,5 @@
-// src/store/chats.ts suggestOtherHarness: a chat at its usage limit is noted once and offered a way forward on
-// every harness family, retaining the same stable chat when its next message switches harness.
+// src/store/chats.ts suggestOtherHarness: a chat at its usage limit is noted once and opens the harness picker (or
+// Settings when no other harness is available) instead of guessing a single fallback harness.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadStore, callsOf, impl, resetAll, flush } from './support/store-harness.ts';
@@ -11,6 +11,32 @@ const set = S.useStore.setState;
 const { noteOwner } = await import('../src/harness/ownership.ts');
 const { ALREADY_ENDED, ALREADY_SWITCHED } = await import('../src/store/liveAction.ts');
 noteOwner('cl', 'claude');
+
+async function withMockDocument<T>(
+  mounted: string[],
+  fn: (events: { chatId: string; event: CustomEvent }[], setMounted: (ids: string[]) => void) => Promise<T> | T,
+): Promise<T> {
+  const events: { chatId: string; event: CustomEvent }[] = [];
+  let current = [...mounted];
+  const g = globalThis as any;
+  const had = g.document;
+  g.document = {
+    activeElement: null,
+    querySelector: () => null,
+    querySelectorAll: () =>
+      current.map((chatId) => ({
+        getAttribute: (name: string) => (name === 'data-composer-chat' ? chatId : null),
+        dispatchEvent: (event: CustomEvent) => events.push({ chatId, event }),
+      })),
+  };
+  try {
+    return await fn(events, (ids) => {
+      current = [...ids];
+    });
+  } finally {
+    g.document = had;
+  }
+}
 
 beforeEach(() => {
   resetState();
@@ -44,154 +70,205 @@ test('a translator-owned limit note retains the recovery toast without appending
   S.suggestOtherHarness('cl', 'claude', false);
   assert.deepEqual(st().runtime.cl.turns[0].items, []);
   assert.equal(st().toasts.length, 1);
-  assert.equal(st().toasts[0].action!.label, 'Set up Codex');
+  assert.equal(st().toasts[0].action!.label, 'Harness settings');
 });
 
-test('suggestOtherHarness notes the limit once and offers the other harness when it is ready', async () => {
-  set({
-    runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
-    claude: {
-      status: { state: 'ready' } as any,
-      models: [
-        { id: 'opus', label: 'Opus', isDefault: false },
-        { id: 'son', label: 'Sonnet', isDefault: true },
-      ] as any,
-    },
+test('suggestOtherHarness notes the limit once and opens the harness picker when another harness is ready', async () => {
+  await withMockDocument(['a', 'cl'], async (events, setMounted) => {
+    set({
+      runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
+      claude: {
+        status: { state: 'ready' } as any,
+        models: [
+          { id: 'opus', label: 'Opus', isDefault: false },
+          { id: 'son', label: 'Sonnet', isDefault: true },
+        ] as any,
+      },
+    });
+    S.suggestOtherHarness('a', 'codex');
+    S.suggestOtherHarness('a', 'codex');
+    assert.equal(st().runtime.a.turns[0].items.filter((i: any) => i.kind === 'limit').length, 1);
+    assert.match(st().runtime.a.turns[0].items[0].id, /^limit-[0-9a-f-]{36}$/);
+    const t = st().toasts[0];
+    assert.equal(t.action!.label, 'Switch harness');
+    t.action!.run();
+    await flush();
+    assert.equal(callsOf('session.patch').length, 0, 'never silently stages a switch to a guessed harness');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].chatId, 'a');
+    assert.equal(events[0].event.type, 'open-model-picker');
+    assert.deepEqual(events[0].event.detail, { harness: true });
+
+    // unmounted chat (e.g. background toast while viewing another chat): never touches the other chat, navigates first then opens its picker
+    setMounted(['other']);
+    t.action!.run();
+    await flush();
+    await flush();
+    assert.equal(events.length, 1, 'must not open another chat’s composer');
+    assert.deepEqual(st().route, { name: 'thread', id: 'a' });
+    setMounted(['a']);
+    mock.timers.tick(0);
+    assert.equal(events.length, 2);
+    assert.equal(events[1].chatId, 'a');
+    assert.deepEqual(events[1].event.detail, { harness: true });
+
+    // Claude chat with an admitted basic harness (even when Codex is unavailable) offers Switch harness without claiming auto-switch
+    setMounted(['cl']);
+    set({
+      toasts: [],
+      conn: 'error',
+      models: [],
+      basicHarnesses: [{ id: 'antigravity', label: 'Antigravity', state: 'admitted' } as any],
+    });
+    S.suggestOtherHarness('cl', 'claude');
+    assert.equal(st().toasts[0].action!.label, 'Switch harness');
+    assert.equal(S.limitNoteWay('cl').canAutoSwitch, undefined, 'basic harnesses are not automatic switch targets');
+    st().toasts[0].action!.run();
+    assert.equal(events.length, 3);
+    assert.equal(events[2].chatId, 'cl');
+    assert.deepEqual(events[2].event.detail, { harness: true });
+
+    // no other harness available: opens Harness settings
+    set({ toasts: [], conn: 'error', models: [], basicHarnesses: [] });
+    S.suggestOtherHarness('cl', 'claude');
+    assert.equal(st().toasts[0].action!.label, 'Harness settings');
+    set({ toasts: [], conn: 'ready', models: [] });
+    S.suggestOtherHarness('cl', 'claude');
+    assert.equal(st().toasts[0].action!.label, 'Harness settings');
+    st().toasts[0].action!.run();
+    await flush();
+    await flush();
+    assert.deepEqual([st().route.name, (st().route as any).section], ['settings', 'harnesses']);
+    assert.match(S.limitNoteAction('a').label, /^(Switch harness|Harness settings)$/);
   });
-  S.suggestOtherHarness('a', 'codex');
-  S.suggestOtherHarness('a', 'codex');
-  assert.equal(st().runtime.a.turns[0].items.filter((i: any) => i.kind === 'limit').length, 1);
-  assert.match(st().runtime.a.turns[0].items[0].id, /^limit-[0-9a-f-]{36}$/);
-  const t = st().toasts[0];
-  assert.equal(t.action!.label, 'Continue on Claude Code');
-  t.action!.run();
-  await flush();
-  assert.deepEqual(callsOf('session.patch')[0][1], {
-    pendingSwitch: { harness: 'claude', model: null, modelLabel: 'Sonnet', mode: 'auto' },
-  });
-  // the selection wins, then the default, then the first model
-  set({ prefs: { ...st().prefs, claudeSelection: { model: 'opus', effort: null, fast: false } }, toasts: [] });
-  S.suggestOtherHarness('none', 'codex');
-  st().toasts[0].action!.run();
-  assert.equal(callsOf('session.patch').at(-1)![1].pendingSwitch.model, 'opus');
-  // to Codex: needs Codex usable and a model
-  set({ toasts: [], conn: 'ready', models: [{ model: 'gpt-6.1-sol', displayName: 'gpt-6.1-sol', isDefault: false }] as any });
-  S.suggestOtherHarness('cl', 'claude');
-  assert.equal(st().toasts[0].action!.label, 'Continue on Codex');
-  st().toasts[0].action!.run();
-  await flush();
-  // the label the switch divider shows later: the picker's name, not the raw id
-  assert.equal(callsOf('session.patch').at(-1)![1].pendingSwitch.modelLabel, 'GPT-6.1 Sol');
-  // the other harness can't run: the way on is where it is set up
-  set({ toasts: [], conn: 'error' });
-  S.suggestOtherHarness('cl', 'claude');
-  assert.equal(st().toasts[0].action!.label, 'Set up Codex');
-  set({ toasts: [], conn: 'ready', models: [] });
-  S.suggestOtherHarness('cl', 'claude');
-  assert.equal(st().toasts[0].action!.label, 'Set up Codex');
-  st().toasts[0].action!.run();
-  await flush();
-  await flush();
-  assert.deepEqual([st().route.name, (st().route as any).section], ['settings', 'codex']);
-  // the note left in the chat offers it too, worked out on its chat's harness when shown
-  assert.match(S.limitNoteAction('a').label, /^(Continue on|Set up) /);
 });
 
 test('the limit toast reads its chat at the click: one that switched since says so and does nothing (#1988)', async () => {
-  set({
-    runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
-    claude: { status: { state: 'ready' } as any, models: [{ id: 'son', label: 'Sonnet', isDefault: true }] as any },
+  await withMockDocument(['a', 'acp:opencode:1'], async (events) => {
+    set({
+      runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
+      claude: { status: { state: 'ready' } as any, models: [{ id: 'son', label: 'Sonnet', isDefault: true }] as any },
+    });
+    S.suggestOtherHarness('a', 'codex');
+    const t = st().toasts[0];
+    assert.equal(t.action!.label, 'Switch harness');
+    // the chat moved to Claude Code before the click
+    set({
+      segments: {
+        a: [
+          { nativeId: 'a', harness: 'codex', start: 0, count: 1 },
+          { nativeId: 'claude:a', harness: 'claude', start: 1 },
+        ] as any,
+      },
+    });
+    t.action!.run();
+    await flush();
+    assert.equal(events.length, 0);
+    assert.equal(st().toasts.at(-1)!.text, ALREADY_SWITCHED);
+    // back on Codex, the click opens the harness picker
+    set({
+      segments: {},
+      claude: { status: { state: 'ready' } as any, models: [{ id: 'opus', label: 'Opus', isDefault: true }] as any },
+    });
+    t.action!.run();
+    await flush();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].event.type, 'open-model-picker');
+    assert.deepEqual(events[0].event.detail, { harness: true });
+    // the way the button named is gone (no other harness can run now): the click does nothing else and says so
+    set({ claude: { status: { state: 'missing' } as any, models: [] }, basicHarnesses: [] });
+    t.action!.run();
+    await flush();
+    assert.equal(events.length, 1);
+    assert.notEqual((st().route as any).section, 'harnesses');
+    assert.equal(st().toasts.at(-1)!.text, ALREADY_ENDED);
+
+    // ACP → ACP switch is also detected as already switched
+    set({
+      toasts: [],
+      runtime: { 'acp:opencode:1': { turns: [{ id: 't', items: [] }] } as any },
+      basicHarnesses: [
+        { id: 'opencode', label: 'OpenCode', state: 'admitted' } as any,
+        { id: 'antigravity', label: 'Antigravity', state: 'admitted' } as any,
+      ],
+    });
+    S.suggestOtherHarness('acp:opencode:1', 'acp');
+    const acpToast = st().toasts[0];
+    assert.equal(acpToast.action!.label, 'Switch harness');
+    set({
+      segments: {
+        'acp:opencode:1': [
+          { nativeId: 'acp:opencode:1', harness: 'acp:opencode', start: 0, count: 1 },
+          { nativeId: 'acp:antigravity:1', harness: 'acp:antigravity', start: 1 },
+        ] as any,
+      },
+    });
+    acpToast.action!.run();
+    await flush();
+    assert.equal(events.length, 1);
+    assert.equal(st().toasts.at(-1)!.text, ALREADY_SWITCHED);
   });
-  S.suggestOtherHarness('a', 'codex');
-  const t = st().toasts[0];
-  assert.equal(t.action!.label, 'Continue on Claude Code');
-  // the chat moved to Claude Code before the click
-  set({
-    segments: {
-      a: [
-        { nativeId: 'a', harness: 'codex', start: 0, count: 1 },
-        { nativeId: 'claude:a', harness: 'claude', start: 1 },
-      ] as any,
-    },
-  });
-  t.action!.run();
-  await flush();
-  assert.equal(callsOf('session.patch').length, 0);
-  assert.equal(st().toasts.at(-1)!.text, ALREADY_SWITCHED);
-  // back on Codex, the model is the one picked by the click, not the one the toast saw
-  set({
-    segments: {},
-    claude: { status: { state: 'ready' } as any, models: [{ id: 'opus', label: 'Opus', isDefault: true }] as any },
-  });
-  t.action!.run();
-  await flush();
-  assert.deepEqual(callsOf('session.patch').at(-1)![1].pendingSwitch, {
-    harness: 'claude',
-    model: null,
-    modelLabel: 'Opus',
-    mode: 'auto',
-  });
-  // the way the button named is gone (Claude Code can't run now): the click does nothing else and says so
-  const patches = callsOf('session.patch').length;
-  set({ claude: { status: { state: 'missing' } as any, models: [] } });
-  t.action!.run();
-  await flush();
-  assert.equal(callsOf('session.patch').length, patches);
-  assert.notEqual((st().route as any).section, 'claude');
-  assert.equal(st().toasts.at(-1)!.text, ALREADY_ENDED);
 });
 
-test("a basic harness's chat at its limit continues in the same chat, on a first-tier harness that can run", async () => {
+test("a basic harness's chat at its limit opens the harness picker when another harness can run, else Settings", async () => {
   impl['acp.acpLabelOf'] = () => 'OpenCode';
-  set({
-    toasts: [],
-    conn: 'error',
-    runtime: { 'acp:opencode:1': { turns: [{ id: 't', items: [] }] } as any },
-    claude: { status: { state: 'ready' } as any, models: [{ id: 'son', label: 'Sonnet', isDefault: true }] as any },
+  await withMockDocument(['acp:opencode:1'], async (events) => {
+    set({
+      toasts: [],
+      conn: 'error',
+      runtime: { 'acp:opencode:1': { turns: [{ id: 't', items: [] }] } as any },
+      claude: { status: { state: 'ready' } as any, models: [{ id: 'son', label: 'Sonnet', isDefault: true }] as any },
+    });
+    S.suggestOtherHarness('acp:opencode:1', 'acp');
+    S.suggestOtherHarness('acp:opencode:1', 'acp');
+    const items = st().runtime['acp:opencode:1'].turns[0].items as any[];
+    assert.deepEqual(
+      items.map((i) => [i.kind, i.text]),
+      [['limit', 'OpenCode limit reached. Switch harness to continue in this chat.']],
+    );
+    const t = st().toasts[0];
+    assert.equal(t.action!.label, 'Switch harness');
+    t.action!.run();
+    await flush();
+    assert.equal(events.length, 1);
+    assert.deepEqual(events[0].event.detail, { harness: true });
+    assert.equal(callsOf('session.patch').length, 0);
+    assert.deepEqual(callsOf('switch.newChatWithSummary'), []);
+
+    // another admitted basic harness (not itself) also makes Switch harness available
+    set({
+      toasts: [],
+      conn: 'error',
+      claude: { status: { state: 'missing' } as any, models: [] },
+      basicHarnesses: [
+        { id: 'opencode', label: 'OpenCode', state: 'admitted' } as any,
+        { id: 'antigravity', label: 'Antigravity', state: 'admitted' } as any,
+      ],
+    });
+    S.suggestOtherHarness('acp:opencode:2', 'acp');
+    assert.equal(st().toasts[0].action!.label, 'Switch harness');
+    assert.equal(S.limitNoteWay('acp:opencode:2').canAutoSwitch, undefined);
+
+    // only itself admitted and nothing first-tier can run: Settings, where another harness is set up
+    set({
+      toasts: [],
+      basicHarnesses: [{ id: 'opencode', label: 'OpenCode', state: 'admitted' } as any],
+    });
+    S.suggestOtherHarness('acp:opencode:2', 'acp');
+    assert.equal(
+      st().toasts[0].text,
+      'OpenCode limit reached. Set up another harness in Settings to continue in this chat, or try again when the limit resets.',
+    );
+    assert.equal(st().toasts[0].action!.label, 'Harness settings');
+    st().toasts[0].action!.run();
+    await flush();
+    await flush();
+    assert.equal((st().route as any).section, 'harnesses');
   });
-  S.suggestOtherHarness('acp:opencode:1', 'acp');
-  S.suggestOtherHarness('acp:opencode:1', 'acp');
-  const items = st().runtime['acp:opencode:1'].turns[0].items as any[];
-  assert.deepEqual(
-    items.map((i) => [i.kind, i.text]),
-    [['limit', 'OpenCode limit reached. Continue on Claude Code in this chat.']],
-  );
-  const t = st().toasts[0];
-  assert.equal(t.action!.label, 'Continue on Claude Code');
-  t.action!.run();
-  await flush();
-  assert.deepEqual(callsOf('session.patch').at(-1)![1].pendingSwitch, {
-    harness: 'claude',
-    model: null,
-    modelLabel: 'Sonnet',
-    mode: 'auto',
-  });
-  assert.deepEqual(callsOf('switch.newChatWithSummary'), []);
-  // the harness new chats start on comes first when it can run, else the first that can
-  set({
-    toasts: [],
-    conn: 'ready',
-    models: [{ model: 'gpt-x', displayName: 'GPT X' }] as any,
-    prefs: { ...st().prefs, defaultHarness: 'claude' },
-  });
-  S.suggestOtherHarness('acp:opencode:2', 'acp');
-  assert.equal(st().toasts[0].action!.label, 'Continue on Claude Code');
-  set({ toasts: [], prefs: { ...st().prefs, defaultHarness: 'codex' } });
-  S.suggestOtherHarness('acp:opencode:2', 'acp');
-  assert.equal(st().toasts[0].action!.label, 'Continue on Codex');
-  // nothing first-tier can run: Settings, where another harness is set up
-  set({ toasts: [], conn: 'error', claude: { status: { state: 'missing' } as any, models: [] } });
-  S.suggestOtherHarness('acp:opencode:2', 'acp');
-  assert.equal(st().toasts[0].text, 'OpenCode limit reached. Set up another harness to continue.');
-  assert.equal(st().toasts[0].action!.label, 'Harness settings');
-  st().toasts[0].action!.run();
-  await flush();
-  await flush();
-  assert.equal((st().route as any).section, 'harnesses');
   delete impl['acp.acpLabelOf'];
 });
 
-test('switching enabled suppresses the extra toast but waits for main to confirm the actual switch', () => {
+test('switching enabled suppresses the extra toast only when another first-tier harness can auto-switch', () => {
   set({
     prefs: { ...st().prefs, autoContinueOnLimit: false, autoSwitchHarnessOnLimit: true },
     runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
@@ -203,13 +280,13 @@ test('switching enabled suppresses the extra toast but waits for main to confirm
   const notes = st().runtime.a.turns[0].items.filter((i: any) => i.kind === 'limit');
   assert.deepEqual(
     notes.map((i: any) => i.text),
-    ['Codex limit reached. You can switch to Claude Code and continue in this chat.'],
+    ['Codex limit reached. Switch harness to continue in this chat.'],
   );
   // no renderer state decides it: nothing was sent from here
   assert.equal(callsOf('session.patch').length, 0);
 });
 
-test('with it on, a limit main does not continue still has its toast: a pause, or no harness to go on with', () => {
+test('with it on, a limit main does not continue still has its toast: a pause, or no first-tier harness to go on with', () => {
   set({
     prefs: { ...st().prefs, autoContinueOnLimit: false, autoSwitchHarnessOnLimit: true },
     runtime: { a: { turns: [{ id: 't', items: [] }] } as any },
@@ -217,19 +294,18 @@ test('with it on, a limit main does not continue still has its toast: a pause, o
   });
   S.suggestOtherHarness('a', 'codex', true, true);
   assert.equal(st().toasts.length, 1, 'a rate-limit pause has no end of quota to switch for');
-  assert.match(st().runtime.a.turns[0].items[0].text, /switch to Claude Code/);
-  set({ toasts: [], claude: { status: { state: 'missing' } as any, models: [] } });
+  assert.match(st().runtime.a.turns[0].items[0].text, /Switch harness to continue/);
+  set({
+    toasts: [],
+    claude: { status: { state: 'missing' } as any, models: [] },
+    basicHarnesses: [{ id: 'antigravity', label: 'Antigravity', state: 'admitted' } as any],
+  });
   S.suggestOtherHarness('b', 'codex');
-  assert.equal(st().toasts.length, 1);
+  assert.equal(st().toasts.length, 1, 'only a basic harness is available, so main will not auto-switch');
 });
 
 test('a MoMo chat at its limit is offered its brain chip, never a switch: only MoMo’s brain moves it (on every family)', async () => {
-  // the main composer takes the command (lib/shortcutFocus.ts dispatchComposerCommand): this store test has no DOM
-  const opened: any[] = [];
-  const g = globalThis as any;
-  const had = g.document;
-  g.document = { activeElement: null, querySelector: () => ({ dispatchEvent: (e: Event) => opened.push(e.type) }) };
-  try {
+  await withMockDocument(['mc', 'cl', 'acp:opencode:9'], async (events, setMounted) => {
     for (const [chatId, family] of [
       ['mc', 'codex'],
       ['cl', 'claude'],
@@ -244,9 +320,67 @@ test('a MoMo chat at its limit is offered its brain chip, never a switch: only M
       t.action!.run();
       assert.equal(S.limitNoteAction(chatId).label, 'Change brain');
     }
-    assert.deepEqual(opened, ['open-model-picker', 'open-model-picker', 'open-model-picker']);
+    assert.deepEqual(
+      events.map((e) => e.event.type),
+      ['open-model-picker', 'open-model-picker', 'open-model-picker'],
+    );
+    // unmounted MoMo chat navigates to MoMo chat before opening the brain chip
+    setMounted([]);
+    st().toasts[0].action!.run();
+    await flush();
+    await flush();
+    assert.deepEqual(st().route, { name: 'momo', tab: 'chat', chatId: 'acp:opencode:9' });
+    setMounted(['acp:opencode:9']);
+    mock.timers.tick(0);
+    assert.equal(events.length, 4);
     assert.equal(callsOf('session.patch').length, 0, 'no window switch');
-  } finally {
-    g.document = had;
-  }
+  });
+});
+
+test('a harness that said when its quota resets reads "Out of quota until ...", with Upgrade and Switch account beside the way on', async () => {
+  const chatId = 'acp:antigravity:q1';
+  set({ toasts: [], runtime: { [chatId]: { turns: [{ id: 't', items: [] }] } as any } });
+  S.suggestOtherHarness(chatId, 'acp', true, false, {
+    resetsAt: Date.now() + 3_600_000,
+    upgradeUri: 'https://antigravity.google/g1-upgrade',
+  });
+  const note = st().runtime[chatId].turns[0].items.find((i: any) => i.kind === 'limit');
+  assert.match(note.text, /^Out of quota until .+\.$/);
+  assert.deepEqual(
+    S.limitNoteExtras(chatId).map((x: any) => x.label),
+    ['Upgrade', 'Switch account'],
+  );
+  assert.notEqual(S.limitNoteAction(chatId).label, 'Switch harness', 'the way on is named for what it does');
+  // a later limit with no detail goes back to the plain note and has no extras
+  S.suggestOtherHarness(chatId, 'acp');
+  assert.deepEqual(S.limitNoteExtras(chatId), []);
+});
+
+test("a harness's own quota detail rewrites the note, offers Upgrade only with an https page, and renames Switch harness", async () => {
+  const { noteLimitDetail, clearLimitDetail } = await import('../src/harness/limitDetail.ts');
+  set({ models: [], claude: { status: { state: 'ready' } as any, models: [] } });
+  noteLimitDetail('cl', { resetsAt: null });
+  const bare = S.limitNoteWay('cl');
+  assert.equal(bare.text, 'Out of quota.');
+  assert.deepEqual(
+    bare.extra!.map((x) => x.label),
+    ['Switch account'],
+  );
+  bare.extra![0].run();
+  noteLimitDetail('cl', { resetsAt: null, upgradeUri: 'https://upgrade.example/plan' });
+  const way = S.limitNoteWay('cl');
+  assert.deepEqual(
+    way.extra!.map((x) => x.label),
+    ['Upgrade', 'Switch account'],
+  );
+  way.extra![0].run();
+  await flush();
+  assert.deepEqual(callsOf('shell.openExternal')[0], ['https://upgrade.example/plan']);
+  impl['shell.openExternal'] = () => Promise.reject(new Error('no'));
+  way.extra![0].run();
+  await flush();
+  set({ conn: 'error', models: [], basicHarnesses: [{ id: 'antigravity', label: 'Antigravity', state: 'admitted' } as any] });
+  assert.equal(S.limitNoteWay('cl').action.label, 'Continue on another harness');
+  clearLimitDetail('cl');
+  assert.equal(S.limitNoteWay('cl').action.label, 'Switch harness');
 });

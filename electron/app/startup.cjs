@@ -12,6 +12,7 @@ const { registerSpeechWindows } = require('../platform/speechWindows.cjs');
 const { registerRemoteWindows } = require('../remote/settingsWindows.cjs');
 const { markStartup, markModules } = require('../perf/startup.cjs');
 const { openGateway } = require('./gatewayWiring.cjs');
+const { openBasicUsage } = require('./basicUsage.cjs');
 const STARTUP_TIMEOUT_MS = 30_000;
 
 /** @param {import('../main.cjs').StartupDeps} deps main's startup services and commands */
@@ -121,6 +122,8 @@ function startApp({
       appState.openChats();
       chatSessions.openAcp();
       chatSessions.openSessions();
+      // the plan usage of the admitted basic harnesses MoPilot can read, held at a limit their turns run into
+      live.basicUsage = openBasicUsage({ live, shellEnv, broadcastAll });
       registerIpc();
       markStartup('ipcRegistered');
       // linked sessions share the controller's hooks, so they come after the sessions and the peer service

@@ -46,6 +46,8 @@ export function setup(
     emitFails?: () => boolean;
     /** the state's listener for the computer waking: it returns how to stop */
     onResume?: (fn: () => void) => (() => void) | undefined;
+    /** the title a session shows (transcripts.cjs shownTitle), which names its link */
+    title?: (sessionId: string) => Promise<string | null>;
   } = {},
 ) {
   const events: any[] = [];
@@ -67,6 +69,7 @@ export function setup(
     online: () => o.net?.up ?? true,
     now: () => o.clock?.t ?? Date.now(),
     ticking: o.ticking ?? false,
+    ...(o.title ? { title: o.title } : {}),
   });
   /** a live session whose query records each enableRemoteControl and answers by `answer` */
   const session = (extra: any = {}) => {

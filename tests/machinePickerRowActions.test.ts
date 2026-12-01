@@ -21,7 +21,6 @@ const mark = { type: 'span', props: { className: 'mark' }, key: null, ref: null,
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => mark,
   BasicHarnessIcon: () => mark,
-  BasicBadge: () => mark,
 });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => null, setSession: async () => undefined });
 mockSource('src/store/machineChatSwitch.ts', {
@@ -88,7 +87,7 @@ test('a signed-out and a missing machine row: their actions have no aria-disable
     await click(signin);
     assert.deepEqual(fake.callsTo('host.signin'), [['box', 'gemini']]);
     await openRows();
-    const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.textContent === 'Install on Box')!;
+    const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.getAttribute('aria-label') === 'Install on Box')!;
     assert.equal(disabledAncestor(install), null);
     await click(install);
     assert.equal(fake.callsTo('host.installAgent').length, 1);

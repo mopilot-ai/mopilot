@@ -1,6 +1,7 @@
 // The browser host's page operations: readiness checks before an action, settling after it, navigation, reading and finding, locators, dialogs, files, device emulation and the console and network logs.
 const { heldError } = require('./userTurn.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { showUpload } = require('./fileChoosers.cjs');
 const { ToolError } = require('../contract/registry.cjs');
 const { deviceOf, emulationCommands, resetCommands } = require('./devices.cjs');
 const { BUFFER_MAX, sleep, stale, oneLine } = require('./hostUtil.cjs');
@@ -12,6 +13,7 @@ const { levelPinch } = require('./pinchLevel.cjs');
 const { UNREADABLE_FRAME } = require('./siteRisk.cjs');
 const { execIn, peekIn } = require('./pageExec.cjs');
 const { readHidden } = require('./hiddenText.cjs');
+const { setFiles } = require('./hostFileInput.cjs');
 
 /** How many cross-origin frames deep an action's target is followed before it counts as unreadable. */
 const MAX_FRAME_HOPS = 16;
@@ -380,29 +382,12 @@ class HostPage extends HostNavigation {
   }
 
   /**
-   * Sets files on a file input (a ref, or the chooser the page opened). `files` are already checked.
+   * Sets files on a file input: the one a ref stands for, or the chooser the page opened (hostFileInput.cjs).
    * @this {BrowserTabs}
    */
   async setFiles(tab, ref, files) {
-    if (ref) {
-      const sessionId = tab.frameOf(ref);
-      const contextId = await tab.agent('state', {}, sessionId).then(() => (sessionId ? tab.frames.get(sessionId).world : tab.world));
-      const r = await tab.send(
-        'Runtime.evaluate',
-        {
-          expression: `globalThis.__mopilotAgent.element(${JSON.stringify(ref)}${tab.refHints.arg([ref], sessionId)})`,
-          contextId,
-          returnByValue: false,
-        },
-        sessionId,
-      );
-      const objectId = r?.result?.objectId;
-      if (!objectId) throw stale(ref);
-      await tab.send('DOM.setFileInputFiles', { files, objectId }, sessionId);
-    } else if (tab.fileChooser?.backendNodeId != null) {
-      await tab.send('DOM.setFileInputFiles', { files, backendNodeId: tab.fileChooser.backendNodeId }, tab.fileChooser.frameSession);
-    } else throw new ToolError('Name the file input with a ref (no file chooser is open).', 'bad_args');
-    tab.fileChooser = null;
+    await showUpload(this, tab, ref, files); // the agent's pick shows on its cursor
+    return setFiles(tab, ref, files);
   }
 
   /**

@@ -115,6 +115,7 @@ export const useStore = create<AppState>(() => ({
   claudeArchived: {},
   basicHarnesses: [],
   basicListed: false,
+  basicUsage: { readable: [], usage: {} },
   basicSignIns: {},
   flagsRev: 0,
   claudeAccounts: { active: 'default', autoSwitch: true, login: null, accounts: [] },

@@ -11,7 +11,7 @@ const { spawnQuiet } = require('../../harness/quietRun.cjs');
 const { ensureRetirementMonitor } = require('../../platform/processIdentity.cjs');
 const { registerUpdates } = require('./harnessUpdates.cjs');
 const RUNS = new WeakMap();
-const { forgetTool, toolCandidates } = require('../../platform/userTools.cjs');
+const { refreshTools, toolCandidates } = require('../../platform/userTools.cjs');
 const { forgetUserDirs } = require('../../platform/userDirs.cjs');
 const { resolveBasic } = require('../../harness/detect.cjs');
 
@@ -34,12 +34,13 @@ const AFTER_EXIT = {
   terminal: () => undefined,
 };
 
-/** @param {{ live: any, server: any }} deps */
+/** @param {{ live: any, server: any, shellEnv?: any }} deps */
 const afterExit = (deps) => async (/** @type {string} */ kind) => {
   const k = parseKind(kind);
   if (!k) return;
-  // an install may have made the folder it put the binary in (~/.local/bin): the folders are looked at again
-  forgetTool();
+  // an install may have made the folder it put the binary in (~/.local/bin) and edited the profile's PATH (opencode's
+  // ~/.zshenv line): the login shell is read again, then the folders
+  await refreshTools(deps.shellEnv);
   await AFTER_EXIT[k.family](deps, k.basic);
 };
 
@@ -115,7 +116,7 @@ function register(ipcMain, deps, o = {}) {
     pty: o.pty ?? packageOutput(quiet),
     home: () => os.homedir(),
     broadcast: broadcastAll,
-    afterExit: afterExit({ live, server }),
+    afterExit: afterExit({ live, server, shellEnv }),
     // an update nobody watches (Update all) runs in the login shell's environment, with its own on top
     spawnQuiet: quiet,
   });

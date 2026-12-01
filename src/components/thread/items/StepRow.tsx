@@ -319,7 +319,7 @@ export function StepRow({
         own.text
       ) : (
         <>
-          Called {shownToolName(step.item).replace(' · ', ' ')}
+          Used {shownToolName(step.item).replace(' · ', ' ')}
           {step.item.durationMs ? <span className="step-exit"> · {formatDuration(step.item.durationMs)}</span> : null}
         </>
       );

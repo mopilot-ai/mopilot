@@ -17,6 +17,8 @@ declare module '../native' {
       devRefuse(kind: string, cause: string, fix?: unknown, fixLabel?: string): Promise<boolean>;
       /** dev run only: what the scripted home answers when asked after this turn (`has`, `missing` or `unknown`); false when there is no such home */
       devTurnAnswer(turnId: string, answer: string): Promise<boolean>;
+      /** dev run only: the frames the scripted relay lane was sent (`homelink.add`, `homelink.remove`); false when there is no such home */
+      devRelay(): Promise<{ t: string; link: string; home?: string; target?: string }[] | false>;
       /** dev run only: lets the scripted home's held move go on */
       devRelease(): Promise<boolean>;
       /** dev run only: shows this whole view (null: back to the scripted home's) and tells every window; false outside a dev run */

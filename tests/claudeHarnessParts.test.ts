@@ -323,10 +323,11 @@ test('the advanced section is one version row (no separate CLI location), the cl
   await r.unmount();
 });
 
-test('signed-out actions, the card action and auto switch', async () => {
-  const r = await mount(h('div', null, h(P.SignedOutActions), h(P.CardAction)));
+test('signed-out actions, the header Re-check and auto switch', async () => {
+  const r = await mount(h('div', null, h(P.SignedOutActions)));
   calls.length = 0;
   for (const b of r.host.querySelectorAll('button')) await click(b);
+  await P.recheck();
   assert.deepEqual(calls, [['navigate', { name: 'settings', section: 'accounts' }], ['payCredits', 'claude'], ['recheck'], ['recheck']]);
   await r.unmount();
   // a build without the MoPilot service offers no credits

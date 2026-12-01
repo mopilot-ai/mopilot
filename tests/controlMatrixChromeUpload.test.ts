@@ -91,6 +91,9 @@ test("CM-Z28: a Codex thread on MoPilot's browsers is told how to tell an upload
   assert.match(UPLOAD_HINT, /`el\.files` reads empty/);
   assert.match(UPLOAD_HINT, /check the input's `value` \(it reads C:\\fakepath\\<file name>/);
   assert.match(UPLOAD_HINT, /troubleshooting about the ChatGPT browser extension does not apply/);
+  // a page that read the files and cleared the input is not a failed upload: retrying would attach the file twice (#5926)
+  assert.match(UPLOAD_HINT, /clear the input \(an empty `value` after that is not a failure\)/);
+  assert.match(UPLOAD_HINT, /before uploading again, or the page gets the file twice/);
   // the user's Chrome through MoPilot's extension, and the in-app browser served to the plugin, say it
   assert.ok(chromeBackendNote('th-1').endsWith(UPLOAD_HINT));
   for (const chrome of [true, false]) assert.ok(inAppBrowserNote('sage', chrome, true).value.endsWith(UPLOAD_HINT));

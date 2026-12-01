@@ -291,13 +291,14 @@ export function summarizeSteps(steps: Step[]) {
   add(withdrawn, withdrawn === 1 ? 'withdrew a suggestion' : `withdrew ${withdrawn} suggestions`, 'tool');
   add(kept, kept === 1 ? 'kept a task here' : `kept ${kept} tasks here`, 'tool');
   add(skills, skills === 1 ? 'loaded a skill' : `loaded ${skills} skills`, 'tool');
-  add(tools, tools === 1 ? 'called a tool' : `called ${tools} tools`, 'tool');
+  // Claude Desktop's words for a tool it has no category for ("Used a tool", "Used 3 tools")
+  add(tools, tools === 1 ? 'used a tool' : `used ${tools} tools`, 'tool');
   add(agents, 'worked with agents', 'agent');
   add(waited ? 1 : 0, waited?.ms ? `waited ${formatDuration(waited.ms)}` : 'waited', 'wait');
   add(monitors, monitors === 1 ? 'started a monitor' : `started ${monitors} monitors`, 'watch');
   add(checkins, checkins === 1 ? 'scheduled a check-in' : `scheduled ${checkins} check-ins`, 'watch');
-  // Claude Desktop's summary of a group with control names no thinking; others keep "thought"
-  add(browser + desktop ? 0 : thoughts, 'thought', 'reasoning');
+  // Claude Desktop names thinking only in a group that did nothing else: "Ran 2 commands", never "Ran 2 commands, thought"
+  add(parts.length ? 0 : thoughts, 'thought', 'reasoning');
   // a group with control folds past four phrases ("…, and 3 more actions"); others list every part, as before
   const text = browser + desktop ? foldPhrases(parts) : parts.map((p) => p.words).join(', ');
   return { text: text ? text[0].toUpperCase() + text.slice(1) : '', icon: icon ?? 'command' };

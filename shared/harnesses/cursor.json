@@ -13,6 +13,7 @@
       {
         "via": "script",
         "command": "curl https://cursor.com/install -fsS | bash",
+        "binDir": "~/.local/bin",
         "os": [
           "darwin",
           "linux"

@@ -9,8 +9,6 @@ import { withPath } from './fixtures/nodeCommand';
 import { captureExternal } from './fixtures/externalUrls';
 import { shootBoth, SYSTEM_THEME } from './fixtures/shoot';
 
-test.skip(process.platform !== 'darwin', 'ACP admission needs sage-mcp on macOS; all three harnesses use the same runner');
-
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-inbox-rail-'));
 const snapshot = path.join(tmp, 'pr.json');
 fs.writeFileSync(snapshot, JSON.stringify({ state: 'MERGED', mergedAt: '2026-11-17T12:00:00Z' }));

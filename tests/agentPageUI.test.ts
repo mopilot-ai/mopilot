@@ -27,6 +27,7 @@ autoMock('src/components/ui/Presence.tsx', 'presence', {
 const { AgentPage } = await import('../src/components/agents/AgentPage.tsx');
 const { FOLD_CLAMP_PX } = await import('../src/components/ui/FoldedText.tsx');
 const T = await import('../src/store/agentThreads.ts');
+const { useSessions } = await import('../src/store/session/useSession.ts');
 
 // the bubble's text measures tall when it holds a long prompt (happy-dom does no layout)
 Object.defineProperty(window.HTMLElement.prototype, 'scrollHeight', {
@@ -74,6 +75,29 @@ test('an agent the chat does not know yet shows Loading', async () => {
   assert.equal(text(v.$('.agent-page-placeholder')), 'Loading…');
   assert.equal(v.$('.agent-page')!.dataset.agent, 'nope');
   await v.unmount();
+});
+
+test('a loaded chat that holds no such agent says so instead of loading forever; one still loading says Loading', async () => {
+  const at = (runtime: any) => setStore({ runtime: { [CHAT]: { turns: [], ...runtime } } });
+  at({ loading: true, loaded: false });
+  const v = await render(page('toolu_unknown'));
+  assert.equal(text(v.$('.agent-page-placeholder')), 'Loading…');
+  await settle(() => at({ loading: false, loaded: true }));
+  assert.equal(text(v.$('.agent-page-placeholder')), "This agent isn't in the loaded chat history");
+  await v.unmount();
+});
+
+test("a resumed nested agent's page: its task names the resuming call, its id (the agent id) names the run", async () => {
+  withRuns(run('A'));
+  T.putAgentItems(CHAT, 'A', [
+    { id: 'n1', type: 'dynamicToolCall', agent: run('toolu_child', { agentId: 'a0000000000000002', prompt: 'Check the lexer' }) },
+  ] as any);
+  const tasks = [{ id: 'a0000000000000002', type: 'local_agent', status: 'running', agentKey: 'toolu_sendmessage' }];
+  useSessions.setState((s) => ({ ...s, sessions: { ...s.sessions, [CHAT]: { tasks } as any } }));
+  const v = await render(page('toolu_sendmessage'));
+  assert.equal(text(v.$('.fold-text')), 'Check the lexer');
+  await v.unmount();
+  useSessions.setState((s) => ({ ...s, sessions: {} }));
 });
 
 test('a running agent: model line, folding prompt, no activity yet, then its transcript and the spark', async () => {

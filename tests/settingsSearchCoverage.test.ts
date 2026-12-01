@@ -38,8 +38,6 @@ const FILES: Record<string, string[]> = {
   'src/components/accounts/settings.tsx': ['accounts'],
   'src/components/harness/Usage.tsx': ['accounts'],
   'src/components/harness/ResetCards.tsx': ['accounts'],
-  'src/components/harness/AllHarnesses.tsx': ['harnesses'],
-  'src/components/harness/OwnMcp.tsx': ['other-harnesses'],
   'src/components/harness/codex/settingsConfig.tsx': ['codex'],
   'src/components/harness/codex/settingsImport.tsx': ['codex'],
   'src/components/harness/claude/parts.tsx': ['claude'],

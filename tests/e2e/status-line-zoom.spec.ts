@@ -13,8 +13,6 @@ import { test, expect, type Harness } from './fixtures/app';
 import { fakeGhBin, PR_URL } from './fixtures/fakeGh';
 import { withPath } from './fixtures/nodeCommand';
 
-test.skip(process.platform !== 'darwin', 'the Claude fake reaches its tools through sage-mcp, which builds only on macOS');
-
 const ROOT = '019c0000-0000-7000-8000-0000000000b1';
 const CHILD = '019c0000-0000-7000-8000-0000000000b2';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'status-line-zoom-'));

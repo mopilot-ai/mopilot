@@ -1,51 +1,15 @@
 // Shared rig for the relay's unit tests: an in-process Postgres (PGlite) with the relay's schema, ES256 account keys that
 // sign tokens the way web/lib/desktop.ts does, a fake socket and a fake clock.
-import { generateKeyPair, SignJWT, exportSPKI } from 'jose';
-import { PGlite } from '@electric-sql/pglite';
-import { migrate } from '../../relay/src/schema.mjs';
 import { Store } from '../../relay/src/store.mjs';
 import { PushService } from '../../relay/src/push.mjs';
 import { Hub } from '../../relay/src/hub.mjs';
 import { DurableStore } from '../../relay/src/durableStore.mjs';
 import { createVerifier } from '../../relay/src/auth.mjs';
 import { laneOf } from '../../relay/src/hosts.mjs';
+import { ISSUER } from '../../scripts/relay-rig.mjs';
 
-export const ISSUER = 'https://code.mopilot.ai';
-
-export async function makeKeys() {
-  const { privateKey, publicKey } = await generateKeyPair('ES256', { extractable: true });
-  const publicPem = await exportSPKI(publicKey);
-  const sign = (
-    userId: string,
-    deviceId: string,
-    o: { kind?: 'phone' | 'desktop'; aud?: string; iss?: string; ttlS?: number; claims?: object } = {},
-  ) =>
-    new SignJWT({ did: deviceId, ...o.claims, ...(o.kind === 'phone' && { dk: 'phone' }) })
-      .setProtectedHeader({ alg: 'ES256' })
-      .setIssuer(o.iss ?? ISSUER)
-      .setAudience(o.aud ?? 'relay')
-      .setSubject(userId)
-      .setIssuedAt()
-      .setExpirationTime(Math.floor(Date.now() / 1000) + (o.ttlS ?? 900))
-      .sign(privateKey);
-  return { privateKey, publicKey, publicPem, sign };
-}
-
-export async function makeDb() {
-  const db: any = new PGlite();
-  await migrate(db as any);
-  const tables = [
-    'relay_pairs',
-    'relay_mailbox',
-    'relay_drops',
-    'relay_push_tokens',
-    'relay_activity_tokens',
-    'relay_revoked_devices',
-    'relay_disabled_accounts',
-    'relay_hosts',
-  ];
-  return { db, reset: () => db.exec(`TRUNCATE ${tables.join(', ')} RESTART IDENTITY CASCADE`) };
-}
+// the database and the account keys are scripts/relay-rig.mjs's, which the acceptance run's test relay uses too
+export { ISSUER, makeDb, makeKeys } from '../../scripts/relay-rig.mjs';
 
 export const AUTH = { publicKeyPem: '', jwksUrl: '', issuer: ISSUER, audience: 'relay', revokeAudience: 'relay-revoke' };
 export const MAILBOX = { ttlMs: 7 * 24 * 3600_000, maxFrames: 100, maxBytes: 1024 * 1024 };

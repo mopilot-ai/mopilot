@@ -213,7 +213,7 @@ export const BlockItem = memo(function BlockItem({
             {/* what the wake reported ("unit (1): success"), marked when it says something went wrong */}
             {item.wake?.detail ? <span className={item.wake.failed ? 'step-exit' : 'step-em'}>: {item.wake.detail}</span> : null}
           </span>
-          {item.kind === 'limit' && threadId && <LimitNoteAction chatId={threadId} />}
+          {item.kind === 'limit' && threadId && <LimitNoteAction chatId={threadId} itemId={item.id} />}
         </div>
       );
     default:

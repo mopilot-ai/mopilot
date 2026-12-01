@@ -16,6 +16,8 @@ export interface NativeAcpDescriptor {
   skillRoots?: string[];
   dataNotes?: string[];
   tested?: string[];
+  /** macOS app bundle names (Antigravity.app) that mean the product is installed though its CLI is not */
+  appBundles?: string[];
   registry?: import('./acpRegistry.mjs').RegistryAgent;
   resumePrefix?: string;
   privacyGateCommand?: string;

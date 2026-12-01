@@ -137,12 +137,17 @@ export interface SessionState {
   questions: import('../acpForm.mjs').AcpQuestion[];
   approvals: SessionApproval[];
   pendingSwitch: PendingSwitch | null;
+  /** The switch main is settling for the message on its way (electron/session/controllerSwitch.cjs); null otherwise. */
+  switching?: PendingSwitch | null;
   /** Auto's last decision for the chat (electron/autoRoute/service.cjs); fallback: the turn ran on the chat's own selection. */
   autoRoute?: AutoRouteDecision | null;
   /** The current harness's ephemeral follow-up for the composer. */
   promptSuggestion: string | null;
-  /** basic tier: what the harness declared for the session */
-  acp: AcpSessionState | null;
+  /**
+   * basic tier: what the harness declared for the session; `key` names the native session (its window-side key) it came
+   * from, absent in state written before it was recorded (shared/acpSessionState.mjs)
+   */
+  acp: (AcpSessionState & { key?: string }) | null;
   /** what the chat's model takes in; null: unknown (computer use then sends a screenshot and the element list) */
   modality: 'image' | 'text' | null;
   /** computer use in this chat (main only): controlling an app, paused because the user took over, or waiting for the desktop */

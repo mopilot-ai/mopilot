@@ -34,7 +34,6 @@ const MARKERS: [row: string, marker: string][] = [
   ['.approval-remote', '.approval-remote > svg'],
   ['.browser-confirm .desktop-access-warning', '.browser-confirm .desktop-access-warning > svg'],
   ['.hrow-warn', '.hrow-warn > svg'],
-  ['.works-item', '.works-mark'],
   ['.menu-item.has-desc', '.menu-item.has-desc .menu-icon'],
 ];
 

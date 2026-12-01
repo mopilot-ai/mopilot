@@ -2133,11 +2133,6 @@
    "zh": "{label} 在工作中退出了。挂着的审批已取消 · 排队的消息还在"
   },
   {
-   "surface": "Basic-tier badge and hover",
-   "en": "Limited · Chat, approvals, computer and browser control work. Goal, plan and review work only if {label} has them. See what's different",
-   "zh": "基础 · 聊天、审批、电脑和浏览器控制都能用；目标、计划和审查只在 {label} 自己有时才能用。查看差异"
-  },
-  {
    "surface": "Basic-tier admission failure (Other harnesses page)",
    "en": "Installed · Can't run in MoPilot · {reason}",
    "zh": "已安装 · 此版本不支持 · {原因}"

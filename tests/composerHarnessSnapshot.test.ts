@@ -141,3 +141,33 @@ for (const harness of ['codex', 'claude'] as const)
       await m.unmount();
     }
   });
+
+test('a switch main is settling keeps the target harness and model until the chat is on it: no frame of the one being left', async () => {
+  const chat = 'acp:opencode:s3';
+  const target = { harness: 'claude', model: 'pending-model' } as any;
+  sess.useSessions.setState((s: any) => ({ sessions: { ...s.sessions, [chat]: { ...EMPTY_SESSION, rev: 1, pendingSwitch: target } } }));
+  let now: { harness: string | null; basic: string | null; family: string; model: string | null } | undefined;
+  function Bar() {
+    const { harness, basic } = useComposerHarness(chat);
+    now = { harness, basic, family: useComposerFamily(chat), model: useEffectiveSelection('claude', chat).modelId };
+    return null;
+  }
+  const m = await mount(h(Bar));
+  try {
+    const pending = { harness: 'claude', basic: null, family: 'claude', model: 'pending-model' };
+    assert.deepEqual(now, pending);
+    // the message leaves: main clears the choice and marks the switch it settles in the same patch (controllerSwitch.cjs)
+    patchCb({ chatId: chat, rev: 2, patch: { pendingSwitch: null, switching: target } });
+    sess.flushSessionPatches();
+    await m.render(h(Bar));
+    assert.deepEqual(now, pending, 'settling: still the target');
+    assert.equal(composerFirstTier(chat), 'claude', 'code outside a render reads the same destination');
+    // the switch fails: main gives the choice back in the patch that ends the mark
+    patchCb({ chatId: chat, rev: 3, patch: { pendingSwitch: target, switching: null } });
+    sess.flushSessionPatches();
+    await m.render(h(Bar));
+    assert.deepEqual(now, pending);
+  } finally {
+    await m.unmount();
+  }
+});

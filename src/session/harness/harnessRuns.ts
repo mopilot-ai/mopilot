@@ -111,6 +111,10 @@ export function refreshInstallTools() {
   native.harnessRuns.tools().then((tools) => useHarnessRuns.setState({ tools }), ignoring('check for npm and Homebrew'));
 }
 
+/** The harness kinds whose vendor app is installed here (macOS), as main last listed them: its CLI may still be missing. */
+export const useAppsFound = () => useHarnessRuns((s) => s.tools?.apps ?? NO_APPS);
+const NO_APPS: readonly string[] = [];
+
 /** The run of `kind` this window shows: the one under way, else its last result. */
 export const useRunOf = (kind: string) => useHarnessRuns((s) => s.runs.find((r) => r.kind === kind) ?? null);
 

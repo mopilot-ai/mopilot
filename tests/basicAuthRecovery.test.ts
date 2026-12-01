@@ -82,6 +82,39 @@ test("a method's own terminal sign-in comes first; one with none signs in over A
   assert.deepEqual(recheckCalls, ['auth kimi oauth']);
 });
 
+test('a harness that names a primary sign-in (Antigravity) signs a chat in with it in the browser, never in the paste-code terminal', async () => {
+  const agy = (o: any = {}) =>
+    harness({
+      id: 'antigravity',
+      label: 'Antigravity',
+      bin: '/bin/agy',
+      login: ['agy', 'acp', '--login'],
+      signIn: { primary: 'oauth-personal' },
+      authMethods: [
+        { id: 'oauth-business', name: 'Log in with Gemini Enterprise' },
+        { id: 'oauth-personal', name: 'Log in with Google' },
+      ],
+      ...o,
+    });
+  fx.state.basicHarnesses = [agy()];
+  authRecovery('acp:antigravity:n1', 'Antigravity: Sign in to Antigravity first')!.signIn();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(called('openPaneTab'), []);
+  assert.deepEqual(recheckCalls, ['auth antigravity oauth-personal'], 'the primary, not the first method listed');
+  // the agent offers none of the named methods: its first one
+  recheckCalls.length = 0;
+  fx.state.basicHarnesses = [agy({ signIn: { primary: 'gone' } })];
+  authRecovery('acp:antigravity:n1', 'Antigravity: Sign in to Antigravity first')!.signIn();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(recheckCalls, ['auth antigravity oauth-business']);
+  // before the agent has said its methods the terminal login is all there is
+  fx.state.basicHarnesses = [agy({ authMethods: [] })];
+  authRecovery('acp:antigravity:n1', 'Antigravity: Sign in to Antigravity first')!.signIn();
+  assert.deepEqual(called('openPaneTab'), [
+    ['terminal', { command: ['/bin/agy', 'acp', '--login'], title: 'Antigravity login', cwd: '/home/ada', signIn: true }],
+  ]);
+});
+
 test("ACP's terminal auth method signs a chat in from the side pane, with the env it asks for", () => {
   const typed = { id: 'login', name: 'Login', type: 'terminal', args: ['--login'], env: { KIMI_X: '1' } };
   fx.state.basicHarnesses = [harness({ authMethods: [{ id: 'oauth', name: 'Browser' }, typed] })];
@@ -139,7 +172,7 @@ test("a chat's sign-in over ACP shows as waiting, with Cancel, while main's sign
   fx.native.acp.cancelSignIn = async (id: string) => (cancels.push(id), true);
   const r = authRecovery(CHAT, SIGNED_OUT)!;
   assert.equal(r.waiting!.text({ basicSignIns: {} } as any), null);
-  assert.equal(r.waiting!.text({ basicSignIns: { kimi: 'oauth' } } as any), 'Waiting for sign-in in the browser…');
+  assert.equal(r.waiting!.text({ basicSignIns: { kimi: 'oauth' } } as any), 'Finish signing in in your browser…');
   // another harness's sign-in is not this chat's
   assert.equal(r.waiting!.text({ basicSignIns: { qwen: 'oauth' } } as any), null);
   r.waiting!.cancel();

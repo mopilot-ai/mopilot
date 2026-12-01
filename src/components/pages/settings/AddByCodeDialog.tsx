@@ -1,4 +1,4 @@
-// Add a device by its code (R2b of #5576, behind host.codePair): the other Mac shows an 8-character code, the person types it here in eight boxes (4 and 4) and it is sent on the eighth; the dialog says how the pairing ends in the main process's own words (electron/host/codePairClient.cjs), with its one fix in place, and on success the safety number both Macs show.
+// Add a device by its code (R2b of #5576, behind host.codePair): the other Mac shows an 8-character code, the person types it here in eight boxes (4 and 4) and it is sent on the eighth; while it waits for the other Mac to allow it shows the safety number to compare there before Allow (#5762); the dialog says how the pairing ends in the main process's own words (electron/host/codePairClient.cjs), with its one fix in place, and on success the safety number both Macs show.
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../ui/Modal';
 import { native } from '../../../lib/native';
@@ -15,7 +15,14 @@ const LENGTH = 8;
 /** What a typed or pasted text gives, as the code's characters in order: upper case, only the code's letters, at most eight. */
 export const codeChars = (text: string) => [...text.toUpperCase()].filter((c) => CODE_ALPHABET.includes(c)).slice(0, LENGTH);
 
-type Phase = { kind: 'enter' } | { kind: 'pairing'; code: string } | { kind: 'ended'; code: string; result: AddByCodeResult };
+type Phase =
+  | { kind: 'enter' }
+  | { kind: 'pairing'; code: string; safety?: string }
+  | { kind: 'ended'; code: string; result: AddByCodeResult };
+
+/** What the status line says while it pairs: before the number, and once the number is there to compare. */
+export const PAIRING = 'Pairing… The other Mac asks the person there to allow it.';
+export const WAITING = 'Waiting for the other Mac to allow it. Check that it shows the same number:';
 
 /** The line under the boxes when a typed character is not one a code uses. */
 export const NOT_IN_CODES = 'Codes don’t use O, I, L, 0 or 1.';
@@ -44,11 +51,20 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
   const send = async (code: string) => {
     pairing.current = true;
     setPhase({ kind: 'pairing', code });
+    // this run's steps only: an id the main process tags them with, so a step of an earlier run never shows here
+    const runId = crypto.randomUUID();
+    const off = native.host.onAddByCodeProgress((e) => {
+      if (e.runId !== runId || e.state !== 'safety' || !e.safety || !open.current) return;
+      // the listener lives only while this run pairs (it goes in the finally below, before the run's end is shown)
+      setPhase({ kind: 'pairing', code, safety: e.safety });
+    });
     let result: AddByCodeResult;
     try {
-      result = await native.host.addByCode(code);
+      result = await native.host.addByCode(code, runId);
     } catch (e) {
       result = { ok: false, code: 'failed', cause: userError(e), fix: { id: 'retry', label: 'Try again' } };
+    } finally {
+      off();
     }
     pairing.current = false;
     // a pairing that ended after the dialog closed still names the number to compare: it is the one check the person must make
@@ -146,9 +162,15 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             {hint && <p className="machine-sheet-lede">{hint}</p>}
-            <p className="machine-sheet-lede" role="status" aria-live="polite">
-              {phase.kind === 'pairing' ? 'Pairing… The other Mac asks the person there to allow it.' : ''}
-            </p>
+            {/* one live region: VoiceOver reads the number with the line that asks to compare it */}
+            <div role="status" aria-live="polite">
+              <p className="machine-sheet-lede">{phase.kind === 'pairing' ? (phase.safety ? WAITING : PAIRING) : ''}</p>
+              {phase.kind === 'pairing' && phase.safety && (
+                <div className="code-safety" role="group" aria-label="Safety number">
+                  {phase.safety}
+                </div>
+              )}
+            </div>
             {ended && !ended.ok && (
               <>
                 <p className="machine-sheet-error" role="alert">

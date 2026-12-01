@@ -60,6 +60,13 @@ const SCHEMA: Record<string, string> = {
   'relay_hosts.secret_hash': 'bytea',
   'relay_hosts.created_at': 'timestamp with time zone',
   'relay_hosts.last_seen_at': 'timestamp with time zone',
+  // MoMo's home link between two Hosts of one account: ids and when it was made
+  'relay_home_links.link_id': 'text',
+  'relay_home_links.user_id': 'text',
+  'relay_home_links.home_host_id': 'text',
+  'relay_home_links.target_host_id': 'text',
+  'relay_home_links.created_by_device': 'text',
+  'relay_home_links.created_at': 'timestamp with time zone',
 };
 
 /** What the people on each side typed and the Mac answered: none of it may ever appear in the relay's store. */

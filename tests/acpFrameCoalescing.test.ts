@@ -15,6 +15,8 @@ beforeEach(async () => {
     onHarnesses() {},
     onSignIns() {},
     signIns: async () => ({}),
+    onUsage() {},
+    usage: async () => ({ readable: [], usage: {} }),
     harnesses: async () => [],
     list: async () => [],
   };

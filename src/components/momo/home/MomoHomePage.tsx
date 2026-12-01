@@ -29,6 +29,8 @@ function usePart<T>(select: (v: MomoView) => T): T {
 
 function Header({ shown }: { shown: string }) {
   const home = usePart((v) => v.home);
+  const tasks = usePart((v) => v.tasks);
+  const linked = usePart((v) => v.linkedMachines);
   const [where, setWhere] = useState(false);
   const problems = usePart((v) => v.problems);
   const stale = useStaleNote();
@@ -50,7 +52,7 @@ function Header({ shown }: { shown: string }) {
             </button>
           ))}
         </nav>
-        <WhereRuns home={home} open={where} onOpen={setWhere} />
+        <WhereRuns home={home} tasks={tasks} linked={linked} open={where} onOpen={setWhere} />
       </div>
       <div className={styles.body} style={{ paddingBottom: 0, flex: 'none' }}>
         <div className={styles.column}>

@@ -15,10 +15,10 @@ const { RpcError, RpcPeer } = require('./acp/rpc.cjs');
 const { AcpAgent, negotiate, spawn, PROTOCOL_VERSION, CLIENT_CAPABILITIES } = require('./acp/agent.cjs');
 const { agentFor, releaseOwn } = require('./acp/launch.cjs');
 const { guardSetting, holdPin } = require('./acp/isolation.cjs');
-const { assertNoInstructions } = require('./instructionFiles.cjs');
+const { assertSessionFolder } = require('./acp/sessionFolder.cjs');
 const { Terminals, readTextFile, writeTextFile, isSageToolCall, allowOnce, guardIsolated, isIsolated } = require('./acp/clientMethods.cjs');
-const { authenticate, loginAgent, signInNeeded } = require('./acp/signin.cjs');
-const { listChats, searchChats } = require('./acp/history.cjs');
+const { authenticate, loginAgent, signInNeeded, planOf } = require('./acp/signin.cjs');
+const { listChats, searchChats, lastSession } = require('./acp/history.cjs');
 const { searchScans } = require('../platform/searchScans.cjs');
 const { register } = require('./acp/ipc.cjs');
 const { applySettings, catalogOf } = require('./acp/settings.cjs');
@@ -45,6 +45,8 @@ const keyOf = (harness, id) => `acp:${harness}:${id}`;
  */
 const { prepareSessionTools, releasePlugins } = require('./acpSessionTools.cjs');
 const { audioEnd, audioHistory } = require('./acp/audio.cjs');
+const hooks = require('./acp/quirkHooks.cjs');
+const { unattended } = require('./acp/unattended.cjs');
 
 class AcpHost extends EventEmitter {
   /**
@@ -189,9 +191,9 @@ class AcpHost extends EventEmitter {
   /** The chat's live session: opened now when it has none (new, or loaded/resumed after a restart). */
   /**
    * @param {string} key
-   * @param {{ cwd?: string, chatId?: string }} [opts]
+   * @param {{ cwd?: string, chatId?: string, note?: string | null }} [opts] note: the chat's instructions, given to a new session as its harness takes them
    */
-  ensure(key, { cwd, chatId } = {}) {
+  ensure(key, { cwd, chatId, note } = {}) {
     const live = this.chats.get(key);
     if (live?.ready) return live.ready;
     const k = parseKey(key);
@@ -211,6 +213,7 @@ class AcpHost extends EventEmitter {
       releasePlugins: /** @type {(() => unknown) | null} */ (null),
       loading: false,
       unattendedAt: 0,
+      note: note ?? null,
     };
     chat.ready = this.open(chat, cwd).catch((cause) => {
       const e = this.authFailed(chat.harness, cause, 'session/new', chat.agent);
@@ -243,7 +246,7 @@ class AcpHost extends EventEmitter {
     this.assertChatCurrent(chat);
     const cwd = prev?.cwd ?? cwdArg;
     if (typeof cwd !== 'string' || !path.isAbsolute(cwd)) throw new Error('This chat has no folder');
-    if (chat.isolated) assertNoInstructions(cwd);
+    assertSessionFolder(this.quirksOf(chat.harness), cwd, !!chat.isolated);
     chat.cwd = cwd;
     const mcpServers = await prepareSessionTools(this, chat, agent, prev);
     this.assertChatCurrent(chat);
@@ -273,7 +276,7 @@ class AcpHost extends EventEmitter {
     const fresh = !chat.sessionId;
     if (fresh) {
       chat.state = null; // a failed load's partial replay belongs to the retired native generation
-      res = await agent.request('session/new', { cwd, mcpServers });
+      res = await hooks.newSession(this, chat, agent, { cwd, mcpServers });
       if (typeof res?.sessionId !== 'string') throw new Error(`${this.label(chat.harness)} didn't return a session`);
       chat.sessionId = res.sessionId;
       this.bindSession(chat, res.sessionId);
@@ -283,6 +286,7 @@ class AcpHost extends EventEmitter {
       throw new Error(`MoPilot can't give ${this.label(chat.harness)} computer and browser control`);
     }
     this.assertChatCurrent(chat);
+    hooks.noteTier(this, chat, res);
     chat.state = {
       ...chat.state,
       modes: res?.modes ?? chat.state?.modes ?? null,
@@ -292,7 +296,7 @@ class AcpHost extends EventEmitter {
     // a new session shows what the harness offers new chats; a new chat starts on the defaults chosen for them
     // (an isolated session is on MoMo's mode instead: not what new chats are offered, nor started on)
     if (!prev && !chat.isolated && this.admission?.acceptsBin?.(chat.harness, agent.command, agent.binaryStamp) !== false)
-      this.admission?.noteCatalog?.(chat.harness, catalogOf(chat.state));
+      this.admission?.noteCatalog?.(chat.harness, catalogOf(chat.state), planOf(res));
     const failed = await this.reapplySettings(chat, prev || chat.isolated ? null : (this.defaultsOf(chat.harness) ?? {}));
     if (chat.isolated) await holdPin(this, chat, this.quirksOf(chat.harness).isolation.mode);
     this.assertChatCurrent(chat);
@@ -316,10 +320,8 @@ class AcpHost extends EventEmitter {
   }
 
   /** The newest session record in a chat's transcript, read without blocking the main process. */
-  async lastSession(key) {
-    const recs = await this.items.readAsync(key);
-    for (let i = recs.length - 1; i >= 0; i--) if (recs[i].t === 'session') return recs[i];
-    return null;
+  lastSession(key) {
+    return lastSession(this.items, key);
   }
 
   /* -- turns -------------------------------------------------------- */
@@ -346,7 +348,14 @@ class AcpHost extends EventEmitter {
     this.items.append(chat.key, { t: 'end', turnId: run.turnId, stopReason: reason, ...why, at: this.now() });
     // a finished turn is on disk now, not at the next batch
     void this.items.flush?.(chat.key);
-    const end = { key: chat.key, kind: 'turnEnd', turnId: run.turnId, stopReason: reason, ...why };
+    const end = {
+      key: chat.key,
+      kind: 'turnEnd',
+      turnId: run.turnId,
+      stopReason: reason,
+      ...why,
+      ...hooks.endFields(this, chat, run, cancel, why.error),
+    };
     // usage: what the agent's prompt response counted, for the request ledger (electron/ledger/acpTap.cjs)
     this.emitEvent(usage ? { ...end, usage } : end);
     if (chat.retireAfterTurn && this.chats.get(chat.key) === chat) this.close(chat.key);
@@ -424,17 +433,7 @@ class AcpHost extends EventEmitter {
    * and tell the user once.
    */
   unattended(chat, reason) {
-    const now = this.now();
-    if (now - chat.unattendedAt < 1000) return;
-    const first = !chat.unattendedAt;
-    chat.unattendedAt = now;
-    chat.agent.notify('session/cancel', { sessionId: chat.sessionId });
-    this.emitEvent({ key: chat.key, kind: 'unattended', reason });
-    if (first)
-      this.notifyFn('approval', chat.chatId, {
-        title: `${this.label(chat.harness)} tried to work on its own`,
-        body: 'It was stopped. Send a message to continue.',
-      });
+    unattended(this, chat, reason);
   }
 
   /* -- what the agent sends ----------------------------------------- */

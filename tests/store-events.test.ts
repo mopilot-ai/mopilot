@@ -448,7 +448,7 @@ test('errors, retries, account and config notices (a sign-in ending: tests/codex
   note('model/rerouted', {});
   assert.deepEqual(
     st().toasts.map((t) => t.text),
-    ['Signed in', 'Context compacted', 'Model rerouted to mini', 'Model rerouted to another model'],
+    ['Context compacted', 'Model rerouted to mini', 'Model rerouted to another model'],
   );
   let fired = 0;
   (globalThis as any).window.addEventListener('skills-changed', () => fired++);

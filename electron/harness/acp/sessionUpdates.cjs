@@ -1,7 +1,9 @@
 // Native ACP updates keep each session's settings current, then record and publish its live turn.
 const { acpStateUpdate } = require('../../../shared/acpSessionState.mjs');
 const { isForeignSageCall } = require('./clientMethods.cjs');
+const { FOREIGN_REFUSAL, STALE_REFUSAL, isStaleOwnCall } = require('./staleServers.cjs');
 const { acpPromptSuggestion } = require('./promptSuggestions.cjs');
+const hooks = require('./quirkHooks.cjs');
 function recordSessionUpdate(host, chat, update, meta) {
   if (!update || typeof update !== 'object') return;
   const normalize = host.quirksOf(chat.harness)?.normalizeUpdate;
@@ -29,12 +31,18 @@ function recordSessionUpdate(host, chat, update, meta) {
   if (kind === 'current_mode_update' && !chat.reapplying && typeof update.currentModeId === 'string')
     host.items.append(chat.key, { t: 'mode', modeId: update.currentModeId, at: host.now() });
   // the model reached for another chat's MoPilot tool server (an agent that shares MCP servers across sessions,
-  // #2311, #2302): the turn is stopped, and the call shows as refused rather than as this chat's own
+  // #2311, #2302): the turn is stopped, and the call shows as refused rather than as this chat's own. A name this chat's own
+  // earlier session had (a reopened or switched-back chat's model repeating its history) is only shown as failed: the agent
+  // has no such tool now, and nothing of another chat was reached (#5919)
   if (kind === 'tool_call' && isForeignSageCall(update, chat.serverName)) {
-    host.cancel(chat.key);
-    update = { ...update, status: 'failed', rawOutput: "Refused: this tool belongs to another chat's MoPilot session." };
+    const stale = isStaleOwnCall(update, chat);
+    if (!stale) host.cancel(chat.key);
+    update = { ...update, status: 'failed', rawOutput: stale ? STALE_REFUSAL : FOREIGN_REFUSAL };
   }
-  const turnId = chat.prompting?.turnId ?? null;
+  const quirks = host.quirksOf(chat.harness);
+  hooks.noteReply(quirks, chat, update, host.now());
+  // a reply that comes after its turn ended (a harness's schedule or subagent) joins the turn it belongs to
+  const turnId = hooks.turnOf(quirks, chat, update);
   if (!turnId && (kind === 'tool_call' || kind === 'tool_call_update')) host.unattended(chat, 'tool call');
   host.items.appendUpdate(chat.key, { t: 'update', turnId, update, at: host.now() });
   host.emitEvent({ key: chat.key, kind: 'update', turnId, update });

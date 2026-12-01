@@ -136,11 +136,11 @@ const forward = (/** @type {Params} */ params, args) =>
  * The functions a declaration describes, over the renderer's ipcRenderer (and webUtils).
  * @param {BridgeSpec} spec
  * @param {{ ipcRenderer: any, webUtils: any }} electron
+ * @param {Map<string, unknown>} [owners] the document's leases by owner channel: one per channel for the whole bridge, shared by every namespace (a second lease on a channel ends the first, and with it every call the first namespace makes)
  * @returns {Record<string, any>}
  */
-function buildApi(spec, electron) {
+function buildApi(spec, electron, owners = new Map()) {
   const { ipcRenderer, webUtils } = electron;
-  const owners = new Map();
   /** @param {BridgeMethod} m */
   const build = (m) => {
     switch (m.kind) {
@@ -171,7 +171,7 @@ function buildApi(spec, electron) {
   };
   /** @type {Record<string, any>} */
   const api = {};
-  for (const [name, v] of Object.entries(spec)) api[name] = isMethod(v) ? build(v) : buildApi(v, electron);
+  for (const [name, v] of Object.entries(spec)) api[name] = isMethod(v) ? build(v) : buildApi(v, electron, owners);
   return api;
 }
 

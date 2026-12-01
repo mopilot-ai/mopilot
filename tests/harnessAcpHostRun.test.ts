@@ -15,6 +15,8 @@ beforeEach(async () => {
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();

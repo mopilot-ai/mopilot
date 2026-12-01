@@ -48,10 +48,6 @@ export function ImportSection() {
   const imported = prefs.importedSources ?? [];
   return (
     <>
-      <p className="settings-sub settings-lead">
-        Bring setup, projects, and chats from other AI apps into Codex. Claude Code already reads ~/.claude, so there is nothing to import
-        for it.
-      </p>
       <Group title="Automatic sync to Codex">
         <Row title="Keep imports in sync" desc="Automatically sync new and updated content from connected sources">
           <Toggle on={prefs.importSync} onChange={(v) => setPrefs({ importSync: v })} />
@@ -69,7 +65,7 @@ export function ImportSection() {
           </button>
         </Row>
       </Group>
-      <Group title="Import to Codex" desc="Detected setup that can be added to Codex">
+      <Group title="Import to Codex">
         {items === null && (
           <Row title="Checking for imports">
             <Spinner size={14} />

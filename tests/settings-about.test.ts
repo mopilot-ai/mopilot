@@ -298,7 +298,11 @@ test('codex runtime: one version row in plain words, its installs in a menu, ano
   // no version found for that binary: the running app server's; then how it was installed; the path only on hover
   assert.equal(text(cli.querySelector('.settings-row-desc')), '1.2.3 · Homebrew');
   assert.equal(cli.querySelector('.cli-line')!.getAttribute('title'), '/opt/homebrew/bin/codex');
-  assert.equal(host.querySelectorAll('.settings-row-title').length, 3, 'no CLI location row: Version, Settings folder, Restart');
+  assert.deepEqual(
+    [...host.querySelectorAll('.settings-row-title')].map((e) => text(e)),
+    ['Version', 'Settings folder', 'config.toml', 'Restart Codex'],
+    'no CLI location row; config.toml is a row like the folder',
+  );
   await click(button(cli, 'Codex CLI options'));
   assert.equal(text(cli.querySelector('.menu header')), '2 installs found');
   assert.deepEqual(options(cli), ['1.0 · Bundled with ChatGPT.app', 'Version unknown · Homebrew', 'Show in Finder', 'Choose another…']);
@@ -323,6 +327,10 @@ test('codex runtime: one version row in plain words, its installs in a menu, ano
   assert.equal(text(row(host, 'Settings folder').querySelector('.settings-row-desc')), '~/.codex');
   await click(button(row(host, 'Settings folder'), 'Open'));
   assert.deepEqual(calls.at(-1), ['shell.openPath', '/Users/me/.codex']);
+  // the path on one line, whole on hover
+  assert.equal(row(host, 'Settings folder').querySelector('.cli-line')!.getAttribute('title'), '/Users/me/.codex');
+  await click(button(row(host, 'config.toml'), 'Open'));
+  assert.deepEqual(calls.at(-1), ['shell.openPath', '/Users/me/.codex/config.toml']);
   await click(button(row(host, 'Restart Codex'), 'Restart'));
   await flush();
   assert.deepEqual(calls.slice(-2), [['codex.restart'], ['reload']]);
@@ -367,6 +375,7 @@ test('codex runtime with one install: no install list; its own version when the 
   assert.deepEqual(calls.slice(-2), [['codex.restart'], ['reload']]);
   const before = calls.length;
   await click(button(row(host, 'Settings folder'), 'Open'));
+  await click(button(row(host, 'config.toml'), 'Open'));
   assert.equal(calls.length, before);
   await unmount();
   // the version found for that binary, whole, over the server's shortened one

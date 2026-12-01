@@ -78,6 +78,18 @@ test('permission options as given: first allow is primary, first reject is Deny,
     { optionId: 'reject-once', name: 'Reject', kind: 'reject_once' },
   ]);
   assert.deepEqual(d.more, []);
+  // every harness's plain choices read the same, whatever it names them; a name that says more is kept
+  const e = permissionChoices([
+    { optionId: 'a', name: 'Yes', kind: 'allow_once' },
+    { optionId: 'b', name: 'Allow in this chat', kind: 'allow_always' },
+    { optionId: 'c', name: 'No', kind: 'reject_once' },
+    { optionId: 'd', name: '', kind: 'reject_always' },
+  ]);
+  assert.equal(e.primary.label, 'Allow once');
+  assert.deepEqual(
+    e.more.map((m) => m.label),
+    ['Allow in this chat', 'Deny always'],
+  );
   // no reject option: Deny cancels the request
   assert.deepEqual(permissionChoices([{ optionId: 'ok', name: 'OK', kind: 'allow_once' }]).deny, { optionId: null });
 });
@@ -93,4 +105,17 @@ test('non-array ACP tool content cannot break the card, and valid blocks survive
     '/repo',
   );
   assert.equal(item.aggregatedOutput, 'Kept');
+});
+
+test('a permission option without a name is labelled by its kind, or by its id when the kind has no label', () => {
+  const c = permissionChoices([
+    { optionId: 'a', kind: 'allow_once' },
+    { optionId: 'custom-id', kind: 'something_else' },
+    { optionId: 'r', name: 'Nope', kind: 'reject_once' },
+  ] as any);
+  assert.equal(c.primary.label, 'Allow once');
+  assert.deepEqual(
+    c.more.map((m) => m.label),
+    ['custom-id'],
+  );
 });

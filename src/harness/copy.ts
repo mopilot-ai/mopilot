@@ -121,9 +121,6 @@ export const COPY = {
   harness: {
     /** Harness exited midway */
     exitedMidway: '{label} quit while working. Pending approvals were cancelled · Your queued messages are kept', // {label} 在工作中退出了。挂着的审批已取消 · 排队的消息还在
-    /** Basic-tier badge and hover */
-    basicBadge:
-      "Limited · Chat, approvals, computer and browser control work. Goal, plan and review work only if {label} has them. See what's different", // 部分功能 · 聊天、审批、电脑和浏览器控制都能用；目标、计划和审查只在 {label} 自己有时才能用。查看差异
     /** Basic-tier admission failure (Other harnesses page) */
     admissionFailed: `${ADMISSION_FAILURE} · {reason}`,
     /** Admission failure reason · tool injection */

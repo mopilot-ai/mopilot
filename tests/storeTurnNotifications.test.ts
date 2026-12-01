@@ -117,7 +117,7 @@ test('turn started and completed: pending turns get their id, unread when off sc
   mock.timers.tick(2500);
   assert.deepEqual(
     st().toasts.map((t) => t.text),
-    ['Codex limit reached. You can switch to Claude Code and continue in this chat.'],
+    ['Codex limit reached. Switch harness to continue in this chat.'],
   );
 });
 

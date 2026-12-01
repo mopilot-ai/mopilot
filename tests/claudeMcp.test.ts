@@ -154,7 +154,7 @@ test('Claude connectors open their account settings, refresh on return, and show
   window.dispatchEvent(new Event('focus'));
   await flush();
   assert.deepEqual(calls.at(-1), ['reload']);
-  await click(byText(r.host, 'button', 'Refresh status'));
+  await click(byText(r.host, 'button', 'Refresh'));
   open = async () => {
     throw new Error('browser blocked');
   };

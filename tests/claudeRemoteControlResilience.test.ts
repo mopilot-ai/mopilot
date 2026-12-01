@@ -38,7 +38,7 @@ test('the network going shows the link as offline, and its return reconnects to 
   assert.equal(enables(s).length, 1);
   w.net.up = true;
   await rc.tick();
-  assert.deepEqual(enables(s).at(-1), [true, 'project', { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]);
+  assert.deepEqual(enables(s).at(-1), [true, undefined, { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]);
   assert.equal(rc.view(s).state, 'on');
   assert.equal(rc.view(s).error, null);
 });
@@ -77,7 +77,7 @@ test('a connect that fails while the network is down waits for it; with the netw
   s.q.answer = () => link('a');
   await rc.tick();
   assert.equal(rc.view(s).state, 'on');
-  assert.deepEqual(enables(s).at(-1), [true, 'project', { keepSessionOnExit: true }]);
+  assert.deepEqual(enables(s).at(-1), [true, undefined, { keepSessionOnExit: true }]);
   const t = session();
   t.q.answer = rejecting('something odd');
   const e = await rc.set(t, true);

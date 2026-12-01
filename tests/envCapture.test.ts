@@ -229,3 +229,66 @@ test('childEnv on Windows is this env as strings, without unset values or PATH w
 test('which skips empty PATH entries', () => {
   assert.equal(env.which('definitely-not-a-binary-xyz', '::/nonexistent-dir', 'darwin'), null);
 });
+
+test('refresh: reads the login shell again, so a PATH edit made since launch is taken; a shell that fails keeps the snapshot', async () => {
+  delete require.cache[envPath];
+  const fresh = require(envPath);
+  const answer = (env: string | null) => () => {
+    const p = fakeProc();
+    queueMicrotask(() => {
+      if (env != null) p.stdout.emit('data', Buffer.from(`${fresh.MARKER}\0${env}`));
+      p.emit('close', env == null ? 1 : 0);
+    });
+    return p;
+  };
+  assert.equal(await fresh.init({ shell: '/bin/sh', env: {}, spawnFn: answer('PATH=/old\0') }), true);
+  assert.equal(fresh.loginPath('darwin'), '/old');
+  // the installer's profile line is on PATH the second time
+  assert.equal(
+    await fresh.refresh({ shell: '/bin/sh', env: {}, spawnFn: answer('PATH=/home/u/.opencode/bin:/old\0CLAUDE_CODE_USE_BEDROCK=1\0') }),
+    true,
+  );
+  assert.equal(fresh.loginPath('darwin'), '/home/u/.opencode/bin:/old');
+  assert.deepEqual(fresh.cloudVars(), { CLAUDE_CODE_USE_BEDROCK: '1' });
+  assert.deepEqual(fresh.status(), { captured: true, error: null });
+  // a shell that does not answer changes nothing
+  assert.equal(await fresh.refresh({ shell: '/bin/sh', env: {}, spawnFn: answer(null) }), false);
+  assert.equal(fresh.loginPath('darwin'), '/home/u/.opencode/bin:/old');
+  // asks made while one is under way share it
+  let runs = 0;
+  const counted = () => {
+    runs++;
+    return answer('PATH=/new\0')();
+  };
+  const [a, b] = await Promise.all([
+    fresh.refresh({ shell: '/bin/sh', env: {}, spawnFn: counted }),
+    fresh.refresh({ shell: '/bin/sh', env: {}, spawnFn: counted }),
+  ]);
+  assert.deepEqual([a, b, runs], [true, true, 1]);
+  assert.equal(fresh.loginPath('darwin'), '/new');
+});
+
+test('Windows: refresh asks no shell unless a spawnFn is given', async (t) => {
+  const orig = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  delete require.cache[envPath];
+  let win: any;
+  try {
+    win = require(envPath);
+  } finally {
+    Object.defineProperty(process, 'platform', orig);
+    delete require.cache[envPath];
+  }
+  t.after(() => delete require.cache[envPath]);
+  assert.equal(await win.refresh(), false);
+  // given a spawnFn (a test's), Windows asks it like any other platform
+  const asked = () => {
+    const p = fakeProc();
+    queueMicrotask(() => {
+      p.stdout.emit('data', Buffer.from(`${win.MARKER}\0PATH=C:\\tools\0`));
+      p.emit('close', 0);
+    });
+    return p;
+  };
+  assert.equal(await win.refresh({ shell: 'cmd.exe', env: {}, spawnFn: asked }), true);
+});

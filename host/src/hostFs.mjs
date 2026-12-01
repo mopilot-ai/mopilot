@@ -157,7 +157,40 @@ export function createHostFs({ roots, home = os.homedir(), fsp = fs.promises, de
     return { path: dir, roots: rs, entries };
   }
 
-  return { roots: realRoots, resolve, requireDirectory, existingDirectory, list, deniedUnder, refuseDenied };
+  /**
+   * Whether a path is one this Host shares: inside its roots by real path (a link or `..` is followed; a folder that is gone is judged where it was), compared as the roots are on this system, and not in a folder it denies. Never throws: a folder it cannot judge is not shared.
+   * @param {string} p
+   */
+  async function shares(p) {
+    try {
+      // a folder that is gone is judged where it was: its nearest folder that exists, by real path, with the rest of its name after
+      /** @type {string[]} */
+      const chain = [];
+      for (let d = path.resolve(p); !chain.includes(d); d = path.dirname(d)) chain.push(d);
+      let real = /** @type {string} */ (chain[0]);
+      for (const [i, d] of chain.entries()) {
+        try {
+          real = path.join(
+            await fsp.realpath(d),
+            ...chain
+              .slice(0, i)
+              .reverse()
+              .map((x) => path.basename(x)),
+          );
+          break;
+        } catch {
+          // this one is gone: its parent is tried
+        }
+      }
+      if (!(await realRoots()).some((r) => isInside(fold(r), fold(real)))) return false;
+      await refuseDenied(real);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return { roots: realRoots, shares, resolve, requireDirectory, existingDirectory, list, deniedUnder, refuseDenied };
 }
 
 /**

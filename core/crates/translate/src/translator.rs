@@ -8,7 +8,7 @@ use crate::blocks::block_text;
 use crate::compaction::is_compact_command;
 use crate::emit::{Emit, Item, TurnId};
 use crate::ordered::Ordered;
-use crate::reads::{at, first, is, string, text_of, text_or_empty};
+use crate::reads::{at, first, is, status_of, string, text_of, text_or_empty};
 use crate::stop::{acp_stop, Note, Stop};
 use crate::stream::{message_item, thought_item, Kind, Stream};
 use crate::tools::tool_item;
@@ -59,6 +59,23 @@ fn plan_steps(entries: Option<&Value>) -> Result<Value, Thrown> {
         Ok(Value::Object(Object::of([("step", text), ("status", Value::text(status))])))
     };
     entries.iter().map(step).collect::<Result<Vec<_>, _>>().map(Value::Array)
+}
+
+/// A to-do list an agent keeps with a tool of its own (opencode's `todowrite`, claude-agent-acp's TodoWrite): Claude Code's
+/// TodoWrite, which the chat shows as the turn's plan, not as a tool row. It is known by its name only: another tool may
+/// take a `todos` list too.
+fn is_todo_call(tc: &Object) -> bool {
+    let name = given(at(tc.get("_meta"), "toolName")).or(given(tc.get("name"))).or(given(tc.get("title")));
+    string(name).is_some_and(|name| name.lossy().eq_ignore_ascii_case("todowrite"))
+}
+
+/// A finished call's run time, as Claude Code's rows show it: from when it was first seen to now, when that is known.
+fn timed(item: &mut Item, started: Option<f64>, now: f64) {
+    let Some(started) = started.filter(|started| now > *started) else { return };
+    let Some(item) = item.plain_mut() else { return };
+    if is(item.get("type"), "commandExecution") || is(item.get("type"), "mcpToolCall") {
+        item.set("durationMs", Value::Number((now - started).round()));
+    }
 }
 
 /// An update's fields onto a call's. `__proto__` is left out: in JS an assignment of it changed the object's prototype, not
@@ -131,6 +148,10 @@ pub struct Translator {
     pub turn_id: TurnId,
     pub(crate) stream: Option<Stream>,
     tools: Ordered<Object>,
+    /// when each running call was first seen, for its run time
+    started: HashMap<Text, f64>,
+    /// a to-do call's merged state, by id: it shows as the turn's plan, never as an item
+    todos: HashMap<Text, Object>,
     /// sub-agent calls by tool call id
     agents: HashMap<Text, Agent>,
     /// a sub-agent's own call id, and that sub-agent's call id
@@ -146,6 +167,9 @@ pub struct Translator {
     autos: u64,
     /// `Date.now()` as the caller read it
     pub now: f64,
+    /// the time a transcript's record says it happened, while it is replayed (a replay runs at `now` 0); NaN for a record
+    /// that says none, which times nothing
+    pub(crate) at: Option<f64>,
     pub out: Vec<Emit>,
 }
 
@@ -159,6 +183,8 @@ impl Translator {
             turn_id: Some(Value::Null),
             stream: None,
             tools: Ordered::default(),
+            started: HashMap::new(),
+            todos: HashMap::new(),
             agents: HashMap::new(),
             nested_of: HashMap::new(),
             count: 0,
@@ -168,6 +194,7 @@ impl Translator {
             auto,
             autos: 0,
             now: 0.0,
+            at: None,
             out: Vec::new(),
         }
     }
@@ -253,11 +280,40 @@ impl Translator {
             return Ok(());
         }
         self.close_stream();
+        if self.todo(&u, call, tid.clone())? {
+            return Ok(());
+        }
         if call {
             self.tool_call(u, tid)
         } else {
             self.tool_call_update(&u, tid)
         }
+    }
+
+    /// The clock a call's run time is read on: a replayed record's own time, else now.
+    fn clock(&self) -> f64 {
+        self.at.unwrap_or(self.now)
+    }
+
+    /// A to-do call's update as the turn's plan; whether it was one. Its first call can come before its input does, so the
+    /// call is known by its name too, and a list it has not sent yet shows nothing.
+    fn todo(&mut self, update: &Object, call: bool, turn: TurnId) -> Result<bool, Thrown> {
+        let id = text_of(update.get("toolCallId"))?;
+        let held = if call { None } else { self.todos.get(&id) };
+        // what the update says of itself decides a call this has not taken for one: every other update costs no copy
+        if held.is_none() && (!is_todo_call(update) || self.tools.get(&id).is_some()) {
+            return Ok(false);
+        }
+        let mut tc = held.cloned().unwrap_or_else(|| Object::of([("toolCallId", Value::String(id.clone()))]));
+        merge(&mut tc, update);
+        // a list it can't read (a null entry) shows nothing, rather than failing each of the call's updates
+        if let Some(todos @ Value::Array(_)) = at(tc.get("rawInput"), "todos") {
+            if let Ok(plan) = plan_steps(Some(todos)) {
+                self.out.push(Emit::Plan { turn, plan });
+            }
+        }
+        self.todos.insert(id, tc);
+        Ok(true)
     }
 
     fn tool_call(&mut self, tc: Object, turn: TurnId) -> Result<(), Thrown> {
@@ -266,7 +322,11 @@ impl Translator {
         let item = item_of(&mut self.agents, &self.thread, &self.cwd, &tc, &turn)?;
         let running = item.in_progress();
         self.emit_item(running, turn, item);
-        if !running {
+        // a call is held until it says it is done: a web item has no status of its own, and its last update may not repeat
+        // what it is
+        if status_of(&tc) == "inProgress" {
+            self.started.insert(id, self.clock());
+        } else {
             self.tools.delete(&id);
         }
         Ok(())
@@ -278,15 +338,19 @@ impl Translator {
         let seen = known.is_some();
         let mut tc = known.cloned().unwrap_or_else(|| Object::of([("toolCallId", Value::String(id.clone()))]));
         merge(&mut tc, update);
-        let item = item_of(&mut self.agents, &self.thread, &self.cwd, &tc, &turn)?;
-        if item.in_progress() {
+        let mut item = item_of(&mut self.agents, &self.thread, &self.cwd, &tc, &turn)?;
+        if !seen {
+            self.started.insert(id.clone(), self.clock());
+        }
+        let running = item.in_progress();
+        if status_of(&tc) == "inProgress" {
             self.tools.set(id, tc);
-            // a later update can change the card (a diff arrives): the item is replaced in place
-            self.emit_item(!seen, turn, item);
         } else {
             self.tools.delete(&id);
-            self.emit_item(false, turn, item);
+            timed(&mut item, self.started.remove(&id), self.clock());
         }
+        // a later update can change the card (a diff arrives): the item is replaced in place
+        self.emit_item(running && !seen, turn, item);
         Ok(())
     }
 
@@ -301,6 +365,7 @@ impl Translator {
         tc.set("status", Value::text(if status == "completed" { "completed" } else { "failed" }));
         tc.set("cancelled", Value::Bool(interrupted));
         let mut item = item_of(&mut self.agents, &self.thread, &self.cwd, &tc, turn)?;
+        timed(&mut item, self.started.remove(&id), self.clock());
         // Stop cut it off: the chat reads "Interrupted" on it rather than a failure (a sub-agent already reads "stopped")
         if interrupted && !self.agents.contains_key(&id) {
             item.mark_cut_off();
@@ -331,6 +396,8 @@ impl Translator {
             }
         }
         self.tools.clear();
+        self.started.clear();
+        self.todos.clear();
         // a reply cut off or a usage limit says so in the chat (its id is the turn's, so a replay shows the same note)
         if let Some(note) = stopped.note {
             match text_of(turn.as_ref()) {

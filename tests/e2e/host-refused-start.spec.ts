@@ -8,7 +8,6 @@ import { test, expect } from './fixtures/app';
 import { send } from './fixtures/mm3Journey';
 import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
 const HOME = os.homedir();

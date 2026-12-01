@@ -3,14 +3,12 @@
 // installed after, as a short list with where to get them.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import { useEffect, useState } from 'react';
-import { savedDefaultHarness } from '../../../store/chats';
 import { useStore } from '../../../store/core';
 import { SIGNIN_WAITING, recheckBasic, useFreshBasics, type BasicHarness } from '../../../session/harness/acp';
 import { harnessInfo } from '../../../harness/registry';
 import { openLink } from '../../../session/open';
-import { BasicBadge, BasicHarnessIcon } from '../../harnessPicker/HarnessPicker';
+import { BasicHarnessIcon } from '../../harnessPicker/HarnessPicker';
 import { BinPathRow, Group, Row } from '../Settings';
-import { NewChatsUseRow } from '../../harness/AllHarnesses';
 import type { HarnessKind } from '../../../harness/adapter';
 import { ChevronDown, ChevronUp, Spinner } from '../../ui/icons';
 import { HarnessVersionRow } from '../../harness/HarnessVersionRow';
@@ -22,10 +20,8 @@ import { InstallLines } from '../../harness/InstallLines';
 import { HarnessVersionLine } from '../../harness/HarnessVersionLine';
 import { UpdatePill, useHarnessUpdate } from '../../harness/HarnessUpdate';
 import { checkHarnessUpdates } from '../../../harness/harnessUpdates';
-import { WhatWorks } from '../../harness/WhatWorks';
-import { basicAccountView } from '../../../harness/accountView';
 import { OwnMcpSettings } from '../../harness/OwnMcp';
-import { useBasicHarness } from '../../harness/basic/useBasicHarness';
+import { OPTIONAL_NOTE, useBasicHarness } from '../../harness/basic/useBasicHarness';
 import { BasicHarnessPage } from '../../harness/basic/Page';
 import { RegistryAgents } from '../../harness/RegistryAgents';
 import { DIRECTORY_PATH } from '../../../lib/registryCopy';
@@ -36,12 +32,10 @@ const AVAILABLE_SHOWN = 4;
 /** An installed basic harness on the list: one line with its state and what it needs, opening onto its details. */
 function InstalledRow({ h }: { h: BasicHarness }) {
   const [open, setOpen] = useState(false);
-  const { label, tone, desc, methods, waiting, signInButtons, loginTerm } = useBasicHarness(h);
+  const { label, tone, desc, methods, waiting, signInButtons, loginTerm, optional } = useBasicHarness(h);
   const manual = useStore((s) => s.prefs.acpBins?.[h.id]);
   const info = harnessInfo(`acp:${h.id}`);
-  const saved = useStore((s) => savedDefaultHarness(s));
   const kind: HarnessKind = `acp:${h.id}`;
-  const isDefault = saved === kind;
   // An update is offered only when the version check found one.
   const u = useHarnessUpdate(kind, h.label);
   return (
@@ -53,7 +47,6 @@ function InstalledRow({ h }: { h: BasicHarness }) {
             {h.label}
             <span className={`harness-dot ${tone}`} />
             <span className="basic-row-state">{label}</span>
-            {h.state === 'admitted' && <BasicBadge id={h.id} />}
           </div>
           <div className={h.state === 'signin' ? 'basic-row-desc full' : 'basic-row-desc'} data-harness-status={h.id}>
             {waiting ? (
@@ -87,18 +80,13 @@ function InstalledRow({ h }: { h: BasicHarness }) {
       </div>
       {open && (
         <div className="basic-row-details">
-          {(h.state === 'admitted' || isDefault) && (
-            // one choice for every harness, as on All harnesses (#1880)
-            <NewChatsUseRow own={kind} />
-          )}
           {h.state !== 'signin' && !waiting && (
             // its account is its own, whichever state it is in; the ways it signs in, when it has any
-            <Row title="Account" desc={basicAccountView(h).managedNote}>
+            <Row title="Account" desc={optional ? OPTIONAL_NOTE : undefined}>
               {methods && signInButtons(false)}
             </Row>
           )}
           {h.state !== 'missing' && <OwnMcpSettings harness={h.id} />}
-          {h.state === 'admitted' && <WhatWorks kind={kind} label={h.label} inline />}
           <HarnessVersionRow
             managed={!!h.descriptor?.registry}
             kind={kind}
@@ -195,9 +183,6 @@ export function OtherHarnesses({ harnessId }: { harnessId?: string }) {
   }
   return (
     <div className="other-harnesses">
-      <p className="settings-lead">
-        Each agent signs in and bills on its own; available tools and features depend on the agent and this computer.
-      </p>
       <RegistryAgents />
       {installed.length > 0 && (
         <Group title="Installed">

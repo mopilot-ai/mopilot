@@ -72,3 +72,18 @@ div.signin-waiting {
   margin-top: 8px;
   font-size: var(--fs-small);
 }
+/* the other ways an agent signs in, named as links on their own line under its one button (no More menu) */
+.signin-others {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: var(--fs-small);
+}
+.hs-list > .signin-others {
+  justify-content: flex-end;
+}
+/* a sign-in on the card of the install that led to it */
+.install-signin {
+  margin-top: 8px;
+}

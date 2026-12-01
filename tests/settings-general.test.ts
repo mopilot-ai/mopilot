@@ -410,8 +410,8 @@ test('shortcuts show bindings, record a new combo, ignore modifiers, and can be 
   assert.equal(text(row(host, 'New chat').querySelector('kbd')), '[⌘M]');
   assert.equal(text(row(host, 'Search chats').querySelector('.settings-value')), 'Unassigned');
   assert.equal(row(host, 'Search chats').querySelectorAll('button').length, 2);
-  assert.equal(text(row(host, 'Open in new window').querySelector('.settings-value')), 'Unassigned');
-  assert.equal(text(row(host, 'Toggle sidebar').querySelector('kbd')), '[⌘B] / [⇧⌘S]');
+  const bar = row(host, 'Toggle sidebar');
+  assert.deepEqual([text(bar.querySelector('kbd')), bar.querySelector('.settings-row-desc')], ['[⌘B] / [⇧⌘S]', null]);
   await setValue(host.querySelector('.shortcuts-search input')!, 'TOGGLE S');
   assert.deepEqual([...host.querySelectorAll('.settings-row-title')].map(text), ['Toggle sidebar']);
   await setValue(host.querySelector('.shortcuts-search input')!, '');

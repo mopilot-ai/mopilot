@@ -77,6 +77,18 @@ export const STATEMENTS = [
     last_seen_at timestamptz
   )`,
   'CREATE INDEX IF NOT EXISTS relay_hosts_user ON relay_hosts (user_id, owner_device_id)',
+  // MoMo's home link (#5474): which Host (the home) may reach which other Host of the same account, under a pair-shaped id its
+  // frames carry. Ids and timestamps only; a Host that goes (revoked, re-bound, purged) takes its links with it
+  `CREATE TABLE IF NOT EXISTS relay_home_links (
+    link_id text PRIMARY KEY,
+    user_id text NOT NULL,
+    home_host_id text NOT NULL REFERENCES relay_hosts (host_id) ON DELETE CASCADE,
+    target_host_id text NOT NULL REFERENCES relay_hosts (host_id) ON DELETE CASCADE,
+    created_by_device text NOT NULL,
+    created_at timestamptz NOT NULL,
+    UNIQUE (home_host_id, target_host_id)
+  )`,
+  'CREATE INDEX IF NOT EXISTS relay_home_links_target ON relay_home_links (target_host_id)',
 ];
 
 /** @param {{ query(text: string, params?: unknown[]): Promise<unknown> }} db */

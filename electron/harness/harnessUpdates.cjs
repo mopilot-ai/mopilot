@@ -32,7 +32,7 @@ function lastLines(text, n = 3) {
  *   message: string, runId?: string | null }} Outcome
  * @typedef {{ harness: string, bin: string, installed: string | null, latest: string | null,
  *   via: string, from: string, command: string | null, updatable: boolean, blockedReason: string | null,
- *   latestStatus: string | null, checkedAt: number | null, state: 'idle' | 'waiting' | 'updating',
+ *   latestStatus: string | null, selfUpdates: boolean, checkedAt: number | null, state: 'idle' | 'waiting' | 'updating',
  *   waitingFor: number, runId: string | null, retrying: boolean, outcome: Outcome | null }} Info
  * @typedef {{ running: boolean, queue: string[], total: number, index: number, current: string | null,
  *   results: { harness: string, outcome: Outcome | null }[], cancelled: boolean }} UpdateAll
@@ -156,6 +156,8 @@ class HarnessUpdates {
       updatable: newer && works && !!m.argv && !blockedReason,
       blockedReason,
       latestStatus,
+      // its own updater runs by itself and no registry names its newest version (agy), so there is nothing to check
+      selfUpdates: m.via === 'self' && !m.pkg,
       checkedAt: this.o.now(),
       state: prev?.state ?? 'idle',
       waitingFor: prev?.waitingFor ?? 0,

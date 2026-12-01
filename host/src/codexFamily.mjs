@@ -1,5 +1,7 @@
 // Codex on a Host: the app's CodexAdapter over a `codex app-server` this Host starts with its own Codex sign-in (nothing of the Mac's ~/.codex is copied). A chat recorded on another credential than the main app-server runs on gets an app-server of its own for it (H3, #4667). The factory host/src/sessions.mjs calls for `families.codex`; it also refuses a chat up front when the binary is missing or signed out, starts the thread of a new chat, and answers its approval cards.
 import { steeredEvent } from './steeredEvent.mjs';
+import { codexNativeSessionsFor, nativeRequestOf } from './codexNativeList.mjs';
+export { NOT_STARTED_WORDS } from './codexNativeList.mjs';
 import { createRequire } from 'node:module';
 import { SchemaError } from '../../shared/remote/schema.mjs';
 import { HostRefusal } from './hostFs.mjs';
@@ -12,6 +14,8 @@ import { approvalAnswer, createCodexStream, isApproval } from './codexStream.mjs
 import { CODEX_PROVIDER, CODEX_TOKEN_ENV } from '../../shared/host/orgAccess.mjs';
 import { clampToCeiling } from '../../shared/host/policy.mjs';
 import { createCodexChatStart, recordNewCodexThread } from './codexChatStart.mjs';
+import { createCodexHomeTasks } from './codexHomeTasks.mjs';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { CodexAdapter, permissionParams } = require('../../electron/harness/codex.cjs');
@@ -74,7 +78,7 @@ export const IDENTITY_BUSY = "This machine's Codex is running another person's o
  * @param {{ sourceOf: (chatId: string) => 'own' | 'key' | 'org' | null } | null} [o.credentials] where each chat's credential is kept (./chatCredentials.mjs): a chat on a credential the main app-server is not running on gets an app-server of its own for it
  * @param {(...a: any[]) => any} [o.spawn] starts each app-server's process (tests give a fake)
  * @param {{ loginKey: (harness: string) => string | null, orgLease?: (harness: string) => { identity: string, token: string, gateways: { openai?: string } } | null, onChange?: (fn: (harness: string) => void) => unknown } | null} [o.leases] the key the app lent for Codex (./credentialLease.mjs): with one, the app-server starts with an ephemeral credential store and is told the key after initialize, so it never reaches the disk or the command line
- * @returns {((ctx: import('./sessions.mjs').FamilyContext) => { codex: any, check: (chatId?: string) => Promise<void>, prepare: ReturnType<typeof createCodexChatStart>, revive: (chatId: string) => Promise<void>, setPermission: (chatId: string, value: string) => Promise<void>, goal: (p: { chatId: string, action: string, human?: boolean, tokens?: number | null, objective?: string }) => Promise<unknown>, models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close: () => void, signedOut: () => void, reapLanes: (at?: number) => number }) & { models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, running: () => any, signedOut: (harness: string) => void }}
+ * @returns {((ctx: import('./sessions.mjs').FamilyContext) => { codex: any, check: (chatId?: string) => Promise<void>, prepare: ReturnType<typeof createCodexChatStart>, revive: (chatId: string) => Promise<void>, setPermission: (chatId: string, value: string) => Promise<void>, goal: (p: { chatId: string, action: string, human?: boolean, tokens?: number | null, objective?: string }) => Promise<unknown>, models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close: () => void, signedOut: () => void, reapLanes: (at?: number) => number, keepApart: (fn: (chatId: string) => boolean) => void }) & { models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, running: () => any, signedOut: (harness: string) => void, nativeSessions: ReturnType<typeof codexNativeSessionsFor> }}
  */
 export function createCodexFamily({
   env = process.env,
@@ -87,7 +91,7 @@ export function createCodexFamily({
   credentials = null,
   spawn,
 } = {}) {
-  /** The family built for the Host's sessions, once it is: `host.status` asks it for the models, a sign-out tells it. @type {{ models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, signedOut: () => void } | null} */
+  /** The family built for the Host's sessions, once it is: `host.status` asks it for the models, a sign-out tells it. @type {{ models: () => Promise<{ id: string, name: string, default: boolean, efforts: string[] }[]>, signedOut: () => void, nativeRequest: (method: string, params: object, o?: { timeoutMs?: number }) => Promise<any> } | null} */
   let current = null;
   const make = (/** @type {import('./sessions.mjs').FamilyContext} */ ctx) => {
     const controller = () => ctx.controller();
@@ -123,9 +127,14 @@ export function createCodexFamily({
     };
     /** The credential whose own app-server runs a chat, or null for the main one: a chat on what the main one runs on needs none. @param {string} chatId */
     const laneOf = (chatId) => {
+      // a task MoMo's home started here runs in a Codex home of its own (./codexHomeTasks.mjs), whatever runs the main one
+      if (apart(chatId)) return 'home';
       const source = credentials?.sourceOf(chatId) ?? null;
       return source && source !== mainSource() ? source : null;
     };
+    /** Which chats are tasks MoMo's home started here (./homeGate.mjs apart), told once the gate is made. @type {(chatId: string) => boolean} */
+    let apart = () => false;
+    const homeTasks = createCodexHomeTasks({ env, taskHome: ctx.paths?.dataDir ? path.join(ctx.paths.dataDir, 'codex-task-home') : null });
     /** The credential each chat's thread was last sent to in this process: while that app-server runs, the thread is loaded in it and cannot be moved under a chat. @type {Map<string, 'own' | 'key' | 'org'>} */
     const ranOn = new Map();
     /** Whether the app-server a credential runs in is up now: the main one runs on `mainSource()`, the others each in their lane. @param {string} source */
@@ -168,6 +177,20 @@ export function createCodexFamily({
         });
         lanes.add(source, lane);
       }
+      // MoMo's tasks: this machine's own login, linked, and none of its rules, hooks or MCP servers
+      const home = new IsolatedServer({
+        main: appServer,
+        server: new AppServer({ spawn, findBin, env: () => homeTasks.env(env), args: () => [] }),
+        owns: (threadId) => apart(controller().chatOf(threadId)),
+        prepare: homeTasks.prepare,
+        login: async () => null,
+        prefix: 'lane-home:',
+        now,
+        follows: false,
+        attach: false,
+        mine: (obj) => obj.params?.[LANE] === 'home' || home.holds(obj.params?.threadId),
+      });
+      lanes.add('home', home);
     }
     /** Ends the lanes that have run nothing for LANE_IDLE_MS: a credential nobody is using keeps no process, and its threads load again with the next message. @param {number} [at] */
     const reapLanes = (at = now()) => lanes?.reapIdle(LANE_IDLE_MS, at) ?? 0;
@@ -194,6 +217,7 @@ export function createCodexFamily({
           pidOf: (params) => appServer.pidFor(params),
           // a sub-agent thread's calls are its parent chat's, so Stop there reaches them
           chatOf: (threadId) => controller().requestChat(threadId),
+          apart: (p) => p?.[LANE] === 'home' || (typeof p?.threadId === 'string' && apart(controller().requestChat(p.threadId))),
         })
       : null;
 
@@ -325,6 +349,8 @@ export function createCodexFamily({
       /** Refuse a chat before anything is queued: Codex is not installed here, or its login is not good. */
       async check(chatId) {
         if (!which('codex', env)) throw new HostRefusal('harness_not_configured', NOT_INSTALLED);
+        // a task MoMo's home started runs only where its own Codex home can hold it apart, else it is refused
+        if (chatId !== undefined && apart(chatId)) await homeTasks.ready(lanes ? which('codex', env) : null).then(homeTasks.clearRules);
         if (tools?.available && !toolSocket) toolSocket = await tools.mcp.socket.listen();
         restartIfIdle({ refuse: true });
         // that restart forgets a thread no message recorded: a chat on one gets another before its message goes (#5160)
@@ -442,7 +468,11 @@ export function createCodexFamily({
         });
         return true;
       },
+      /** One read-only request for the native-session list (./codexNativeList.mjs): only while this app-server is up, never starting it. */
+      nativeRequest: nativeRequestOf(appServer, adapter),
       reapLanes,
+      /** Names the tasks MoMo's home started here. @param {(chatId: string) => boolean} fn */
+      keepApart: (fn) => void (apart = fn),
       close: () => {
         if (reaper) clearInterval(reaper);
         appServer.stop();
@@ -460,6 +490,8 @@ export function createCodexFamily({
   /** The models the family's Codex offers (none until the Host's sessions have built it), and the family itself, null before: the skills of a folder are read through it (./codexSkills.mjs). */
   make.models = () => (current ? current.models() : Promise.resolve([]));
   make.running = () => current;
+  /** The threads a person started with Codex outside MoPilot (#5576, Phase 4), asked of this Host's own app-server; nothing until the sessions have built the family. */
+  make.nativeSessions = codexNativeSessionsFor(() => current);
   /** A harness was signed out on this Host: Codex's app-server lets the old login go (nothing to do before the sessions have built it, or for another harness). @param {string} harness */
   make.signedOut = (harness) => {
     if (harness === 'codex') current?.signedOut();

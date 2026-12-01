@@ -2,9 +2,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');
 const selected = (page: Page) => page.locator('[data-sidebar-chat][aria-current="page"]');
@@ -49,7 +46,7 @@ test('Codex → OpenCode → Kimi → OpenCode → Claude → Codex keeps one ch
   await pick(page, 'opencode');
   // Options shows the sheet again; closing it keeps the switch
   await page.locator('.switch-chip').getByRole('button', { name: 'Options', exact: true }).click();
-  await expect(page.locator('.switch-sheet')).toContainText('stay in this chat');
+  await expect(page.locator('.switch-sheet')).toContainText('Your conversation and workspace carry over.');
   await expect(page.getByRole('button', { name: 'New chat with summary', exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('acp-switch-confirmation.png') });
   await page.locator('.switch-sheet').getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -1,7 +1,7 @@
 // A basic chat's own mode and config options (model, effort, …) set on its session: the choices its transcript
 // recorded, or for a new chat the defaults new chats on its harness start with, which are then recorded too.
 const { noteIgnored } = require('../../ignored.cjs');
-const { acpModeControl, selectValues } = require('../../../shared/acpMode.mjs');
+const { acpCurrentMode, acpModeControl, selectValues } = require('../../../shared/acpMode.mjs');
 const { acpModelCatalog } = require('../../../shared/acpModels.mjs');
 
 /** The mode's key among the recorded choices (config option ids are the others). */
@@ -107,6 +107,8 @@ async function applySettings(host, chat, defaults = null) {
   } finally {
     chat.reapplying = false;
   }
+  // a reopened session was last prompted in the mode its transcript ended on (acp/afterPlan.cjs)
+  if (!defaults) chat.promptMode = acpCurrentMode(st);
   return failed;
 }
 

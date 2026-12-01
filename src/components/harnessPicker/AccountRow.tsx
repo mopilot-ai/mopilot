@@ -1,8 +1,10 @@
 // The model picker's account row: which account a chat runs on, shown when that is a choice; it opens the account list.
+// AccountLine is the one look of that row (divider, avatar, name, ›) for every harness, Claude's and a basic one's alike.
 import { useChatAccount, useHarnessAccounts, chatAccountLabel, type ChatAccount } from '../../session/harness/select';
 import type { HarnessId } from '../../harness/types';
 import { AccountAvatar, accountAvatars } from '../accounts/presentation';
 import { ChevronRight } from '../ui/icons';
+import type { ReactNode } from 'react';
 
 /**
  * The last row of the model picker: the account a chat (or a new chat) on harness `h` runs on, never on the model
@@ -23,6 +25,32 @@ export function AccountRow({ h, chatId, onOpen }: { h: HarnessId; chatId: string
   // a pin the chat can't use right now names the account it waits for
   const note = chat.pinned ? (chat.id === chat.serving ? 'Pinned to this chat' : `Pinned to ${name(chat.id)}`) : null;
   return (
+    <AccountLine
+      // the same avatar the account list shows for it: told apart from its neighbours, "?" while unverified (#1930)
+      avatar={<AccountAvatar account={serving} size={18} label={accountAvatars(view.accounts)[view.accounts.indexOf(serving)]} />}
+      name={name(serving.id)}
+      note={note}
+      label={label}
+      onOpen={onOpen}
+    />
+  );
+}
+
+/** The divider and the account row under the effort slider: avatar, name (and a note), › to the harness list. */
+export function AccountLine({
+  avatar,
+  name,
+  note,
+  label,
+  onOpen,
+}: {
+  avatar: ReactNode;
+  name: string;
+  note?: string | null;
+  label: string;
+  onOpen: () => void;
+}) {
+  return (
     <>
       <div className="menu-sep" role="separator" />
       <button
@@ -39,9 +67,8 @@ export function AccountRow({ h, chatId, onOpen }: { h: HarnessId; chatId: string
         aria-label={`Account: ${label}`}
         title={label}
       >
-        {/* the same avatar the account list shows for it: told apart from its neighbours, "?" while unverified (#1930) */}
-        <AccountAvatar account={serving} size={18} label={accountAvatars(view.accounts)[view.accounts.indexOf(serving)]} />
-        <span className="hp-account-name">{name(serving.id)}</span>
+        {avatar}
+        <span className="hp-account-name">{name}</span>
         {note && <span className="hp-account-note">{note}</span>}
         <ChevronRight size={12} className="hp-account-chevron" />
       </button>

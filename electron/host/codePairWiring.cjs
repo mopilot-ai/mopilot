@@ -26,7 +26,12 @@ function createCodePairWiring({
 }) {
   // a build or test that names no relay offers nothing
   if (!relay) return { addByCode: async () => failure('off'), cancel: () => undefined, sweep: () => undefined };
-  return createCodePairClient({
+  /** Who hears the steps of the run under way (the page that started it); none between runs. @type {((e: { state: string, safety?: string }) => void) | null} */
+  let listener = null;
+  let running = false;
+  const client = createCodePairClient({
+    // the safety number reaches the dialog while it waits for the other Mac to allow, so the person there compares it before allowing (#5762)
+    onProgress: (e) => listener?.(e),
     crypto: createCrypto(createSodiumPrimitives()),
     enabled,
     relayUrl: () => relay.url(),
@@ -42,6 +47,24 @@ function createCodePairWiring({
       registry.add({ id, name: machineName, address, socketPath: '', peerDevice, pairedBy: 'code' }),
     store: fileStore(path.join(dir, 'host-code-pair.json')),
   });
+  return {
+    ...client,
+    /**
+     * One run, its steps told to `onProgress` only; a second call while one runs is the client's to refuse (busy) and never takes the first one's steps.
+     * @param {string} code @param {(e: { state: string, safety?: string }) => void} [onProgress]
+     */
+    async addByCode(code, onProgress) {
+      if (running) return client.addByCode(code);
+      running = true;
+      listener = onProgress ?? null;
+      try {
+        return await client.addByCode(code);
+      } finally {
+        running = false;
+        listener = null;
+      }
+    },
+  };
 }
 
 /**
@@ -51,7 +74,9 @@ function createCodePairWiring({
 function codePairActions(deps, refuseUnlessAllowed) {
   const codePair = createCodePairWiring(deps);
   return {
-    addByCode: (/** @type {string} */ code) => (refuseUnlessAllowed(), codePair.addByCode(code)),
+    addByCode: (/** @type {string} */ code, /** @type {((e: any) => void) | undefined} */ onProgress) => (
+      refuseUnlessAllowed(), codePair.addByCode(code, onProgress)
+    ),
     cancelAddByCode: () => codePair.cancel(),
   };
 }

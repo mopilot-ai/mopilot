@@ -23,6 +23,8 @@ const EXTRA = {
   'acp:cursor': { self: [{ at: /\/\.local\/share\/cursor-agent\/versions\//, args: ['update'] }] },
   // download_cli.sh puts the binary itself in ~/.local/bin
   'acp:goose': { self: [{ at: /\/\.local\/bin\/goose$/, args: ['update'] }] },
+  // install.sh puts the binary itself in ~/.local/bin (agy also updates itself in the background); the cask is found by its Homebrew name in the table
+  'acp:antigravity': { self: [{ at: /\/\.local\/bin\/agy$/, args: ['update'] }] },
   // Homebrew's gemini-cli formula, deprecated but still installed on machines that took it
   'acp:gemini': { brew: ['gemini-cli'] },
 };

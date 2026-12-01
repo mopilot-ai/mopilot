@@ -2,8 +2,6 @@
 import { test, expect, type Harness } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-test.skip(process.platform !== 'darwin', 'the ACP admission probe needs sage-mcp on macOS');
-
 const body = (label: string, lines: number) =>
   Array.from({ length: lines }, (_, i) => `${label} line ${i}: a conversation with enough history to scroll.`).join('\n\n');
 const CLAUDE = '40404040-1111-4222-8333-444444444444';

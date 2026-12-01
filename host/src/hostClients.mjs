@@ -1,6 +1,7 @@
 // The Host's client table as the wire serves it (`host.clients*`, feature `clients`): who may add, remove and rename whom, answered from the pairing record, with the connections a removed client held closed at once.
 import { HostRefusal } from './hostFs.mjs';
 import { hostLinkOn } from './hostLinkFlag.mjs';
+import { targetLinkOf } from './momoTasks/linkRoot.mjs';
 
 /** The principal the CLI on the Host's own machine acts as: it proves itself with the token beside the socket, not with a key. */
 export const CLI_PRINCIPAL = Object.freeze({
@@ -17,8 +18,9 @@ export const CLI_PRINCIPAL = Object.freeze({
  * @param {(fingerprint: string) => boolean} o.connected whether a connection of that client is open now
  * @param {(fingerprint: string) => void} o.close ends every connection of that client
  * @param {{ health: () => string, repair: (by: Principal) => Promise<boolean>, lastRepair: () => { stopped: number, unverified: number } }} [o.homeLink] the state of what MoMo's home may do here: when it is damaged the table says so, and an owner's device can repair it
+ * @param {{ keep: (fingerprint: string, link: import('./momoTasks/linkRoot.mjs').HomeLink) => void }} [o.homeLanes] where a home's relay link is kept, so the home reaches this machine through the relay (./relayLink.mjs)
  */
-export function createHostClients({ pairing, connected, close, homeLink }) {
+export function createHostClients({ pairing, connected, close, homeLink, homeLanes }) {
   /** Only a desktop or the CLI on this machine manages other clients: a phone manages itself. @param {Principal} who */
   const manages = (who) => who.kind === 'desktop' || who.kind === 'cli';
   /** MoMo's home is allowed, and its standing taken away, only by a device of the owner: a paired desktop or phone, never the CLI (any process on this machine can reach it) and never a home. @param {Principal} who */
@@ -56,7 +58,12 @@ export function createHostClients({ pairing, connected, close, homeLink }) {
       }
       if (method === 'host.clientAdd') {
         if (p.kind === 'home' ? !ownersDevice(who) || !hostLinkOn() : !manages(who)) throw refused();
+        // a home's relay link comes with its key, in the same approval: one that is not a link is refused before the key is added
+        const link = p.kind === 'home' && p.link !== undefined ? targetLinkOf(p.link) : null;
+        if (p.kind === 'home' && p.link !== undefined && (!link || !homeLanes))
+          throw new HostRefusal('machine_link_unknown', "This machine can't take MoMo's relay link.");
         const fingerprint = pairing.add(p.publicKey, { name: p.name, kind: p.kind, addedBy: who.fingerprint, succeeds: p.succeeds });
+        if (link) homeLanes?.keep(fingerprint, link);
         // a MoMo home key that says whom it succeeds hands the lease over before this answers: a handover that did not finish is told to the owner's device, never only reported
         const done = pairing.settled(fingerprint);
         return done

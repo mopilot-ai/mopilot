@@ -8,9 +8,6 @@ import { test, expect, type Harness, type Dirs } from './fixtures/app';
 import { goToMomoView, momoChat, momoSetupDone, openMomo } from './fixtures/momo';
 import { withoutMomoContext } from './fixtures/fake-control-text.mjs';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({
   harnesses: 'claude',
   env: { MOPILOT_MOMO_DEV: '1' },

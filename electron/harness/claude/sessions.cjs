@@ -6,6 +6,7 @@ const { addDirectories } = require('./directoryGrants.cjs');
 const { setNativePermission, applyNativeFlags, observeNativeRestoreMode } = require('./nativeSettings.cjs');
 const { moved, settled } = require('./readOnlyBoundary.cjs');
 const { replyPermission, planPermissionReply } = require('./permissionReplies.cjs');
+const { fullAccessAllow, notePermission } = require('./fullAccessAsks.cjs');
 const { StderrTail } = require('../stderrTail.cjs');
 const { assertInputReady, assertInputCurrent, hasInputReadiness } = require('../../session/contract/inputGuard.cjs');
 const { emptyTasks, reduceTasks, taskList, runningTasks, settleAll, noteSchedule, keepAlive } = require('./tasks.cjs');
@@ -20,6 +21,7 @@ const { autoAllow } = require('../../capabilities/mcp/sdkMcp.cjs');
 const { prepareSessionTools } = require('./sessionTools.cjs');
 const { noteIgnored, ignoring } = require('../../ignored.cjs');
 const { transcriptTip, ownTip, presence, checkpoints } = require('./transcripts.cjs');
+const { keepOnDisk } = require('./ownSessions.cjs');
 const { Channel, wantsReadOnly, restoreMode, buildSessionOptions, buildUserMessage, elicitationResult } = require('./sessionOptions.cjs');
 
 /**
@@ -27,11 +29,11 @@ const { Channel, wantsReadOnly, restoreMode, buildSessionOptions, buildUserMessa
  * @param {{ auth: ReturnType<typeof import('./auth.cjs').createAuth>, cli: ReturnType<typeof import('./cli.cjs').createCli>,
  *           catalog: ReturnType<typeof import('./catalog.cjs').createCatalog>,
  *           chrome: ReturnType<typeof import('./chromeSessions.cjs').createChromeSessions>,
- *           handedOff?: (chatId: string | undefined, url: string) => boolean }} deps handedOff: the app's check for a page handed to the user's Chrome
+ *           handedOff?: (chatId: string | undefined, url: string) => boolean, shownTitle?: (sessionId: string) => Promise<string | null> }} deps handedOff: the app's check for a page handed to the user's Chrome; shownTitle names a Remote Control link
  */
-function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
+function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTitle }) {
   const lifetime = createSessionLifetime(state);
-  const remote = createRemoteControl(state, { lifetime, note: noteIgnored });
+  const remote = createRemoteControl(state, { lifetime, note: noteIgnored, title: shownTitle });
   const { retire } = lifetime;
   const requestElicitation = createElicitation({ state, lifetime, uuid: () => crypto.randomUUID(), result: elicitationResult });
   /** An idle process on credentials that are no longer the ones in use: it restarts at its next turn (a running turn is left alone). */
@@ -94,6 +96,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
       billing: auth.billingSig(),
       configId: auth.configIdOf(opts.account),
       restoreMode: restoreMode(opts.permission === 'plan' ? opts.basePermission : opts.permission),
+      permission: opts.permission, // the chat's latest choice: Full access answers asks itself (fullAccessAsks.cjs)
       tasks: emptyTasks(),
       sched: { crons: 0, wakeAt: 0 },
       input,
@@ -139,22 +142,11 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
     });
     if (!s.isolated) options.promptSuggestions = true;
     await prepareSessionTools(state, cli, bin, options, s, opts, key, chatOfProcess);
-    if (opts.forkFrom) {
-      // side chat: branch off another session without writing a transcript (like Codex's ephemeral forks)
-      options.resume = opts.forkFrom;
-      options.forkSession = true;
-      options.persistSession = false;
-      s.keep = true;
-    } else if (opts.resume) options.resume = opts.sessionId;
-    else options.sessionId = opts.sessionId;
+    // a side chat or a temporary chat writes no transcript; a new chat's carries MoPilot's mark (ownSessions.cjs)
+    if (await keepOnDisk(options, opts, state.markOwn)) s.keep = true;
     // an edited message: the conversation goes on from just before it (rewind())
     if (options.resume && state.resumeAt.has(key)) options.resumeSessionAt = state.resumeAt.get(key);
     state.resumeAt.delete(key);
-    if (opts.ephemeral) {
-      // a temporary chat: nothing on disk, so it lives in this process on the account it started on (C10)
-      s.keep = true;
-      options.persistSession = false;
-    }
     s.unpersisted = options.persistSession === false;
     s.cwd = opts.cwd;
     let q;
@@ -267,6 +259,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
   function requestPermission(s, toolName, toolInput, o) {
     // the SDK may give up on a request before it reaches us (an interrupt): no card for it
     if (o?.signal?.aborted) return Promise.resolve({ behavior: 'deny', message: 'Cancelled' });
+    const allowed = fullAccessAllow(s, toolName, toolInput, o);
+    if (allowed) return allowed;
     return new Promise((resolve) => {
       const requestId = `cperm-${crypto.randomUUID()}`;
       const finish = (result) => {
@@ -338,7 +332,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
       } finally {
         if (state.starting.get(key) === entry) state.starting.delete(key);
       }
-    } else if (opts.permission) s.restoreMode = restoreMode(opts.permission === 'plan' ? opts.basePermission : opts.permission);
+    } else if (opts.permission && notePermission(s, opts.permission))
+      s.restoreMode = restoreMode(opts.permission === 'plan' ? opts.basePermission : opts.permission);
     if (hasInputReadiness(meta)) await assertInputReady(meta);
     assertInputCurrent(meta);
     if (!lifetime.active(s)) throw new Error('Session closed before this message was sent');
@@ -479,6 +474,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff }) {
   return {
     restartIdle,
     billingStale,
+    notePermission: (key, permission) => state.sessions.has(key) && notePermission(state.sessions.get(key), permission),
     readSettings,
     startSession,
     send,

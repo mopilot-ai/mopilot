@@ -41,14 +41,61 @@ test('turning it on connects with the title, shows connecting then on, and remem
   assert.equal(s.q.calls.length, 1);
 });
 
-test('the title defaults to the folder name, then to the app name', async () => {
-  const { rc, session } = setup();
-  const a = session();
-  await rc.set(a, true);
-  assert.equal(a.q.calls[0][1], 'project');
-  const b = session({ cwd: undefined });
-  await rc.set(b, true);
-  assert.equal(b.q.calls[0][1], 'MoPilot');
+test('the link is named as the chat is (#5929): the title asked for, the title the session shows, else none, never the folder', async () => {
+  const { rc, session } = setup({
+    title: async (id) => {
+      if (id === 'broken') throw new Error('unreadable transcript');
+      return id === 'named' ? 'Marketing自动化' : id === 'undefined' ? (undefined as any) : null;
+    },
+  });
+  const asked = session({ sessionId: 'named' });
+  await rc.set(asked, true, { title: 'Fix the build' });
+  assert.equal(asked.q.calls[0][1], 'Fix the build');
+  // the name the chat has in its transcript (a rename, or the title its CLI wrote), not the folder
+  const named = session({ sessionId: 'named' });
+  await rc.set(named, true);
+  assert.equal(named.q.calls[0][1], 'Marketing自动化');
+  // no title: the CLI names the link itself, as it does for a session it starts
+  for (const id of ['none', 'undefined', 'broken']) {
+    const s = session({ sessionId: id });
+    await rc.set(s, true);
+    assert.equal(s.q.calls[0][1], undefined, id);
+    assert.equal(s.rc.phase, 'on', id);
+  }
+  assert.ok(
+    recentIgnored().some((e: any) => /Remote Control link/.test(e.context)),
+    'an unreadable title is noted, not thrown',
+  );
+  // a session not on disk yet has no title to read
+  const unsaved = session({ sessionId: undefined });
+  await rc.set(unsaved, true);
+  assert.equal(unsaved.q.calls[0][1], undefined);
+  // without a reader no link is titled
+  const bare = setup();
+  const b = bare.session();
+  await bare.rc.set(b, true);
+  assert.equal(b.q.calls[0][1], undefined);
+});
+
+test('a title read that hangs does not hold the link: it connects untitled after the request time', async () => {
+  const { rc, session } = setup({ requestMs: 20, title: () => new Promise(() => {}) });
+  const s = session();
+  const v = await rc.set(s, true);
+  assert.equal(v.state, 'on');
+  assert.equal(s.q.calls[0][1], undefined);
+});
+
+test('a connect that was replaced while the title was read asks nothing of the CLI', async () => {
+  const wait = later<any>();
+  const { rc, session, live } = setup({ title: () => wait.promise });
+  const s = session();
+  const run = rc.set(s, true);
+  await tick();
+  await tick();
+  live.delete(s);
+  wait.resolve('Late');
+  await run;
+  assert.deepEqual(s.q.calls, []);
 });
 
 test('turning it off disconnects and clears the link, and the off is remembered', async () => {

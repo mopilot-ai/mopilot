@@ -1,10 +1,8 @@
-// A mid-chat harness switch, settled in main (design §05, WP1-5). The window only says what the user
-// chose (`pendingSwitch` in the session state) and sends the message; before that message goes out the
-// ChatController asks `perform` to close the chat's current segment, open (or resume) the target's
-// native session, and write the handoff record from the chat's history, which main reads itself from
-// each native session (Claude's transcript, Codex's thread turns) with the translators in shared/.
-// Its answer is what the message carries: the record (`prefix`), the divider (`note`), and what to
-// send after the message (a goal set again).
+// A mid-chat harness switch, settled in main (design §05, WP1-5). The window only says what the user chose (`pendingSwitch`
+// in the session state) and sends the message; before it goes out the ChatController asks `perform` to close the chat's
+// segment, open (or resume) the target's native session, and write the handoff record from the chat's history, read here
+// from each native session. Its answer is what the message carries: the record (`prefix`), the divider (`note`), and
+// what to send after the message (a goal set again).
 const { keptOf, switchedConfig } = require('./keepSelection.cjs');
 const { turnFromServer } = require('../../shared/codexTurns.mjs');
 const { readChatTurns } = require('../harness/items/acpTranslator.cjs');
@@ -28,6 +26,7 @@ const { switchAccount } = require('./switchAccount.cjs');
 const { codexRollouts } = require('../harness/codexRollout.cjs');
 const { performContinue } = require('./switchContinue.cjs');
 const { configuredSwitchModel } = require('../../shared/switchModel.mjs');
+const { carried } = require('./switchPermission.cjs');
 
 /** The most pages of a Codex thread's turns read for a handoff (50 turns a page). */
 const MAX_PAGES = 40;
@@ -56,8 +55,8 @@ class SwitchRunner {
    * @param o.codex - { startThread(params, { onThread }), ensureResumed(id), threadTurns(id, page), summarize(id, prompt), cwdOf(id) }
    * @param o.claude - { registerSession(key, info), isFresh(key), cwdOf(ref), accountOf(chatId), messages(sessionId), summarize(sessionId, cwd, prompt, bin, account, chatId) }
    * @param o.permissionParams (mode) => the thread/start permission params
-   * @param [o.acpHost] - the ACP host, whose transcripts a basic-harness chat's turns are read from, for the record a new chat started
-   *   from it carries
+   * @param [o.sessions] the live session store: `get(chatId)?.permission` is the mode the chat's live session reports (the composer shows it before the saved choice)
+   * @param [o.acpHost] - the ACP host, whose transcripts a basic-harness chat's turns are read from (a new chat's record)
    * @param [o.acpQuirks] - { describe(id) }: a basic harness's name in that record (the quirks files by default)
    * @param [o.accounts] the Codex pool getter and ClaudeTurns (switchAccount.cjs): the chat goes on its account there
    * @param [o.putAccount] ({ chatId, harness, nativeId, account }) => Promise|void: instead of `accounts`; `account` is
@@ -85,7 +84,7 @@ class SwitchRunner {
     this.git = o.git;
     this.codex = o.codex;
     this.claude = o.claude;
-    this.permissionParams = o.permissionParams;
+    Object.assign(this, { permissionParams: o.permissionParams, sessions: o.sessions ?? null });
     this.acpHost = o.acpHost ?? null;
     this.acpQuirks = o.acpQuirks ?? acpQuirks;
     this.segmentEnded = o.segmentEnded ?? null;
@@ -368,8 +367,7 @@ class SwitchRunner {
     ps.model = ps.model === null ? null : configuredSwitchModel(ps.harness, ps.model, this.prefs());
     const { segs, cwd, failed, turns } = await this.chatTurns(chatId, ref);
     check();
-    // the handoff goes on with what could be read (switching away from a harness that is down must work),
-    // and the user is told it is missing part of the conversation
+    // the handoff goes on with what could be read (a harness that is down can be left), and the user is told what is missing
     if (failed.length) {
       const sources = [...new Set(failed.map((f) => this.label(f.kind)))].join(' and ');
       const why = messageOf(failed[0].error);
@@ -382,6 +380,7 @@ class SwitchRunner {
     const n = turns.length;
     const cur = segs[segs.length - 1];
     cur.count = n - cur.start;
+    const carry = carried(this, chatId, cur, ps.harness);
 
     // returning to a harness this chat used before: resume that session and hand over only what it missed
     const prev = [...segs].reverse().find((x) => x.kind === ps.harness);
@@ -411,6 +410,7 @@ class SwitchRunner {
     }
 
     check();
+    await carry.into(prepared);
     if (mode === 'summary') this.toast('info', `${this.label(from)} is writing a handoff note…`, origin);
     const input = { chatId, since, from, ref, target: ps, cwd, turns, fromModel: cur.model };
     let text;
@@ -438,7 +438,7 @@ class SwitchRunner {
     // Preserve edits made during the handoff; the old segment keeps its effort and tier for a switch back.
     const now = this.chats.record(chatId);
     cur.kept = keptOf(now.meta?.config);
-    const config = switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort);
+    const config = { ...switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort), ...carry.config };
     // An adapter prepares its account choice before the commit and undoes it if the write fails: a retry still has the previous segment.
     let automatic;
     if (ps.automaticAccount === true) {

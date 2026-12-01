@@ -11,6 +11,10 @@ import { STUDIO, hostSays, start, tmp } from './support/momoServiceKit.ts';
 const require = createRequire(import.meta.url);
 const { getHomeApi, setHomeApi } = require('../electron/momo/homeSlot.cjs');
 
+test('the home minimum is the first release a home works on (the workspace folder #5836, the pinned key #5811, the Host’s own check #5626: all in 0.4.94)', () => {
+  assert.equal(HOME_MIN_HOST_VERSION, '0.4.94');
+});
+
 test('a release asks for the home minimum; an app older than it asks for no more than its own version; an unreadable version asks for the minimum', () => {
   assert.equal(homeMinFor('9.0.0'), HOME_MIN_HOST_VERSION);
   assert.equal(homeMinFor(HOME_MIN_HOST_VERSION), HOME_MIN_HOST_VERSION);

@@ -62,10 +62,13 @@ const SET = `function (parts, metas) {
   const dt = new DataTransfer();
   metas.forEach((m, i) => dt.items.add(new File(parts[i] || [], m.name, { type: m.type, lastModified: m.lastModified })));
   this.files = dt.files;
+  const took = this.files.length;
   this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
   this.dispatchEvent(new Event('change', { bubbles: true }));
-  return this.files.length;
+  return took;
 }`;
+// SET counts what the input holds BEFORE the events: a page's change handler often reads the files and then clears
+// the input (value = '') so the same file can be picked again, and a count taken after would call that a refusal (#5926).
 
 /** A page function that threw: what it threw, as an Error. */
 function thrown(r) {

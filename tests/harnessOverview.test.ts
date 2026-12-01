@@ -21,9 +21,13 @@ const parts: any = {
   usageHint: 'Shown after the first turn',
   // the harness's binary, as its Version row reads it
   useBinary: (st: any) => ({ bin: st.bin ?? null, manual: 'set-path' }),
+  recheck: async () => void calls.push(['recheck']),
 };
 // the account view (harness/useAccountView.ts) reads each account's chats from the store: none here
-stubStore({ useStore: (f: any) => f({ accounts: { accounts: [] }, claudeChats: {} }) });
+stubStore({
+  useStore: (f: any) => f({ accounts: { accounts: [] }, claudeChats: {} }),
+  toastFailure: (what: string) => (e: any) => void calls.push(['toastFailure', what, e.message]),
+});
 mock.module('../src/session/harness/select.ts', {
   namedExports: {
     useHarnessStatus: () => status,
@@ -54,8 +58,12 @@ mock.module('../src/harness/compat.ts', {
 // the versions are read again when the page opens (src/harness/harnessUpdates.ts is tested on its own)
 let versionChecks = 0;
 let update: any = null;
+let forcedChecks = 0;
 mock.module('../src/harness/harnessUpdates.ts', {
-  namedExports: { checkHarnessUpdates: async () => void (versionChecks += 1), useVersionOf: () => update },
+  namedExports: {
+    checkHarnessUpdates: async (force?: boolean) => void (force ? (forcedChecks += 1) : (versionChecks += 1)),
+    useVersionOf: () => update,
+  },
 });
 // the version line's own behavior is in tests/harnessVersionLine.test.ts; here only where it sits
 mock.module('../src/components/harness/HarnessVersionLine.tsx', {
@@ -80,16 +88,16 @@ const acct = (p: any = {}) => ({
 });
 const text = (el: Element | null | undefined) => el?.textContent ?? '';
 
+const recheck = parts.recheck;
 beforeEach(() => {
   calls.length = 0;
-  delete parts.CardAction;
+  parts.recheck = recheck;
 });
 
-test('the header names the harness once, with its state, its version line, last error and its own buttons', async () => {
+test('the header names the harness once, with its state, its version line, last error and Re-check', async () => {
   status = { state: 'ready', version: '2.1.296', bin: '/u/claude' };
-  // the click handler records no event: a failed comparison would otherwise print the whole DOM
-  parts.CardAction = () => h('button', { onClick: () => calls.push(['recheck']) }, 'Re-check');
   versionChecks = 0;
+  forcedChecks = 0;
   const r = await mount(h(HarnessHeader, { h: 'claude' }));
   assert.equal(text(r.host.querySelector('h1')), 'Claude Code');
   assert.equal(versionChecks, 1, 'the page reads the versions when it opens');
@@ -103,15 +111,27 @@ test('the header names the harness once, with its state, its version line, last 
   assert.deepEqual(JSON.parse(line.getAttribute('data-binary')!), { bin: '/u/claude', manual: 'set-path' });
   assert.ok(r.host.querySelector('.harness-dot.ok'));
   assert.equal(!!r.host.querySelector('.harness-head-error'), false);
+  // Re-check looks for the harness again through its own parts, then reads its versions again
   await click(byText(r.host, 'button', 'Re-check'));
   assert.deepEqual(calls, [['recheck']]);
-  delete parts.CardAction;
+  assert.equal(forcedChecks, 1);
   status = { state: 'error', version: null, error: 'it broke\nmore detail' };
   await r.render(h(HarnessHeader, { h: 'codex' }));
   assert.equal(text(r.host.querySelector('.harness-head-meta')), 'Error');
   assert.equal(r.host.querySelector('.harness-head-meta')!.hasAttribute('title'), false);
   assert.equal(text(r.host.querySelector('.harness-head-error')), 'it broke');
-  assert.equal(!!r.host.querySelector('button'), false);
+  // every harness has the same one button, and a check that still fails says why
+  assert.deepEqual(
+    [...r.host.querySelectorAll('button')].map((b) => b.textContent),
+    ['Re-check'],
+  );
+  calls.length = 0;
+  parts.recheck = async () => {
+    throw new Error('still down');
+  };
+  await click(byText(r.host, 'button', 'Re-check'));
+  assert.deepEqual(calls, [['toastFailure', "Couldn't check Codex", 'still down']]);
+  assert.equal(forcedChecks, 1);
   await r.unmount();
 });
 

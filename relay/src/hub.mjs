@@ -15,7 +15,7 @@ import { deliverDrops, deliverDurableDrops } from './drops.mjs';
 import { closeHub, refusalFor, shutdownHub, sweepHub, tickHub } from './liveness.mjs';
 import { Buckets } from './rateLimit.mjs';
 import { HostStore } from './hostStore.mjs';
-import { bootData, hostGone, isHostKind, liveFrame, peerChanged, refreshed, revocableId } from './hosts.mjs';
+import { bootData, bucketId, hostGone, isHostKind, linkFrame, linkPair, liveFrame, peerChanged, refreshed, revocableId } from './hosts.mjs';
 import { revokeDevice } from './revoke.mjs';
 import { createBoots } from './boot.mjs';
 import { createRendezvous } from './rendezvous.mjs';
@@ -139,7 +139,7 @@ export class Hub {
     if (this.draining) return this.drop(conn, 1012, 'restarting');
     if (await this.store.isRevoked(revocableId(conn.identity))) return this.drop(conn, 4403, 'revoked');
     // a device that connects over and over is told to wait: each connect costs the relay a presence broadcast and a full delivery
-    if (this.connectBuckets.get(deviceId).tryTake() > 0) return this.drop(conn, 1013, 'reconnecting too fast');
+    if (this.connectBuckets.get(bucketId(conn.identity)).tryTake() > 0) return this.drop(conn, 1013, 'reconnecting too fast');
     const old = this.conns.get(deviceId);
     if (old) {
       this.conns.delete(deviceId);
@@ -166,7 +166,7 @@ export class Hub {
       t: 'hello',
       device: deviceId,
       kind,
-      pairs: pairs.map((p) => this.describe(p, deviceId)),
+      pairs: [...pairs.map((p) => this.describe(p, deviceId)), ...linkPair(this, conn.identity)],
       ...(this.mailbox ? { acks: true } : {}),
       ...(kind === 'desktop' ? { peerEvents: true } : {}),
     });
@@ -279,12 +279,12 @@ export class Hub {
   ) {
     const { deviceId } = conn.identity;
     // every frame costs a token, one that turns out to be invalid too: they are answered, not free
-    if (!again && !(await this.pace(conn, this.frameBuckets.get(deviceId).take()))) return;
+    if (!again && !(await this.pace(conn, this.frameBuckets.get(bucketId(conn.identity)).take()))) return;
     const f = parseFrame(m);
     if (!f) return void (await fail('bad_frame', { pair: m.pair }));
-    const pair = await this.pairRow(f.pairId);
+    const { pair, done } = await linkFrame(this, conn, f, fail, again, liveFrame);
     const role = pair?.macDeviceId === deviceId ? 'mac' : pair?.phoneDeviceId === deviceId ? 'phone' : null;
-    if (!pair?.phoneDeviceId || !role) return void (await fail('unknown_pair', { pair: f.pairId }));
+    if (!pair?.phoneDeviceId || !role) return void (done || (await fail('unknown_pair', { pair: f.pairId })));
     if (f.dir !== (role === 'mac' ? 'm2p' : 'p2m')) return void (await fail('bad_dir', { pair: f.pairId }));
     const peerId = role === 'mac' ? pair.phoneDeviceId : pair.macDeviceId;
     if (!again && !(await this.pace(conn, this.pairBuckets.get(f.pairId).take()))) return;

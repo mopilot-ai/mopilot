@@ -8,9 +8,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoSettings, momoChat, momoChatSession, momoNav, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const PROPOSE = {
   name: 'Files check',
   prompt: 'Tell me if anything in my Files folder changed.',

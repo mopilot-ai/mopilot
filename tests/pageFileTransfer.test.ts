@@ -59,6 +59,13 @@ test('a video bigger than one chunk, a photo and an empty file reach the input w
   assert.ok(!log.includes('DOM.resolveNode'));
 });
 
+test('a page that reads the files on change and clears the input took them: the upload succeeds once (#5926)', async () => {
+  const page = fileInputPage({ clearsOnChange: true });
+  assert.deepEqual(await transferFiles(over(page.cdp), { files: [file('reel.mp4', 'v'), file('shot.png', 'p')], objectId: 'input-1' }), {});
+  assert.deepEqual(page.input.received, ['reel.mp4', 'shot.png']);
+  assert.deepEqual(page.input.files, [], 'the page emptied the input itself');
+});
+
 test('a chooser names its input by backendNodeId or nodeId; one that is gone, or none named, says so', async () => {
   for (const at of [{ backendNodeId: 7 }, { nodeId: 3 }]) {
     const page = fileInputPage({ multiple: false });

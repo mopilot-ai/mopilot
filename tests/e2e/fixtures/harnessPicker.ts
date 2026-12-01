@@ -27,11 +27,11 @@ export async function openEffortPanel(page: Page) {
   await expect(page.locator('.effort-pop')).toBeVisible();
 }
 
-/** Settings → All agents → New chats use: `label` ('Claude Code · Fake Sonnet'), then back to the app. A pick in a new chat is that chat's own. */
+/** Settings → General → New chats use: `label` ('Claude Code · Fake Sonnet'), then back to the app. A pick in a new chat is that chat's own. */
 export async function chooseNewChatsDefault(page: Page, label: string) {
   await page.locator('.sidebar-title').first().click();
   await settingsEntry(page).click();
-  await page.locator('.side-row', { hasText: 'All agents' }).first().click();
+  await page.locator('.side-row', { hasText: 'General' }).first().click();
   await chooseSetting(page, 'New chats use', label);
   await page.locator('.side-row', { hasText: 'Back to app' }).click();
 }

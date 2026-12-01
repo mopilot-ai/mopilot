@@ -2,6 +2,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hostPermissionFamily } from '../../shared/host/permissions.mjs';
+import { HostRefusal } from './hostFs.mjs';
 
 /** How long a removal waits for a start the protocol is still working on before it stops what it can see. */
 export const LAND_MS = 30_000;
@@ -147,4 +149,32 @@ export function trimAside(configDir, names) {
       } catch {
         // a copy that cannot be trimmed is only kept
       }
+}
+
+/**
+ * The agent a home's task may start on: one whose mode this Host holds it to (Claude Code or Codex, each of which then runs it without this machine's own rules, hooks and MCP servers, #5474 F4). Throws the refusal.
+ * @param {unknown} harness
+ */
+export function homeAgent(harness) {
+  if (typeof harness !== 'string' || !hostPermissionFamily(harness))
+    throw new HostRefusal('home_not_allowed', "This machine can't hold that agent to the mode MoMo asks for, so it does not start it.");
+}
+
+/** The folder a home's task works in, chosen here from its chat id (never by the home); its marker sits beside it (`<folder>.chat`). @param {string} workDir @param {string} chatId */
+export const taskFolder = (workDir, chatId) => path.join(workDir, crypto.createHash('sha256').update(chatId).digest('hex').slice(0, 32));
+
+/**
+ * Whether a chat is a home's task (#5474 F4), failing closed: no chat id, a record that can't be read, the gate's record of it, or the marker beside its folder, which lives as long as the chat (the record is let go when a task is stopped, revoked or a day after it ended, while the chat stays). A planted marker only holds a chat further apart.
+ * @param {string} workDir @param {(chatId: string) => boolean} recorded @param {unknown} chatId
+ */
+export const isApart = (workDir, recorded, chatId) =>
+  typeof chatId !== 'string' || !chatId || orElse(() => recorded(chatId), true) || fs.existsSync(`${taskFolder(workDir, chatId)}.chat`);
+
+/** Whether a read says yes; a read that throws (an unreadable record) says `failed`. @param {() => boolean} read @param {boolean} failed */
+export function orElse(read, failed) {
+  try {
+    return read();
+  } catch {
+    return failed;
+  }
 }

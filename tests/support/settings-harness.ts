@@ -282,10 +282,10 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
     // Settings → About renders a ready update's What's new as Markdown
     Markdown: ({ text }: { text: string }) => h('div', { 'data-markdown': '' }, text),
   });
-  m('components/pages/HarnessSettings.tsx', { HarnessSettings: stub('HarnessSettings') });
+  m('components/pages/HarnessSettings.tsx', { HarnessSettings: stub('HarnessSettings') }),
+    m('components/harness/NewChatsDefaults.tsx', { NewChatsGroup: stub('NewChatsGroup') });
   m('components/harness/Section.tsx', {
     HarnessSection: stub('HarnessSection'),
-    // a harness page gives its own title
     hasOwnHeader: (section: string) => section === 'codex' || section === 'claude',
   });
   m('components/pages/Login.tsx');

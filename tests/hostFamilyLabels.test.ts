@@ -8,7 +8,7 @@ import { hostFamilyOfHarness } from '../shared/host/chatIds.mjs';
 
 const { createElement: h } = await import('react');
 stubStore({ useStore: () => null, navigate: () => {}, chatFamily: () => null, chatBasicHarness: () => null });
-mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => id, BASIC_HOVER: (l: string) => l } });
+mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => id } });
 mock.module('../src/components/harness/parts.tsx', {
   namedExports: {
     PARTS: {

@@ -1,4 +1,23 @@
 // Pure ACP session-state reduction shared by its native host and the stable-chat controller.
+/**
+ * The state a session event (its harness opened, loaded or switched to the session) gives the chat. `key` names that
+ * session: a switch commits the target's segment before the target reports, so the window takes the state as the
+ * segment's only when it is that session's (src/session/acpControls.ts). A switched or fresh session starts its
+ * commands and usage anew; a reopened one keeps what the chat held until it reports its own.
+ */
+export function acpSessionState(e, prev) {
+  const fresh = e.switched || e.fresh;
+  return {
+    modes: e.modes ?? null,
+    configOptions: e.configOptions ?? null,
+    commands: fresh ? (e.commands ?? null) : (e.commands ?? prev?.commands ?? null),
+    usage: fresh ? (e.usage ?? null) : (e.usage ?? prev?.usage ?? null),
+    anchors: e.anchors ?? {},
+    key: e.key,
+    ...(typeof e.caps?.audio === 'boolean' ? { audio: e.caps.audio } : {}),
+  };
+}
+
 export function acpStateUpdate(prev, u) {
   const cur = prev ?? { modes: null, configOptions: null, commands: null, usage: null };
   switch (u?.sessionUpdate) {

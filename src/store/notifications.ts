@@ -439,8 +439,8 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
       const current = !!pending && (!p.loginId || !pending.loginId || p.loginId === pending.loginId);
       if (current) set({ loginPending: null });
       if (p.success) {
+        // no toast: the row that asked turns Connected, with the account, where the user is looking
         refreshAccount().catch(ignoring('read the Codex account after signing in'));
-        toast('Signed in');
       } else if (current) toast(p.error ?? 'Sign in failed', 'error');
       break;
     }

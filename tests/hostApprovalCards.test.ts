@@ -117,19 +117,19 @@ test('Codex on a machine reads the same; a basic agent on a machine, a chat the 
   assert.equal(text(v.$('.approval-message')), 'Allow Codex to run this command?');
   await v.unmount();
   v = await show(run, options, 'acp:kimi:t3');
-  assert.equal(text(v.$('.approval-message')), 'Codex wants to: Run ls');
+  assert.equal(text(v.$('.approval-message')), 'Allow Codex to run `ls`?');
   assert.ok(
-    [...v.host.querySelectorAll('button')].some((b) => text(b).startsWith('Allow') && !text(b).startsWith('Allow once')),
-    'the Host’s own name for it',
+    [...v.host.querySelectorAll('button')].some((b) => text(b).startsWith('Allow once')),
+    'every harness’s allow reads Allow once',
   );
   await v.unmount();
   v = await show(run, options, 't4');
-  assert.equal(text(v.$('.approval-message')), 'Codex wants to: Run ls');
+  assert.equal(text(v.$('.approval-message')), 'Allow Codex to run `ls`?');
   await v.unmount();
   // the Host moved a Claude Code chat to a basic agent: it reads as that agent's; one moved to Codex reads as Codex's
   setStore({ chatConfig: { 'acp:host-claude:t5': { hostAgent: 'acp:kimi' }, 'acp:kimi:t6': { hostAgent: 'codex' } } });
   v = await show(run, options, 'acp:host-claude:t5');
-  assert.equal(text(v.$('.approval-message')), 'Codex wants to: Run ls');
+  assert.equal(text(v.$('.approval-message')), 'Allow Codex to run `ls`?');
   await v.unmount();
   v = await show(run, options, 'acp:kimi:t6');
   assert.equal(text(v.$('.approval-message')), 'Allow Codex to run this command?');

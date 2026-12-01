@@ -67,6 +67,7 @@ function receive(kind: string, item: any, ready: any, entered: any, sent: any[])
   };
   const host: any = {
     starting: new Map(),
+    quirksOf: () => ({}),
     ensure: async () => {
       entered.resolve();
       await ready.promise;

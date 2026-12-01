@@ -2,6 +2,7 @@
 const { fs } = require('../../platform/ports/fs.cjs');
 const path = require('node:path');
 const { noteIgnored } = require('../../ignored.cjs');
+const { markOwnSession } = require('./ownSessions.cjs');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -64,8 +65,9 @@ function inFolder(text, cwd, sessionId) {
 /**
  * The source's located project root owns the copy, including when the active login changed. The SDK does the
  * supported UUID/chain remapping; its mutation API copies within the source project, which is moved before resume.
+ * With `mark` (the app's and the Host's harness), the new session gets MoPilot's mark (ownSessions.cjs) as soon as the SDK names it.
  */
-function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises }) {
+function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises, mark = false }) {
   return async (sessionId, cwd, /** @type {{ check?: () => void, validate?: (id: string) => void }} */ { check, validate } = {}) => {
     const source = await findTranscript(sessionId);
     if (!source) throw new Error('Cannot fork: the parent transcript was not found');
@@ -75,6 +77,8 @@ function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises }) {
     const id = result?.sessionId;
     if (typeof id !== 'string' || !UUID.test(id) || id === sessionId)
       throw new Error('Cannot fork: the SDK returned an invalid new session id');
+    // the chat resumes this new transcript from now on: it is MoPilot's, never a session started outside it
+    if (mark) await markOwnSession(id);
     validate?.(id);
     const originalCopy = path.join(path.dirname(source), `${id}.jsonl`);
     const targetDir = path.join(path.dirname(path.dirname(source)), await projectFolder(cwd, io));

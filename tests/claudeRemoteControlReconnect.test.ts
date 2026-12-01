@@ -166,7 +166,7 @@ test('a reattach that fails with the network up is retried on a new bridge, and 
   s.q.answer = () => link('new');
   await rc.tick();
   assert.equal(rc.view(s).state, 'on');
-  assert.deepEqual(enables(s).at(-1), [true, 'project', { keepSessionOnExit: true }]);
+  assert.deepEqual(enables(s).at(-1), [true, undefined, { keepSessionOnExit: true }]);
   assert.equal(written(f).x.bridge, 'cse_new');
 });
 
@@ -206,7 +206,7 @@ test('a bridge the CLI took down on purpose shows as reconnecting and is reattac
   assert.equal(events[seen].state, 'offline');
   assert.equal(events[seen].error, 'Reconnecting Remote Control');
   await until(() => enables(s).length === 2 && rc.view(s).state === 'on');
-  assert.deepEqual(enables(s).at(-1), [true, 'project', { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]);
+  assert.deepEqual(enables(s).at(-1), [true, undefined, { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]);
   assert.equal(written(f).x.bridge, 'cse_a');
 });
 
@@ -234,7 +234,7 @@ test('a bridge the server refuses to take back is replaced by a new one, as at a
     o.reattachSessionId ? Promise.reject(new Error('session not found')) : link('new');
   rc.onMessage(s, shutdown('worker_restart'), false);
   await until(() => rc.view(s).state === 'on' && enables(s).length === 3);
-  assert.deepEqual(enables(s).at(-1), [true, 'project', { keepSessionOnExit: true }]);
+  assert.deepEqual(enables(s).at(-1), [true, undefined, { keepSessionOnExit: true }]);
   assert.equal(written(f).x.bridge, 'cse_new');
 });
 

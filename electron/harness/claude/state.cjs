@@ -15,7 +15,7 @@ const { electron } = require('../../platform/ports/electronApi.cjs');
  *             enabled?: () => boolean, nativeChrome?: () => boolean, hideTool?: ((name: string) => boolean) & { message?: (name: string) => string } }} SageTools
  */
 
-/** @typedef {{ handedOff?: (chatId: string | undefined, url: string) => boolean, preferHighestCli?: () => boolean, sdk?: () => Promise<any>, spawn?: (o: import('@anthropic-ai/claude-agent-sdk').SpawnOptions, stderr: (data: string) => void, key: string) => import('@anthropic-ai/claude-agent-sdk').SpawnedProcess }} HarnessOptions */
+/** @typedef {{ handedOff?: (chatId: string | undefined, url: string) => boolean, preferHighestCli?: () => boolean, markOwn?: boolean, sdk?: () => Promise<any>, spawn?: (o: import('@anthropic-ai/claude-agent-sdk').SpawnOptions, stderr: (data: string) => void, key: string) => import('@anthropic-ai/claude-agent-sdk').SpawnedProcess }} HarnessOptions */
 
 /** @typedef {Record<string, { wires?: string[], efforts?: string[] } | null | undefined>} GatewayCaps */
 /** A model config as routed mode reads it (electron/routing/configs.cjs). @typedef {{ id: string, name: string, provider: string, model: string, tierModels: Record<string, string | undefined> }} RoutedConfig */
@@ -27,8 +27,8 @@ const noChromeLink = () => {
   /* no listener until register() sets one */
 };
 
-/** @param {Pick<HarnessOptions, 'sdk' | 'spawn'>} [o] `sdk`: how the Agent SDK is loaded when the default import is not wanted (a test's fake); `spawn`: how Claude Code is started instead of the SDK's own spawn (the Host's tracked one), given where the CLI's stderr goes and the chat key it serves */
-function createState({ sdk, spawn } = {}) {
+/** @param {Pick<HarnessOptions, 'sdk' | 'spawn' | 'markOwn'>} [o] `sdk`: how the Agent SDK is loaded when the default import is not wanted (a test's fake); `spawn`: how Claude Code is started instead of the SDK's own spawn (the Host's tracked one), given where the CLI's stderr goes and the chat key it serves; `markOwn`: a new chat's session is marked as MoPilot's (ownSessions.cjs), which the app and the Host ask for and a harness made for anything else does not */
+function createState({ sdk, spawn, markOwn = false } = {}) {
   /** @type {Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | null} */
   let sdkPromise = null;
   const state = {
@@ -36,6 +36,8 @@ function createState({ sdk, spawn } = {}) {
     sdk: sdk ?? (() => (sdkPromise ??= import('@anthropic-ai/claude-agent-sdk'))),
     /** How Claude Code is started, or null for the SDK's own spawn. */
     spawn: spawn ?? null,
+    /** Whether a new chat's session gets MoPilot's mark (ownSessions.cjs). */
+    markOwn,
     /** Claude Code logins (electron/harness/claude/accounts.cjs); created in register(). */
     accts: /** @type {InstanceType<typeof import('./accounts.cjs').ClaudeAccounts> | null} */ (null),
     /** The login a chat runs on when it names none. */
@@ -56,6 +58,8 @@ function createState({ sdk, spawn } = {}) {
     chatOf: /** @type {(key: string) => string} */ ((key) => key),
     /** The chat is kept apart from the coding side (MoMo's): its sessions read no CLAUDE.md and keep no auto memory; set by main. */
     isolated: /** @type {(chatId: string) => boolean} */ ((_chatId) => false),
+    /** The chat is a task MoMo's home on another machine started here (a Host's home gate): its sessions read none of this machine's settings or MCP servers (isolation.cjs withoutMachineRules). */
+    apart: /** @type {(chatId: string) => boolean} */ ((_chatId) => false),
     /** The warm title CLI per login (titleHelper.cjs), made with the queries; a composer's prewarm starts it. */
     titleHelper: /** @type {ReturnType<typeof import('./titleHelper.cjs').createTitleHelper> | null} */ (null),
     /** The capability registry and tool sessions (electron/capabilities) every new session gets its tools from. */

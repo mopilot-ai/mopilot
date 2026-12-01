@@ -84,7 +84,7 @@ export function activeStepLabel(step: Step | undefined, showReasoning = true): R
         designCallLine(step.item)?.text ??
         runningSkillLabel(step.item) ??
         ownToolLine(step.item)?.text ??
-        `Calling ${nameOf(step.item)?.tool ?? 'a tool'}`
+        `Using ${nameOf(step.item)?.tool ?? 'a tool'}`
       );
     case 'agent':
       return 'Working with agents';

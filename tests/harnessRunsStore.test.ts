@@ -1,6 +1,7 @@
 // src/session/harness/harnessRuns.ts: main's install runs as a window follows them, the harness looked for again once per
 // ended run (per family), a Re-check per family, and a terminal view attached to a run main owns.
 import { test, mock } from 'node:test';
+import './support/dom.ts';
 import assert from 'node:assert/strict';
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
@@ -40,7 +41,7 @@ mock.module('../src/session/harness/claude.ts', {
   },
 });
 mock.module('../src/session/harness/acp.ts', { namedExports: { recheckBasic: async (id: string) => calls.push(['recheckBasic', id]) } });
-const { followHarnessRuns, recheckHarness, refreshInstallTools, runTransport, useHarnessRuns } = await import(
+const { followHarnessRuns, recheckHarness, refreshInstallTools, runTransport, useAppsFound, useHarnessRuns } = await import(
   '../src/session/harness/harnessRuns.ts'
 );
 
@@ -184,4 +185,20 @@ test('anything but a list from main is no answer: the window keeps what it has',
   followHarnessRuns();
   await tick();
   assert.equal(useHarnessRuns.getState().runs, before);
+});
+
+test("the vendor apps found on this Mac are what main's tools list, none before it answered", async () => {
+  const { createElement, act } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const seen: (readonly string[])[] = [];
+  const Probe = () => (seen.push(useAppsFound()), null);
+  const root = createRoot(document.createElement('div'));
+  useHarnessRuns.setState({ tools: null });
+  await act(async () => root.render(createElement(Probe)));
+  assert.deepEqual(seen.at(-1), []);
+  await act(async () =>
+    useHarnessRuns.setState({ tools: { npm: true, brew: false, npmWritable: true, apps: ['acp:antigravity'] } as any }),
+  );
+  assert.deepEqual(seen.at(-1), ['acp:antigravity']);
+  await act(async () => root.unmount());
 });

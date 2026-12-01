@@ -44,7 +44,22 @@ export const clientParsers = () => ({
       (p.kind !== 'home' || typeof p.succeeds !== 'string' || !(FINGERPRINT.test(p.succeeds) || p.succeeds === 'floor'))
     )
       throw bad('That is not a key a MoMo home key can succeed.');
-    return { publicKey: p.publicKey, kind: p.kind, name: clientNameOf(p.name), ...(p.succeeds == null ? {} : { succeeds: p.succeeds }) };
+    // a home key's relay link (#5474): three short strings, checked in full by the Host (host/src/momoTasks/linkRoot.mjs)
+    const link = p.link;
+    if (
+      link != null &&
+      (p.kind !== 'home' ||
+        typeof link !== 'object' ||
+        !['id', 'home', 'secret'].every((k) => typeof link[k] === 'string' && link[k].length > 0 && link[k].length <= 100))
+    )
+      throw bad('That is not a relay link for a MoMo home key.');
+    return {
+      publicKey: p.publicKey,
+      kind: p.kind,
+      name: clientNameOf(p.name),
+      ...(p.succeeds == null ? {} : { succeeds: p.succeeds }),
+      ...(link == null ? {} : { link: { id: link.id, home: link.home, secret: link.secret } }),
+    };
   },
   'host.clientRemove': (/** @type {any} */ p) => {
     if (typeof p.fingerprint !== 'string' || !FINGERPRINT.test(p.fingerprint)) throw bad('That client fingerprint is not valid.');

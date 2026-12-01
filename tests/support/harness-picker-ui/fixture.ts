@@ -82,7 +82,6 @@ mock.module('../../../src/session/harness/switch.ts', {
 });
 mock.module('../../../src/session/harness/acp.ts', {
   namedExports: {
-    BASIC_HOVER: (l: string) => `${l} is basic.`,
     basicLabel: (id: string) => id[0].toUpperCase() + id.slice(1),
     optionValues: (o: any) => o.options ?? [],
     acpModelName: (config: any) => {
@@ -137,22 +136,23 @@ mock.module('../../../src/harness/accounts.ts', {
 });
 // the picker's account row is real here; its wording has its own test (tests/accountRowUI.test.ts)
 mockTsx(new URL('../../../src/components/harnessPicker/SwitchSheet.tsx', import.meta.url), {
-  SwitchSheet: ({ onConfirm, onCancel, target, model, account }: any) => [
-    createElement(
-      'button',
-      { key: 1, id: 'ss-confirm', onClick: () => onConfirm(fx.choices), 'data-model': model.id },
-      `switch to ${target}${account === undefined ? '' : ` on ${account ?? 'the one in use'}`}`,
-    ),
-    createElement('button', { key: 2, id: 'ss-cancel', onClick: onCancel }, 'cancel'),
-  ],
+  // one sheet for every pair: a pair with a basic harness at either end keeps its own button ids
+  SwitchSheet: ({ onConfirm, onCancel, target, model, account, threadId }: any) =>
+    String(target).startsWith('acp:') || store.get().basicOf?.[threadId]
+      ? [
+          createElement('button', { key: 1, id: 'bs-confirm', onClick: () => onConfirm(fx.choices) }, `switch to ${target}`),
+          createElement('button', { key: 2, id: 'bs-cancel', onClick: onCancel }, 'cancel'),
+        ]
+      : [
+          createElement(
+            'button',
+            { key: 1, id: 'ss-confirm', onClick: () => onConfirm(fx.choices), 'data-model': model.id },
+            `switch to ${target}${account === undefined ? '' : ` on ${account ?? 'the one in use'}`}`,
+          ),
+          createElement('button', { key: 2, id: 'ss-cancel', onClick: onCancel }, 'cancel'),
+        ],
   NewChatSheet: ({ onConfirm, onCancel, target }: any) => [
     createElement('button', { key: 1, id: 'bs-confirm', onClick: onConfirm }, `new chat on ${target.basic ?? target.family}`),
-    createElement('button', { key: 2, id: 'bs-cancel', onClick: onCancel }, 'cancel'),
-  ],
-});
-mockTsx(new URL('../../../src/components/harnessPicker/AcpSwitchSheet.tsx', import.meta.url), {
-  AcpSwitchSheet: ({ onConfirm, onCancel, target }: any) => [
-    createElement('button', { key: 1, id: 'bs-confirm', onClick: () => onConfirm(fx.choices) }, `switch to ${target}`),
     createElement('button', { key: 2, id: 'bs-cancel', onClick: onCancel }, 'cancel'),
   ],
 });
@@ -177,7 +177,7 @@ mockTsx(new URL('../../../src/components/harness/parts.tsx', import.meta.url), {
 
 const { createElement } = await import('react');
 const HP = await import('../../../src/components/harnessPicker/HarnessPicker.tsx');
-const { ModelPicker, HarnessIcon, BasicHarnessIcon, BasicBadge, UsageMeters, signInHarness, SwitchChip, ThreadHarnessBadge } = HP;
+const { ModelPicker, HarnessIcon, BasicHarnessIcon, UsageMeters, signInHarness, SwitchChip, ThreadHarnessBadge } = HP;
 
 const models = [
   { id: 'old', label: 'Old', efforts: ['low', 'high'], defaultEffort: 'high' },
@@ -199,6 +199,7 @@ beforeEach(() => {
     runtime: {},
     pending: [],
     segments: {},
+    chatConfig: {},
     basicHarnesses: [],
     accounts: { accounts: [] },
     claudeChats: {},
@@ -270,7 +271,6 @@ export {
   createElement,
   HarnessIcon,
   BasicHarnessIcon,
-  BasicBadge,
   UsageMeters,
   signInHarness,
   SwitchChip,

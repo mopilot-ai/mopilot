@@ -7,8 +7,6 @@ import { Group, Row } from '../../pages/Settings';
 import { InstructionsEditor } from '../../pages/HarnessSettings';
 import { HarnessTabs, ModelsAndBilling } from '../../pages/settings/HarnessPage';
 import { AccountCard, HarnessHeader } from '../Overview';
-import { WhatWorks } from '../WhatWorks';
-import { HARNESS_LABEL } from '../../../harness/types';
 import { ClaudeAdvanced } from './parts';
 import { ClaudeExtensions } from './Extensions';
 
@@ -33,8 +31,6 @@ export function ClaudePage({ tab }: { tab?: string }) {
             </Row>
             {editing && <InstructionsEditor kind="claude" rows={12} placeholder="e.g. Prefer small, reviewable diffs." />}
           </Group>
-          {/* what a chat gets once Claude Code runs, as a basic harness's shows once it is admitted */}
-          {(st.state === 'ready' || st.state === 'apikey') && <WhatWorks kind="claude" label={HARNESS_LABEL.claude} />}
         </>
       )}
       {t === 'extensions' &&

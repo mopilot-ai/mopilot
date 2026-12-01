@@ -39,8 +39,11 @@ test.describe('both installed and signed in', () => {
     await expect(state(page, 'Claude Code')).toHaveAttribute('data-row-state', 'ready');
     await expect(card(page, 'Claude Code')).toContainText('Claude Max');
     await expect(card(page, 'Claude Code')).toContainText('fake-user@example.test');
-    // the default for new chats is a setting on this page
+    // the default for new chats is a setting in General › New chats, not on this page
+    await expect(page.locator('.settings-row', { hasText: 'New chats use' })).toHaveCount(0);
+    await page.locator('.side-row', { hasText: 'General' }).first().click();
     await expect(page.locator('.settings-row', { hasText: 'New chats use' })).toContainText('Codex');
+    await page.locator('.side-row', { hasText: 'All agents' }).click();
 
     // each harness's page lists its models
     await card(page, 'Codex').click();

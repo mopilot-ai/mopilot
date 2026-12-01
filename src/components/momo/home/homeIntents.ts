@@ -26,6 +26,10 @@ export function toIntent(a: MomoHomeAction): Intent {
       return { kind: 'update-machine', machineId: a.machineId };
     case 'machine.setUp':
       return { kind: 'set-up-machine', machineId: a.machineId };
+    case 'machine.allow':
+      return { kind: 'allow-machine', machineId: a.machineId };
+    case 'machine.remove':
+      return { kind: 'remove-machine', machineId: a.machineId };
     case 'chat.send':
       return { kind: 'send', turnId: a.turnId, text: a.text };
     case 'chat.check':

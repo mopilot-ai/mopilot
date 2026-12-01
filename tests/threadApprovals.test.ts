@@ -328,8 +328,8 @@ test('the options menu lists every choice with its key and hint', async () => {
   assert.deepEqual(
     items.map((i) => [text(i.querySelector('.menu-title')), text(i.querySelector('kbd'))]),
     [
-      ['Allow', '1'],
-      ['Always', '2'],
+      ['Allow once', '1'],
+      ['Allow always', '2'],
       ['Extra one', '3'],
       ['Extra two', ''],
     ],
@@ -663,7 +663,7 @@ test('basic harness permissions show the tool call as an edit, a command, a fetc
     toolCall: { toolCallId: 'tc', title: 'Edit a.ts', content: [{ type: 'diff', path: '/repo/a.ts', oldText: null, newText: 'x' }] },
   });
   assert.equal(text(v.$('.approval-kind')), 'Edit');
-  assert.equal(text(v.$('.approval-message')), 'Codex wants to: Edit a.ts');
+  assert.equal(text(v.$('.approval-message')), 'Allow Codex to edit a.ts?');
   assert.equal(v.$$('[data-stub="InlineDiff"]').length, 1);
   assert.ok(!v.$('.approval-cmd'));
   await v.unmount();

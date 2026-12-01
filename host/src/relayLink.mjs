@@ -13,6 +13,8 @@ import { fromBase64, toBase64 } from '../../shared/remote/envelope.mjs';
 import { createNodePrimitives } from '../../shared/remote/nodePrimitives.mjs';
 import { createRelaySession, pipeSocket } from '../../shared/host/relaySession.mjs';
 import { SWEEP_MS, expired, refuseStream, staleTombstones } from './relayTombstone.mjs';
+import { homeLinkRoot } from './momoTasks/linkRoot.mjs';
+import { hostLinkOn } from './hostLinkFlag.mjs';
 
 const require = createRequire(import.meta.url);
 const { RelayClient } = require('../../electron/remote/relayClient.cjs');
@@ -27,6 +29,29 @@ const controllerOwned = (e) => e.kind === 'controller' && e.client === undefined
 
 /** @param {string} configDir */
 const fileOf = (configDir) => path.join(configDir, 'relay.json');
+/** The MoMo homes this machine serves through the relay (#5474): for each allowed home key, its link id and the pair root (0600). @param {string} configDir */
+const homeFileOf = (configDir) => path.join(configDir, 'home-links.json');
+
+/** @typedef {{ fingerprint: string, linkId: string, home: string, root: string }} HomeLane */
+
+/** @param {string} configDir @param {(m: string) => void} report @returns {HomeLane[]} */
+function readHomeLanes(configDir, report) {
+  try {
+    const all = JSON.parse(fs.readFileSync(homeFileOf(configDir), 'utf8'));
+    return Array.isArray(all?.links) ? all.links : [];
+  } catch (e) {
+    if (/** @type {any} */ (e).code !== 'ENOENT') report(`relay: the MoMo links in ${homeFileOf(configDir)} cannot be read`);
+    return [];
+  }
+}
+
+/** @param {string} configDir @param {HomeLane[]} all */
+function writeHomeLanes(configDir, all) {
+  fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+  const tmp = `${homeFileOf(configDir)}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, links: all }), { mode: 0o600 });
+  fs.renameSync(tmp, homeFileOf(configDir));
+}
 
 /** The enrollments kept on this machine; an unreadable file is reported and read as none. @param {string} configDir @param {(m: string) => void} [report] @returns {Enrollment[]} */
 function readEnrollments(configDir, report = () => undefined) {
@@ -83,6 +108,7 @@ export function retireEnrollments(configDir, hostIds, now) {
  * @param {(socketPath: string) => import('node:net').Socket} [o.connectLocal]
  * @param {(message: string) => void} [o.report]
  * @param {() => number} [o.now] @param {(fn: () => void, ms: number) => () => void} [o.every] a repeating timer that does not keep the process up; returns the way to stop it
+ * @param {() => boolean} [o.homeLinkOn] whether MoMo's homes are served on this Host now (`momo.hostLink`)
  */
 export function createRelayLinks({
   configDir,
@@ -97,11 +123,52 @@ export function createRelayLinks({
     t.unref();
     return () => clearInterval(t);
   },
+  homeLinkOn = hostLinkOn,
 }) {
   const c = createCrypto(prim);
   /** @type {Map<string, { enrollment: Enrollment, relay: any, session: ReturnType<typeof createRelaySession> }>} */
   const links = new Map();
+  /** The open session of each MoMo home's lane, on the relay socket its frames came on. @type {Map<string, { relay: any, session: ReturnType<typeof createRelaySession> }>} */
+  const homeSessions = new Map();
+  /** The home lanes as last read or written: a frame is matched against memory, not the disk. @type {HomeLane[] | null} */
+  let homeLanes = null;
+  const lanes = () => (homeLanes ??= readHomeLanes(configDir, report));
+  const keepLanes = (/** @type {HomeLane[]} */ all) => {
+    writeHomeLanes(configDir, all);
+    homeLanes = all;
+  };
   let closed = false;
+
+  /**
+   * A frame on a pair that is not the enrollment's own: a MoMo home's lane, if this machine allowed that home. Its streams are piped into the same socket as an app's, so the home's key and the `home` allow-list decide what it may do.
+   * @param {any} relay @param {any} f
+   */
+  function homeFrame(relay, f) {
+    // a lane kept while `momo.hostLink` was on is not served once it is off
+    if (!homeLinkOn()) return;
+    const lane = lanes().find((l) => l.linkId === f?.pair);
+    if (!lane) return;
+    let open = homeSessions.get(lane.linkId);
+    if (!open || open.relay !== relay) {
+      open?.session.close('The home connected again.');
+      const session = createRelaySession({
+        prim,
+        root: fromBase64(lane.root),
+        pair: lane.linkId,
+        role: 'host',
+        send: (frame) => relay.state === 'open' && relay.sendFrame(frame) === 'sent',
+        onStream: (stream) => pipeSocket(stream, connectLocal(socketPath)),
+      });
+      open = { relay, session };
+      homeSessions.set(lane.linkId, open);
+    }
+    open.session.handleFrame(f);
+  }
+  /** @param {string} linkId @param {string} why */
+  function closeHome(linkId, why) {
+    homeSessions.get(linkId)?.session.close(why);
+    homeSessions.delete(linkId);
+  }
 
   const read = () => readEnrollments(configDir, report);
   const write = (/** @type {Enrollment[]} */ all) => writeEnrollments(configDir, all);
@@ -127,17 +194,24 @@ export function createRelayLinks({
         forgetLocal(enrollment.hostId, 'expired');
       },
     });
-    relay.on('frame', (/** @type {any} */ f) => session.handleFrame(f));
+    /** Whether a relay message names another pair than this enrollment's (a MoMo home's lane); one that names none is the enrollment's. @param {any} m */
+    const other = (m) => typeof m?.pair === 'string' && m.pair !== enrollment.pairId;
+    relay.on('frame', (/** @type {any} */ f) => (other(f) ? homeFrame(relay, f) : session.handleFrame(f)));
     relay.on('event', (/** @type {any} */ e) => {
+      // a home's lane came, went or was removed: only its session ends, never the app's enrollment
+      if (other(e)) return void ((e.ev === 'peer' || e.ev === 'pair.removed') && closeHome(e.pair, 'The home went away.'));
       // the app went, or came back on a new socket (its session is gone with the old one)
       if (e?.ev === 'peer') session.close(e.online ? 'The app reconnected.' : 'The app went away.');
       if (e?.ev === 'pair.removed') forgetLocal(enrollment.hostId, 'pair_removed');
     });
     relay.on('error', (/** @type {any} */ e) => {
-      if (e?.code === 'peer_offline') session.close('The app went away.');
+      if (e?.code !== 'peer_offline') return;
+      if (other(e)) closeHome(e.pair, 'The home went away.');
+      else session.close('The app went away.');
     });
     relay.on('state', (/** @type {string} */ s) => {
       if (s !== 'open') session.close('The relay connection ended.');
+      if (s !== 'open') for (const [id, h] of [...homeSessions]) if (h.relay === relay) closeHome(id, 'The relay connection ended.');
       // the app removed this machine: its credential is gone for good
       if (s === 'revoked') forgetLocal(enrollment.hostId, 'revoked');
     });
@@ -205,7 +279,7 @@ export function createRelayLinks({
     /** `host.relayForget`: drops one enrollment (the app removed the machine while it could still reach it). @param {{ hostId: string }} p */
     forget: (p) => ({ removed: forgetLocal(p.hostId) }),
     /**
-     * Its controller was removed here: the link becomes a tombstone (kept on disk, so a restart keeps it), and the session on it ends, so the other Mac's next connection hears the refusal. One already retired keeps its time. A link that is not a controller's (the Mac app's own, a phone's) is refused and left as it is.
+     * Its controller was removed here: the link becomes a tombstone (kept on disk, so a restart keeps it), and the streams open on it end at both ends, so the other Mac's open connection closes and its next one hears the refusal. One already retired keeps its time. A link that is not a controller's (the Mac app's own, a phone's) is refused and left as it is.
      * @param {{ hostId: string }} p @returns {{ retired: boolean, refused?: 'not_controller' }}
      */
     retire({ hostId }) {
@@ -226,7 +300,8 @@ export function createRelayLinks({
       const link = links.get(hostId);
       if (link) {
         link.enrollment.retiredAt = retiredAt;
-        link.session.close('This client was removed.');
+        // the other Mac hears its open streams end, and its next one is refused as a tombstone on the same session: closing the session here would tell it nothing
+        link.session.resetStreams('This client was removed.');
       }
       tell({ kind: 'link.retired', outcome: 'kept' });
       sweep();
@@ -241,10 +316,34 @@ export function createRelayLinks({
       if (!link || !controllerOwned(link.enrollment)) return { retired: false };
       if (link.enrollment.retiredAt === undefined) {
         link.enrollment.retiredAt = now();
-        link.session.close('This client was removed.');
+        link.session.resetStreams('This client was removed.');
         tell({ kind: 'link.retired', outcome: 'unsaved' });
       }
       return { retired: true };
+    },
+    /**
+     * The owner's device allowed a MoMo home here with a relay link (`host.clientAdd`, kind `home`): its lane is served from now on, under the root bound to this Host's own id.
+     * @param {string} fingerprint the home key's @param {import('./momoTasks/linkRoot.mjs').HomeLink} link @param {string} hostId this Host's `host.challenge` id
+     */
+    keepHomeLink(fingerprint, link, hostId) {
+      const root = toBase64(homeLinkRoot(link, hostId));
+      const all = lanes().filter((l) => l.fingerprint !== fingerprint && l.linkId !== link.linkId);
+      keepLanes([...all, { fingerprint, linkId: link.linkId, home: link.home, root }]);
+      closeHome(link.linkId, 'The home was allowed again.');
+    },
+    /** That home key was removed: its lane is no longer served, and an open session on it ends now. @param {string} fingerprint */
+    forgetHomeLink(fingerprint) {
+      const all = lanes();
+      const gone = all.filter((l) => l.fingerprint === fingerprint);
+      if (gone.length === 0) return false;
+      keepLanes(all.filter((l) => l.fingerprint !== fingerprint));
+      for (const l of gone) closeHome(l.linkId, 'MoMo is no longer allowed here.');
+      return true;
+    },
+    /** This Host's own relay credential for one of its relay ids, which MoMo's home dials another machine with (./momoTasks/relayDialler.mjs); never a tombstone's. @param {string} hostId */
+    credentialOf(hostId) {
+      const e = read().find((x) => x.hostId === hostId && x.retiredAt === undefined);
+      return e ? { relayUrl: e.relayUrl, secret: e.secret } : null;
     },
     /** Hear each tombstone made or forgotten (the Host's audit record). @param {typeof tell} fn */
     onTombstone(fn) {
@@ -274,6 +373,7 @@ export function createRelayLinks({
     close() {
       closed = true;
       stopSweep?.();
+      for (const id of [...homeSessions.keys()]) closeHome(id, 'The Host is stopping.');
       for (const { relay, session } of links.values()) {
         session.close('The Host is stopping.');
         relay.stop();

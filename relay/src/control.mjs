@@ -47,8 +47,9 @@ export async function control(hub, conn, m, rid, fail) {
       });
       hub.cache.drop(m.pair, [deviceId]);
       if (ok) return void (await hub.send(conn, { t: 'ok', op: 'pair.register', pair: m.pair, rid }));
-      // a pair that is there is taken (or joined); one that is not was refused for the Mac's unjoined pairs already open
-      return void (await fail((await hub.store.getPair(m.pair)) ? 'pair_exists' : 'pair_limit', { pair: m.pair }));
+      // a pair (or a MoMo home link) that is there is taken; one that is not was refused for the Mac's unjoined pairs already open
+      const taken = (await hub.store.getPair(m.pair)) || (await hub.hosts.linkTaken(m.pair));
+      return void (await fail(taken ? 'pair_exists' : 'pair_limit', { pair: m.pair }));
     }
     case 'pair.join': {
       if (kind !== 'phone') return void (await fail('forbidden'));

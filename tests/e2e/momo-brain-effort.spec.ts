@@ -5,9 +5,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { momoChatSession, momoReply, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 /** The effort each Claude Code turn whose text has `text` ran at: its CLI's --effort, as a later apply_flag_settings left it. */
 function claudeEfforts(log: any[], text: string) {
   const now = new Map<number, string | null>();

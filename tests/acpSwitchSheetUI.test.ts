@@ -1,4 +1,4 @@
-// The real ACP switch sheet offers supported context modes and preserves the user's confirmation choices.
+// The one switch sheet, for pairs with a basic harness: it offers the supported context modes, preserves the user's confirmation choices, and says nothing about what the target lacks.
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -7,10 +7,11 @@ import { createElement } from 'react';
 import { stubStore } from './support/stubs.ts';
 
 let kind = 'codex';
+const familyOf = () => (kind.startsWith('acp:') ? 'acp' : kind);
 let session: any;
 let vendor: string | null;
 let lines: string[];
-stubStore({ chatKind: () => kind, useStore: () => null });
+stubStore({ chatKind: () => kind, chatFamily: familyOf, useStore: () => null });
 mock.module('../src/store/session/useSession.ts', {
   namedExports: {
     flushSessionPatches: () => {},
@@ -28,9 +29,8 @@ mock.module('../src/session/harness/select.ts', {
 mockTsx(new URL('../src/components/harnessPicker/HarnessPicker.tsx', import.meta.url), {
   HarnessIcon: ({ h }: any) => `[icon ${h}]`,
   BasicHarnessIcon: () => null,
-  BasicBadge: () => '[Basic]',
 });
-const { AcpSwitchSheet } = await import('../src/components/harnessPicker/AcpSwitchSheet.tsx');
+const { SwitchSheet } = await import('../src/components/harnessPicker/SwitchSheet.tsx');
 beforeEach(() => {
   kind = 'codex';
   session = { goal: null, queue: [] };
@@ -44,7 +44,7 @@ test('first-tier → ACP confirms in place, offers summary, and carries queued-m
   const confirmed: any[] = [];
   let cancelled = 0;
   const m = await mount(
-    createElement(AcpSwitchSheet, {
+    createElement(SwitchSheet, {
       threadId: 'chat',
       target: 'acp:opencode',
       onCancel: () => cancelled++,
@@ -52,8 +52,8 @@ test('first-tier → ACP confirms in place, offers summary, and carries queued-m
     }),
   );
   assert.match(m.host.textContent!, /Continue on opencode/);
-  assert.match(m.host.textContent!, /Your conversation and workspace stay in this chat/);
-  assert.match(m.host.textContent!, /current goal stays paused/);
+  assert.match(m.host.textContent!, /Your conversation and workspace carry over/);
+  assert.doesNotMatch(m.host.textContent!, /goal|Effort|multiple/i);
   assert.match(m.host.textContent!, /Chrome stays/);
   assert.match(m.host.textContent!, /sent to Anomaly/);
   await click($('.ss-more'));
@@ -79,11 +79,11 @@ test('ACP → another harness offers automatic and workspace only and defaults t
   lines = ['Chrome moves'];
   const confirmed: any[] = [];
   const m = await mount(
-    createElement(AcpSwitchSheet, { threadId: 'chat', target: 'claude', onCancel() {}, onConfirm: (c) => confirmed.push(c) }),
+    createElement(SwitchSheet, { threadId: 'chat', target: 'claude', onCancel() {}, onConfirm: (c) => confirmed.push(c) }),
   );
   assert.match(m.host.textContent!, /Continue on Claude Code/);
   assert.match(m.host.textContent!, /sent to Claude Code/);
-  assert.doesNotMatch(m.host.textContent!, /\[Basic\]|goal stays|queued messages/);
+  assert.doesNotMatch(m.host.textContent!, /\[Basic\]|goal|queued messages/);
   await click($('.ss-foot .primary'));
   assert.equal(confirmed[0].mode, 'auto');
   await click($('.ss-more'));
@@ -92,36 +92,57 @@ test('ACP → another harness offers automatic and workspace only and defaults t
   await click($('.ss-foot .primary'));
   assert.equal(confirmed[1].mode, 'workspace');
   assert.match(m.host.textContent!, /Workspace details will be sent/);
-  assert.match(m.host.textContent!, /without changing the original session/);
   await m.unmount();
 });
 
 test('with nothing at risk the sheet confirms once with the default choices and draws nothing', async () => {
   const confirmed: any[] = [];
   const props = { threadId: 'chat', target: 'claude', onCancel() {}, onConfirm: (c: any) => confirmed.push(c) } as const;
-  const m = await mount(createElement(AcpSwitchSheet, props));
+  const m = await mount(createElement(SwitchSheet, props));
   assert.equal(m.host.textContent, '');
   assert.deepEqual(confirmed, [{ mode: 'auto', queued: 'send', goal: null, effort: null, multiAgent: false }]);
   await m.unmount();
   // a finished goal and another session's queued message are nothing to decide
   session = { goal: { status: 'complete' }, queue: [{ text: 'wake', sideSession: { id: 'w' } }] };
-  const done = await mount(createElement(AcpSwitchSheet, props));
+  const done = await mount(createElement(SwitchSheet, props));
   assert.equal(done.host.textContent, '');
   await done.unmount();
 });
 
-test('a goal, a queued message or a controller change each keep the sheet', async () => {
+test('a queued message or a controller change each keep the sheet; a goal the target cannot carry is not asked about', async () => {
   const props = { threadId: 'chat', target: 'claude', onCancel() {}, onConfirm: () => assert.fail('confirmed') } as const;
-  for (const risk of [
-    () => (session = { goal: { status: 'active' }, queue: [] }),
-    () => (session = { goal: null, queue: [{ text: 'next' }] }),
-    () => (lines = ['Chrome moves']),
-  ]) {
+  for (const risk of [() => (session = { goal: null, queue: [{ text: 'next' }] }), () => (lines = ['Chrome moves'])]) {
     risk();
-    const m = await mount(createElement(AcpSwitchSheet, props));
+    const m = await mount(createElement(SwitchSheet, props));
     assert.match(m.host.textContent!, /Continue on Claude Code/);
     await m.unmount();
     session = { goal: null, queue: [] };
     lines = [];
   }
+});
+
+test('a goal the pair cannot carry does not keep the sheet and is not carried', async () => {
+  session = { goal: { objective: 'g', status: 'active' }, queue: [] };
+  const confirmed: any[] = [];
+  const m = await mount(
+    createElement(SwitchSheet, { threadId: 'chat', target: 'claude', onCancel() {}, onConfirm: (c: any) => confirmed.push(c) }),
+  );
+  assert.equal(m.host.textContent, '');
+  assert.deepEqual(confirmed, [{ mode: 'auto', queued: 'send', goal: null, effort: null, multiAgent: false }]);
+  await m.unmount();
+});
+
+test('a basic target opened from one of its models names that model in the title', async () => {
+  session = { goal: null, queue: [{ text: 'next' }] };
+  const m = await mount(
+    createElement(SwitchSheet, {
+      threadId: 'chat',
+      target: 'acp:opencode',
+      model: { id: 'm1', label: 'Kimi K2', efforts: [], defaultEffort: null },
+      onCancel() {},
+      onConfirm() {},
+    } as any),
+  );
+  assert.match(m.host.textContent!, /Continue on opencode · Kimi K2/);
+  await m.unmount();
 });

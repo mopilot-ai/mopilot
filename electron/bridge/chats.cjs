@@ -5,6 +5,7 @@ module.exports = {
   snapshot: invoke('chats:snapshot'),
   delete: invoke('chats:delete', 1),
   deletions: invoke('chats:deletions'),
+  rename: invoke('chats:rename', 2),
   onDeleted: on('chats:deleted'),
   patchMeta: invoke('chats:patchMeta', 2),
   setSegments: invoke('chats:setSegments', 2),

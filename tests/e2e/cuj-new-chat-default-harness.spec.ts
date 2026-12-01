@@ -53,10 +53,10 @@ test('new-chat-default-harness: the default is a setting; picking a harness in a
   await expect(home(page)).toBeVisible();
   await expect(modelButton(page)).toContainText('Fake Model One');
 
-  // Settings → Harnesses → All harnesses → New chats use (the row's title since #1385)
+  // Settings → General → New chats use (the row's title since #1385)
   await page.locator('.sidebar-title').first().click();
   await settingsEntry(page).click();
-  await page.locator('.side-row', { hasText: 'All agents' }).first().click();
+  await page.locator('.side-row', { hasText: 'General' }).first().click();
   // the choice is a model, which names its harness
   await (await openSettingsSelect(page, 'New chats use', 'Claude Code · Fake Sonnet')).click();
   await expect(() => expect(savedDefaultHarness(harness)).toBe('claude')).toPass({ timeout: 10_000 });
@@ -86,8 +86,8 @@ test('new-chat-default-harness: the default is a setting; picking a harness in a
   // New chats start with the default above: the next new chat starts on the saved default again
   await page.locator('.sidebar-title').first().click();
   await settingsEntry(page).click();
-  await page.locator('.side-row', { hasText: 'All agents' }).first().click();
-  await (await openSettingsSelect(page, 'New chats start with', 'The default above')).click();
+  await page.locator('.side-row', { hasText: 'General' }).first().click();
+  await (await openSettingsSelect(page, 'Start new chats with', 'Default')).click();
   await page.locator('.side-row', { hasText: 'Back to app' }).click();
   await standaloneNewChat(page).click();
   await expect(home(page)).toBeVisible();

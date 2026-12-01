@@ -19,7 +19,6 @@ import { createLogin } from './login.mjs';
 import { createInstaller, hostPath } from './agentInstall.mjs';
 import { createHostTools } from './tools.mjs';
 import { createPairing } from './pairing.mjs';
-import { homeGateFor } from './homeGate.mjs';
 import { activeCli, createUpdater, hasUpdateKey, markHealthy, stageUpdate, updateFacts, updateKeysOf, writeUpdateKey } from './update.mjs';
 import { createContinueWiring } from './continueWiring.mjs';
 import { createHostBrowser } from './browserService.mjs';
@@ -34,10 +33,12 @@ import { hostSchedulesFor } from './schedules.mjs';
 import { scheduleRules } from '../../shared/schedule.mjs';
 import rrule from 'rrule';
 import { relayWithPush, codePairFor } from './pushWiring.mjs';
-import { createMomoHidden, momoHomeFor, momoRunsFor } from './momoWiring.mjs';
+import { createMomoHidden, momoRunsFor } from './momoWiring.mjs';
+import { momoPartsFor } from './momoTasks/linkWiring.mjs';
 import { enroll } from './relayEnroll.mjs';
 import { enrollCommand } from './enrollCommand.mjs';
 import { createClaudeFamily } from './claudeFamily.mjs';
+import { nativeSessionsFor } from './nativeWiring.mjs';
 import { createCredentialLeases } from './credentialLease.mjs';
 import { createOwnCredentials } from './ownCredentials.mjs';
 import { createOrgKeyHelper } from './orgKeyHelper.mjs';
@@ -228,6 +229,7 @@ export async function main(
       });
       const roots = policy.roots() ?? (env.MOPILOT_HOST_ROOTS ? env.MOPILOT_HOST_ROOTS.split(path.delimiter).filter(Boolean) : undefined);
       const hostFs = createHostFs({ roots, denied: hostFolders(paths) });
+      const native = nativeSessionsFor({ env, caps: [claude.nativeSessions, codex.nativeSessions], hostFs, report: err });
       const epochs = createEpochStore(path.join(paths.dataDir, 'epochs.json'), { report: err });
       const ledger = createLedger(path.join(paths.dataDir, 'ledger'), { report: err });
       // clone and worktree keys are kept in the ledger too, so a repeat after a restart gets the first request's answer
@@ -249,10 +251,10 @@ export async function main(
       const desktop = makeDesktop({ dataDir: paths.dataDir, env, epochs, platform, intents: recovery.intents });
       const { relayLinks, approvalPush } = relayWithPush({ configDir: paths.configDir, socketPath: paths.socketPath, policy, report: err });
       managedFile.onChange((s) => audit.note({ kind: 'policy.changed', what: { generation: s.generation ?? 'none' } }));
-      const hostId = pairing.hostId();
-      const { ready: momoReady, ...momoParts } = momoOverrides;
-      const momo = momoHomeFor({ paths, report: err, sessions, epochs, env, hidden: momoHidden, tools, harnesses, hostId }, momoParts);
-      const homeGate = homeGateFor({ paths, pairing, sessions, epochs, policy, audit, report: err });
+      const { momo, momoReady, ...served } = momoPartsFor(
+        { paths, report: err, sessions, epochs, env, hidden: momoHidden, tools, harnesses, pairing, policy, audit, relayLinks },
+        momoOverrides,
+      );
       const protocol = createProtocol({
         policy,
         audit,
@@ -260,9 +262,10 @@ export async function main(
         spend,
         dataDir: paths.dataDir,
         report: err,
+        nativeSessions: native.option,
         images: createHostImages({ dir: path.join(paths.dataDir, 'images') }),
         knownClients: pairing.fingerprints,
-        homeGate,
+        homeGate: served.homeGate,
         codePair: codePairFor({ env, paths, relayLinks, pairing, policy, audit, report: err }),
         journal: recovery.journal,
         runtime: refuseWhenStopping(sessions.chatRuntime, () => stopping),
@@ -327,6 +330,8 @@ export async function main(
         flush: runtime.drain,
         report: err,
       });
+      // what both ways out close first, in this order: the services that take requests, then the agents' sessions and runtime
+      const closeServing = () => (updater.close(), login.close(), installer.close(), closeContinue(), sessions.close(), runtime.close());
       /** @type {Awaited<ReturnType<typeof startServer>>} */
       let server;
       try {
@@ -336,24 +341,20 @@ export async function main(
           login,
           updater,
           pairing,
-          homeGate,
+          ...served,
           runningVersion: delegated || undefined,
           dirs,
           protocol,
           harnesses,
           updateKey: hasUpdateKey(paths.configDir),
-          afterLock: () => recovery.run(protocol).then(() => homeGate.sweep(pairing.stillKnows, protocol)),
+          afterLock: () => recovery.run(protocol).then(() => served.homeGate.sweep(pairing.stillKnows, protocol)),
           onActivity: cloudIdle.touch,
         });
       } catch (e) {
         // another Host holds the data dir: nothing of this one stays installed
-        updater.close();
-        login.close();
-        installer.close();
-        closeContinue();
-        sessions.close();
-        runtime.close();
+        closeServing();
         tools.close();
+        native.close();
         orgKey.close();
         await desktop.dispose();
         restoreProc();
@@ -379,15 +380,11 @@ export async function main(
       managedFile.stop();
       relayLinks.close();
       approvalPush.close();
-      updater.close();
-      login.close();
-      installer.close();
-      closeContinue();
-      sessions.close();
-      runtime.close();
+      closeServing();
       await runtime.drain();
       await recovery.children.endAll(); // a child that will not leave would keep this process alive minutes after the socket is gone
       tools.close();
+      native.close();
       orgKey.close();
       browser.dispose();
       await desktop.dispose();

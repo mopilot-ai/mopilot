@@ -6,9 +6,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const BODY = [
   'Hi Tariq, Jun Yilmaz has signed! Please complete their onboarding application. Details:',
   '- Full name: Jun Yilmaz - Personal email: jun.yilmaz98@homemail.test - Date of birth: 1971-12-13',

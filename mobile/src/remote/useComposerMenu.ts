@@ -27,7 +27,14 @@ type Rows = { kind: 'slash'; rows: Command[] } | { kind: 'mention'; rows: Mentio
 export type Menu = Rows & { status: 'loading' | 'ready' | 'error'; error: string | null };
 
 /** `scope` is an open chat's id, or the agent and saved project a new chat starts with; another one has its own menus and skills. */
-export function useComposerMenu(request: Owned, scope: MenuScope, draft: string, setDraft: (text: string) => void) {
+export function useComposerMenu(
+  request: Owned,
+  scope: MenuScope,
+  draft: string,
+  setDraft: (text: string) => void,
+  /** Where the text the field reports goes, when that is not where a pick puts its text. */
+  typed: (text: string) => void = setDraft,
+) {
   const chatId = typeof scope === 'string' ? scope : null;
   const harness = typeof scope === 'string' ? null : scope.harness;
   const projectId = typeof scope === 'string' ? null : scope.projectId;
@@ -141,7 +148,7 @@ export function useComposerMenu(request: Owned, scope: MenuScope, draft: string,
       const before = latest.current;
       latest.current = text;
       setCaret((old) => (old?.text === before ? { at: Math.max(0, old.at + text.length - before.length), text } : old));
-      setDraft(text);
+      typed(text);
     },
     /** For the text field: the position a pick asked it to take. */
     selection: placed ?? undefined,

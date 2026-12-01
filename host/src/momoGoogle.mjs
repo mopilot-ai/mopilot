@@ -164,8 +164,16 @@ export function createMomoGoogle({
       report(`MoMo could not keep a Google revoke to try again: ${/** @type {Error} */ (e).message}`);
     }
   }
+  /** @type {Promise<void> | null} the settle running now: a second ask (the Host's start and the home's start) joins it */
+  let settling = null;
   /** Tries every owed revoke once; the ones Google says yes to are forgotten. */
-  async function settleOwed() {
+  function settleOwed() {
+    settling ??= settleOnce().finally(() => {
+      settling = null;
+    });
+    return settling;
+  }
+  async function settleOnce() {
     try {
       const file = owedFile();
       const owed = await file.load();
@@ -281,7 +289,11 @@ export function createMomoGoogle({
       const { revoked, owedToken } = await needClients(account).disconnect();
       // Google could not say the grant is gone: its token is still live, so it is kept owed (and tried again) instead of forgotten
       if (owedToken) await owe(owedToken);
-      return { revoked, owed: !!owedToken, state: await service.status() };
+      // the lines MoMo learned only from this mail and calendar are let go (undoable); collecting stops with the grant
+      const forgot = await /** @type {any} */ (home.service?.('notes'))
+        ?.forgetSource?.(['mail', 'event'], 'Google', 'owner')
+        .catch((/** @type {Error} */ e) => (report(`MoMo could not let go of notes from Google: ${e.message}`), null));
+      return { revoked, owed: !!owedToken, ...(forgot?.forgot ? { forgot: forgot.forgot } : {}), state: await service.status() };
     },
     /** What the notice pipeline reads with: the Gmail/Calendar client and the durable cursors; a read that needs a new sign-in throws `google_needs_sign_in`. */
     async reader() {

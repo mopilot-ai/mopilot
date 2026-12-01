@@ -137,27 +137,36 @@ test('the account in use counts even when the list leaves it out, and a chat fin
   assert.equal(servingRow(listed, null)?.key, 'codex:m');
 });
 
-test('a basic harness is managed by itself; MoPilot credits read the same everywhere', () => {
-  assert.deepEqual(basicAccountView({ id: 'oc', label: 'opencode', state: 'admitted' }), {
+test('a basic harness says signed in, with its plan, or its state in a word; MoPilot credits read the same everywhere', () => {
+  // runs on its own models and signs in only to add providers: ready, not signed in
+  assert.deepEqual(basicAccountView({ id: 'oc', label: 'opencode', state: 'admitted', signInOptional: true, authMethods: [{}] }), {
     id: 'oc',
     label: 'opencode',
     state: { text: 'Ready', tone: 'ok' },
-    managedBy: 'Managed by opencode',
-    managedNote: "Managed by opencode: it signs in and bills on its own. MoPilot can't see its plan limits.",
-    line: 'Managed by opencode · Ready',
-    detail: 'Signs in and bills on its own · Ready',
+    signedIn: false,
+    line: 'Ready',
     tone: '',
     signedOut: false,
+    email: null,
+    plan: null,
   });
+  // it signs in itself (a method, or a terminal login): signed in, and its plan once its sign-in named one
+  const agy = { id: 'agy', label: 'Antigravity', state: 'admitted' } as const;
+  assert.equal(basicAccountView({ ...agy, authMethods: [{}] }).line, 'Ready');
+  assert.equal(basicAccountView({ ...agy, login: ['agy'], plan: 'Antigravity Starter Quota' }).line, 'Starter');
+  const named = basicAccountView({ ...agy, login: ['agy'], plan: 'Antigravity Starter Quota', email: 'a@b.co' });
+  assert.deepEqual([named.email, named.plan, named.line], ['a@b.co', 'Starter', 'a@b.co']);
+  assert.equal(basicAccountView({ ...agy, plan: 'Pro' }).signedIn, false, 'nothing to sign in with: ready');
+  assert.equal(basicAccountView({ ...agy, state: 'signin', authMethods: [{}], plan: 'Pro' }).line, 'Not signed in');
   const out = basicAccountView({ id: 'k', label: 'Kimi', state: 'signin' });
-  assert.deepEqual([out.line, out.tone, out.signedOut], ['Managed by Kimi · Not signed in', 'warn', true]);
+  assert.deepEqual([out.line, out.tone, out.signedOut], ['Not signed in', 'warn', true]);
   for (const [state, word] of [
     ['checking', 'Checking…'],
     ['unsupported', 'Not supported'],
     ['off', 'Turned off'],
     ['missing', 'Not installed'],
   ] as const)
-    assert.equal(basicAccountView({ id: 'k', label: 'Kimi', state }).line, `Managed by Kimi · ${word}`);
+    assert.equal(basicAccountView({ id: 'k', label: 'Kimi', state }).line, word);
   assert.deepEqual(creditsView({ signedIn: true, signingIn: true, user: { email: 'me@x' }, balanceMicros: 12_340_000 }), {
     signedIn: true,
     signingIn: true,

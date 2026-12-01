@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { tick } from './support/async-scenarios.ts';
 
 const require = createRequire(import.meta.url);
-const { spawnQuiet, QUIET_ENV } = require('../electron/harness/quietRun.cjs');
+const { spawnQuiet, terminalLines, QUIET_ENV } = require('../electron/harness/quietRun.cjs');
 
 function fakeChild() {
   const child: any = new EventEmitter();
@@ -43,7 +43,7 @@ test('runs in the folder and environment given, with nothing asking and nothing 
   s.child.emit('close', 0);
   s.child.emit('close', 0);
   await tick();
-  assert.deepEqual(s.out, ['added 1\n', 'warn\n']);
+  assert.deepEqual(s.out, ['added 1\r\n', 'warn\r\n']);
   assert.deepEqual(s.exits, [{ exitCode: 0 }]);
   h.kill();
   assert.deepEqual(s.seen.at(-1), ['kill', true]);
@@ -128,4 +128,27 @@ test("defaults: Node's spawn through spawnArgs; unavailable identity refuses bef
   });
   assert.equal(await finished, 0);
   assert.equal(out.join('').startsWith('hi'), true);
+});
+
+test("a pipe's bare newlines return the cursor in the terminal view, as a TTY's would; a CRLF split across chunks stays one", () => {
+  const lines = terminalLines();
+  assert.equal(lines('⠋ Detecting…\n✓ Platform\n\nnext'), '⠋ Detecting…\r\n✓ Platform\r\n\r\nnext');
+  assert.equal(lines('already\r\nfine'), 'already\r\nfine');
+  assert.equal(lines('progress\r'), 'progress\r');
+  assert.equal(lines('\nafter a split CRLF'), '\nafter a split CRLF');
+  assert.equal(lines(''), '');
+  assert.equal(lines('\n'), '\r\n', 'an empty chunk keeps what came before it');
+  assert.equal(terminalLines()('\nfirst'), '\r\nfirst', 'a stream starting with a newline');
+});
+
+test('each output stream of a quiet run is drawn for the terminal on its own', async () => {
+  const { child, io, out, on } = setup();
+  const run = spawnQuiet(['/bin/x'], { cwd: '/', env: {} }, on, io);
+  child.stdout.emit('data', Buffer.from('a\r'));
+  child.stderr.emit('data', Buffer.from('\nb'));
+  child.stdout.emit('data', Buffer.from('\nc'));
+  assert.deepEqual(out, ['a\r', '\r\nb', '\nc']);
+  run.kill();
+  child.emit('close', 0);
+  await tick();
 });

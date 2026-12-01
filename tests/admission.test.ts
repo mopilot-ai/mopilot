@@ -68,6 +68,8 @@ test('quirks: privacyDefaults and admission are required; the optional parts are
   assert.deepEqual(quirks.validate({ ...ok, plan: {} }), ['plan']);
   assert.deepEqual(quirks.validate({ ...ok, titleSessions: 'no' }), ['titleSessions']);
   assert.deepEqual(quirks.validate({ ...ok, titleSessions: false }), []);
+  assert.deepEqual(quirks.validate({ ...ok, popularProviders: ['a', 'b'] }), []);
+  for (const bad of ['a', [''], [1]]) assert.deepEqual(quirks.validate({ ...ok, popularProviders: bad }), ['popularProviders']);
   assert.deepEqual(
     quirks.validate({
       ...ok,

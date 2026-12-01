@@ -57,10 +57,8 @@ export function PluginSettings() {
   return (
     <div className="ps">
       <div className="ps-head">
-        <div>
-          <h1 className="settings-title">Plugins</h1>
-          <p className="settings-sub ps-sub">Manage plugins, skills, and MCPs</p>
-        </div>
+        {/* a section of Codex's page, titled as its other sections are: the page's one title is the harness's */}
+        <h2 className="settings-group-title">Plugins</h2>
         <div className="ps-head-actions">
           <button className="ps-btn" onClick={() => navigate({ name: 'plugins' })}>
             Browse directory

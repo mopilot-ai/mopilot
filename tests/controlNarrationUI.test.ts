@@ -65,9 +65,9 @@ test('summarizeSteps: browser and desktop control read as what they did, other t
   // Claude Desktop's words: equal actions merge with a count
   assert.deepEqual(summarizeSteps([browse as any, browse as any]), { text: 'Opened 2 times', icon: 'web' });
   assert.deepEqual(summarizeSteps([desk as any]), { text: 'Clicked', icon: 'tool' });
-  assert.deepEqual(summarizeSteps([other as any]), { text: 'Called a tool', icon: 'tool' });
+  assert.deepEqual(summarizeSteps([other as any]), { text: 'Used a tool', icon: 'tool' });
   assert.deepEqual(summarizeSteps([browse as any, desk as any, other as any, other as any]), {
-    text: 'Opened, clicked, called 2 tools',
+    text: 'Opened, clicked, used 2 tools',
     icon: 'web',
   });
   // non-tool steps are not counted as control
@@ -77,7 +77,7 @@ test('summarizeSteps: browser and desktop control read as what they did, other t
 test('activeStepLabel: a running control call says what it is doing; other tools are named', () => {
   assert.equal(activeStepLabel(step(call('browser_find', { query: 'Pricing' })) as any), 'Looking for “Pricing”');
   assert.equal(activeStepLabel(step(call('desktop_type', { text: 'hello' })) as any), 'Typing 5 characters');
-  assert.equal(activeStepLabel(step(call('sage_debug_echo')) as any), 'Calling sage_debug_echo');
+  assert.equal(activeStepLabel(step(call('sage_debug_echo')) as any), 'Using sage_debug_echo');
 });
 
 test('StepRow: a control call shows its narration, the screenshot thumbnail and the matching icon', async () => {
@@ -108,9 +108,9 @@ test('StepRow: a control call shows its narration, the screenshot thumbnail and 
   assert.equal(rows[1].querySelector('.step-thumb') === null, true);
   assert.equal(rows[1].querySelector('[data-icon]')!.getAttribute('data-icon'), 'MousePointerClick');
   // MoPilot's own server is left out of the name (#2280)
-  assert.match(rows[2].querySelector('.step-text')!.textContent!, /^Called sage_debug_echo · /);
+  assert.match(rows[2].querySelector('.step-text')!.textContent!, /^Used sage_debug_echo · /);
   assert.equal(rows[2].querySelector('[data-icon]')!.getAttribute('data-icon'), 'Plug');
-  assert.equal(rows[3].querySelector('.step-text')!.textContent, 'Called sage_debug_echo');
+  assert.equal(rows[3].querySelector('.step-text')!.textContent, 'Used sage_debug_echo');
   assert.equal(rows[4].querySelector('[data-icon]')!.getAttribute('data-icon'), 'BookOpen');
   // expanding a control row shows the call's input and output
   await act(async () => rows[0].querySelector<HTMLElement>('.step-row-hit, button.step-row')!.click());
@@ -127,7 +127,7 @@ test('StepGroup: a collapsed group of control calls shows its last screenshots a
   ];
   let el = await render(createElement(StepGroup, { items: shotThenNot, cwd: '/w', active: false }));
   const summary = el.querySelector('.step-row.summary')!;
-  assert.equal(summary.querySelector('.step-text')!.textContent, 'Opened, captured page, typed, called a tool');
+  assert.equal(summary.querySelector('.step-text')!.textContent, 'Opened, captured page, typed, used a tool');
   // the newest control screenshots, oldest first at the row's end (after the chevron), not an ordinary tool's image
   const thumbs = [...summary.querySelectorAll('.step-thumbs > .step-thumb')].map((i) => i.getAttribute('src'));
   assert.deepEqual(thumbs, [PNG('old'), PNG('new')]);

@@ -32,6 +32,8 @@ export const MOMO_WORDS = {
     action: null,
     retry: false,
   }),
+  // a home's Codex task on a Codex that can't hold it apart from this machine's own rules (host/src/codexHomeTasks.mjs)
+  home_harness_unsupported: (c) => ({ line: `MoMo's tasks can't run on Codex on ${c.machine} yet.`, action: null, retry: false }),
   home_mode_changed: (c) => ({
     line: `This session's mode was raised on ${c.machine}, so MoMo can no longer send to it.`,
     action: null,

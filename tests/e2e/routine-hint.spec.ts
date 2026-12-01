@@ -11,9 +11,6 @@ import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 import { standaloneNewChat } from './fixtures/sidebar';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const ASK = 'Please look through the weekly stock page on our shop site and tell me which of the items are running low today';
 const PAGE =
   '<!doctype html><title>Stock</title><main>Mugs: 2 left</main><form method="post" action="/add"><button>Add stock</button></form>';

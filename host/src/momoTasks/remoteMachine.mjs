@@ -154,6 +154,8 @@ export function createRemoteMachine({ client, machines, keys, ends, emit, report
           if (end) return { state: 'ended', event: end };
           const machine = machines.get(machineId);
           if (!machine) return { state: 'gone' };
+          // the home moved here: the key that started the session is retired, so MoMo cannot follow it, and the machine stops it once the owner allows this home there
+          if (machine.needsAllow) return { state: 'ended', event: { kind: 'lost', reason: 'home_moved' } };
           try {
             // read again from the start of its journal: a turn that ended while MoMo was away is delivered as an event
             await follow(machine, chatId);
@@ -161,7 +163,7 @@ export function createRemoteMachine({ client, machines, keys, ends, emit, report
           } catch (error) {
             const code = /** @type {any} */ (error)?.code;
             // that machine does not know the session (or no longer serves MoMo it): it is gone, not unreachable
-            if (code === 'machine_not_allowed') return { state: 'gone' };
+            if (code === 'machine_not_allowed' || code === 'machine_refused') return { state: 'gone' };
             return { state: 'unreachable' };
           }
         },

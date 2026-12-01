@@ -108,7 +108,7 @@ export function createOps({ db, hub, metrics, metricsToken, durable, healthTimeo
       );
       counted[event] = processErrors[event];
     }
-    const byKind = { desktop: 0, phone: 0, host: 0, hostlink: 0 };
+    const byKind = { desktop: 0, phone: 0, host: 0, hostlink: 0, homelink: 0 };
     for (const c of hub.conns.values()) byKind[c.identity.kind]++;
     for (const [kind, n] of Object.entries(byKind))
       metrics.set('relay_connections', n, { kind }, 'Sockets connected now, by kind of device');
@@ -116,7 +116,9 @@ export function createOps({ db, hub, metrics, metricsToken, durable, healthTimeo
     const held = [...hub.all].filter((c) => !c.closed && !c.gone);
     /** @type {Map<string, number>} */
     const perAccount = new Map();
-    for (const c of held) if (c.identity.kind !== 'host') perAccount.set(c.identity.userId, (perAccount.get(c.identity.userId) ?? 0) + 1);
+    for (const c of held)
+      if (c.identity.kind !== 'host' && c.identity.kind !== 'homelink')
+        perAccount.set(c.identity.userId, (perAccount.get(c.identity.userId) ?? 0) + 1);
     metrics.set('relay_sockets', held.length, {}, 'Sockets the relay holds now, the ones still starting too (what MAX_CONNECTIONS caps)');
     metrics.set('relay_sockets_limit', hub.limits.maxConnections, {}, 'MAX_CONNECTIONS');
     metrics.set(

@@ -64,18 +64,38 @@ function methodTerminal(h: BasicHarness, m: BasicHarness['authMethods'][number])
   return null;
 }
 
+/** The harness's quirks' terminal login (`agy acp --login`), whatever its methods say. Null when it has none. */
+export function terminalLogin(h: BasicHarness): LoginDecision | null {
+  const owner = authBinary(h);
+  if (h.login && owner) return { command: [owner, ...h.login.slice(1)], title: `${h.label} login` };
+  if (h.login && h.authBin === null) return unavailable(h);
+  return null;
+}
+
 /**
  * The terminal command for signing in: the method's own terminal sign-in, else the quirks' loginCommand. Null when the
- * method signs in over ACP authenticate instead; a terminal refusal stays distinct for every UI entry point.
+ * method signs in over ACP authenticate instead; a terminal refusal stays distinct for every UI entry point. A harness
+ * whose quirks name a primary sign-in (`signIn`) authenticates itself: its terminal login is only the fallback
+ * (terminalLogin), never what one of its methods opens.
  */
 export function loginCommand(h: BasicHarness, methodId: string | null): LoginDecision | null {
   const m = h.authMethods.find((x) => x.id === methodId);
   const own = m ? methodTerminal(h, m) : null;
   if (own) return own;
-  const owner = authBinary(h);
-  if (h.login && owner) return { command: [owner, ...h.login.slice(1)], title: `${h.label} login` };
-  if (h.login && h.authBin === null) return unavailable(h);
-  return null;
+  if (h.signIn && h.authMethods.length) return null;
+  return terminalLogin(h);
+}
+
+type Method = BasicHarness['authMethods'][number];
+
+/**
+ * The sign-in choices to show: the primary method (the one its quirks name, when the agent offers it), the other
+ * methods, and whether the terminal login is offered as a fallback. Without a named primary every method is a peer.
+ */
+export function signInChoices(h: BasicHarness): { primary: Method | null; others: Method[]; terminal: boolean } {
+  const primary = h.signIn ? (h.authMethods.find((m) => m.id === h.signIn!.primary) ?? null) : null;
+  if (!primary) return { primary: null, others: h.authMethods, terminal: false };
+  return { primary, others: h.authMethods.filter((m) => m !== primary), terminal: !!h.login };
 }
 
 /** The harness's terminal login: the first method's own terminal sign-in, else its quirks' loginCommand. */

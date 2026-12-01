@@ -1,10 +1,11 @@
 // Pending harness-switch cancellation and summary-carry indicators.
 import { useStore, set as setState } from '../../store/core';
 import { setSession, useSession } from '../../store/session/useSession';
-import type { HarnessId, PendingSwitch } from '../../harness/types';
+import { acpHarnessOf, type HarnessId, type PendingSwitch } from '../../harness/types';
 import { isFirstTier } from '../../harness/adapter';
 import { harnessInfo } from '../../harness/registry';
 import { switchAccountLabel, useChatAccount, useHarnessAccounts } from '../../session/harness/select';
+import { usePendingPermission } from '../../session/pendingPermission';
 import { HarnessIcon } from './badges';
 import { SwitchOptions } from './SwitchOptions';
 import { useMomoChat } from '../momo/useMomoChat';
@@ -31,6 +32,12 @@ function PendingAccount({
   const own = useChatAccount(target, threadId);
   const name = switchAccountLabel(account, own, useHarnessAccounts(target), automatic);
   return name ? <> · {name}</> : null;
+}
+
+/** What the chat's permission becomes on the target when its row is lower there ("Full access isn't on X; using Ask"). */
+function PermissionNote({ threadId, harness }: { threadId: string; harness: PendingSwitch['harness'] }) {
+  const note = usePendingPermission(threadId, acpHarnessOf(harness) ?? '')?.note;
+  return note ? <span className="switch-chip-note">{note}</span> : null;
 }
 
 /** Above the composer while a switch waits for the next message. */
@@ -69,6 +76,7 @@ export function SwitchChip({ threadId }: { threadId: string }) {
           )}
         </b>
       </span>
+      <PermissionNote threadId={threadId} harness={p.harness} />
       {/* MoMo's brain set this switch, and only its brain chip changes it (main refuses a window's, shared/momoCommands.mjs) */}
       {!momo && <SwitchOptions threadId={threadId} p={p} />}
       {!momo && (

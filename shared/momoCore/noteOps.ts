@@ -29,6 +29,8 @@ export interface SourceText {
   at: string;
   /** The mail thread or calendar series. A mail may only update or retire lines that came from the same thread. */
   threadId?: string;
+  /** What the owner reads as the source's name (a mail's subject); never checked against, only shown. */
+  title?: string;
   text: string;
   /** Written by the owner (a chat message of theirs). Mail, events and web text are never owner words. */
   owner: boolean;
@@ -194,7 +196,13 @@ export function applyOps(base: NotesTree, rawOps: readonly unknown[], ctx: OpsCo
     }
     // A tainted chat never makes Confirmed lines, even from the owner's words.
     const origin: Origin = !ownerEvidence ? 'mail' : ctx.background || ctx.tainted || ctx.trigger !== 'chat' ? 'inferred' : 'stated';
-    const ref = { sourceId: source.id, kind: source.kind, at: source.at, ...(source.threadId ? { threadId: source.threadId } : {}) };
+    const ref = {
+      sourceId: source.id,
+      kind: source.kind,
+      at: source.at,
+      ...(source.threadId ? { threadId: source.threadId } : {}),
+      ...(source.title ? { title: source.title.slice(0, LIMITS.title) } : {}),
+    };
     // Confirmed lines change only when the owner says so in a clean chat; every automatic pass leaves them alone.
     const mayTouchConfirmed = ownerEvidence && ctx.trigger === 'chat' && !ctx.background && !ctx.tainted;
     // Outside text may only change lines that came from the same message or thread.

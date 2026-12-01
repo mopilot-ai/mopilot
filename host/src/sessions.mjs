@@ -59,7 +59,7 @@ const FAMILY_LABEL = { claude: 'Claude Code', codex: 'Codex' };
  * @param {{ dataDir: string }} o.paths
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {ReturnType<typeof import('./acp.mjs').createAcpRuntime>} o.runtime the ACP runtime (its AcpHost runs ACP chats)
- * @param {{ claude?: (ctx: FamilyContext) => { claudeTurns: any, claude: any, loginRefused?: () => boolean, settling?: () => boolean, prepare?: (key: string, cwd?: string, check?: () => void) => Promise<void>, noteUser?: (turnId: string, text: string, user?: any) => void, models?: () => object[], logins?: () => object[], setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => unknown }, codex?: (ctx: FamilyContext) => { codex: any, check?: (chatId?: string) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./codexChatStart.mjs').createCodexChatStart>>[0]) => Promise<void | boolean>, setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => void } }} [o.families]
+ * @param {{ claude?: (ctx: FamilyContext) => { claudeTurns: any, claude: any, loginRefused?: () => boolean, settling?: () => boolean, prepare?: (key: string, cwd?: string, check?: () => void) => Promise<void>, noteUser?: (turnId: string, text: string, user?: any) => void, models?: () => object[], logins?: () => object[], setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => unknown }, codex?: (ctx: FamilyContext) => { codex: any, check?: (chatId?: string) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./codexChatStart.mjs').createCodexChatStart>>[0]) => Promise<void | boolean>, setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => void, keepApart?: (fn: (chatId: string) => boolean) => void } }} [o.families]
  * @param {{ chatCredentials: { moved: (chatId: string, harness: string) => void } } | null} [o.ownRuns] the chats' credential choices (./ownCredentials.mjs): told when a switch moves a chat to another agent
  * @param {(message: string) => void} [o.report] told when a chat's waiting messages cannot be saved, read or sent after a restart
  * @param {(line: string) => void} [o.log] the Host's log, for content-free lines (the Codex stop path writes its steps here)
@@ -307,6 +307,11 @@ export function createHostSessions({
     /** The Host interface (electron/host/interface.cjs) over these services. */
     host,
     ...isolation, // MoMo's chats kept apart from the coding side (./momoIsolation.mjs)
+    /** Names the tasks MoMo's home on another machine started here (./homeGate.mjs apart): Claude Code and Codex run them without this machine's own settings, rules, hooks and MCP servers; ACP agents never start one. @param {(chatId: string) => boolean} fn */
+    keepApart(fn) {
+      if (claudeFamily) claude.claude.setApart(fn);
+      codexFamily?.keepApart?.(fn);
+    },
     /** Whether no chat has a turn running or waiting on a person (a chat whose harness quit counts as idle): a Host that restarts for an update waits for this. */
     idle: () => sessions.all().every((/** @type {string} */ chatId) => !['running', 'awaitingUser'].includes(sessions.get(chatId).turn)),
     /** What the idle stop reads of the chats: a turn running, a turn waiting on a card, a message queued behind a turn or a limit. */

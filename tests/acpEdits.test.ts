@@ -169,6 +169,14 @@ test('#1942: a multi-file patch maps each file, new and deleted ones included', 
   assert.deepEqual(editChanges({ kind: 'edit' }, [{ type: 'diff', path: '/p/e', oldText: null }]), [
     { path: '/p/e', kind: { type: 'add' }, diff: '' },
   ]);
+  // an empty old text is an insertion (opencode's new file): +N lines, no removed line
+  assert.deepEqual(editChanges({ kind: 'edit' }, [{ type: 'diff', path: '/p/h', oldText: '', newText: 'hi' }]), [
+    { path: '/p/h', kind: { type: 'update', move_path: null }, diff: '@@ -0,0 +1,1 @@\n+hi' },
+  ]);
+  // the final newline ends the last line: a new 1-line file is +1, not +2 with an empty line
+  assert.deepEqual(editChanges({ kind: 'edit' }, [{ type: 'diff', path: '/p/h', oldText: '', newText: 'hi\n' }]), [
+    { path: '/p/h', kind: { type: 'update', move_path: null }, diff: '@@ -0,0 +1,1 @@\n+hi' },
+  ]);
   // a patch whose files it cannot place falls back to the diff blocks
   const blocks = [{ type: 'diff', path: '/p/a', oldText: null, newText: 'z' }];
   assert.deepEqual(editChanges({ kind: 'edit', rawOutput: { metadata: { diff: '--- /p/a\n+++ /p/a\n' } } }, blocks), [

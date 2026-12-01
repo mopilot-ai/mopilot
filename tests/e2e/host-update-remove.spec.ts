@@ -1,4 +1,4 @@
-// Settings › My machines, a Host that is not the app's build and Remove (#4047, #4048): the row says "Host is out of date" with Update, a failed update names its cause and offers Try again, Rotate this Mac's key asks first and names the machines that stop it (#4142), and Remove asks first: it names a running turn, uninstalls the Host on a machine that answers (the fake ssh logs `uninstall` and the deletion of its files) and says the Host stays on one that does not. Both themes.
+// Settings › My machines, a Host that is not the app's build and Remove (#4047, #4048), and a Host that is not where the app installed it (#5840: Update says so in words, never a stack line, and Reinstall Host runs the Add install there): the row says "Host is out of date" with Update, a failed update names its cause and offers Try again, Rotate this Mac's key asks first and names the machines that stop it (#4142), and Remove asks first: it names a running turn, uninstalls the Host on a machine that answers (the fake ssh logs `uninstall` and the deletion of its files) and says the Host stays on one that does not. Both themes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,3 +140,59 @@ for (const theme of THEMES) {
     });
   });
 }
+
+// a Host that is not where the app installed it (#5840): Update fails with the cause in words, the row says "Host missing", and its one click, Reinstall Host, runs the
+// same install Add uses on that machine (the fake ssh's trail shows the install's commands reach it); Remove is not the fix
+test.describe('host missing', () => {
+  const trail = path.join(ROOT, 'missing-trail');
+  test.use({
+    harnesses: 'claude',
+    shellPath: [FAKE_SSH_BIN],
+    env: {
+      MOPILOT_HOST_DEV: '1',
+      FAKE_HOST_ROOT: ROOT,
+      FAKE_HOST_HARNESSES: JSON.stringify(harnesses),
+      FAKE_HOST_BUILD: 'an-older-build',
+      FAKE_HOST_MISSING: 'me@old',
+      FAKE_SSH_TRAIL: trail,
+      PATH: withPath([FAKE_SSH_BIN]),
+    },
+    seed: {
+      uiState: { prefs: { autoUpdate: false, sshHosts: ['me@old'] } },
+      userData: { 'host-registry.json': { version: 1, hosts: [record('me@old', undefined, { hostKey: 'ab'.repeat(16) })] } },
+    },
+  });
+
+  test('the cause in words, Host missing, and Reinstall Host runs the install on that machine', async ({ page }) => {
+    await openConnections(page);
+    const old = page
+      .getByRole('region', { name: 'Machines' })
+      .locator('.machine-item', { has: page.locator('.machine-name', { hasText: 'me@old' }) });
+    await expect(old.locator('.machine-status')).toHaveText('Host is out of date', { timeout: 45_000 });
+    await old.getByRole('button', { name: 'Update the Host on me@old' }).click();
+    await expect(old.locator('.machine-status')).toHaveText('Host missing', { timeout: 60_000 });
+    // the cause is the tooltip's sentence, never a stack line
+    expect(await old.locator('.machine-sub').first().getAttribute('aria-description')).toBe(
+      'MoPilot’s Host is not where this app installed it on this machine.',
+    );
+    await expect(old.getByRole('button', { name: 'Try again the Host on me@old' })).toHaveCount(0);
+    await expect(old.getByRole('button', { name: 'Remove me@old' })).toHaveCount(0);
+    const lines = () => (fs.existsSync(trail) ? fs.readFileSync(trail, 'utf8').split('\n') : []);
+    const before = lines().length;
+    await old.getByRole('button', { name: 'Reinstall Host on me@old' }).click();
+    // the install Add uses reached the machine: its first question (the system) and the steps after it
+    await expect
+      .poll(
+        () =>
+          lines()
+            .slice(Math.max(0, before - 1))
+            .filter((l) => l.includes('me@old') && /uname|mopilot-host/.test(l)).length,
+        {
+          timeout: 60_000,
+        },
+      )
+      .toBeGreaterThan(0);
+    // the machine is still the same row (the reinstall keeps it): never removed
+    await expect(old.locator('.machine-name')).toHaveText('me@old');
+  });
+});

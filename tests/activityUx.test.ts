@@ -152,3 +152,16 @@ test('a loop, test or group is named by the first program inside it, never by it
     assert.equal(named(c), null, c);
   assert.equal(claudeActivityLabel({ kind: 'command', item: { command: 'for i in 1 2 3; do "$i"; done' } }), 'Running a command');
 });
+
+test("MoPilot's tool-group loaders read as loading tools on every harness's naming, never as the raw tool name", () => {
+  const nonce = 'sage_3f880302123f';
+  for (const item of [
+    { server: nonce, tool: 'app_more_tools' },
+    { server: '', tool: `${nonce}_browser_more_tools` },
+    { tool: 'mcp__sage__desktop_more_tools' },
+    { server: nonce, tool: 'mcp_more_tools', arguments: { group: 'github' } },
+  ])
+    assert.equal(claudeActivityLabel({ kind: 'tool', item }), 'Loading tools', JSON.stringify(item));
+  // another server's tool of that name is not ours
+  assert.equal(claudeActivityLabel({ kind: 'tool', item: { server: 'github', tool: 'app_more_tools' } }), 'Using github: app more tools');
+});

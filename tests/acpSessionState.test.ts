@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { acpStateUpdate } from '../shared/acpSessionState.mjs';
+import { acpSessionState, acpStateUpdate } from '../shared/acpSessionState.mjs';
 const require = createRequire(import.meta.url);
 const { recordSessionUpdate } = require('../electron/harness/acp/sessionUpdates.cjs');
 
@@ -51,4 +51,27 @@ test('native updates preserve the settings object during reapply and record only
   assert.equal(recorded.length, before);
   assert.deepEqual(chat.state.commands, [{ name: 'native' }]);
   assert.ok(published.length > 0);
+});
+
+test('acpSessionState: names the session it came from; a switched or fresh one starts its commands and usage anew', () => {
+  const prev = { commands: [{ name: 'old', description: '' }], usage: { used: 5, size: 10 } };
+  const opened = acpSessionState({ key: 'acp:oc:s', modes: null, anchors: { plan: 'readOnly' }, caps: { audio: true } }, prev);
+  assert.deepEqual(opened, {
+    modes: null,
+    configOptions: null,
+    commands: prev.commands,
+    usage: prev.usage,
+    anchors: { plan: 'readOnly' },
+    key: 'acp:oc:s',
+    audio: true,
+  });
+  for (const flag of ['switched', 'fresh']) {
+    const next = acpSessionState({ key: 'acp:agy:s', [flag]: true }, prev);
+    assert.equal(next.key, 'acp:agy:s');
+    assert.equal(next.commands, null);
+    assert.equal(next.usage, null);
+    assert.deepEqual(next.anchors, {});
+    assert.ok(!('audio' in next));
+  }
+  assert.equal(acpSessionState({ key: 'k' }, null).commands, null);
 });

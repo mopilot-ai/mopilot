@@ -70,6 +70,11 @@ export function ComposerModeChips({
   const running = useStore((s) => (threadId ? !!s.runtime[threadId]?.activeTurnId : false));
   // a message the machine has but the transcript does not show yet sits in the chat's queue as a row (electron/host/remoteSendProjection.cjs)
   const queued = useSessionField(threadId, (s) => s.queue.length > 0);
+  // a basic harness in its own plan mode: the mode picker already says Plan, so the Plan chip beside it would repeat it
+  const planInPicker = useSessionField(threadId, (s) => {
+    const current = s.acp?.modes?.currentModeId;
+    return !s.pendingSwitch && !!current && s.acp?.anchors?.[current] === 'readOnly';
+  });
   const project = useStore((s) => (threadId ? s.threads[threadId]?.cwd : undefined)) ?? '';
   const { ownerId, known, refresh } = useChatOwner(threadId);
   const { machine, pending: machinePending } = useChatMachine(threadId);
@@ -150,7 +155,7 @@ export function ComposerModeChips({
         <PermissionPicker threadId={threadId} harness={harness} />
       ) : null}
       {goalMode && <GoalChip onClear={onClearGoal} />}
-      {planMode && (
+      {planMode && !(basic && !host && !momo && !machinePending && !hostFamilyOfHarness(basic) && planInPicker) && (
         <button className="plan-chip" onClick={onClearPlan} title="Turn plan mode off">
           <Lightbulb size={14} strokeWidth={1.8} />
           <span>Plan</span>

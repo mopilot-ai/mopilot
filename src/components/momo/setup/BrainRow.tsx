@@ -126,7 +126,7 @@ export function useSetupBrain() {
       return {
         harness: `acp:${b.id}`,
         label: v.label,
-        accounts: [{ id: null, name: v.managedBy, left: null, units: null }],
+        accounts: [{ id: null, name: v.line, left: null, units: null }],
         model: null,
         multi: false,
       };

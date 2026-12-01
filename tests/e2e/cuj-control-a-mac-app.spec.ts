@@ -18,9 +18,6 @@ import { openedExternal } from './fixtures/externalUrls';
 import { PRIVACY_PANES } from '../../shared/skyComputerUse.mjs';
 import { settingsEntry } from './fixtures/settings';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');

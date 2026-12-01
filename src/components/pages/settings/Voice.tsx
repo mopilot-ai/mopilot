@@ -109,7 +109,7 @@ export function VoiceSettings() {
           />
         </Row>
       </Group>
-      <Group title="Native voice conversation">
+      <Group title="Codex voice">
         <Row title="Voice" desc="Voice for this chat’s native realtime provider" applies="codex">
           <Select
             value={V3_VOICES.includes(prefs.voice) ? prefs.voice : 'cove'}

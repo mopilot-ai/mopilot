@@ -25,25 +25,23 @@ export function HostMissingFix({
   // a Host older than this app cannot (it reports nothing installable): the machine row's own Update
   if (hostUpdateLine(machine)?.update) return <HostUpdateAction hostId={machine.id} text="Update the Host" />;
   const target = sshTargetOf(machine.id);
+  // Open terminal sits in the same row of actions as Docs and Check again, so the row's buttons read as one set
   return (
-    <>
-      <InstallByHand machine={machine} agent={agentId} label={label} />
-      {target && (
-        <span className="hp-actions">
-          <MenuRow
-            bare
-            className="hp-mini"
-            aria-disabled={false}
-            onClick={() => {
-              onTerminal();
-              // the bottom terminal panel, as a chat on a machine opens it (#5046): a shell on this machine in the chat's folder, from a new chat or a started one
-              set({ bottomPanelOpen: true });
-            }}
-          >
-            Open terminal
-          </MenuRow>
-        </span>
-      )}
-    </>
+    <InstallByHand machine={machine} agent={agentId} label={label}>
+      {target ? (
+        <MenuRow
+          bare
+          className="hp-mini"
+          aria-disabled={false}
+          onClick={() => {
+            onTerminal();
+            // the bottom terminal panel, as a chat on a machine opens it (#5046): a shell on this machine in the chat's folder, from a new chat or a started one
+            set({ bottomPanelOpen: true });
+          }}
+        >
+          Open terminal
+        </MenuRow>
+      ) : null}
+    </InstallByHand>
   );
 }

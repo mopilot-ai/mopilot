@@ -15,8 +15,9 @@ const TOOL_TIMEOUT_SEC = 15 * 60;
  * @param {() => string | null} o.socketPath where sage-mcp connects; null until the Host's tool socket is listening (then threads start without tools)
  * @param {(params: any) => number | null | undefined} o.pidOf the app-server process a request goes to: the harness whose child sage-mcp must be
  * @param {(threadId: string) => string} o.chatOf the chat a thread's calls are charged to
+ * @param {(params: any) => boolean} [o.apart] whether a request's thread is a task MoMo's home started here: it gets none of MoPilot's tools (#5474 F4)
  */
-export function createCodexTools({ sessions, socketPath, pidOf, chatOf }) {
+export function createCodexTools({ sessions, socketPath, pidOf, chatOf, apart = () => false }) {
   /** The thread each session key serves, and the session of each thread. @type {Map<string, string>} */
   const byThread = new Map();
   /** The requests that start, fork or resume a thread, until the app-server answers: id -> the session they opened or reused. @type {Map<number | string, { key: string, threadId?: string, opened: boolean }>} */
@@ -50,7 +51,7 @@ export function createCodexTools({ sessions, socketPath, pidOf, chatOf }) {
      */
     outgoing(msg, { helper = false } = {}) {
       const socket = socketPath();
-      if (!msg || msg.id == null || helper || !socket) return msg;
+      if (!msg || msg.id == null || helper || !socket || apart(msg.params)) return msg;
       const p = msg.params ?? {};
       const resume = msg.method === 'thread/resume' && !!p.threadId;
       if (!STARTS.has(msg.method) && !resume) return msg;

@@ -15,7 +15,7 @@ import { Popover, useAnchor } from '../../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../../ui/MenuList';
 import { Check, ChevronDown } from '../../ui/icons';
 import { BasicHarnessIcon, HarnessIcon } from '../../harnessPicker/badges';
-import { BasicRows } from '../../harnessPicker/BasicPicker';
+import { BasicRows } from '../../harnessPicker/BasicRows';
 import { HarnessRow, ModelList } from '../../harnessPicker/rows';
 
 /** The first-tier harness a brain names, or null for a basic harness ('acp:<id>'). */

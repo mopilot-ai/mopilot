@@ -311,3 +311,44 @@ test('the real channel does not start ssh for a cancel that came while its askpa
   assert.deepEqual(await ssh('me@box', 'x', undefined, { signal: ac.signal }), { code: -1, stdout: '', stderr: 'Cancelled.' });
   assert.deepEqual([spawned.length, released], [0, 1]);
 });
+
+test('add by code: its steps go to the page that started it, under the run id it chose, and to no other; a run with no valid id or no page hears none (#5762)', async () => {
+  const { registerHostAdd } = require('../electron/app/ipc/hostAdd.cjs');
+  const handlers = new Map<string, (...a: any[]) => any>();
+  const runs: any[] = [];
+  registerHostAdd({
+    handle: (c: string, fn: any) => handlers.set(c, fn),
+    service: () => ({
+      addByCode: async (code: string, onProgress?: (e: any) => void) => {
+        runs.push([code, typeof onProgress]);
+        onProgress?.({ state: 'safety', safety: '1234 5678', extra: 'never sent' });
+        onProgress?.({ state: 'waiting', safety: 42 });
+        return { ok: true };
+      },
+    }),
+    prompts: { during: (_d: string, add: () => unknown) => add() },
+  });
+  const page = (destroyed = false) => {
+    const sent: any[] = [];
+    return { sent, sender: { send: (c: string, p: unknown) => void sent.push([c, p]), isDestroyed: () => destroyed } };
+  };
+  const add = handlers.get('host:addByCode')!;
+  const mine = page();
+  const other = page();
+  assert.deepEqual(await add.call({ sender: mine.sender }, 'ABCD-EFGH', 'run-0001'), { ok: true });
+  assert.deepEqual(mine.sent, [
+    ['host:addByCodeProgress', { runId: 'run-0001', state: 'safety', safety: '1234 5678' }],
+    ['host:addByCodeProgress', { runId: 'run-0001', state: 'waiting' }],
+  ]);
+  assert.deepEqual(other.sent, [], 'no other window hears it');
+  const gone = page(true);
+  await add.call({ sender: gone.sender }, 'ABCD-EFGH', 'run-0002');
+  assert.deepEqual(gone.sent, [], 'a page that went away is sent nothing');
+  for (const bad of [undefined, 'short', 'has space in it', 'x'.repeat(65), 7]) {
+    const p = page();
+    await add.call({ sender: p.sender }, 'ABCD-EFGH', bad);
+    assert.deepEqual(p.sent, [], String(bad));
+  }
+  await add.call({}, undefined, 'run-0003');
+  assert.deepEqual(runs.at(-1), ['', 'undefined'], 'no page: the run goes on without steps, and no code is an empty one');
+});

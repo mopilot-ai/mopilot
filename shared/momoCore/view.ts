@@ -82,6 +82,11 @@ export interface NoteViewInput {
 
 const when = (iso: string) => Date.parse(iso);
 const SOURCE_LABEL = { mail: 'Mail', event: 'Calendar', chat: 'Chat' } as const;
+/** "Gmail · Re: Acme renewal" for a mail MoMo read from the connected Gmail, the kind alone otherwise. */
+const sourceLabel = (s: NotesTree['notes'][number]['lines'][number]['sources'][number]) => {
+  const base = s.kind === 'mail' && s.sourceId.startsWith('gmail:') ? 'Gmail' : (SOURCE_LABEL[s.kind] ?? 'Source');
+  return s.title ? `${base} · ${s.title}` : base;
+};
 
 export function noteViews(tree: NotesTree, input: NoteViewInput): MomoNoteView[] {
   const changes = input.journal.map((j) => ({
@@ -102,7 +107,7 @@ export function noteViews(tree: NotesTree, input: NoteViewInput): MomoNoteView[]
     sources: line.sources.map((s) => ({
       id: s.sourceId,
       kind: s.kind,
-      label: SOURCE_LABEL[s.kind] ?? 'Source',
+      label: sourceLabel(s),
       at: when(s.at),
       gone: false,
     })),

@@ -35,10 +35,8 @@ export function testHostUsageRing(
     const ring = page.locator('.context-ring');
     const panel = page.getByRole('dialog', { name: 'Usage', exact: true });
     const stop = page.getByRole('button', { name: 'Stop', exact: true });
-    await expect(ring).toHaveAccessibleName('Usage details');
-    await ring.click();
-    await expect(panel).toContainText('No context usage reported yet.');
-    await page.keyboard.press('Escape');
+    // a draft with no reading draws no ring (ContextRing): it appears once the chat exists, and stays through the turn
+    await expect(ring).toHaveCount(0);
     await send(page, 'report context');
     await expect(stop).toBeVisible({ timeout: 30_000 });
     expect(calls().find((call) => call.method === 'chat.start')?.params.harness).toBe('claude');

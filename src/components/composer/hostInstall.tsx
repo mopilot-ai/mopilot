@@ -16,9 +16,11 @@ export function useHostInstall(machine: HostMachineRow | null | undefined, agent
     : progress?.state === 'failed' || progress?.state === 'unreachable'
       ? 'Retry'
       : `Install on ${machine.name}`;
+  // the picker row already names the machine in its hint, so its button says the verb alone
+  const verb = label.startsWith('Install on ') ? 'Install' : label;
   const act = () =>
     void (installing ? cancelInstall(machine.id, agentId) : startInstall(machine.id, agentId)).catch((e) => toast(userError(e), 'error'));
-  return { line: installLine(progress), label, act };
+  return { line: installLine(progress), label, verb, act };
 }
 
 /** A missing agent's row action in the machine picker: the progress line while it installs, and the same Install / Cancel / Retry as the new-chat note. */
@@ -29,8 +31,8 @@ export function HostInstallRow({ machine, agentId }: { machine: HostMachineRow; 
     <>
       {install.line && <span className="menu-desc">{install.line}</span>}
       <span className="hp-actions">
-        <MenuRow bare className="hp-mini primary" aria-disabled={false} onClick={install.act}>
-          {install.label}
+        <MenuRow bare className="hp-mini primary" aria-disabled={false} aria-label={install.label} onClick={install.act}>
+          {install.verb}
         </MenuRow>
       </span>
     </>

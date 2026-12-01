@@ -14,12 +14,28 @@ const BROWSER_SERVERS: [&[u8]; 2] = [b"mopilot_chrome", b"claude-in-chrome"];
 
 /// `/^mcp__(.+?)__(.+)$/.exec(title)`: the server and the tool it names. `.` takes no line terminator, so there is none
 /// anywhere in a title that matches.
-fn mcp_name(title: &[u8]) -> Option<(&[u8], &[u8])> {
+fn double_underscore_name(title: &[u8]) -> Option<(&[u8], &[u8])> {
     let name = title.strip_prefix(b"mcp__")?;
     if line_end(name, 0).is_some() {
         return None;
     }
     (1..name.len().saturating_sub(2)).find(|at| name[*at..].starts_with(b"__")).map(|at| (&name[..at], &name[at + 2..]))
+}
+
+/// `/^(?:Run )?mcp_(sage_[0-9a-f]{12})_([A-Za-z][A-Za-z0-9_-]*)$/.exec(title)`: how Antigravity titles a call of MoPilot's own
+/// tool server (another server's underscores can't be split reliably, so only this one is read).
+fn agy_name(title: &[u8]) -> Option<(&[u8], &[u8])> {
+    let name = title.strip_prefix(b"Run ").unwrap_or(title).strip_prefix(b"mcp_")?;
+    let (server, tool) = (name.get(..17)?, name.get(18..)?);
+    let nonce = server.strip_prefix(b"sage_")?;
+    let tool_ok = tool.first().is_some_and(u8::is_ascii_alphabetic)
+        && tool.iter().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
+    (nonce.iter().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) && name[17] == b'_' && tool_ok).then_some((server, tool))
+}
+
+/// The server and the tool a title names, in either form.
+fn mcp_name(title: &[u8]) -> Option<(&[u8], &[u8])> {
+    double_underscore_name(title).or_else(|| agy_name(title))
 }
 
 /// What a command call ran.
@@ -32,13 +48,16 @@ fn command_of(tc: &Object) -> Result<Text, Thrown> {
     }
 }
 
-/// A call's process exit code: its own when it reports a whole one, else what its status says.
+/// A call's process exit code: its own when it reports a whole one (`exitCode`, or opencode's `metadata.exit`), 0 for a
+/// call that completed without one, and unknown otherwise: a failure that names no code reads "exit code unknown", as a
+/// Claude Code command's does, rather than a made-up 1.
 fn exit_code(tc: &Object, status: &str) -> Value {
-    match at(tc.get("rawOutput"), "exitCode") {
+    let output = tc.get("rawOutput");
+    let stated = at(output, "exitCode").or_else(|| given(at(at(output, "metadata"), "exit")));
+    match stated {
         Some(code) if is_safe_integer(code) => code.clone(),
         Some(_) => Value::Null,
         None if status == "completed" => Value::Number(0.0),
-        None if status == "failed" => Value::Number(1.0),
         None => Value::Null,
     }
 }
@@ -47,6 +66,9 @@ fn exit_code(tc: &Object, status: &str) -> Value {
 fn command_item(tc: &Object, id: &Text, status: &str, cwd: &Value, actions: Vec<Value>, command: Text) -> Result<Object, Thrown> {
     let output = tool_output(tc.get("content"))?;
     let output = if output.is_empty() { string(at(tc.get("rawOutput"), "output")).cloned() } else { Some(output) };
+    let exit = exit_code(tc, status);
+    // a command that exited nonzero failed, as Claude Code's and Codex's do, though the agent's call itself completed
+    let status = if status == "completed" && matches!(exit, Value::Number(code) if code != 0.0) { "failed" } else { status };
     Ok(Object::of([
         ("type", Value::text("commandExecution")),
         ("id", Value::String(id.clone())),
@@ -57,7 +79,7 @@ fn command_item(tc: &Object, id: &Text, status: &str, cwd: &Value, actions: Vec<
         ("status", Value::text(status)),
         ("commandActions", Value::Array(actions)),
         ("aggregatedOutput", output.map_or(Value::Null, Value::String)),
-        ("exitCode", exit_code(tc, status)),
+        ("exitCode", exit),
         ("durationMs", Value::Null),
         ("pluginId", Value::Null),
         ("scriptPath", Value::Null),
@@ -123,6 +145,14 @@ fn web_item(tc: &Object, id: &Text) -> Result<Object, Thrown> {
     ]))
 }
 
+/// A web search an agent files under another kind (opencode's `websearch` is `other`): a call named so, with a query. It
+/// gets the web row Claude Code's WebSearch has.
+fn web_search_call(tc: &Object) -> bool {
+    let name = given(at(tc.get("_meta"), "toolName")).or(given(tc.get("name"))).or(given(tc.get("title")));
+    let named = string(name).is_some_and(|name| matches!(name.lossy().to_lowercase().as_str(), "websearch" | "web_search"));
+    named && string(at(tc.get("rawInput"), "query")).is_some()
+}
+
 /// What a finished generic call gave back: its text and its images.
 fn call_result(tc: &Object, text: &Text) -> Value {
     let blocks = content_blocks(tc.get("content"));
@@ -174,6 +204,9 @@ pub fn tool_item(tc: &Object, cwd: &Value) -> Result<Object, Thrown> {
     let path = path.cloned().unwrap_or(Value::Null);
     let browser = mcp_name(title.as_bytes()).is_some_and(|(server, _)| BROWSER_SERVERS.contains(&server));
     let kind = if browser { None } else { tc.get("kind") };
+    if is(kind, "fetch") || (!browser && web_search_call(tc)) {
+        return web_item(tc, &id);
+    }
     if is(kind, "execute") {
         let item = command_item(tc, &id, status, cwd, Vec::new(), command_of(tc)?)?;
         let described = string(at(input, "description")).map(|text| trim(text.as_bytes())).filter(|text| !text.is_empty());
@@ -189,9 +222,6 @@ pub fn tool_item(tc: &Object, cwd: &Value) -> Result<Object, Thrown> {
     if is(kind, "search") {
         let command = given(tc.get("title")).map_or(Ok(Text::from("Search")), |title| text_of(Some(title)))?;
         return command_item(tc, &id, status, cwd, vec![search_action(tc, &path)], command);
-    }
-    if is(kind, "fetch") {
-        return web_item(tc, &id);
     }
     mcp_item(tc, &id, status, &title)
 }
@@ -233,6 +263,41 @@ mod tests {
     }
 
     #[test]
+    fn antigravitys_title_for_a_mopilot_tool_names_its_server_and_tool() {
+        let name = |title: &str| mcp_name(title.as_bytes()).map(|(a, b)| (a.to_vec(), b.to_vec()));
+        let pair = |a: &str, b: &str| Some((a.as_bytes().to_vec(), b.as_bytes().to_vec()));
+        assert_eq!(name("Run mcp_sage_0123456789ab_app_more_tools"), pair("sage_0123456789ab", "app_more_tools"));
+        assert_eq!(name("mcp_sage_0123456789ab_click"), pair("sage_0123456789ab", "click"));
+        // another server's, a bad nonce, a missing tool, a tool not starting with a letter, and text after the name
+        for title in [
+            "Run mcp_github_list_issues",
+            "Run mcp_sage_0123456789a_x",
+            "Run mcp_sage_0123456789AB_x",
+            "Run mcp_sage_0123456789ab",
+            "Run mcp_sage_0123456789ab_",
+            "Run mcp_sage_0123456789ab_1x",
+            "Run mcp_sage_0123456789ab_x; rm",
+            "Run mcp_sage_0123456789abx_y",
+            "Run mcp_sage_0123456789ab_x\n",
+            "mcp_sage_",
+            "",
+        ] {
+            assert_eq!(name(title), None, "{title:?}");
+        }
+    }
+
+    #[test]
+    fn an_antigravity_call_of_the_own_tool_server_is_that_servers_tool() {
+        let card = item(r#"{"toolCallId":"m","title":"Run mcp_sage_0123456789ab_app_more_tools","kind":"other","status":"completed"}"#);
+        assert_eq!(field(&card, "type"), r#""mcpToolCall""#);
+        assert_eq!(field(&card, "server"), r#""sage_0123456789ab""#);
+        assert_eq!(field(&card, "tool"), r#""app_more_tools""#);
+        let other = item(r#"{"toolCallId":"m","title":"Run mcp_github_list_issues","kind":"other"}"#);
+        assert_eq!(field(&other, "server"), r#""""#);
+        assert_eq!(field(&other, "tool"), r#""Run mcp_github_list_issues""#);
+    }
+
+    #[test]
     fn a_command_reads_from_its_input_or_its_title() {
         let command = |call: &str| command_of(&self::call(call)).expect("a command").lossy();
         assert_eq!(command(r#"{"rawInput":{"command":["ls","-l",1,null]}}"#), "ls -l 1 ");
@@ -252,7 +317,14 @@ mod tests {
         assert_eq!(code(r#"{"exitCode":null}"#, "failed"), Value::Null);
         assert_eq!(code(r#"{"exitCode":9007199254740992}"#, "completed"), Value::Null);
         assert_eq!(code("{}", "completed"), Value::Number(0.0));
-        assert_eq!(code("{}", "failed"), Value::Number(1.0));
+        assert_eq!(code("{}", "failed"), Value::Null);
+        // opencode's shell reports its code in its metadata; a stated exitCode wins over it
+        assert_eq!(code(r#"{"metadata":{"exit":2}}"#, "completed"), Value::Number(2.0));
+        assert_eq!(code(r#"{"metadata":{"exit":2}}"#, "failed"), Value::Number(2.0));
+        assert_eq!(code(r#"{"exitCode":3,"metadata":{"exit":2}}"#, "completed"), Value::Number(3.0));
+        assert_eq!(code(r#"{"metadata":{"exit":null}}"#, "completed"), Value::Number(0.0));
+        assert_eq!(code(r#"{"metadata":{"exit":"2"}}"#, "completed"), Value::Null);
+        assert_eq!(code(r#"{"metadata":7}"#, "failed"), Value::Null);
         assert_eq!(code("{}", "inProgress"), Value::Null);
         assert_eq!(code(r#""text""#, "completed"), Value::Number(0.0));
     }
@@ -267,6 +339,16 @@ mod tests {
         assert_eq!(quiet.field("description"), None);
         let number = item(r#"{"toolCallId":"c","kind":"execute","rawInput":{"description":7}}"#);
         assert_eq!(number.field("description"), None);
+    }
+
+    #[test]
+    fn a_command_that_exited_nonzero_failed() {
+        let nonzero = item(r#"{"kind":"execute","status":"completed","rawOutput":{"metadata":{"exit":2}}}"#);
+        assert_eq!((field(&nonzero, "status"), field(&nonzero, "exitCode")), (r#""failed""#.to_string(), "2".to_string()));
+        let zero = item(r#"{"kind":"execute","status":"completed","rawOutput":{"exitCode":0}}"#);
+        assert_eq!(field(&zero, "status"), r#""completed""#);
+        let running = item(r#"{"kind":"execute","status":"in_progress","rawOutput":{"exitCode":1}}"#);
+        assert_eq!(field(&running, "status"), r#""inProgress""#);
     }
 
     #[test]
@@ -309,6 +391,21 @@ mod tests {
         assert_eq!(field(&search, "action"), r#"{"type":"search","query":"q"}"#);
         assert_eq!(field(&item(r#"{"kind":"fetch","title":"t"}"#), "query"), r#""t""#);
         assert_eq!(field(&item(r#"{"kind":"fetch"}"#), "query"), r#""""#);
+    }
+
+    #[test]
+    fn a_web_search_under_another_kind_is_a_web_search() {
+        let named = item(r#"{"toolCallId":"w","title":"websearch","kind":"other","rawInput":{"query":"rust"}}"#);
+        assert_eq!(field(&named, "type"), r#""webSearch""#);
+        assert_eq!(field(&named, "action"), r#"{"type":"search","query":"rust"}"#);
+        let by_name = item(r#"{"toolCallId":"w","name":"WebSearch","title":"Searching","kind":"other","rawInput":{"query":"q"}}"#);
+        assert_eq!(field(&by_name, "query"), r#""q""#);
+        let meta = item(r#"{"toolCallId":"w","_meta":{"toolName":"web_search"},"title":"x","rawInput":{"query":"q"}}"#);
+        assert_eq!(field(&meta, "type"), r#""webSearch""#);
+        // no query yet (opencode's first call has no input), or another tool: a tool card
+        assert_eq!(field(&item(r#"{"toolCallId":"w","title":"websearch","kind":"other","rawInput":{}}"#), "type"), r#""mcpToolCall""#);
+        assert_eq!(field(&item(r#"{"toolCallId":"w","title":"search","rawInput":{"query":"q"}}"#), "type"), r#""mcpToolCall""#);
+        assert_eq!(field(&item(r#"{"toolCallId":"w","title":7,"rawInput":{"query":"q"}}"#), "type"), r#""mcpToolCall""#);
     }
 
     #[test]

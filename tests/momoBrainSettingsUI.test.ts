@@ -92,7 +92,7 @@ mockSource('src/components/harnessPicker/badges.tsx', {
   HarnessIcon: ({ h: id }: any) => h('i', { 'data-icon': id }),
   BasicHarnessIcon: ({ id }: any) => h('i', { 'data-icon': `acp:${id}` }),
 });
-mockSource('src/components/harnessPicker/BasicPicker.tsx', {
+mockSource('src/components/harnessPicker/BasicRows.tsx', {
   BasicRows: ({ current, onPick, momo }: any) =>
     h('button', { 'data-current': current ?? '', 'data-momo': String(momo), onClick: () => onPick('gemini') }, 'row gemini'),
 });

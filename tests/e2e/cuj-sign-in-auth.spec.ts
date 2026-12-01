@@ -95,7 +95,7 @@ test.describe('Claude Code', () => {
   }) => {
     await expect(heading(page)).toBeVisible();
     const claude = await connectWith(page, 'Claude Code', 'Claude subscription');
-    await claude.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await claude.getByRole('button', { name: 'Sign in with Claude', exact: true }).click();
     // `claude auth login` runs in the embedded terminal, then the app checks again
     await expect(claude.getByText('Connected')).toBeVisible({ timeout: 30_000 });
     expect(harness.claudeLog().some((e) => e.kind === 'argv' && e.argv.join(' ') === 'auth login')).toBe(true);
@@ -124,7 +124,7 @@ test.describe('Claude Code', () => {
     // nothing is signed in any more: the welcome page is back, and signs in again
     await expect(heading(page)).toBeVisible();
     const again = await connectWith(page, 'Claude Code', 'Claude subscription');
-    await again.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await again.getByRole('button', { name: 'Sign in with Claude', exact: true }).click();
     await expect(again.getByText('Connected')).toBeVisible({ timeout: 30_000 });
     expect(harness.claudeLog().filter((e) => e.kind === 'argv' && e.argv.join(' ') === 'auth login')).toHaveLength(2);
     await continueWelcome(page);

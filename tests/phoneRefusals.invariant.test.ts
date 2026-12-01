@@ -239,8 +239,8 @@ test('a served Host serves a phone its chats and refuses it everything else, wit
 test('what a phone hands to the Mac is never sent: the phone’s wrapper refuses each before a request leaves, and the Host refuses each to a phone', async () => {
   assert.deepEqual(
     [...HANDED_OFF_METHODS].sort(),
-    ['host.momoHomeStart', 'host.momoMove', 'host.momoReset', 'host.momoStandDown'],
-    'the exempt list is the four the Host review named',
+    ['host.momoHomeStart', 'host.momoLink', 'host.momoMove', 'host.momoReset', 'host.momoStandDown'],
+    'the exempt list is the four the Host review named, and MoMo allowed on another machine (#5474: the Mac holds both Hosts and the relay link)',
   );
   let asked = 0;
   const hosts = phoneMomoHosts({

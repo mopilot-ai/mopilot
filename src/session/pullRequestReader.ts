@@ -10,6 +10,7 @@ import { windowIsReady } from '../lib/windowReady';
 import { GATE_STATUS } from '../lib/pullRequestIndicator';
 import { machineFolderOf } from '../lib/machineFolder';
 import { machineBranch } from '../lib/machinePullRequest';
+import { pullRequestMemory, rememberedReader } from '../lib/pullRequestMemory';
 import { checkoutPullRequest, firstPullRequest, listArgs, type GhAnswer } from '../lib/pullRequestSources';
 import { githubPullRequestUrl } from '../../shared/pullRequest.mjs';
 
@@ -35,7 +36,7 @@ const saved = savedReplies(async (id) => (await native.peer.referenceHistory([id
   },
 });
 
-export const readPullRequest = createPullRequestReader({
+const reader = createPullRequestReader({
   responses: async (id, version) => {
     const runtime = useStore.getState().runtime?.[id];
     if (runtime?.loaded) return runtime.turns;
@@ -84,3 +85,6 @@ export const readPullRequest = createPullRequestReader({
           ? machinePullRequest(cwd)
           : checkoutPullRequest(cwd, PR_FIELDS, { gh: (c, a) => native.git.gh(c, a), git: (c, a) => native.git.run(c, a) }),
 });
+
+// a reloaded window shows each chat's last PR while its first read runs, rather than no badge
+export const readPullRequest = rememberedReader(reader, pullRequestMemory(), windowIsReady);

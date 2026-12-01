@@ -14,6 +14,7 @@ import { RUNNING, startSignin, type HostSigninView } from '../../../lib/hostSign
 import { openSshTerminal } from './Connections';
 import { ActionButton, CheckButton, SigninRunning, currentSignin, type InstallAgent } from './MachineAgentActions';
 import { UpdateButton } from '../../host/UpdateButton';
+import { ReinstallButton } from '../../host/ReinstallButton';
 import { KEEP_RUNNING, KeepRunningSheet } from './KeepRunningSheet';
 import { RemoveSheet } from './RemoveSheet';
 import { MachineDetails } from './MachineDetails';
@@ -170,6 +171,7 @@ export function MachineRow({
           line.action && <ActionButton machine={machine} action={line.action} onInstall={onInstall} />
         )}
         {line.update && <UpdateButton machine={machine} label={line.update.label} />}
+        {line.reinstall && <ReinstallButton machine={machine} label={line.reinstall.label} by={line.reinstall.by} />}
         {line.check && <CheckButton machine={machine} label={line.check.label} />}
         {line.remove && (
           <button className="btn-pill soft small" onClick={() => setSheet('remove')} aria-label={`${line.remove.label} ${machine.name}`}>

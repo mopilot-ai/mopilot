@@ -1,5 +1,7 @@
 // window.native.acp's types (ACP (basic) harnesses), merged into NativeApi; the calls are declared in electron/bridge/acp.cjs.
 import type { AcpEvent, BasicHarnessStatus } from '../native';
+import type { UsageReason } from '../../../shared/model/harness';
+import type { BasicUsagePayload } from '../../../shared/model/basicUsage';
 
 /** The user's own MCP servers on a basic harness, as Settings and a chat's note show them. */
 export interface OwnMcpStatus {
@@ -45,6 +47,9 @@ declare module '../native' {
       cancelSignIn(id: string): Promise<boolean>;
       onSignIns(cb: (list: Record<string, string>) => void): () => void;
       onHarnesses(cb: (list: BasicHarnessStatus[]) => void): () => void;
+      /** read one basic harness's plan usage (or every readable one's) when due for `reason`; then all of it */
+      usage(id?: string | null, reason?: UsageReason): Promise<BasicUsagePayload>;
+      onUsage(cb: (payload: BasicUsagePayload) => void): () => void;
       /** the user's answer to a permission card: an optionId, or null to cancel */
       permission(requestId: string, optionId: string | null): Promise<boolean>;
       /** a page of the transcript's turns as JSON, for this side to parse, translated in main (electron/harness/items/acp.cjs), with the turn this session is running */

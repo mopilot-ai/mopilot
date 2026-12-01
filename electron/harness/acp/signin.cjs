@@ -97,8 +97,22 @@ async function loginAgent(host, harness) {
 }
 
 /**
- * Sign in with one of the agent's authMethods over ACP (methods without a terminal command). An aborted signal (Cancel)
- * stops waiting and rejects with rpc.cjs's Cancelled.
+ * The plan an authenticate result names, or null: any `_meta.<vendor>.tier.name` (Antigravity answers
+ * {_meta:{antigravity:{tier:{name:'Antigravity Starter Quota'}}}}). Only the agent's own words, never parsed from logs.
+ */
+function planOf(result) {
+  const meta = result?._meta;
+  if (!meta || typeof meta !== 'object') return null;
+  for (const v of Object.values(meta)) {
+    const name = v?.tier?.name;
+    if (typeof name === 'string' && name.trim()) return name.trim().slice(0, 80);
+  }
+  return null;
+}
+
+/**
+ * Sign in with one of the agent's authMethods over ACP (methods without a terminal command); resolves to the plan the
+ * agent named, or null. An aborted signal (Cancel) stops waiting and rejects with rpc.cjs's Cancelled.
  */
 async function authenticate(host, harness, methodId, signal) {
   const agent = await host.agentForLogin(harness);
@@ -106,8 +120,7 @@ async function authenticate(host, harness, methodId, signal) {
   agent.authenticating = true;
   try {
     // a browser or device-code sign-in takes as long as the user does, up to LOGIN_MS: the process lives until then
-    await agent.request('authenticate', { methodId }, { timeoutMs: LOGIN_MS, signal });
-    return true;
+    return planOf(await agent.request('authenticate', { methodId }, { timeoutMs: LOGIN_MS, signal }));
   } finally {
     agent.authenticating = false;
     // one started only to sign in goes when the sign-in is over
@@ -166,4 +179,4 @@ class SignIns {
   }
 }
 
-module.exports = { LOGIN_MS, isAuthError, signInReason, setupFailure, hasModel, signInNeeded, loginAgent, authenticate, SignIns };
+module.exports = { LOGIN_MS, planOf, isAuthError, signInReason, setupFailure, hasModel, signInNeeded, loginAgent, authenticate, SignIns };

@@ -250,7 +250,7 @@ function Nav() {
 
 const TITLES: Record<string, string> = ownTable({
   accounts: 'Accounts & billing',
-  harnesses: 'All harnesses',
+  harnesses: 'All agents',
 });
 
 export function Settings({ section: rawSection = 'general' }: { section?: string }) {

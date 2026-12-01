@@ -5,17 +5,14 @@ import {
   $,
   $$,
   click,
-  fire,
   flush,
   mount,
-  mouse,
   EMPTY_SESSION,
   events,
   store,
   createElement,
   HarnessIcon,
   BasicHarnessIcon,
-  BasicBadge,
   UsageMeters,
   signInHarness,
   SwitchChip,
@@ -30,7 +27,8 @@ export function registerPublicIdentity() {
     const indicators = await import('../../../src/components/harnessPicker/SwitchChip.tsx');
     assert.equal(HarnessIcon, badges.HarnessIcon);
     assert.equal(BasicHarnessIcon, badges.BasicHarnessIcon);
-    assert.equal(BasicBadge, badges.BasicBadge);
+    // no tier badge: nothing beside a harness name may read as a usage limit
+    assert.equal((badges as Record<string, unknown>).BasicBadge, undefined);
     assert.equal(UsageMeters, badges.UsageMeters);
     assert.equal(signInHarness, badges.signInHarness);
     assert.equal(ThreadHarnessBadge, badges.ThreadHarnessBadge);
@@ -71,18 +69,6 @@ export function registerBadges() {
     assert.equal(c.querySelector('i')!.dataset.size, '12');
     assert.equal(signInHarness('codex', 'chat'), 'started');
     assert.deepEqual(events.at(-1), ['signIn:codex', 'chat']);
-    await m.unmount();
-  });
-
-  test('the Basic badge explains itself and links to the harness settings', async () => {
-    const m = await mount(createElement(BasicBadge, { id: 'kimi' }));
-    await mouse($('.tooltip-anchor'), 'mouseover');
-    await flush(210, 1);
-    assert.match($('.basic-hover').textContent!, /^Kimi is basic\. See what's different$/);
-    // an in-app action: a button styled as a link, so the keyboard reaches it and it goes nowhere a URL names
-    const link = $('.basic-hover button.text-link');
-    await fire(link, new (window as any).MouseEvent('click', { bubbles: true, cancelable: true }));
-    assert.deepEqual(last('navigate'), ['navigate', { name: 'settings', section: 'other-harnesses' }]);
     await m.unmount();
   });
 
@@ -195,6 +181,35 @@ export function registerBadges() {
     store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:other', modelLabel: 'Chosen' } } } });
     await flush();
     assert.match($('.switch-chip > span:not(.harness-icon)').textContent!, /acp:other · Chosen/);
+    await m.unmount();
+  });
+
+  test('the switch chip says when the target has a lower row than the chat’s permission', async () => {
+    const rows = { plan: 'read-only', 'mopilot-ask': 'default' };
+    store.set({
+      chatConfig: { t: { permission: 'full-access' } },
+      basicHarnesses: [{ id: 'opencode', state: 'admitted', permissionModes: rows, agentModes: ['build'] }],
+      sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '' } } },
+    });
+    const m = await mount(createElement(SwitchChip, { threadId: 't' }));
+    assert.match($('.switch-chip-note').textContent!, /^Full access isn't on .*; using Ask$/);
+    // a row the target has says nothing
+    store.set({ chatConfig: { t: { permission: 'default' } } });
+    await flush();
+    assert.equal($('.switch-chip-note'), null);
+    // a chat on a basic harness carries the row its current mode reports
+    store.set({
+      basicOf: { t: 'kimi' },
+      sessions: {
+        t: {
+          ...EMPTY_SESSION,
+          acp: { modes: { currentModeId: 'x', availableModes: [{ id: 'x', name: 'x' }] }, anchors: { x: 'full' } },
+          pendingSwitch: { harness: 'acp:opencode', modelLabel: '' },
+        },
+      },
+    });
+    await flush();
+    assert.match($('.switch-chip-note').textContent!, /^Full access isn't on/);
     await m.unmount();
   });
 }

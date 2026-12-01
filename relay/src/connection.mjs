@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{ send(text: string, cb: (err?: Error | null) => void): void, close(code: number, reason: string): void, ping(): void, terminate(): void, pause?(): void, resume?(): void, bufferedAmount?: number }} Socket
- * @typedef {{ userId: string, deviceId: string, kind: 'desktop' | 'phone' | 'host' | 'hostlink', expMs: number, iatMs?: number, baseDeviceId?: string, ip?: string }} Identity
+ * @typedef {{ userId: string, deviceId: string, kind: 'desktop' | 'phone' | 'host' | 'hostlink' | 'homelink', expMs: number, iatMs?: number, baseDeviceId?: string, ip?: string, link?: string, target?: string }} Identity
  */
 
 /** A receipt is a few bytes and owed once per delivered frame, so a receiver coming back to a backlog sends hundreds at once: the receipts waiting are counted apart, up to what a mailbox can hold. */

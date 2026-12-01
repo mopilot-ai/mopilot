@@ -126,3 +126,12 @@ test("requestsOf keeps the receive time of a card already shown, in main's order
     ],
   );
 });
+
+test("an ACP permission carries its harness's one-line warning to the card, and none when it has none", () => {
+  const card = (params: object): Card => toRequest('c1', { id: 'acpperm-2', method: 'acp/permission', params }, null, 0)!;
+  assert.equal(
+    card({ toolCall: null, options: [], warning: 'This lets agy run any command.' }).params.warning,
+    'This lets agy run any command.',
+  );
+  assert.equal('warning' in card({ toolCall: null, options: [] }).params, false);
+});

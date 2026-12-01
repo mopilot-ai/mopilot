@@ -13,8 +13,6 @@ for (const family of [
   { label: 'ACP', harnesses: 'none', acp: { kimi: { resume: true } } },
 ] as const) {
   test.describe(`image files on ${family.label}`, () => {
-    // ACP admission needs the macOS-only sage-mcp bridge; the selector routes this complete matrix to macOS.
-    if (family.label === 'ACP') test.skip(process.platform !== 'darwin', 'the ACP case requires the macOS bridge');
     test.use({ harnesses: family.harnesses, acp: family.acp, seed: { uiState: { prefs: { fontSize: 24, zoomLevel: 0 } } } });
 
     test('opens image links, fits portrait images, enlarges, retries and returns to text', async ({ page, harness }, testInfo) => {

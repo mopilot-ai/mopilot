@@ -6,9 +6,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { momoChatSession, momoReply, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 function journey(harnesses: 'claude' | 'codex') {
   const fake = harnesses === 'claude' ? 'fake-claude' : 'fake-codex';
   test.describe(`on ${harnesses === 'claude' ? 'Claude Code' : 'Codex'}`, () => {

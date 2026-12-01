@@ -1,7 +1,7 @@
 // shared/acpMode.mjs: a basic harness's mode from session modes or a mode config option, and select values with groups.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acpCurrentMode, acpModeControl, selectValues } from '../shared/acpMode.mjs';
+import { acpCurrentMode, acpInPlanMode, acpModeControl, acpPlanExit, selectValues } from '../shared/acpMode.mjs';
 
 test('selectValues: groups flattened; no options, or entries that are not objects, give none', () => {
   assert.deepEqual(
@@ -65,4 +65,22 @@ test('acpCurrentMode: the modes current id, else the mode option, else none', ()
   );
   assert.equal(acpCurrentMode({}), null);
   assert.equal(acpCurrentMode(undefined), null);
+});
+
+test('plan mode: only a mode called plan, and it is left for the mode that asks, through the call its mode takes', () => {
+  const modes = (current: string) => ({
+    modes: { currentModeId: current, availableModes: [{ id: 'plan' }, { id: 'build' }, { id: 'ask' }] },
+  });
+  const anchors = { plan: 'readOnly', build: 'full', ask: 'ask' };
+  assert.equal(acpInPlanMode(modes('Plan')), true);
+  assert.equal(acpInPlanMode(modes('ask')), false);
+  assert.equal(acpInPlanMode(null), false);
+  assert.deepEqual(acpPlanExit({ ...modes('plan'), anchors }), { via: 'mode', configId: null, modeId: 'ask' });
+  assert.equal(acpPlanExit({ ...modes('ask'), anchors }), null);
+  assert.equal(acpPlanExit({ ...modes('plan'), anchors: { plan: 'readOnly' } }), null);
+  assert.equal(acpPlanExit(modes('plan')), null);
+  const cfg = {
+    configOptions: [{ id: 'm', category: 'mode', type: 'select', currentValue: 'plan', options: [{ value: 'plan' }, { value: 'ask' }] }],
+  };
+  assert.deepEqual(acpPlanExit({ ...cfg, anchors }), { via: 'config', configId: 'm', modeId: 'ask' });
 });

@@ -11,6 +11,8 @@ declare module '../native' {
       snapshot(): Promise<ChatsSnapshot>;
       delete(id: string): Promise<ChatDeletionReceipt>;
       deletions(): Promise<ChatDeletionReceipt[]>;
+      /** name a chat in every session behind it, on every harness it ran on (electron/session/chatTitle.cjs); `failed`: why the sessions that did not take it did not */
+      rename(id: string, name: string): Promise<{ failed: string[] }>;
       onDeleted(cb: (receipt: ChatDeletionReceipt) => void): () => void;
       patchMeta(id: string, patch: Partial<ChatMeta>): Promise<boolean>;
       setSegments(id: string, segments: Segment[] | null): Promise<boolean>;

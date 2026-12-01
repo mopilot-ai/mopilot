@@ -20,6 +20,8 @@ test("providerError shows the harness's words in the retry banner", async () => 
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();

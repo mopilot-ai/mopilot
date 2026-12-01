@@ -30,9 +30,8 @@ export function CloudSettings() {
   const list = (envs ?? []).filter((e) => !q || e.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <>
-      <p className="settings-sub settings-lead">Cloud environments</p>
       <div className="settings-group-head">
-        <h2 className="settings-group-title">Environments</h2>
+        <h2 className="settings-group-title">Cloud environments</h2>
       </div>
       <div className="archived-bar">
         <div className="pill-search wide">

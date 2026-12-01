@@ -22,13 +22,14 @@ export class Store {
     this.db = db;
   }
 
-  /** Registers a pending pair for a Mac, unless it already holds MAX_PENDING_PAIRS open ones. A pending pair can be re-registered by the same Mac; a joined one cannot. */
+  /** Registers a pending pair for a Mac, unless it already holds MAX_PENDING_PAIRS open ones or the id is a MoMo home link's. A pending pair can be re-registered by the same Mac; a joined one cannot. */
   async registerPair({ pairId, userId, macDeviceId, now, joinMs }) {
     const { rows } = await this.db.query(
       `INSERT INTO relay_pairs (pair_id, user_id, mac_device_id, join_deadline, created_at)
        SELECT $1::text, $2::text, $3::text, $4::timestamptz, $5::timestamptz
        WHERE (SELECT count(*) FROM relay_pairs
               WHERE mac_device_id = $3::text AND phone_device_id IS NULL AND join_deadline > $5::timestamptz AND pair_id <> $1::text) < $6::int
+         AND NOT EXISTS (SELECT 1 FROM relay_home_links WHERE link_id = $1::text)
        ON CONFLICT (pair_id) DO UPDATE SET join_deadline = $4
          WHERE relay_pairs.phone_device_id IS NULL AND relay_pairs.user_id = $2 AND relay_pairs.mac_device_id = $3
        RETURNING pair_id`,

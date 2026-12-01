@@ -84,4 +84,11 @@ async function searchChats(items, parseKey, term, limit = 30, replaced = () => f
   return out;
 }
 
-module.exports = { listChats, searchChats };
+/** The newest session record in a chat's transcript, read without blocking the main process. */
+async function lastSession(items, key) {
+  const recs = await items.readAsync(key);
+  for (let i = recs.length - 1; i >= 0; i--) if (recs[i].t === 'session') return recs[i];
+  return null;
+}
+
+module.exports = { listChats, searchChats, lastSession };

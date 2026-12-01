@@ -177,7 +177,7 @@ test('the running group stays out of the poll, so the live line keeps its place;
 test('a tool poll says it called the same tool; a poll whose waits gave no duration still says it waited', () => {
   const t = (n: number) => [sleep(`s${n}`, null), tool(`t${n}`, { server: 'github', tool: 'list_runs' })];
   const [poll] = foldPolls(turnOf(t(1), [msg('m1')], t(2), [msg('m2')], t(3))) as any[];
-  assert.deepEqual(pollSummary(poll), { text: 'Called the same tool 3 times, waited', target: 'github · list_runs', failed: 0 });
+  assert.deepEqual(pollSummary(poll), { text: 'Used the same tool 3 times, waited', target: 'github · list_runs', failed: 0 });
 });
 
 test('a folded poll counts its failed checks: a bad exit, a failed or declined call', () => {

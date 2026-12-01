@@ -1,10 +1,11 @@
 // The agent page body: one sub-agent's model, prompt and transcript, shown in the tasks tab (the chrome is the tab's).
 import { useEffect, useRef, useState } from 'react';
 import { agentModelName, type AgentRun } from '../../lib/agentRun';
-import { agentStatsLine, agentToolCalls, findNestedAgentRun } from '../../lib/findAgentRun';
+import { agentStatsLine, agentToolCalls, findTaskAgentRun } from '../../lib/findAgentRun';
 import { markFollowing, observeBottom, ScrollFollowing } from '../../lib/streamScroll';
 import { taskSourceAt } from '../../store/chatFamily';
 import { useStore } from '../../store/core';
+import { useSessionField } from '../../store/session/useSession';
 import { agentThread, useAgentThread, useAgentThreadsVersion } from '../../store/agentThreads';
 import { FoldedText } from '../ui/FoldedText';
 import { Markdown } from '../markdown/Markdown';
@@ -25,11 +26,14 @@ export function AgentPage({ chatId, agentKey, cwd }: AgentPageProps) {
   const turns = useStore((s) => s.runtime[chatId]?.turns);
   const segments = useStore((s) => s.segments?.[chatId]);
   const turnsAbove = useStore((s) => s.runtime[chatId]?.turnsAbove);
+  const loaded = useStore((s) => !!s.runtime[chatId]?.loaded);
+  // the task a nested agent was resumed as names the resuming call: its id (the agent id) still names the run
+  const taskId = useSessionField(chatId, (s) => ({ id: s.tasks.find((t) => t.agentKey === agentKey)?.id ?? agentKey })).id;
   // a nested agent is found in its parent's transcript, so any transcript changing can change this page's run
   useAgentThreadsVersion();
-  const run = findNestedAgentRun(
+  const run = findTaskAgentRun(
     turns,
-    agentKey,
+    { id: taskId, agentKey },
     (r) => agentThread(chatId, r.key).items,
     (turn) => taskSourceAt(chatId, turn, segments, turnsAbove),
   );
@@ -41,12 +45,14 @@ export function AgentPage({ chatId, agentKey, cwd }: AgentPageProps) {
       agentKey={agentKey}
       cwd={cwd}
       run={run}
+      known={loaded}
     />
   );
 }
 
 /** Follow state belongs to one agent in one chat and native session, including reused agent keys after a switch. */
-function AgentTranscript({ chatId, agentKey, cwd, run }: AgentPageProps & { run: AgentRun | null }) {
+/** `known`: the chat's history has loaded, so a run they don't hold is not coming: the page says so instead of loading forever. */
+function AgentTranscript({ chatId, agentKey, cwd, run, known }: AgentPageProps & { run: AgentRun | null; known: boolean }) {
   const thread = useAgentThread(chatId, run);
   const scroll = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLDivElement>(null);
@@ -110,7 +116,7 @@ function AgentTranscript({ chatId, agentKey, cwd, run }: AgentPageProps & { run:
               cwd={cwd}
             />
           ) : (
-            <Placeholder>Loading…</Placeholder>
+            <Placeholder>{known ? "This agent isn't in the loaded chat history" : 'Loading…'}</Placeholder>
           )}
         </div>
       </div>

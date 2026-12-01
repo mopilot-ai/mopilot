@@ -148,7 +148,7 @@ test('a skill Stop cut off only started; one whose result is an error, or that w
 
 test('another tool keeps its own row: an MCP server\'s "Skill" is called, not loaded', async () => {
   const v = await render(h(StepRow, { step: skillStep({ server: 'acme' }), cwd: '/repo' }));
-  assert.equal(v.$('.step-text')?.textContent, 'Called acme Skill');
+  assert.equal(v.$('.step-text')?.textContent, 'Used acme Skill');
   await v.unmount();
 });
 

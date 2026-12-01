@@ -23,7 +23,7 @@ const { userError } = require('../../shared/userError.mjs');
 const { ACP_CATALOG } = require('../../shared/harnessCatalog.mjs');
 const { AcpAgent } = require('./acp.cjs');
 const { binStamp } = require('./acp/agent.cjs');
-const { isAuthError, signInReason, setupFailure, hasModel } = require('./acp/signin.cjs');
+const { isAuthError, signInReason, setupFailure, hasModel, planOf } = require('./acp/signin.cjs');
 const { validate } = require('./quirks/index.cjs');
 const { catalogOf } = require('./acp/settings.cjs');
 const { toolsOverHttp } = require('./acpSessionTools.cjs');
@@ -55,7 +55,7 @@ async function setUp(q, ctx) {
 
 /**
  * Probe one harness. Never rejects.
- * @returns {Promise<{id, state: 'admitted'|'unsupported'|'signin'|'missing', reason: string|null, bin, version, authMethods, caps, checkedAt, catalog?}>}
+ * @returns {Promise<{id, state: 'admitted'|'unsupported'|'signin'|'missing', reason: string|null, bin, version, authMethods, caps, checkedAt, catalog?, plan?}>}
  */
 async function probe(id, o, bin = o.resolveBin(id)) {
   const q = o.quirks(id);
@@ -131,7 +131,13 @@ async function probe(id, o, bin = o.resolveBin(id)) {
         .request('session/close', { sessionId: session.sessionId })
         .catch((error) => noteIgnored('close the admission probe session', error));
     // what its sessions offer (modes, model, effort): a new chat shows it before its own session opens
-    return { ...out, state: 'admitted', reason: null, catalog: catalogOf({ ...session, models: session?.models ?? agent.initialModels }) };
+    return {
+      ...out,
+      state: 'admitted',
+      reason: null,
+      plan: planOf(session),
+      catalog: catalogOf({ ...session, models: session?.models ?? agent.initialModels }),
+    };
   };
   return attempt()
     .catch((e) => {
@@ -181,6 +187,8 @@ class Admission {
     /** @type {InstanceType<typeof import('./registry/service.cjs').RegistryHarnesses> | null} */
     this.registry = null;
     this.now = o.now ?? (() => clock.now());
+    /** id -> the account email last read and when (emailOf) */
+    this.emails = new Map();
     this.file = o.file;
     this.listeners = new Set();
     this.running = new Map();
@@ -210,8 +218,12 @@ class Admission {
       // isolates: its quirks confine it for MoMo's chats (#2278); MoMo's brain menus offer only those
       const iso = this.o.quirks(id)?.isolation;
       // momoBlocked: why MoMo can't run on it now (opencode with free models only, #2357)
+      const base = this.entry(id);
+      // the account's email, where its quirks can read one (Antigravity's logs): the picker's account row
+      const email = base.state === 'admitted' ? this.emailOf(id) : null;
       const h = {
-        ...this.entry(id),
+        ...base,
+        ...(email ? { email } : {}),
         ...(ACP_CATALOG[id]?.registry ? { descriptor: ACP_CATALOG[id], authBin: this.registry?.resolveAuth(id) } : {}),
         isolates: !!iso,
         momoBlocked: iso?.blocked?.({ env: this.o.env?.() ?? {} }) ?? null,
@@ -221,14 +233,38 @@ class Admission {
       return why ? { ...h, state: 'off', reason: why } : h;
     });
   }
+  /** The account email its quirks read from the agent's own files (list runs often: re-read at most every 30 s), or null. */
+  emailOf(id) {
+    const read = this.o.quirks(id)?.accountEmail;
+    if (typeof read !== 'function') return null;
+    const at = this.now();
+    const seen = this.emails.get(id);
+    if (seen && at - seen.at < 30_000) return seen.email;
+    let email = null;
+    try {
+      email = read() || null;
+    } catch (error) {
+      noteIgnored(`read the account email of ${id}`, error);
+    }
+    this.emails.set(id, { at, email });
+    return email;
+  }
   entry(id) {
     const q = this.o.quirks(id);
     const label = q?.label ?? id;
-    const login = Array.isArray(q?.loginCommand) ? q.loginCommand : null;
+    let login = Array.isArray(q?.loginCommand) ? q.loginCommand : null;
     // which of its modes stand for the composer's permission rows, from its quirks
     const permissionModes = q?.permissionModes ?? {};
     const agentModes = q?.agentModes ?? [];
     const bin = this.o.resolveBin(id);
+    // its primary sign-in method, when its quirks name one: the rest and the terminal login are secondary
+    const signIn = {
+      ...(q?.signIn ? { signIn: { primary: q.signIn.primary } } : {}),
+      ...(q?.signInOptional === true ? { signInOptional: true } : {}),
+      ...(q?.providerConnect === true ? { providerConnect: true } : {}),
+    };
+    // a quirk may know the sign-in only for the program it found (agy's `acp --login`, not its standalone server's)
+    if (bin && typeof q?.loginFor === 'function') login = q.loginFor(bin);
     if (!bin)
       return {
         id,
@@ -277,6 +313,7 @@ class Admission {
         images,
         permissionModes,
         agentModes,
+        ...signIn,
         ...offPath,
       };
     return {
@@ -292,6 +329,8 @@ class Admission {
       images,
       permissionModes,
       agentModes,
+      ...(c.state === 'admitted' && c.plan ? { plan: c.plan } : {}),
+      ...signIn,
       ...offPath,
     };
   }
@@ -333,7 +372,10 @@ class Admission {
       const misses = r.state === 'signin' && prior?.state === 'signin' ? (prior.misses ?? 0) + 1 : 0;
       // A check that opened no session can keep the catalog for this same copy.
       const catalog = r.catalog ?? prior?.catalog ?? null;
-      this.cache[id] = { ...r, catalog, checkedAt: this.now(), misses, stamp, app: this.o.appVersion };
+      // the plan its session or sign-in named belongs to this same copy and outlives a check
+      const { plan: seen, ...rest } = r;
+      const plan = seen ?? prior?.plan;
+      this.cache[id] = { ...rest, catalog, ...(plan ? { plan } : {}), checkedAt: this.now(), misses, stamp, app: this.o.appVersion };
       this.save();
       job.phase = 'checked';
       return r;
@@ -415,8 +457,19 @@ class Admission {
     this.save();
     this.emit();
   }
+  /** The plan a sign-in over ACP named (the agent's own words; null: none, the last account's is dropped): kept for the account line. */
+  notePlan(id, plan) {
+    const c = this.cache[id];
+    if (!c || (c.plan ?? null) === plan) return;
+    const { plan: _old, ...rest } = c;
+    this.cache[id] = plan ? { ...rest, plan } : rest;
+    this.save();
+    this.emit();
+  }
   /** What a harness's new session offered (modes, config options): new chats show it before their own session opens. */
-  noteCatalog(id, catalog) {
+  noteCatalog(id, catalog, plan = null) {
+    // the plan the same session named (null: it named none, which says nothing about the account)
+    if (plan) this.notePlan(id, plan);
     const c = this.cache[id];
     if (!c || !catalog || JSON.stringify(c.catalog ?? null) === JSON.stringify(catalog)) return;
     this.cache[id] = { ...c, catalog };

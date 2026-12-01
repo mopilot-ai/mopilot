@@ -15,7 +15,13 @@ stubStore({ ...store.exports, sendMessage: async () => true, markTurnUndone: (..
 mock.module('../src/components/thread/PlanCard.tsx', { namedExports: { PlanCard: () => null } });
 mock.module('../src/components/thread/ReviewCard.tsx', { namedExports: { ReviewCard: () => null } });
 mock.module('../src/store/session/useSession.ts', {
-  namedExports: { flushSessionPatches: () => {}, sessionOf: () => ({}), setSession: async () => {} },
+  namedExports: {
+    flushSessionPatches: () => {},
+    loadSession: async () => {},
+    sessionOf: () => ({}),
+    setSession: async () => {},
+    useSession: () => ({}),
+  },
 });
 const patches: [string, string, boolean][] = [];
 const result = { ok: true, stderr: '' };

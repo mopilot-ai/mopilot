@@ -99,7 +99,7 @@ test('ACP admission and a new agent use the same highest copy behind PATH, even 
   pin = stable;
   assert.equal((await admission.refresh({ force: true }))[0].bin, stable);
   assert.equal(spawn.calls.at(-1).command, stable);
-  assert.equal(await acp.authenticate('goose', 'test-sign-in'), true);
+  assert.equal(await acp.authenticate('goose', 'test-sign-in'), null);
   assert.equal(spawn.calls.at(-1).command, stable, 'sign-in uses the selected copy even when another copy has a live chat');
   assert.equal(await acp.agent('goose'), agent, 'sign-in leaves the old agent running');
   acp.authFailed('goose', { code: -32000, message: 'old copy failed' }, 'session/prompt', agent);
@@ -127,7 +127,7 @@ test('ACP admission and a new agent use the same highest copy behind PATH, even 
   assert.equal(binaries.resolveBin('kimi'), null, 'test overrides never fall through to the real machine');
 });
 
-test('Antigravity ranks server copies only among themselves, and agy copies only when no server is installed', {
+test('Antigravity prefers the newest agy, and falls back to the standalone server when no agy can run `acp`', {
   skip: process.platform === 'win32',
 }, async (t) => {
   const dir = scratch(t);
@@ -138,24 +138,29 @@ test('Antigravity ranks server copies only among themselves, and agy copies only
     if (home === undefined) delete process.env.HOME;
     else process.env.HOME = home;
   });
-  // the two programs number their versions apart: an older or unreadable server still beats any agy
+  // the two programs number their versions apart: agy copies are ranked among themselves, then the servers
   const old = install(path.join(dir, 'server-old'), 'agy_acp_server.par', '1.4.3');
   const unreadable = install(path.join(dir, 'server-unreadable'), 'agy_acp_server', null);
   const cliOld = install(path.join(dir, 'cli-old'), 'agy', '1.4.7');
-  const cliNew = install(path.join(dir, 'cli-new'), 'agy', '1.5.18');
+  const cliNew = install(path.join(dir, 'cli-new'), 'agy', '1.5.20');
+  const cliMid = install(path.join(dir, 'cli-mid'), 'agy', '1.5.21');
+  const cliUnknown = install(path.join(dir, 'cli-unknown'), 'agy', null);
   const binaries = createHighestBasic({ manualOf: () => undefined, which, env: childEnv });
   const pick = async (...bins: string[]) => {
     process.env.PATH = bins.map((p) => path.dirname(p)).join(path.delimiter);
     await binaries.discoverBin('antigravity');
     return binaries.resolveBin('antigravity');
   };
-  assert.equal(await pick(cliNew, old), old);
-  assert.equal(await pick(cliOld, cliNew, unreadable), unreadable);
+  assert.equal(await pick(old, cliNew), cliNew, 'the official CLI over the server');
+  assert.equal(await pick(cliNew, cliMid, old), cliMid, 'the newest agy');
+  assert.equal(await pick(cliOld, cliNew, unreadable), cliNew, 'a too-old agy yields to a working one');
+  assert.equal(await pick(cliOld, unreadable), unreadable, 'a too-old agy does not hide a working server');
+  assert.equal(await pick(cliUnknown, old), cliUnknown, 'an agy whose version is unreadable is still tried first');
   const newer = install(path.join(dir, 'server-new'), 'agy_acp_server', '1.5.2');
-  assert.equal(await pick(cliNew, old, newer), newer, 'the newest server among servers');
-  assert.equal(await pick(cliOld, cliNew), cliNew, 'the newest agy when no server is installed');
-  assert.equal(await pick(cliOld), cliOld);
+  assert.equal(await pick(cliOld, old, newer), newer, 'the newest server among servers');
+  assert.equal(await pick(cliOld), cliOld, 'a too-old agy alone stays, for admission to refuse');
   assert.equal(await pick(path.join(dir, 'none', 'x')), null);
+  assert.equal(await pick(old, newer), newer);
 });
 
 test('the first ACP send adopts only a warm process for the selected installation', async (t) => {

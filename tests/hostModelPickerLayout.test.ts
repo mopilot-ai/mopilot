@@ -49,7 +49,6 @@ const mark = (id: string) => ({
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: ({ h: id }: any) => mark(id),
   BasicHarnessIcon: ({ id }: any) => mark(id),
-  BasicBadge: () => null,
 });
 mockSource('src/store/session/useSession.ts', {
   useSessionField: (_id: string, pickField: (x: any) => unknown) => pickField({ pendingSwitch: null }),

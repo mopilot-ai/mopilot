@@ -57,7 +57,7 @@ test('a link the user had on is reattached by the next app run, and an off stays
   await until('the reattach', () => rcEvents(t).some((e: any) => e.state === 'on'));
   assert.deepEqual(
     q.calls.find((c: any[]) => c[0] === 'enableRemoteControl'),
-    ['enableRemoteControl', true, 'app', { keepSessionOnExit: true, reattachSessionId: 'cse_old' }],
+    ['enableRemoteControl', true, undefined, { keepSessionOnExit: true, reattachSessionId: 'cse_old' }],
   );
   await until('the reply', () => !t.claude.ownBusy('claude:on1'));
 

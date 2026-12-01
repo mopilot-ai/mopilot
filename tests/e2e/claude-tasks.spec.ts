@@ -62,6 +62,21 @@ test('a background agent outlives Stop and is stopped from the tasks pane', asyn
   ).toEqual(['stopped']);
 });
 
+test("a resumed background agent's View transcript opens the agent it resumed", async ({ page }) => {
+  await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
+  // the fake resumes the agent with SendMessage: its task names that call, not the Agent call that launched it
+  await send(page, 'start BGRESUME auth');
+  await expect(transcript(page).getByText('fake-claude: start BGRESUME auth', { exact: true })).toBeVisible();
+  await expect(tasksPill(page)).toContainText('1 running task');
+  await tasksPill(page).click();
+  const card = page.locator('.task-card.running');
+  await expect(card).toContainText('Explore auth');
+  await card.getByRole('button', { name: 'View transcript', exact: true }).click();
+  // the launched run's page: its prompt, not a page that loads forever
+  await expect(page.locator('.agent-page .agent-page-prompt')).toHaveText('look at auth');
+  await expect(page.locator('.agent-page > .agent-page-column > .agent-page-placeholder')).toHaveCount(0);
+});
+
 test('a background workflow is a Workflow card with its stage and subtasks, each stoppable', async ({ page, harness }) => {
   await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
   await send(page, 'start BGWORKFLOW release');

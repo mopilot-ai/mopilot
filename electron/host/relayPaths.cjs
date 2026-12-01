@@ -162,6 +162,8 @@ function createRelayPaths({
     url,
     /** Whether a machine has a relay path. @param {string} destination */
     enrolled: (destination) => !!load().enrollments[destination],
+    /** A machine's id on the relay (`h_…`), the one its Host's own relay credential names; null without a relay path. @param {string} destination */
+    hostIdOf: (destination) => load().enrollments[destination]?.hostId ?? null,
     /** @param {string} destination @returns {'auto' | 'ssh' | 'relay'} */
     modeOf: (destination) => /** @type {'auto' | 'ssh' | 'relay'} */ (modeOf(destination)),
     /** Pins a machine to a path, or back to `auto`. @param {string} destination @param {unknown} mode */

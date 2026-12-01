@@ -9,7 +9,6 @@ for (const fontSize of [14, 24]) {
     { label: 'ACP', harnesses: 'none', acp: { opencode: {} }, defaultHarness: 'acp:opencode' },
   ] as const) {
     test.describe(`${family.label} queue at ${fontSize}px`, () => {
-      test.skip(process.platform !== 'darwin', 'ACP admission and native chat controls require macOS');
       test.use({
         harnesses: family.harnesses,
         acp: family.acp,

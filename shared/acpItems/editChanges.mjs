@@ -61,12 +61,20 @@ export function patchChanges(text) {
     }));
 }
 
+/** A hunk inserting `newStr` into nothing: how a block with an empty old text (opencode's new file) counts, +N and no -1. */
+const insertDiff = (newStr) => {
+  const text = String(newStr ?? '');
+  // a file's final newline ends its last line; it doesn't start another one (a new 1-line file is +1, not +2)
+  const n = (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n');
+  return `@@ -0,0 +1,${n.length} @@\n${n.map((l) => '+' + l).join('\n')}`;
+};
+
 /** ACP diff blocks: whole-file old and new text by the spec (a new file has no old text). */
 const blockChanges = (diffs) =>
   diffs.map((d) =>
     d.oldText == null
       ? { path: d.path, kind: { type: 'add' }, diff: String(d.newText ?? '') }
-      : { path: d.path, kind: { ...UPDATE }, diff: replaceDiff(d.oldText, d.newText) },
+      : { path: d.path, kind: { ...UPDATE }, diff: d.oldText === '' ? insertDiff(d.newText) : replaceDiff(d.oldText, d.newText) },
   );
 
 /**

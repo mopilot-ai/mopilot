@@ -241,11 +241,8 @@ test('Settings: load them or not, and each server; one off in its own settings, 
   f.prefs = { acpMcp: {} };
   f.status = { opencode: status() };
   const v = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
-  assert.match(v.text(), /Load MCP servers from opencode's global settings/);
-  assert.match(
-    v.text(),
-    /In MoPilot's opencode chats only; your opencode settings stay as they are\. Servers a project's own settings add still load\./,
-  );
+  assert.match(v.text(), /Load opencode's MCP servers/);
+  assert.match(v.text(), /MoPilot chats only\. Project servers always load\./);
   assert.match(v.text(), /Off in opencode's own settings/);
   const toggles = () => [...v.host.querySelectorAll('[role="switch"], button')] as HTMLElement[];
   assert.equal(toggles().length, 3);
@@ -262,7 +259,7 @@ test('Settings: load them or not, and each server; one off in its own settings, 
   await p.unmount();
   f.status = { kimi: status({ harness: 'kimi', label: 'Kimi', supported: false, servers: [] }) };
   const k = await show(createElement(OwnMcpSettings, { harness: 'kimi' }));
-  assert.match(k.text(), /MoPilot can't turn them off for Kimi; turn them off there\./);
+  assert.match(k.text(), /Kimi's own MCP serversAlways loaded/);
   await k.unmount();
   // before main answers: nothing
   f.fail = true;
@@ -272,7 +269,7 @@ test('Settings: load them or not, and each server; one off in its own settings, 
   f.fail = false;
 });
 
-test('Settings: a server MoPilot’s gateway runs shows so, off and fixed here; a harness MoPilot can’t switch says its copy loads directly', async () => {
+test('Settings: a server MoPilot’s gateway runs shows so, off and fixed here; a harness MoPilot can’t switch says it uses its own', async () => {
   f.prefs = { acpMcp: {} };
   f.status = {
     opencode: status({
@@ -295,7 +292,7 @@ test('Settings: a server MoPilot’s gateway runs shows so, off and fixed here; 
   await v.unmount();
   f.status = { kimi: status({ harness: 'kimi', label: 'Kimi', supported: false, servers: [] }) };
   const k = await show(createElement(OwnMcpSettings, { harness: 'kimi' }));
-  assert.match(k.text(), /is also loaded directly by Kimi, and your rules don't apply there\./);
+  assert.match(k.text(), /Kimi's own MCP serversAlways loaded/);
   await k.unmount();
 });
 

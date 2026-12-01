@@ -13,9 +13,6 @@ import { test, expect, type Dirs, type Harness } from './fixtures/app';
 import { COMPUTER_TOOLS, remoteFlags } from './fixtures/flags';
 import { latestChatNotification } from './fixtures/notificationTarget';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const transcript = (page: Page) => page.getByRole('main');
 const card = (page: Page) => page.locator('.approval-card');
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });

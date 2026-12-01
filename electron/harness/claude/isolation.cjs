@@ -33,6 +33,22 @@ function isolateOptions(options) {
   if (Array.isArray(options.allowedTools)) options.allowedTools = [];
 }
 
+/**
+ * A task that MoMo's home on another of the user's machines started on this one (host/src/homeGate.mjs, #5474 F4): its CLI
+ * reads none of this machine's own settings (`settingSources: []`: no allow rules, hooks or plugins from the user's, a
+ * project's or the folder's settings; the organization's managed settings still apply, as the CLI always loads them),
+ * loads only the MCP servers MoPilot gives it (`--strict-mcp-config`) and none of the account's claude.ai connectors. Its
+ * own tools stay (sessionTools.cjs gives it none of MoPilot's tools or plugins): the task is real work, held to "Ask for approval"
+ * or read-only by the home gate.
+ * @param {{ env?: Record<string, string | undefined>, settingSources?: string[], strictMcpConfig?: boolean }} options the SDK
+ *   query options, changed in place
+ */
+function withoutMachineRules(options) {
+  options.settingSources = [];
+  options.strictMcpConfig = true;
+  options.env = { ...options.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
+}
+
 const DENIED = "MoMo's chats use only MoMo's own tools.";
 /** canUseTool's answer, in an isolated session, for a tool that isn't one of MoPilot's own it was given. */
 const ISOLATED_DENIAL = Object.freeze({ behavior: /** @type {const} */ ('deny'), message: DENIED });
@@ -58,4 +74,4 @@ function confineTools(options, given) {
   options.hooks = { ...hooks, PreToolUse: [{ hooks: [gate] }, ...(hooks.PreToolUse ?? [])] };
 }
 
-module.exports = { isolateOptions, confineTools, ISOLATED_ENV, ISOLATED_DENIAL, HOOK_DENIAL };
+module.exports = { isolateOptions, confineTools, withoutMachineRules, ISOLATED_ENV, ISOLATED_DENIAL, HOOK_DENIAL };

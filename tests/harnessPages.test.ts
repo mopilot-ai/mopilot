@@ -29,7 +29,6 @@ mock.module('../src/components/ui/icons.tsx', {
   namedExports: { ChevronDown: () => h('i', null, 'v'), ChevronRight: () => h('i', null, '>') },
 });
 mock.module('../src/components/harness/Overview.tsx', { namedExports: stubs('HarnessHeader', 'AccountCard') });
-mock.module('../src/components/harness/WhatWorks.tsx', { namedExports: stubs('WhatWorks') });
 mock.module('../src/components/pages/settings/HarnessPage.tsx', {
   namedExports: {
     ModelsAndBilling: stub('ModelsAndBilling'),
@@ -63,7 +62,7 @@ test('the Claude Code page opens the asked tab, falls back to the overview, and 
   assert.equal(r.host.querySelector('nav')?.getAttribute('data-tab'), 'overview');
   assert.equal(r.host.querySelector('[data-c="HarnessHeader"]')?.textContent, 'h=claude');
   // Overview holds the account, the defaults, the instructions (whose editor opens on Edit) and what it lacks
-  const overview = ['AccountCard(h=claude)', 'ModelsAndBilling(h=claude)', 'WhatWorks(kind=claude label=Claude Code)'];
+  const overview = ['AccountCard(h=claude)', 'ModelsAndBilling(h=claude)'];
   assert.deepEqual(shown(r.host), overview);
   assert.equal(r.host.querySelector('h3')?.textContent, 'Instructions');
   const row = [...r.host.querySelectorAll('.row')].find((e) => e.querySelector('b')?.textContent === 'CLAUDE.md')!;
@@ -73,7 +72,6 @@ test('the Claude Code page opens the asked tab, falls back to the overview, and 
     'AccountCard(h=claude)',
     'ModelsAndBilling(h=claude)',
     'InstructionsEditor(kind=claude placeholder=e.g. Prefer small, reviewable diffs.)',
-    'WhatWorks(kind=claude label=Claude Code)',
   ]);
   assert.equal(row.querySelector('button')?.textContent, 'Done');
   await click(row.querySelector('button'));
@@ -95,10 +93,6 @@ test('the Claude Code page opens the asked tab, falls back to the overview, and 
     if (st.state === 'apikey') assert.deepEqual(shown(r.host), ['ClaudeExtensions(bin=/k)']);
     else assert.equal(r.host.querySelector('.row b')?.textContent, 'Available once Claude Code is installed and signed in');
     await r.unmount();
-    // what works in MoPilot is said once Claude Code can run (signed in, or on a key)
-    r = await mount(h(ClaudePage, {}));
-    assert.equal(shown(r.host).includes('WhatWorks(kind=claude label=Claude Code)'), st.state !== 'signin', st.state);
-    await r.unmount();
   }
 });
 
@@ -107,15 +101,7 @@ test('the Codex page connects once and shows each tab, or what needs Codex while
   const r = await mount(h(CodexPage, {}));
   assert.equal(ensured, 1);
   assert.equal(r.host.querySelector('[data-c="HarnessHeader"]')?.textContent, 'h=codex');
-  // what works in MoPilot comes last, as on every harness's page
-  const tail = ['WhatWorks(kind=codex label=Codex)'];
-  assert.deepEqual(shown(r.host), [
-    'AccountCard(h=codex)',
-    'ModelsAndBilling(h=codex)',
-    'Configuration(part=models)',
-    'Personalization',
-    ...tail,
-  ]);
+  assert.deepEqual(shown(r.host), ['AccountCard(h=codex)', 'ModelsAndBilling(h=codex)', 'Configuration(part=models)', 'Personalization']);
   await tab(r.host, 'extensions');
   assert.deepEqual(shown(r.host), ['PluginSettings', 'Hooks', 'ImportSection']);
   await tab(r.host, 'advanced');
@@ -126,7 +112,6 @@ test('the Codex page connects once and shows each tab, or what needs Codex while
   await tab(r.host, 'extensions');
   assert.deepEqual(shown(r.host), ['NeedsCodex(what=Codex plugins, skills, MCP servers and hooks.)']);
   await tab(r.host, 'overview');
-  // nothing said of what works while Codex can't run
   assert.deepEqual(shown(r.host), [
     'AccountCard(h=codex)',
     'ModelsAndBilling(h=codex)',

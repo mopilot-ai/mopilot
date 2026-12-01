@@ -17,6 +17,7 @@
 // waits at its FileVault unlock: its tunnel never comes up and the sign-in probe's key is refused, as macOS 26 does there.
 // A sign-in (host.login, host.loginStatus, host.loginCancel, host.loginInput) waits showing the code FAKE_HOST_LOGIN_CODE and no link (nothing opens a browser); while the file
 // FAKE_HOST_LOGIN_FAIL exists it has failed with FAKE_HOST_LOGIN_ERROR, the vendor's own words.
+// FAKE_HOST_MISSING names a machine whose Host is not where the app installed it: its update fails as Node does for a missing file.
 // FAKE_HOST_COMPUTER_NAME is the `computerName` `status` reports (unset: an older Host). FAKE_HOST_BUILD is the Host build `status` reports (else the app's own; one other than the app's makes the row offer Update); FAKE_HOST_VERSIONS (JSON, destination -> { build, appVersion }) says another build and the app version that made it for one machine, which orders it against the app (#4923); `idle` says a turn runs while the file FAKE_HOST_BUSY exists.
 const net = require('node:net');
 const fs = require('node:fs');
@@ -153,6 +154,17 @@ if (!args.includes('-L')) {
     if (process.env.FAKE_HOST_LOG) fs.appendFileSync(process.env.FAKE_HOST_LOG, `${JSON.stringify({ method: kind, params: { destination } })}\n`);
     if (kind === 'uninstall' && process.env.FAKE_HOST_UNINSTALL_FAIL && fs.existsSync(process.env.FAKE_HOST_UNINSTALL_FAIL)) {
       process.stderr.write('no bin\n');
+      process.exit(1);
+    }
+  }
+  // FAKE_HOST_MISSING: that machine's Host is not where the app installed it (#5840): it names this runner's core build, and its `update` dies as Node does when the file is gone
+  if (destination === process.env.FAKE_HOST_MISSING) {
+    if (command.includes('process.report')) {
+      process.stdout.write(`${process.platform}-${process.arch}${process.platform === 'linux' ? (process.report.getReport().header.glibcVersionRuntime ? '-gnu' : '-musl') : ''}\n`);
+      process.exit(0);
+    }
+    if (command.includes('update --manifest')) {
+      process.stderr.write(`node:internal/modules/cjs/loader:1433\n  throw err;\n  ^\n\nError: Cannot find module '/Users/me/.mopilot-host/current/host/bin/mopilot-host.mjs'\n    at Function._resolveFilename (node:internal/modules/cjs/loader:1430:15)\n`);
       process.exit(1);
     }
   }

@@ -10,6 +10,7 @@ import { stubStore } from './support/stubs.ts';
 
 const { createElement: h, act } = await import('react');
 const calls: any[] = [];
+const sizes: unknown[] = [];
 let startResult: any = { ok: true };
 let startThrows: unknown = null;
 let copyFails = false;
@@ -17,8 +18,9 @@ let findResult: string | null = null;
 installNativeStub({
   codex: { restart: async () => calls.push(['restart']) },
   harnessRuns: {
-    start: async (kind: string, index: number) => {
+    start: async (kind: string, index: number, size?: unknown) => {
       calls.push(['start', kind, index]);
+      sizes.push(size);
       if (startThrows) throw startThrows;
       return startResult;
     },
@@ -34,6 +36,7 @@ installNativeStub({
 stubStore({
   connect: async () => calls.push(['connect']),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
+  useStore: (sel: (s: any) => unknown) => sel({ prefs: { codeFontSize: 12 } }),
 });
 let recheckFails: unknown = null;
 mock.module('../src/session/harness/claude.ts', {
@@ -100,6 +103,7 @@ const lines = (host: HTMLElement) => [...host.querySelectorAll('.install-line')]
 const lineOf = (host: HTMLElement, via: string) => host.querySelector(`[data-install-line=${via}]`) as HTMLElement;
 const reset = async () => {
   calls.length = 0;
+  sizes.length = 0;
   startResult = { ok: true };
   startThrows = null;
   copyFails = false;
@@ -194,6 +198,16 @@ test("lines this machine can't run are dimmed with why, keep Copy, and npm witho
   await v.unmount();
 });
 
+test('a run that has downloaded bytes says so in place of the clock, until it is stopping', async () => {
+  await reset();
+  await set({ runs: [run({ downloaded: 84_400_000 })] });
+  const v = await view();
+  assert.equal(lineOf(v.host, 'brew').querySelector('.install-running')!.textContent!.trim(), 'Downloading · 84 MB');
+  await set({ runs: [run({ downloaded: 84_400_000, stopped: true })] });
+  assert.match(lineOf(v.host, 'brew').querySelector('.install-running')!.textContent!, /Stopping… 0:0\d/);
+  await v.unmount();
+});
+
 test('Run starts that line in main; a refusal or failure says why', async () => {
   await reset();
   const v = await view();
@@ -228,6 +242,9 @@ test('while a run goes, its line says so, the others wait, its terminal is attac
   // a run of another way keeps the other ways open, and says how long it has taken
   assert.match(lineOf(v.host, 'brew').querySelector('.install-running')!.textContent!, /Installing… 0:0\d/);
   assert.equal(maybeText(lineOf(v.host, 'brew'), 'Run'), null);
+  // a moving bar under the running line only: no installer says its total size
+  assert.equal(lineOf(v.host, 'brew').querySelector('[role=progressbar]')!.getAttribute('aria-label'), 'Installing Qwen Code');
+  assert.equal(lineOf(v.host, 'script').querySelector('[role=progressbar]'), null);
   assert.ok((byText(lineOf(v.host, 'script'), 'Install') as HTMLButtonElement).disabled);
   assert.equal(maybeText(v.host, 'Taking long?'), null, 'not yet');
   const term = v.host.querySelector('[data-term]')!;
@@ -343,11 +360,11 @@ test('an ended run shows its output while the harness is looked for again', asyn
   await v.unmount();
 });
 
-test('found once looked for: installed, with its version, and Done dismisses the result', async () => {
+test('found once looked for: installed, without its version, and Done dismisses the result', async () => {
   await reset();
   await set({ runs: [run({ state: 'exited', code: 0, checked: true })], settled: { r1: true } });
   const v = await view({ state: 'present', version: '0.25.2' });
-  assert.equal(v.host.querySelector('.install-outcome.ok')!.textContent, 'Qwen Code 0.25.2 installed.Done');
+  assert.equal(v.host.querySelector('.install-outcome.ok')!.textContent, 'Qwen Code installed.Done');
   // the card only reports now: no line runs again over the working install
   assert.ok(lines(v.host).every((l) => (l.querySelector('button.btn-pill:not(.install-copy)') as HTMLButtonElement).disabled));
   assert.equal(v.host.querySelector('[data-term]'), null);
@@ -400,16 +417,58 @@ test('a failed or stopped run says how it ended, offers the next way first, and 
 });
 
 // A valid empty methods list still has a complete install path in the real shared component.
-test('without one-line commands: explain the ACP server, open vendor docs, and set its location', async () => {
+test('without one-line commands: explain the harness, open vendor docs, and set its location', async () => {
   await reset();
   located.length = 0;
-  const v = await view({ kind: 'acp:antigravity', label: 'Antigravity', vendor: 'Google' });
-  assert.match(v.host.textContent!, /localharness_external/);
+  const v = await view({ kind: 'acp:kiro', label: 'Kiro', vendor: 'AWS' });
+  assert.doesNotMatch(v.host.textContent!, /Native ACP integration/, 'notes on how it runs stay in the docs');
   assert.equal(lines(v.host).length, 0);
   assert.equal(v.host.querySelector('[data-term]'), null);
-  await click(byText(v.host, 'Get it from Google ↗'));
-  assert.deepEqual(did(), [['open', 'https://github.com/agentclientprotocol/registry/tree/main/antigravity-acp']]);
+  await click(byText(v.host, 'Get it from AWS ↗'));
+  assert.deepEqual(did(), [['open', 'https://kiro.dev/docs/acp/']]);
   await click(byText(v.host, 'Set location…'));
   assert.deepEqual(located, ['locate']);
+  await v.unmount();
+});
+
+test("Antigravity: the official script first, Homebrew's cask behind it; the app alone says its CLI is missing", async () => {
+  await reset();
+  const antigravity = { kind: 'acp:antigravity', label: 'Antigravity', vendor: 'Google' };
+  const shown = () => document.querySelector('.install-app-found')?.textContent ?? null;
+  const v = await view(antigravity);
+  assert.equal(lines(v.host).length, 1);
+  assert.equal(lineOf(v.host, 'script').querySelector('code')!.textContent, 'curl -fsSL https://antigravity.google/cli/install.sh | bash');
+  await others(v.host);
+  assert.equal(lineOf(v.host, 'brew').querySelector('code')!.textContent, 'brew install --cask antigravity-cli');
+  assert.equal(shown(), null, 'no app, no hint');
+  // an app bundle the catalog doesn't name for this harness is no hint
+  await set({ tools: { npm: true, brew: true, npmWritable: true, apps: ['acp:other'] } });
+  assert.equal(shown(), null);
+  await set({ tools: { npm: true, brew: true, npmWritable: true, apps: ['acp:antigravity'] } });
+  assert.equal(shown(), 'You have the Antigravity app. Install below to use it here.');
+  // the app's own harness hint belongs to Antigravity alone
+  await v.unmount();
+  const other = await view();
+  assert.equal(shown(), null);
+  await other.unmount();
+  // once the CLI is found the card reports the result without the hint
+  const found = await view({ ...antigravity, state: 'present' });
+  assert.equal(shown(), null);
+  await found.unmount();
+});
+
+test('a run starts with the columns of the box that will show it, so a progress bar fits its row', async () => {
+  await reset();
+  const v = await view();
+  // not laid out (no width): main's narrow default applies
+  await click(byText(lineOf(v.host, 'script'), 'Install'));
+  assert.deepEqual(sizes, [{}]);
+  const root = v.host.querySelector('.install-lines') as HTMLElement;
+  Object.defineProperty(root, 'clientWidth', { configurable: true, value: 400 });
+  await set({ runs: [] });
+  await click(byText(lineOf(v.host, 'script'), 'Install'));
+  // (400 - 25) / (fontSize * 0.62)
+  const cols = sizes[1] as { cols: number };
+  assert.ok(cols.cols >= 20 && cols.cols < 56, `a 400px box holds ${cols.cols} columns`);
   await v.unmount();
 });

@@ -190,7 +190,7 @@ test('Grok model discovery reaches both admission and new-chat catalog publicati
   });
   try {
     await t.host.ensure('acp:grok:a', { cwd: dir });
-    assert.deepEqual(catalogs, [['grok', { modes: null, configOptions: null, models }]]);
+    assert.deepEqual(catalogs, [['grok', { modes: null, configOptions: null, models }, null]]);
   } finally {
     t.host.closeAll();
   }
@@ -337,4 +337,39 @@ test('OMP structured output reaches command cards, with only explicit exit evide
   } finally {
     t.host.closeAll();
   }
+});
+
+test('Antigravity’s MoPilot tool steps read as that server’s tool, not as their raw “Run mcp_…” title', () => {
+  const own = toolItem(
+    { toolCallId: 'c', kind: 'other', status: 'completed', title: 'Run mcp_sage_0123456789ab_app_more_tools', rawInput: { load: ['git'] } },
+    dir,
+  );
+  assert.equal(own.type, 'mcpToolCall');
+  assert.deepEqual([own.server, own.tool], ['sage_0123456789ab', 'app_more_tools']);
+  // the form is read for MoPilot's own servers only: another server's underscores can't be split reliably
+  const other = toolItem({ toolCallId: 'd', kind: 'other', title: 'Run mcp_github_list_issues' }, dir);
+  assert.deepEqual([other.server, other.tool], ['', 'Run mcp_github_list_issues']);
+  // text after the tool name keeps the whole title: it is not shown as a MoPilot tool
+  const tail = toolItem({ toolCallId: 'e', kind: 'other', title: 'Run mcp_sage_0123456789ab_x; rm -rf ~' }, dir);
+  assert.deepEqual([tail.server, tail.tool], ['', 'Run mcp_sage_0123456789ab_x; rm -rf ~']);
+});
+
+test('a chat session/new that names the account plan notes it for the harness; one that names none notes nothing', async () => {
+  const meta = { antigravity: { tier: { name: 'Antigravity Starter Quota', id: 'free-tier' } } };
+  const run = async (res: any, chatId: string, opts: any = {}) => {
+    const plans: any[] = [];
+    const t = setup({
+      quirks: Q.quirks,
+      admission: { noteCatalog: (h: string, _c: any, plan: any) => plans.push([h, plan]) },
+      handlers: { initialize: () => INIT({ loadSession: true }), 'session/new': () => ({ sessionId: 'new', ...res }) },
+    });
+    try {
+      await t.host.ensure(chatId, { cwd: dir, ...opts });
+    } finally {
+      t.host.closeAll();
+    }
+    return plans;
+  };
+  assert.deepEqual(await run({ _meta: meta }, 'acp:grok:a'), [['grok', 'Antigravity Starter Quota']]);
+  assert.deepEqual(await run({}, 'acp:grok:b'), [['grok', null]]);
 });

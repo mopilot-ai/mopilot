@@ -24,7 +24,7 @@ autoMock('src/components/thread/TranscriptView.tsx', 'transcript', {
 });
 
 const { TerminalChat, terminalStatusText, startChoices } = await import('../src/components/terminalChat/TerminalChat.tsx');
-const { TerminalRows, terminalRowLine } = await import('../src/components/terminalChat/TerminalRows.tsx');
+const { TerminalRows, terminalRowLine, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
 const { TerminalAgents, addedAgent } = await import('../src/components/terminalChat/TerminalAgents.tsx');
 const { ThreadView } = await import('../src/components/thread/ThreadView.tsx');
 
@@ -139,8 +139,11 @@ test('the picker lists installed terminal agents and the user’s own, and picki
   assert.equal(none.$('[data-terminal-agent]'), null);
   await none.unmount();
   assert.ok(callsTo('terminal:refreshTerminalAgents').length >= 1);
+  resetStore({ basicHarnesses: [{ id: 'opencode', label: 'opencode' }] });
   agents = [
     { id: 'aider', label: 'Aider', preset: true, command: 'aider', found: true, hooks: null, resume: false },
+    { id: 'opencode', label: 'OpenCode', preset: true, command: 'opencode', found: true, hooks: null, resume: false },
+    { id: 'codex', label: 'Codex', preset: true, command: 'codex', found: true, hooks: 'codex', resume: true },
     { id: 'amp', label: 'Amp', preset: true, command: 'amp', found: false, hooks: null, resume: false },
   ];
   const picked: any[] = [];
@@ -148,7 +151,12 @@ test('the picker lists installed terminal agents and the user’s own, and picki
   const rows = r.$$('[data-terminal-agent]');
   assert.deepEqual(
     rows.map((el: Element) => el.getAttribute('data-terminal-agent')),
-    ['aider'],
+    ['aider', 'opencode', 'codex'],
+  );
+  // the harness's own name where it is also a chat harness ("opencode"), and a title that differs from its chat row's for Codex
+  assert.deepEqual(
+    rows.map((el: Element) => el.querySelector('.menu-title')!.textContent),
+    ['Aider', 'opencode', 'Codex in Terminal'],
   );
   assert.equal(rows[0].getAttribute('aria-label'), 'Aider in a terminal');
   assert.equal(rows[0].classList.contains('hp-row'), false);
@@ -156,6 +164,12 @@ test('the picker lists installed terminal agents and the user’s own, and picki
   assert.deepEqual(picked, ['closed']);
   assert.deepEqual(callsTo('store:startTerminalChat').at(-1), ['aider', 'Aider']);
   await r.unmount();
+});
+
+test('a terminal row is named by the user for their own command, and by the harness list for a preset', () => {
+  assert.equal(terminalRowLabel({ id: 'u-1', label: 'Mine', preset: false }, []), 'Mine');
+  assert.equal(terminalRowLabel({ id: 'aider', label: 'Aider', preset: true }, [{ id: 'aider', label: 'aider-chat' }]), 'aider-chat');
+  assert.equal(terminalRowLabel({ id: 'amp', label: 'Amp', preset: true }, []), 'Amp');
 });
 
 test('Settings adds and removes the user’s own terminal commands', async () => {

@@ -48,7 +48,7 @@ test.describe('Claude Code', () => {
     const hooks = page.locator('.settings-group', { hasText: 'Hooks' });
     await expect(hooks).toContainText('PreToolUse');
     await expect(hooks).toContainText('./audit.sh · matcher Bash');
-    await expect(hooks.getByRole('button', { name: 'Open settings.json' })).toBeVisible();
+    await expect(hooks.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
     await expect(hooks.getByRole('switch')).toHaveCount(0);
 
     // plugins: the claude plugin command is typed into the embedded terminal, not run

@@ -103,7 +103,7 @@ export function registerResults() {
     impl['chat:authRecovery'] = () => ({
       signIn: () => actions.push('signIn'),
       recheck: () => actions.push('recheck'),
-      waiting: { text: (s: any) => (s.signingIn ? 'Waiting for sign-in in the browser…' : null), cancel: () => actions.push('cancel') },
+      waiting: { text: (s: any) => (s.signingIn ? 'Finish signing in in your browser…' : null), cancel: () => actions.push('cancel') },
     });
     chat([turn('t1', [user('u', 'go')], { status: 'failed', error: { message: 'please login' } })]);
     const v = await render(view());
@@ -111,7 +111,7 @@ export function registerResults() {
     assert.ok(!v.$('.signin-waiting'));
     await settle(() => setStore({ signingIn: true }));
     assert.ok(!v.$('.turn-error-actions'), 'the ways to sign in give way to Cancel');
-    assert.match(text(v.$('.signin-waiting')), /Waiting for sign-in in the browser…/);
+    assert.match(text(v.$('.signin-waiting')), /Finish signing in in your browser…/);
     await settle(() => (v.$('.signin-waiting button') as HTMLElement).click());
     assert.deepEqual(actions, ['cancel']);
     await settle(() => setStore({ signingIn: false }));

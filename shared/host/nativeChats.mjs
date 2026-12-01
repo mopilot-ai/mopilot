@@ -1,8 +1,10 @@
-// The wire words of native sessions on a Host (#5576, Phase 4): sessions a person started with Claude Code or Codex outside MoPilot, listed read-only by `host.chats` when asked for `origin: 'native'` or `'all'`. Owns the two features, the origins, the row id `native:<family>:<id>` and what a request needs of its peer; the Host's discovery and index live in host/src/native*.mjs.
+// The wire words of native sessions on a Host (#5576, Phase 4): sessions a person started with Claude Code or Codex outside MoPilot, listed read-only by `host.chats` when asked for `origin: 'native'` or `'all'`. Owns the features (list, events, read), the origins, the row id `native:<family>:<id>` and what a request needs of its peer; the Host's discovery and index live in host/src/native*.mjs.
 import { appChatId, hostChatId } from './chatIds.mjs';
 
 export const NATIVE_LIST_FEATURE = 'nativeList';
 export const NATIVE_EVENTS_FEATURE = 'nativeEvents';
+/** `host.native.read`: a page of a listed native session's transcript, read-only (shared/host/methods/chats.mjs). Its own feature, so a Host that lists native sessions but cannot read them is never asked. */
+export const NATIVE_READ_FEATURE = 'nativeRead';
 
 /** Which rows a `host.chats` call lists: the chats this Host runs (the default, so an older client sees what it always saw), the native sessions, or both in one order. */
 export const CHAT_ORIGINS = /** @type {const} */ (['host', 'native', 'all']);

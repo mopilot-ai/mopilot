@@ -21,6 +21,7 @@ import { createLatestLoader } from '../../../lib/latestLoader';
 import { availableOpenApps, type OpenApp } from '../../../lib/openApps';
 import { AppIcon, useInstalledApps } from '../../titleBar/OpenInApps';
 import { PUSH_OPT_IN_KINDS, pushesToPhone } from '../../../../shared/remote/pushSettings.mjs';
+import { NewChatsGroup } from '../../harness/NewChatsDefaults';
 import { costTierOf } from '../../../../shared/autoRoute.mjs';
 
 /** One switch per notification kind (electron/platform/notify.cjs KINDS), inside the Notifications row. */
@@ -54,10 +55,7 @@ function ScheduledTasks() {
   const rows = appStatusRows(apps, tasks, !off);
   return (
     <Group title="Scheduled tasks">
-      <Row
-        title="Run scheduled tasks"
-        desc="While MoPilot is open, even with no window. Each scheduled time runs once, here or in an app below that is open. A time missed while nothing was open runs once when MoPilot opens or the computer wakes, within 7 days, as in the Codex app and Claude Desktop."
-      >
+      <Row title="Run scheduled tasks" desc="While MoPilot is open.">
         <Toggle on={!off} onChange={(v) => setPrefs({ schedulerOff: !v })} />
       </Row>
       {rows.length > 0 && (
@@ -96,6 +94,7 @@ export function General() {
   const sendKeys = composerSendShortcuts(prefs.sendWith);
   return (
     <>
+      <NewChatsGroup />
       <Group title="Permissions">
         <Row title="Default permissions" desc="Allow workspace changes. Additional access requires approval.">
           <Toggle

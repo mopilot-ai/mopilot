@@ -7,6 +7,11 @@ const { saveMeta } = require('../../shared/metaSave.mjs');
 const { eventsOf, eventText } = require('../capabilities/tools/sessionText.cjs');
 const { writeNewExport } = require('../platform/exportFile.cjs');
 const { createSessionSettings, coded, familyOf } = require('./sessionSettings.cjs');
+const { appChatTitles } = require('./chatTitles.cjs');
+const { within } = require('../harness/autoTitle.cjs');
+
+/** How long get_session waits for a harness to read a chat's name back: a stalled one leaves the title out. */
+const TITLE_WAIT_MS = 3000;
 
 const TOP_CATEGORIES = 5;
 const slug = (s) =>
@@ -33,7 +38,10 @@ function createSessionHost({ live, orchestrator, prefs, projectOf, worktreeInfo,
   const settings = createSessionSettings({ live, prefs, usable: (kind) => orchestrator.o.usable(kind) });
   const ref = (id) => live.controller.ref(id);
   const record = (id) => live.chats.records.get(id) ?? null;
-  const titleOf = (id) => orchestrator.journal.child(id)?.title ?? live.codex?.chatName(id) ?? null;
+  const titles = appChatTitles(live);
+  // the linked-session name, else the chat's own name on whichever harness keeps it (a switched chat's first session's)
+  const titleOf = async (id) =>
+    orchestrator.journal.child(id)?.title ?? live.codex?.chatName(id) ?? (await within(titles.nameOf(id), TITLE_WAIT_MS));
   const missing = (id) => coded(`Session ${id} is no longer available.`, 'not_found');
 
   /** The chat's whole history as {turns, omitted}, or null when it cannot be read. */
@@ -57,19 +65,6 @@ function createSessionHost({ live, orchestrator, prefs, projectOf, worktreeInfo,
     },
     claude: null,
     acp: null,
-  };
-
-  const RENAME = {
-    codex: async (id, title) => {
-      const thread = live.codex.codexThread(id);
-      if (!thread) throw missing(id);
-      await live.codex.threadRename(thread, title);
-    },
-    claude: (id, title) => live.claudeTurns.api.rename(ref(id).id, title),
-    acp: (id, title) => live.acpHost.rename(ref(id).key, title, false),
-    terminal: async (id, title) => {
-      if (!live.terminalChats?.rename(ref(id).key, title)) throw missing(id);
-    },
   };
 
   /** The plan's windows as the harness reports them, or why there is nothing to say. */
@@ -123,7 +118,7 @@ function createSessionHost({ live, orchestrator, prefs, projectOf, worktreeInfo,
     const s = settings.settingsOf(id);
     const cwd = await projectOf(id);
     return {
-      title: titleOf(id),
+      title: await titleOf(id),
       harness: s?.kind ?? rec.segments.at(-1).kind,
       cwd,
       branch: cwd ? (worktreeInfo(cwd)?.branch ?? null) : null,
@@ -148,10 +143,10 @@ function createSessionHost({ live, orchestrator, prefs, projectOf, worktreeInfo,
       return { plan: planOf(ref(id).kind), context: contextOf(id) };
     },
 
-    /** Name a chat on its own harness. */
+    /** Name a chat in every session behind it, on every harness it ran on (session/chatTitle.cjs). */
     async setTitle(id, title) {
       if (!record(id)) throw missing(id);
-      await RENAME[familyOf(ref(id).kind)](id, title);
+      await titles.rename(id, title);
       // list_sessions and the linked-session notes name it by this
       if (orchestrator.journal.child(id)) orchestrator.journal.change((d) => (d.children[id].title = title));
     },

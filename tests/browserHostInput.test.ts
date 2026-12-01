@@ -168,6 +168,8 @@ test('setFiles: on a file input by ref (top frame or a frame) or on the open cho
       return p.expression.includes('ref_404') ? { result: {} } : { result: { objectId: `obj:${s ?? 'top'}:${p.contextId}` } };
     return { result: { value: { value: { quietMs: 1000 }, seq: 0 } } };
   };
+  // these refs name the inputs themselves: FILE_INPUT_OF gives each back
+  tab.wc.handlers['Runtime.callFunctionOn'] = (p: any) => ({ result: { objectId: p.objectId } });
   await drive(t, h.tabs.setFiles(tab, 'ref_1', ['/u/a.txt']));
   await drive(t, h.tabs.setFiles(tab, 'ref_11', ['/u/b.txt']));
   const set = tab.wc.debugger.sent('DOM.setFileInputFiles');
@@ -203,6 +205,68 @@ test('setFiles: on a file input by ref (top frame or a frame) or on the open cho
   });
   tab.fileChooser = null;
   await assert.rejects(h.tabs.setFiles(tab, null, ['/u/c.txt']), { code: 'bad_args' });
+});
+
+test("setFiles: the ref's own input, else the chooser it opened, else the one input beside it; else it says what to do (#5927)", async (t) => {
+  const { FILE_INPUT_OF } = createRequire(import.meta.url)('../electron/capabilities/browser/hostFileInput.cjs');
+  const h = setup(t);
+  const tab = framedTab(t, h);
+  tab.noteRefs(['[ref_2]', '[ref_3]', '[ref_4]'], '');
+  tab.wc.ops.state = () => ({ quietMs: 1000 });
+  const element: Record<string, string> = { ref_2: 'button-beside-input', ref_3: 'button-alone', ref_4: 'label-for-input' };
+  tab.wc.handlers['Runtime.evaluate'] = (p: any) => {
+    if (p.expression === `${PAGE_AGENT_SOURCE}, true`) return { result: { value: true } };
+    const ref = /element\("(ref_\d+)"/.exec(p.expression)?.[1];
+    if (ref) return { result: { objectId: element[ref] } };
+    return { result: { value: { value: { quietMs: 1000 }, seq: 0 } } };
+  };
+  const resolved: [string, boolean][] = [];
+  tab.wc.handlers['Runtime.callFunctionOn'] = (p: any) => {
+    assert.equal(p.functionDeclaration, FILE_INPUT_OF);
+    assert.equal(p.returnByValue, false);
+    const near = p.arguments[0].value;
+    resolved.push([p.objectId, near]);
+    if (p.objectId === 'label-for-input') return { result: { objectId: 'labelled-input' } };
+    // an input beside the button counts only with `near`; CDP gives a null result no objectId
+    return p.objectId === 'button-beside-input' && near
+      ? { result: { objectId: 'hidden-input' } }
+      : { result: { type: 'object', subtype: 'null' } };
+  };
+  const last = () => tab.wc.debugger.sent('DOM.setFileInputFiles').at(-1);
+  const released = () => tab.wc.debugger.sent('Runtime.releaseObject').map((c) => c.params.objectId);
+
+  // X: the composer's media button sits next to an aria-hidden input, and no chooser is open
+  await drive(t, h.tabs.setFiles(tab, 'ref_2', ['/u/a.mp4']));
+  assert.deepEqual(last()!.params, { files: ['/u/a.mp4'], objectId: 'hidden-input' });
+  assert.deepEqual(released(), ['button-beside-input', 'hidden-input'], 'what it resolved is let go');
+
+  // clicking the button opened the chooser: it takes the files, not an input that merely sits nearby (another one, maybe)
+  tab.fileChooser = { mode: 'selectSingle', backendNodeId: 42, frameSession: '' };
+  await drive(t, h.tabs.setFiles(tab, 'ref_2', ['/u/b.png']));
+  assert.deepEqual(last()!.params, { files: ['/u/b.png'], backendNodeId: 42 });
+  assert.equal(tab.fileChooser, null);
+
+  // a label names its input even while a chooser is open; a release Chrome refuses is ignored
+  tab.fileChooser = { mode: 'selectSingle', backendNodeId: 42, frameSession: '' };
+  tab.wc.handlers['Runtime.releaseObject'] = () => {
+    throw new Error('gone');
+  };
+  await drive(t, h.tabs.setFiles(tab, 'ref_4', ['/u/c.pdf']));
+  assert.deepEqual(last()!.params, { files: ['/u/c.pdf'], objectId: 'labelled-input' });
+  assert.equal(tab.fileChooser, null);
+
+  // neither: the agent is told to click it, after which the chooser takes the files
+  await assert.rejects(drive(t, h.tabs.setFiles(tab, 'ref_3', ['/u/b.png'])), {
+    code: 'bad_args',
+    message:
+      'ref_3 is not a file input and none is beside it. Click it so the page opens its file chooser, then upload again: the chooser takes the files.',
+  });
+  assert.deepEqual(resolved, [
+    ['button-beside-input', true],
+    ['button-beside-input', false],
+    ['label-for-input', false],
+    ['button-alone', true],
+  ]);
 });
 
 test('resize: presets emulate a device (size, DPR, touch, user agent); sizes a viewport; desktop resets all of it', async (t) => {

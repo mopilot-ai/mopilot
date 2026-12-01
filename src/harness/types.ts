@@ -14,6 +14,7 @@ export type {
   UsageReason,
   UsageWindow,
 } from '../../shared/model/harness';
+export type { BasicUsage, BasicUsagePayload } from '../../shared/model/basicUsage';
 export type { ServiceTier };
 export const HARNESS_IDS: HarnessId[] = ['codex', 'claude'];
 import { noteOwner, ownerOf } from './ownership';

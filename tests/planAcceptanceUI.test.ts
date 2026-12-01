@@ -14,6 +14,7 @@ mockStore({
 });
 autoMock('src/store/session/useSession.ts', 'session', {
   sessionOf: () => ({ plan: planning }),
+  useSession: () => ({ plan: planning }),
   setSession: async (_id: string, value: any) => {
     planning = value.plan;
   },

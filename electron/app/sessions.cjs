@@ -10,6 +10,7 @@ const { localHostFor, remoteRoutes, capsFollowHost } = require('../host/wiring.c
 const { createLazyContinueInbox } = require('../host/continueInbox.cjs');
 const { remoteNotice } = require('./computerAccess.cjs');
 const { ChatController } = require('../session/controller.cjs');
+const { dropListOnSwitch } = require('../session/orchestration/turnBox.cjs');
 const { TurnSnapshots, savedTurnChanges } = require('../session/turnSnapshots.cjs');
 const { pluginDelivery } = require('../plugins/service.cjs');
 const { codexPluginCallbacks, attachCodexPluginMirror } = require('../plugins/codexLifecycle.cjs');
@@ -57,6 +58,7 @@ const { byFamily } = require('../session/contract/route.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { openHarnessTaps } = require('./harnessTaps.cjs');
 const { observeSession } = require('../../shared/observations.cjs');
+const { carryName } = require('./chatTitles.cjs');
 
 /**
  * @param {import('../main.cjs').ChatSessionsDeps} deps what main.cjs passes in; `live` reads main's late-bound services
@@ -398,12 +400,10 @@ function createChatSessions({
         summarize: (sessionId, cwd, prompt, bin, account, chatId) => claude.summarize(sessionId, cwd, prompt, bin, account, chatId),
       },
       permissionParams,
+      sessions,
       acpHost,
-      // segment end: the old segment's Claude in Chrome link leaves the chat (CM-B02), and the new segment's plan is decided
-      segmentEnded: (e) => {
-        chromeLinks.segmentEnded(e);
-        controllerPlans.segmentEnded(e);
-      },
+      // segment end: the old segment's Claude in Chrome link and task list leave the chat (CM-B02), and the new segment's plan is decided
+      segmentEnded: (e) => (chromeLinks.segmentEnded(e), controllerPlans.segmentEnded(e), dropListOnSwitch(live.orchestrator, e.chatId)),
       // the handoff record lists the tabs and locks the chat holds (TargetLeases)
       held: (chatId) => targetLeases.held(chatId),
       accounts: { codex: () => live.accounts, claude: claudeTurns },
@@ -429,6 +429,7 @@ function createChatSessions({
       notify: (kind, chatId, opts) => live.notifier?.notify(kind, chatId, remoteNotice(live.remoteOwners, chatId, opts, kind)),
       retract: (chatId) => live.notifier?.retract(chatId),
       chatTitle: (chatId) => codex?.chatName(chatId) || null,
+      carryName: carryName(live),
       viewing: chatInView,
       labelOf: machineAwareLabel(acpQuirks),
       onSkipped: (chatId) =>

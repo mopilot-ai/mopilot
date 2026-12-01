@@ -25,6 +25,7 @@ const { unresponsiveNote } = require('../../../shared/browserNotice.mjs');
 const { chatState, used, reveal, tabOf, addTab, tabGone, setSelected, missingTab, letGo } = require('./hostTabState.cjs');
 const { samePage, setLayer } = require('./hostTabState.cjs');
 const { isViewTab } = require('./views.cjs');
+const { agentAction } = require('./fileChoosers.cjs');
 const { handOver, endHandoff, endHandoffs, handoffDone, handoffMoved, heldError } = require('./userTurn.cjs');
 
 /** @typedef {InstanceType<typeof import('./host.cjs').BrowserTabs>} BrowserTabs the host these methods and helpers run on */
@@ -555,11 +556,8 @@ class HostTabs extends HostEvents {
     const p = tab.queue.then(() => {
       if (!live()) throw stopped('acting in the built-in browser');
       // a page that asks to confirm leaving it while this runs is left, as the agent asked (windows.cjs)
-      tab.acting++;
-      const done = () => tab.acting--;
-      const action = runAction(fn, ACTION_MS);
-      action.then(done, done);
-      return action;
+      // counted in tab.acting, its file choosers the agent's to answer (fileChoosers.cjs)
+      return agentAction(tab, fn, (f) => runAction(f, ACTION_MS));
     });
     // the next action waits for this one to settle; its error reaches the caller through p
     tab.queue = Promise.allSettled([p]);

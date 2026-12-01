@@ -116,8 +116,14 @@ export function progressOf(/** @type {string} */ line) {
   return m ? { phase: m[1].trim(), percent: Number(m[2]) } : null;
 }
 
-/** A branch name as one folder name; `%` is escaped too, so two branches never share a folder. */
-export const folderOf = (/** @type {string} */ branch) => branch.replace(/[^\w.-]/g, (c) => `%${c.codePointAt(0)?.toString(16)}`);
+/**
+ * A branch name as one folder name: any other character as `~` and its UTF-8 bytes in hex (`feat/x` is `feat~2fx`).
+ * `~` is escaped too, so two branches never share a folder. Not `%`: opencode reads `%2f` in its folder's path as `/`.
+ */
+export const folderOf = (/** @type {string} */ branch) =>
+  branch.replace(/[^\w.-]/gu, (c) => Array.from(new TextEncoder().encode(c), (b) => `~${b.toString(16).padStart(2, '0')}`).join(''));
+/** The folder an older Host gave a branch (`feat%2fx`): a worktree it made is still found there. */
+export const legacyFolderOf = (/** @type {string} */ branch) => branch.replace(/[^\w.-]/g, (c) => `%${c.codePointAt(0)?.toString(16)}`);
 
 /** A read of a folder that takes longer than this is given up, so a hung disk cannot hold a request forever. */
 const INSPECT_MS = 15_000;
@@ -270,12 +276,16 @@ export function createHostGit({ hostFs, run = runGit, onProgress = noProgress, l
       const root = await hostFs.requireDirectory(repo);
       await hostFs.resolve(path.dirname(root)); // the worktree goes beside the repo, which must stay inside the roots
       if (!(await run(['check-ref-format', '--branch', branch])).ok) throw new HostRefusal('invalid_path', 'That is not a branch name.');
-      const target = path.join(path.dirname(root), `${path.basename(root)}.worktrees`, folderOf(branch));
-      await hostFs.refuseDenied(target);
-      if (await exists(target)) {
-        const head = await run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: target });
-        if (head.ok && head.stdout.trim() === branch) return { path: target, existed: true };
-        throw new HostRefusal('invalid_path', 'A different folder is already there.');
+      const parent = path.join(path.dirname(root), `${path.basename(root)}.worktrees`);
+      const target = path.join(parent, folderOf(branch));
+      const legacy = path.join(parent, legacyFolderOf(branch));
+      // the branch's worktree from an older Host stays its folder; another branch's there is not this one's
+      for (const there of legacy === target ? [target] : [legacy, target]) {
+        await hostFs.refuseDenied(there);
+        if (!(await exists(there))) continue;
+        const head = await run(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: there });
+        if (head.ok && head.stdout.trim() === branch) return { path: there, existed: true };
+        if (there === target) throw new HostRefusal('invalid_path', 'A different folder is already there.');
       }
       const known = (await run(['rev-parse', '--verify', `refs/heads/${branch}`], { cwd: root })).ok;
       const start = known || from === undefined ? null : await startOf(root, from);

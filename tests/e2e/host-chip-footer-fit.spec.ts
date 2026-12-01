@@ -7,11 +7,12 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { connectSocket } from '../support/connectSocket';
 import { test, expect } from './fixtures/app';
-import { FAKE_SSH, FAKE_SSH_BIN } from './fixtures/fakeSsh';
+import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 import { withPath } from './fixtures/nodeCommand';
 import { SYSTEM_THEME } from './fixtures/shoot';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-chip-fit-')));
 fs.mkdirSync(path.join(ROOT, 'app', '.git'), { recursive: true });

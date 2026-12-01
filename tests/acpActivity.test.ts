@@ -16,6 +16,8 @@ test("a basic harness turn's start is activity and leads the list; a side chat's
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();

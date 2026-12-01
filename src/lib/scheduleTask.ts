@@ -155,6 +155,7 @@ export function appStatusRows(
 ): { app: RunApp; name: string; open: boolean; detail: string }[] {
   if (!apps) return [];
   const tasksOf = (n: number) => `${n} active ${n === 1 ? 'task' : 'tasks'}`;
+  const records = (n: number) => (n ? `MoPilot runs its ${tasksOf(n)} and records each run there` : 'No tasks');
   const out: { app: RunApp; name: string; open: boolean; detail: string }[] = [];
   for (const [app, state] of [
     ['codex-app', apps.codexApp],
@@ -163,11 +164,7 @@ export function appStatusRows(
     if (!state.installed) continue;
     const n = tasks.filter((t) => t.native_app === app && t.status === 'ACTIVE').length;
     const pending = app === 'claude-desktop' ? tasks.filter((t) => t.claude_desktop === 'pending').length : 0;
-    let detail = state.running
-      ? `Runs its ${tasksOf(n)} itself`
-      : schedulerOn
-        ? `MoPilot runs its ${tasksOf(n)} and records each run there`
-        : 'Its tasks wait until it opens';
+    let detail = state.running ? `Runs its ${tasksOf(n)} itself` : schedulerOn ? records(n) : 'Its tasks wait until it opens';
     if (pending) detail += `. ${pending} new ${pending === 1 ? 'task joins' : 'tasks join'} it once it closes`;
     out.push({ app, name: APP_LABEL[app], open: state.running, detail });
   }
