@@ -19,9 +19,19 @@ export function sourceLine(v: HarnessVersionInfo, source: string): string {
   if (v.blockedReason === 'needs-admin') return `Needs admin rights: run ${v.command} yourself`;
   if (v.blockedReason === 'unknown-install') return `${source}: update it the way you installed it`;
   if (v.blockedReason === 'manual-terminal') return 'Run the update command in your terminal, then re-check.';
-  if (v.updatable) return `Updates with ${v.command}`;
+  if (v.updatable) return source;
+  if (!v.latest && v.selfUpdates) return `${source} · updates itself`;
   if (!v.latest) return `${source} · couldn't check for a newer version`;
   return `Up to date · ${source}`;
+}
+
+/**
+ * Whether the line under the version only says where it came from and how it updates, with nothing to do or fix here: the
+ * page header then says "<version> · <source>", and the sentence is its tooltip. A warning or a manual step stays in full.
+ */
+export function quietSource(v: HarnessVersionInfo): boolean {
+  if (v.latest && (v.latestStatus === 'knownBad' || v.latestStatus === 'tooOld') && v.latest !== v.installed) return false;
+  return v.blockedReason !== 'needs-admin' && v.blockedReason !== 'manual-terminal';
 }
 
 /**
@@ -57,14 +67,24 @@ export function HarnessVersionLine({
   if (!u || u.v.bin !== binary.bin) return null;
   const { v } = u;
   const source = sourceOfBin(binary.bin, { ...binary, checked: v }) ?? 'Installed manually';
+  const sentence = sourceLine(v, source);
+  // in a page header the version and where it came from are one short line; the sentence is on hover
+  const quiet = version && quietSource(v);
+  const installed = v.installed ?? 'Version unknown';
   return (
     <div className="hver" data-harness-version={kind}>
       <div className="hver-line">
-        {version && <span className="hver-version">{v.installed ?? 'Version unknown'}</span>}
+        {version && (
+          <span className="hver-version" title={quiet ? `${sentence}\n${v.bin}` : undefined}>
+            {quiet ? `${installed} · ${source}` : installed}
+          </span>
+        )}
         <UpdatePill u={u} />
-        <span className="hver-sub" title={v.bin}>
-          {sourceLine(v, source)}
-        </span>
+        {!quiet && (
+          <span className="hver-sub" title={v.bin}>
+            {sentence}
+          </span>
+        )}
         {(v.blockedReason === 'needs-admin' || v.blockedReason === 'manual-terminal') && manualUpdateCommand(v) && (
           <button type="button" className="text-link" onClick={() => copyText(v.command!, 'Copied command')}>
             Copy

@@ -57,8 +57,12 @@ test('compact ACP controls fit narrow panes and retain model, permission and sen
   await page.locator('.perm-item', { hasText: 'Ask for approval' }).click();
   await expect(mode).toHaveText('Ask for approval');
   await model.click();
-  await expect(page.locator('.acp-picker-heading')).toContainText('opencode');
-  await page.locator('.acp-config .menu-item', { hasText: 'A very long custom model name' }).click();
+  // the same picker as Claude's and Codex's: its models are in the harness's flyout
+  await page.getByRole('button', { name: 'Select harness and model' }).click();
+  await page
+    .getByRole('menu', { name: 'opencode', exact: true })
+    .getByRole('menuitemradio', { name: 'A very long custom model name' })
+    .click();
   await page.keyboard.press('Escape');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('SETTINGS');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

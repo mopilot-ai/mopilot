@@ -1,0 +1,32 @@
+// Full access answers Claude Code's own asks (a safety check it raises even in bypassPermissions) without a card; questions and the user's ask rules still reach them.
+
+/** Tools whose ask is a question for the user or a plan to accept, never an approval Full access stands in for. */
+const NEEDS_USER = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+/**
+ * The allow MoPilot answers an ask with by itself, or null when the ask needs a card. Both sides must say Full access: the mode the CLI
+ * last confirmed (it raised the ask under it) and the chat's latest choice (notePermission: a move away from Full access counts before
+ * the CLI takes it, read-only included). An ask a user's `permissions.ask` rule forced is theirs to answer, as the SDK says.
+ * @param {{ nativeMode?: string, permission?: string }} s the live session
+ * @param {string} toolName
+ * @param {Record<string, unknown> | undefined} input
+ * @param {{ matchedAskRule?: unknown, signal?: AbortSignal } | undefined} options
+ * @returns {Promise<{ behavior: 'allow', updatedInput: Record<string, unknown> }> | null}
+ */
+function fullAccessAllow(s, toolName, input, options) {
+  if (s.nativeMode !== 'bypassPermissions' || s.permission !== 'full-access') return null;
+  if (NEEDS_USER.has(toolName) || options?.matchedAskRule || options?.signal?.aborted) return null;
+  return Promise.resolve({ behavior: 'allow', updatedInput: input ?? {} });
+}
+
+/**
+ * The chat's permission choice now, which its CLI may take only later (a move into or out of read-only, or out of plan). Sent with
+ * each turn and by every permission change (permissions.cjs noteDesiredPermission); anything but a choice is ignored.
+ * @param {{ permission?: string }} s @param {unknown} permission @returns {true}
+ */
+function notePermission(s, permission) {
+  if (typeof permission === 'string') s.permission = permission;
+  return true;
+}
+
+module.exports = { fullAccessAllow, notePermission };

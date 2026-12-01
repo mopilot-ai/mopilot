@@ -169,6 +169,31 @@ function init(opts) {
 }
 const ready = () => pending ?? Promise.resolve(false);
 
+/** @type {Promise<boolean> | null} */
+let refreshing = null;
+/**
+ * Read the login shell again, so a profile edit made since launch (a vendor installer appending to ~/.zshenv) shows up
+ * on PATH. Concurrent asks share one run; a shell that doesn't answer keeps the snapshot already held. Resolves whether
+ * the new environment was taken; never rejects. Windows has no login shell to ask.
+ * @param {Parameters<typeof capture>[0]} [opts]
+ */
+function refresh(opts) {
+  if (isWin && !opts?.spawnFn) return Promise.resolve(false);
+  refreshing ??= capture(opts)
+    .then((r) => {
+      if (r.ok) {
+        snapshot = scrubSnapshot(r.env);
+        cloudSnapshot = pickCloud(r.env);
+        lastError = null;
+      }
+      return r.ok;
+    })
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
 /**
  * The env for a child process: the snapshot, then `base` (default: this process's) on top, since a
  * variable this process has was set on purpose (or by the terminal it was launched from). PATH is
@@ -278,6 +303,7 @@ const status = () => ({ captured: !!snapshot, error: lastError });
 module.exports = {
   init,
   ready,
+  refresh,
   childEnv,
   gitEnv,
   setExtraEnv,

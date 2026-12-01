@@ -53,6 +53,11 @@ export function ContextSummary({
           <i style={{ width: `${Math.min(100, (reading.used / reading.window) * 100)}%` }} />
         </div>
       )}
+      {reading && (
+        <span className="ctx-summary-tokens">
+          {contextTokens(reading.used)} / {contextTokens(reading.window)} tokens
+        </span>
+      )}
       {message && (
         <p className="ctx-note" role="status" aria-busy={state === 'reading'}>
           {message}

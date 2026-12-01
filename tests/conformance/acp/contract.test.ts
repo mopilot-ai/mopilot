@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ensureSageMcp } from '../../../scripts/build-sage-mcp.mjs';
 import { app, installFake, openHost, probeFake, said, tempDir, toolChannel, turn, until } from '../lib/acp.mjs';
+import { askModeOf } from '../lib/acpSagePermission.mjs';
+import { acpModeControl } from '../../../shared/acpMode.mjs';
 import { transcriptFixture } from '../../support/transcript-fixture.ts';
 
 const quirks = app().quirks;
@@ -107,7 +109,19 @@ for (const id of quirks.ids()) {
     if (profile.commands)
       await until(() => events.some((e) => e.kind === 'update' && e.update.sessionUpdate === 'available_commands_update'));
 
-    // an approval with the harness's own options, answered by option id
+    // an approval with the harness's own options, answered by option id. A harness whose default mode is anchored at Full
+    // access (goose's auto) has its asks answered without a card (acp/permission.cjs): the card is checked in its Ask mode,
+    // set as the app sets it, on the session or as its mode option
+    const chat = await h.ensure(key, { cwd });
+    const current = acpModeControl(chat.state)?.current;
+    if (current && quirks.anchorOf(q, current) === 'full') {
+      const ask = askModeOf(q);
+      assert.ok(ask, `${id} has a mode anchored at ask`);
+      const option = chat.state?.configOptions?.find((o: any) => o.category === 'mode' && o.options?.some((v: any) => v.value === ask));
+      if (chat.state?.modes?.availableModes?.some((m: any) => m.id === ask)) await h.setMode(key, ask);
+      else await h.setConfigOption(key, option.id, ask);
+      assert.equal(acpModeControl((await h.ensure(key, { cwd })).state)?.current, ask, `${id} is in its Ask mode`);
+    }
     const t2 = await turn(h, events, key, cwd, 'PERMIT now');
     const card = events.find((e) => e.kind === 'permission');
     assert.deepEqual(

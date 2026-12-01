@@ -43,7 +43,7 @@ export const ChatComposer = memo(function ChatComposer({
 } & Omit<ComponentProps<typeof Composer>, 'draft' | 'setDraft' | 'disabled' | 'send' | 'above' | 'fieldProps' | 'menu' | 'menuOpen'> & {
     menuOpen: boolean;
   }) {
-  const [full, setFull] = useDraft(drafts);
+  const [full, setFull, typeFull] = useDraft(drafts);
   // the quotes an Ask put at the head of the draft are chips; the field holds the words typed under them
   const { quotes, typed: draft } = splitDraft(full);
   const setDraft = useCallback(
@@ -54,12 +54,21 @@ export const ChatComposer = memo(function ChatComposer({
       }),
     [setFull],
   );
+  // what the field reports: as setDraft, but the keyboard's late report of the words just sent is not typing
+  const typeDraft = useCallback(
+    (value: string) =>
+      typeFull((old) => {
+        const now = splitDraft(old);
+        return joinDraft(now.quotes, value);
+      }),
+    [typeFull],
+  );
   const removeQuote = useCallback((index: number) => setFull((old) => withoutQuote(old, index)), [setFull]);
   // an Ask takes the keyboard: the field is drawn again, which focuses it
   const asked = useSyncExternalStore(drafts.subscribe, drafts.focusTick ?? (() => 0));
   // asks from before this screen opened are not this screen's: only a later one takes the keyboard
   const askedAtOpen = useRef(asked).current;
-  const menu = useComposerMenu(request, chatId, draft, setDraft);
+  const menu = useComposerMenu(request, chatId, draft, setDraft, typeDraft);
   let voice: ReactNode;
   if (media)
     voice = (

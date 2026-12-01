@@ -83,6 +83,9 @@ test('an app reaches a Host only through the relay, sees the round trip, and rem
   const call = async (method: string, params: any) => (method === 'host.relayEnroll' ? links.enroll(params) : links.forget(params));
   const { hostId } = await paths.enroll('far-away', call);
   assert.ok(paths.enrolled('far-away'));
+  // the machine's id on the relay, which MoMo's link to another machine names (electron/host/momoMachineLink.cjs)
+  assert.equal(paths.hostIdOf('far-away'), hostId);
+  assert.equal(paths.hostIdOf('elsewhere'), null);
   const stored = await db.query('SELECT host_id, owner_device_id FROM relay_hosts');
   assert.deepEqual(stored.rows, [{ host_id: hostId, owner_device_id: 'mac1' }]);
   const kept = fs.readFileSync(path.join(dir, 'app', 'host-relay.json'), 'utf8');

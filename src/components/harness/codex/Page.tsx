@@ -9,8 +9,6 @@ import { HARNESS_TABS, isHarnessTab, type HarnessTab } from '../../../lib/settin
 import { CloudSettings, CodexRuntime } from '../../pages/Settings';
 import { Configuration, Hooks, ImportSection, Personalization } from './settings';
 import { AccountCard, HarnessHeader } from '../Overview';
-import { WhatWorks } from '../WhatWorks';
-import { HARNESS_LABEL } from '../../../harness/types';
 import { PluginSettings } from './PluginSettings';
 import { HarnessTabs, ModelsAndBilling } from '../../pages/settings/HarnessPage';
 
@@ -29,8 +27,6 @@ export function CodexPage({ tab }: { tab?: string }) {
           <ModelsAndBilling h="codex" />
           {ok ? <Configuration part="models" /> : <NeedsCodex what="Codex’s models, memory and configuration." />}
           <Personalization />
-          {/* what a chat gets once Codex runs, as a basic harness's shows once it is admitted */}
-          {ok && <WhatWorks kind="codex" label={HARNESS_LABEL.codex} />}
         </>
       )}
       {t === 'extensions' &&

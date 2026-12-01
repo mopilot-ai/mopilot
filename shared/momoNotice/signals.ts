@@ -4,7 +4,9 @@ import { proseLinks } from '../proseLinks.mjs';
 /** Wording that says an account, payment or store is at risk: it must reach the reading turn, even when the mail also holds a link or code. */
 const RISK =
   /security alert|suspicious|unusual (?:sign-?in|activity)|(?:wasn'?t|was not|isn'?t|is not) you|unauthori[sz]ed|payment (?:failed|declined|overdue|due)|failed payment|update (?:your )?(?:billing|payment)|\bbilling\b|past due|overdue|account (?:has been |is )?(?:locked|suspended|paused|disabled)|(?:store|shop) (?:has been |is )?paused|final notice|on hold|verify your|breach|compromised|exposed|must reset|\u4ed8\u6b3e\u5931\u8d25|\u8d26\u53f7\u5f02\u5e38|\u5f02\u5e38\u767b\u5f55|\u4e0d\u662f\u60a8/i;
-export const hasRiskSignal = (text: string): boolean => RISK.test(text);
+/** Typographic quotes as straight ones (\u2018 \u2019 \u02bc to ', \u201c \u201d to "), so "wasn\u2019t" reads like "wasn't": mail clients and phones type the curly forms. */
+export const straightQuotes = (text: string): string => text.replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u201c\u201d]/g, '"');
+export const hasRiskSignal = (text: string): boolean => RISK.test(straightQuotes(text));
 
 // An access secret: a one-time code or a link that signs in or resets a credential, English and Chinese (the definition is nod's mail-check.ts, Apache-2.0).
 const codeRegex = (words: string, flags: string) =>
@@ -94,7 +96,7 @@ const BOILERPLATE =
 /** The first request or question in a text, folded to letters and digits (so a re-quote or a changed link does not count as new), or undefined when it asks nothing. */
 export function askOf(text: string): string | undefined {
   for (const sentence of redactSecrets(text).split(/(?<=[.!?\u3002\uff01\uff1f])\s+|\n+/)) {
-    if (!ASKS.test(sentence) || BOILERPLATE.test(sentence)) continue;
+    if (!ASKS.test(sentence) || BOILERPLATE.test(straightQuotes(sentence))) continue;
     const folded = sentence
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]+/gu, ' ')

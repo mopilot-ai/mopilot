@@ -8,7 +8,11 @@ import { openChanges } from '../../../store/panes';
 import { sendMessage } from '../../../store/send';
 import { markTurnUndone } from '../../../store/turnDiffs';
 import { IMPLEMENT_PLAN, type ReviewCardItem, type TurnCard } from '../../../harness/codexTranslate';
-import { sessionOf, setSession } from '../../../store/session/useSession';
+import { sessionOf, setSession, useSession } from '../../../store/session/useSession';
+import { acpPlanExit } from '../../../../shared/acpMode.mjs';
+import { setAcpConfig, setAcpMode } from '../../../session/harness/acp';
+import { useWindowListener } from '../../../lib/effects';
+import { approvesOnEnter, isTypingTarget } from '../approvalLogic';
 import type { ThreadItem, TurnState } from '../../../store/types';
 import { PlanCard } from '../PlanCard';
 import { latestReviewId } from '../../../lib/reviewState';
@@ -17,6 +21,9 @@ import { native } from '../../../lib/native';
 import { errorText } from '../../../lib/ignored';
 import type { DiffFile } from '../../diff/DiffView';
 import { EditedFilesCard } from '../EditedFilesCard';
+
+/** What Approve plan says once the chat is out of plan mode. */
+export const GO_AHEAD = 'Go ahead';
 
 /** A turn's plan (with "Implement this plan" on the last one) or an inline review's result (with its fix and diff actions). */
 export function TurnCardView({
@@ -34,6 +41,26 @@ export function TurnCardView({
   canImplement: boolean;
   running: boolean;
 }) {
+  // a basic harness in its own plan mode: Approve plan leaves plan mode for the mode that asks, then says to go ahead
+  const exit = acpPlanExit(useSession(threadId).acp);
+  const planExit = canImplement && card.kind === 'plan' && !card.item.approvedInTurn ? exit : null;
+  const approve = planExit
+    ? () => {
+        void (async () => {
+          const ok =
+            planExit.via === 'config'
+              ? await setAcpConfig(threadId, planExit.configId!, planExit.modeId)
+              : await setAcpMode(threadId, planExit.modeId);
+          if (ok) await sendMessage(threadId, GO_AHEAD, [], { human: true }).catch(toastFailure("Couldn't send the go-ahead"));
+        })();
+      }
+    : null;
+  useWindowListener('keydown', (e) => {
+    if (!approve || isTypingTarget(e.target as HTMLElement | null) || document.querySelector('.popover-layer') || !approvesOnEnter(e))
+      return;
+    e.preventDefault();
+    approve();
+  });
   if (card.kind === 'review') return <ReviewTurnCard item={card.item} cwd={cwd} threadId={threadId} running={running} />;
   const implement = () => {
     // back to default mode: the plan is carried out, not planned again (setSession cannot reject: a write main
@@ -60,7 +87,14 @@ export function TurnCardView({
   // one plan card for both harnesses; Claude's also names the file it saved the plan to
   return (
     <PlanCard item={card.item} cwd={cwd} threadId={threadId} turnId={turnId}>
-      {canImplement && !card.item.approvedInTurn && (
+      {approve && (
+        <div className="plan-card-actions">
+          <button className="btn-pill primary" onClick={approve}>
+            Approve plan <kbd>⏎</kbd>
+          </button>
+        </div>
+      )}
+      {canImplement && !card.item.approvedInTurn && !exit && (
         <div className="plan-card-actions">
           <button className="btn-pill primary" onClick={implement}>
             Implement this plan

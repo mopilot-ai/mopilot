@@ -17,6 +17,8 @@ import { IntentError } from './momoHomeApi.mjs';
  * @param {() => void} o.checkAgain the steps and refusals of the last look are forgotten, so they are run again
  * @param {() => void} o.startedFresh a new home may be made now, above every lease seen
  * @param {() => void} o.dropRows the rows of the old home are not the new one's
+ * @param {(machineId: string, how: { force: true }) => Promise<unknown>} [o.grant] sends the home's Host the grant again with a freshly fetched entitlement ("Refresh access")
+ * @param {(intent: { kind: string, machineId: string }) => Promise<unknown>} [o.act] what the app itself does ("Check the clock" opens the date and time settings)
  * @returns {(id: string) => Promise<void>}
  */
 /** What Start fresh says before it does anything: what is left behind, and that nothing is deleted. @param {string | undefined} oldName the machine MoMo was remembered on @param {string} names the machines that did not answer */
@@ -36,6 +38,8 @@ export function createFixes({
   older,
   startedFresh,
   dropRows,
+  grant = /** @type {((machineId: string, how: { force: true }) => Promise<unknown>) | undefined} */ (undefined),
+  act = /** @type {((intent: { kind: string, machineId: string }) => Promise<unknown>) | undefined} */ (undefined),
 }) {
   /** The token of a confirming id (`<yes>`, the token, then what it was asked about). @param {string} id */
   const tokenOf = (id) => parseFixId(id)?.fields[0] ?? '';
@@ -56,6 +60,20 @@ export function createFixes({
       invalidate();
       await read(true);
       return;
+    }
+    // the home's Host does not take the account's access (shared/momoAccess.mjs): fetch a fresh entitlement and send it again, or open the clock settings
+    if (id === 'refresh-access' || id === 'check-clock') {
+      const r = await read(true);
+      const machineId = r.home?.machine.id;
+      if (!machineId) throw new IntentError('MoMo’s home can’t be reached right now. Check again when it is back.');
+      if (id === 'check-clock') {
+        if (!act) throw new IntentError('Open the date and time settings and set them automatically.');
+        return void (await act({ kind: 'check-clock', machineId }));
+      }
+      if (!grant) throw new IntentError('This device can’t refresh MoMo’s access.');
+      await grant(machineId, { force: true });
+      invalidate();
+      return void (await read(true));
     }
     const parsed = parseFixId(id);
     if (parsed?.kind === 'retry-send') {
@@ -186,21 +204,35 @@ export function assertOffered(machines, kind, { machineId, agent }) {
   if (kind === 'sign-in-agent' && a?.signedIn) throw new IntentError(`${a.name} is already signed in on ${m.name}.`);
 }
 
+/** The kinds the app does for a machine, each served by `createMachineAct`. */
+export const MACHINE_KINDS = ['update-machine', 'set-up-machine', 'install-agent', 'sign-in-agent', 'allow-machine', 'remove-machine'];
+/** The kinds that name the home as well as the machine: what MoMo's home may do on another machine (#5474). */
+const LINK_KINDS = new Set(['allow-machine', 'remove-machine']);
+
 /**
- * What the app itself does for a machine (an update, a set-up, an install, a sign-in, a wake), each only where the screen offers it; a build without it says so.
+ * What the app itself does for a machine (an update, a set-up, an install, a sign-in, a wake, MoMo allowed there or not), each only where the screen offers it; a build without it says so.
+ * Allowing MoMo on a machine names the machine that is MoMo's home now, from a fresh look: never the home itself, and never while MoMo runs nowhere.
  * @param {object} o
  * @param {() => import('./momoHomeView.mjs').MachineRecord[]} o.machines
- * @param {((intent: { kind: string, machineId: string, agent?: string }) => Promise<unknown>) | undefined} o.act
+ * @param {((intent: { kind: string, machineId: string, agent?: string, home?: string }) => Promise<unknown>) | undefined} o.act
  * @param {() => void} o.invalidate
- * @param {() => Promise<unknown>} o.refresh
+ * @param {(force?: boolean) => Promise<{ home: { machine: { id: string } } | null }>} o.read
  */
-export function createMachineAct({ machines, act, invalidate, refresh }) {
+export function createMachineAct({ machines, act, invalidate, read }) {
   return (/** @type {string} */ kind) => async (/** @type {{ machineId: string, agent?: string }} */ intent) => {
     if (!act) throw new IntentError('MoMo can’t do that from here yet.');
     if (kind !== 'wake') assertOffered(machines(), kind, intent);
-    await act({ kind, machineId: intent.machineId, ...(intent.agent === undefined ? {} : { agent: intent.agent }) });
+    /** @type {{ home?: string }} */
+    let where = {};
+    if (LINK_KINDS.has(kind)) {
+      const home = (await read(true)).home?.machine.id;
+      if (!home) throw new IntentError('MoMo isn’t running anywhere right now.');
+      if (home === intent.machineId) throw new IntentError('MoMo already runs on that machine.');
+      where = { home };
+    }
+    await act({ kind, machineId: intent.machineId, ...(intent.agent === undefined ? {} : { agent: intent.agent }), ...where });
     invalidate();
-    await refresh();
+    await read(true);
   };
 }
 

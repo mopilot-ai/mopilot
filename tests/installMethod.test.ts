@@ -60,6 +60,23 @@ test("a CLI's own updater, found by where its vendor's installer puts it, is rea
   // Cursor has no npm package: its own updater, and no newest version to read
   assert.equal(howInstalled('acp:cursor', '/Users/ada/.local/share/cursor-agent/versions/1/cursor-agent', io()).pkg, null);
   assert.equal(howInstalled('acp:goose', '/Users/ada/.local/bin/goose', io()).shown, 'goose update');
+  // install.sh puts agy itself in ~/.local/bin; it updates itself in the background, and `agy update` on request
+  assert.deepEqual(pick(howInstalled('acp:antigravity', '/Users/ada/.local/bin/agy', io())), {
+    via: 'self',
+    shown: 'agy update',
+    blocked: null,
+    from: 'standalone install',
+    pkg: null,
+  });
+  // the standalone server, an unpacked archive, has no updater of its own
+  assert.equal(howInstalled('acp:antigravity', '/opt/agy/agy_acp_server.par', io()).blocked, 'unknown-install');
+});
+
+test("Antigravity's Homebrew cask is Homebrew's to upgrade, by its name in the install table", () => {
+  const link = { '/opt/homebrew/bin/agy': '/opt/homebrew/Caskroom/antigravity-cli/1.5.20/agy' };
+  const m = howInstalled('acp:antigravity', '/opt/homebrew/bin/agy', io({ links: link, files: ['/opt/homebrew/bin/brew'] }));
+  assert.deepEqual(m.argv, ['/opt/homebrew/bin/brew', 'upgrade', '--cask', 'antigravity-cli']);
+  assert.deepEqual([m.via, m.cask, m.pkg, m.pathVersion], ['brew', true, 'antigravity-cli', '1.5.20']);
 });
 
 test("a desktop app's bundled CLI updates with the app; a link that leads nowhere is read as found", () => {

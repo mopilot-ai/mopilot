@@ -4,8 +4,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { momoRow, momoSetupDone } from './fixtures/momo';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({
   harnesses: 'claude',
   env: { MOPILOT_MOMO_DEV: '1' },

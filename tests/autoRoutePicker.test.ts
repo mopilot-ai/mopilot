@@ -1,4 +1,4 @@
-// Auto in the composer's pickers (src/harness/autoRoute.ts, FirstTierPicker, BasicPicker, rows.tsx): the Auto model row
+// Auto in the composer's pickers (src/harness/autoRoute.ts, FirstTierPicker, rows.tsx): the Auto model row
 // and the Auto (all harnesses) row, what the model button says in Auto, and a pick by hand ending it, in a chat and for new chats.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +71,11 @@ test('in Auto the button names the model the last message ran on, the effort pan
   assert.equal(label(), 'Auto');
   assert.equal(effortShown(), null);
   await openPicker();
-  assert.match(document.body.textContent!, /Auto picks the effort for each message/);
+  // no harness's effort panel in Auto: not "Default", no model line, no reset
+  assert.equal(document.querySelector('.effort-name')!.textContent, 'Auto');
+  assert.equal(document.querySelector('.effort-model')!.textContent!.trim(), '');
+  assert.equal(document.querySelector('.hp-no-effort'), null);
+  assert.equal(document.querySelector('[aria-label="Reset to default"]'), null);
   await openHarnesses();
   assert.equal(item('Auto').getAttribute('aria-checked'), 'true');
   assert.equal(item('Old').getAttribute('aria-checked'), 'false');
@@ -190,31 +194,37 @@ test('a basic harness: Auto leads its model values, a pick by hand ends it, and 
   }));
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   assert.equal(label(), 'Model A');
-  await click($('[aria-label="Select model"]'));
+  assert.equal(effortShown(), 'Low');
+  await openHarnesses();
   const autoRow = () => $$('.menu-item').find((x) => x.textContent!.startsWith('AutoPicks the model'))!;
   assert.equal(autoRow().getAttribute('aria-checked'), 'false');
   assert.equal(item('Model A').getAttribute('aria-checked'), 'true');
   await click(autoRow());
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: 'harness' }]);
   assert.equal(label(), 'Auto');
-  await click($('[aria-label="Select model"]'));
+  // Auto picks the effort too, so the button and the slider leave it out
+  assert.equal(effortShown(), null);
+  await openHarnesses();
   // in Auto the agent's current value is a turn's pick, not the chat's choice
   assert.equal(autoRow().getAttribute('aria-checked'), 'true');
   assert.equal(item('Model A').getAttribute('aria-checked'), 'false');
-  // an effort pick keeps Auto; a model pick ends it
+  // a model pick ends Auto
   events.length = 0;
-  await click(item('High'));
-  assert.ok(!events.some((e) => e[0] === 'prefs' && 'autoRouteNewChats' in e[1]));
   await click(item('Model B'));
   await flush();
   assert.ok(events.some((e) => e[0] === 'prefs' && e[1].autoRouteNewChats === null));
-  // a choice keeps the menu open
+  // Auto (all harnesses) has its own mark and the one check: no harness, row or model beside it is checked
+  await openHarnesses();
   await click(globalRow());
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: 'global' }]);
-  if (!globalRow()) await click($('[aria-label="Select model"]'));
+  assert.ok(!$('[aria-label="Select model"] .harness-icon'), 'the button wears no harness mark');
+  assert.ok($('[aria-label="Select model"] svg'));
+  await openHarnesses();
   assert.equal(globalRow().getAttribute('aria-checked'), 'true');
+  assert.equal($$('.menu-check svg').length, 1, 'only Auto (all harnesses) is checked');
   // another harness picked by hand for new chats ends it
-  await click(row('Codex'));
+  await mouse(row('Codex'), 'mousemove');
+  await click(item('Old'));
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: null }]);
   assert.deepEqual(last('pick'), ['pick', 'codex']);
   await m.unmount();
@@ -253,7 +263,9 @@ test('a chat waiting on a switch to a basic harness: Auto (all harnesses) cancel
     sessions: { b: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', model: '', modelLabel: '', effort: null } } },
   });
   const m = await mount(createElement(ModelPicker, { threadId: 'b' }));
-  await click($('[aria-label="Select model"]'));
+  // the target's own options stay while the switch waits: its effort, and its models in the list
+  assert.equal(label(), 'Model A');
+  await openHarnesses();
   await click(globalRow());
   assert.deepEqual(last('session'), ['session', 'b', { pendingSwitch: null }]);
   assert.deepEqual(lastConfig(), ['b', { autoRoute: 'global' }]);

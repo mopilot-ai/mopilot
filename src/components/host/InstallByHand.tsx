@@ -1,17 +1,27 @@
 // An agent the machine lacks and its Host cannot install: the vendor's command to run on the machine with Copy, else its docs page, and Check again once it is installed there (shared/host/installHelp.mjs).
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { native } from '../../lib/native';
 import { toast } from '../../store/core';
 import { userError } from '../../../shared/userError.mjs';
 import { installHelp } from '../../../shared/host/installHelp.mjs';
 import { Check, Copy } from '../ui/icons';
 
-/** The command with Copy (or the docs link) and Check again for `agent` on `machine`; nothing for an agent the catalog does not offer. */
-export function InstallByHand({ machine, agent, label }: { machine: { name: string; platform?: string }; agent: string; label: string }) {
+/** The command with Copy (or the docs link) and Check again for `agent` on `machine`, then any `children` (the picker's Open terminal) in the same row of actions; for an agent the catalog does not offer, only `children`. */
+export function InstallByHand({
+  machine,
+  agent,
+  label,
+  children,
+}: {
+  machine: { name: string; platform?: string };
+  agent: string;
+  label: string;
+  children?: ReactNode;
+}) {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const help = installHelp(agent, machine.platform);
-  if (!help) return null;
+  if (!help) return children ? <span className="hp-actions">{children}</span> : null;
   const check = async () => {
     setBusy(true);
     try {
@@ -57,6 +67,7 @@ export function InstallByHand({ machine, agent, label }: { machine: { name: stri
       <button type="button" className="btn-pill soft small" disabled={busy} onClick={() => void check()}>
         {busy ? 'Checking…' : 'Check again'}
       </button>
+      {children}
     </span>
   );
 }

@@ -188,6 +188,9 @@ function sealedList(file, mine, account, safe) {
   };
 }
 
+/** macOS's Date & Time settings. */
+const CLOCK_SETTINGS = 'x-apple.systempreferences:com.apple.Date-Time-Settings.extension';
+
 /** How often each Host is told again that this account may see MoMo (a grant lasts days; this keeps it from lapsing while the app runs). */
 const GRANT_EVERY_MS = 30 * 60_000;
 /** How long one machine may take to answer a grant. */
@@ -266,6 +269,7 @@ function keepGranted({ machines, call, grantParams, refresh, now }) {
  * @param {() => number} [o.now] the clock the grants' back-off is counted by (a test's own)
  * @param {(pathname: string, init?: RequestInit) => Promise<Response | null>} [o.api] the account's authorized call, for the entitlement each grant carries (none: no session, so a grant goes without one and its Host says why)
  * @param {() => Promise<typeof import('../../shared/momoHomeReal.mjs')>} [o.load]
+ * @param {{ allowMachine: (which: { home: string, target: string }) => Promise<unknown>, removeMachine: (which: { home: string, target: string }) => Promise<unknown> }} [o.momoLink] MoMo allowed on another machine or not (#5474), given by the app's wiring
  * @param {() => boolean} [o.localOffered] whether this Mac's background Host may be set up (the `host.local` flag): then this Mac is offered as a home before it runs one
  * @param {() => string} [o.appVersion] this app's version, which its own Host archives record ('' when unknown: then the home minimum): a home is never asked of a Host newer than that
  */
@@ -285,6 +289,7 @@ function startHomeService({
   wake,
   timeouts,
   load,
+  momoLink,
   api = async () => null,
   localOffered = () => isEnabled('host.local'),
   appVersion = () => '',
@@ -298,7 +303,7 @@ function startHomeService({
   const outboxFile = path.join(dir, 'momo', CLIENT_FILES.outbox);
   const sentFile = path.join(dir, 'momo', CLIENT_FILES.sent);
 
-  /** What the app itself does for a machine: the Remote Run paths that already exist, never a dead end. @param {{ kind: string, machineId: string, agent?: string }} intent */
+  /** What the app itself does for a machine: the Remote Run paths that already exist, never a dead end. @param {{ kind: string, machineId: string, agent?: string, home?: string }} intent */
   const act = async (intent) => {
     const id = intent.machineId;
     const agent = intent.agent ?? '';
@@ -311,6 +316,10 @@ function startHomeService({
     else if (intent.kind === 'install-agent' && machines.installAgent) await machines.installAgent(id, agent);
     else if (intent.kind === 'sign-in-agent' && machines.signIn) await machines.signIn(id, agent, undefined, true);
     else if (intent.kind === 'wake' && wake) await wake(id);
+    // the account service and this Mac disagree on the time: the date and time settings, where it is set automatically
+    else if (intent.kind === 'check-clock' && openExternal) await openExternal(CLOCK_SETTINGS);
+    else if (/^(allow|remove)-machine$/.test(intent.kind) && momoLink && intent.home)
+      await momoLink[intent.kind === 'allow-machine' ? 'allowMachine' : 'removeMachine']({ home: intent.home, target: id });
     else throw new Error('MoMo can’t do that from here.');
   };
 
@@ -332,14 +341,15 @@ function startHomeService({
         return void check();
       }
       const stateFile = stateStore(stateFileName, /** @type {string} */ (mine), account);
-      /** One machine's grant: the account (the server's user id, the token's `sub`) with the entitlement made for that machine's Host. @param {string} id */
-      const grantParams = (id) =>
+      /** One machine's grant: the account (the server's user id, the token's `sub`) with the entitlement made for that machine's Host; `force`: a fresh one ("Refresh access"). @param {string} id @param {{ force?: boolean }} [how] */
+      const grantParams = (id, how) =>
         sendGrant(
           hostIdOf(
             machines.list().machines.find((/** @type {any} */ r) => r.id === id),
             machines.row(id),
           ),
           /** @type {string} */ (mine),
+          how,
         );
       /** One paired session for one call; a call that takes too long closes it, so a hung machine leaves no connection behind. @param {string} id @param {string} method @param {object} params @param {{ timeoutMs: number }} how */
       const callHost = async (id, method, params, how) => {
@@ -374,7 +384,7 @@ function startHomeService({
           },
           call: callHost,
           // a Host whose grant lapsed is told again before its look is read
-          grant: async (id) => callHost(id, 'host.momoGrant', await grantParams(id), { timeoutMs: GRANT_WAIT_MS }),
+          grant: async (id, how) => callHost(id, 'host.momoGrant', await grantParams(id, how), { timeoutMs: GRANT_WAIT_MS }),
           heardAt: (id) => machines.row(id)?.lastHeartbeat ?? null,
           onChange: (fn) => machines.onRowChange(fn),
           act,
@@ -454,7 +464,7 @@ function startHomeService({
  * The app's own wiring: the real home over `machines`, while MoMo is allowed and the `momo.home` flag is on, following the account and the switches.
  * @param {Machines} machines
  * @param {{ app: { getPath: (name: string) => string, getVersion?: () => string, isPackaged?: boolean }, shell: { openExternal: (url: string) => unknown }, live?: { mopilot?: { api: (pathname: string, init?: RequestInit) => Promise<Response | null> } } }} d the app's own handles (`live.mopilot`: the account, whose call fetches each grant's entitlement)
- * @param {{ hello: Parameters<typeof startHomeService>[0]['hello'], wake?: (id: string) => Promise<unknown>, safeStorage?: any, api?: Parameters<typeof startHomeService>[0]['api'] }} more what the app gives besides: the protocol's hello, waking a machine that sleeps, Electron's system key and the account's authorized call
+ * @param {{ hello: Parameters<typeof startHomeService>[0]['hello'], wake?: (id: string) => Promise<unknown>, safeStorage?: any, api?: Parameters<typeof startHomeService>[0]['api'], momoLink?: Parameters<typeof startHomeService>[0]['momoLink'] }} more what the app gives besides: the protocol's hello, waking a machine that sleeps, Electron's system key, the account's authorized call and MoMo's machine link
  */
 const homeOptions = (machines, d, more) => ({
   machines,
@@ -473,6 +483,7 @@ const homeOptions = (machines, d, more) => ({
   // a spec's own hook, never in a packaged app (`isPackaged` must say so: an app that does not say is not trusted)
   testHostCall: d.app.isPackaged === false && !!process.env.MOPILOT_MOMO_TEST_HOST_CALL,
   wake: more.wake,
+  momoLink: more.momoLink,
   // each grant carries the entitlement the account service signed for that Host (#5619)
   api:
     more.api ??

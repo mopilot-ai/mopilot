@@ -98,11 +98,11 @@ export function registerToolPresentationCases() {
   test('a group of steps names browser and desktop control by what they did, apart from other tools', () => {
     const steps = (items: any[]) => items.map((item) => ({ kind: 'tool' as const, item }));
     assert.deepEqual(summarizeSteps(steps([browserCall(), browserCall({ id: 'b2' }), desktopCall(), otherCall()])), {
-      text: 'Opened 2 times, opened app, called a tool',
+      text: 'Opened 2 times, opened app, used a tool',
       icon: 'web',
     });
     assert.deepEqual(summarizeSteps(steps([desktopCall()])), { text: 'Opened app', icon: 'tool' });
-    assert.deepEqual(summarizeSteps(steps([otherCall(), otherCall({ id: 'o2' })])), { text: 'Called 2 tools', icon: 'tool' });
+    assert.deepEqual(summarizeSteps(steps([otherCall(), otherCall({ id: 'o2' })])), { text: 'Used 2 tools', icon: 'tool' });
     assert.deepEqual(summarizeSteps([{ kind: 'reasoning', item: { summary: [] } }, ...steps([browserCall()])] as any), {
       // a group with control names no thinking, as Claude Desktop's summary
       text: 'Opened',
@@ -113,7 +113,7 @@ export function registerToolPresentationCases() {
   test('the running step says what browser or desktop control is doing; other tools say which tool', () => {
     assert.equal(activeStepLabel({ kind: 'tool', item: browserCall({ item: { status: 'inProgress' } }) } as any), 'Opening example.com');
     assert.equal(activeStepLabel({ kind: 'tool', item: desktopCall() } as any), 'Opening Notes');
-    assert.equal(activeStepLabel({ kind: 'tool', item: otherCall() } as any), 'Calling search');
+    assert.equal(activeStepLabel({ kind: 'tool', item: otherCall() } as any), 'Using search');
     assert.equal(activeStepLabel(undefined), 'Thinking');
   });
 
@@ -148,7 +148,7 @@ export function registerToolPresentationCases() {
     // any other tool keeps "Called <server> <tool>" and the plug icon
     const m = await mount(createElement(StepRow, { step: { kind: 'tool', item: otherCall({ durationMs: 0 }) }, cwd: '/project' }));
     try {
-      assert.equal(m.host.querySelector('.step-text')!.textContent, 'Called docs search');
+      assert.equal(m.host.querySelector('.step-text')!.textContent, 'Used docs search');
       assert.equal(m.host.querySelector('.step-icon [data-icon]')!.getAttribute('data-icon'), 'plug');
       assert.equal(m.host.querySelector('.step-thumb') === null, true);
     } finally {
@@ -165,7 +165,7 @@ export function registerToolPresentationCases() {
     ]);
     try {
       const summary = m.host.querySelector('.step-row.summary')!;
-      assert.equal(summary.querySelector('.step-text')!.textContent, 'Opened, opened app 2 times, called a tool');
+      assert.equal(summary.querySelector('.step-text')!.textContent, 'Opened, opened app 2 times, used a tool');
       assert.deepEqual(
         [...summary.querySelectorAll('.step-thumbs > .step-thumb')].map((i) => i.getAttribute('src')),
         ['data:image/png;base64,OLD', 'data:image/png;base64,NEW'],

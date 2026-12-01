@@ -38,6 +38,14 @@ test('the summary preserves zero, a sliver and over-capacity usage while boundin
   }
 });
 
+test('the summary names the tokens used out of the window, for every harness alike', async () => {
+  const r = await render(h(ContextSummary, { used: 84_000, window: 1_048_576, state: 'ready' }));
+  assert.equal(one(r.host, '.ctx-summary-tokens').textContent, '84k / 1M tokens');
+  await r.rerender(h(ContextSummary, { used: 34_000, window: null, state: 'ready' }));
+  assert.equal(r.host.querySelector('.ctx-summary-tokens'), null);
+  await r.unmount();
+});
+
 test('missing window size shows tokens without inventing a percentage; empty and unavailable states offer only supported recovery', async () => {
   let r = await render(h(ContextSummary, { used: 34000, window: null, state: 'ready' }));
   assert.equal(one(r.host, '.ctx-summary-value').textContent, '34k tokens used');

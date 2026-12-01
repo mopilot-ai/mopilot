@@ -424,6 +424,12 @@ a.bubble-skill:focus-visible {
 .work .commentary .md p:last-child {
   margin-bottom: 0;
 }
+/* A message sent while the turn runs sits between the work before and after it, as Claude Desktop places it: more room
+   above than below, and not the 40px a turn's opening message leaves above its header (the work's gap adds 12px). */
+.work > .user-message,
+.work > .item-enter > .user-message {
+  margin: 24px 0 10px;
+}
 
 /* New streamed text fades in over 400 ms (opacity 0 to 1, linear, fill backwards). A paced word fades on the document timeline from the moment it names (data-fade-at, stepFade.ts),
    so a step's words fade in one after another and a word mounted again carries on where it was; the long fade

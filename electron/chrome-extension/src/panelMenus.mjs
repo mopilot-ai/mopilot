@@ -190,7 +190,6 @@ export class PanelMenus {
             item(e.label, '', e.id === now?.effort, () => void this.choose(now?.automatic ? '' : model.id, e.id, true)),
           ),
         );
-      else rows.push(span('hp-note', model ? 'This model has no effort levels' : ''));
     } else {
       rows.push(nav('hp-back', 'Back to effort', () => (this.view = 'effort'), '‹ Harness'));
       // one harness is no choice; the one a waiting switch goes to says when it applies

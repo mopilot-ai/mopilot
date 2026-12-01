@@ -1,16 +1,25 @@
 // Renaming a chat, on the harness that lists it: a basic harness's (and a machine's) through main, a terminal chat's
-// with its terminal, a switched chat's on its first segment, else the chat's own harness's rename.
+// with its terminal, a switched chat's in every session behind it, else the chat's own harness's rename.
 import { refusalText, runSemantic } from './session/runSemantic';
-import { handlerFor } from '../harness/adapters/semantics';
 import { errorText } from '../lib/ignored';
-import { ownerOf } from '../harness/ownership';
+import { native } from '../lib/native';
 import { isAcpThread, isTerminalThread } from '../harness/types';
 import { get, set, toast } from './core';
 import { toastHostRefusal } from './hostRefusalToast';
 import { runtime } from './runtime';
 
 export async function renameThread(threadId: string, name: string) {
-  if (isAcpThread(threadId)) {
+  if (get().segments[threadId]?.length) {
+    // a switched chat's name is the chat's: main writes it into every session behind it, so each app that opens one
+    // (Claude Code, Claude Desktop, Codex) shows it, and the sidebar lists it under the first one (#5929)
+    // a session that did not take it (one gone from its harness) is said; one that took none keeps the chat's name
+    const missed = await native.chats.rename(threadId, name).then(
+      (r) => (r?.failed?.length ? { error: r.failed[0], kept: false } : null),
+      (e: unknown) => ({ error: errorText(e), kept: true }),
+    );
+    if (missed) toast(`Couldn't rename the chat${missed.kept ? '' : ' everywhere'}: ${missed.error}`, 'error');
+    if (missed?.kept) return;
+  } else if (isAcpThread(threadId)) {
     // the name is kept here either way; a machine that did not take it is said, and the chat shows the name this Mac keeps
     const refused = await runtime().acpRename(threadId, name);
     if (refused) await toastHostRefusal(refused.error, refused.hostId);
@@ -23,11 +32,6 @@ export async function renameThread(threadId: string, name: string) {
         (e: unknown) => errorText(e),
       );
     if (renamed) return void toast(`Couldn't rename the chat: ${renamed}`, 'error');
-  } else if (get().segments[threadId]?.length) {
-    // a switched chat is listed under its first native session, the chat's own id: its name changes there,
-    // on that harness (the current segment's harness knows no session by that id)
-    const rename = await handlerFor(ownerOf(threadId), 'rename');
-    await rename?.({ chatId: threadId, args: name });
   } else {
     const r = await runSemantic(threadId, 'rename', name);
     // a harness that refused keeps the chat's name: the title shows what it has

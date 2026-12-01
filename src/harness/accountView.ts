@@ -1,11 +1,12 @@
 // The one account view every account surface reads (Settings → Accounts & billing, a harness page's account card,
 // the profile menu, the harness/model picker): each account's name, plan, state, status and usage, a harness's
-// phase and what it says with no account, an ACP harness's "Managed by …" line and the MoPilot credit balance.
+// phase and what it says with no account, an ACP harness's state line and the MoPilot credit balance.
 // Pure; the store-bound hooks are in useAccountView.ts. Surfaces render these fields and derive none of them.
 import { mostLeft } from '../../shared/switch.mjs';
 import { formatCredits } from '../lib/credits';
 import { accountLimitText } from './accountMenuUsage';
 import { COPY } from './copy';
+import { shortPlan } from './signInCopy';
 import { accountName, MOPILOT_PLAN, type Account, type HarnessAccounts } from './accounts';
 import { HARNESS_LABEL, type HarnessId, type HarnessStatus, type UsageWindow } from './types';
 
@@ -251,31 +252,45 @@ export interface BasicAccountView {
   label: string;
   /** its state in a word, for its row's dot */
   state: { text: string; tone: '' | 'ok' | 'warn' | 'err' };
-  /** "Managed by Kimi Code": it signs in and bills on its own */
-  managedBy: string;
-  /** its account on its own page: who manages it, and that MoPilot can't see its plan limits (docs/acp-usage.md) */
-  managedNote: string;
-  /** "Managed by Kimi Code · Ready" */
+  /** it is known to be signed in with an account of its own (not one that runs on free models alone) */
+  signedIn: boolean;
+  /** what a surface says under its name: the email (else the plan) once signed in, else its state in a word */
   line: string;
-  /** under its name in the picker's Account section: "Signs in and bills on its own · Ready" */
-  detail: string;
   tone: '' | 'warn';
   signedOut: boolean;
+  /** the account's email when the harness or its logs name one */
+  email: string | null;
+  /** its plan, short ("Starter"), when it named one */
+  plan: string | null;
 }
 
-/** A basic (ACP) harness's account: it is the harness's own, so the view says who manages it and its state. */
-export const basicAccountView = (b: { id: string; label: string; state: BasicState }): BasicAccountView => {
-  const managedBy = `Managed by ${b.label}`;
+/**
+ * A basic (ACP) harness's account line: signed in (with its plan when its sign-in named one) or its state in a word.
+ * One that signs in itself (an auth method or a terminal login) and runs ready is signed in, unless it runs without a
+ * login (opencode's free models).
+ */
+export const basicAccountView = (b: {
+  id: string;
+  label: string;
+  state: BasicState;
+  plan?: string;
+  email?: string;
+  authMethods?: unknown[];
+  login?: unknown;
+  signInOptional?: boolean;
+}): BasicAccountView => {
+  const signedIn = b.state === 'admitted' && !b.signInOptional && ((b.authMethods?.length ?? 0) > 0 || !!b.login);
   return {
     id: b.id,
     label: b.label,
     state: BASIC_STATE[b.state],
-    managedBy,
-    managedNote: `${managedBy}: it signs in and bills on its own. MoPilot can't see its plan limits.`,
-    line: `${managedBy} · ${BASIC_STATE[b.state].text}`,
-    detail: `Signs in and bills on its own · ${BASIC_STATE[b.state].text}`,
+    signedIn,
+    // signed in: whom it is (the email, else the plan) and never the words "Signed in"
+    line: signedIn ? b.email || (b.plan && shortPlan(b.plan, b.label)) || BASIC_STATE[b.state].text : BASIC_STATE[b.state].text,
     tone: b.state === 'admitted' ? '' : 'warn',
     signedOut: b.state === 'signin',
+    email: b.email || null,
+    plan: b.plan ? shortPlan(b.plan, b.label) : null,
   };
 };
 

@@ -65,7 +65,7 @@ mockTsx(new URL('../src/components/harnessPicker/SwitchSheet.tsx', import.meta.u
     h(
       'div',
       { className: 'sheet' },
-      `${p.from}->${p.target} on ${p.model.id}`,
+      `${p.target} on ${p.model.id}`,
       h('button', {
         className: 'ok',
         onClick: () => p.onConfirm({ mode: 'auto', effort: 'high', queued: 'send', goal: null, multiAgent: false }),
@@ -186,7 +186,7 @@ test('Restart starts the harness again; a restart main refuses is said', async (
 test('Continue in another harness opens the switch sheet, and confirming it records the switch for the next message', async () => {
   await show(h(HarnessDownNotice, { threadId: 'c', family: 'codex' }));
   await click($$('.elsewhere-actions button')[1]);
-  assert.equal($('.sheet').textContent, 'codex->claude on opus');
+  assert.equal($('.sheet').textContent, 'claude on opus');
   await click($('.no'));
   assert.equal($('.sheet'), null);
   // a click away closes it too

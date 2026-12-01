@@ -16,6 +16,7 @@ import { BinPathRow } from '../pages/Settings';
 import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
 import { ChevronDown, ChevronUp } from '../ui/icons';
 import { InstallLines } from './InstallLines';
+import { InstallSignIn } from './InstallSignIn';
 import { InstallGuidance } from './InstallGuidance';
 
 function KindIcon({ item }: { item: Presence }) {
@@ -29,6 +30,11 @@ function KindIcon({ item }: { item: Presence }) {
 /** One harness to install: its commands, its docs, and where to point MoPilot at a copy installed elsewhere. */
 function InstallCard({ item }: { item: Presence }) {
   const [locating, setLocating] = useState(false);
+  // installed, and it asks to sign in: the sign-in follows right here, not a "Done" and a hunt for its row
+  const id = item.kind.slice('acp:'.length);
+  const signIn = useStore((s) =>
+    item.tier === 'basic' && item.state === 'present' ? s.basicHarnesses.find((b) => b.id === id) : undefined,
+  );
   const manual = useStore((s) => (item.tier === 'basic' ? s.prefs.acpBins?.[item.kind.slice('acp:'.length)] : undefined));
   const info = harnessInfo(item.kind);
   const commands = installLines(item.kind, platform, null).length > 0;
@@ -44,6 +50,7 @@ function InstallCard({ item }: { item: Presence }) {
       <InstallGuidance item={item} commands={commands} onSetLocation={setLocation}>
         {commands && <InstallLines item={item} onSetLocation={setLocation} />}
       </InstallGuidance>
+      {signIn?.state === 'signin' && <InstallSignIn h={signIn} />}
       {locating && (
         <BinPathRow
           name={info?.detect.bins[0] ?? item.kind.slice('acp:'.length)}

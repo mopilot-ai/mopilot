@@ -5,9 +5,6 @@
 import { test, expect } from './fixtures/app';
 import { momoSeed, openMomoChat } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 for (const harnesses of ['claude', 'codex'] as const) {
   test.describe(`on ${harnesses === 'claude' ? 'Claude Code' : 'Codex'}`, () => {
     test.use({ harnesses, env: { MOPILOT_MOMO_DEV: '1' }, ...momoSeed(harnesses) });

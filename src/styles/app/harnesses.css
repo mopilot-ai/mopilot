@@ -69,10 +69,6 @@ button.hp-back {
 button.hp-back.kbd-active {
   background: var(--menu-hover);
 }
-.hp-mini.kbd-active {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
 .hp-row .hp-icon {
   margin-top: 1px;
 }
@@ -103,6 +99,7 @@ button.hp-back.kbd-active {
   color: var(--orange);
 }
 .basic-login-term {
+  position: relative;
   height: 220px;
   margin: 8px 0 4px;
   padding: 6px 0 0 10px;
@@ -111,6 +108,12 @@ button.hp-back.kbd-active {
   /* the terminal draws on the app's own background in either theme (TerminalPanel termTheme), so the box does too */
   background: var(--main);
   border: 0.5px solid var(--hairline-strong);
+}
+.basic-login-close {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 1;
 }
 .slash-note {
   display: flex;
@@ -124,15 +127,9 @@ button.hp-back.kbd-active {
   cursor: default;
   opacity: 0.8;
 }
-.hp-badge.basic {
+/* the row a waiting switch applies: the picker's own look, only not a menu yet */
+.perm-btn.perm-pending {
   cursor: default;
-}
-.model-btn .hp-badge.basic {
-  margin-left: 4px;
-}
-.basic-hover a {
-  color: inherit;
-  text-decoration: underline;
 }
 .hp-badge.err {
   background: color-mix(in srgb, var(--red) 16%, transparent);
@@ -187,39 +184,6 @@ button.hp-back.kbd-active {
   color: var(--orange);
   white-space: nowrap;
   cursor: default;
-}
-.hp-mini:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.hp-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 6px;
-}
-.hp-mini {
-  font-size: var(--fs-small);
-  line-height: 1.67;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(var(--ink), 0.08);
-  color: var(--text);
-}
-.hp-mini.primary {
-  background: var(--text);
-  color: var(--main);
-}
-/* keep the inline sign-in button and hint readable on a disabled row */
-.menu-item.hp-row[aria-disabled='true'] {
-  opacity: 1;
-}
-.hp-row[aria-disabled='true'] .hp-icon,
-.hp-row[aria-disabled='true'] .hp-heading,
-.hp-row[aria-disabled='true'] .menu-label > .hp-title,
-.hp-row[data-disabled] .hp-icon,
-.hp-row[data-disabled] .hp-heading,
-.hp-row[data-disabled] .menu-label > .hp-title {
-  opacity: 0.5;
 }
 .hp-more {
   color: var(--text-2);
@@ -341,6 +305,9 @@ button.hp-back.kbd-active {
 .switch-chip .harness-icon {
   flex: none;
 }
+.switch-chip-note {
+  color: var(--text-3);
+}
 .switch-chip-x {
   padding: 0 6px;
   color: var(--text-3);
@@ -439,24 +406,14 @@ button.hp-back.kbd-active {
   justify-content: space-between;
   gap: 8px;
 }
-/* a machine's missing agent in the Harness menu: the vendor's command wraps inside the row and its actions wrap under it, so the menu never scrolls sideways (Settings and the new-chat note keep their own look) */
-.hp-row .install-by-hand {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  min-width: 0;
-  max-width: 100%;
+.model-free {
+  margin-left: 6px;
+  vertical-align: 1px;
 }
-.hp-row .install-by-hand .install-cmd {
-  flex: 1 1 100%;
-  min-width: 0;
-  white-space: pre-wrap;
-  overflow: visible;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
+.model-free-tag {
+  color: var(--text-2);
 }
-.hp-row .hp-actions {
-  flex-wrap: wrap;
+.model-window {
+  color: var(--text-2);
+  font-size: 0.85em;
 }

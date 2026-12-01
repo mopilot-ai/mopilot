@@ -5,6 +5,7 @@ const { within, deadline } = require('../../host/boundedWait.cjs');
 const { createAutoArchive } = require('../autoArchive.cjs');
 const { zoomLevelOf } = require('../../../shared/zoom.mjs');
 const { permissionKey: codexPermissionKey } = require('../../harness/codexParams.cjs');
+const { appChatTitles } = require('../chatTitles.cjs');
 
 /**
  * @param {import('electron').IpcMain} ipcMain
@@ -74,6 +75,9 @@ function register(ipcMain, deps) {
     return result;
   });
   ipcMain.handle('chats:deletions', () => deletion.snapshot());
+  // a name the user gives a chat goes into every session behind it, on every harness it ran on (session/chatTitle.cjs)
+  const titles = appChatTitles(live);
+  ipcMain.handle('chats:rename', (_e, id, name) => titles.rename(String(id), String(name)));
   // Settings → General → Automatically archive inactive chats: main sweeps, with or without a window open
   const autoArchive = createAutoArchive({ live, readState, broadcastAll, claude: deps.claude });
   autoArchive.start();

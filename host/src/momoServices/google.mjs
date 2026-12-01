@@ -7,4 +7,7 @@ export default ({ home, report }) => {
   const google = createMomoGoogle({ home, report });
   home.provide('google', google);
   home.use('google', { start: () => google.start(), pause: () => google.pause(), wipe: () => google.wipe(), seed: () => google.seed() });
+  // a revoke this Host still owes is its own (the Host's own file), not the home's: it is tried from the Host's start whether or not
+  // MoMo's home runs here, so a Host the home moved away from still settles it after a restart (#5582)
+  google.start();
 };

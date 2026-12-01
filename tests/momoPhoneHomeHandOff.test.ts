@@ -31,6 +31,8 @@ test('every intent that only a Mac does is refused in words, to any machine and 
     { kind: 'rule.turnOn', id: 'r1' },
     { kind: 'rule.turnOff', id: 'r1' },
     { kind: 'rule.undo', id: 'r1' },
+    { kind: 'allow-machine', machineId: 'm2' },
+    { kind: 'remove-machine', machineId: 'm2' },
     // the fixes of the view that start, delete or take back a home, asked and confirmed, for a machine id with colons too
     ...['use-older', 'use-older!', 'delete-older', 'delete-older!', 'start-fresh', 'start-fresh!'].flatMap((kind) => [
       { kind: 'fix', id: kind },

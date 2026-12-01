@@ -65,6 +65,7 @@ function ownsNative(adapter, key) {
 
 /** Repeated requests combine; each awaited control is followed by a fresh read of durable desired settings. */
 function reconcilePermission(adapter, key) {
+  noteDesiredPermission(adapter, key);
   const jobs = (adapter.permissionJobs ??= new Map());
   const generation = lifetime(adapter, key);
   const prior = jobs.get(key);
@@ -74,6 +75,8 @@ function reconcilePermission(adapter, key) {
   }
   const request = { version: 1 };
   const promise = serializeNativeSettings(adapter, key, async (current) => {
+    // again behind the queue: a turn start queued first sends the settings it read earlier, and the choice made since wins
+    noteDesiredPermission(adapter, key);
     let changed = false;
     while (current() && ownsNative(adapter, key) && adapter.api.isLive(key)) {
       const cur = adapter.live.get(key);
@@ -129,9 +132,19 @@ function reconcilePermission(adapter, key) {
   return promise;
 }
 
+/**
+ * The chat's choice reaches its live session at once, even one reconcilePermission leaves to the next turn (a move into or out of
+ * read-only, a CLI in plan): a session answers its CLI's asks itself only while that choice is Full access (fullAccessAsks.cjs).
+ */
+function noteDesiredPermission(adapter, key) {
+  if (typeof adapter.api.notePermission !== 'function' || !ownsNative(adapter, key)) return;
+  adapter.api.notePermission(key, adapter.settings(adapter.chatOf(key), {}).permission);
+}
+
 module.exports = {
   serializeNativeSettings,
   reconcilePermission,
+  noteDesiredPermission,
   retireNativeSettings,
   ownsNative,
   observeNativePermission,

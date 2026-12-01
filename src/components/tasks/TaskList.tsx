@@ -43,23 +43,33 @@ export function useChatTasks(chatId: string): BackgroundTask[] {
   const dismissed = useDismissedIds(chatId);
   const listed = useMemo(() => mergeTasks(session.tasks, adapter).filter((t) => !t.ambient), [session.tasks, adapter]);
   // an agent task is titled by the call that launched it, and shows its model and counts the harness reported on that call;
-  // only those facts are read from the turns, so a streamed delta that changes none of them renders nothing
-  const keys = useMemo(() => listed.map((t) => t.agentKey), [listed]);
+  // only those facts are read from the turns, so a streamed delta that changes none of them renders nothing.
+  // A resumed Claude agent's task names the resuming call, so its run is found by the task's id (its agent id), and the
+  // task takes the run's key: "View transcript" opens the agent's own page, the one its row in the chat opens.
+  const keys = useMemo(() => listed.map((t) => (t.agentKey ? [t.agentKey, t.id] : null)), [listed]);
   const facts = useStore(
     useShallow((s) =>
       keys.flatMap((key): unknown[] => {
-        const run = key ? findAgentRun(s.runtime[chatId]?.turns, key) : null;
-        return run ? [true, run.description, run.model, run.tokens, run.toolUses] : [false, null, null, null, null];
+        const turns = s.runtime[chatId]?.turns;
+        const run = key ? (findAgentRun(turns, key[0]) ?? findAgentRun(turns, key[1])) : null;
+        return run ? [run.key, run.description, run.model, run.tokens, run.toolUses] : [null, null, null, null, null];
       }),
     ),
   );
   const all = useMemo(
     () =>
       listed.map((t, at) => {
-        const [found, description, model, tokens, toolUses] = facts.slice(at * 5, at * 5 + 5) as [boolean, string, string, number, number];
-        if (!found) return t;
+        const [key, description, model, tokens, toolUses] = facts.slice(at * 5, at * 5 + 5) as [
+          string | null,
+          string,
+          string,
+          number,
+          number,
+        ];
+        if (key === null) return t;
         return {
           ...t,
+          agentKey: key,
           description: description || t.description,
           model: t.model ?? (model ? agentModelName(model) : null),
           tokens: t.tokens ?? tokens,

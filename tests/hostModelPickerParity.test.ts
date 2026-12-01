@@ -1,4 +1,4 @@
-// A machine chat's model picker as This Mac's (audit L36-L38): the Limited badge of a basic agent, Install on a missing agent's row for new and started chats, and the model-picker shortcut opening it.
+// A machine chat's model picker as This Mac's (audit L36-L38): no tier badge on any agent, Install on a missing agent's row for new and started chats, and the model-picker shortcut opening it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
@@ -31,7 +31,6 @@ const mark = (text = '') => ({
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => mark(),
   BasicHarnessIcon: () => mark(),
-  BasicBadge: () => mark('Limited'),
 });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => null, setSession: async () => undefined });
 mockSource('src/store/machineChatSwitch.ts', {
@@ -74,15 +73,13 @@ function reset(installable: string[] = ['codex']) {
 const withShell = (child: any) => h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, child);
 const listButton = () => $('button[aria-label="Select harness and model"]');
 
-test('L37: only a basic agent wears the Limited badge in the harness list, as on This Mac', async () => {
+test('L37: no agent wears a tier badge in the harness list, as on This Mac', async () => {
   reset();
   const m = await mount(withShell(h(HostModelPicker, { threadId: null, hostId: 'box' })));
   try {
     await click($('button[aria-label="Select model"]'));
     await click(listButton());
-    assert.equal(rowOf('Custom').textContent!.includes('Limited'), true);
-    assert.equal(rowOf('Claude Code').textContent!.includes('Limited'), false);
-    assert.equal(rowOf('Codex').textContent!.includes('Limited'), false);
+    for (const name of ['Custom', 'Claude Code', 'Codex']) assert.equal(rowOf(name).textContent!.includes('Limited'), false, name);
   } finally {
     await m.unmount();
   }
@@ -95,8 +92,9 @@ test('L36: a missing agent the machine installs has Install on its row, for a ne
     try {
       await click($('button[aria-label="Select model"]'));
       await click(listButton());
-      const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.textContent === 'Install on Box');
+      const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.getAttribute('aria-label') === 'Install on Box');
       assert.ok(install, `Install on Box for threadId=${threadId}`);
+      assert.equal(install.textContent, 'Install');
       assert.equal($$('.hp-mini', rowOf('Claude Code')).length, 0);
       await click(install);
       assert.deepEqual(fake.callsTo('host.installAgent').pop(), ['box', 'codex']);

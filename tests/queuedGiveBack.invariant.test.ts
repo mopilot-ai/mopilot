@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs';
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('every place that gives queued items back to the composer filters them with the shared helper', () => {
-  // Edit message (QueuedList), the harness switch (applySwitch via userQueued) and its sheets' counts
+  // Edit message (QueuedList), the harness switch (applySwitch via userQueued) and its sheet's count
   assert.match(read('src/components/composer/QueuedList.tsx'), /onEdit && isUserQueued\(q\)/);
   assert.match(read('src/components/harnessPicker/applySwitch.ts'), /userQueued\(session\.queue\)/);
-  assert.match(read('src/components/harnessPicker/AcpSwitchSheet.tsx'), /userQueued\(session\.queue\)/);
+  assert.match(read('src/components/harnessPicker/SwitchSheet.tsx'), /userQueued\(session\.queue\)/);
   assert.match(read('src/harness/switchPlan.ts'), /queue\.filter\(isUserQueued\)/);
 });
 

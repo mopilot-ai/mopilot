@@ -87,7 +87,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
   'src/components/pages/Scheduled.tsx': { lines: 2, why: 'lists every harness, and the Codex app and Claude Desktop schedulers' },
   'src/components/pages/scheduled/TaskDetail.tsx': { lines: 1, why: 'the Codex app and Claude Desktop schedulers' },
   'src/components/pages/Welcome.tsx': { lines: 1, why: 'Sign in with ChatGPT connects Codex' },
-  'src/components/pages/settings/About.tsx': { lines: 5, why: "Codex's CLI path and app server" },
+  'src/components/pages/settings/About.tsx': { lines: 4, why: "Codex's CLI path and app server" },
   'src/components/pages/settings/Appearance.tsx': { lines: 1, why: 'the Codex theme presets' },
   'src/components/pages/settings/Browser.tsx': {
     lines: 1,
@@ -103,7 +103,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
     lines: 4,
     why: "importing Claude Code's transcripts and Codex's rollouts: the sessions it reads are those harnesses', run outside MoPilot",
   },
-  'src/components/pages/settings/General.tsx': { lines: 1, why: 'the Codex app and Claude Desktop schedulers' },
+  'src/components/pages/settings/Voice.tsx': { lines: 1, why: 'the group for Codex voice, the one engine behind it' },
   'src/components/pages/settings/ProvidersModels.tsx': {
     lines: 3,
     why: 'Your own provider runs Claude Code (plan Part B3; Codex and basic harnesses come in B4 and B5), and the tier models are Claude Code’s own model families',

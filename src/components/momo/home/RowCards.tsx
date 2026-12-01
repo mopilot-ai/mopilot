@@ -1,5 +1,6 @@
 // The chat's other cards (the row kinds of shared/momoView.ts): a question with answers to tap, a task's one result card and a watched source that changed. Text from a session is data: drawn as plain text, never a link or an action; the actions on a result are the home's own fix ids.
 import type { MomoQuestionView, MomoResultView, MomoWatchChangedView } from '../../../../shared/momoView';
+import { useAllowMachine } from './AllowMachine';
 import { clock } from './homeCopy';
 import { Refusal } from './Refusal';
 import { useNow } from './useNow';
@@ -55,6 +56,7 @@ export function QuestionCard({ q, now: fixedNow }: { q: MomoQuestionView; now?: 
 
 export function ResultCard({ r }: { r: MomoResultView }) {
   const { act, busy, failed } = useMomoAct();
+  const allow = useAllowMachine(r.taskId, r.machine.name);
   const state = RESULT_STATE[r.state];
   return (
     <div
@@ -80,14 +82,15 @@ export function ResultCard({ r }: { r: MomoResultView }) {
               type="button"
               key={a.id}
               className={styles.btn}
-              disabled={busy}
-              onClick={() => void act({ type: 'task.act', id: r.taskId, fixId: a.id })}
+              disabled={busy || allow.busy}
+              onClick={() => allow.take(a.id) || void act({ type: 'task.act', id: r.taskId, fixId: a.id })}
             >
               {a.label}
             </button>
           ))}
         </div>
       ) : null}
+      {allow.dialog}
       <Refusal failed={failed} />
     </div>
   );

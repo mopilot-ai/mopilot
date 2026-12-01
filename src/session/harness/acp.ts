@@ -21,7 +21,7 @@ import { addPendingTurn } from '../../store/pendingTurns';
 import { chatProxy } from '../../harness/adapters/proxy';
 import { acpAgentEmit } from './acpAgents';
 import { createStreamNotifications } from '../../lib/streamNotifications';
-import { flushSessionPatches } from '../../store/session/useSession';
+import { flushSessionPatches, sessionOf } from '../../store/session/useSession';
 import { harnessInfo, hostFamilyLabel } from '../../harness/registry';
 import { adoptBasicHarnesses, detectBasicHarnesses, recheckBasic } from './acpDiscovery';
 export { detectBasicHarnesses, recheckBasic, useFreshBasics } from './acpDiscovery';
@@ -30,9 +30,10 @@ import { errorText, ignoring } from '../../lib/ignored';
 import { isLimitError, providerRetryError } from '../../../shared/acpStop.mjs';
 import { isAuthText } from '../../../shared/acpAuth.mjs';
 import { isEnabled } from '../../lib/flags';
-import { selectValues } from '../../../shared/acpMode.mjs';
-import { dispatchLogin, loginTerminal } from '../../harness/acpLogin';
+import { acpInPlanMode, selectValues } from '../../../shared/acpMode.mjs';
+import { dispatchLogin, loginTerminal, signInChoices } from '../../harness/acpLogin';
 import { authenticateBasic, cancelBasicSignIn, followBasicSignIns, SIGNIN_WAITING } from './acpSignIn';
+import { followBasicUsage } from './basicUsage';
 import { beginHistoryOpen } from '../../store/transcriptRead';
 
 export { isAcpThread };
@@ -45,9 +46,6 @@ export const basicLabel = (id: string) =>
 /** The label a chat's harness goes by ('Kimi Code' for 'acp:kimi:…'). */
 export const acpLabelOf = (nativeId: string) => basicLabel(acpHarnessOf(nativeId) ?? '');
 
-/** design copy: the Basic badge's hover */
-export const BASIC_HOVER = (label: string) =>
-  `Chat, approvals, computer and browser control work. Goal, plan and review work only if ${label} has them.`;
 /** A basic harness switched off for now (a remote kill switch, electron/harness/admission.cjs): its reason, never a Settings switch. */
 export const TURNED_OFF = (reason: string | null) => reason ?? 'Turned off for now';
 export { admissionFailure as UNSUPPORTED } from '../../harness/copy';
@@ -57,13 +55,13 @@ export { admissionFailure as UNSUPPORTED } from '../../harness/copy';
 /* ------------------------------------------------------------------ */
 // The list is main's (electron/harness/admission.cjs), which looks for every binary again each time it builds one.
 // Its answers and pushes come over one ordered channel, so the last list to arrive is the newest: no sequence guard.
-export { loginCommand, type LoginTerminal } from '../../harness/acpLogin';
+export { loginCommand, signInChoices, terminalLogin, type LoginTerminal } from '../../harness/acpLogin';
 
 export { authenticateBasic, cancelBasicSignIn, SIGNIN_WAITING } from './acpSignIn';
 
 /**
- * Sign a basic harness in from a chat: its terminal login in the side pane, else ACP authenticate with its first
- * method; one with neither (or not listed) opens Settings → Other harnesses, where its row says how.
+ * Sign a basic harness in from a chat: its terminal login in the side pane, else ACP authenticate with its primary or
+ * first method; one with neither (or not listed) opens Settings → Other harnesses, where its row says how.
  */
 export function signInBasic(id: string) {
   const h = getState().basicHarnesses.find((x) => x.id === id);
@@ -71,7 +69,8 @@ export function signInBasic(id: string) {
   return dispatchLogin(term ?? null, {
     terminal: (t) => openPaneTab('terminal', { ...t, cwd: getState().home, signIn: true }),
     authenticate: () => {
-      const method = h?.authMethods[0];
+      // the primary method its quirks name (Google sign-in), else the first the agent offers
+      const method = h && (signInChoices(h).primary ?? h.authMethods[0]);
       // cannot reject: authenticateBasic says itself why the sign-in failed
       if (h && method) return void authenticateBasic(h, method.id);
       navigate({ name: 'settings', section: 'other-harnesses' });
@@ -276,6 +275,17 @@ function onTurnStarting(e: Extract<AcpEvent, { kind: 'turnStarting' }>) {
 function onTurnStarted(e: Extract<AcpEvent, { kind: 'turnStarted' }>) {
   const { chatId: threadId, key: nid } = e;
   fresh.delete(nid);
+  // The mode the prompt went out with: a new chat's session (and so its mode) exists only now, not when the message showed.
+  // A turn sent in the harness's own plan mode ends in a plan, as one sent with Plan on does for Codex and Claude Code.
+  if (acpInPlanMode(sessionOf(threadId).acp))
+    patchRuntime(threadId, (r) => ({
+      turns: r.turns.map((t) =>
+        t.id === `pending-${e.clientId}` ||
+        t.items.some((i) => i.type === 'userMessage' && (i as { clientId?: string }).clientId === e.clientId)
+          ? { ...t, planMode: true }
+          : t,
+      ),
+    }));
   touchChat(threadId, { text: e.text });
 }
 
@@ -364,7 +374,9 @@ function onEvent(e: AcpEvent) {
       return onChatStarted(e);
     case 'turnEnd':
       // out of quota: the harness says so only in words; offer a way to go on elsewhere (`running`, from main: a late or repeated end offers nothing again)
-      if (e.running && isLimitError(e.error)) suggestOtherHarness(chatId, 'acp');
+      // or the harness's own reading of its quota: a notice in its reply, or its error (when it resets, where its plan upgrades)
+      if (e.running && (e.limit || isLimitError(e.error)))
+        e.limit ? suggestOtherHarness(chatId, 'acp', true, false, e.limit) : suggestOtherHarness(chatId, 'acp');
       return;
     case 'permission':
       // the card is main's (SessionState approvals), and so is the notification
@@ -399,6 +411,7 @@ export function startAcp() {
   native.acp.onItems((e) => acpAgentEmit(e.chatId, display.emit)(e.method, e.params));
   native.acp.onHarnesses(adoptBasicHarnesses);
   followBasicSignIns();
+  followBasicUsage();
   // the list comes again through onHarnesses, and the chats with the next load
   detectBasicHarnesses().catch(ignoring('list the basic harnesses at startup'));
   // a harness installed (or removed) while the app runs: the user comes back to the window after installing one

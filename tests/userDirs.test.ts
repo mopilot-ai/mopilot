@@ -239,3 +239,35 @@ test('the default list is reused for a minute per home and variables, and looked
     ud.forgetUserDirs();
   }
 });
+
+test('each vendor install script’s own folder is a user-tool folder, so an install is found before PATH is re-read', async () => {
+  const { HARNESS_INSTALL } = await import('../shared/harnessInstall.mjs');
+  const home = fixture();
+  const opencode = mk(home, '.opencode', 'bin');
+  const kimi = mk(home, '.kimi-code', 'bin');
+  const local = mk(home, '.local', 'bin');
+  const dirs = ud.userToolDirs({ home, vars: {}, platform: 'darwin' });
+  for (const d of [opencode, kimi, local]) assert.ok(dirs.includes(d), d);
+  assert.equal(new Set(dirs).size, dirs.length, 'once each');
+  // every script method names where it puts the CLI, and that folder is looked in
+  const scripts = Object.entries(HARNESS_INSTALL).flatMap(([kind, h]: [string, any]) =>
+    h.methods.filter((m: any) => m.via === 'script').map((m: any) => ({ kind, binDir: m.binDir })),
+  );
+  assert.ok(scripts.length >= 9);
+  const all = ud.userToolDirs({ home, vars: {}, platform: 'darwin', keep: () => true });
+  for (const { kind, binDir } of scripts) {
+    assert.match(binDir, /^~\/[^~]+$/, kind);
+    assert.ok(all.includes(path.join(home, binDir.slice(2))), `${kind}: ${binDir}`);
+  }
+  assert.deepEqual(Object.fromEntries(scripts.map((s) => [s.kind, s.binDir])), {
+    codex: '~/.local/bin',
+    claude: '~/.local/bin',
+    'acp:antigravity': '~/.local/bin',
+    'acp:copilot': '~/.local/bin',
+    'acp:cursor': '~/.local/bin',
+    'acp:goose': '~/.local/bin',
+    'acp:kimi': '~/.kimi-code/bin',
+    'acp:opencode': '~/.opencode/bin',
+    'acp:qwen': '~/.local/bin',
+  });
+});

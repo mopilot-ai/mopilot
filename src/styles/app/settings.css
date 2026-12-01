@@ -83,8 +83,8 @@
 .settings-group-head .settings-group-title {
   margin: 0;
 }
-/* a group's action button (e.g. "Remove all") keeps its label on one line next to a long description */
-.settings-group-head > button {
+/* a group's actions (a button, or a row of them) keep their labels on one line next to a long description */
+.settings-group-head > :not(:first-child) {
   flex-shrink: 0;
   margin-left: 16px;
   white-space: nowrap;
@@ -172,6 +172,13 @@
   display: flex;
   justify-content: flex-end;
   margin-top: 10px;
+}
+/* a path or install line under a row's title: one line, the whole of it on hover */
+.cli-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .settings-actions .settings-path {
   margin-right: auto;

@@ -10,7 +10,7 @@ import { errorText } from '../../../lib/ignored';
 import { openFile } from '../../../session/open';
 import { WebLink } from '../../ui/WebLink';
 import { withKeys } from '../../../lib/listKeys';
-import { AlertCircle, ChevronRight, ArrowUpRight, Spinner } from '../../ui/icons';
+import { AlertCircle, ChevronRight, Spinner } from '../../ui/icons';
 import { Group, Row, Toggle, Select, InlineCode, EffortsSelect } from '../../pages/Settings';
 import { LoadFailed } from './settingsShared';
 
@@ -27,7 +27,6 @@ async function writeConfig(keyPath: string, value: unknown) {
 /** Codex's config.toml, split by where it belongs: what shapes answers (models) and what only the codex CLI reads (cli). */
 export function Configuration({ part }: { part: 'models' | 'cli' }) {
   const config = useStore((s) => s.config);
-  const codexHome = useStore((s) => s.codexHome);
   const warnings = useStore((s) => s.configWarnings);
   const configError = useStore((s) => s.configError);
   if (!config)
@@ -54,11 +53,6 @@ export function Configuration({ part }: { part: 'models' | 'cli' }) {
             </span>
           </div>
         ))}
-        <div className="config-bar">
-          <button className="link-muted" onClick={() => codexHome && openFile(codexHome + '/config.toml')}>
-            Open config.toml <ArrowUpRight size={13} />
-          </button>
-        </div>
       </>
     );
   return (

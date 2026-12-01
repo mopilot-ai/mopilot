@@ -5,9 +5,6 @@ import { test, expect } from './fixtures/app';
 import { openSettingsSection, settingsEntry } from './fixtures/settings';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 async function openOtherHarnesses(page: Page) {
   await page.locator('.sidebar-title').first().click();
@@ -74,12 +71,12 @@ test.describe('admission', () => {
     await showAllAvailable(page);
     await expect(available(page, 'goose')).toBeVisible();
 
-    // the picker offers Kimi only, with the Basic badge
+    // the picker offers Kimi only
     await page.locator('.side-row', { hasText: 'Back to app' }).click();
     await expect(home(page)).toBeVisible();
     await openHarnessList(page);
     const rows = page.locator('.hp-harnesses .hp-row');
-    await expect(rows.filter({ hasText: 'Kimi Code' })).toContainText('Limited');
+    await expect(rows.filter({ hasText: 'Kimi Code' })).toHaveCount(1);
     await expect(rows.filter({ hasText: 'Qwen Code' })).toHaveCount(0);
     await expect(rows.filter({ hasText: 'Gemini' })).toHaveCount(0);
     await page.keyboard.press('Escape');
@@ -92,17 +89,18 @@ test.describe('admission', () => {
     await expect(state(page, 'gemini')).toHaveText('Ready', { timeout: 20_000 });
   });
 
-  test('the Basic badge\'s "See what\'s different" opens Other harnesses', async ({ page }) => {
+  test('an admitted harness is listed in the picker with no tier badge', async ({ page }) => {
     await expect(home(page)).toBeVisible();
     await openOtherHarnesses(page);
     await expect(state(page, 'kimi')).toHaveText('Ready', { timeout: 20_000 });
     await page.locator('.side-row', { hasText: 'Back to app' }).click();
     await expect(home(page)).toBeVisible();
     await openHarnessList(page);
-    await page.locator('.hp-harnesses .hp-row .hp-badge.basic').first().hover();
-    await page.getByRole('button', { name: "See what's different", exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Other agents' })).toBeVisible();
-    await expect(state(page, 'kimi')).toHaveText('Ready');
+    // nothing beside its name: a "Limited" badge there read as a usage limit next to the first-tier rows' quota
+    const kimi = page.locator('.hp-harnesses .hp-row', { hasText: 'Kimi' });
+    await expect(kimi).toHaveCount(1);
+    await expect(kimi.locator('.hp-badge')).toHaveCount(0);
+    await expect(kimi).not.toContainText('Limited');
   });
 });
 

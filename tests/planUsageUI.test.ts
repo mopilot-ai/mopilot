@@ -22,6 +22,15 @@ mock.module('../src/store/chats.ts', { namedExports: { chatFamily: () => chat.fa
 mock.module('../src/session/harness/chatAccountView.ts', {
   namedExports: { useChatAccountView: (harness: string, id: string) => ((chat.asked = [harness, id]), { account: chat.account }) },
 });
+// a basic agent's plan as main read it (its view: tests/basicUsageView.test.ts); none by default
+const basicViews: Record<string, any> = {};
+const basicRefreshes: unknown[][] = [];
+mock.module('../src/session/harness/basicUsage.ts', {
+  namedExports: {
+    useBasicUsage: (id: string) => basicViews[id] ?? null,
+    refreshBasicUsage: async (...a: unknown[]) => void basicRefreshes.push(a),
+  },
+});
 const { PlanUsage } = await import('../src/components/panels/PlanUsage.tsx');
 
 const view = (harness: string, label: string, accounts: any[]) => ({ harness, label, accounts });
@@ -175,4 +184,58 @@ test("a basic agent's chat says its plan limits are the agent's own, beside any 
     await r.unmount();
   }
   Object.assign(chat, { family: 'claude', basic: null });
+});
+
+test('a basic agent MoPilot reads shows its own meters, or why there are none, and Refresh reads it too', async () => {
+  views.claude = view('claude', 'Claude Code', []);
+  views.codex = view('codex', 'Codex', []);
+  Object.assign(chat, { family: 'acp', basic: 'kimi', account: null });
+  basicViews.kimi = { readable: true, windows: [w('5h', 38), w('Weekly', 10)], short: '62% left', status: null };
+  let r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  const group = one(r.host, '.plan-usage-harness[data-harness="kimi"]');
+  assert.equal(group.getAttribute('aria-label'), 'Kimi Code plan limits');
+  assert.equal(one(group, 'h4').textContent, 'Kimi Code');
+  assert.equal(one(group, '.plan-usage-name').textContent, 'Kimi Code');
+  assert.equal(one(group, '.plan-usage-plan').textContent, 'This chat');
+  assert.equal(group.querySelector('.plan-usage-status'), null);
+  assert.deepEqual([...group.querySelectorAll('.acct-limit, .limit-row')].length > 0, true, 'its windows are drawn as meters');
+  // no sign-in is asked for: the agent's own plan is shown
+  assert.equal(r.host.querySelector('p'), null);
+  refreshes.length = 0;
+  basicRefreshes.length = 0;
+  await act(async () => (one(r.host, 'button[aria-label="Refresh usage"]') as HTMLButtonElement).click());
+  assert.deepEqual(basicRefreshes, [['kimi', 'now']]);
+  assert.deepEqual(refreshes, [
+    ['codex', 'now'],
+    ['claude', 'now'],
+  ]);
+  await r.unmount();
+  // nothing to meter: its reason in place of the meters
+  basicViews.kimi = { readable: true, windows: [], short: null, status: { text: 'Not signed in to Kimi Code', tone: 'ok' } };
+  r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  const status = one(r.host, '.plan-usage-harness .plan-usage-status');
+  assert.deepEqual([status.textContent, status.dataset.tone], ['Not signed in to Kimi Code', 'ok']);
+  await r.unmount();
+  // a quota notice on an agent MoPilot can't read still shows its reset
+  basicViews.kimi = {
+    readable: false,
+    windows: [],
+    short: 'Out · resets in 1h',
+    status: { text: 'Out of usage · resets in 1h', tone: 'warn' },
+  };
+  r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  assert.equal(one(r.host, '.plan-usage-harness .plan-usage-status').textContent, 'Out of usage · resets in 1h');
+  await r.unmount();
+  // a chat on no basic agent reads none
+  delete basicViews.kimi;
+  Object.assign(chat, { family: 'claude', basic: null });
+  basicRefreshes.length = 0;
+  r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  await act(async () => (one(r.host, 'button[aria-label="Refresh usage"]') as HTMLButtonElement).click());
+  assert.deepEqual(basicRefreshes, []);
+  await r.unmount();
 });

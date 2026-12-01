@@ -13,6 +13,9 @@ export function MiniSettings() {
   return (
     <Group>
       <Row title="Quick Chat shortcut" desc={shortcutLabel('⌥Space')}>
+        <button className="btn-pill soft" onClick={() => native.win.mini()}>
+          Open
+        </button>
         <Toggle
           on={prefs.miniShortcut}
           onChange={async (v) => {
@@ -21,11 +24,6 @@ export function MiniSettings() {
             setPrefs({ miniShortcut: v });
           }}
         />
-      </Row>
-      <Row title="Quick Chat">
-        <button className="btn-pill soft" onClick={() => native.win.mini()}>
-          Open Quick Chat
-        </button>
       </Row>
     </Group>
   );

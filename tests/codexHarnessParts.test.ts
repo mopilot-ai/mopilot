@@ -21,6 +21,7 @@ stubStore({
   navigate: rec('navigate'),
   refreshAccountsUsage: rec('refreshUsage', Promise.resolve()),
   removeAccount: rec('remove'),
+  restartCodexIfDown: rec('restartIfDown', Promise.resolve()),
   setAutoSwitch: rec('autoSwitch'),
   setAccountPool: rec('pool'),
   setCodexMode: rec('mode'),
@@ -159,7 +160,9 @@ test('static parts, sign in, usage refresh and auto switch', async () => {
   calls.length = 0;
   P.signIn();
   await P.refreshUsage();
-  assert.deepEqual(calls, [['login'], ['refreshUsage', 'surface']]);
+  // Re-check starts its app-server again only when it is down, so a running one keeps its chats
+  await P.recheck();
+  assert.deepEqual(calls, [['login'], ['refreshUsage', 'surface'], ['restartIfDown']]);
   let pair: any;
   store.set({ accounts: { accounts: [], active: null, autoSwitch: true } });
   const r2 = await mount(h(() => ((pair = P.useAutoSwitch()), null)));

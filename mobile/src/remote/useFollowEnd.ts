@@ -387,6 +387,8 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     },
     /** Props for the ScrollView. */
     props: {
+      // a lift asks for the offset of the view it is growing into before the list's own layout has caught up (#5696): the list must not cut it to the bounds it still has
+      scrollToOverflowEnabled: true,
       // while a finger is down the chat does not scroll the view; a lift with speed leaves the view to its momentum until it stops, a lift without catches up at once
       onScrollBeginDrag: () => {
         disarm();

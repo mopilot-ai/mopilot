@@ -1,9 +1,14 @@
 // MoPilot Hosts on the relay (#2709). A Host dials out with the credential an app issued for it (`mh1.<host>.<secret>`; the
 // relay keeps only the secret's SHA-256), and the app reaches it on its host lane: the same account token on `/v1/ws?as=hostlink`,
 // under its own relay id `<device>~h`, so it never replaces the socket of the phone lane. Host frames are live only: never
-// stored, refused with `peer_offline` when the other end is not connected, and each end is told when the other comes or goes.
+// stored, refused with `peer_offline` when the other end is not connected, and each end is told when the other comes or goes. The
+// host lane also adds and removes MoMo's home links between two of the account's Hosts (homeLink.mjs).
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { encodeFrame, isPairId } from './frames.mjs';
+import { endLinksOf, linkControl, linkGone, linkPeers } from './homeLink.mjs';
+
+// what the hub calls for a home link, through the one module it already reads Host behaviour from
+export { bucketId, linkFrame, linkPair } from './homeLink.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 /** @typedef {import('./connection.mjs').Conn} Conn */
@@ -12,11 +17,12 @@ import { encodeFrame, isPairId } from './frames.mjs';
 const HOST_ID = /^h_[A-Za-z0-9_-]{16,64}$/;
 const TOKEN = /^mh1\.(h_[A-Za-z0-9_-]{16,64})\.([A-Za-z0-9_-]{43,128})$/;
 const HASH = /^[0-9a-f]{64}$/;
+const isHostId = (/** @type {unknown} */ v) => typeof v === 'string' && HOST_ID.test(v);
 /** What a host lane's relay id adds to the app's device id. */
 export const LANE_SUFFIX = '~h';
 
-/** @param {string | undefined} kind */
-export const isHostKind = (kind) => kind === 'host' || kind === 'hostlink';
+/** Live-only kinds: a Host, an app's host lane, and a MoMo home's link to another Host (homeLink.mjs). @param {string | undefined} kind */
+export const isHostKind = (kind) => kind === 'host' || kind === 'hostlink' || kind === 'homelink';
 
 /** The token a Host sends: `mh1.<host id>.<secret>`; anything else is not one. @param {string} token */
 export const isHostToken = (token) => token.startsWith('mh1.');
@@ -37,7 +43,7 @@ export const revocableId = (identity) => identity.baseDeviceId ?? identity.devic
  * @param {Identity} current @param {Identity | null} next
  */
 export function refreshed(current, next) {
-  if (!next || current.kind === 'host') return null;
+  if (!next || current.kind === 'host' || current.kind === 'homelink') return null;
   const same = current.kind === 'hostlink' ? laneOf(next) : next;
   return same.deviceId === current.deviceId && same.userId === current.userId && same.kind === current.kind ? same : null;
 }
@@ -69,9 +75,9 @@ export async function verifyHost(hub, token, address) {
   return { userId: row.userId, deviceId: row.hostId, kind: 'host', expMs: Number.MAX_SAFE_INTEGER, ip: address };
 }
 
-/** Whether a Host's credential is gone (revoked while its socket was starting). @param {Hub} hub @param {Identity} identity */
+/** Whether a Host's credential, or a home link, is gone (revoked while its socket was starting). @param {Hub} hub @param {Identity} identity */
 export async function hostGone(hub, identity) {
-  return identity.kind === 'host' && !(await hub.hosts.get(identity.deviceId));
+  return (identity.kind === 'host' && !(await hub.hosts.get(identity.deviceId))) || (await linkGone(hub, identity));
 }
 
 /**
@@ -90,6 +96,7 @@ export async function peerChanged(hub, conn, pairs, online) {
     const ip = kind === 'host' && online ? { ip: conn.identity.ip } : {};
     if (peer) await hub.send(peer, { t: 'event', ev: 'peer', pair: p.pairId, online, ...ip });
   }
+  await linkPeers(hub, conn, online);
 }
 
 /**
@@ -115,6 +122,8 @@ async function dropHost(hub, h, laneId) {
   }
   const lane = hub.conns.get(laneId);
   if (lane) await hub.send(lane, { t: 'event', ev: 'pair.removed', pair: h.pairId, reason: 'revoked' });
+  // its home links went with it in the database
+  await endLinksOf(hub, h.hostId);
 }
 
 /** An app device was revoked on mopilot.ai: the Hosts it issued lose their credentials, and its host lane is closed. @param {Hub} hub @param {{ userId: string, deviceId: string }} who */
@@ -135,7 +144,7 @@ export async function revokeLane(hub, { userId, deviceId }) {
  */
 export async function hostControl(hub, conn, m, rid, fail) {
   const { userId, deviceId, kind } = conn.identity;
-  if (kind !== 'hostlink') return void (await fail(m.t.startsWith('host.') ? 'forbidden' : 'bad_message'));
+  if (kind !== 'hostlink') return void (await fail(/^(host|homelink)\./.test(m.t) ? 'forbidden' : 'bad_message'));
   const owner = revocableId(conn.identity);
   switch (m.t) {
     case 'host.register': {
@@ -179,6 +188,13 @@ export async function hostControl(hub, conn, m, rid, fail) {
     case 'host.unboot':
       hub.boots.unregister(conn, m);
       return void (await hub.send(conn, { t: 'ok', op: 'host.unboot', rid }));
+    case 'homelink.add':
+    case 'homelink.remove': {
+      const add = m.t === 'homelink.add';
+      if (!isPairId(m.link) || (add && (!isHostId(m.home) || !isHostId(m.target) || m.home === m.target)))
+        return void (await fail('bad_message'));
+      return linkControl(hub, conn, m, rid, fail);
+    }
     case 'host.list': {
       const hosts = (await hub.hosts.ofOwner(userId, owner)).map((h) => ({
         host: h.hostId,

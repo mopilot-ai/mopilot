@@ -146,7 +146,7 @@ test('a basic harness’s permission: its own options, the first allow first, it
   };
   const c = cardOf(ask, 'Gemini');
   assert.equal(c.title, 'Gemini wants to: Edit main.py');
-  assert.deepEqual(keys(c), ['o0:Allow', 'o1:Always allow', 'deny:Deny:deny']);
+  assert.deepEqual(keys(c), ['o0:Allow once', 'o1:Allow always', 'deny:Deny:deny']);
   assert.deepEqual(answerOf(ask, 'o0', 'Gemini'), { optionId: 'yes' });
   assert.deepEqual(answerOf(ask, 'o1', 'Gemini'), { optionId: 'always' });
   assert.deepEqual(answerOf(ask, 'deny', 'Gemini'), { optionId: 'no' });

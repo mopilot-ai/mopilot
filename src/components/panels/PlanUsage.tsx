@@ -1,4 +1,4 @@
-// The side pane's plan limits (a chat on a basic agent says it keeps its own to itself): every Claude Code and Codex login with what each window has left and when it resets, the one this chat runs on and the one new chats use marked, read again when shown; the account view (useAccountView) decides what each login says.
+// The side pane's plan limits (a chat on a basic agent shows its own when MoPilot reads them, else says it keeps them to itself): every Claude Code and Codex login with what each window has left and when it resets, the one this chat runs on and the one new chats use marked, read again when shown; the account view (useAccountView) decides what each login says.
 import { useEffect } from 'react';
 import { useStore } from '../../store/core';
 import { chatBasicHarness, chatFamily } from '../../store/chats';
@@ -7,6 +7,7 @@ import { firstTierOf } from '../../harness/family';
 import { useAccountView } from '../../session/harness/useAccountView';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
 import { refreshPlanUsage } from '../../session/harness/planUsage';
+import { refreshBasicUsage, useBasicUsage } from '../../session/harness/basicUsage';
 import type { HarnessAccountView } from '../../harness/accountView';
 import { HARNESS_IDS, type UsageReason } from '../../harness/types';
 import { noteIgnored } from '../../lib/ignored';
@@ -45,12 +46,40 @@ function HarnessLimits({ view, chatAccount }: { view: HarnessAccountView; chatAc
   );
 }
 
+/** A basic agent's own plan: its meters when MoPilot reads them (docs/acp-usage.md), else that it doesn't share them. */
+function BasicLimits({ id, label }: { id: string; label: string }) {
+  const u = useBasicUsage(id);
+  if (!u?.readable && !u?.windows.length && !u?.status)
+    return (
+      <p className="plan-usage-basic" data-harness={id}>
+        {label} doesn't share its plan limits with MoPilot, so this chat's aren't shown.
+      </p>
+    );
+  return (
+    <div className="plan-usage-harness plan-usage-basic" data-harness={id} aria-label={`${label} plan limits`} role="group">
+      <h4>{label}</h4>
+      <div className="plan-usage-account" data-account={`acp:${id}`}>
+        <div className="plan-usage-who">
+          <span className="plan-usage-name">{label}</span>
+          <span className="plan-usage-plan">This chat</span>
+        </div>
+        {u.status && (
+          <span className="plan-usage-status" data-tone={u.status.tone}>
+            {u.status.text}
+          </span>
+        )}
+        <LimitMeters windows={u.windows} variant="detail" />
+      </div>
+    </div>
+  );
+}
+
 export function PlanUsage({ threadId }: { threadId: string }) {
   const views = [useAccountView('claude'), useAccountView('codex')];
   // the chat's harness and the login it runs on (one pinned or moved), as its composer popover and Status name it
   const h = useStore(() => firstTierOf(chatFamily(threadId)));
   const { account } = useChatAccountView(h ?? 'codex', threadId);
-  // a basic agent's plan is its own: none documents its limits where MoPilot can read them (docs/acp-usage.md); Claude
+  // a basic agent's plan is its own: shown only where MoPilot reads it (docs/acp-usage.md); Claude
   // Code or Codex on a machine (acp:host-claude:…) is no basic agent, and its plan is a login's like any other
   const basic = useStore(() => {
     const b = chatBasicHarness(threadId);
@@ -70,16 +99,15 @@ export function PlanUsage({ threadId }: { threadId: string }) {
           className="btn-pill icon"
           title="Refresh usage"
           aria-label="Refresh usage"
-          onClick={() => void refresh('now')}
+          onClick={() => {
+            void refresh('now');
+            if (basic) void refreshBasicUsage(basic, 'now');
+          }}
         >
           <RefreshCw size={13} />
         </button>
       </header>
-      {basicLabel && (
-        <p className="plan-usage-basic" data-harness={basic}>
-          {basicLabel} doesn't share its plan limits with MoPilot, so this chat's aren't shown.
-        </p>
-      )}
+      {basic && basicLabel && <BasicLimits id={basic} label={basicLabel} />}
       {views.some((v) => v.accounts.length) ? (
         views.map((v) => <HarnessLimits key={v.harness} view={v} chatAccount={chatAccount(v)} />)
       ) : basicLabel ? null : (

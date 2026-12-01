@@ -7,6 +7,7 @@ import { dismissMatter, localTime, snoozeMatter, zonedMidnight } from '../../sha
 import { addDays } from '../../shared/momoNotice/signals.ts';
 import { namesSender } from '../../shared/momoCore/senders.ts';
 import { createDrafter } from './momoNoticeDraft.mjs';
+import { notesAfterPass } from './momoNotesMail.mjs';
 import { fenced } from './momoNoticeFence.mjs';
 import { createHeldSweep } from './momoNoticeHeld.mjs';
 import { createReminders } from './momoNoticeReminders.mjs';
@@ -73,6 +74,8 @@ export function createMomoNotice({
   let gaps = [];
   /** @type {{ at: number, did: string[] } | null} */
   let lastPass = null;
+  /** @type {{ read: number, updated: number, summary: string } | null} the last notes pass over mail, for the apps */
+  let lastNotes = null;
 
   const drafter = createDrafter({
     store,
@@ -280,6 +283,7 @@ export function createMomoNotice({
         }
       },
     };
+    const readMails = /** @type {any[]} the mails and events read, for MoMo's notes */ ([]);
     const result = await runNoticePass(
       {
         store: noticeStore,
@@ -294,8 +298,10 @@ export function createMomoNotice({
         randomId: randomMarkerId,
         ...(first ? {} : { lastRunAt: new Date(/** @type {number} */ (store.lastRunAt())) }),
         load: async (change) => {
-          if (change.kind === 'event') return change.event.status === 'cancelled' ? null : { kind: 'event', event: change.event };
+          if (change.kind === 'event')
+            return change.event.status === 'cancelled' ? null : (readMails.push(change.event), { kind: 'event', event: change.event });
           const mail = await google_.client.getMail(change.threadId);
+          if (mail) readMails.push(mail);
           if (mail?.labels.includes('SENT'))
             await mine.learnDomains([...mail.to, ...mail.cc].map(domainOf).filter((/** @type {string} */ d) => d !== ''));
           return mail ? { kind: 'mail', mail } : null;
@@ -313,6 +319,9 @@ export function createMomoNotice({
       const ruleId = decision.decidedBy.startsWith('rule:quiet-sender:') ? decision.decidedBy.slice('rule:quiet-sender:'.length) : null;
       if (ruleId) await /** @type {any} */ (home.service('learning'))?.used?.(ruleId)?.catch?.(() => undefined);
     }
+    // what the mail says that is worth keeping goes to MoMo's notes, checked by code against each message (Function 2)
+    if (readMails.length && (await live(stamp)))
+      lastNotes = (await notesAfterPass({ home, read: readMails, model: watched, email, now, report })) ?? lastNotes;
     await mine.setLastRunAt(now());
     await settleReading(budget, mine);
     /** The version each change had when it was read, for the push's own key. */
@@ -484,7 +493,7 @@ export function createMomoNotice({
         );
       },
       cards: () => store.views(),
-      state: () => ({ mode: mode(), lastPass, gaps: [...gaps, ...reminderGapsNow()] }),
+      state: () => ({ mode: mode(), lastPass, lastNotes, gaps: [...gaps, ...reminderGapsNow()] }),
     },
   };
   return api;

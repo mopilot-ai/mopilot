@@ -33,7 +33,7 @@ export function ClaudePlugins({ bin, plugins, error }: { bin: string; plugins: C
     navigate({ name: 'home' });
   };
   return (
-    <Group title="Plugins" desc="Manage with the claude plugin command.">
+    <Group title="Plugins">
       {(error || !plugins?.length) && (
         <Row title={error ? "Couldn't read the plugins" : plugins ? 'No plugins installed' : 'Loading…'} desc={error?.message}>
           {error && (
@@ -46,7 +46,7 @@ export function ClaudePlugins({ bin, plugins, error }: { bin: string; plugins: C
       {plugins?.map((p) => (
         <Row key={p.name} title={p.name} desc={p.path ?? undefined} />
       ))}
-      <Row title="Install a plugin" desc="Add the plugin name in Terminal.">
+      <Row title="Install a plugin">
         <button className="btn-pill soft" onClick={install}>
           Install with claude plugin…
         </button>
@@ -75,7 +75,7 @@ function Hooks() {
     };
   }, []);
   return (
-    <Group title="Hooks" desc="Edit hooks in settings.json.">
+    <Group title="Hooks">
       {!state?.hooks?.length && (
         <Row
           title={
@@ -94,7 +94,7 @@ function Hooks() {
       ))}
       <Row title="settings.json" desc={state?.path.replace(/^\/Users\/[^/]+/, '~')}>
         <button className="btn-pill" disabled={!state} onClick={() => openFile(state!.path)}>
-          Open settings.json
+          Open
         </button>
       </Row>
     </Group>

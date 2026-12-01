@@ -17,7 +17,7 @@ import {
   byText,
 } from './support/other-harnesses-harness.ts';
 
-/** The button that reads exactly this ("Sign in" is also the start of "Sign in again"). */
+/** The button that reads exactly this ("Sign in" is also the start of "Switch account"). */
 const exactButton = (root: ParentNode, text: string) =>
   [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text) ?? null;
 const tab = (host: HTMLElement, t: string) => click(host.querySelector(`[data-tab=${t}]`));
@@ -35,10 +35,8 @@ test('native model catalogs reach Settings without inventing configurable option
     ],
   });
   const v = await render(h(OtherHarnesses, { harnessId: 'one' }));
-  assert.deepEqual(
-    [...v.host.querySelectorAll('.model-chip')].map((e) => e.textContent),
-    ['Alpha', 'b'],
-  );
+  assert.equal(v.host.querySelector('[data-row="Default model"] i')!.textContent, 'Alpha, b');
+  assert.equal(v.host.querySelector('select'), null, 'nothing to choose among: read only');
   await v.unmount();
 });
 
@@ -71,23 +69,31 @@ test('a basic harness has a page in the frame Codex and Claude Code share: heade
   // the header: its mark and name as the page title, its state, its version line and Re-check; no collapse control
   assert.equal(v.host.querySelector('h1')!.textContent, 'One');
   assert.match(v.host.querySelector('.harness-head-meta')!.textContent!, /^Ready/);
-  assert.ok(v.host.querySelector('.harness-head [data-badge=one]'));
   assert.equal(v.host.querySelector('.harness-head [data-version-of]')!.getAttribute('data-version-of'), 'acp:one');
   assert.equal(v.host.querySelector('[aria-expanded]'), null);
   calls.length = 0;
   await click(byText(v.host.querySelector('.harness-head')!, 'Re-check'));
   assert.deepEqual(calls, [['recheck', 'one']]);
-  // Overview: its account (signed in: sign in again), new chats, its models, what works
+  // Overview: its account (signed in: switch account), its models; new chats live in General
   assert.equal(v.host.querySelector('[data-tabs]')!.getAttribute('data-tabs'), 'overview');
   assert.deepEqual(groups(v.host), ['Account', 'Defaults']);
-  assert.ok(byText(v.host, 'Sign in again'));
-  assert.equal(v.host.querySelector('[data-row="New chats use"]')!.getAttribute('data-own'), 'acp:one');
+  assert.ok(byText(v.host, 'Switch account'));
+  assert.equal(v.host.querySelector('[data-row="New chats use"]'), null);
   assert.equal(v.host.querySelector('[data-route]')!.getAttribute('data-route'), 'acp:one');
+  const pick = () => v.host.querySelector<HTMLSelectElement>('[data-row="Default model"] select')!;
   assert.deepEqual(
-    [...v.host.querySelectorAll('.model-chip')].map((e) => e.textContent),
+    [...pick().options].map((o) => o.textContent),
     ['Alpha', 'Beta', 'c'],
   );
-  assert.equal(v.host.querySelector('[data-works]')!.getAttribute('data-inline'), 'false');
+  assert.equal(pick().value, 'a');
+  assert.equal(v.host.querySelector('.model-chip'), null, 'no chip wall');
+  // a choice is the default new chats on it start with (what the composer's picker writes)
+  calls.length = 0;
+  await act(async () => {
+    pick().value = 'b';
+    pick().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  assert.deepEqual(calls, [['prefs', { basicDefaults: { one: { config: { m: 'b' } } } }]]);
   // Extensions: the MCP servers in its own settings
   await tab(v.host, 'extensions');
   assert.deepEqual(groups(v.host), ['MCP servers']);
@@ -115,8 +121,8 @@ test('a basic harness has a page in the frame Codex and Claude Code share: heade
   await v.rerender(h(OtherHarnesses, { harnessId: 'two' }));
   assert.equal(v.host.querySelector('h1')!.textContent, 'Two');
   assert.equal(v.host.querySelector('[data-tabs]')!.getAttribute('data-tabs'), 'overview');
-  assert.equal(v.host.querySelector('[data-row="Models"] i')!.textContent, 'Listed after its first chat');
-  // dozens of models: eight, then the rest on request
+  assert.equal(v.host.querySelector('[data-row="Default model"] i')!.textContent, 'Listed after its first chat');
+  // dozens of models: one select
   const many = Array.from({ length: 11 }, (_, i) => ({ value: `m${i}`, name: `M${i}` }));
   await act(() =>
     store.setState({
@@ -125,12 +131,9 @@ test('a basic harness has a page in the frame Codex and Claude Code share: heade
       ],
     }),
   );
-  const chips = () => [...v.host.querySelectorAll('.model-chip')].map((e) => e.textContent);
-  assert.deepEqual(chips().slice(-2), ['M7', '+3 more']);
-  await click(byText(v.host, '+3 more'));
-  assert.deepEqual(chips().slice(-2), ['M10', 'Show less']);
-  await click(byText(v.host, 'Show less'));
-  assert.equal(chips().length, 9);
+  const names = () => [...v.host.querySelectorAll<HTMLOptionElement>('[data-row="Default model"] option')].map((o) => o.textContent);
+  assert.equal(names().length, 11, 'every model in one select, no "+N more"');
+  assert.equal(names().at(-1), 'M10');
   // removed: its own setup controls, to find it again
   await act(() => store.setState({ basicHarnesses: [harness({ id: 'two', label: 'Two', state: 'missing' })] }));
   assert.deepEqual(ids(v.host), ['two']);
@@ -150,9 +153,6 @@ test("a basic harness's page says what it needs: signed out, checking, can't run
   });
   const v = await render(h(OtherHarnesses, { harnessId: 's' }));
   assert.equal(v.host.querySelector('.harness-head-warn')!.textContent, 'Sign in to S first');
-  // the default though it can't run: still the choice, with what new chats start in instead
-  assert.ok(v.host.querySelector('[data-row="New chats use"]'));
-  assert.equal(v.host.querySelector('[data-works]'), null);
   // signing in is the primary action, and runs in a terminal on the page
   const btn = exactButton(v.host, 'Sign in')!;
   assert.equal(btn.className, 'btn-pill primary');
@@ -175,7 +175,6 @@ test("a basic harness's page says what it needs: signed out, checking, can't run
   await act(() => store.setState({ prefs: {}, basicHarnesses: [harness({ id: 's', label: 'S', state: 'checking' })] }));
   assert.equal(v.host.querySelectorAll('.harness-head-meta')[1].textContent, 'Checking that it can run…');
   assert.equal((byText(v.host.querySelector('.harness-head')!, 'Re-check') as HTMLButtonElement).disabled, true);
-  assert.equal(v.host.querySelector('[data-row="New chats use"]'), null, 'not offered while it cannot run');
   // a sign-in waiting on the browser
   await act(() =>
     store.setState({

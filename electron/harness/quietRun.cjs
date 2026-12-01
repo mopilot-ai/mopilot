@@ -13,6 +13,20 @@ const QUIET_TIMEOUT_MS = 10 * 60_000;
 const QUIET_ENV = { NONINTERACTIVE: '1', HOMEBREW_NO_ENV_HINTS: '1', NO_COLOR: '1', CI: '1' };
 
 /**
+ * A pipe's text as a terminal shows it: a bare newline also returns the cursor, as a TTY's line discipline would (over a
+ * pipe there is none, so each line would start where the last one ended). A `\r\n` split across chunks stays one.
+ * @returns {(text: string) => string}
+ */
+function terminalLines() {
+  let lastWasCr = false;
+  return (text) => {
+    const out = text.replace(/(?<!\r)\n/g, (_m, at) => (at === 0 && lastWasCr ? '\n' : '\r\n'));
+    if (text) lastWasCr = text.endsWith('\r');
+    return out;
+  };
+}
+
+/**
  * @param {string[]} argv
  * @param {{ cwd: string, env: Record<string, string>, timeoutMs?: number }} o
  * @param {{ onData: (d: string) => void, onExit: (e: { exitCode: number | null }) => void, onStopping?: () => void }} on
@@ -54,8 +68,10 @@ function spawnQuiet(argv, o, on, { spawn = childProcess.spawn, kill = retireGrou
     on.onData(`\r\n[stopping after ${Math.round(limit / 60_000)} minutes]\r\n`);
     stop();
   }, limit);
-  child.stdout?.on('data', (/** @type {Buffer} */ d) => on.onData(String(d)));
-  child.stderr?.on('data', (/** @type {Buffer} */ d) => on.onData(String(d)));
+  const outLines = terminalLines();
+  const errLines = terminalLines();
+  child.stdout?.on('data', (/** @type {Buffer} */ d) => on.onData(outLines(String(d))));
+  child.stderr?.on('data', (/** @type {Buffer} */ d) => on.onData(errLines(String(d))));
   child.on('error', (/** @type {Error} */ e) => {
     noteIgnored('start a package command', e);
     on.onData(`\r\n${userError(e)}\r\n`);
@@ -69,4 +85,4 @@ function spawnQuiet(argv, o, on, { spawn = childProcess.spawn, kill = retireGrou
   return { kill: stop };
 }
 
-module.exports = { spawnQuiet, QUIET_ENV, QUIET_TIMEOUT_MS };
+module.exports = { spawnQuiet, terminalLines, QUIET_ENV, QUIET_TIMEOUT_MS };

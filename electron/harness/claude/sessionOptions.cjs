@@ -9,11 +9,12 @@ const { vendorSkillOverrides, toolNamespaceNote } = require('../../plugins/contr
 const noChrome = () => ({ 'no-chrome': null });
 
 /**
- * Claude Code reads every Bash command with a bash parser first and asks the user about one it cannot read for sure, in
- * every permission mode (Full access included). Code in a heredoc is the usual cause, so every session is told how to avoid it.
+ * Claude Code reads every Bash command with a bash parser first and asks about one it cannot read for sure, in every permission
+ * mode. Full access answers that ask itself (fullAccessAsks.cjs); every other mode stops for the user. Code in a heredoc is the
+ * usual cause, so every session is told how to avoid it.
  */
 const SHELL_COMMAND_GUIDANCE = [
-  'Bash tool commands: Claude Code reads each command with a bash parser before it runs and asks the user to approve one it cannot read for sure, even in Full access (bypassPermissions). Avoid that stop:',
+  'Bash tool commands: Claude Code reads each command with a bash parser before it runs and asks the user to approve one it cannot read for sure, in every mode but Full access (bypassPermissions). Avoid that stop:',
   '- Edit files with the Edit or Write tools, not with a script piped through the shell. When a script is needed, write it to a file with the Write tool and run that file (for example `python3 -I /path/to/script.py`).',
   "- Don't put code in a heredoc, even a quoted one (`<<'EOF'`): `$(…)`, `$$`, backticks, `!` or non-ASCII characters in its body make the parser give up.",
   '- The same goes for commit messages and pull request bodies, which often hold such text: write them to a file with the Write tool and pass it with `git commit -F <file>` or `gh pr create --body-file <file>`. This takes precedence over advice to pass them, or edit files, through a heredoc.',

@@ -182,7 +182,7 @@ test('the target refuses a home that asks for more: another chat, an approval an
   ] as const)
     await assert.rejects(
       k.client.call(k.machine, method, params as any),
-      (e: any) => e.code === 'home_not_allowed' || e.code === 'machine_not_allowed',
+      (e: any) => e.code === 'machine_refused' || e.code === 'machine_not_allowed',
       method,
     );
   // a start with Full access is refused whatever this machine's own default is

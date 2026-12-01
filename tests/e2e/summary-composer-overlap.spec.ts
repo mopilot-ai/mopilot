@@ -2,8 +2,6 @@
 // e2e-covers: src/components/panels/SummaryPanel.tsx src/components/panels/SummaryActivity.tsx src/styles/app/summary-panel.css
 import { test, expect } from './fixtures/app';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 for (const family of [
   { label: 'Codex', harnesses: 'codex', acp: {} },
   { label: 'Claude Code', harnesses: 'claude', acp: {} },

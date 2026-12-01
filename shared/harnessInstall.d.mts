@@ -7,6 +7,10 @@ export interface InstallMethod {
   /** exactly what the vendor's docs say */
   command: string;
   os: InstallOs[];
+  /** a script's folder for the CLI (home as ~): searched for the CLI whether or not the installer's profile edit reaches PATH */
+  binDir?: string;
+  /** files (home as ~) the installer downloads its package into: while it runs their size is its download progress */
+  progressFiles?: string[];
   /** a tool it runs through, checked against what is on PATH */
   needs?: 'node' | 'brew';
   /** the npm package it installs */
@@ -23,11 +27,13 @@ export interface HarnessInstallInfo {
   docs: string;
 }
 
-/** What main found on the login-shell PATH; npmWritable is null when there is no npm to ask. */
+/** What main found on the login-shell PATH (and the apps installed); npmWritable is null when there is no npm to ask. */
 export interface InstallTools {
   npm: boolean;
   brew: boolean;
   npmWritable: boolean | null;
+  /** the harness kinds whose vendor desktop app is in /Applications or ~/Applications (macOS; the catalog's appBundles) */
+  apps?: string[];
 }
 
 export interface InstallLine {

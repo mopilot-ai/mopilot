@@ -7,7 +7,9 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { recordedSettings } = require('../../harness/acp/settings.cjs');
 const { SignIns } = require('../../harness/acp/signin.cjs');
 const { codexRollouts } = require('../../harness/codexRollout.cjs');
+const { refreshTools } = require('../../platform/userTools.cjs');
 const { windowMethod, windowRequest } = require('../../harness/codexApi.cjs');
+const { usageReason } = require('../../identity/contract/usageRefresh.cjs');
 
 /**
  * @param {import('electron').IpcMain} ipcMain
@@ -70,7 +72,19 @@ function register(ipcMain, deps) {
     live.acpAdmission.refresh().catch((error) => noteIgnored('check the harnesses whose binary changed', error));
     return live.acpAdmission.list();
   });
-  ipcMain.handle('acp:recheck', (_e, id) => live.acpAdmission.refresh({ force: true, only: typeof id === 'string' ? id : null }));
+  // the basic harnesses' plan usage: one harness (or every readable one) read when due for the trigger, then all of it
+  ipcMain.handle('acp:usage', async (_e, id, reason) => {
+    const usage = live.basicUsage;
+    if (!usage) return { readable: [], usage: {} };
+    const why = usageReason(reason);
+    await (typeof id === 'string' ? usage.refresh(id, why) : usage.refreshAll(why));
+    return usage.payload();
+  });
+  ipcMain.handle('acp:recheck', async (_e, id) => {
+    // a re-check looks as a new terminal would: a binary the profile's PATH reaches since launch is found
+    await refreshTools(shellEnv);
+    return live.acpAdmission.refresh({ force: true, only: typeof id === 'string' ? id : null });
+  });
   // the ACP sign-ins under way, one per harness: every window shows them pending, and Cancel stops waiting for one
   const signIns = new SignIns();
   signIns.onChange((list) => broadcastAll('acp:signIns', list));
@@ -80,7 +94,11 @@ function register(ipcMain, deps) {
   // while one waits joins it rather than opening a second login
   ipcMain.handle('acp:authenticate', async (_e, id, methodId) => {
     try {
-      await signIns.run(String(id), String(methodId), (signal) => live.acpHost.authenticate(String(id), String(methodId), signal));
+      const plan = await signIns.run(String(id), String(methodId), (signal) =>
+        live.acpHost.authenticate(String(id), String(methodId), signal),
+      );
+      // the plan the agent named (none: the account has no plan to show) is kept with the harness, whichever window asked
+      live.acpAdmission.notePlan(String(id), plan ?? null);
     } catch (e) {
       if (e?.cancelled) return { harnesses: live.acpAdmission.list(), cancelled: true };
       throw e;

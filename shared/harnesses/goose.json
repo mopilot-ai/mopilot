@@ -12,6 +12,7 @@
       {
         "via": "script",
         "command": "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
+        "binDir": "~/.local/bin",
         "os": [
           "darwin",
           "linux"

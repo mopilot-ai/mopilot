@@ -57,6 +57,16 @@ export const ROWS_MAX_GROWTH = 10;
  */
 export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[] = [
   {
+    pr: 5973,
+    rows: 2,
+    why: "Settings › a harness's Advanced › Runtime › config.toml, and All agents › Accounts & billing: rows in place of a floating link and a list-footer pill, so each page's actions sit in rows like every other setting",
+  },
+  {
+    pr: 5906,
+    rows: 1,
+    why: "Settings › Other agents › an agent's page › Account › Plan limits: read-only plan usage meters for agents whose own sign-in exposes them",
+  },
+  {
     pr: 5856,
     rows: 1,
     why: 'Settings › General › Command line tool: Install or Remove the `mopilot` command, as editors offer, shown only while cli.enabled is on (docs/command-line.md)',
@@ -74,7 +84,7 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   {
     pr: 5768,
     rows: 2,
-    why: "Settings › Harnesses › All harnesses: New chats start with (Last used or the default above) and the default's Thinking effort, the choice the owner asked for on 2026-11-26",
+    why: "Settings › General › New chats: Start new chats with (Last used or Default) and the default's Thinking effort, the choice the owner asked for on 2026-11-26",
   },
   {
     pr: 5497,

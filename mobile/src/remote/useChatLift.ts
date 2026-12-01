@@ -13,7 +13,7 @@ import {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFrameLift } from './frameLift';
-import { type LiftInput, NO_INPUT, NO_MOTION, lifted, stepLift } from './keyboardLift';
+import { type LiftInput, NO_INPUT, NO_MOTION, lifted, reassert, stepLift } from './keyboardLift';
 
 /** A flag the chat's hook keeps (following, pinned, a finger down) that the UI thread reads: read and set like a ref, and every change is told to it. */
 type Flag = { current: boolean };
@@ -75,11 +75,15 @@ export function useIosLift(): Lift {
     (p) => step(p),
     [shared, step],
   );
-  // a lift is over once the keyboard has been quiet: nothing changes then, so no reaction says so
+  // every frame of a lift: the place its last frame chose is asked for again once the layout of that frame's padding is committed (#5696), and a lift is over once the keyboard
+  // has been quiet (nothing changes then, so no reaction says so)
   const quiet = useCallback(() => {
     'worklet';
-    if (motion.value.active) step(shared.value);
-  }, [motion, shared, step]);
+    if (!motion.value.active) return;
+    const again = reassert(motion.value, input.value);
+    if (again !== null) scrollTo(animated, 0, again, false);
+    step(shared.value);
+  }, [motion, input, animated, shared, step]);
   useFrameCallback(quiet);
   // an animated ref holds the component it was attached to as its `current`, like any ref
   return { ref: animated as unknown as Lift['ref'], lift: shared, ...lift };

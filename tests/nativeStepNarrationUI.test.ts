@@ -400,7 +400,7 @@ test("StepGroup: control runs inside a mixed group, with earlier programs' bindi
   const list = el.querySelector('.step-list')!;
   assert.deepEqual(
     [...list.children].filter((x) => !x.classList.contains('control-run')).map((x) => x.querySelector('.step-text')!.textContent),
-    ['Ran ls', 'Thought', 'Called docs search', 'Pressed ⌘S in Notes', 'Ran ls', 'Thought'],
+    ['Ran ls', 'Thought', 'Used docs search', 'Pressed ⌘S in Notes', 'Ran ls', 'Thought'],
   );
   await act(async () => runs[0].querySelector<HTMLElement>('.step-row.summary > .step-row-hit')!.click());
   // the earlier program bound notes to Notes: the next ones name it; a single screenshot needs no strip

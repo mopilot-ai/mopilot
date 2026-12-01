@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-const { packageOutput } = createRequire(import.meta.url)('../electron/harness/packageOutput.cjs');
+const { packageOutput, withColumns, DEFAULT_COLUMNS } = createRequire(import.meta.url)('../electron/harness/packageOutput.cjs');
 
 test('foreground logs, Stop and actual completion share the same command owner', () => {
   const spawned: any[] = [];
@@ -21,7 +21,7 @@ test('foreground logs, Stop and actual completion share the same command owner',
   channel.resize('one', 80, 24);
   channel.spawn('one', opts, handlers);
   assert.deepEqual(spawned[0].argv, opts.command);
-  assert.deepEqual(spawned[0].options, { cwd: opts.cwd, env: opts.env });
+  assert.deepEqual(spawned[0].options, { cwd: opts.cwd, env: { ...opts.env, COLUMNS: String(DEFAULT_COLUMNS) } });
   spawned[0].events.onData('install output');
   channel.kill('one');
   channel.kill('one');
@@ -83,4 +83,21 @@ test('a reentrant replacement survives the old adapter closing synchronously and
   assert.throws(() => channel.spawn('same', opts, handlers), /old adapter failed/);
   channel.kill('same');
   assert.equal(killed, 1);
+});
+
+test('a progress bar is drawn for a view that fits it: COLUMNS is the view width, else a width narrower than any view', () => {
+  // curl -# pads every \r update to COLUMNS (79 without a terminal), so one wider than the log view wraps and stacks
+  assert.deepEqual(withColumns({ PATH: '/x' }, undefined), { PATH: '/x', COLUMNS: String(DEFAULT_COLUMNS) });
+  assert.deepEqual(withColumns(undefined, 0), { COLUMNS: String(DEFAULT_COLUMNS) });
+  assert.deepEqual(withColumns({}, 20), { COLUMNS: String(DEFAULT_COLUMNS) }, 'a view too narrow to draw in');
+  assert.deepEqual(withColumns({ COLUMNS: '5' }, 60), { COLUMNS: '59' }, 'one column spare, over the child environment');
+  assert.deepEqual(withColumns({}, 200), { COLUMNS: '79' }, 'a wide view keeps the usual bar');
+  assert.ok(DEFAULT_COLUMNS < 56);
+  let seen: any;
+  const channel = packageOutput((_argv: string[], options: any) => {
+    seen = options;
+    return { kill() {} };
+  });
+  channel.spawn('a', { command: ['x'], cols: 90 }, { onData() {}, onExit() {} });
+  assert.equal(seen.env.COLUMNS, '79');
 });

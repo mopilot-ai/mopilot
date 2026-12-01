@@ -55,6 +55,6 @@ test('what the Host said after a switch decides, and a source that names an agen
 });
 
 test('a chat that is not on a machine, and a basic agent on a machine, still say "The agent" when nothing names it', async () => {
-  assert.equal(await message('t1', null), 'The agent wants to: Run');
-  assert.equal(await message('acp:host-kimi:abc', null), 'The agent wants to: Run');
+  assert.equal(await message('t1', null), 'Allow the agent to run `ls`?');
+  assert.equal(await message('acp:host-kimi:abc', null), 'Allow the agent to run `ls`?');
 });

@@ -20,6 +20,8 @@ export default ({ momo }) => {
           case 'disallow':
             await tasks().disallowMachine(p.id);
             return { removed: true };
+          case 'machines':
+            return { machines: await tasks().listMachines() };
           case 'contract':
             return tasks().keyContract();
           case 'registered':

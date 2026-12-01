@@ -38,8 +38,11 @@ import { switchAccountLabel } from '../src/harness/chatAccountLabel.ts';
 const useEffectiveSelection=()=>({effort:globalThis.__switchSheetFixture.effort});
 const useQuickSwitch=(quiet,confirm)=>{const f=globalThis.__switchSheetFixture;f.quiet=quiet;f.confirm=confirm;return quiet&&f.quick;};
 const harnessInfo=()=>({vendor:'Anthropic'});
-const HarnessIcon=()=>null,BasicHarnessIcon=()=>null,BasicBadge=()=>null;
+const HarnessIcon=()=>null,BasicHarnessIcon=()=>null;
 const basicLabel=()=> 'Other agent';
+const isFirstTier=(k)=>!String(k).startsWith('acp:');
+const firstTierOf=(f)=>f==='acp'?null:f;
+const chatFamily=()=>'codex';
 const useControllerChanges=(chatId,target)=>globalThis.__switchSheetFixture.controls.map((l)=>l+' ['+chatId+'→'+target+']');
 `;
 const compiled = await transformWithOxc(prelude + source.slice(source.indexOf('/** What the user chose')), 'switchSheet.fragment.tsx', {
@@ -65,7 +68,6 @@ const render = (account?: string | null) =>
   renderToStaticMarkup(
     createElement(SwitchSheet, {
       threadId: 'chat',
-      from: 'codex',
       target: 'claude',
       model: { id: 'opus', label: 'Opus', efforts: ['medium'], defaultEffort: 'medium', autoMode: false },
       account,
@@ -90,7 +92,6 @@ test('the sheet says up front which effort the target model starts at', () => {
   const html = renderToStaticMarkup(
     createElement(SwitchSheet, {
       threadId: 'chat',
-      from: 'codex',
       target: 'claude',
       model: { id: 'haiku', label: 'Haiku', efforts: [], defaultEffort: null },
       onCancel() {},
@@ -105,13 +106,13 @@ test('goal, queued-message choices and stricter permissions appear only when rel
   fixture.permission = 'auto-review';
   const html = render();
   assert.match(html, /Continue the current goal/);
-  assert.match(html, /1 queued messages/);
+  assert.match(html, /1 queued message/);
   assert.match(html, /Send after switching/);
   assert.match(html, /Leave them here/);
   assert.match(html, /Ask for approval/);
   // what another session sent, or no human wrote, is not the user's to take back: it is not counted
   fixture.session.queue = [{ text: 'next' }, { text: 'wake', sideSession: { id: 'w' } }, { text: 'routine', authored: { id: 'r' } }];
-  assert.match(render(), /1 queued messages/);
+  assert.match(render(), /1 queued message/);
   fixture.session.queue = [{ text: 'wake', sideSession: { id: 'w' } }];
   assert.doesNotMatch(render(), /queued messages/);
   fixture.session.queue = [];
@@ -155,7 +156,6 @@ test('a switch with nothing at risk confirms at once with the default choices an
   const html = renderToStaticMarkup(
     createElement(SwitchSheet, {
       threadId: 'chat',
-      from: 'codex',
       target: 'claude',
       model: { id: 'opus', label: 'Opus', efforts: ['medium'], defaultEffort: 'medium', autoMode: false },
       onCancel() {},

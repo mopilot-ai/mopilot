@@ -5,9 +5,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 
-// a basic harness is admitted only with sage-mcp, which builds only on macOS
-test.skip(process.platform !== 'darwin', 'the ACP case needs a Mac');
-
 const sectionIds = (page: Page) =>
   page.locator('.summary-panel [data-rail-section]').evaluateAll((els) => els.map((el) => el.getAttribute('data-rail-section')));
 const section = (page: Page, id: string) => page.locator(`.summary-panel [data-rail-section="${id}"]`);

@@ -30,13 +30,13 @@ function createUpdateStates({ appBuild, appVersion = () => '' }) {
     const order = compareVersions(hostVersion, mine);
     return order < 0 ? 'older' : order > 0 ? 'newer' : 'differs';
   };
-  /** @type {Map<string, { state: 'running' | 'waiting' | 'failed', error: string, since: number, needsPair?: boolean, restartUnconfirmed?: boolean }>} */
+  /** @type {Map<string, { state: 'running' | 'waiting' | 'failed', error: string, since: number, needsPair?: boolean, hostMissing?: boolean, restartUnconfirmed?: boolean }>} */
   const states = new Map();
   const updates = {
     /**
      * The row's update fields for a machine whose Host says it runs `hostBuild` (made by an app of `hostVersion`): none for a Host that is current and not updating. `hostStale` is a Host Update would bring up to date (older, or of an order nobody can tell: `hostDiffers`); `hostNewer` is one Update would downgrade.
      * @param {string} id @param {string} hostBuild @param {boolean} answered whether the Host has answered at all @param {string} [hostVersion]
-     * @returns {{ hostStale?: true, hostNewer?: true, hostDiffers?: true, update?: 'running' | 'waiting' | 'failed', updateError?: string, updateNeedsPair?: true }}
+     * @returns {{ hostStale?: true, hostNewer?: true, hostDiffers?: true, update?: 'running' | 'waiting' | 'failed', updateError?: string, updateNeedsPair?: true, updateHostMissing?: true }}
      */
     rowFor(id, hostBuild, answered, hostVersion = '') {
       const here = (known ??= appBuild());
@@ -45,7 +45,8 @@ function createUpdateStates({ appBuild, appVersion = () => '' }) {
       const stale = order === 'older' || order === 'differs';
       // A current Host also clears a failed restart acknowledgment if the restart took effect.
       const last = states.get(id);
-      if (!stale && (last?.state === 'waiting' || (answered && here && last?.restartUnconfirmed))) states.delete(id);
+      // a Host found missing that answers again on this app's build was reinstalled: the failure has nothing left to say
+      if (!stale && (last?.state === 'waiting' || (answered && here && (last?.restartUnconfirmed || last?.hostMissing)))) states.delete(id);
       const now = states.get(id);
       const hostStale = {
         ...(stale && { hostStale: /** @type {const} */ (true) }),
@@ -60,6 +61,7 @@ function createUpdateStates({ appBuild, appVersion = () => '' }) {
             update: now.state,
             updateError: now.error,
             ...(now.needsPair ? { updateNeedsPair: /** @type {const} */ (true) } : {}),
+            ...(now.hostMissing ? { updateHostMissing: /** @type {const} */ (true) } : {}),
           }
         : hostStale;
     },
@@ -109,6 +111,7 @@ function createUpdateStates({ appBuild, appVersion = () => '' }) {
               error: userError(e),
               since: clock.now(),
               needsPair: e?.code === 'unknown_client' || e?.code === 'not_paired',
+              hostMissing: e?.code === 'host_missing',
               restartUnconfirmed: e?.code === RESTART_UNCONFIRMED,
             });
           }

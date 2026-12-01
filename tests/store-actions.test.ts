@@ -148,30 +148,6 @@ test('renameThread names the chat through its harness', async () => {
   assert.equal(st().toasts.at(-1)?.text, 'no rename');
 });
 
-test('renaming a switched chat renames its first native session, on the harness that holds it', async () => {
-  const { registerSemantic } = await import('../src/harness/adapters/semantics.ts');
-  const renamed: unknown[][] = [];
-  registerSemantic('claude', 'rename', ({ chatId, args }) => void renamed.push(['claude', chatId, args]));
-  registerSemantic('codex', 'rename', ({ chatId, args }) => void renamed.push(['codex', chatId, args]));
-  noteOwner('claude:s1', 'claude');
-  const seg = (harness: string, nativeId: string, start: number) => ({ harness, nativeId, start }) as any;
-  set({
-    threads: { 'claude:s1': { id: 'claude:s1', name: 'a' } as any, cx1: { id: 'cx1', name: 'b' } as any },
-    // a Claude chat now on Codex, and a Codex chat now on Claude Code
-    segments: { 'claude:s1': [seg('claude', 's1', 0), seg('codex', 'cx9', 2)], cx1: [seg('codex', 'cx1', 0), seg('claude', 's9', 1)] },
-  });
-  const asked = callsOf('run.runSemantic').length;
-  await S.renameThread('claude:s1', 'On Codex now');
-  await S.renameThread('cx1', 'On Claude now');
-  assert.deepEqual(renamed, [
-    ['claude', 'claude:s1', 'On Codex now'],
-    ['codex', 'cx1', 'On Claude now'],
-  ]);
-  assert.equal(callsOf('run.runSemantic').length, asked, 'not through the current segment');
-  assert.equal((st().threads['claude:s1'] as any).name, 'On Codex now');
-  assert.equal((st().threads.cx1 as any).name, 'On Claude now');
-});
-
 test('retiring a worktree counts the open chats past the loaded pages, and leaves one another chat still uses', async () => {
   const pages: Record<string, any> = {
     p2: { data: [{ id: 'old', cwd: '/wt/old' }, { id: 'gone', cwd: '/wt/gone' }, { id: 'nocwd' }], nextCursor: 'p3' },

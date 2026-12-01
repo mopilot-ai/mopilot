@@ -78,7 +78,6 @@ export function HarnessDownNotice({ threadId, family }: { threadId: string; fami
           <Popover anchor={sheet.el} open onClose={() => setSheet(null)} placement="top-end" className="picker">
             <SwitchSheet
               threadId={threadId}
-              from={own!}
               target={sheet.target}
               model={sheet.model}
               onCancel={() => setSheet(null)}

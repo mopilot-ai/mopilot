@@ -21,6 +21,7 @@ mock.module('../src/session/harness/basicBin.ts', { namedExports: { pickBasicBin
 mock.module('../src/session/open.ts', { namedExports: { openLink() {} } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: settingsExports });
 mock.module('../src/components/harnessPicker/badges.tsx', { namedExports: { HarnessIcon: () => null, BasicHarnessIcon: () => null } });
+mock.module('../src/components/harness/InstallSignIn.tsx', { namedExports: { InstallSignIn: () => null } });
 mock.module('../src/components/harness/InstallLines.tsx', { namedExports: { InstallLines: () => null } });
 const { InstallHarnesses } = await import('../src/components/harness/InstallHarnesses.tsx');
 

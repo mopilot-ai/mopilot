@@ -192,6 +192,16 @@
   justify-content: space-between;
   height: 48px;
 }
+.effort-head.bare,
+.effort-head.auto {
+  height: 40px;
+  align-items: center;
+}
+/* Auto has no model line: its name and the chevron share one line */
+.effort-head.auto .effort-title {
+  flex-direction: row;
+  gap: 2px;
+}
 .effort-icon-btn {
   flex: none;
   width: 32px;
@@ -241,6 +251,7 @@
   color: var(--text-3);
 }
 .effort-model-text {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

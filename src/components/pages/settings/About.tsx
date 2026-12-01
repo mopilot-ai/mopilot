@@ -209,14 +209,29 @@ async function pickCodexBin(v: string | null) {
 export function CodexRuntime() {
   const codexHome = useStore((s) => s.codexHome);
   return (
-    <Group title="Codex CLI">
+    <Group title="Runtime">
       <CodexBinaryRow />
-      <Row title="Settings folder" desc={codexHome ? abbreviateHome(codexHome) : undefined}>
+      {/* one line, the whole path on hover */}
+      <Row
+        title="Settings folder"
+        desc={
+          codexHome ? (
+            <span className="cli-line" title={codexHome}>
+              {abbreviateHome(codexHome)}
+            </span>
+          ) : undefined
+        }
+      >
         <button className="btn-pill" onClick={() => codexHome && openFile(codexHome)}>
           Open
         </button>
       </Row>
-      <Row title="Restart Codex" desc="Restart the background app server">
+      <Row title="config.toml">
+        <button className="btn-pill" disabled={!codexHome} onClick={() => codexHome && openFile(`${codexHome}/config.toml`)}>
+          Open
+        </button>
+      </Row>
+      <Row title="Restart Codex">
         <button
           className="btn-pill"
           onClick={() => native.codex.restart().then(() => location.reload(), toastFailure("Couldn't restart the Codex server"))}

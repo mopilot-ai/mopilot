@@ -1,4 +1,5 @@
 // The home's data in the shape of the view contract (shared/momoView.ts, design 1 "Always there"): the home view (state, machine, move, machines, agent problem, update), a message's delivery and a move's view, derived in one place from what the Host answered (`host.momoStatus`, `host.momoTurn`), the app's machine records and the device's own outbox. Pure: the Mac's IPC and the phone's transport call these, so the two never disagree.
+import { momoAccessOf } from './momoAccess.mjs';
 import { fixId } from './momoFixId.mjs';
 import { homeStateOf } from './momoHomeState.mjs';
 import { MOVE_STEPS, reclaimWords } from './momoMove.mjs';
@@ -132,6 +133,8 @@ export function homeView({ status, heardAt, now, machines, move = null, sources 
     update:
       state === 'needs-update' && machine?.hostBuild && machine.needBuild ? { have: machine.hostBuild, need: machine.needBuild } : null,
     agentProblem: problem,
+    // the home does not take the account's access: MoMo is paused there, with the Host's cause and the fix
+    access: momoAccessOf(/** @type {any} */ (status)?.access),
     machines: machines.map((m) => machineView(m, homeId, recommended)),
     sources,
   };

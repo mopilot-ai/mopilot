@@ -1,4 +1,4 @@
-// A harness page's header (its mark and name once, its state, its version and update, its own buttons, and a word
+// A harness page's header (HarnessHead: its mark and name once, its state, its version and update, Re-check, and a word
 // only when the installed version will not work), and the Overview tab's
 // account card: who the harness runs as, the Switch menu the profile menu shares, what is left in each window,
 // and a link to Accounts & billing. Harness-neutral: what differs comes from the harness's parts.
@@ -16,10 +16,13 @@ import { LimitMeters } from '../accounts/meters';
 import { signInHarness } from '../harnessPicker/HarnessPicker';
 import { Group } from '../pages/Settings';
 import { PARTS } from './parts';
+import { AccountHead } from './AccountHead';
 import { harnessInfo } from '../../harness/registry';
 import { versionWarning } from '../../harness/compat';
 import { HarnessVersionLine } from './HarnessVersionLine';
 import { checkHarnessUpdates, useVersionOf } from '../../harness/harnessUpdates';
+import { toastFailure } from '../../store/core';
+import { HarnessHead } from './HarnessHead';
 
 /** The page's title: the harness's mark and name, then its state, then its version line with any update. */
 export function HarnessHeader({ h }: { h: HarnessId }) {
@@ -38,24 +41,29 @@ export function HarnessHeader({ h }: { h: HarnessId }) {
   useEffect(() => {
     void checkHarnessUpdates();
   }, []);
+  // a check that fails says why where it was asked; the versions are read again with it
+  const recheck = () =>
+    void parts
+      .recheck()
+      .then(() => checkHarnessUpdates(true))
+      .catch(toastFailure(`Couldn't check ${HARNESS_LABEL[h]}`));
   return (
-    <div className="harness-head">
-      <span className="harness-head-mark">
-        <parts.Icon size={28} />
-      </span>
-      <div className="harness-head-text">
-        <h1 className="settings-title harness-head-title">{HARNESS_LABEL[h]}</h1>
-        <div className="harness-head-meta" title={st.version ? `Version ${st.version}` : undefined}>
-          <span className={`harness-dot ${phaseLabel.tone}`} />
-          {phaseLabel.text}
-        </div>
-        {error && <div className="harness-head-error">{error.split('\n')[0]}</div>}
-        {warning && <div className="harness-head-warn">{warning}</div>}
-        {/* its version and update live here, not on the All harnesses row */}
-        <HarnessVersionLine kind={h} label={HARNESS_LABEL[h]} binary={binary} />
-      </div>
-      {parts.CardAction && <parts.CardAction />}
-    </div>
+    <HarnessHead
+      mark={<parts.Icon size={28} />}
+      label={HARNESS_LABEL[h]}
+      state={phaseLabel.text}
+      tone={phaseLabel.tone}
+      stateTitle={st.version ? `Version ${st.version}` : undefined}
+      lines={
+        <>
+          {error && <div className="harness-head-error">{error.split('\n')[0]}</div>}
+          {warning && <div className="harness-head-warn">{warning}</div>}
+        </>
+      }
+      // its version and update live here, not on the All agents row
+      version={<HarnessVersionLine kind={h} label={HARNESS_LABEL[h]} binary={binary} />}
+      onRecheck={recheck}
+    />
   );
 }
 
@@ -99,36 +107,35 @@ export function AccountCard({ h }: { h: HarnessId }) {
   return (
     <Group title="Account">
       <div className="acct-card" data-account={active.key}>
-        <div className="acct-card-head">
-          <AccountAvatar account={active.account} size={36} label={avatar} />
-          <div className="acct-card-text">
-            <div className="acct-card-name">{active.name}</div>
-            <div className={`acct-card-sub acct-status ${plain ? '' : active.status.tone}`}>
-              {[active.plan, plain ? null : active.status.text].filter(Boolean).join(' · ')}
-            </div>
-          </div>
-          <span className="acct-card-actions">
-            {active.action === 'relogin' && (
-              <button className="btn-pill primary" onClick={() => chooseAccount(active.account)}>
-                Sign in again
-              </button>
-            )}
-            {active.action === 'verify' && (
-              <button className="btn-pill primary" onClick={() => verifyAccount(active.account)}>
-                {COPY.accounts.verify}
-              </button>
-            )}
-            {n > 1 ? (
-              <button ref={menu.ref} className="btn-pill" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
-                Switch <ChevronDown size={13} />
-              </button>
-            ) : (
-              <button className="btn-pill" onClick={() => addHarnessAccount(h)}>
-                Add account
-              </button>
-            )}
-          </span>
-        </div>
+        <AccountHead
+          avatar={<AccountAvatar account={active.account} size={36} label={avatar} />}
+          name={active.name}
+          sub={[active.plan, plain ? null : active.status.text].filter(Boolean).join(' · ')}
+          subTone={plain ? '' : active.status.tone}
+          actions={
+            <>
+              {active.action === 'relogin' && (
+                <button className="btn-pill primary" onClick={() => chooseAccount(active.account)}>
+                  Sign in again
+                </button>
+              )}
+              {active.action === 'verify' && (
+                <button className="btn-pill primary" onClick={() => verifyAccount(active.account)}>
+                  {COPY.accounts.verify}
+                </button>
+              )}
+              {n > 1 ? (
+                <button ref={menu.ref} className="btn-pill" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
+                  Switch <ChevronDown size={13} />
+                </button>
+              ) : (
+                <button className="btn-pill" onClick={() => addHarnessAccount(h)}>
+                  Add account
+                </button>
+              )}
+            </>
+          }
+        />
         {active.state !== 'lapsed' &&
           (active.state === 'billed' ? (
             <div className="acct-card-note">{active.status.text}</div>

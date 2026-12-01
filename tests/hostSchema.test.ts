@@ -124,6 +124,7 @@ const valid: Record<string, any> = {
   'host.pending': {},
   'host.chats': { limit: 50 },
   'host.chats.watch': {},
+  'host.native.read': { chatId: 'native:claude:00000000-0000-4000-8000-000000000001', cursor: 'o5' },
   'host.codePair.offer': { relayUrl: 'https://relay.example', token: 'tok' },
   'host.codePair.answer': { offerId: `r_${'A'.repeat(22)}`, accept: false },
   'host.codePair.cancel': { offerId: `r_${'A'.repeat(22)}` },

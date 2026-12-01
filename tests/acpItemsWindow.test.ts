@@ -24,6 +24,8 @@ test("the window applies main's items and translates nothing itself", async () =
     harnesses: async () => [],
     onSignIns() {},
     signIns: async () => ({}),
+    onUsage() {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
     turns: async (...a: any[]) => (asked.push(a), fromMain),
   };

@@ -1,4 +1,5 @@
 // The composer's usage ring opens one popover with the chat's context and the plan limits of the login its next message uses.
+import { switchTargetOf } from '../../session/switchTarget';
 import { useId, useRef } from 'react';
 import { identityKey } from '../../../shared/identityKey.mjs';
 import { MOPILOT_PLAN } from '../../harness/accounts';
@@ -59,7 +60,7 @@ export function ContextRing({
         : firstTierOf(currentFamily(s.segments[threadId], threadId)),
   );
   // a switch that waits for the next message may name the login it moves the chat to
-  const pending = useSessionField(threadId, (s) => s.pendingSwitch);
+  const pending = useSessionField(threadId, (s) => switchTargetOf(s));
   const view = useChatAccountView(servingHarness ?? 'codex', threadId, pending?.harness === servingHarness ? pending.account : null);
   const account = servingHarness ? view.account : null;
   const plan =
@@ -69,8 +70,8 @@ export function ContextRing({
     (view.windows.length || (account?.kind === 'subscription' && account.status === 'ok'))
       ? { ...view, harness: servingHarness }
       : null;
-  const hasChatTarget = !momo && (threadId || selection || machineId);
-  if (!hasChatTarget && !context && !plan) return null;
+  // a draft with no reading (a harness that reports none before its first turn) draws no ring: its panel would only say so
+  if (!context && !plan && (!threadId || momo)) return null;
   return (
     <UsageRing
       key={identityKey(

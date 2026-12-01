@@ -7,7 +7,7 @@ import { designApproval } from '../../../lib/designToolCall';
 import { permissionChoices, toolItem } from '../../../harness/acpTranslate';
 import type { AcpToolCall } from '../../../harness/requestParams';
 import { relPath } from '../../../lib/paths';
-import { Card } from './shared';
+import { Card, NO_SOURCE } from './shared';
 /**
  * A basic harness's session/request_permission, with its own options as the buttons. `host`: the chat is Claude Code or Codex on a machine, whose
  * approval says what This Mac's card says for the same tool (audit turn:T10): the Host sends the tool call, the words are the same.
@@ -39,7 +39,14 @@ export function AcpPermission({
     <Plug size={18} strokeWidth={1.6} />
   );
   const kind = files.length ? 'Edit' : command ? 'Terminal' : web ? 'Network' : 'Tool';
-  const generic = tc.title ? `${agent} wants to: ${tc.title}` : `${agent} is asking for permission`;
+  // a file edit says what it does to which file, by the path in the chat's folder (not the agent's raw tool title)
+  const fileSays =
+    item.type === 'fileChange' && files.length
+      ? `Allow ${agent} to edit ${files.length === 1 ? relPath(files[0].path, cwd) : `${files.length} files`}?`
+      : null;
+  // the same sentence on every harness: what it runs, between backticks (the full command is below)
+  const runSays = command ? `Allow ${agent === NO_SOURCE ? 'the agent' : agent} to run \`${command.split('\n')[0].slice(0, 80)}\`?` : null;
+  const generic = fileSays ?? runSays ?? (tc.title ? `${agent} wants to: ${tc.title}` : `${agent} is asking for permission`);
   const fetched = tc.kind === 'fetch' ? (tc.rawInput as { url?: unknown } | undefined)?.url : null;
   const url = typeof fetched === 'string' ? fetched : null;
   const plan = tc.kind === 'switch_mode';
@@ -50,7 +57,7 @@ export function AcpPermission({
     : plan
       ? { kind: 'Plan', message: 'Ready to start on this plan?', icon: <ListChecks size={18} strokeWidth={1.6} /> }
       : files.length
-        ? { message: `Allow ${agent} to edit ${files.length === 1 ? relPath(files[0].path, cwd) : `${files.length} files`}?` }
+        ? { message: fileSays! }
         : command
           ? { message: `Allow ${agent} to run this command?` }
           : url
@@ -66,6 +73,7 @@ export function AcpPermission({
       more={more}
       deny={deny}
     >
+      {req.params.warning && <div className="approval-cwd">{req.params.warning}</div>}
       {command && <div className="approval-cmd">{command}</div>}
       {files.length > 0 && (
         <div className="approval-diffs">

@@ -121,6 +121,15 @@ function dropStaleList(orch, chatId) {
 }
 
 /**
+ * A harness switch settled: the list is the plan of the harness the chat left, so it is not drawn above the new harness's turn.
+ * @param {any} orch the Orchestrator, or nothing before it exists @param {string} chatId
+ */
+function dropListOnSwitch(orch, chatId) {
+  if (!orch || orch.unavailable || !orch.journal.data.plans[chatId]) return;
+  orch.safely('drop the plan of the harness the chat left', () => orch.journal.change((d) => void delete d.plans[chatId]));
+}
+
+/**
  * At start no turn is running anywhere, so every list still stale belongs to a turn that is over (it was left by a version
  * before dropStaleList, or by a quit mid-turn): they are all dropped in one journal write, so a chat nobody opens again
  * does not keep its record for ever (#4927). Cost: one pass over the journal's lists, one write when any was stale.
@@ -220,4 +229,16 @@ function recapOf(journal, chatId, inputToken) {
   return w && inputToken && w.turn === inputToken ? w.recap : null;
 }
 
-module.exports = { updateTaskList, wrapUp, boxed, recapOf, listToAge, ageTaskList, dropStaleList, sweepStaleLists, MAX_STEPS, RECAP_CHARS };
+module.exports = {
+  updateTaskList,
+  wrapUp,
+  boxed,
+  recapOf,
+  listToAge,
+  ageTaskList,
+  dropStaleList,
+  dropListOnSwitch,
+  sweepStaleLists,
+  MAX_STEPS,
+  RECAP_CHARS,
+};

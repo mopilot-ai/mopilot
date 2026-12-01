@@ -164,3 +164,18 @@ test('what could not be read comes with the rows, a family and why in words with
   assert.equal('native' in (await list(h, { origin: 'native' }, 'desktop')), false);
   h.native.close();
 });
+
+test('a connection that closes while its watch waits for the chat index starts no watch: the discoverers are never told of a listener that is gone', async () => {
+  const calls: string[] = [];
+  const consumer = { demand: async () => {}, watching: () => (calls.push('watching'), () => void calls.push('stop')) };
+  const h = host([], { consumer });
+  const ends = new Set<() => void>();
+  const pending = h.made.handlers['host.chats.watch']({ native: true }, 'x', who('desktop'), () => {}, ends);
+  // the connection closes before the index is ready (what the protocol's close does: every end runs, and none is run again)
+  for (const end of [...ends]) end();
+  const answer = await pending;
+  assert.equal(answer.watching, false);
+  assert.deepEqual(calls, [], 'no listener is counted for a connection that is gone');
+  assert.equal(ends.size, 0, 'nothing is left for an end that will never run');
+  h.native.close();
+});

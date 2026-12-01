@@ -21,7 +21,7 @@ export function foldHostWorktreePath(folder) {
       part.endsWith('.worktrees') &&
       part.length > 10 &&
       !!parts[i + 1] &&
-      /^(?:[\w.-]|%[0-9a-f]{2,4})+$/i.test(parts[i + 1]) &&
+      /^(?:[\w.-]|%[0-9a-f]{2,4}|~[0-9a-f]{2})+$/i.test(parts[i + 1]) &&
       !['.', '..'].includes(parts[i + 1]),
   );
   if (at < 0) return folder;

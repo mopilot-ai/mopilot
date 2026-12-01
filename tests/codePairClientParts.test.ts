@@ -179,9 +179,21 @@ test('the app wiring: this app’s device key signs for it, the machine is liste
     key,
     enabled: () => true,
   });
-  const res = await wired.addByCode(host.code);
+  // the run's steps reach the one that started it (#5762); a second call while it runs is refused and hears none of them
+  const steps: any[] = [];
+  const stolen: any[] = [];
+  const run = wired.addByCode(host.code, (e: any) => steps.push(e));
+  assert.equal((await wired.addByCode(host.code, (e: any) => stolen.push(e))).code, 'busy');
+  const res = await run;
   host.stop();
   assert.equal(res.ok, true, JSON.stringify(res));
+  assert.deepEqual(
+    steps.map((s) => s.state),
+    ['safety', 'waiting'],
+    'the number comes before the other Mac answers',
+  );
+  assert.equal(steps[0].safety, res.safety);
+  assert.deepEqual(stolen, []);
   assert.equal(added[0].address, added[0].id);
   assert.equal(added[0].name, 'Studio');
   assert.equal(added[0].socketPath, '');

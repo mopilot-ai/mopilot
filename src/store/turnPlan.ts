@@ -40,7 +40,11 @@ export function boxPlan(
   const own = latest?.plan;
   if (own?.steps.length) return { steps: own.steps, stale: own.steered !== undefined && steeredMessages(latest!) > own.steered };
   if (agent?.items.length) return { steps: agentSteps(agent), stale: agent.stale };
-  for (let i = turns.length - 2; i >= 0; i--) {
+  // a plan from before a harness switch is the plan of the harness it left: the divider's turn is where this segment's turns start
+  const segment = turns.findLastIndex((t) =>
+    t.items.some((i) => (i as { type: string; kind?: string }).type === 'statusNote' && (i as { kind?: string }).kind === 'switch'),
+  );
+  for (let i = turns.length - 2; i >= Math.max(segment, 0); i--) {
     const steps = turns[i].plan?.steps;
     if (steps?.length) return { steps, stale: userSpoke(turns.slice(i + 1), delivered) };
   }

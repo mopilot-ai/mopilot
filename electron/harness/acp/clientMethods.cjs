@@ -21,6 +21,10 @@ function isSageToolCall(toolCall, serverName) {
 
 const SERVER_AT_START = /^(?:mcp__)?(sage_[0-9a-f]{12})(?:__|[/.:])/;
 const SERVER_AT_END = /\((sage_[0-9a-f]{12}) MCP Server\)$/;
+// `agy acp` (Antigravity 1.5.18): the tool's name is mcp_<server>_<tool>, its title "Run mcp_<server>_<tool>". The whole
+// string must be that one name, since "Run …" is also how a command is titled and text after the name could be one
+const AGY_NAME = /^mcp_(sage_[0-9a-f]{12})_[A-Za-z][A-Za-z0-9_-]*$/;
+const AGY_TITLE = /^Run mcp_(sage_[0-9a-f]{12})_[A-Za-z][A-Za-z0-9_-]*$/;
 
 /**
  * Every MoPilot tool server a tool call names, where harnesses put an MCP tool's name (title or _meta).
@@ -31,6 +35,9 @@ const SERVER_AT_END = /\((sage_[0-9a-f]{12}) MCP Server\)$/;
 function sageServersCalled(toolCall) {
   const found = new Set();
   if (!toolCall || NOT_SAGE_KINDS.has(toolCall.kind)) return found;
+  // the tool name Antigravity adds beside the title, read in its own form only
+  const agy = typeof toolCall.name === 'string' ? AGY_NAME.exec(toolCall.name) : null;
+  if (agy) found.add(agy[1]);
   const names = [toolCall.title];
   const meta = toolCall._meta;
   if (meta && typeof meta === 'object')
@@ -40,7 +47,7 @@ function sageServersCalled(toolCall) {
     }
   for (const t of names) {
     if (typeof t !== 'string') continue;
-    const m = SERVER_AT_START.exec(t) ?? SERVER_AT_END.exec(t);
+    const m = SERVER_AT_START.exec(t) ?? SERVER_AT_END.exec(t) ?? AGY_TITLE.exec(t) ?? AGY_NAME.exec(t);
     if (m) found.add(m[1]);
   }
   return found;

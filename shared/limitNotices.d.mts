@@ -5,3 +5,4 @@ export function limitNoteHome<T>(
   item: T,
 ): { turnId: string; item: T };
 export function coalesceLimitNotes<T extends { id: string; items: readonly unknown[] }>(turns: T[]): T[];
+export function isActiveLimitNote(turns: readonly { id: string; items?: readonly unknown[] }[] | null | undefined, itemId: string): boolean;

@@ -37,9 +37,11 @@ test('harness pages: three sections, accounts only link to Accounts & billing', 
   await page.locator('.side-row', { hasText: 'Codex' }).first().click();
   const tabs = page.locator('.settings-tabs');
   await expect(tabs.locator('button')).toHaveText(['Overview', 'Extensions', 'Advanced']);
-  // models, instructions and memory are on the Overview, with the way to accounts
+  // models, instructions and memory are on the Overview, with the account card that leads to accounts
   await expect(page.locator('.settings-group-title', { hasText: /^Memory and instructions$/ })).toBeVisible();
-  await page.getByRole('main').getByRole('button', { name: 'Accounts & billing' }).click();
+  // the default for new chats lives in General, and the page has no "Pay with" echo of Accounts & billing
+  await expect(page.locator('.settings-row', { hasText: /New chats use|Pay with/ })).toHaveCount(0);
+  await page.getByRole('main').getByRole('button', { name: 'Manage accounts' }).first().click();
   await expect(page.locator('.settings-title')).toHaveText('Accounts & billing');
   await expect(page.locator('.provider-head')).toContainText(['MoPilot', 'Anthropic', 'OpenAI']);
 
@@ -47,7 +49,7 @@ test('harness pages: three sections, accounts only link to Accounts & billing', 
   // chats in MoPilot use the permission menu in the message box
   await page.locator('.side-row', { hasText: 'Codex' }).first().click();
   await tabs.getByText('Advanced').click();
-  await expect(page.getByRole('button', { name: 'Open config.toml' })).toBeVisible();
+  await expect(page.locator('.settings-row', { hasText: 'config.toml' }).getByRole('button', { name: 'Open', exact: true })).toBeVisible();
   await expect(page.locator('.settings-row', { hasText: /Approval policy|Sandbox settings/ })).toHaveCount(0);
 
   await page.locator('.side-row', { hasText: 'Claude Code' }).click();

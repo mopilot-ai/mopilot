@@ -260,6 +260,9 @@ test('opencode: the two agents MoPilot adds come only through its process config
   const config = JSON.parse(q.env.OPENCODE_CONFIG_CONTENT);
   assert.equal(config.share, 'disabled');
   assert.deepEqual(Object.keys(config.agent), ['mopilot-ask', 'mopilot-full']);
+  // a new chat opens on the Ask row, not on build's own settings (#5937; Kilo does the same)
+  assert.equal(config.default_agent, 'mopilot-ask');
+  assert.equal(q.permissionModes[config.default_agent], 'default');
   for (const a of Object.values(config.agent) as any[]) assert.equal(a.mode, 'primary');
   assert.deepEqual(config.agent['mopilot-ask'].permission, { edit: 'ask', bash: 'ask', webfetch: 'ask' });
   assert.ok(Object.values(config.agent['mopilot-full'].permission).every((p) => p === 'allow'));

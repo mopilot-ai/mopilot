@@ -79,3 +79,13 @@ export function stepLift(m: LiftMotion, input: LiftInput, p: number, now: number
     return { motion: { ...m, active: false, engaged: false, seq: input.seq, endedAt: now }, to: null };
   return { motion: m, to: null };
 }
+
+/**
+ * The offset to ask for again at the start of a frame while a lift moves the reader: where its last frame took the view (#5696). The native view can move the offset when it
+ * commits the layout of the frame's padding, a moment after the scroll was asked for (on the device the first frame trailed the composer by up to 19 pt), so the place the lift
+ * chose is asked for once more after that commit. Nothing for a lift that moves no one, a finger, a pinned message, or no lift at all.
+ */
+export function reassert(m: LiftMotion, input: LiftInput): number | null {
+  'worklet';
+  return m.active && m.engaged && !input.pinned && !input.touching ? m.last : null;
+}

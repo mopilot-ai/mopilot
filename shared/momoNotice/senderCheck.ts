@@ -1,6 +1,6 @@
 // The sender check before a tell-now about money or credentials: whether Gmail's own Authentication-Results header says the From domain passed DMARC.
 import { header } from './preChecks.ts';
-import { cleanText } from './signals.ts';
+import { cleanText, straightQuotes } from './signals.ts';
 import type { MailMessage } from './types.d.ts';
 
 /*
@@ -40,14 +40,14 @@ export function parseAuthResults(value: string): AuthResult | undefined {
 
 /** The domain of a `From` header, or null when it holds not exactly one address. */
 export function fromDomain(from: string): string | null {
-  const addresses = from.match(/[^\s<>,"';]+@[^\s<>,"';]+/g) ?? [];
+  const addresses = straightQuotes(from).match(/[^\s<>,"';]+@[^\s<>,"';]+/g) ?? [];
   if (addresses.length !== 1) return null;
   return addresses[0].slice(addresses[0].lastIndexOf('@') + 1).toLowerCase();
 }
 
 /** The one address of a `From` header, lower case, or null when it holds not exactly one. */
 export function fromAddress(from: string): string | null {
-  const addresses = from.match(/[^\s<>,"';]+@[^\s<>,"';]+/g) ?? [];
+  const addresses = straightQuotes(from).match(/[^\s<>,"';]+@[^\s<>,"';]+/g) ?? [];
   return addresses.length === 1 ? addresses[0].toLowerCase() : null;
 }
 

@@ -190,6 +190,15 @@ function parseHome(h: Rec) {
       isRec(h.agentProblem) && fix(h.agentProblem.fix)
         ? { ...h.agentProblem, agent: str(h.agentProblem.agent), fix: fix(h.agentProblem.fix) }
         : null,
+    // only a home that says it (an older home sends none): an access problem in its shape, else none
+    ...('access' in h
+      ? {
+          access:
+            isRec(h.access) && typeof h.access.code === 'string' && typeof h.access.cause === 'string'
+              ? { code: h.access.code, cause: h.access.cause, fix: fix(h.access.fix) }
+              : null,
+        }
+      : {}),
     machines: rows(h.machines, 'machineId').map((m) => ({
       ...m,
       name: str(m.name, str(m.machineId)),
@@ -227,6 +236,16 @@ export function parseView(raw: unknown): MomoView | null {
       dailyCap: num(s.dailyCap, 6),
       previews: s.previews === true,
     },
+    // the machines MoMo may use (#5474): only a home that says lists them
+    ...(Array.isArray(raw.linkedMachines)
+      ? {
+          linkedMachines: rows(raw.linkedMachines, 'machineId').map((m) => ({
+            machineId: m.machineId,
+            name: str(m.name, str(m.machineId)),
+            needsAllow: m.needsAllow === true,
+          })),
+        }
+      : {}),
     problems: rows(raw.problems)
       .filter((p) => fix(p.fix))
       .map((p) => (Array.isArray(p.also) ? { ...p, also: p.also.filter(fix) } : p)),

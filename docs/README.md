@@ -42,6 +42,7 @@ Start with the [README](../README.md) for what MoPilot is, then the guide for wh
 
 ## Hosts and the phone
 
+- [MoMo](momo.md): the personal assistant, its home, sources, notices, notes, tasks and gate, with what has landed;
 - [Host](host.md): run a chat on another machine; [sign-in](host-signin.md), threat model,
   [update authentication](host-update-authentication.md) and [trust recovery](host-trust-recovery.md).
 - [Phone client](../mobile/README.md), [relay](../relay/README.md) and [self-hosting the relay](mobile-remote/self-hosting.md).

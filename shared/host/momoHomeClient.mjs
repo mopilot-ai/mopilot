@@ -3,8 +3,8 @@ import { climbFloor, EPOCH_MAX, leaseWins } from './momoHomeSafety.mjs';
 
 /** The first Host app version that could hold a home at all (the one the home record first shipped in): an older version holds none, so a Host that old and with no look is a definite "no home". A build id has no order, so only a release version is read (the registry's `hostAppVersion`). */
 export const FIRST_HOME_VERSION = '0.4.60';
-/** The oldest Host release a client lets hold a home: every start says it (`minVersion`) and a Host older than it refuses with `host_too_old` (#5626), whatever the client made of its version. The first release with the signed-entitlement gate a home's grant goes through (#5506); raise it when a home needs more of its Host. */
-export const HOME_MIN_HOST_VERSION = '0.4.67';
+/** The oldest Host release a client lets hold a home: every start says it (`minVersion`) and a Host older than it refuses with `host_too_old` (#5626), whatever the client made of its version. 0.4.94 is the first release a home works on: its Host runs MoMo's messages in the workspace it pins (#5836; an older Host refuses every one), trusts the account service's entitlement key (#5811) and checks this minimum itself (#5626). Raise it when a home needs more of its Host. */
+export const HOME_MIN_HOST_VERSION = '0.4.94';
 /** The oldest Host release this client asks for: `HOME_MIN_HOST_VERSION`, but never newer than the version of the app asking, whose own Host archives record that version (a checkout records its package version, older than any release). @param {unknown} ownVersion */
 export const homeMinFor = (ownVersion) =>
   olderRelease(ownVersion, HOME_MIN_HOST_VERSION) ? /** @type {string} */ (ownVersion) : HOME_MIN_HOST_VERSION;

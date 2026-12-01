@@ -23,6 +23,8 @@ const INCOMING = '$HOME/.mopilot-host/incoming';
 /** How long the live status question may take. An automatic update requires a fresh answer. */
 const STATUS_MS = 5000;
 const deferUpdate = () => Object.assign(new Error('The Host is not ready for an automatic update.'), { code: UPDATE_DEFERRED });
+/** What a machine whose Host is not where the app installed it is told (the row offers Reinstall Host). */
+const HOST_MISSING = 'MoPilot’s Host is not where this app installed it on this machine.';
 const manualUpdateNeeded = () => new Error('This Host needs a manual update. Choose Try again on this machine’s row.');
 const invalidatedUpdate = () =>
   Object.assign(new Error('The machine or signing key changed during the update. Check the machine and try again.'), {
@@ -83,7 +85,15 @@ function createHostUpdater({ channel, registry, bundle, identity, isCurrent, isO
           code: RESTART_UNCONFIRMED,
         },
       );
-    if (r.code !== 0) throw new Error([r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n') || 'The command failed.');
+    const said = [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n');
+    // the Host's own command is not where the app installed it (moved, deleted, or a Host run from elsewhere): said as such, with its fix (#5840)
+    if (
+      r.code !== 0 &&
+      command.includes(HOST_CLI) &&
+      (r.code === 127 || /Cannot find module|command not found|No such file or directory/.test(said))
+    )
+      throw Object.assign(new Error(HOST_MISSING), { code: 'host_missing' });
+    if (r.code !== 0) throw new Error(said || 'The command failed.');
     return r.stdout.trim();
   }
   const updater = {

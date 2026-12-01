@@ -153,7 +153,7 @@ export type SessionEvent =
   | { kind: 'resumed' }
   | { kind: 'finished'; report: string }
   | { kind: 'failed'; signal?: unknown; message?: string }
-  | { kind: 'lost'; reason: 'machine_restarted' | 'session_gone' };
+  | { kind: 'lost'; reason: 'machine_restarted' | 'session_gone' | 'home_moved' };
 
 export interface MachinePort {
   list(): Promise<MachineInfo[]>;

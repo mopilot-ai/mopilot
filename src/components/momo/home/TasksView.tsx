@@ -2,6 +2,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { navigate } from '../../../store/panes';
 import { groupMomoTasks, type MomoMachineView, type MomoTaskView } from '../../../../shared/momoView';
+import { useAllowMachine } from './AllowMachine';
 import { clock, minutesSince } from './homeCopy';
 import { Confirm } from './Confirm';
 import { Refusal } from './Refusal';
@@ -21,6 +22,7 @@ const GROUP_LABEL: Record<string, string> = {
 /** The one-click fixes a failure offers, by its code (design section 4, "When it fails"). */
 function Fixes({ t, machines }: { t: MomoTaskView; machines: MomoMachineView[] }) {
   const { act, busy, failed } = useMomoAct();
+  const allow = useAllowMachine(t.id, t.where.machine.name);
   const f = t.failure;
   if (!f) return null;
   const elsewhere = machines.find((m) => m.status === 'online' && m.machineId !== t.where.machine.machineId);
@@ -43,7 +45,13 @@ function Fixes({ t, machines }: { t: MomoTaskView; machines: MomoMachineView[] }
     </button>
   ) : null;
   const fix = (label: string, id: string) => (
-    <button type="button" key="fix" className={styles.primary} disabled={busy} onClick={() => void act({ type: 'fix.run', id })}>
+    <button
+      type="button"
+      key="fix"
+      className={styles.primary}
+      disabled={busy || allow.busy}
+      onClick={() => allow.take(id) || void act({ type: 'fix.run', id })}
+    >
       {label}
     </button>
   );
@@ -56,6 +64,7 @@ function Fixes({ t, machines }: { t: MomoTaskView; machines: MomoMachineView[] }
         {f.message}
       </p>
       <div className={styles.actions}>{buttons}</div>
+      {allow.dialog}
       <Refusal failed={failed} />
     </>
   );

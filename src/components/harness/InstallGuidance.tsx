@@ -18,13 +18,8 @@ export function InstallGuidance({
   const info = harnessInfo(item.kind);
   return (
     <>
-      {info ? (
-        info.dataNotes.map((note) => (
-          <p className="settings-lead" key={note}>
-            {note}
-          </p>
-        ))
-      ) : (
+      {/* the card names the harness and how to get it; how MoPilot runs it (its notes) is for the docs */}
+      {!info && (
         <p className="settings-lead">Install instructions aren't available for {item.label}. Set its location if you already have it.</p>
       )}
       {children}

@@ -27,8 +27,7 @@ const { CARRY_CODES } = require('../../../shared/host/codeCarry.mjs');
 const { CODE_CODES } = require('../../../shared/host/codeTransfer.mjs');
 const { remoteChatsFor, remoteSendFor, devApprovalMs, laneOf, keepAgent, kindOfChat } = require('../../host/wiring.cjs');
 const { queueItem } = require('../../session/queueItem.cjs');
-const { attachMomoHome } = require('../../momo/homeService.cjs');
-const { sayHello } = require('../../host/helloFirst.cjs');
+const { momoHomeWiring } = require('../momoHomeWiring.cjs');
 const { createMachineChatStart } = require('../../host/machineChatStart.cjs');
 const { machineSideChat } = require('../../host/machineSideChat.cjs');
 const { sideChatUuid } = require('../../../shared/host/sideChats.mjs');
@@ -40,7 +39,6 @@ const { registerOwnerPolicy } = require('./hostOwnerPolicy.cjs');
 const { registerHostFolders } = require('./hostFolders.cjs');
 const { registerOrgAccess } = require('./hostOrgAccess.cjs');
 const { registerHostCloud } = require('./hostCloud.cjs');
-const { createRelayPaths, relayUrl } = require('../../host/relayPaths.cjs');
 const { createHostPhone, phonePlan } = require('../hostPhone.cjs');
 const { ProjectsStore } = require('../../platform/projects.cjs');
 // refusals the window shows as they are: not worth a line in the ignored-error log
@@ -101,6 +99,7 @@ function register(
   const apiKeys = { forHarness: (/** @type {string} */ h) => keys().forHarness(h), hasFor: (/** @type {string} */ h) => keys().hasFor(h) };
   let /** @type {ReturnType<typeof createMachines> | null} */ machines = null;
   let /** @type {(() => void) | null} */ stopHome = null;
+  const momoHome = momoHomeWiring(); // MoMo's home, and the relay paths (made there) it allows other machines over
   let /** @type {ReturnType<typeof createContinueAssembly> | null} */ continuing = null;
   // the continue service is made on the first continue, or when a machine answers (a chat may have been continued without it): only once the gate is open
   const continueService = () => {
@@ -178,12 +177,7 @@ function register(
       // the organization's lease goes before a key (registered below, once `handle` exists; read only when a message goes out)
       orgAccess: { lend: (host, harness) => orgAccess.lend(host, harness), covers: (harness) => orgAccess.covers(harness) },
       // machines reachable from any network: through the relay, on the account's relay token (electron/host/relayPaths.cjs)
-      relay: createRelayPaths({
-        dir: d.app.getPath('userData'),
-        url: relayUrl,
-        live: d.live,
-        safeStorage: safeStorage ?? require('electron').safeStorage,
-      }),
+      relay: momoHome.relayPaths(d, safeStorage ?? require('electron').safeStorage),
       // a sign-in link is the machine's output: signin.cjs lets only a plain https page through
       openExternal: (url) => d.shell.openExternal(url),
       onSignin: (view) => d.broadcastAll('host:signin', view),
@@ -199,8 +193,7 @@ function register(
       },
     }));
     if (first)
-      stopHome = attachMomoHome(made, d, {
-        hello: sayHello,
+      stopHome = momoHome.attach(made, d, {
         wake: wakeMachine,
         safeStorage: safeStorage ?? require('electron').safeStorage,
       });

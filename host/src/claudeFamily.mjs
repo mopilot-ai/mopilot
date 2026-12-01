@@ -10,10 +10,12 @@ import { createTurnBridge } from './turnBridge.mjs';
 import { withOpener } from './opener.mjs';
 import { withKeyHelper } from './orgKeyHelper.mjs';
 import { clampToCeiling } from '../../shared/host/policy.mjs';
+import { claudeRead } from './native/claudeRead.mjs';
 
 const require = createRequire(import.meta.url);
 const { createClaudeHarness } = require('../../electron/harness/claude/index.cjs');
 const { ClaudeAdapter } = require('../../electron/harness/claude/adapter.cjs');
+const { createClaudeNativeSessions } = require('../../electron/harness/claude/nativeSessions.cjs');
 const { adapterSettings } = require('../../electron/session/adapterSettings.cjs');
 const { heldOf } = require('../../electron/session/goalHeld.cjs');
 const { traitsOf } = require('../../electron/harness/family.cjs');
@@ -58,7 +60,7 @@ export function spawnClaudeCode(o, stderr) {
  * @param {{ envFor: (harness: string) => Record<string, string>, hasOrg?: (harness: string) => boolean, orgLease?: (harness: string) => { identity: string, expiresAt: number } | null, onChange?: (fn: (harness: string, change?: string) => void) => unknown } | null} [o.leases] the key the app lent for Claude Code (./credentialLease.mjs): each CLI started gets it in its environment, which Claude Code ranks above this Host's own sign-in
  * @param {ReturnType<typeof import('./orgKeyHelper.mjs').createOrgKeyHelper> | null} [o.orgKey] the key helper a CLI asks for its organization lease through; without it a lease is not used by Claude Code
  * @param {ReturnType<typeof import('./ownCredentials.mjs').createOwnRuns> | null} [o.ownRuns] the chats started to run on the Host's own sign-in (a scheduled run): their CLI never gets a lent key or lease
- * @returns {((ctx: import('./sessions.mjs').FamilyContext) => { claudeTurns: any, claude: any, loginRefused: () => boolean, loginWorks: () => void, goal: (p: { chatId: string, action: string, human?: boolean }) => Promise<unknown>, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, prepare: (key: string, cwd?: string, check?: () => void) => Promise<void>, close: () => Promise<unknown>, signedOut: () => void }) & { signedOut: (harness: string) => void, signedIn: (harness: string) => void, catalog: (cwd?: string) => Promise<any> }}
+ * @returns {((ctx: import('./sessions.mjs').FamilyContext) => { claudeTurns: any, claude: any, loginRefused: () => boolean, loginWorks: () => void, goal: (p: { chatId: string, action: string, human?: boolean }) => Promise<unknown>, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, prepare: (key: string, cwd?: string, check?: () => void) => Promise<void>, close: () => Promise<unknown>, signedOut: () => void }) & { signedOut: (harness: string) => void, signedIn: (harness: string) => void, catalog: (cwd?: string) => Promise<any>, nativeSessions: ReturnType<typeof createClaudeNativeSessions> & { read: ReturnType<typeof claudeRead> } }}
  */
 export function createClaudeFamily({ sdk, tools = null, leases = null, orgKey = null, ownRuns = null } = {}) {
   /** The family built for the Host's sessions, once it is: a sign-out tells it. @type {{ signedOut: () => void, loginWorks: () => void, catalog: (cwd?: string) => Promise<any> } | null} */
@@ -94,7 +96,8 @@ export function createClaudeFamily({ sdk, tools = null, leases = null, orgKey = 
         stderr,
       );
     };
-    const claude = createClaudeHarness({ sdk, spawn });
+    // a new chat's session is marked as MoPilot's (electron/harness/claude/ownSessions.cjs): never one of this machine's native sessions
+    const claude = createClaudeHarness({ sdk, spawn, markOwn: true });
     // without a peer check on this machine there are no tools (`status` says so); the registry and sessions are the Host's own
     if (tools?.available) claude.setTools({ registry: tools.registry, sessions: tools.sessions });
     const bridge = createTurnBridge({
@@ -292,6 +295,10 @@ export function createClaudeFamily({ sdk, tools = null, leases = null, orgKey = 
     if (harness === 'claude') current?.signedOut();
   };
   /** Claude Code's commands and skills for a folder; rejects before the Host's sessions have built the family. @param {string} [cwd] */
+  // the sessions a person started with Claude Code outside MoPilot (#5576, Phase 4): found from the CLI's own files, titled by the head of each transcript, with no session of this Host started and no SDK call
+  const native = createClaudeNativeSessions();
+  // and reads one's transcript a page at a time, read-only, only when a client that may see it asks (./native/claudeRead.mjs)
+  make.nativeSessions = Object.assign(native, { read: claudeRead(native) });
   make.catalog = (cwd) => (current ? current.catalog(cwd) : Promise.reject(new Error('Claude Code has not started.')));
   /** Claude Code was signed in on this Host: a failed turn's mark on the old login is over. @param {string} harness */
   make.signedIn = (harness) => {

@@ -17,6 +17,8 @@ export const CONTROLLER_ALLOWED = Object.freeze([
   'host.toolResult',
   'host.chats',
   'host.chats.watch',
+  // a page of a native session's transcript (#5576): a controller sees native rows (chatScope SEES_NATIVE), so it may open one read-only
+  'host.native.read',
   'host.gitBranches',
   'host.gitSwitch',
   'host.gitTurnDiff',

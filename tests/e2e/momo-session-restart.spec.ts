@@ -6,9 +6,6 @@ import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { goToMomoView, momoChat, momoSetupDone, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({ harnesses: 'claude', env: { MOPILOT_MOMO_DEV: '1', FAKE_CLAUDE_STRICT_RESUME: '1' }, seed: momoSetupDone });
 
 test('a MoMo chat no message ever started is replaced after a restart, and the next message is answered', async ({ page, harness }) => {

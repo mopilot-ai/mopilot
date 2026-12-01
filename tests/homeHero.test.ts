@@ -89,12 +89,14 @@ test('without a project the title is a plain prompt; temporary chats say so', as
   await act(() => m.root.unmount());
 });
 
-test('with only a basic harness it offers to set up Codex or Claude Code', async () => {
+test('with only a basic harness it offers to add Codex or Claude Code', async () => {
   target = null;
   state = { codex: false, claude: false, basicHarnesses: ['kimi'] };
   const m = await mount();
   const link = m.host.querySelector('.home-setup button.text-link') as HTMLElement;
-  assert.equal(link.textContent, 'Set up Codex or Claude Code');
+  assert.equal(link.textContent, 'Add Codex or Claude Code');
+  // a hint, not a warning: the agent that works is not called less than the others
+  assert.equal(m.host.querySelector('.home-setup')!.textContent, 'Add Codex or Claude Code for goals.');
   await act(() => link.click());
   assert.deepEqual(opened, ['welcome']);
   await act(() => m.root.unmount());

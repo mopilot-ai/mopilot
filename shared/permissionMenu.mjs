@@ -44,6 +44,17 @@ const NATIVE = {
   },
 };
 
+/**
+ * MoPilot's own sentence for each permission row, for a harness whose own description of the mode it maps onto may not
+ * be true (agy's auto says it asks before irreversible actions; it runs them). Harness-neutral: no tool names.
+ */
+export const PERMISSION_STANDARD = {
+  'read-only': 'Reads only; makes no changes',
+  default: 'Asks before edits and commands',
+  'auto-review': 'Safe actions run; risky ones ask',
+  'full-access': 'Runs everything without asking',
+};
+
 const LEARN_MORE = {
   codex: 'https://developers.openai.com/codex/security',
   claude: 'https://docs.claude.com/en/docs/claude-code/iam',
@@ -57,9 +68,9 @@ export function permissionMenu(h) {
   };
 }
 
-/** The Full access banner's body, for the harness the chat runs on. */
-export function fullAccessBannerText(h) {
-  return `${HARNESS_LABEL[h]} can edit any file, run commands with internet access, and read and interact with websites without your approval. This increases the risk of data loss, exposed information, and unexpected changes.`;
+/** The Full access banner's body, for the harness the chat runs on (`label`: a basic harness's own name). */
+export function fullAccessBannerText(h, label = HARNESS_LABEL[h]) {
+  return `${label} can edit any file, run commands with internet access, and read and interact with websites without your approval. This increases the risk of data loss, exposed information, and unexpected changes.`;
 }
 
 export const permissionLearnMore = (h) => LEARN_MORE[h];

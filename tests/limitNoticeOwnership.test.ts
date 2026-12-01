@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { loadStore, resetAll, impl } from './support/store-harness.ts';
 import { ClaudeTranslator, buildTurns } from './support/claude-translate.ts';
 import { subagentItems } from './support/claude-translate.ts';
-import { coalesceLimitNotes, limitNoteHome } from '../shared/limitNotices.mjs';
+import { coalesceLimitNotes, isActiveLimitNote, limitNoteHome } from '../shared/limitNotices.mjs';
 import { claudeLimitNotifications } from './fixtures/claude-limit-notifications.mjs';
 
 const { store: S, resetState } = await loadStore();
@@ -152,4 +152,44 @@ test('upstream errors and nonempty synthetic messages never impersonate successf
       1,
     );
   }
+});
+
+test('isActiveLimitNote identifies only the latest unresolved limit episode', () => {
+  const limit = (nid: string) => ({ type: 'statusNote', kind: 'limit', id: nid, text: 'Limit' });
+  assert.equal(isActiveLimitNote(undefined, 'l1'), true);
+  assert.equal(isActiveLimitNote([], 'l1'), true);
+  assert.equal(
+    isActiveLimitNote([{ id: 't1', items: [limit('l1'), { type: 'hookPrompt' }, { type: 'agentMessage', synthetic: true }] }], 'l1'),
+    true,
+  );
+  assert.equal(
+    isActiveLimitNote(
+      [
+        { id: 't1', items: [limit('l1')] },
+        { id: 't2', items: [limit('l2')] },
+      ],
+      'l1',
+    ),
+    false,
+  );
+  assert.equal(
+    isActiveLimitNote(
+      [
+        { id: 't1', items: [limit('l1')] },
+        { id: 't2', items: [limit('l2')] },
+      ],
+      'l2',
+    ),
+    true,
+  );
+  for (const recovery of [
+    { type: 'agentMessage', id: 'a1', text: 'ok' },
+    { type: 'userMessage', id: 'u1' },
+    { type: 'statusNote', kind: 'switch', id: 's1' },
+    { type: 'statusNote', kind: 'account', id: 'ac1' },
+    { type: 'statusNote', kind: 'model', id: 'm1' },
+  ]) {
+    assert.equal(isActiveLimitNote([{ id: 't1', items: [limit('l1'), recovery] }], 'l1'), false);
+  }
+  assert.equal(isActiveLimitNote([{ id: 'sparse' } as any], 'l1'), false);
 });

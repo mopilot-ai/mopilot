@@ -4,7 +4,7 @@
 //   turn on loadSession, sessionCapabilities.resume and .close (session/close forgets one) and promptCapabilities.image, list authMethods,
 //   answer with another protocolVersion, refuse session/new until signed in (needsAuth: until
 //   $FAKE_ACP_STATE/authed exists, which authenticate or a terminal login creates), or ignore the
-//   MCP servers it is given (noMcp), refuse stdio ones as Copilot CLI does (rejectStdio), connect the http ones it
+//   MCP servers it is given (noMcp), declare no mcpCapabilities (noMcpCapabilities, as agy 1.5.20 does), refuse stdio ones as Copilot CLI does (rejectStdio), connect the http ones it
 //   is given (httpMcp); terminalLogin lists a terminal-auth method that runs this
 //   script with --login; `modes` and `configOptions` come back from session/new and change with
 //   session/set_mode and session/set_config_option; `commands` are pushed with
@@ -56,6 +56,7 @@ import { dumpConfig, providerOptions, turnError } from './fake-acp-dsh.mjs';
 import { withoutMomoContext } from '../e2e/fixtures/fake-control-text.mjs';
 import { heldNext, released } from '../e2e/fixtures/fake-turn-details.mjs';
 import { savedSession } from './fake-acp-state.mjs';
+import { cardSteps } from './fake-acp-cards.mjs';
 
 const VERSION = '0.0.0-fake';
 // FAKE_STAY: a child that does not leave when its parent goes (stdin closing), as a stuck agent does not
@@ -295,6 +296,8 @@ async function prompt({ sessionId, prompt: blocks }) {
         content: [{ type: 'content', content: { type: 'text', text: 'Z found nothing wrong.' } }],
       });
     }
+    if ((await cardSteps({ text, sessionId, update, ask, run, options: OPTIONS, allow: ALLOW })) === 'cancelled')
+      return { stopReason: 'cancelled' };
     const edit = /EDIT (\S+)/.exec(text);
     if (edit) {
       const toolCallId = `call-${randomUUID()}`;
@@ -386,7 +389,8 @@ const handlers = {
     agentCapabilities: {
       loadSession: !!PROFILE.loadSession,
       promptCapabilities: { image: !!PROFILE.image, audio: false, embeddedContext: false },
-      mcpCapabilities: { http: true, sse: false },
+      // agy 1.5.20 declares no mcpCapabilities at all (profile noMcpCapabilities)
+      ...(PROFILE.noMcpCapabilities ? {} : { mcpCapabilities: { http: true, sse: false } }),
       ...(PROFILE.resume || PROFILE.close
         ? { sessionCapabilities: { resume: PROFILE.resume ? {} : undefined, close: PROFILE.close ? {} : undefined } }
         : {}),

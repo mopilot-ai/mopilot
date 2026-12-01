@@ -31,7 +31,7 @@ export function approvalRequest(a, threadId, cwd) {
         turnId: null,
         itemId: p.toolUseID ?? null,
         reason: p.description ?? p.decisionReason ?? null,
-        // why Claude Code asks at all (a safety check can ask in full access); the card shows it unless it is the card's title
+        // why Claude Code asks at all (a safety check asks in every mode; Full access answers it without a card); the card shows it unless it is the card's title
         why: p.decisionReason ?? null,
         _claude: meta,
       };
@@ -67,7 +67,16 @@ export function approvalRequest(a, threadId, cwd) {
       }
     }
     case 'acp/permission':
-      return { method: 'acp/permission', params: { threadId, turnId: null, toolCall: p.toolCall ?? null, options: p.options ?? [] } };
+      return {
+        method: 'acp/permission',
+        params: {
+          threadId,
+          turnId: null,
+          toolCall: p.toolCall ?? null,
+          options: p.options ?? [],
+          ...(p.warning ? { warning: p.warning } : {}),
+        },
+      };
     case 'mcpServer/elicitation/request':
       // Claude's carries what its answer needs; a Codex one is passed through as it came (below)
       if (p.claude)

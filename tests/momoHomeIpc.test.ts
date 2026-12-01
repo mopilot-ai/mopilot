@@ -7,6 +7,8 @@ const require = createRequire(import.meta.url);
 const { register, isDevRun, UNAVAILABLE } = require('../electron/app/ipc/momoHome.cjs');
 const { setHomeApi, getHomeApi, onHomeChanged } = require('../electron/momo/homeSlot.cjs');
 const { loadBridge } = require('../electron/bridge/spec.cjs');
+// the renderer's types of this bridge (src/lib/native/momoHome.ts), loaded beside it
+await import('../src/lib/native/momoHome.ts');
 
 function rig(o: { allowed?: () => boolean; dev?: boolean; loadFake?: () => Promise<any> } = {}) {
   const handlers = new Map<string, (e: unknown, ...a: any[]) => any>();
@@ -167,6 +169,7 @@ test('the bridge declares the calls the IPC serves', () => {
     devSetView: 'momoHome:devSetView',
     devRefuse: 'momoHome:devRefuse',
     devRelease: 'momoHome:devRelease',
+    devRelay: 'momoHome:devRelay',
     devTurnAnswer: 'momoHome:devTurnAnswer',
   });
 });
@@ -176,5 +179,22 @@ test('a dev run without a given loader tries the scripted home’s own file and 
   const r = rig({ dev: true });
   const answer = await r.call('momoHome:view');
   assert.equal(typeof answer.ok, 'boolean');
+  setHomeApi(null);
+});
+
+test('a dev run shows the scripted relay lane’s frames: Allow on the host-link home sends homelink.add; outside a dev run, or with no scripted home, there are none', async () => {
+  setHomeApi(null);
+  const r = rig({ dev: true });
+  assert.deepEqual(await r.call('momoHome:devRelay'), []);
+  assert.equal(await r.call('momoHome:devScenario', 'host-link'), true);
+  assert.equal((await r.call('momoHome:intent', { kind: 'allow-machine', machineId: 'mini' })).ok, true);
+  assert.deepEqual(
+    (await r.call('momoHome:devRelay')).map((f: any) => f.t),
+    ['homelink.add'],
+  );
+  setHomeApi(null);
+  assert.equal(await rig().call('momoHome:devRelay'), false);
+  const missing = rig({ dev: true, loadFake: () => Promise.reject(new Error('Cannot find module')) });
+  assert.equal(await missing.call('momoHome:devRelay'), false);
   setHomeApi(null);
 });

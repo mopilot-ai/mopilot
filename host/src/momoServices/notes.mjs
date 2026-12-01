@@ -4,6 +4,7 @@ import { applyOps, undoEntry } from '../../../shared/momoCore/noteOps.ts';
 import { ownerForget, ownerWrite } from '../../../shared/momoCore/noteOwner.ts';
 import { bringBack, cloneTree, editByOwner, emptyTree, findLine, lineCount } from '../../../shared/momoCore/notes.ts';
 import { restoreSnapshot, tidy } from '../../../shared/momoCore/noteTidy.ts';
+import { forgetSourceLines } from '../../../shared/momoCore/noteMail.ts';
 import { textMatchesQuote } from '../../../shared/momoCore/text.ts';
 import { noteViews } from '../../../shared/momoCore/view.ts';
 import { sealedStore } from '../momoCoreHost.mjs';
@@ -87,6 +88,9 @@ export default ({ home, report, now = Date.now }) => {
       return result;
     },
 
+    /** The notes as they are now (the mail notes pass shows them to its model); empty when this Host is not the running home. */
+    tree: () => (home.stamp() ? open().read().tree : emptyTree()),
+
     /** What a line says now, or null when there is no such line (a card for a change of it shows this). @param {string} noteId @param {string} lineId */
     lineText: (noteId, lineId) => (home.stamp() ? (findLine(open().read().tree, noteId, lineId)?.text ?? null) : null),
 
@@ -145,6 +149,21 @@ export default ({ home, report, now = Date.now }) => {
         all.journal.push(r.journal);
         all.undo[r.journal.id] = r.undo;
         return { ok: true };
+      }),
+
+    /**
+     * The owner removed a connected source: the lines MoMo learned only from it are let go (one History entry, undoable); the rest stay.
+     * @param {('mail' | 'event')[]} kinds @param {string} name what the owner removed, as History says it @param {string} by
+     */
+    forgetSource: (kinds, name, by) =>
+      change(async (all) => {
+        const r = forgetSourceLines(all.tree, kinds, { now: iso(), newId, name });
+        if (!r) return { forgot: 0 };
+        if (!(await audited(`forget-source ${name}`, by))) return null;
+        all.tree = r.tree;
+        all.journal.push(r.journal);
+        all.undo[r.journal.id] = r.undo;
+        return { forgot: r.undo.changes.length };
       }),
 
     /** "Bring back": a line let go returns, Confirmed. @param {string} lineId @param {string} by */

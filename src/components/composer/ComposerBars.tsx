@@ -18,6 +18,13 @@ import { WorkspaceChip, pickedWorkspace } from './WorkspaceChip';
 import { WorktreeHint } from './WorktreeHint';
 import { fullAccessBannerText, permissionLearnMore } from '../../harness/permissionsMenu';
 import { useCap } from '../../store/session/useCaps';
+import { useSessionField } from '../../store/session/useSession';
+import { reportedPermission } from '../../../shared/effectivePermission.mjs';
+import { basicLabel } from '../../session/harness/acp';
+import { harnessInfo } from '../../harness/registry';
+import { switchTargetOf } from '../../session/switchTarget';
+import { usePendingPermission } from '../../session/pendingPermission';
+import { nativeOf } from '../../store/chats';
 import type { HarnessId } from '../../harness/types';
 import { useHostAccess } from '../../lib/host';
 import { basename } from '../../lib/paths';
@@ -231,18 +238,52 @@ export function FullAccessBanner({
   threadId: string | null;
 }) {
   if (harness) return <FullAccessWarning harness={harness} threadId={threadId} />;
-  return threadId && basic ? <HostFullAccessBanner threadId={threadId} basic={basic} /> : null;
+  return threadId && basic ? <BasicFullAccessBanner threadId={threadId} basic={basic} /> : null;
+}
+
+/** A basic harness's chat here warns while its session's mode is the one its quirks map onto Full access, as a first-tier chat does. */
+function BasicFullAccessBanner({ threadId, basic }: { threadId: string; basic: string }) {
+  const { machine, pending } = useChatMachine(threadId);
+  // a switch to it (waiting or settling) runs on the row it carries; else the mode its own session reports, never state
+  // the harness being left still holds (acp.key)
+  const switching = useSessionField(threadId, (s) => !!switchTargetOf(s));
+  const carried = usePendingPermission(threadId, basic)?.row ?? null;
+  const own = useSessionField(threadId, (s) => (s.acp?.key && s.acp.key !== nativeOf(threadId) ? null : reportedPermission(s, true)));
+  const mode = switching ? carried : own;
+  if (machine || pending) return <HostFullAccessBanner threadId={threadId} basic={basic} />;
+  return (
+    <FullAccessWarning
+      threadId={threadId}
+      hostMode={mode ?? 'default'}
+      text={fullAccessBannerText(null, basicLabel(basic))}
+      learnMore={harnessInfo(`acp:${basic}`)?.docsUrl}
+    />
+  );
 }
 
 function HostFullAccessBanner({ threadId, basic }: { threadId: string; basic: string }) {
   const { machine } = useChatMachine(threadId);
   const family = hostFamilyOfHarness(basic);
   const mode = useHostPermission(threadId, family ?? 'claude', machine?.id ?? '');
-  return machine && family ? <FullAccessWarning harness={family} threadId={threadId} hostMode={mode} /> : null;
+  return machine && family ? (
+    <FullAccessWarning threadId={threadId} hostMode={mode} text={fullAccessBannerText(family)} learnMore={permissionLearnMore(family)} />
+  ) : null;
 }
 
-/** `hostMode` is a machine chat's mode (its Host sets it, not this Mac's session); then the banner follows it. */
-function FullAccessWarning({ harness, threadId, hostMode }: { harness: HarnessId; threadId: string | null; hostMode?: string }) {
+/** `hostMode` is a mode this Mac's first-tier session does not hold (a machine chat's, a basic harness's); then the banner follows it. */
+function FullAccessWarning({
+  harness,
+  threadId,
+  hostMode,
+  text = harness && fullAccessBannerText(harness),
+  learnMore = harness ? permissionLearnMore(harness) : undefined,
+}: {
+  harness?: HarnessId;
+  threadId: string | null;
+  hostMode?: string;
+  text?: string | null;
+  learnMore?: string;
+}) {
   const own = useChatPermission(threadId);
   const mode = hostMode ?? own;
   const hidden = useStore((s) => s.prefs.hideFullAccessBanner);
@@ -253,7 +294,13 @@ function FullAccessWarning({ harness, threadId, hostMode }: { harness: HarnessId
       <AlertCircle size={16} strokeWidth={1.8} className="fa-icon" />
       <div className="fa-text">
         <div className="fa-title">Full access is on</div>
-        {fullAccessBannerText(harness)} <WebLink href={permissionLearnMore(harness)}>Learn more</WebLink> about elevated risks.
+        {text}
+        {learnMore && (
+          <>
+            {' '}
+            <WebLink href={learnMore}>Learn more</WebLink> about elevated risks.
+          </>
+        )}
       </div>
       <span className="fa-sep" />
       <button className="fa-dont" onClick={() => setPrefs({ hideFullAccessBanner: true })}>

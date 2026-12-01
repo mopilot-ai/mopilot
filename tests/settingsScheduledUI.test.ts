@@ -74,7 +74,7 @@ test('scheduled tasks: the switch, and the native apps that also run tasks, open
   responses['automation.list'] = () => Promise.resolve({ tasks, errors: [] });
   const { host, unmount } = await section('general');
   await flush();
-  assert.match(text(row(host, 'Run scheduled tasks')), /A time missed while nothing was open runs once/);
+  assert.match(text(row(host, 'Run scheduled tasks')), /While MoPilot is open\./);
   const apps = () => [...host.querySelectorAll('.sched-app-status-row')].map((r) => text(r));
   assert.deepEqual(apps(), [
     'Codex appOpenRuns its 1 active task itself',

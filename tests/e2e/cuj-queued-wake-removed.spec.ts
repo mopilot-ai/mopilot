@@ -8,9 +8,6 @@ import { test, expect, type Harness } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { hasRunningCodexTurn } from './fixtures/codex-running-turn.mjs';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 /** The Codex CLI's own sign-in, as a signed-in user has it. */
 const codexLogin = {
   files: ({ codexHome }: { codexHome: string }) => {

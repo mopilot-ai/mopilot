@@ -118,7 +118,7 @@ class Tab {
     await quiet('Runtime.enable');
     await quiet('Network.enable');
     await quiet('Log.enable');
-    await quiet('Page.setInterceptFileChooserDialog', { enabled: true });
+    await quiet('Page.setInterceptFileChooserDialog', { enabled: (this.intercepting = this.acting > 0) }); // fileChoosers.cjs
     // frames the page's debugger attached before this turn (documentScripts.cjs) are not reported again
     for (const f of framesOf(this.backend)) if (!this.frames.has(f.sessionId)) this.#frame(f.sessionId, f.parent, f.targetId);
     await quiet('Target.setAutoAttach', AUTO_ATTACH);

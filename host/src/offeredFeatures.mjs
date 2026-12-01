@@ -10,11 +10,12 @@ const NEEDS_DATA_DIR = [
   'chatEvents',
   'nativeList',
   'nativeEvents',
+  'nativeRead',
   SIDE_CHAT_FEATURE,
 ];
 
 /** Features only a Host built to find native sessions (`hosts.nativeSessions`, #5576) offers. */
-const NEEDS_NATIVE = ['nativeList', 'nativeEvents'];
+const NEEDS_NATIVE = ['nativeList', 'nativeEvents', 'nativeRead'];
 
 /** @param {string[]} features @param {{ dataDir?: string, commands?: unknown, codePair?: unknown, nativeSessions?: unknown }} has */
 export const offeredFeatures = (features, { dataDir, commands, codePair, nativeSessions }) =>

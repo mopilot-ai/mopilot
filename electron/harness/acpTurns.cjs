@@ -118,6 +118,8 @@ class AcpTurns {
         {
           cwd,
           blocks,
+          // the note again as text, for a harness that takes it with its session instead (acp/prompt.cjs)
+          ...(note ? { note } : {}),
           display: buildInput(text, attachments),
           ...(permission ? { initialPermission: permission } : {}),
           // a message sent with a model or effort (a scheduled task's run, Auto's pick) runs on them, and what an earlier

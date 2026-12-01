@@ -5,10 +5,9 @@ import assert from 'node:assert/strict';
 import { createElement as h, useState } from 'react';
 import { mockStore, autoMock, render, settle, callsTo, moduleCalls } from './support/thread-kit.ts';
 
-let from: string | null = 'codex';
 let models: any[] = [];
 let fallback: any;
-mockStore({ chatFamily: () => from ?? 'acp' });
+mockStore({});
 autoMock('src/session/harness/select.ts', 'sel', { harnessModels: () => models });
 autoMock('src/components/harnessPicker/applySwitch.ts', 'apply', {
   switchModel: (target: string, requested: string | null) =>
@@ -28,8 +27,7 @@ const sheet = (name: string) => (p: any) =>
     h('button', { id: 'cancel', onClick: p.onCancel }),
     h('button', { id: 'ok', onClick: () => p.onConfirm({ mode: 'summary', effort: 'low' }) }),
   );
-autoMock('src/components/harnessPicker/SwitchSheet.tsx', 'ss', { SwitchSheet: sheet('first') });
-autoMock('src/components/harnessPicker/AcpSwitchSheet.tsx', 'acp', { AcpSwitchSheet: sheet('acp') });
+autoMock('src/components/harnessPicker/SwitchSheet.tsx', 'ss', { SwitchSheet: sheet('one') });
 const { SwitchOptions } = await import('../src/components/harnessPicker/SwitchOptions.tsx');
 
 const P = { harness: 'claude', model: 'opus', modelLabel: 'Opus', mode: 'auto', goal: null, multiAgent: false, account: null } as any;
@@ -37,16 +35,15 @@ const mount = (p: any = P) => render(h(SwitchOptions, { threadId: 'c1', p }));
 
 beforeEach(() => {
   moduleCalls.length = 0;
-  from = 'codex';
   models = [{ id: 'opus', label: 'Opus' }];
   fallback = { id: 'default', label: 'Default' };
 });
 
-test('Options reopens the first-tier sheet, always asking, and applies the choices on the switch made', async () => {
+test('Options reopens the one sheet, always asking, and applies the choices on the switch made', async () => {
   const v = await mount({ ...P, automaticAccount: true });
   await settle(() => v.$('button')!.click());
   const s = v.$('[data-sheet]')!;
-  assert.deepEqual([s.dataset.sheet, s.dataset.ask, s.dataset.account], ['first', 'true', 'null']);
+  assert.deepEqual([s.dataset.sheet, s.dataset.ask, s.dataset.account], ['one', 'true', 'null']);
   await settle(() => v.$('#ok')!.click());
   assert.equal(v.$('[data-sheet]'), null);
   const [thread, args, choices, after] = callsTo('apply:applySwitch')[0];
@@ -79,10 +76,10 @@ test('the account picked stays; the chat’s own applies when none was picked', 
   assert.equal(own.$('[data-sheet]')!.dataset.account, 'undefined');
 });
 
-test('a basic harness target uses the ACP sheet and applies no selection', async () => {
+test('a basic harness target uses the same sheet and applies no selection', async () => {
   const v = await mount({ ...P, harness: 'acp:gemini' });
   await settle(() => v.$('button')!.click());
-  assert.equal(v.$('[data-sheet]')!.dataset.sheet, 'acp');
+  assert.equal(v.$('[data-sheet]')!.dataset.sheet, 'one');
   await settle(() => v.$('#ok')!.click());
   const [, args, , after] = callsTo('apply:applySwitch')[0];
   assert.deepEqual(args, { target: 'acp:gemini', model: fallback, account: undefined, config: null });
@@ -96,11 +93,6 @@ test('a basic harness target uses the ACP sheet and applies no selection', async
   await settle(() => picked.$('#ok')!.click());
   assert.deepEqual(callsTo('apply:applySwitch')[0][1].config, { values: { model: 'p/m3' }, label: 'Model 3' });
   await picked.unmount();
-  // a chat that is not first-tier asks with the ACP sheet for a first-tier target too
-  from = null;
-  const acpChat = await mount();
-  await settle(() => acpChat.$('button')!.click());
-  assert.equal(acpChat.$('[data-sheet]')!.dataset.sheet, 'acp');
 });
 
 test('Cancel closes it; without a model the button is disabled', async () => {

@@ -40,3 +40,17 @@ export function coalesceLimitNotes(turns) {
   }
   return changed ? out : turns;
 }
+
+/** Whether `itemId` is the latest unresolved limit notice in `turns` (empty/unloaded turns keep it visible). */
+export function isActiveLimitNote(turns, itemId) {
+  if (!turns?.length) return true;
+  for (let t = turns.length - 1; t >= 0; t--) {
+    const items = turns[t].items ?? [];
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (isLimit(item)) return item.id === itemId;
+      if (resetsLimit(item)) return false;
+    }
+  }
+  return false;
+}

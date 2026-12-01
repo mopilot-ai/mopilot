@@ -142,8 +142,21 @@ function forgetTool(bin) {
   forgetVersion(bin);
 }
 
+/**
+ * Look for a CLI as a terminal opened now would, after an install or on a re-check: `env`'s login shell is read again
+ * (the vendor's installer may have added its folder to the profile; the env module the caller holds, none: skipped),
+ * then the folders and versions.
+ * @param {{ refresh?: () => Promise<unknown> } | null | undefined} env
+ * @param {string} [bin]
+ */
+async function refreshTools(env, bin) {
+  await env?.refresh?.();
+  forgetTool(bin);
+}
+
 module.exports = {
   resolveTool,
+  refreshTools,
   toolCandidates,
   runnableTool,
   versionedToolCopies,

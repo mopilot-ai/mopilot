@@ -37,7 +37,15 @@ export function registerAcp(acpT: AcpModules) {
     );
     // commands: arrays, strings, the title, output from content or rawOutput
     assert.equal((item({ kind: 'execute', rawInput: { command: ['ls', '-l'] } }) as any).command, 'ls -l');
-    assert.equal((item({ kind: 'execute', rawInput: { cmd: 'pwd' }, status: 'failed' }) as any).exitCode, 1);
+    // a failure that names no code reads "exit code unknown", as Claude Code's does; opencode names it in its metadata
+    assert.equal((item({ kind: 'execute', rawInput: { cmd: 'pwd' }, status: 'failed' }) as any).exitCode, null);
+    assert.equal((item({ kind: 'execute', rawOutput: { metadata: { exit: 2 } }, status: 'completed' }) as any).exitCode, 2);
+    assert.equal((item({ kind: 'execute', rawOutput: { exitCode: 3, metadata: { exit: 2 } } }) as any).exitCode, 3);
+    assert.equal((item({ kind: 'execute', rawOutput: { metadata: { exit: 1.5 } }, status: 'failed' }) as any).exitCode, null);
+    // opencode files its web search under `other`: it keeps the web row
+    assert.equal((item({ kind: 'other', title: 'websearch', rawInput: { query: 'q' } }) as any).type, 'webSearch');
+    assert.equal((item({ kind: 'other', name: 'websearch', title: 'x', rawInput: {} }) as any).type, 'mcpToolCall');
+    assert.equal((item({ kind: 'other', _meta: { toolName: 7 }, rawInput: { query: 'q' } }) as any).type, 'mcpToolCall');
     assert.equal((item({ kind: 'execute', title: 'Run' }) as any).command, 'Run');
     assert.equal((item({ kind: 'execute' }) as any).command, '');
     assert.equal((item({ kind: 'execute', rawOutput: { output: 'out' } }) as any).aggregatedOutput, 'out');
@@ -125,7 +133,7 @@ export function registerAcp(acpT: AcpModules) {
       { optionId: 'o2', name: 'No', kind: 'reject_always' },
       { optionId: 'o3', name: 'Other', kind: 'other' },
     ]);
-    assert.deepEqual([r.primary.label, r.deny.optionId, r.more.map((m) => m.label)], ['o1', 'o2', ['Other']]);
+    assert.deepEqual([r.primary.label, r.deny.optionId, r.more.map((m) => m.label)], ['Allow always', 'o2', ['Other']]);
     assert.equal(ch([{ optionId: 'q', name: 'Q', kind: 'other' }]).primary.label, 'Q');
   });
 }

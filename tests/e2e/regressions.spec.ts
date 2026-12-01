@@ -88,8 +88,6 @@ test('a new chat sent with a pasted image shows the picture while it starts, nev
 });
 
 test("the threads MoPilot starts itself (the probe, a chat's title) have native control off and no sage-mcp", async ({ page, harness }) => {
-  // a chat's own thread gets sage-mcp, which builds only on macOS; the PR check runs this spec on its macOS runner
-  test.skip(process.platform !== 'darwin', 'compares against the sage-mcp a chat thread gets, which builds only on macOS');
   await expect(home(page)).toBeVisible();
   await send(page, 'hello');
   await expect(transcript(page).getByText('fake-codex: hello', { exact: true })).toBeVisible();

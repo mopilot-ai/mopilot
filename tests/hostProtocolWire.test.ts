@@ -66,6 +66,7 @@ test("a chat request before hello is refused; hello answers with this Host's ver
           'chatEvents',
           'nativeList',
           'nativeEvents',
+          'nativeRead',
           'commands',
           'codePair',
           SIDE_CHAT_FEATURE,
@@ -75,9 +76,9 @@ test("a chat request before hello is refused; hello answers with this Host's ver
   assert.equal(res.features.includes('switch'), false, 'a runtime that cannot settle a switch does not offer one');
   assert.equal(res.features.includes('momo'), false, 'MoMo is named only to a client a live grant lets see it');
   assert.equal(
-    res.features.includes('nativeList') || res.features.includes('nativeEvents'),
+    res.features.includes('nativeList') || res.features.includes('nativeEvents') || res.features.includes('nativeRead'),
     false,
-    'a Host not built to find native sessions (flag off) offers neither',
+    'a Host not built to find native sessions (flag off) offers none of their features',
   );
   assert.equal(res.features.includes('journalLifecycle'), false, 'an in-memory embedder cannot promise durable deletion');
   assert.equal(res.features.includes(SIDE_CHAT_FEATURE), false, 'an in-memory embedder cannot retire a persisted side chat');

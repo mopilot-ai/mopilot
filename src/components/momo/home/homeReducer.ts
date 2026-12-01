@@ -195,6 +195,11 @@ export function reduceHome(v: MomoView, a: MomoHomeAction, now: number): MomoVie
         step: 'Starting again',
         where: { ...t.where, machine: refOf(v, a.machineId) },
       }));
+    // the scripted home keeps no key: a machine allowed stops waiting, a machine removed leaves the list
+    case 'machine.allow':
+      return { ...v, linkedMachines: v.linkedMachines?.map((m) => (m.machineId === a.machineId ? { ...m, needsAllow: false } : m)) };
+    case 'machine.remove':
+      return { ...v, linkedMachines: v.linkedMachines?.filter((m) => m.machineId !== a.machineId) };
     case 'task.act':
       // a result's action belongs to its task: the scripted home has no task to change, the real home answers it
       return v;

@@ -128,7 +128,7 @@ test('while loading every section says so, and the hooks file cannot be opened y
   const r = await mount(h(ClaudeExtensions, { bin: '/bin/claude' }));
   assert.deepEqual(rows(r.host), ['Loading…', 'Loading…', 'Install a plugin', 'Available', 'Loading…', 'settings.json']);
   assert.equal(byText(group(r.host, 'Skills and commands'), '.row i', 'Loading…') !== undefined, true);
-  assert.equal(byText(r.host, 'button', 'Open settings.json')?.hasAttribute('disabled'), true);
+  assert.equal(byText(r.host, 'button', 'Open')?.hasAttribute('disabled'), true);
   assert.equal(group(r.host, 'Hooks').querySelectorAll('.row i').length, 0);
   await r.unmount();
 });
@@ -194,7 +194,7 @@ test('loaded: servers with their status, plugins, commands capped at 24, and hoo
     [...hooks.querySelectorAll('.row i')].map((i) => i.textContent),
     ['lint · matcher Bash', 'prompt', '~/.claude/settings.json'],
   );
-  await click(byText(r.host, 'button', 'Open settings.json'));
+  await click(byText(r.host, 'button', 'Open'));
   assert.deepEqual(calls.at(-1), ['openFile', '/Users/bob/.claude/settings.json']);
   await r.unmount();
 });

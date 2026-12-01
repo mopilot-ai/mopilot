@@ -55,17 +55,24 @@ export function Hooks() {
   const groups = useMemo(() => groupBy(hooks ?? [], (h) => h.pluginId ?? 'config.toml'), [hooks]);
   return (
     <>
-      <div className="settings-subrow">
-        <p className="settings-sub">
-          Hooks from config and plugins. <WebLink href="https://developers.openai.com/codex/hooks">Learn more</WebLink>
-        </p>
-        <button className="icon-btn" onClick={load} title="Refresh">
-          <RefreshCw size={15} />
-        </button>
-      </div>
-      {!hooks && <Spinner size={16} />}
+      {/* titled and laid out as Claude Code's Hooks section: the list, or one row saying there is none */}
+      <Group
+        title="Hooks"
+        action={
+          <span className="settings-group-actions">
+            <WebLink href="https://developers.openai.com/codex/hooks">Learn more</WebLink>
+            <button className="icon-btn" onClick={load} title="Refresh" aria-label="Refresh hooks">
+              <RefreshCw size={15} />
+            </button>
+          </span>
+        }
+      >
+        {/* one row while it reads, then says there are none */}
+        {(!hooks || (hooks.length === 0 && !error)) && (
+          <Row title={hooks ? 'No hooks configured' : 'Loading…'}>{!hooks && <Spinner size={14} />}</Row>
+        )}
+      </Group>
       {error && <LoadFailed what="list the hooks" error={error} retry={load} />}
-      {hooks && hooks.length === 0 && !error && <div className="empty-state">No hooks configured</div>}
       {hooks && hooks.length > 0 && (
         <Group title={Object.keys(groups).every((k) => k !== 'config.toml') ? 'From Plugins' : 'From plugins and config'}>
           {Object.entries(groups).map(([k, list]) => (

@@ -8,6 +8,7 @@ const {
   FIRST_CLASS,
   connectMethods,
   featuredFirst,
+  isNoPlanBasic,
   firstPresence,
   basicPresence,
   rankAgents,
@@ -76,6 +77,56 @@ test('the list: connected, installed, missing, each in the given order; only mis
     ['acp:copilot', 'acp:goose'],
   );
   assert.deepEqual(rankAgents([]), { shown: [], more: [] });
+});
+
+test('a missing basic agent whose vendor app is here is shown, ranked as installed, instead of folded', () => {
+  const a = (kind: string, tier: 'first' | 'basic', presence: 'connected' | 'installed' | 'missing', appFound = false) => ({
+    kind,
+    tier,
+    presence,
+    appFound,
+  });
+  const { shown, more } = rankAgents([
+    a('claude', 'first', 'missing'),
+    a('acp:copilot', 'basic', 'missing'),
+    a('acp:antigravity', 'basic', 'missing', true),
+    a('acp:kimi', 'basic', 'installed'),
+    a('acp:gemini', 'basic', 'connected', true),
+  ]);
+  assert.deepEqual(
+    shown.map((x) => x.kind),
+    ['acp:gemini', 'acp:antigravity', 'acp:kimi', 'claude'],
+  );
+  assert.deepEqual(
+    more.map((x) => x.kind),
+    ['acp:copilot'],
+  );
+});
+
+test('Antigravity and opencode are featured: before Gemini CLI, after Copilot and Cursor, ahead of the rest', () => {
+  const kinds = ['acp:kimi', 'acp:gemini', 'acp:opencode', 'acp:antigravity', 'acp:cursor', 'acp:copilot', 'acp:goose'].map((kind) => ({
+    kind,
+  }));
+  assert.deepEqual(
+    featuredFirst(kinds).map((x) => x.kind),
+    ['acp:copilot', 'acp:cursor', 'acp:antigravity', 'acp:opencode', 'acp:gemini', 'acp:kimi', 'acp:goose'],
+  );
+});
+
+test('the no-plan starts (Antigravity, opencode) are shown even when missing; the others stay folded', () => {
+  assert.equal(isNoPlanBasic('acp:opencode'), true);
+  assert.equal(isNoPlanBasic('acp:antigravity'), true);
+  assert.equal(isNoPlanBasic('acp:copilot'), false);
+  const a = (kind: string, pinned = false) => ({ kind, tier: 'basic' as const, presence: 'missing' as const, pinned });
+  const { shown, more } = rankAgents([a('acp:copilot'), a('acp:opencode', true)]);
+  assert.deepEqual(
+    shown.map((x) => x.kind),
+    ['acp:opencode'],
+  );
+  assert.deepEqual(
+    more.map((x) => x.kind),
+    ['acp:copilot'],
+  );
 });
 
 test('what stands between the user and a working harness', () => {

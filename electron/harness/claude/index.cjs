@@ -84,7 +84,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
   });
   const catalog = createCatalog(state, { auth, queries });
   const chrome = createChromeSessions(state);
-  const cliSessions = createSessions(state, { auth, cli, catalog, chrome, handedOff: o.handedOff });
+  const cliSessions = createSessions(state, { auth, cli, catalog, chrome, handedOff: o.handedOff, shownTitle: transcripts.shownTitle });
   /** When idle CLIs end: the reaper's limits, the cap and memory pressure (harness/claude/governor.cjs). */
   const governor = createClaudeGovernor({
     sessions: () => state.sessions,
@@ -128,8 +128,6 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     state.chatOf = (key) => fn(key) ?? key;
   }
 
-  /** (chatId) => boolean: the chat is kept apart from the coding side (MoMo's): no CLAUDE.md, no auto memory. */
-  const setIsolated = (fn) => (state.isolated = fn);
   /** (fn) => void: called when a probe or a session's getSettings has new answers. */
   const setProbeListener = (fn) => (state.onProbe = fn);
 
@@ -197,6 +195,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     warm,
     detect: (bin) => cli.detect(bin, false, false),
     control: (key, method, arg) => cliSessions.control(key, method, arg),
+    notePermission: cliSessions.notePermission, // the chat's choice now, before its CLI takes it (fullAccessAsks.cjs)
     title: (...args) => queries.title(...args),
     rename: (sessionId, name) => renameSession(sessionId, name),
     /** The name the chat was given (not its CLI's own title, which getSessionInfo counts too), or null. */
@@ -425,7 +424,9 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
   const identity = createIdentityApi({ state, auth, cli, usageSchedule });
 
   return {
-    setIsolated,
+    /** (chatId) => boolean, state.cjs `isolated` and `apart`: MoMo's own chat; a task MoMo's home on another machine started here. */
+    setIsolated: (/** @type {(chatId: string) => boolean} */ fn) => (state.isolated = fn),
+    setApart: (/** @type {(chatId: string) => boolean} */ fn) => (state.apart = fn),
     Channel,
     setChromeLinkListener,
     setChromeScope,
@@ -452,7 +453,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     listSessions: transcripts.listSessions,
     summarize: queries.summarize,
     turnApi,
-    forkLinkedSession: createLinkedClaudeFork({ sdk: () => state.sdk(), findTranscript }),
+    forkLinkedSession: createLinkedClaudeFork({ sdk: () => state.sdk(), findTranscript, mark: state.markOwn }),
     prewarm,
     prewarmTaken,
     prewarmDrop,

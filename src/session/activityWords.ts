@@ -52,6 +52,12 @@ export function builtInWords(name: string, args: Loose): ActivityLabel | undefin
       return { verb: 'Listing agents' };
     case 'AskUserQuestion':
       return { verb: 'Asking' };
+    // MoPilot's own tool-group loaders (a harness that lists groups behind them): the call lists or loads tools, whatever it is named in the agent's words
+    case 'browser_more_tools':
+    case 'desktop_more_tools':
+    case 'app_more_tools':
+    case 'mcp_more_tools':
+      return { verb: 'Loading tools' };
     case 'ScheduleWakeup':
       return { verb: args?.stop === true ? 'Stopping loop' : 'Scheduling check-in' };
     default:

@@ -89,11 +89,11 @@ test('a group counts the skills it loaded apart from its tools, and the running 
   // one that did not load loaded nothing: it stays a tool call, like one still running
   assert.equal(
     summarizeSteps([step(call({ status: 'failed', error: { message: 'x' } })), step(call({ status: 'inProgress' }))]).text,
-    'Called 2 tools',
+    'Used 2 tools',
   );
   assert.equal(activeStepLabel(step(call({ status: 'inProgress' }))), 'Running skill /fix-bug');
   assert.equal(runningSkillLabel(call({ tool: 'Read' })), null);
-  assert.equal(activeStepLabel(step(call({ tool: 'Other' }))), 'Calling Other');
+  assert.equal(activeStepLabel(step(call({ tool: 'Other' }))), 'Using Other');
 });
 
 test('a sent message starts a skill only when its first token is one the harness lists as a skill', () => {

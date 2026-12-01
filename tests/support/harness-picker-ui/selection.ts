@@ -37,8 +37,17 @@ export function registerButton() {
     assert.equal($('.api-chip').textContent, 'API');
     btn.parentElement!.setAttribute('data-composer-chat', '');
     btn.parentElement!.setAttribute('data-composer-main', 'true');
+    // an event from another composer is ignored
+    const other = document.createElement('div');
+    document.body.appendChild(other);
+    await fire(other, new (window as any).CustomEvent('open-model-picker', { bubbles: true, detail: { harness: true } }));
+    assert.ok(!$('.effort-pop') && !$('.hp-harnesses'));
+    other.remove();
     await fire(window, new (window as any).Event('open-model-picker'));
     assert.ok($('.effort-pop'));
+    await fire(window, new (window as any).CustomEvent('open-model-picker', { detail: { harness: true } }));
+    assert.ok($('.hp-harnesses'));
+    await click(btn);
     // the label falls back to the model id, then "Model"; no effort no badge
     fx.sel = { ...fx.sel, model: { id: 'other', label: 'Other' }, effort: null, fast: false };
     fx.status = {};

@@ -3,6 +3,7 @@
 // components (components/harness/HarnessRows.tsx) render it and map an action to its call.
 import type { Account } from './accounts';
 import type { HarnessAccountView } from './accountView';
+import { shortPlan } from './signInCopy';
 
 export type RowStateKind = 'ready' | 'checking' | 'first-use' | 'signin' | 'limit' | 'cant-run' | 'missing';
 
@@ -79,7 +80,8 @@ export interface BasicRowInput {
 export function basicRowState(b: BasicRowInput): RowState {
   switch (b.state) {
     case 'admitted':
-      return { kind: 'ready', line: `Signed in and billed by ${b.label}`, action: null };
+      // quiet while ready, as a first-class row is: "Signed in" says no more than the state
+      return { kind: 'ready', line: null, action: null };
     case 'checking':
       return CHECKING;
     case 'missing':
@@ -99,4 +101,23 @@ export function basicRowState(b: BasicRowInput): RowState {
       // turned off by MoPilot itself: nothing for the user to do
       return { kind: 'cant-run', line: b.reason ?? 'Turned off for now', action: null };
   }
+}
+
+/** Model sources a row names before "+N". */
+const SOURCES_SHOWN = 3;
+
+/**
+ * A ready basic harness's account line, the shape a first-class row's has: its email and plan ("me@x.com · Starter")
+ * when it names them, else the sources its models run on ("Free · Anthropic"), else nothing. Never "Signed in".
+ */
+export function basicWho(
+  b: { label: string; plan?: string | null; email?: string | null },
+  models: readonly { providerName: string; free: boolean }[],
+): string | undefined {
+  if (b.email || b.plan) return [b.email, b.plan && shortPlan(b.plan, b.label)].filter(Boolean).join(' · ');
+  const paid = [...new Set(models.filter((m) => !m.free).map((m) => m.providerName))];
+  const sources = [...(models.some((m) => m.free) ? ['Free'] : []), ...paid];
+  if (!sources.length) return undefined;
+  const more = sources.length - SOURCES_SHOWN;
+  return [...sources.slice(0, SOURCES_SHOWN), ...(more > 0 ? [`+${more}`] : [])].join(' · ');
 }

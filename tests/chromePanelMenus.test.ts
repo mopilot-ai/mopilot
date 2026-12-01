@@ -218,9 +218,9 @@ test('the model menu: it opens on the effort under the harness and model, which 
   await toOld;
   assert.equal(els.model.textContent, 'Opus 4.1');
   assert.deepEqual(m.pick, { model: 'claude-opus-4-1' });
-  // a model without effort levels says so on the first level
+  // a model without effort levels shows no effort rows and says nothing
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Claude Code · Opus 4.1)', 'This model has no effort levels']);
+  assert.deepEqual(rows('model-menu'), ['Default (Claude Code · Opus 4.1)']);
   m.close();
   const back = m.choose('opus');
   assert.deepEqual(asks[4].params.effort, 'high');
@@ -236,7 +236,7 @@ test('the model menu before its options load: the title row names no model and l
   m.setHarnesses([{ id: 'claude', label: 'Claude Code' }]);
   void m.load({ harness: 'claude' });
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Claude Code)', '']);
+  assert.deepEqual(rows('model-menu'), ['Default (Claude Code)']);
   els['model-rows'].children[0].listeners.click();
   // one harness is no choice: no harness rows
   assert.deepEqual(rows('model-menu'), ['‹ Harness', '# Models']);
@@ -245,7 +245,7 @@ test('the model menu before its options load: the title row names no model and l
   m.setHarnesses([]);
   els.model.listeners.click();
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Choose model)', '']);
+  assert.deepEqual(rows('model-menu'), ['Default (Choose model)']);
 });
 
 test('the permission menu: the rows with their difference, one the model can’t take is off; a basic harness without modes sets it itself', async () => {

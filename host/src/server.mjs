@@ -251,7 +251,7 @@ async function answer(req, runtime, login, updater, runningVersion, dirs, pairin
 }
 
 /**
- * @param {{ paths: { dataDir: string, socketPath: string, lockPath: string, forward?: { host: string, port: number } }, runtime?: ReturnType<typeof import('./acp.mjs').createAcpRuntime>, login?: ReturnType<typeof import('./login.mjs').createLogin>, updater?: ReturnType<typeof import('./update.mjs').createUpdater>, runningVersion?: string, dirs?: Parameters<typeof answer>[5], pairing?: ReturnType<typeof import('./pairing.mjs').createPairing>, protocol?: ReturnType<typeof import('./protocol.mjs').createProtocol>, harnesses?: () => Promise<{ id: string, detected: boolean, signedIn: boolean }[]>, updateKey?: boolean, afterLock?: () => Promise<unknown>, onActivity?: () => void, homeGate?: ReturnType<typeof import('./homeGate.mjs').createHomeGate>, makePrivate?: (command: { bin: string, args: string[] }) => { status: number | null, stderr?: string } }} o `makePrivate`: runs the command that closes a Windows Host's data folder to other users (a test brings its own); `homeGate`: what a `home` client may do (told when it refuses one of its starts, and its damaged state is the owner's to repair); `onActivity` hears each request a paired client sends that is not a status look (a cloud machine's idle stop); `afterLock` runs once this Host holds the lock and before it listens: what the previous run left behind is cleaned up there
+ * @param {{ paths: { dataDir: string, socketPath: string, lockPath: string, forward?: { host: string, port: number } }, runtime?: ReturnType<typeof import('./acp.mjs').createAcpRuntime>, login?: ReturnType<typeof import('./login.mjs').createLogin>, updater?: ReturnType<typeof import('./update.mjs').createUpdater>, runningVersion?: string, dirs?: Parameters<typeof answer>[5], pairing?: ReturnType<typeof import('./pairing.mjs').createPairing>, protocol?: ReturnType<typeof import('./protocol.mjs').createProtocol>, harnesses?: () => Promise<{ id: string, detected: boolean, signedIn: boolean }[]>, updateKey?: boolean, afterLock?: () => Promise<unknown>, onActivity?: () => void, homeGate?: ReturnType<typeof import('./homeGate.mjs').createHomeGate>, makePrivate?: (command: { bin: string, args: string[] }) => { status: number | null, stderr?: string }, homeLanes?: Parameters<typeof createHostClients>[0]['homeLanes'] }} o `homeLanes`: where an allowed MoMo home's relay link is kept; `makePrivate`: runs the command that closes a Windows Host's data folder to other users (a test brings its own); `homeGate`: what a `home` client may do (told when it refuses one of its starts, and its damaged state is the owner's to repair); `onActivity` hears each request a paired client sends that is not a status look (a cloud machine's idle stop); `afterLock` runs once this Host holds the lock and before it listens: what the previous run left behind is cleaned up there
  * @returns {Promise<{ close: () => Promise<void> }>}
  */
 export async function startServer({
@@ -268,6 +268,7 @@ export async function startServer({
   afterLock,
   onActivity,
   homeGate,
+  homeLanes,
   makePrivate = (c) => spawnSync(c.bin, c.args, { encoding: 'utf8', windowsHide: true }),
 }) {
   fs.mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
@@ -296,6 +297,7 @@ export async function startServer({
     ? createHostClients({
         pairing,
         homeLink: homeGate,
+        homeLanes,
         connected: (fingerprint) => [...conns].some((c) => c.principal?.fingerprint === fingerprint),
         close: (fingerprint) => {
           for (const c of conns) if (c.principal?.fingerprint === fingerprint) c.socket?.destroy();

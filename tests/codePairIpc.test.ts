@@ -27,7 +27,7 @@ function world(o: { flag?: () => boolean; live?: any } = {}) {
   register({ handle: (c: string, fn: any) => handlers.set(c, fn) } as any, {
     live,
     flagOn: o.flag ?? (() => true),
-    windows: {
+    pageLeases: {
       owner: (_e: unknown, token: unknown) => {
         if (token !== 'doc-a' && token !== 'doc-b') throw new Error('This voice input belongs to an earlier page.');
         return token as string;
@@ -136,7 +136,11 @@ test('one real lease registry: Mobile Remote’s retire and pairing by code’s 
   const offRemote = windows.onRetire((owner: string) => heard.push(`remote:${owner}`));
   const svc = service();
   const handlers = new Map<string, (...a: any[]) => any>();
-  register({ handle: (c: string, fn: any) => handlers.set(c, fn) } as any, { live: { codePairHost: svc.s }, flagOn: () => true, windows });
+  register({ handle: (c: string, fn: any) => handlers.set(c, fn) } as any, {
+    live: { codePairHost: svc.s },
+    flagOn: () => true,
+    pageLeases: windows,
+  });
   const listeners: Record<string, (...a: any[]) => void> = {};
   const sender: any = {
     isDestroyed: () => false,
@@ -178,7 +182,7 @@ test('the defaults: the real flag and the shared lease registry, whose stale tok
   const known = new Map<string, (...a: any[]) => any>();
   register({ handle: (c: string, fn: any) => known.set(c, fn), on: () => undefined } as any, {
     live: { codePairHost: { status: () => 'served' } },
-    windows: { owner: () => 'doc' },
+    pageLeases: { owner: () => 'doc' },
   });
   const said = await known.get('codePair:status')!({ sender }, 't');
   const { isEnabled } = require('../electron/platform/flags.cjs');
@@ -214,4 +218,19 @@ test('resetting approval passes nothing from the page, says unsupported for a se
   assert.deepEqual(await w.call('resetApproval', 'doc-a'), { error: { code: 'unsupported' } });
   const off = world({ flag: () => false, live: { codePairHost: svc.s } });
   assert.deepEqual(await off.call('resetApproval', 'doc-a'), { error: { code: 'off' } });
+});
+
+test('with main’s shared deps (whose `windows` is the app’s window manager) a page’s own lease is honoured: its calls are answered as its page (#5758)', async () => {
+  const handlers = new Map<string, (...a: any[]) => any>();
+  const ons = new Map<string, (...a: any[]) => any>();
+  const ipcMain: any = { handle: (c: string, fn: any) => handlers.set(c, fn), on: (c: string, fn: any) => ons.set(c, fn) };
+  const appWindows = { get: () => null, broadcast: () => undefined };
+  register(ipcMain, { live: {}, flagOn: () => false, windows: appWindows } as any);
+  const sender: any = { isDestroyed: () => false, on: () => undefined, once: () => undefined };
+  sender.mainFrame = {};
+  const event: any = { sender, senderFrame: sender.mainFrame };
+  // the page takes its lease as the preload does (remoteSettings:document), then asks
+  ons.get('remoteSettings:document')!(event);
+  assert.equal(typeof event.returnValue, 'string');
+  assert.deepEqual(await handlers.get('codePair:status')!(event, event.returnValue), UNAVAILABLE);
 });

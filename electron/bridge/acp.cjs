@@ -12,6 +12,8 @@ module.exports = {
   cancelSignIn: invoke('acp:cancelSignIn', 1),
   onSignIns: on('acp:signIns'),
   onHarnesses: on('acp:harnesses'),
+  usage: invoke('acp:usage', 2),
+  onUsage: on('acp:usage'),
   permission: invoke('acp:permission', 2),
   turns: invoke('acp:turns', 4),
   list: invoke('acp:list'),

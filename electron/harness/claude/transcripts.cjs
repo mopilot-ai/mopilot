@@ -305,6 +305,15 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
     return (await state.sdk()).getSessionInfo(sessionId);
   }
 
+  /**
+   * The title a session shows, as the sidebar and Claude Desktop show it: its name, else the title its CLI wrote, or null.
+   * Display only: whether the chat was named is userTitle.cjs's to say.
+   */
+  async function shownTitle(sessionId) {
+    const t = (await info(sessionId))?.customTitle;
+    return typeof t === 'string' && t.trim() ? t.trim() : null;
+  }
+
   /** A page of the sessions, newest first, cut from one listing that every page and caller shares (sessionList.cjs). */
   const listSessions = createSessionList(
     () => state.sdk(),
@@ -419,6 +428,7 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
 
   return {
     info,
+    shownTitle,
     messages,
     turns,
     windowPage,

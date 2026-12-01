@@ -9,9 +9,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoView, momoChat, momoChatSession, momoReply, momoRow, openMomo, settingsGroup } from './fixtures/momo';
 
-// needs a Mac: the harness reaches MoMo's tools through sage-mcp, which builds only on macOS, and Calendar reads through the macOS helper
-test.skip(process.platform !== 'darwin', 'MoMo’s tools reach the harness through sage-mcp, which builds only on macOS');
-
 /** Where the fake account service listens: the app reads MOPILOT_API once, at launch, so the port is fixed (one worker runs the specs). */
 const API_PORT = 38_473;
 const USER = { id: 'user-e2e-core', email: 'momo-core@example.test' };

@@ -40,6 +40,7 @@ function world(t: any) {
   const host: any = {
     chats: new Map([['key', chat]]),
     starting: new Map(),
+    quirksOf: () => ({}),
     audioDispatch: journal,
     ensure: async () => chat,
     now: () => 123,

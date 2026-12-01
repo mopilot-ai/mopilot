@@ -7,7 +7,7 @@ const { withSessionsNote } = require('../../capabilities/contract/sessionsNote.c
 const { noteIgnored } = require('../../ignored.cjs');
 const { segmentKey } = require('../../platform/segmentOwner.cjs');
 const { chatOfOwner } = require('../../capabilities/contract/session.cjs');
-const { isolateOptions, confineTools } = require('./isolation.cjs');
+const { isolateOptions, confineTools, withoutMachineRules } = require('./isolation.cjs');
 const { denyManaged } = require('./gatewayNative.cjs');
 
 async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatOfProcess) {
@@ -19,9 +19,13 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
     // only the tools of MoPilot's servers this session was given (injectSdkMcpServers' names, set below)
     confineTools(options, (name) => s.sageTools instanceof Set && s.sageTools.has(name));
   }
+  // a task MoMo's home on another machine started here (a Host's home gate): none of this machine's settings or MCP servers,
+  // and none of MoPilot's own tools or plugins either (isolation.cjs withoutMachineRules)
+  const apart = !isolated && state.apart?.(opts.chatId || chatOfProcess()) === true;
+  if (apart) withoutMachineRules(options);
   // the channel's remote switch (channel.claude.sdkMcp): off, the session starts without MoPilot's tools
   const tools = state.sageTools;
-  if (tools && tools.enabled?.() !== false) {
+  if (tools && !apart && tools.enabled?.() !== false) {
     // a new server per process: its handlers know which chat they serve only through this closure; the name is the
     // same for every process, so the tools open the same cached prompt prefix (#2579)
     s.toolKey = `claude:${key}:${crypto.randomUUID()}`;
@@ -62,13 +66,13 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
   // MoPilot's plugins, each folder loaded by the CLI itself; one the account already turns on is left to it.
   // A CLI too old for --plugin-dir starts without them (it would refuse to start with the flag). An isolated session
   // loads none (their MCP servers, hooks and agents would be the CLI's, not MoMo's): plugin_skills serves their skills.
-  const loadsPlugins = !!state.plugins && !isolated && (await cli.takesPluginDirs(bin));
+  const loadsPlugins = !!state.plugins && !isolated && !apart && (await cli.takesPluginDirs(bin));
   // while it can't, plugin_skills serves the plugins' skills and commands to it instead
   const releaseNative = state.plugins?.markNative('claude', loadsPlugins, opts.chatId || chatOfProcess());
   s.releasePlugins = releaseNative;
   if (state.plugins) s.pluginDirs = loadsPlugins;
   if (state.plugins && !loadsPlugins) {
-    if (!isolated)
+    if (!isolated && !apart)
       noteIgnored(
         'give a Claude Code session its plugins',
         new Error("This Claude Code version can't load plugins. Update it to use them."),

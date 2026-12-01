@@ -19,9 +19,11 @@ test('pending switches keep the model destination and permission slot on the sam
       const m = await mountComposer({ threadId: 't1' });
       try {
         if (target === 'acp:opencode') {
-          assert.equal($('.perm-btn.set-by').getAttribute('aria-label'), 'Permissions');
-          assert.equal($('.perm-btn.set-by').textContent, '');
-          assert.match($('.perm-btn.set-by').getAttribute('aria-description')!, /next message switches/);
+          // the row the chat lands on is named, not only drawn; a basic chat with no session yet reports none
+          const slot = $('.composer-left .perm-btn');
+          assert.equal(slot.getAttribute('aria-label'), from === 'kimi' ? 'Permissions' : 'Permissions: Ask for approval');
+          assert.equal(slot.textContent, from === 'kimi' ? '' : 'Ask for approval');
+          assert.match(slot.getAttribute('aria-description')!, /next message switches/);
           assert.ok(!$('[aria-label="Change permissions"]'));
           assert.ok(!$('[aria-label="Change mode"]'));
         } else {
@@ -65,6 +67,34 @@ test('a reference read for a retired ACP destination cannot send; the current de
   }
 });
 
+test('while main settles a switch the permission slot keeps the target: the chip was cleared, the destination was not', async () => {
+  store.set({
+    harnessOf: { t1: 'claude' },
+    basicOf: { t1: null },
+    basicHarnesses: [OPENCODE],
+    chatConfig: { t1: { permission: 'full-access' } },
+  });
+  const target = { harness: 'acp:opencode', modelLabel: 'Big Pickle' };
+  setSessionState('t1', { pendingSwitch: target });
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    assert.equal($('.composer-left .perm-btn').textContent, 'Full access');
+    assert.ok($('.perm-pending'));
+    // the message is on its way: main cleared the choice and marks the switch it is settling
+    setSessionState('t1', { pendingSwitch: null, switching: target } as never);
+    await m.rerender();
+    assert.equal($('.composer-left .perm-btn').textContent, 'Full access', 'no frame of the harness being left');
+    assert.ok($('.perm-pending'));
+    // the mark ends: the chat's own harness's picker again
+    setSessionState('t1', { pendingSwitch: null, switching: null } as never);
+    await m.rerender();
+    assert.ok(!$('.perm-pending'));
+    assert.ok($('[aria-label="Change permissions"]'));
+  } finally {
+    await m.unmount();
+  }
+});
+
 const OPTION = {
   id: 'mode',
   name: 'Session Mode',
@@ -78,6 +108,42 @@ const OPTION = {
     { value: 'plan', name: 'plan', description: 'No edits' },
   ],
 };
+test("a pending switch names the row it applies: the chat's own, else the nearest lower one, said in the tooltip", async () => {
+  store.set({ harnessOf: { t1: 'claude' }, basicOf: { t1: null }, basicHarnesses: [OPENCODE] });
+  setSessionState('t1', { pendingSwitch: { harness: 'acp:opencode' } });
+  for (const [permission, shown, tip] of [
+    ['full-access', 'Full access', /next message switches/],
+    ['read-only', 'Read-only', /next message switches/],
+    ['auto-review', 'Ask for approval', /Approve for me isn't on Opencode; using Ask/],
+  ]) {
+    store.set({ chatConfig: { t1: { permission } } });
+    const m = await mountComposer({ threadId: 't1' });
+    try {
+      // the picker's own chip: full label and the row's tone, never the icon-sized slot that cut "Full access" to "F"
+      const chip = $('.perm-btn.perm-pending');
+      assert.equal(chip.textContent, shown);
+      assert.equal(chip.getAttribute('aria-label'), `Permissions: ${shown}`);
+      assert.ok(chip.classList.contains(permission === 'auto-review' ? 'default' : (permission as string)));
+      assert.ok(!chip.classList.contains('acp-permission-info') && !chip.classList.contains('set-by'));
+      assert.match(chip.getAttribute('aria-description')!, tip as RegExp);
+    } finally {
+      await m.unmount();
+    }
+  }
+  // a target that maps no row at or below the chat's keeps the bare icon
+  store.set({
+    chatConfig: { t1: { permission: 'read-only' } },
+    basicHarnesses: [{ ...OPENCODE, permissionModes: { 'mopilot-full': 'full-access' } }],
+  });
+  const bare = await mountComposer({ threadId: 't1' });
+  try {
+    assert.equal($('.perm-btn.set-by.acp-permission-info').textContent, '');
+    assert.ok(!$('.perm-pending'));
+  } finally {
+    await bare.unmount();
+  }
+});
+
 const OPENCODE = {
   id: 'opencode',
   state: 'admitted',
@@ -113,8 +179,12 @@ test('one menu contains every permission and agent mode; choices retain native v
     assert.equal(trigger().textContent, 'Build');
     assert.equal($$('.composer-left .perm-btn').length, 1);
     assert.ok(!$('.set-by'));
+    // the first-tier permission button and menu frame: no chevron or pill of its own, the same width and Learn more
+    assert.equal(trigger().querySelectorAll('svg').length, 1);
     await click(trigger());
     assert.equal($('.perm-menu-head span').textContent, 'What Opencode can do');
+    assert.equal($('.perm-menu').style.width, '460px');
+    assert.equal($('.perm-menu-head a')?.textContent, 'Learn more');
     assert.deepEqual(
       $$('.acp-mode-section').map((x) => x.textContent),
       ['Permissions', 'Mode'],
@@ -123,13 +193,16 @@ test('one menu contains every permission and agent mode; choices retain native v
       $$('.perm-item .menu-title').map((x) => x.textContent),
       ['Read-only', 'Ask for approval', 'Full access', 'Build'],
     );
-    assert.equal(row('Read-only').querySelector('.menu-desc')!.textContent, 'No edits');
+    // a mapped row says MoPilot's own sentence, with the agent's mode name, never the agent's description
+    assert.equal(row('Read-only').querySelector('.menu-desc')!.textContent, 'plan · Reads only; makes no changes');
     assert.doesNotMatch($('.perm-menu').textContent, /mopilot-(ask|full)/);
     assert.equal(
       $('.perm-mode-note').textContent,
       'Build runs under Opencode’s own permission settings. Choosing a permission preset switches modes.',
     );
-    assert.equal(row('Full access').querySelector('.menu-desc'), null);
+    // a mode MoPilot adds shows only the row's sentence, like every other harness's rows
+    assert.equal(row('Full access').querySelector('.menu-desc')!.textContent, 'Runs everything without asking');
+    assert.equal(row('Ask for approval').querySelector('.menu-desc')!.textContent, 'Asks before edits and commands');
     assert.equal(row('Build').querySelector('.menu-desc')!.textContent, 'The default agent.');
     assert.ok(row('Build').querySelector('.menu-check svg'));
     await click(row('Full access'));
@@ -217,6 +290,12 @@ test('native session modes work with agent-only, permission-only and mixed catal
     await click(trigger());
     assert.equal($$('.perm-item').length, 2);
     assert.equal($('.perm-mode-note'), null, 'unmapped native modes do not advertise permission presets');
+    assert.ok($('.perm-menu-head a'), 'a catalog harness links its own docs');
+    // an agent the catalog does not know has no docs to link: the head is its title alone
+    store.set({ basicOf: { t1: 'my-agent' }, basicHarnesses: [{ id: 'my-agent', state: 'admitted' }] });
+    await m.rerender();
+    await click(trigger());
+    assert.equal($('.perm-menu-head a'), null);
   } finally {
     await m.unmount();
   }

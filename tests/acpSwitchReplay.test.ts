@@ -18,6 +18,8 @@ test('a switch divider precedes the ACP optimistic input', async () => {
     onHarnesses() {},
     onSignIns() {},
     signIns: async () => ({}),
+    onUsage() {},
+    usage: async () => ({ readable: [], usage: {} }),
     harnesses: async () => [],
     list: async () => [],
   };

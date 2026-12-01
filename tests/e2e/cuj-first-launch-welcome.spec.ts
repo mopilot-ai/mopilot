@@ -10,9 +10,6 @@ import { savedDefaultHarness } from './fixtures/defaultHarness';
 import { openSettingsSection, settingsEntry } from './fixtures/settings';
 import { agentRow, continueWelcome, welcomeHeading } from './fixtures/welcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 /** Kimi Code, signed in through its one ACP sign-in. */
 const KIMI = { kimi: { authMethods: [{ id: 'kimi-login', name: 'Login with Kimi', description: 'Sign in to Kimi' }] } };
@@ -31,6 +28,9 @@ test.describe('a new install with only a basic agent working', () => {
     page,
     harness,
   }) => {
+    // two Re-checks that are offered only once a sign-in or an install has had a while (about 20 s each), then the
+    // New chats default read in General: past the 60 s default on a loaded runner (#5956)
+    test.setTimeout(120_000);
     // 1. the page opens although Kimi Code can run a chat: Codex and Claude Code are offered first
     await expect(welcomeHeading(page)).toBeVisible({ timeout: 30_000 });
     await expect(composer(page)).toHaveCount(0);
@@ -38,7 +38,7 @@ test.describe('a new install with only a basic agent working', () => {
     const claude = agentRow(page, 'Claude Code');
     const codex = agentRow(page, 'Codex');
     // each row's one action is a button (a pill), not words that read as its state
-    await expect(claude.getByRole('button', { name: 'Connect', exact: true })).toHaveClass(/btn-pill/);
+    await expect(claude.getByRole('button', { name: 'Sign in', exact: true })).toHaveClass(/btn-pill/);
     await expect(codex.getByRole('button', { name: 'Install', exact: true })).toHaveClass(/btn-pill/);
     // the fold names the agents it hides, the featured ones first
     const more = page.getByRole('button', { name: /^\d+ more: Copilot, Cursor, Gemini, / });
@@ -50,10 +50,10 @@ test.describe('a new install with only a basic agent working', () => {
     await expect(agentRow(page, 'Copilot')).toHaveCount(0);
 
     // 2. Claude Code's ways to pay: the subscription is offered alone, the others behind a link, and each says who is paid
-    await claude.getByRole('button', { name: 'Connect', exact: true }).click();
+    await claude.getByRole('button', { name: 'Sign in', exact: true }).click();
     const ways = claude.getByRole('group', { name: 'Connect Claude Code with' });
     await expect(ways).toHaveCount(0);
-    await expect(claude.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(claude.getByRole('button', { name: 'Sign in with Claude', exact: true })).toBeVisible();
     await claude.getByRole('button', { name: 'Use an API key or credits' }).click();
     await expect(ways.getByRole('button', { name: 'Claude subscription' })).toHaveAttribute('aria-pressed', 'true');
     await expect(claude.getByText('Use your Claude Pro, Max, Team or Enterprise plan.')).toBeVisible();
@@ -70,7 +70,7 @@ test.describe('a new install with only a basic agent working', () => {
     // its row, not a toast that goes
     await claude.getByRole('button', { name: 'Re-check' }).click({ timeout: 30_000 });
     await expect(claude.getByRole('alert')).toHaveText('Claude Code is still signed out. Finish `claude auth login`, then re-check.');
-    await expect(claude.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
+    await expect(claude.getByRole('button', { name: 'Sign in with Claude', exact: true })).toBeVisible();
     // choosing another way to pay clears it
     await ways.getByRole('button', { name: 'API key' }).click();
     await expect(claude.getByRole('alert')).toHaveCount(0);
@@ -81,7 +81,8 @@ test.describe('a new install with only a basic agent working', () => {
     await expect(codex.getByLabel('Install command for Codex with Script')).toBeVisible();
     await codex.getByRole('button', { name: 'Re-check' }).click({ timeout: 30_000 });
     await expect(codex.locator('.welcome-row-error, .welcome-row-said')).toHaveText(/\S/);
-    await expect(codex.getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+    // still not found: the row stays open on its install
+    await expect(codex.getByLabel('Install command for Codex with Script')).toBeVisible();
 
     // 4. Continue: new chats start on the connected agent, and the page is done for good
     await expect(page.getByText('New chats start with Kimi Code. You can change it anytime.')).toBeVisible();
@@ -97,18 +98,17 @@ test.describe('a new install with only a basic agent working', () => {
     const again = harness.page;
     await expect(composer(again)).toBeVisible({ timeout: 30_000 });
     await expect(welcomeHeading(again)).toHaveCount(0);
-    await expect(again.getByText('Only a basic harness is set up.')).toBeVisible();
-    await expect(again.getByRole('button', { name: 'Set up Codex or Claude Code' })).toBeVisible();
+    await expect(again.getByRole('button', { name: 'Add Codex or Claude Code' })).toBeVisible();
 
-    // 6. Settings: the basic harness that signed in offers Sign in again (its method named on hover), not its first label
+    // 6. Settings: the basic harness that signed in offers Switch account (its method named on hover), not its first label
     await openSettings(again);
     await openSettingsSection(again, 'other-harnesses');
     const kimi = again.locator('.basic-row[data-harness="kimi"]');
     await expect(kimi.locator('.basic-row-state')).toHaveText('Ready', { timeout: 20_000 });
     await kimi.getByRole('button', { name: 'Show Kimi Code details' }).click();
-    const signInAgain = kimi.getByRole('button', { name: 'Sign in again', exact: true });
-    await expect(signInAgain).toBeVisible();
-    await expect(signInAgain).toHaveAttribute('title', 'Login with Kimi');
+    const switchAccount = kimi.getByRole('button', { name: 'Switch account', exact: true });
+    await expect(switchAccount).toBeVisible();
+    await expect(switchAccount).toHaveAttribute('title', 'Login with Kimi');
     await expect(kimi.getByRole('button', { name: 'Login with Kimi' })).toHaveCount(0);
 
     // Accounts & billing: a Claude Code nobody signed in to is no account, "Not signed in" with Sign in, as Codex reads
@@ -134,11 +134,13 @@ test.describe('an existing install whose default never signed in', () => {
     // never "signed out" for a login that never was
     await expect(chip).not.toContainText('signed out');
     await expect(page.getByRole('button', { name: 'Select model' })).toContainText('Kimi Code');
-    await expect(page.getByRole('button', { name: 'Set up Codex or Claude Code' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add Codex or Claude Code' })).toBeVisible();
 
-    // its button opens All harnesses, which says the same and offers Claude Code's sign-in
+    // its button opens All agents, which offers Claude Code's sign-in; General › New chats says the same as the chip
     await chip.getByRole('button', { name: 'Harness settings' }).click();
+    await page.locator('.side-row', { hasText: 'General' }).first().click();
     await expect(page.locator('.settings-row', { hasText: 'New chats use' })).toContainText(note);
+    await page.locator('.side-row', { hasText: 'All agents' }).click();
     const claude = page.locator('[data-harness-row="claude"]');
     await expect(claude).toHaveAttribute('data-row-state', 'signin');
     await expect(claude.getByRole('button', { name: 'Sign in to Claude Code' })).toBeVisible();

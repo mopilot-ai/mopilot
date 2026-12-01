@@ -7,6 +7,11 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
+.ctx-summary-tokens {
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
 .ctx-summary-bar {
   height: 4px;
   overflow: hidden;

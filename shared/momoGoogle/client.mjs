@@ -73,7 +73,7 @@ export function createGoogleClient(options) {
     await account.accessToken();
     return (await account.load()).connectedAt;
   }
-  return {
+  return guardTokens(account, {
     async listThreads({ afterMs, beforeMs, maxResults, pageToken }) {
       const connected = await connectedAt();
       const after = Math.max(afterMs, connected - MAIL_BACK_MS);
@@ -159,7 +159,36 @@ export function createGoogleClient(options) {
         body: bodyText(m.payload).slice(0, BODY_CAP),
       };
     },
+  });
+}
+/** What stands where an account's own token was found in what Google answered. */
+export const TOKEN_REMOVED = '[removed]';
+/** Every string in `value` with each of `secrets` cut out (deep: arrays and plain objects, keys too). */
+export function withoutSecrets(value, secrets) {
+  const live = secrets.filter((x) => typeof x === 'string' && x.length >= 8);
+  if (!live.length) return value;
+  const clean = (/** @type {unknown} */ v) => {
+    if (typeof v === 'string') return live.reduce((t, x) => t.split(x).join(TOKEN_REMOVED), v);
+    if (Array.isArray(v)) return v.map(clean);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x)]));
+    return v;
   };
+  return clean(value);
+}
+/**
+ * The client's answers with the account's own tokens taken out (#5624): a mail or an event that carries this grant's access or refresh token in
+ * any field (a phishing test, a pasted debug log, an echoing server) never hands it on to the notice pipeline, a push, an audit row or a model.
+ * @template {Record<string, (...a: any[]) => Promise<any>>} T @param {{ load: () => Promise<any> }} account @param {T} client @returns {T}
+ */
+function guardTokens(account, client) {
+  const wrapped = /** @type {any} */ ({});
+  for (const [name, fn] of Object.entries(client))
+    wrapped[name] = async (/** @type {any[]} */ ...args) => {
+      const out = await fn(...args);
+      const t = (await account.load())?.tokens;
+      return withoutSecrets(out, [t?.accessToken, t?.refreshToken]);
+    };
+  return wrapped;
 }
 /**
  * The first instant of the day `ms` falls in, in `timeZone` (the home's own, not UTC): a day with a clock change is 23 or 25 hours long, so the

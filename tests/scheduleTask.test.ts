@@ -175,7 +175,7 @@ test('Settings: the installed native apps, open or closed, with their task count
     appStatusRows(apps({ codexApp: { installed: false, running: false } }), tasks.slice(2, 4), false).map((r) => r.detail),
     ['Its tasks wait until it opens. 1 new task joins it once it closes'],
   );
-  assert.equal(appStatusRows(apps(), [], true)[0].detail, 'MoPilot runs its 0 active tasks and records each run there');
+  assert.equal(appStatusRows(apps(), [], true)[0].detail, 'No tasks');
 });
 
 test('a recorded run as its row: status, tone and what happened; which app ran it', () => {

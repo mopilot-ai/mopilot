@@ -5,10 +5,17 @@ import './support/dom.ts';
 import { $, mount } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 let told: any = null;
+let acp: any = null;
+let switching: any = null;
+let carried: any = null;
 let machine: any = { id: 'box', name: 'Box', away: false };
 mockSource('src/session/open.ts', { openLink: () => {} });
 const realSession = await import('../src/store/session/useSession.ts');
-mockSource('src/store/session/useSession.ts', { ...realSession, useSessionField: (_: any, f: any) => f({ permission: told }) });
+mockSource('src/store/session/useSession.ts', {
+  ...realSession,
+  useSessionField: (_: any, f: any) => f({ permission: told, acp, pendingSwitch: null, switching }),
+});
+mockSource('src/session/pendingPermission.ts', { usePendingPermission: () => carried });
 mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending: false }) });
 const { createElement: h } = await import('react');
 const { set } = await import('../src/store/core.ts');
@@ -81,5 +88,79 @@ test('no banner without a machine or a Host agent, and a new chat reads its draf
     assert.deepEqual([seen[0], seen[seen.length - 1]], ['read-only', 'default']);
   } finally {
     await p.unmount();
+  }
+});
+
+test("a basic harness's chat here warns in its own name while its mode is the one mapped onto Full access", async () => {
+  reset();
+  machine = null;
+  const modes = (current: string) => ({
+    modes: {
+      currentModeId: current,
+      availableModes: [
+        { id: 'build', name: 'build' },
+        { id: 'mopilot-full', name: 'mopilot-full' },
+      ],
+    },
+    anchors: { 'mopilot-full': 'full', build: 'ask' },
+  });
+  acp = modes('mopilot-full');
+  const m = await mount(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+  try {
+    assert.ok($('.fa-banner'));
+    assert.match(m.host.textContent!, /^Full access is onopencode can edit any file/);
+    assert.match(m.host.textContent!, /Learn more about elevated risks/);
+    acp = modes('build');
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+    assert.equal($('.fa-banner'), null);
+    // an agent the catalog does not know: the same warning, with no docs to link
+    acp = { ...modes('mopilot-full') };
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'my-agent' }));
+    assert.ok($('.fa-banner'));
+    assert.doesNotMatch(m.host.textContent!, /Learn more/);
+  } finally {
+    acp = null;
+    await m.unmount();
+  }
+});
+
+test('while a switch settles the banner speaks for the destination, never for the harness being left', async () => {
+  reset();
+  machine = null;
+  const full = {
+    modes: { currentModeId: 'mopilot-full', availableModes: [{ id: 'mopilot-full', name: 'mopilot-full' }] },
+    anchors: { 'mopilot-full': 'full' },
+  };
+  // the held state is another session's (the harness being left): it says nothing about this one
+  acp = { ...full, key: 'acp:kimi:old' };
+  const m = await mount(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+  try {
+    assert.equal($('.fa-banner'), null);
+    acp = { ...full, key: 'c' };
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+    assert.ok($('.fa-banner'), 'its own session in Full access');
+    // a switch to it settling: the row it carries, not what the old session reports
+    switching = { harness: 'acp:opencode' };
+    carried = { row: 'default', note: null };
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+    assert.equal($('.fa-banner'), null);
+    carried = { row: 'full-access', note: null };
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+    assert.ok($('.fa-banner'));
+    carried = null;
+    await m.render(h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' }));
+    assert.equal($('.fa-banner'), null, 'no row carried: no warning');
+    // a first-tier destination settling reads its saved choice, not the old session's report
+    told = 'full-access';
+    await m.render(h(FullAccessBanner, { threadId: 'c', harness: 'codex', basic: null }));
+    assert.equal($('.fa-banner'), null);
+    switching = null;
+    await m.render(h(FullAccessBanner, { threadId: 'c', harness: 'codex', basic: null }));
+    assert.ok($('.fa-banner'), 'with no switch, the session it runs on speaks');
+  } finally {
+    acp = null;
+    switching = null;
+    carried = null;
+    await m.unmount();
   }
 });

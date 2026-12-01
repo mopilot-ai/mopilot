@@ -99,14 +99,27 @@ test('a machine that cannot be dialled is offline and is dialled again next time
 });
 
 test('a Host that does not serve this key says MoMo is not allowed there; any other refusal keeps its code', async (t) => {
-  for (const code of ['unknown_client', 'home_not_allowed']) {
-    const w = await clientWorld(t, { ...AUTH, 'host.auth': coded(code) });
+  for (const [code, message] of [
+    ['unknown_client', 'unknown_client'],
+    ['home_not_allowed', 'MoMo is not set up to use this machine.'],
+    ['home_not_allowed', 'MoMo was removed from this machine.'],
+  ]) {
+    const w = await clientWorld(t, { ...AUTH, 'host.auth': coded(code, message) });
     await assert.rejects(
       w.client.call(MACHINE, 'host.status'),
       (e: any) => e.code === 'machine_not_allowed' && /isn't allowed to use Studio/.test(e.message),
     );
     assert.equal(w.hosts[0].closed(), 1, 'the connection is closed');
   }
+  // any other refusal of the gate is the machine's own sentence, never "not allowed"
+  const busy = await clientWorld(t, {
+    ...AUTH,
+    'host.hello': coded('home_not_allowed', 'MoMo has too many task sessions on this machine to start another.'),
+  });
+  await assert.rejects(
+    busy.client.call(MACHINE, 'host.status'),
+    (e: any) => e.code === 'machine_refused' && e.message === 'MoMo has too many task sessions on this machine to start another.',
+  );
   const stale = await clientWorld(t, { ...AUTH, 'host.hello': coded('home_lease_stale') });
   await assert.rejects(stale.client.call(MACHINE, 'host.status'), (e: any) => e.code === 'home_lease_stale');
   const odd = await clientWorld(t, { ...AUTH, 'host.hello': new Error('socket closed') });

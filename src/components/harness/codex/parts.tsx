@@ -126,6 +126,8 @@ export const codexParts: HarnessParts = {
   useAutoSwitch: () => [useStore((s) => s.accounts.autoSwitch), setAutomatic],
   useBinary: useCodexBinary,
   Banner: CodexExpiredBanner,
+  // its app-server starts again only when it is down: a running one carries chats a restart would end
+  recheck: async () => (await import('../../../store/connection')).restartCodexIfDown(),
 };
 
 /** What CodexBinaryRow gives its Version row; the binary the status names while the installs can't be read. */

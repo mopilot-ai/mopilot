@@ -19,6 +19,9 @@ export type MomoHomeAction =
   | { type: 'home.useOtherAgent' }
   | { type: 'machine.setUp'; machineId: string }
   | { type: 'machine.update'; machineId: string }
+  // MoMo's home may start and follow tasks on another machine (#5474)
+  | { type: 'machine.allow'; machineId: string }
+  | { type: 'machine.remove'; machineId: string }
   // chat
   | { type: 'chat.send'; turnId: string; text: string }
   | { type: 'chat.check'; rowId: string }

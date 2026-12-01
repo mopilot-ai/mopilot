@@ -6,23 +6,22 @@ import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { useStore, get as getState, setPrefs } from '../../store/core';
 import { chooseDefaultHarness } from '../../store/connection';
 import { cancelChatgptLogin, login, loginWithApiKey, setCodexMode } from '../../store/accounts';
-import { codexUsable, claudeUsable, savedDefaultHarness } from '../../store/chats';
+import { codexUsable, claudeUsable, startingHarness } from '../../store/chats';
 import { navigate } from '../../store/panes';
 import { applyClaudeKey } from '../../session/harness/billing';
 import { recheckClaude } from '../../session/harness/claude';
 import { RowContext, useRecheck, useRowSays, useRun } from './welcomeRow';
 import { harnessInfo } from '../../harness/registry';
-import { recheckHarness, refreshInstallTools } from '../../session/harness/harnessRuns';
+import { recheckHarness, refreshInstallTools, useAppsFound } from '../../session/harness/harnessRuns';
 import type { HarnessKind } from '../../harness/adapter';
 import type { Presence } from '../../session/harness/installable';
-import { InstallLines } from '../harness/InstallLines';
 import { RECHECK_AFTER_MS, useAfter } from '../harness/installWatch';
 import { UpdateFlow, UpdatePill, useHarnessUpdate } from '../harness/HarnessUpdate';
-import { useHarnessStatus } from '../../session/harness/select';
+import { useHarnessAccounts, useHarnessStatus } from '../../session/harness/select';
 import { HARNESS_LABEL } from '../../harness/types';
 import { native } from '../../lib/native';
 import { useEffectOn } from '../../lib/effects';
-import { openLink, openMoPilotPage } from '../../session/open';
+import { openMoPilotPage } from '../../session/open';
 import { WebLink } from '../ui/WebLink';
 import { useMoPilot } from '../../lib/mopilot';
 import { hasMoPilotService } from '../../lib/mopilotService';
@@ -32,6 +31,7 @@ import {
   connectMethods,
   connectedKinds,
   firstPresence,
+  isNoPlanBasic,
   joinedSince,
   rankAgents,
   setupNeed,
@@ -43,7 +43,9 @@ import {
 import { HarnessIcon } from '../harnessPicker/HarnessPicker';
 import { TermView } from '../panels/TerminalPanel';
 import { Spinner } from '../ui/icons';
-import { BasicRow, Connected, MoreToggle, RowAction, agentLabel, basicRows } from './WelcomeAgents';
+import { BasicRow, Connected, MoreToggle, RowAction, WelcomeInstall, agentLabel, basicRows } from './WelcomeAgents';
+import { SignInWaiting } from '../accounts/SignInWaiting';
+import { SIGNIN_WAITING } from '../../session/harness/acp';
 import type { BasicHarness } from '../../harness/types';
 import { closeWelcome, dismissWelcome } from './welcomeState';
 import { WelcomeChrome } from './WelcomeChrome';
@@ -77,19 +79,32 @@ export function Welcome() {
   const status = { claude: useHarnessStatus('claude'), codex: useHarnessStatus('codex') };
   const usable = { claude: useStore((s) => USABLE.claude(s)), codex: useStore((s) => USABLE.codex(s)) };
   const basics = useStore((s) => s.basicHarnesses);
+  // the vendor apps found on this Mac: an agent whose app is here is not folded away, its CLI is what it lacks
+  const apps = useAppsFound();
+  useEffect(() => {
+    refreshInstallTools();
+  }, []);
   const connected = connectedKinds(usable, basics);
   // what was connected when the page opened, and what has been connected on it since, in order (appending is idempotent)
   const [atOpen] = useState(connected);
   const joined = useRef<HarnessKind[]>([]);
   joined.current = joinedSince(joined.current, connected, atOpen);
-  // the default the user already has (Settings may change it while the page is open) stands unless one is connected here
-  const current = useStore((s) => savedDefaultHarness(s));
+  // where a new chat starts now (Settings may change it while the page is open): it stands unless one is connected here
+  const current = useStore((s) => startingHarness(s));
   const start = startWith(connected, joined.current, current);
+  // what the footer says is what New chat uses, whether the page ends with Continue or any other way out
+  const committed = useRef<HarnessKind | null>(null);
+  useEffectOn([start], () => {
+    if (start && joined.current.length > 0 && start !== current) {
+      committed.current = start;
+      chooseDefaultHarness(start);
+    }
+  });
   const [nudge, setNudge] = useState(false);
   const [more, setMore] = useState(false);
   const finish = () => {
     if (!start) return setNudge(true);
-    chooseDefaultHarness(start);
+    if (committed.current !== start) chooseDefaultHarness(start);
     // a new install is welcomed until this (App.tsx)
     setPrefs({ welcomeDone: true });
     closeWelcome();
@@ -105,10 +120,24 @@ export function Welcome() {
     ...FIRST_CLASS.map(
       (h): Agent => ({ kind: h, id: h, label: HARNESS_LABEL[h], tier: 'first', presence: firstPresence(status[h].state, usable[h]) }),
     ),
-    ...basicRows(basics).map((r): Agent => ({ ...r, id: r.b.id, label: r.b.label, tier: 'basic', presence: basicPresence(r.b.state) })),
+    ...basicRows(basics).map(
+      (r): Agent => ({
+        ...r,
+        id: r.b.id,
+        label: r.b.label,
+        tier: 'basic',
+        presence: basicPresence(r.b.state),
+        appFound: apps.includes(r.kind),
+        pinned: isNoPlanBasic(r.kind),
+      }),
+    ),
   ]);
   const row = (a: Agent) =>
-    a.tier === 'basic' ? <BasicRow key={a.kind} b={a.b} vendor={a.vendor} /> : <FirstClassRow key={a.kind} h={a.kind} />;
+    a.tier === 'basic' ? (
+      <BasicRow key={a.kind} b={a.b} vendor={a.vendor} appFound={a.appFound} />
+    ) : (
+      <FirstClassRow key={a.kind} h={a.kind} />
+    );
   return (
     <div className="login welcome">
       <h1 className="login-title">Connect your coding agents</h1>
@@ -139,7 +168,7 @@ export function Welcome() {
 }
 
 /** One agent on the page: a first-class harness, or a basic one with main's status for it. */
-type Agent = { id: string; label: string; presence: WelcomePresence } & (
+type Agent = { id: string; label: string; presence: WelcomePresence; appFound?: boolean; pinned?: boolean } & (
   | { tier: 'first'; kind: FirstClass }
   | { tier: 'basic'; kind: HarnessKind; b: BasicHarness; vendor: string }
 );
@@ -160,6 +189,9 @@ function FirstClassRow({ h }: { h: FirstClass }) {
     hasMoPilotService(),
   );
   const update = useHarnessUpdate(h, info.label);
+  // who it is signed in as, said beside Connected when the harness knows an email
+  const active = useHarnessAccounts(h).active;
+  const account = active?.email ?? null;
   // an installed version that can't be used is updated right here; Settings is for anything else
   const updatable = need === 'broken' && !!update && (update.v.updatable || update.v.state !== 'idle');
   return (
@@ -168,14 +200,14 @@ function FirstClassRow({ h }: { h: FirstClass }) {
         <div className="welcome-row-head">
           <HarnessIcon h={h} size={18} />
           <span className="welcome-row-label">{info.label}</span>
-          {need === 'ready' && <Connected />}
+          {need === 'ready' && <Connected account={account} />}
           {need === 'checking' && (
             <span className="welcome-row-state">
               <Spinner size={14} /> Checking…
             </span>
           )}
           {need === 'install' && <RowAction label="Install" open={open} onToggle={() => setOpen(!open)} />}
-          {need === 'credential' && <RowAction label="Connect" open={open} onToggle={() => setOpen(!open)} />}
+          {need === 'credential' && <RowAction label="Sign in" open={open} onToggle={() => setOpen(!open)} />}
           {updatable && <UpdatePill u={update!} />}
           {need === 'broken' && !updatable && (
             <button
@@ -214,7 +246,8 @@ function FirstClassRow({ h }: { h: FirstClass }) {
                 ))}
               </div>
             )}
-            <p className="login-hint welcome-row-note">{methods.find((m) => m.pay === pay)!.hint}</p>
+            {/* what a way to pay means is said once there is a choice; the subscription alone is just its sign-in */}
+            {otherPay && <p className="login-hint welcome-row-note">{methods.find((m) => m.pay === pay)!.hint}</p>}
             <Credential key={pay} h={h} pay={pay} />
             {!otherPay && (
               <button type="button" className="text-link welcome-other-pay" onClick={() => setOtherPay(true)}>
@@ -234,33 +267,13 @@ function FirstClassRow({ h }: { h: FirstClass }) {
   );
 }
 
-/** The recommended official command first, to run in the terminal below (a run main owns: leaving this page doesn't
- * stop it) or to copy; the harness is looked for again once one ends, and in the background while the row is open,
- * and its row moves on to Connect when it is found. */
+/** A first-class harness's install (WelcomeInstall); its CLI location is on its own Settings page. */
 function Install({ h }: { h: FirstClass }) {
   const info = harnessInfo(h)!;
   const item: Presence = { kind: h, label: info.label, vendor: info.vendor, tier: 'first', state: 'missing', version: null };
+  // what the check found is said under the row
   const recheck = useRecheck((say) => recheckHarness(h, say), 'Not found yet.');
-  // it is looked for in the background meanwhile (InstallLines): Re-check is for one that still isn't seen
-  const late = useAfter(RECHECK_AFTER_MS, true);
-  useEffect(() => {
-    refreshInstallTools();
-  }, []);
-  return (
-    <>
-      <InstallLines item={item} onSetLocation={() => setLocation(h)} />
-      <div className="welcome-methods">
-        <button type="button" className="welcome-method" onClick={() => openLink(info.install.docs)}>
-          I'll do it myself
-        </button>
-        {late && (
-          <button type="button" className="welcome-method" onClick={recheck}>
-            Re-check
-          </button>
-        )}
-      </div>
-    </>
-  );
+  return <WelcomeInstall item={item} onSetLocation={() => setLocation(h)} recheck={recheck} />;
 }
 
 function Credential({ h, pay }: { h: FirstClass; pay: Pay }) {
@@ -347,25 +360,14 @@ function CodexLogin() {
   const slow = useAfter(SIGNIN_SLOW_MS, !!pending);
   return (
     <div className="login-actions">
-      <button className="btn primary" disabled={!!pending} onClick={() => run(login)}>
-        {pending ? <Spinner size={14} /> : null} Sign in with ChatGPT
-      </button>
-      {pending && (
-        <p className="login-hint">
-          {slow ? 'Still waiting?' : 'Finish signing in in your browser.'}
-          {pending.authUrl && (
-            <>
-              {' '}
-              <WebLink href={pending.authUrl}>Open again</WebLink>
-              {' · '}
-            </>
-          )}
-          {!pending.authUrl && ' '}
-          <button type="button" className="text-link" onClick={() => run(cancelChatgptLogin)}>
-            Cancel
-          </button>
-        </p>
+      {!pending && (
+        <button className="btn primary" onClick={() => run(login)}>
+          Sign in with ChatGPT
+        </button>
       )}
+      {/* the same wait every agent's browser sign-in shows; a long one offers the page again */}
+      {pending && <SignInWaiting text={SIGNIN_WAITING} onCancel={() => run(cancelChatgptLogin)} buttonClass="btn ghost" />}
+      {pending && slow && pending.authUrl && <WebLink href={pending.authUrl}>Open the sign-in page again</WebLink>}
     </div>
   );
 }
@@ -383,7 +385,7 @@ function ClaudeLogin() {
       {!term && (
         <div className="login-actions">
           <button className="btn primary" disabled={!claude.bin} onClick={() => setTerm(`login-claude-${crypto.randomUUID()}`)}>
-            Sign in
+            Sign in with Claude
           </button>
           {late && (
             <button className="btn ghost" onClick={recheck}>

@@ -44,7 +44,6 @@ for (const fontSize of [14, 24]) {
     { label: 'ACP', harnesses: 'none', acp: { kimi: { resume: true } }, defaultHarness: 'acp:kimi' },
   ] as const) {
     test.describe(`whole reply on ${family.label} at ${fontSize}px`, () => {
-      if (family.label === 'ACP') test.skip(process.platform !== 'darwin', 'ACP admission requires the macOS bridge');
       test.use({
         harnesses: family.harnesses,
         acp: family.acp,

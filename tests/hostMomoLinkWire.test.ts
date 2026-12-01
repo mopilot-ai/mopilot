@@ -18,6 +18,8 @@ test('each op of the owner link method reaches the key flow, and only at the run
   const { publicKey } = await run({ op: 'key' });
   assert.match(publicKey, /^[A-Za-z0-9+/=]{40,}$/);
   assert.deepEqual(await run({ op: 'allow', machine }), { allowed: true });
+  // what a client lists: id, name and whether it waits for Allow again, never the link
+  assert.deepEqual(await run({ op: 'machines' }), { machines: [{ id: 'm1', name: 'Studio mini', needsAllow: false }] });
   assert.deepEqual((await run({ op: 'contract' })).machines, [], 'a machine allowed now does not wait');
   assert.deepEqual(await run({ op: 'registered', id: 'm1' }), { registered: true });
   assert.deepEqual(await run({ op: 'retired', publicKey }), { forgotten: true });

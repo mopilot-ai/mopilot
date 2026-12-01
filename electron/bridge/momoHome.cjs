@@ -10,5 +10,6 @@ module.exports = {
   devRefuse: invoke('momoHome:devRefuse', 4),
   devTurnAnswer: invoke('momoHome:devTurnAnswer', 2),
   devRelease: invoke('momoHome:devRelease'),
+  devRelay: invoke('momoHome:devRelay'),
   devSetView: invoke('momoHome:devSetView', 1),
 };

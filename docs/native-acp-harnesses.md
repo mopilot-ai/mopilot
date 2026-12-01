@@ -39,6 +39,16 @@ never writing the user's settings, and a new Kilo chat starts in `mopilot-ask`. 
 and run its allowlist of commands without asking, so they are anchored at auto, not ask; its plan and ask modes are
 read-only.
 
+opencode also has its own server (`opencode serve`, `electron/harness/opencode`) that carries no chat. MoPilot starts it the first
+time Settings or a model picker needs it, on 127.0.0.1 with a port opencode picks and a password made for that run (passed through
+the environment only, never printed, stored or logged), and stops it after ten idle minutes or with the app. It lists the models of
+the providers the user has connected, with each model's real context window, price and opencode's own free rule (provider
+`opencode`, input price zero), which the pickers and the harness page use in place of a "Free" in a model's name; and it lists
+the providers that can be connected from Settings with an API key or a browser sign-in, so no terminal is needed (the terminal
+sign-in stays under "More"). A key is handed to opencode's own auth store and is not kept by MoPilot. Chats never run on this
+server: each chat keeps its own `opencode acp` process, so MCP servers stay per chat. opencode 1.x answers `/provider` and
+`/auth`; 2.x answers `/api/*`, and for 2.x only keys are connected here.
+
 Unknown modes retain the existing ask permission anchor. Native plan/permission mappings are claimed only when
 verified. Each chat holds its own process and tool channel unless session-scoped MCP isolation is proven. Model
 catalog discovery uses the same process/account as the chat, does not authenticate interactively and never invents

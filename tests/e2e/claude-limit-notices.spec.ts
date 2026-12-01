@@ -34,7 +34,7 @@ test('background quota replies become one limit status with reset time and recov
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(notes).toHaveCount(1);
   await expect(notes).toContainText(CLAUDE_LIMIT_TEXT);
-  await expect(notes.getByRole('button', { name: 'Set up Codex', exact: true })).toBeVisible();
+  await expect(notes.getByRole('button', { name: 'Harness settings', exact: true })).toBeVisible();
   await expect(transcript.locator('.assistant-message')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await expect(composer).toBeEnabled();
@@ -64,6 +64,7 @@ test('background quota replies become one limit status with reset time and recov
   await expect(notes.last()).toContainText('Claude AI usage limit reached');
   await expect(transcript.locator('.assistant-message')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
-  await notes.last().getByRole('button', { name: 'Set up Codex', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Codex', exact: true })).toBeVisible();
+  await expect(notes.first().getByRole('button')).toHaveCount(0);
+  await notes.last().getByRole('button', { name: 'Harness settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'All agents', exact: true })).toBeVisible();
 });

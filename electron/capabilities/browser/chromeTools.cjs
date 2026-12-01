@@ -131,7 +131,7 @@ const TOOLS = {
   file_upload: {
     via: 'browser_file_upload',
     description:
-      "Set files on a file input (a ref from read_page or find): files from this chat's upload folder (tabs_context_mcp names it; save or copy a file there first), or screenshots by the Screenshot ID their result names. Don't click file inputs: that opens a picker nobody can answer.",
+      "Set files on a file input, or on the button or label that opens one (a ref from read_page or find; sites often hide the input itself): files from this chat's upload folder (tabs_context_mcp names it; save or copy a file there first), or screenshots by the Screenshot ID their result names. When a click opened the page's file chooser, give the ref of the button you clicked: the chooser takes the files.",
     required: ['ref', 'tabId'],
   },
   upload_image: {

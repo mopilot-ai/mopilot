@@ -9,6 +9,7 @@ import {
   compactTokens,
   findAgentRun,
   findNestedAgentRun,
+  findTaskAgentRun,
 } from '../src/lib/findAgentRun.ts';
 
 const run = (key: string, extra: any = {}) => ({ key, description: key, status: 'running', ...extra });
@@ -51,6 +52,39 @@ test('findNestedAgentRun looks through agent transcripts breadth-first, once per
   assert.deepEqual(seen, ['a', 'b', 'a1']);
   assert.equal(findNestedAgentRun(turns, 'none', itemsOf), null);
   assert.equal(findNestedAgentRun(null, 'none', itemsOf), null);
+});
+
+test('a Claude run is also found by its agent id, top-level and nested, and never listed twice', () => {
+  const claude = (key: string, agentId: string | null) => ({ id: `i-${key}`, type: 'dynamicToolCall', agent: run(key, { agentId }) });
+  const turns = [{ items: [claude('toolu_a', 'a0000000000000001'), claude('toolu_b', null), claude('toolu_c', '')] }];
+  assert.equal(findAgentRun(turns, 'a0000000000000001')!.key, 'toolu_a');
+  assert.equal(findAgentRun(turns, 'toolu_a')!.key, 'toolu_a');
+  assert.equal(findAgentRun(turns, ''), null, 'an empty agent id names nothing');
+  assert.deepEqual(
+    agentRunsIn(turns).map((r) => r.key),
+    ['toolu_a', 'toolu_b', 'toolu_c'],
+  );
+  // a key wins over another run's agent id
+  const clash = [{ items: [claude('k1', 'shared'), claude('shared', null)] }];
+  assert.equal(findAgentRun(clash, 'shared')!.key, 'shared');
+  const threads: Record<string, unknown[]> = { toolu_a: [claude('toolu_n', 'a0000000000000002')] };
+  const itemsOf = (r: any) => threads[r.key] ?? [];
+  assert.equal(findNestedAgentRun(turns, 'a0000000000000002', itemsOf)!.key, 'toolu_n');
+});
+
+test('findTaskAgentRun: a task finds its run by its agent key, else by its id (a resumed Claude agent)', () => {
+  const claude = (key: string, agentId: string) => ({ id: `i-${key}`, type: 'dynamicToolCall', agent: run(key, { agentId }) });
+  const turns = [{ items: [claude('toolu_launch', 'a0000000000000001')] }];
+  const threads: Record<string, unknown[]> = { toolu_launch: [claude('toolu_child', 'a0000000000000002')] };
+  const itemsOf = (r: any) => threads[r.key] ?? [];
+  const find = (id: string, agentKey: string | null | undefined) => findTaskAgentRun(turns, { id, agentKey }, itemsOf)?.key ?? null;
+  assert.equal(find('a0000000000000001', 'toolu_launch'), 'toolu_launch');
+  assert.equal(find('a0000000000000001', 'toolu_sendmessage'), 'toolu_launch');
+  assert.equal(find('a0000000000000002', 'toolu_sendmessage'), 'toolu_child');
+  assert.equal(find('a-none', 'toolu_sendmessage'), null);
+  // a shell task has no agent key: it stands for no run, whatever its id
+  assert.equal(find('a0000000000000001', null), null);
+  assert.equal(find('a0000000000000001', undefined), null);
 });
 
 test('stats read like Claude Desktop: tool calls, compact tokens and the duration', () => {

@@ -11,8 +11,10 @@ import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
 import { FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
+
 // the pictures are of the Mac app's own type and spacing
-test.skip(process.platform !== 'darwin', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-picker-layout-')));
 fs.mkdirSync(path.join(ROOT, 'app/.git'), { recursive: true });

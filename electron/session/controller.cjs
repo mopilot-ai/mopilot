@@ -76,6 +76,7 @@ class ChatController extends ControllerApprovals {
    * @param [o.notify] (kind, chatId, opts) => void: the main Notifier
    * @param [o.retract] (chatId) => void: the chat's approval notification is answered
    * @param [o.chatTitle] (chatId) => string | null: the chat's name
+   * @param [o.carryName] (chatId) => Promise<void>: a switch settled and its first message started: the session the chat runs on now takes the chat's name (session/chatTitle.cjs)
    * @param [o.viewing] (chatId) => boolean: a focused window is showing the chat
    * @param [o.labelOf] (kind) => string: a harness's name
    * @param [o.acpPlan] (kind) => what a basic harness's quirks mark as plan
@@ -129,6 +130,7 @@ class ChatController extends ControllerApprovals {
         /* no notifier to retract from */
       });
     this.chatTitle = (chatId) => o.chatTitle?.(chatId) || /** @type {any} */ (this).names?.get(chatId) || null;
+    this.carryName = o.carryName ?? null;
     this.viewing = o.viewing ?? (() => false);
     this.labelOf = o.labelOf ?? ((kind) => LABEL[kind] ?? String(kind));
     this.claude = o.claude;
@@ -340,8 +342,16 @@ class ChatController extends ControllerApprovals {
       const ps = !item.opts.compact && (this.state.get(chatId).pendingSwitch ?? this.switcher?.pendingContinue?.(chatId));
       if (ps) ({ item, res } = await settleSwitch(this, chatId, item, ps, stale));
       if (!res) {
+        // a switch settled: the session it moved to takes the chat's name once a message starts there (a retry's too)
+        if (ps) r.nameDue = true;
         dispatched = true;
         res = await this.dispatch(chatId, 'turn', item, item.origin);
+        if (r.nameDue && res?.started && this.carryName) {
+          r.nameDue = false;
+          void Promise.resolve(chatId)
+            .then(this.carryName)
+            .catch((error) => noteIgnored('name the session a chat switched to', error));
+        }
       }
     } catch (e) {
       res = { started: false, error: String(e?.message ?? e) };

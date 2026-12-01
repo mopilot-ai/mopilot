@@ -147,6 +147,8 @@ class ContextService {
         return withTokens({ ...prev, baseline, cost }, { used, window: e.update.size ?? null, at: this.now() });
       });
     } else if (e.kind === 'turnEnd') {
+      // a compaction's usage_update carried the total from before it (the quirks say so): nothing is known until the next reading
+      if (e.compacted) this.update(owner, (prev) => ({ ...emptySnapshot(owner, this.now()), model: prev.model }));
       const usage = fromAcpUsage(e.usage);
       const id = text(e.turnId);
       if (!usage || (id && st.counted.includes(id))) return;

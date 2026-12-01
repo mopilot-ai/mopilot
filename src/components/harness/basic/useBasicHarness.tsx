@@ -1,20 +1,14 @@
 // What a basic harness's row and its own page both show: its state in a word with the line under it, and the ways
 // it signs in (an ACP auth method, or its quirks' terminal login run right there, checked again when it exits).
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
-import { useState, type ReactNode } from 'react';
-import { get as getState, toast, useStore } from '../../../store/core';
-import { dispatchLogin } from '../../../harness/acpLogin';
-import {
-  TURNED_OFF,
-  UNSUPPORTED,
-  authenticateBasic,
-  cancelBasicSignIn,
-  loginCommand,
-  recheckBasic,
-  type BasicHarness,
-  type LoginTerminal,
-} from '../../../session/harness/acp';
+import type { ReactNode } from 'react';
+import { signInChoices } from '../../../harness/acpLogin';
+import { basicAccountView } from '../../../harness/accountView';
+import { get as getState } from '../../../store/core';
+import { TURNED_OFF, UNSUPPORTED, cancelBasicSignIn, type BasicHarness } from '../../../session/harness/acp';
 import { TermView } from '../../panels/TerminalPanel';
+import { SignInChoices, SWITCH } from './SignInChoices';
+import { useSignIn } from './useSignIn';
 
 const STATE: Record<BasicHarness['state'], [string, string]> = {
   admitted: ['Ready', 'ok'],
@@ -26,6 +20,9 @@ const STATE: Record<BasicHarness['state'], [string, string]> = {
   off: ['Turned off', 'warn'],
 };
 
+/** Said under Account on a harness whose models need no sign-in. */
+export const OPTIONAL_NOTE = 'Free models need no sign-in.';
+
 export interface BasicHarnessView {
   /** the state in a word, and its dot's tone */
   label: string;
@@ -36,28 +33,22 @@ export interface BasicHarnessView {
   methods: boolean;
   /** its sign-in, started here or in another window, waits on the harness's own login */
   waiting: boolean;
-  /** the ways to sign in: primary on a signed-out harness, "Sign in again" once it is known to have signed in */
+  /** the ways to sign in: primary on a signed-out harness, "Switch account" once it is known to have signed in */
   signInButtons: (primary: boolean) => ReactNode;
   /** the terminal a login runs in, while one runs */
   loginTerm: ReactNode;
+  /** it runs ready on its own models and its sign-in only connects the user's own providers */
+  optional: boolean;
 }
 
 export function useBasicHarness(h: BasicHarness): BasicHarnessView {
   // a terminal login runs right here; the harness is checked again when it exits
-  const [login, setLogin] = useState<(LoginTerminal & { id: string }) | null>(null);
-  const waiting = useStore((s) => !!s.basicSignIns[h.id]);
-  const signIn = (methodId: string | null) => {
-    dispatchLogin(loginCommand(h, methodId), {
-      terminal: (t) => setLogin({ id: `login-${h.id}-${crypto.randomUUID()}`, ...t }),
-      // cannot reject: authenticateBasic says itself why the sign-in failed
-      authenticate: () => {
-        if (methodId) void authenticateBasic(h, methodId);
-      },
-      unavailable: (reason) => toast(reason, 'error'),
-    });
-  };
+  const s = useSignIn(h);
+  const { login, waiting, signIn } = s;
   // a harness with no sign-in of its own is not said to be signed in, or out: it needs setting up (dsh's key)
   const methods = h.authMethods.length > 0 || !!h.login;
+  // opencode: its free models need no login, so its login is a way to add providers, not a state it is in
+  const optional = !!h.signInOptional && h.state === 'admitted';
   const [label, tone] = h.state === 'signin' && !methods ? ['Needs setup', 'warn'] : STATE[h.state];
   const desc =
     h.state === 'unsupported'
@@ -68,15 +59,40 @@ export function useBasicHarness(h: BasicHarness): BasicHarnessView {
           ? (h.reason ?? `Sign in to ${h.label}`)
           : h.state === 'checking'
             ? 'Checking that it can run…'
-            : methods
-              ? 'Signed in'
-              : 'Ready';
+            : optional
+              ? 'Ready'
+              : methods
+                ? basicAccountView(h).line
+                : 'Ready';
   const signInButtons = (primary: boolean) => {
-    // signed in, its one way in signs in again ("Login with opencode" beside "Signed in" read as signed out, #1870);
+    if (optional)
+      return (
+        <span className="hs-list">
+          {!waiting && (
+            <button className="btn-pill" onClick={() => signIn(h.authMethods[0]?.id ?? null)}>
+              {h.providerConnect ? 'More' : 'Connect a provider'}
+            </button>
+          )}
+        </span>
+      );
+    // signed in, its one way in switches account ("Login with opencode" beside "Signed in" read as signed out, #1870);
     // several ways keep their names: they are choices (a browser login, an API key)
     // only once it is known to have signed in: Checking… and Can't run may be before any sign-in
     const signedIn = !primary && (h.state === 'admitted' || h.state === 'off');
     const again = signedIn && h.authMethods.length === 1;
+    // one named primary method: it alone, the other ways behind a link
+    if (signInChoices(h).primary)
+      return (
+        <span className="hs-list">
+          {waiting ? (
+            <button className="btn-pill" onClick={() => cancelBasicSignIn(h.id)}>
+              Cancel
+            </button>
+          ) : (
+            <SignInChoices h={h} s={s} again={signedIn} main={`btn-pill ${primary ? 'primary' : ''}`} />
+          )}
+        </span>
+      );
     return (
       <span className="hs-list">
         {/* while one waits, Cancel stands in for the ways to sign in */}
@@ -93,12 +109,12 @@ export function useBasicHarness(h: BasicHarness): BasicHarnessView {
               title={(again ? m.name : m.description) ?? undefined}
               onClick={() => signIn(m.id)}
             >
-              {again ? 'Sign in again' : m.name}
+              {again ? SWITCH : m.name}
             </button>
           ))}
         {!h.authMethods.length && h.login && (
           <button className={`btn-pill ${primary ? 'primary' : ''}`} onClick={() => signIn(null)}>
-            {signedIn ? 'Sign in again' : 'Sign in'}
+            {signedIn ? SWITCH : 'Sign in'}
           </button>
         )}
       </span>
@@ -106,16 +122,15 @@ export function useBasicHarness(h: BasicHarness): BasicHarnessView {
   };
   const loginTerm = login && (
     <div className="basic-login-term">
+      <button type="button" className="btn-pill basic-login-close" onClick={s.endLogin}>
+        Close
+      </button>
       <TermView
         tab={{ id: login.id, cwd: getState().home, title: login.title, command: login.command, env: login.env, signIn: true }}
         visible
-        onExit={() => {
-          setLogin(null);
-          // cannot reject: recheckBasic says itself when the check fails
-          void recheckBasic(h.id);
-        }}
+        onExit={s.endLogin}
       />
     </div>
   );
-  return { label, tone, desc, methods, waiting, signInButtons, loginTerm };
+  return { label, tone, desc, methods, waiting, signInButtons, loginTerm, optional };
 }

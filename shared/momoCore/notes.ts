@@ -17,6 +17,8 @@ export interface SourceRef {
   at: string;
   /** The mail thread or calendar series the source belongs to. */
   threadId?: string;
+  /** The source's name as the owner reads it (a mail's subject). */
+  title?: string;
 }
 
 export interface Line {

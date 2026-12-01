@@ -74,11 +74,12 @@
 @import './app/plugins-everywhere.css';
 @import './app/accounts.css';
 @import './app/harnesses.css';
+@import './app/provider-connect.css';
+@import './app/harness-row-actions.css';
 @import './app/acp-composer.css';
 @import './app/basic-harnesses.css';
 @import './app/harness-install.css';
 @import './app/harness-overview.css';
-@import './app/harness-works.css';
 @import './app/harness-route.css';
 @import './app/motion.css';
 @import './app/usage.css';

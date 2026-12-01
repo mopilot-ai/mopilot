@@ -1,5 +1,6 @@
 // Harness-agnostic views over the store: one status / model list / selection shape per harness.
 // Codex's are derived from its existing state (conn, account, rateLimits, models, prefs.model…).
+import { switchTargetOf } from '../switchTarget';
 import { useMemo } from 'react';
 import { addAccount, login, pinCodexChat, removeAccount, switchAccount } from '../../store/accounts';
 import { chatFamily, newChatFamily } from '../../store/chats';
@@ -277,7 +278,7 @@ export function rememberChatSelection(threadId: string) {
 
 /** The family the composer targets: a pending switch's harness, the chat's own, or the new-chat default (a basic harness included). */
 export const composerFamily = (threadId: string | null, s: AppState = getState()): HarnessFamily =>
-  familyWith(threadId, sessionOf(threadId).pendingSwitch?.harness, s);
+  familyWith(threadId, switchTargetOf(sessionOf(threadId))?.harness, s);
 
 /** The composer's family with the chat's pending switch (its harness kind) as read by the caller. */
 const familyWith = (threadId: string | null, pending: string | undefined, s: AppState): HarnessFamily =>
@@ -289,7 +290,7 @@ const familyWith = (threadId: string | null, pending: string | undefined, s: App
  * selector that read sessionOf could see a switch the rest of the render does not (#2847).
  */
 export function useComposerFamily(threadId: string | null): HarnessFamily {
-  const pending = useSessionField(threadId, (x) => x.pendingSwitch?.harness);
+  const pending = useSessionField(threadId, (x) => switchTargetOf(x)?.harness);
   return useStore((s) => familyWith(threadId, pending, s));
 }
 
@@ -432,7 +433,7 @@ export function useEffectiveSelection(h: HarnessId, threadId: string | null) {
   const threadSettings = useStore((s) => (threadId ? s.runtime[threadId]?.settings : null));
   const chatConfig = useStore((s) => (threadId ? s.chatConfig[threadId] : null));
   // the pending switch the render's other session reads see, which re-renders it when it changes
-  const pending = useSessionField(threadId, (x) => x.pendingSwitch);
+  const pending = useSessionField(threadId, (x) => switchTargetOf(x));
   const pinned = useStore((s) => pinnedModel(h, threadId, s, pending));
   const models = useHarnessModels(h);
   const codexSel = codexChatSelection(prefs, codexOwnsSelection(h, threadId, pending) ? chatConfig : null);

@@ -1,0 +1,112 @@
+/* A harness's provider lists in Settings: the sources under "Models from" and the Add provider dialog's rows. */
+.provider-source {
+  display: contents;
+}
+/* the wrapper makes each row the last of its own: the hairline between sources stays */
+.provider-source .settings-row:last-child::after {
+  display: block;
+}
+.provider-chevron {
+  color: var(--text-3);
+  transform: rotate(-90deg);
+}
+.provider-chevron.open {
+  transform: none;
+}
+.provider-models {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0 0 14px;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.provider-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.provider-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 360px;
+  min-height: 200px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
+.provider-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--card-border);
+}
+.provider-item-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+.provider-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.provider-item-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.provider-item-form .settings-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.provider-item-note {
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.provider-item-link {
+  align-self: flex-start;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-ui);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.provider-connect-error {
+  color: var(--red-text);
+  font-size: 0.85em;
+}
+
+.settings-card > .provider-connect-error {
+  padding: 8px 0;
+}
+.provider-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.provider-logo {
+  flex: none;
+  border-radius: 5px;
+  object-fit: contain;
+}
+.provider-monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--ink), 0.08);
+  color: var(--text-2);
+  font-weight: 600;
+}
+.provider-source .settings-row-desc {
+  padding-left: 30px;
+}
+.provider-item.after-popular {
+  border-top: 0.5px solid var(--card-border);
+  margin-top: 4px;
+}

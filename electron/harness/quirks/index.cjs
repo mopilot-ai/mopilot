@@ -16,6 +16,8 @@
 //                          shows them in a mode menu apart from the permission menu (#1875)
 //   plan                   which mode, or which config option value, is plan: { mode } | { configOption, value };
 //                          its anchor must be readOnly
+//   afterPlan              text the model is told once, ahead of the first prompt after the chat leaves its plan mode, when the
+//                          harness's own reminder covers only its own agent (opencode's build, #5937)
 //   modalities             model id → ['text'] | ['text', 'image']; without it a model's input is unknown
 //   resumeCommand(id)      the shell command that resumes a session in the harness's own CLI
 //   titleSessions          false when its sessions show in MoPilot's own lists (Claude Code's or Codex's): a hidden
@@ -25,6 +27,30 @@
 //                          (Antigravity's server and its agy CLI): the highest-version choice ranks copies within the
 //                          first group that has one, since the programs' version numbers don't compare
 //   loginCommand           argv for signing in in a terminal, when its authMethods don't say
+//   loginFor(bin)          the same, for the binary found: null when that program has no terminal sign-in (Antigravity's
+//                          standalone server, unlike its agy CLI); wins over loginCommand
+//   signIn                 { primary: <auth method id> }: that method is the one sign-in button and the others wait behind
+//                          "Other ways to sign in"; the terminal login (loginCommand / loginFor) is then only a fallback
+//                          link, never what a method that authenticates over ACP opens (Antigravity)
+//   signInOptional         true when its auth methods only connect the user's own providers and it runs without one
+//                          (opencode's free models): Settings shows it ready, with the sign-in as an optional connection
+//   providerConnect        true when its server can list its providers and connect one with a key or a browser sign-in
+//                          (opencode: electron/harness/opencode), so Settings offers "Connect a provider" without a terminal
+//   accountEmail()         the signed-in account's email when the agent's own files name it (null: not known); best effort, read
+//                          for the picker's account row, never from the ACP handshake
+//   popularProviders       provider ids its Add provider dialog lists first (opencode: electron/harness/opencode), in this order
+//   usable({bin, version}) false when a found copy can't be run at all (agy before `acp`): with binGroups, the next
+//                          group's copy is taken instead, and only when none is usable does the first group's stand
+//   limitOf(text, at)      the usage limit a reply line or a failure's words say: { resetsAt } (ms or null), else null; the turn's
+//                          end then carries it with the plan's upgrade page (tierOf) (acp/quirkHooks.cjs)
+//   failureWords(text)     a failed prompt's error in better words
+//   sessionLost(text)      whether a failed prompt's error says the harness no longer has the session: the chat is reopened once
+//   tierOf(result)         { name, id?, upgradeUri? } the plan a session/new result reports
+//   securityWarning(opts)  the one-line warning a permission's options carry, shown on its card
+//   newSessionMeta({init, layers})  session/new's `_meta` carrying the chat's instructions (layers joined), when the harness takes them there
+//   refuseText(text)       why a message must not be sent (a command its ACP server doesn't serve), else null
+//   lateReplies            true when replies may arrive after the turn ended: they join the turn that last ended
+//   staleUsageAfterCompact true when a compaction's usage_update carries the total from before it
 //   instructionsFiles      files it reads instructions from
 //   mcpStdio               false when it refuses stdio MCP servers from the client (plugins' local servers are then withheld)
 //   mcpScope               'session' when the harness gives a session's MCP servers to that session alone (opencode shares them
@@ -103,11 +129,18 @@ function validate(q) {
   if (q.plan != null && !(typeof q.plan?.mode === 'string' || typeof q.plan?.configOption === 'string')) out.push('plan');
   // plan only reads on every harness: MoPilot's computer and browser tools read the anchor, so plan must be one
   else if (q.plan != null && q.anchors?.[q.plan.mode ?? q.plan.value] !== 'readOnly') out.push('plan anchor');
+  if (q.afterPlan != null && (typeof q.afterPlan !== 'string' || !q.afterPlan || q.plan == null)) out.push('afterPlan');
   if (q.modalities != null && (typeof q.modalities !== 'object' || Object.values(q.modalities).some((m) => !Array.isArray(m))))
     out.push('modalities');
   if (q.resumeCommand != null && typeof q.resumeCommand !== 'function') out.push('resumeCommand');
   if (q.titleSessions != null && typeof q.titleSessions !== 'boolean') out.push('titleSessions');
   if (q.versions != null && typeof q.versions !== 'object') out.push('versions');
+  if (q.signIn != null && (typeof q.signIn !== 'object' || typeof q.signIn.primary !== 'string' || !q.signIn.primary)) out.push('signIn');
+  if (q.signInOptional != null && typeof q.signInOptional !== 'boolean') out.push('signInOptional');
+  if (q.providerConnect != null && typeof q.providerConnect !== 'boolean') out.push('providerConnect');
+  if (q.popularProviders != null && (!Array.isArray(q.popularProviders) || q.popularProviders.some((id) => typeof id !== 'string' || !id)))
+    out.push('popularProviders');
+  for (const hook of ['loginFor', 'usable', 'accountEmail']) if (q[hook] != null && typeof q[hook] !== 'function') out.push(hook);
   if (
     q.binGroups != null &&
     (!Array.isArray(q.binGroups) ||

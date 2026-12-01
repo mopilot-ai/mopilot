@@ -50,7 +50,7 @@ const ALLOW = { kind: 'chromeAllow', label: 'Allow' };
 const PAIR = { kind: 'chromePair', label: 'Connect' };
 
 test('Connected, or each state with its next step and why, as electron/capabilities/nativeAvailability/extensionStatus.cjs has them', async () => {
-  // [extension, what the row's head shows, the step its button runs, its hint]
+  // [extension, what the row's head shows, the step its button runs, its hint (none where it only says to press the button)]
   const cases: [any, string, string | null, string | null][] = [
     // what it gives, with the extension named as Settings → Browser names it (#2034)
     [
@@ -63,21 +63,11 @@ test('Connected, or each state with its next step and why, as electron/capabilit
       { state: 'permissions', label: 'Not installed', reasonCode: 'chrome.install', actions: [ADD] },
       'Add to Chrome',
       'chromeInstall',
-      'Add the MoPilot extension to Chrome.',
+      null,
     ],
-    [
-      { state: 'permissions', label: 'Waiting for your OK', reasonCode: 'chrome.allow', actions: [ALLOW] },
-      'Allow',
-      'chromeAllow',
-      'Allow MoPilot to use this Chrome.',
-    ],
+    [{ state: 'permissions', label: 'Waiting for your OK', reasonCode: 'chrome.allow', actions: [ALLOW] }, 'Allow', 'chromeAllow', null],
     // #2034: these said only "Not connected"
-    [
-      { state: 'permissions', label: 'Not connected', reasonCode: 'chrome.pair', actions: [PAIR] },
-      'Connect',
-      'chromePair',
-      'Press Connect; if MoPilot then asks, click Allow in MoPilot.',
-    ],
+    [{ state: 'permissions', label: 'Not connected', reasonCode: 'chrome.pair', actions: [PAIR] }, 'Connect', 'chromePair', null],
     [
       { state: 'unknown', label: 'Not connected', reasonCode: 'chrome.connect', actions: [PAIR] },
       'Connect',
@@ -128,8 +118,8 @@ test('Connected, or each state with its next step and why, as electron/capabilit
   }
 });
 
-// Guard (#2034): every state of MoPilot's own extension, as main makes it, reaches the welcome page with its reason
-// and the same next step Settings offers, so a new state can't land here as a bare label.
+// Guard (#2034): every state of MoPilot's own extension, as main makes it, reaches the welcome page with its reason or
+// its step, and the same next step Settings offers, so a new state can't land here as a bare label.
 const require = createRequire(import.meta.url);
 const { chromeRelayHealth } = require('../electron/capabilities/capabilityHealth.cjs');
 const { extensionStatus } = require('../electron/capabilities/nativeAvailability/extensionStatus.cjs');
@@ -156,8 +146,10 @@ test('every state main makes for the extension shows why, and every step it offe
     if (extension.state === 'mopilot') assert.match(hint!, /signed-in Chrome/);
     else {
       codes.add(extension.reasonCode);
-      assert.ok(hint && hint !== UNKNOWN_CAPABILITY_REASON, `${extension.reasonCode}: a reason the user can act on`);
       const buttons = [...host.querySelectorAll('button')].map((b) => b.textContent);
+      // a reason the user can act on, or the button that is the next step (a line saying "press it" is not repeated)
+      assert.ok(buttons.length > 0 || (hint && hint !== UNKNOWN_CAPABILITY_REASON), `${extension.reasonCode}: a reason or a step`);
+      assert.notEqual(hint, UNKNOWN_CAPABILITY_REASON);
       assert.deepEqual(
         buttons,
         extension.actions.map((a: any) => a.label),

@@ -10,7 +10,6 @@ import { waitFor } from '../support/waitFor';
 import { planApproach } from '../../shared/cursorApproach.mjs';
 import { formatReport, measureClick, seesCursor } from '../../scripts/cursor-timeline-report.mjs';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 test.use({ harnesses: 'claude', computerHelper: true, mainRequire: [path.resolve(__dirname, 'fixtures/cursor-trace-hook.cjs')] });
 
 // TextEdit's window: 400x300 points at (100, 100), captured at 2x (fake-helper.ts)

@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { SYSTEM_THEME } from './fixtures/shoot';
+import { NO_HOST_HERE } from './fixtures/fakeSsh';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-by-machine-menu-e2e-')));
 const FAKE_SSH = path.join(__dirname, 'fixtures/fake-ssh');

@@ -3,6 +3,7 @@ import { createHomeApi, IntentError } from './momoHomeApi.mjs';
 import { homeView, deliveryOf, turnAnswer } from './momoHomeView.mjs';
 import { createMoveRunner } from './momoMoveRunner.mjs';
 import { createIntentRegistry } from './momoIntents.mjs';
+import { allowLinked, hostLinkState, removeLinked } from './momoHomeFakeLink.mjs';
 
 /** Every state a screen can be shown, by name. */
 export const SCENARIOS = Object.freeze([
@@ -17,6 +18,7 @@ export const SCENARIOS = Object.freeze([
   'move-stuck',
   'moved-away',
   'lost-connection',
+  'host-link',
 ]);
 
 /** The names a screen shows for the agent ids an intent carries. @type {Record<string, string>} */
@@ -33,8 +35,9 @@ const agent = (/** @type {string} */ name, signedIn = true, id = name.split(' ')
  * @param {(typeof SCENARIOS)[number]} [o.scenario]
  * @param {number} [o.stepMs] how long each step of a scripted move takes
  * @param {() => number} [o.now]
+ * @param {import('./momoHomeFakeLink.mjs').Link} [o.link] a dev run's machine link: allowing or removing a machine runs the app's steps over a scripted relay
  */
-export function createFakeHome({ scenario = 'running', stepMs = 400, now = Date.now } = {}) {
+export function createFakeHome({ scenario = 'running', stepMs = 400, now = Date.now, link } = {}) {
   /** @type {any} */
   let S;
   /** The `moving` scenario holds its move at "Sealed" until `release()`, so the progress sheet can be looked at. */
@@ -142,6 +145,8 @@ export function createFakeHome({ scenario = 'running', stepMs = 400, now = Date.
     const by = {
       'first-run': () => ({ ...base, homeId: null }),
       running: () => base,
+      // tasks on other machines and the machines MoMo may use (#5474)
+      'host-link': () => ({ ...base, ...hostLinkState(now) }),
       asleep: () => ({ ...base, asleep: true }),
       'needs-update': () => ({
         ...base,
@@ -194,7 +199,7 @@ export function createFakeHome({ scenario = 'running', stepMs = 400, now = Date.
     const machines = S.machines.map((/** @type {any} */ m) => (m.id === S.homeId && S.asleep ? { ...m, reachable: false } : m));
     const view = homeView({ status: /** @type {any} */ (status), heardAt: S.asleep ? t - 600_000 : t - 1000, now: t, machines, move: mv });
     const rows = S.asleep && S.homeId ? [...S.rows, { kind: 'waiting', id: 'wait-1', at: t, machineName: home.name }] : S.rows;
-    return { home: view, rest: { chat: rows } };
+    return { home: view, rest: { chat: rows, ...(S.linked ? { tasks: S.tasks, linkedMachines: S.linked } : {}) } };
   };
 
   /** The scripted move finished: the target is the home from then on. */
@@ -256,6 +261,9 @@ export function createFakeHome({ scenario = 'running', stepMs = 400, now = Date.
       update((m) => ({ ...m, agents: [...m.agents, agent(AGENT_NAMES[a] ?? String(a), true, String(a))] }), machineId),
     'sign-in-agent': ({ machineId }) =>
       update((m) => ({ ...m, agents: m.agents.map((/** @type {any} */ a) => ({ ...a, signedIn: true })) }), machineId),
+    // the scripted home keeps no other machine's key: only the `host-link` scenario shows what allowing or removing one changes
+    'allow-machine': ({ machineId }) => allowLinked(S, machineId, link),
+    'remove-machine': ({ machineId }) => removeLinked(S, machineId, link),
     send: ({ turnId, text }) => {
       const delivery = deliveryOf({ outbox: S.asleep ? 'not-sent' : 'sent-uncertain', ledger: S.asleep ? null : 'accepted' });
       // the same id again is the same turn: one row, never two (the home accepts one copy and answers the other as a duplicate)

@@ -92,7 +92,12 @@ async function open() {
 }
 
 const events = () => perf.report().events as Record<string, number>;
-const ys = (t: { lifted: () => { y: number }[] }) => t.lifted().map((s) => s.y);
+// the places the view was taken to, in order: each frame of a lift asks once more for the place the last one chose (#5696, see phoneFrameLift), which takes it nowhere new
+const ys = (t: { lifted: () => { y: number }[] }) =>
+  t
+    .lifted()
+    .map((s) => s.y)
+    .filter((y, i, all) => i === 0 || y !== all[i - 1]);
 
 test('every announcement is counted, and one that moves nothing says why; the view itself is moved from the UI thread, not here', async () => {
   perf.start();

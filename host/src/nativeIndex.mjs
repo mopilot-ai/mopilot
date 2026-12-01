@@ -116,10 +116,10 @@ export function createNativeIndex({
       order = null;
       if (listed(had)) tell('removed', had);
     },
-    /** A whole scan of one family: sessions it names are upserted, the family's rows it no longer names are removed. A scan that failed must not call this (it would empty the list). @param {'claude' | 'codex'} family @param {NativeSession[]} sessions */
-    replace(family, sessions) {
+    /** A scan of one family: sessions it names are upserted, and unless it was cut short (`partial`: a budget ran out, so what it did not reach is unknown, not gone) the family's rows it no longer names are removed. A scan that failed must not call this. @param {'claude' | 'codex'} family @param {NativeSession[]} sessions @param {{ partial?: boolean }} [o] */
+    replace(family, sessions, { partial = false } = {}) {
       const named = new Set(sessions.map((s) => s.id));
-      for (const row of [...rows.values()]) if (row.family === family && !named.has(row.id)) index.remove(family, row.id);
+      if (!partial) for (const row of [...rows.values()]) if (row.family === family && !named.has(row.id)) index.remove(family, row.id);
       for (const s of sessions) index.upsert({ ...s, family });
     },
     /** A chat on this Host came or went: a session it now runs is told gone to those that were told of it, and one it stopped running is told of again. @param {string} hostChatId the id the Host knows the chat by */

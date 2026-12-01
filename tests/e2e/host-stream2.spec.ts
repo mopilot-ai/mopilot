@@ -10,10 +10,10 @@ import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { SYSTEM_THEME } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
-import { FAKE_SSH, FAKE_SSH_BIN } from './fixtures/fakeSsh';
+import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 
-// a basic harness is admitted only with sage-mcp, which builds only on macOS (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-stream2-e2e-')));
 const FOLDER = path.join(ROOT, 'projects/app');

@@ -35,16 +35,28 @@ export function leavesSettings(
   );
 }
 
+function composerForChat(chatId: string): HTMLElement | null {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-composer-chat]')) {
+    if (el.getAttribute('data-composer-chat') === chatId) return el;
+  }
+  return null;
+}
+
 /**
- * A composer command (a shortcut's, a slash command's) for the composer holding focus, else the main composer: the
- * focused pane's. It bubbles from that composer, so only its own pickers take it.
+ * A composer command (a shortcut's, a slash command's) for the named chat's composer when given (never falling back to
+ * another chat), else the composer holding focus, else the main composer. Returns whether a matching composer received it.
  */
 export function dispatchComposerCommand(
   name: 'open-model-picker' | 'open-project-menu' | 'start-voice' | 'open-sketch' | 'open-permission-picker',
-) {
-  const focused = document.activeElement?.closest<HTMLElement>('[data-composer-chat]');
-  const owner = focused ?? document.querySelector<HTMLElement>('[data-composer-main="true"]');
-  owner?.dispatchEvent(new CustomEvent(name, { bubbles: true }));
+  options?: { chatId?: string | null; detail?: unknown },
+): boolean {
+  const owner = options?.chatId
+    ? composerForChat(options.chatId)
+    : (document.activeElement?.closest<HTMLElement>('[data-composer-chat]') ??
+      document.querySelector<HTMLElement>('[data-composer-main="true"]'));
+  if (!owner) return false;
+  owner.dispatchEvent(new CustomEvent(name, { bubbles: true, detail: options?.detail }));
+  return true;
 }
 
 /** Legacy slash-command events target the main composer; bubbling shortcuts target their own composer. */

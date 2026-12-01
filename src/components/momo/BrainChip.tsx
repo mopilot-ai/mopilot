@@ -18,7 +18,7 @@ import { Popover, useAnchor } from '../ui/Popover';
 import { MenuList, useFlyoutHide } from '../ui/MenuList';
 import { ChevronDown } from '../ui/icons';
 import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
-import { BasicRows } from '../harnessPicker/BasicPicker';
+import { BasicRows } from '../harnessPicker/BasicRows';
 import { AccountList, HarnessRow, ModelList } from '../harnessPicker/rows';
 import { EffortPanel, MoreRow } from '../harnessPicker/EffortPanel';
 import { useBrainEffort } from './brainEffort';

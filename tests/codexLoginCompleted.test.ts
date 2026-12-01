@@ -1,5 +1,6 @@
 // src/store/notifications.ts account/login/completed: the ChatGPT sign-in the welcome page waits on ends with its
-// outcome said; one cancelled since (nothing waits on it any more) or replaced by a newer one ends quietly.
+// failure said (signed in says nothing more: the row turns Connected); one cancelled since (nothing waits on it any
+// more) or replaced by a newer one ends quietly.
 import { test, mock, beforeEach, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadStore, impl, resetAll, flush, listeners, bootImpls } from './support/store-harness.ts';
@@ -34,8 +35,8 @@ test('the sign-in waited on ends: signed in, or why not, and the button is free 
   set({ loginPending: { loginId: 'l', authUrl: null } });
   note({ success: false });
   assert.equal(st().loginPending, null);
+  // signed in says nothing more: the row that asked turns Connected; a failure says why
   assert.deepEqual(toasts(), [
-    ['Signed in', 'info'],
     ['denied', 'error'],
     ['Sign in failed', 'error'],
   ]);
@@ -47,8 +48,8 @@ test('a sign-in cancelled since, or replaced by a newer one, ends quietly; the n
   note({ success: false, error: 'cancelled', loginId: 'old' });
   assert.deepEqual(st().loginPending, { loginId: 'new', authUrl: 'https://auth/x' });
   assert.deepEqual(toasts(), []);
-  // one that signed in anyway (it finished as Cancel was pressed) still says so
+  // one that signed in anyway (it finished as Cancel was pressed) frees the button and is read again, quietly
   set({ loginPending: null });
   note({ success: true, loginId: 'old' });
-  assert.deepEqual(toasts(), [['Signed in', 'info']]);
+  assert.deepEqual(toasts(), []);
 });

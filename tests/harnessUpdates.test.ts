@@ -98,6 +98,11 @@ test("nothing is offered when the newest isn't newer, doesn't work with MoPilot,
   assert.equal(s.info('acp:goose').updatable, false, 'up to date (through Homebrew)');
   assert.equal(s.info('acp:goose').latest, '1.55.0');
   assert.equal(s.info('acp:cursor').latest, null, 'no package to read the newest from');
+  // its own updater with no package to read: nothing was left unchecked; a registry harness or Homebrew's is checked
+  assert.deepEqual(
+    ['acp:cursor', 'acp:goose', 'acp:kimi', 'acp:qwen'].map((k) => s.info(k).selfUpdates),
+    [true, false, false, false],
+  );
   assert.deepEqual([s.info('acp:qwen').latest, s.info('acp:qwen').updatable], ['0.25.2', false]);
   // a row patched after it left the list changes nothing
   s.updates.set('acp:gone', { state: 'waiting' });

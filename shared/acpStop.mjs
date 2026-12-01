@@ -26,6 +26,81 @@ export function isLimitError(text) {
   return !!t && LIMIT_TEXT.some((re) => re.test(t));
 }
 
+/**
+ * A harness's own line saying its account ran out, sent as the reply's last line on a turn that otherwise ends normally
+ * (Antigravity: "⚠ Individual quota reached. … Resets in 2h30m0s."). Only this lead: other prose naming a quota is the
+ * model's, and a model's own quota ("You have exhausted your quota on this model") leaves the harness's other models.
+ */
+const QUOTA_NOTICE = /^⚠️? ?Individual quota reached\b/;
+/** A harness's notice line is far shorter than this. */
+const MAX_NOTICE = 2048;
+
+/** The harness's own quota notice line that ends a reply, or null when it ends with none. */
+export function quotaNoticeLine(text) {
+  const lines = (typeof text === 'string' ? text : '').trim().split('\n');
+  const last = lines[lines.length - 1].trim();
+  return last && last.length <= MAX_NOTICE && QUOTA_NOTICE.test(last) ? last : null;
+}
+
+/** Whether a reply ends with a harness's own quota notice line. */
+export const isQuotaNotice = (text) => quotaNoticeLine(text) !== null;
+
+/** "Resets in", "reset after" and "retry in" lead a limit's wait. */
+const RESET_LEAD = /\b(?:resets? (?:in|after)|retry in)\s+/i;
+/** One part of a wait: "2h", "30m0s", "3 hours, and 5 minutes"; longer unit names before shorter ones. */
+const WAIT_PART =
+  /^(\d{1,9}(?:\.\d{1,12})?)\s*(milliseconds?|ms|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])(?:\s*,)?(?:\s*and)?\s*/i;
+/** @param {string} unit */
+function unitMs(unit) {
+  const u = unit.toLowerCase();
+  if (u === 'ms' || u.startsWith('milli')) return 1;
+  if (u === 'm' || u.startsWith('mi')) return 60_000;
+  if (u.startsWith('d')) return 86_400_000;
+  if (u.startsWith('h')) return 3_600_000;
+  return 1_000;
+}
+/** A reset further ahead than this is not believed. */
+const MAX_RESET_WAIT_MS = 45 * 86_400_000;
+
+/**
+ * When a limit's words say it resets (ms), from a relative wait ("Resets in 2h30m0s", "Please retry in 45s") counted
+ * from `at`; null when they name none, or one implausibly far.
+ * @param {string | null | undefined} text @param {number} at
+ */
+export function limitResetAt(text, at) {
+  const t = typeof text === 'string' ? text : '';
+  const lead = RESET_LEAD.exec(t);
+  if (!lead) return null;
+  let rest = t.slice(lead.index + lead[0].length);
+  let total = 0;
+  let parts = 0;
+  for (let p = WAIT_PART.exec(rest); p && parts < 6; p = WAIT_PART.exec(rest)) {
+    total += Number(p[1]) * unitMs(p[2]);
+    parts += 1;
+    rest = rest.slice(p[0].length);
+  }
+  return parts && total > 0 && total <= MAX_RESET_WAIT_MS ? Math.round(at + total) : null;
+}
+
+/**
+ * Whether an ACP turn's end is its harness's usage limit, and when its words say it resets (ms): the failure's limit
+ * words, or the harness's own quota notice ending the reply, the reset read from those words or that one line only (the
+ * reply's other prose may name waits of its own). A stop is none, and so is a chat on a machine: it ran out on that
+ * machine's account, and going on by itself would pick a harness by this Mac's logins.
+ * @param {{ stopReason?: string | null, error?: unknown, onMachine?: boolean }} end
+ * @param {string | null | undefined} lastText the turn's reply
+ * @param {number} at
+ * @returns {{ resetsAt: number | null } | null}
+ */
+export function acpLimit(end, lastText, at) {
+  if (end.stopReason === 'cancelled' || end.onMachine) return null;
+  // the harness's own reading of its quota, from its quirks (electron/harness/acp/quirkHooks.cjs), before the words
+  if (end.limit) return { resetsAt: end.limit.resetsAt ?? null };
+  const words = isLimitError(end.error) ? stopErrorText(end.error) : null;
+  const notice = quotaNoticeLine(lastText);
+  return words || notice ? { resetsAt: limitResetAt([words, notice].filter(Boolean).join('\n'), at) } : null;
+}
+
 /** Stop reasons that end a reply before the agent finished it. */
 const CUT_OFF = new Map([
   ['max_tokens', 'The reply was cut off: the harness reached its output limit for one reply. Ask it to continue.'],

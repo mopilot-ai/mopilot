@@ -2,7 +2,8 @@
 import { spawn } from 'node:child_process';
 
 /** What a command run by `tart exec` lacks of a login shell's PATH: Homebrew's Node. */
-const PATH_PREFIX = 'export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ';
+export const PATH_PREFIX =
+  'export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; [ -d /run/user/$(id -u) ] && export XDG_RUNTIME_DIR=/run/user/$(id -u); ';
 /** The most of a command's output that is kept. */
 const KEEP = 256 * 1024;
 

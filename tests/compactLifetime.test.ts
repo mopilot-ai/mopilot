@@ -23,6 +23,7 @@ for (const ending of ['completed', 'stopped', 'failed']) {
     };
     const host: any = {
       starting: new Map(),
+      quirksOf: () => ({}),
       ensure: async () => chat,
       items: { append: () => {} },
       emitEvent: (event: any) => c.onAcpEvent(event),

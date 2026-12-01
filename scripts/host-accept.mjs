@@ -1,11 +1,12 @@
 // The Host's real-machine acceptance run (docs/unit-coverage.md, release evidence): installs the Host on a machine with the app's own installer, pairs, runs a chat on the repo's fake ACP agent, kills the Host mid-turn, updates it, uninstalls it, and prints a PASS/FAIL table with timings.
 //   node scripts/host-accept.mjs --vm mopilot-work          a Tart VM, through scripts/vm-exec.sh (hold the VM's lock: VMLOCK_VM=<vm> ~/bench/runner/vmlock.sh)
 //   node scripts/host-accept.mjs --ssh user@host [--ssh-arg -p --ssh-arg 2222]   any machine over ssh
-//   --milestone M1|M2|M4|M5|M6 runs the Remote Run scenarios of that milestone (design/remote-run/plan.md) after the install and pairing; --wait-pause <minutes> waits out the card clock in M1/S1; --harness claude|codex runs M1/S1 on that real harness (cheapest model, low effort, scratch repo; skipped when signed out) instead of the fake agent.
+//   --milestone M1|M2|M4|M5|M6|CP runs the Remote Run scenarios of that milestone (design/remote-run/plan.md) after the install and pairing; --wait-pause <minutes> waits out the card clock in M1/S1; --harness claude|codex runs M1/S1 on that real harness (cheapest model, low effort, scratch repo; skipped when signed out) instead of the fake agent.
 //   --app-repo <path> --away <minutes> (with --milestone M5) runs S11 with a real app: a checkout of this branch on the machine (npm ci done) where tests/e2e/host-local-quit.spec.ts starts a dev build with host.local on, quits it and kills it mid-turn, and opens it again after <minutes> (default 20 seconds; the plan says 5).
 //   --matrix runs the Host side of the Remote Run acceptance matrix (design/remote-run/plan.md, Acceptance bar): the journey on each harness that can run here (fake; claude and codex when signed in), six chats at once, and a p50/p95 timings table; --runs <n> (default 5) sets the timing runs.
 //   --cell <harness>/<J>[,…] runs only those cells of the matrix (e.g. codex/J5, multi/six, timings) after the setup; --stop-delay <ms> makes J5 wait that long after the turn's first frame before it stops (out of the turn's starting window); --trace <dir> writes, for each failing step, a JSON-lines file of every wire frame with its time, the journal of the chats it touched and the Host's log lines for them.
 //   --milestone M4 --cloud oci --secrets <dir> [--dry] makes one Always Free machine at Oracle Cloud through the app's cloud launcher and runs S9 on it; --dry makes only GET calls and prints what the real run would do (the directory holds config.json and the key, read only to sign).
+//   --milestone CP pairs two Macs by a code (R2b of #5576): the machine is Mac B (its Host with MOPILOT_HOST_CODE_PAIR=1), this process is Mac A (the app's controller side) and runs a test relay with RENDEZVOUS on that the machine reaches through this Mac's address on its network (a Tart VM's gateway).
 //   --keep leaves the Host installed afterwards; --only A3,A4 runs those steps (A1 to A3 always run first); --out report.md writes the table too.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -21,6 +22,10 @@ import { createTrace, traceSummary } from './host-accept/trace.mjs';
 import { MATRIX_CELLS, finishMatrix, matrixSteps } from './host-accept/matrix/index.mjs';
 import { removePolicyFile } from './host-accept/milestones/policyFile.mjs';
 import { cloudRun } from './host-accept/cloud/index.mjs';
+import { finishCodePair } from './host-accept/milestones/cp.mjs';
+import { startTestRelay, bridgeRelay } from './host-accept/codePair/relay.mjs';
+import { createController } from './host-accept/codePair/controller.mjs';
+import { buildCodePairApprove } from './build-code-pair-approve.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -177,6 +182,7 @@ export function realDeps() {
     authenticate,
     helloParams: () => require('../shared/host/schema.mjs').helloParams(),
     phoneCheck: hostPhoneCheck,
+    codePair: { startRelay: startTestRelay, bridge: bridgeRelay, controller: createController, buildHelper: buildCodePairApprove },
     readFile: (/** @type {string} */ file) => fs.readFileSync(file),
     agentFiles: () =>
       fixtureClosure('tests/fixtures/fake-acp-agent.mjs').map((rel) => ({ rel, data: fs.readFileSync(path.join(ROOT, rel)) })),
@@ -225,11 +231,13 @@ export async function main(argv, io) {
   });
   // the policy file of M6 is the machine's, not the Host's: it goes whatever the steps did
   await removePolicyFile(ctx);
+  // the test relay, its bridge and Mac A of --milestone CP go, and the Host's flag with them
+  const codePairEnd = await finishCodePair(ctx);
   const matrixEnd = await finishMatrix(ctx);
   // a kept Host keeps nothing of the run's own: its test agent goes either way
   if (!o.keep) await cleanup(ctx);
   else await removeTestAgent(ctx, { restartHost: true });
-  const report = `${formatReport({ target, rows, platform: ctx.state.platform })}${matrixEnd}${traceSummary(ctx)}`;
+  const report = `${formatReport({ target, rows, platform: ctx.state.platform })}${matrixEnd}${codePairEnd}${traceSummary(ctx)}`;
   io.out(report);
   if (o.out) fs.writeFileSync(o.out, report);
   fs.rmSync(outDir, { recursive: true, force: true });

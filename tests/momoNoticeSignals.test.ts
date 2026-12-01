@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  askOf,
   cleanText,
   deadlineDay,
   hasRiskSignal,
@@ -99,4 +100,21 @@ test('model-written text is made safe to store and show', () => {
 
 test('redaction leaves ordinary text alone', () => {
   assert.equal(redactSecrets('Lunch on Friday'), 'Lunch on Friday');
+});
+
+test('typographic quotes read like straight ones: a risk alert, a do-not-reply line and a quoted sender address', async () => {
+  // \u2019 is the curly apostrophe mail clients and phones type
+  for (const text of [
+    'If this wasn\u2019t you, reset your password.',
+    'If this isn\u2018t you, tell us.',
+    'If this wasn\u02bct you, act now.',
+  ])
+    assert.equal(hasRiskSignal(text), true, text);
+  assert.equal(askOf('Please don\u2019t reply to this message.'), undefined);
+  assert.equal(askOf('Please don\u2019t reply to this message. Can you sign by Friday?'), 'can you sign by friday');
+  const { fromAddress, fromDomain } = await import('../shared/momoNotice/senderCheck.ts');
+  for (const from of ['\u201cana@acme.com\u201d', '\u2018ana@acme.com\u2019', 'Ana \u201cana@acme.com\u201d'])
+    assert.deepEqual([fromAddress(from), fromDomain(from)], ['ana@acme.com', 'acme.com'], from);
+  // a sender with no address at all is still nobody's
+  assert.deepEqual([fromAddress('\u201cAna\u201d'), fromDomain('\u201cAna\u201d')], [null, null]);
 });

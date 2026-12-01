@@ -313,7 +313,7 @@ test('quick chat shortcut registers before saving and the window opens', async (
   await toggle(host, 'Quick Chat shortcut');
   await flush();
   assert.deepEqual(lastPrefs(), { miniShortcut: false });
-  await click(button(host, 'Open Quick Chat'));
+  await click(button(host, 'Open'));
   assert.deepEqual(calls.at(-1), ['win.mini']);
   await unmount();
 });

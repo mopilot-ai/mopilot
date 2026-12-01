@@ -5,7 +5,7 @@ import { act, createElement, createRoot } from './support/phone/component-kit';
 
 const mathPath = '../mobile/src/remote/keyboardLift';
 const hookPath = '../mobile/src/remote/useChatLift';
-const { LIFT_QUIET, LIFT_RECENT, NO_INPUT, NO_MOTION, lifted, liftTarget, stepLift } = await import(mathPath);
+const { LIFT_QUIET, LIFT_RECENT, NO_INPUT, NO_MOTION, lifted, liftTarget, reassert, stepLift } = await import(mathPath);
 const framePath = '../mobile/src/remote/frameLift';
 const { FrameLift } = await import(framePath);
 const slidePath = '../mobile/src/remote/useSlide';
@@ -233,4 +233,62 @@ test('a chat inside the app frame scrolls by the frame’s own lift, not by a re
 test('a view that has not reported its size (a chat that opens with the keyboard already up) is not moved', () => {
   const step = stepLift(NO_MOTION, { ...NO_INPUT, view: 0 }, 300, 0);
   assert.deepEqual([step.to, step.motion.engaged], [null, false]);
+});
+
+test('while a lift moves the reader, each frame asks again for the place its last frame chose (the native view may move the offset when it commits the padding, #5696); never for a lift that moves no one, a finger or a pinned message', () => {
+  const moving = stepLift(stepLift(NO_MOTION, atEnd, 0, 0).motion, atEnd, 100, 16).motion;
+  assert.equal(reassert(moving, atEnd), 1500, 'the place the first frame chose');
+  assert.equal(reassert(moving, { ...atEnd, touching: true }), null, 'a finger took the view');
+  assert.equal(reassert(moving, { ...atEnd, pinned: true }), null, 'a pinned message holds it');
+  const away = stepLift(stepLift(NO_MOTION, { ...atEnd, y: 900 }, 0, 0).motion, { ...atEnd, y: 900 }, 100, 16).motion;
+  assert.equal(reassert(away, atEnd), null, 'a reader who was away is not moved');
+  const over = stepLift(moving, atEnd, 100, 16 + LIFT_QUIET + 1).motion;
+  assert.equal(reassert(over, atEnd), null, 'the lift is over');
+});
+
+test('the hook asks for the last frame’s place again in the frame after it, until the lift is over', async () => {
+  const { useIosLift } = await import(hookPath);
+  g.__liftedTo = [];
+  const lift = { value: 0 };
+  let chat: any;
+  const Probe = () => {
+    chat = useIosLift();
+    return null;
+  };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(FrameLift.Provider, { value: lift }, createElement(Probe))));
+  chat.publish({ y: 1400, content: 2000, view: 600 });
+  const react = () =>
+    act(async () => {
+      for (const slot of [...g.__phoneReactions]) {
+        const now = slot.prepare();
+        const before = slot.before;
+        slot.before = now;
+        if (now !== before) slot.react(now, before);
+      }
+    });
+  const frame = () => act(async () => [...g.__phoneFrames].forEach((slot: any) => slot.fn({ timeSincePreviousFrame: 16, timestamp: 0 })));
+  await react();
+  lift.value = 120;
+  await react();
+  await frame();
+  assert.deepEqual(g.__liftedTo, [
+    { x: 0, y: 1520, animated: false },
+    { x: 0, y: 1520, animated: false },
+  ]);
+  chat.touching.current = true;
+  await frame();
+  assert.equal(g.__liftedTo.length, 2, 'a finger on the list: nothing is asked again');
+  await act(async () => root.unmount());
+  host.remove();
+  delete g.__liftedTo;
+});
+
+test('the chat lets a lift ask for the offset of the view it is growing into before the list has laid it out', async () => {
+  const { probe, unmountProbes } = await import('./support/phone/followProbe');
+  const p = await probe();
+  assert.equal(p.out().props.scrollToOverflowEnabled, true);
+  await unmountProbes();
 });

@@ -38,10 +38,6 @@ const setServer = (harness: string, name: string, off: boolean) =>
 /** A server MoPilot's gateway runs: its own copy is off in MoPilot's chats (#2999 C4). */
 const GATEWAY_RUNS = "MoPilot's MCP gateway runs this server for every chat, under your rules, so this copy is off in MoPilot's chats.";
 
-/** A harness that loads its own servers MoPilot can't switch off: one the gateway runs is loaded twice there. */
-export const gatewayNote = (label: string) =>
-  `A server MoPilot's MCP gateway runs that is also in ${label}'s settings is also loaded directly by ${label}, and your rules don't apply there.`;
-
 /** When a change reaches the harness: its process restarts once its running turns end. */
 const whenApplied = (s: OwnMcpStatus) =>
   s.pending ? `It applies when ${s.label}'s current turns end.` : 'It applies from the next message.';
@@ -50,18 +46,13 @@ const whenApplied = (s: OwnMcpStatus) =>
 export function OwnMcpSettings({ harness }: { harness: string }) {
   const s = useOwnMcp(harness);
   if (!s) return null;
-  if (!s.supported)
-    return (
-      <Row
-        title="MCP servers from its own settings"
-        desc={`${s.label}'s chats load the MCP servers in ${s.label}'s own settings. MoPilot can't turn them off for ${s.label}; turn them off there. ${gatewayNote(s.label)}`}
-      />
-    );
+  // one line each: what it is, and only what the switch changes
+  if (!s.supported) return <Row title={`${s.label}'s own MCP servers`} desc="Always loaded" />;
   return (
     <>
       <Row
-        title={`Load MCP servers from ${s.label}'s global settings`}
-        desc={`In MoPilot's ${s.label} chats only; your ${s.label} settings stay as they are. Servers a project's own settings add still load.${s.pending ? ` ${whenApplied(s)}` : ''}`}
+        title={`Load ${s.label}'s MCP servers`}
+        desc={`MoPilot chats only. Project servers always load.${s.pending ? ` ${whenApplied(s)}` : ''}`}
       >
         <Toggle on={s.load} onChange={(v) => setLoad(harness, v)} />
       </Row>

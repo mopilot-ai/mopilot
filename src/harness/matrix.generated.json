@@ -857,6 +857,7 @@
       "privacyGate": "none declared",
       "sageTools": "session/new failed",
       "privacyDefaults": [
+        "--disable-telemetry (the agy CLI, 1.5.20 or newer)",
         "syslog_on_start=false (the standalone ACP server)"
       ]
     },

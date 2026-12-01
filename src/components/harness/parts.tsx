@@ -23,8 +23,8 @@ export interface HarnessParts {
   fastTip: string | null;
   /** Under Usage when the harness has reported none. */
   usageHint: string;
-  /** A harness page's header: a button beside its name (Claude Code's Re-check). */
-  CardAction?(): ReactElement;
+  /** A harness page's Re-check: look for it again without ending its running chats; rejects with why it still can't run. */
+  recheck(): Promise<unknown>;
   /** Under the account card: a sign-in it started that runs in the page (Claude Code's login terminal). */
   LoginTerm?: ComponentType;
   /** Profile menu: fetch current account usage whenever the menu opens, bypassing any freshness cache. */

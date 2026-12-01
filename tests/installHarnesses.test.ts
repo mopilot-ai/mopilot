@@ -30,6 +30,10 @@ mock.module('../src/session/harness/harnessRuns.ts', {
   },
 });
 mock.module('../src/session/harness/basicBin.ts', { namedExports: { pickBasicBin: (id: string, v: any) => calls.push(['bin', id, v]) } });
+// the sign-in after an install is InstallSignIn's own (tests/installSignIn.test.ts): here, which harness it is for
+mock.module('../src/components/harness/InstallSignIn.tsx', {
+  namedExports: { InstallSignIn: ({ h: b }: any) => h('div', { 'data-install-signin': b.id }) },
+});
 mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
 // Windows, where Goose has no one-line command, so its card links to its maker instead
 mock.module('../src/lib/platform.ts', { namedExports: { platform: 'win32' } });
@@ -170,7 +174,7 @@ test("a first-class card's CLI location is on its own page; a harness with no co
   await v.unmount();
 });
 
-test('Antigravity installation explains the ACP server or agy CLI it runs and locates the server executable', async () => {
+test('Antigravity installation (no command on Windows) explains the agy CLI or ACP server it runs and locates its executable', async () => {
   calls.length = 0;
   store.setState({
     status: { codex: st('ready'), claude: st('ready') },
@@ -180,12 +184,13 @@ test('Antigravity installation explains the ACP server or agy CLI it runs and lo
   const v = await render(h(InstallHarnesses));
   await click(fold(v.host));
   const card = v.host.querySelector('[data-install="acp:antigravity"]') as HTMLElement;
-  assert.match(card.textContent!, /standalone Antigravity ACP server with localharness_external beside it, or the agy CLI's acp command/);
-  assert.equal(card.querySelector('[data-lines]'), null, 'do not offer the unrelated agy installer');
+  // the card names the harness and how to get it; how MoPilot runs it is for the docs
+  assert.doesNotMatch(card.textContent!, /agy acp|localharness_external|ACP server/);
+  assert.equal(card.querySelector('[data-lines]'), null, 'the vendor has no Windows command');
   await click(byText(card, 'Get it from Google ↗'));
-  assert.deepEqual(calls.at(-1), ['open', 'https://github.com/agentclientprotocol/registry/tree/main/antigravity-acp']);
+  assert.deepEqual(calls.at(-1), ['open', 'https://antigravity.google/docs/cli/install']);
   await click(byText(card, 'Set location…'));
-  assert.equal(card.querySelector('[data-binpath]')!.getAttribute('data-binpath'), 'agy_acp_server.par');
+  assert.equal(card.querySelector('[data-binpath]')!.getAttribute('data-binpath'), 'agy');
   await v.unmount();
 });
 
@@ -227,4 +232,22 @@ test('a missing development harness without registry facts can still set its exe
   await click(byText(card, 'Set location…'));
   assert.equal(card.querySelector('[data-binpath]')!.getAttribute('data-binpath'), 'claude-acp');
   await v.unmount();
+});
+
+test('an installed basic harness that asks to sign in shows its sign-in on the card of the run that installed it', async () => {
+  const sign = (state: string) => ({ id: 'antigravity', label: 'Antigravity', state, version: '1.5.20', authMethods: [] });
+  await act(async () => runs.setState({ runs: [{ id: 'r', kind: 'acp:antigravity' }] }));
+  const shown = async (state: string, tier = 'basic') => {
+    store.setState({ status: { codex: st('ready'), claude: st('ready') }, basicHarnesses: [sign(state)] });
+    const v = await render(h(InstallHarnesses));
+    await click(fold(v.host));
+    const found =
+      v.host.querySelector('[data-install="acp:antigravity"] [data-install-signin]')?.getAttribute('data-install-signin') ?? null;
+    await v.unmount();
+    return found;
+  };
+  assert.equal(await shown('signin'), 'antigravity', 'installed and signed out: its sign-in follows right here');
+  assert.equal(await shown('admitted'), null, 'signed in: only the result');
+  assert.equal(await shown('missing'), null, 'not found yet: the install lines');
+  await act(async () => runs.setState({ runs: [] }));
 });
