@@ -72,3 +72,14 @@ test('no goal, no queue, nothing changes: those rows are quiet, the four Changes
 test('going back keeps the notification concise', () => {
   assert.equal(backDivider('Codex', 6, 'Claude Code'), 'Back on Codex');
 });
+
+test('Automatic effort carries over as Automatic: saved as none, named with the level the target model runs at', () => {
+  const p = sheetPlan({ ...base, effortFrom: 'xhigh', effortAutomatic: true });
+  assert.deepEqual([p.effort.to, p.effort.shown], [null, 'medium']);
+  assert.equal(p.effort.text, 'Effort: Automatic · Extra high → Automatic · Medium');
+  const none = sheetPlan({ ...base, effortFrom: null, effortAutomatic: true, targetDefaultEffort: null });
+  assert.deepEqual([none.effort.to, none.effort.shown], [null, null]);
+  assert.equal(none.effort.text, 'Effort: Automatic → Automatic');
+  // a pinned level maps to the nearest level the target has, as before
+  assert.deepEqual([sheetPlan(base).effort.to, sheetPlan(base).effort.shown], ['high', 'high']);
+});

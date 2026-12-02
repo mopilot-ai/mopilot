@@ -33,6 +33,16 @@ export function dividerText(from, to, modelLabel, mode, tokens, fromLabel = HARN
   return `${fromLabel} → ${toLabel}${modelLabel ? ` · ${modelLabel}` : ''}`;
 }
 
+/**
+ * The divider a settled switch leaves: an automatic usage-limit switch's names where the chat went on and how that
+ * login is billed (`billing`), a return to a harness used before says so (`back`), else the ordinary one.
+ */
+export function switchDivider(fromLabel, toLabel, modelLabel, billing, back) {
+  if (typeof billing === 'string' && billing)
+    return `Usage limit reached. Continued on ${toLabel} (${billing})${modelLabel ? ` · ${modelLabel}` : ''}`;
+  return back ? backDivider(toLabel) : dividerText(null, null, modelLabel, null, 0, fromLabel, toLabel);
+}
+
 export function backDivider(label, n, other) {
   return DIVIDER_BACK.replace('{label}', label);
 }

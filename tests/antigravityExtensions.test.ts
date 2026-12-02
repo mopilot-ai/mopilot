@@ -194,7 +194,9 @@ test('a compaction’s own usage_update is not shown: the context total is unkno
   await r.host.send(KEY, { cwd: CWD, blocks: text('/compact') }, { chatId: 'c1', compact: 'compact' });
   const end = (await until(() => ended(r.events)[0])) as any;
   assert.equal(end.compacted, true);
-  const state = r.events.find((e: any) => e.kind === 'state');
+  // a session's open also announces which options it leaves Automatic (a state update of its own): the usage is the one
+  // state update that carries it
+  const state = r.events.find((e: any) => e.kind === 'state' && e.state?.usage);
   assert.deepEqual(state.state.usage, { used: null, size: 1_048_576 });
   // an ordinary turn leaves its usage alone
   const o = agy({ 'session/prompt': () => ({ stopReason: 'end_turn' }) });

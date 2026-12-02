@@ -1,9 +1,10 @@
 // A basic harness inside the one model picker: its button text, effort panel (like Claude's and Codex's) and confirmed switch.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
+import type { AcpConfigOption } from '../../lib/native';
 import { useStore } from '../../store/core';
 import { setSession, useSession } from '../../store/session/useSession';
 import { acpModelName, basicLabel, optionValues } from '../../session/harness/acp';
-import { chooseBasicConfig, useBasicSelection } from '../../session/acpControls';
+import { automaticEligible, chooseBasicAutomatic, chooseBasicConfig, useBasicSelection } from '../../session/acpControls';
 import { switchTargetOf } from '../../session/switchTarget';
 import { basicAccountView } from '../../harness/accountView';
 import { modelText } from '../../harness/modelLabel';
@@ -45,6 +46,20 @@ export function useBasicView(threadId: string | null, id: string) {
       void setSession(threadId, { pendingSwitch: { ...pending, config: { ...pending.config, [configId]: value } } });
     else void chooseBasicConfig(threadId, id, sel, configId, value);
   };
+  // a null value is Automatic: the harness keeps its own choice from its next session
+  const setAutomatic = (configId: string) => {
+    // a switch main is settling has left the composer: a choice now would land on the default or a session not yet open
+    if (target && !pending) return;
+    if (waiting && pending && threadId)
+      void setSession(threadId, { pendingSwitch: { ...pending, config: { ...pending.config, [configId]: null } } });
+    else void chooseBasicAutomatic(threadId, id, sel, configId);
+  };
+  const modelOpt = sel.options.find((o) => o.category === 'model');
+  // a switch still waiting keeps its own choice: an explicit null there is Automatic before its session opens
+  const automaticChoice = (o: AcpConfigOption) =>
+    waiting?.config && o.id in waiting.config ? waiting.config[o.id] === null : sel.automatic.includes(o.id);
+  const automaticModel = !!modelOpt && automaticEligible(modelOpt) && automaticChoice(modelOpt);
+  const automaticEffort = !!effortOpt && automaticEligible(effortOpt) && automaticChoice(effortOpt);
   const rawName = waiting?.modelLabel || acpModelName(sel.options);
   const name = waiting?.modelLabel || modelText(acpModelName(sel.options), label);
   return {
@@ -54,7 +69,11 @@ export function useBasicView(threadId: string | null, id: string) {
     /** the model's name on the button: its own name without the harness's prefix, else the harness's name */
     name: name?.split('/').pop()?.trim() || name || label,
     /** the harness and the full name the agent gave, for the tooltip */
-    full: rawName ? `${label} · ${rawName}` : label,
+    full: rawName ? `${label} · ${rawName}${automaticModel ? ' · Automatic' : ''}` : label,
+    /** the model is left Automatic: the harness keeps its own choice */
+    automaticModel,
+    /** the effort is left Automatic: the model's own default, followed */
+    automaticEffort,
     /** whether the harness has said what it offers (nothing yet: its models are loading) */
     known: sel.known,
     efforts: values.map((v) => String(v.value)),
@@ -62,6 +81,8 @@ export function useBasicView(threadId: string | null, id: string) {
     effortName: (e: string) => values.find((v) => String(v.value) === e)?.name ?? effortLabel(e),
     // only the slider calls this, with a level of the effort option it was drawn from
     setEffort: (e: string) => set(effortOpt!.id, values.find((v) => String(v.value) === e)!.value),
+    /** leave the effort Automatic, or pick a level again through setEffort */
+    setEffortAutomatic: () => setAutomatic(effortOpt!.id),
     /** the harness's other options (a switch, a setting): not the model, which the flyout picks, nor the effort */
     others: sel.options.filter((o) => o.category !== 'model' && o.id !== effortOpt?.id),
     set,
@@ -101,6 +122,8 @@ export function BasicEffortPanel({
       labelOf={view.effortName}
       noEffort={auto ? 'Auto picks the effort for each message' : view.known ? '' : 'Loading models…'}
       onEffort={view.setEffort}
+      automatic={!auto && view.automaticEffort}
+      onAutomatic={auto || !view.efforts.length ? undefined : view.setEffortAutomatic}
       onBack={onBack}
       titleRef={titleRef}
       titleExpanded={titleExpanded}

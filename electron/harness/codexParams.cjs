@@ -3,7 +3,7 @@ const { userInput } = require('../../shared/userInput.mjs');
 const { withAttachedFiles } = require('../../shared/attachedFiles.mjs');
 const { historyContext, HISTORY_CONTEXT_KEY } = require('../../shared/computerHistory.mjs');
 const { isMomoBlock, MOMO_CONTEXT_KEY } = require('../../shared/momoContext.mjs');
-const { effectiveModel } = require('../../shared/modelChoice.mjs');
+const { effectiveModel, effectiveEffort } = require('../../shared/modelChoice.mjs');
 
 function permissionParams(mode) {
   switch (mode) {
@@ -104,11 +104,15 @@ function permissionSettings(prefs, cwd, opts = {}) {
 const permissionKey = (source) =>
   JSON.stringify([source?.permission ?? null, source?.planBasePermission ?? null, source?.additionalDirectories ?? null]);
 
-/** The same model choice for explicit turns and native runs on a thread's own settings. */
+/**
+ * The same model and effort choice for explicit turns and native runs on a thread's own settings. Automatic effort (none
+ * chosen) is the effective model's own default, so it follows an Automatic model upgrade; Codex's configured effort only
+ * when the model list names none.
+ */
 function modelSettings(prefs, opts = {}, defaults = {}) {
   const requestedPermission = opts.permission ?? prefs.permission;
   const model = effectiveModel(opts.model ?? prefs.model, defaults.defaultModel, defaults.model);
-  const effort = opts.effort ?? prefs.effort;
+  const effort = effectiveEffort(opts.effort ?? prefs.effort, defaults.efforts?.[model ?? ''], defaults.effort);
   return {
     model,
     effort,
@@ -118,7 +122,7 @@ function modelSettings(prefs, opts = {}, defaults = {}) {
       mode: opts.plan || requestedPermission === 'plan' ? 'plan' : 'default',
       settings: {
         model: model ?? '',
-        reasoning_effort: effort ?? defaults.effort ?? null,
+        reasoning_effort: effort,
         developer_instructions: null,
       },
     },

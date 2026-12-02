@@ -9,7 +9,6 @@ import { setChatConfig } from '../../store/projects';
 import type { AppState } from '../../store/state';
 import { native } from '../../lib/native';
 import { codexChatSelection } from '../../harness/codexSettings';
-import { localEffortChoice } from '../../harness/newChatEffort';
 import { knownClaudeSettings, ownSetting } from '../../harness/claude/own';
 import { incompatibleText } from '../../harness/codexCompat';
 import { codexState } from '../../harness/codexState';
@@ -19,7 +18,7 @@ import { modelLabel } from '../../lib/format';
 import { getMoPilot, useMoPilot } from '../../lib/mopilot';
 import { sessionOf, useSessionField } from '../../store/session/useSession';
 import { configuredSwitchModel } from '../../../shared/switchModel.mjs';
-import { chatModelChoice, effectiveModel } from '../../../shared/modelChoice.mjs';
+import { chatEffortChoice, chatModelChoice, effectiveEffort, effectiveModel } from '../../../shared/modelChoice.mjs';
 import { useChatCaps } from '../../store/session/useCaps';
 import { whyText } from '../../harness/caps';
 import { accountRowTab } from '../../lib/settingsNav';
@@ -175,7 +174,7 @@ function claudeOwnSelection(
   const model = savedModel === undefined ? defaults.model : listed(savedModel);
   return {
     model: chatModelChoice(saved, own?.model ? listed(own.model) : null, model),
-    effort: own?.effort ?? ownSetting(saved, 'effort', defaults.effort),
+    effort: chatEffortChoice(saved, own?.effort, ownSetting(saved, 'effort', defaults.effort)),
   };
 }
 
@@ -215,7 +214,7 @@ export function setSelection(h: HarnessId, patch: Partial<Selection>, threadId?:
     // the chat's selection becomes the default; a chat on the model's own default leaves the default's model and effort
     const defaults = s.prefs.claudeSelection;
     const mine = own ? claudeOwnSelection(own, s.chatConfig[threadId!], harnessModels(h, s), defaults) : null;
-    const current = { ...defaults, ...(mine ? { model: mine.model, effort: mine.effort ?? defaults.effort } : {}) };
+    const current = { ...defaults, ...(mine ? { model: mine.model, effort: mine.effort } : {}) };
     if (ownsSelection(h, threadId, heldSwitch(threadId)) && ('model' in patch || 'effort' in patch)) {
       const { fast, ...settings } = patch;
       const ownSettings = effortModel && 'effort' in patch ? { ...settings, model: effortModel } : settings;
@@ -271,7 +270,7 @@ export function rememberChatSelection(threadId: string) {
   if (!own) return;
   const defaults = s.prefs.claudeSelection;
   const mine = claudeOwnSelection(own, s.chatConfig[threadId], harnessModels('claude', s), defaults);
-  const effort = mine.effort ?? defaults.effort;
+  const effort = mine.effort; // null: Automatic, which new chats then start on too
   if (mine.model !== defaults.model || effort !== defaults.effort)
     setPrefs({ claudeSelection: { ...defaults, model: mine.model, effort } });
 }
@@ -467,9 +466,10 @@ export function useEffectiveSelection(h: HarnessId, threadId: string | null) {
     (h === 'claude' && modelId ? (models.find((m) => m.id === modelId.replace(/\[.*\]$/, '')) ?? null) : null);
   const visible = prefs.visibleEfforts;
   const efforts = (model?.efforts ?? []).filter((e) => h !== 'codex' || !visible || visible.includes(e));
+  const choice = { automatic: selectionModel == null, effortAutomatic: !sel.effort }; // none chosen: the model's own default
   const effort =
     h === 'codex'
-      ? (localEffortChoice('codex', sel.effort, threadSettings?.effort, config?.model_reasoning_effort) ?? model?.defaultEffort ?? null)
+      ? effectiveEffort(sel.effort, model?.defaultEffort, config?.model_reasoning_effort)
       : sel.effort && efforts.includes(sel.effort)
         ? sel.effort
         : (model?.defaultEffort ?? null);
@@ -493,7 +493,7 @@ export function useEffectiveSelection(h: HarnessId, threadId: string | null) {
   const tiers = h === 'codex' ? (model?.tiers ?? []) : [];
   const tier = h === 'codex' ? activeTier(tiers, codexSel.serviceTier ?? config?.service_tier) : null;
   const fast = h === 'codex' ? !!tier && !fastUnavailable : !!sel.fast && !fastUnavailable;
-  return { modelId, model, automatic: selectionModel == null, models, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden };
+  return { modelId, model, ...choice, models, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden };
 }
 
 /** Why-layers that mean this account or harness is not eligible for Fast at all. */

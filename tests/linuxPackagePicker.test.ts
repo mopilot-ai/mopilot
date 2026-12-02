@@ -56,6 +56,8 @@ for (const basic of [false, true])
     const mounted = await mount(createElement(ModelPicker, { threadId: null }));
     try {
       let current = basic ? 'acp:kimi' : 'codex';
+      // the first-tier picker's harness: a model picked on another one keeps that one's own effort choice (Automatic here)
+      let firstTier: string | null = basic ? null : 'codex';
       for (const [label, kind, model] of [
         ['Codex', 'codex', 'New'],
         ['Claude Code', 'claude', 'New'],
@@ -71,12 +73,14 @@ for (const basic of [false, true])
           picked.find((event) => event[0] === 'pick'),
           current !== kind ? ['pick', kind] : undefined,
         );
+        const switched = !!firstTier && firstTier !== kind;
+        firstTier = kind.startsWith('acp:') ? null : kind;
         current = kind;
         if (model) {
           const selection = picked.find((event) => event[0] === 'selection');
           assert.equal(selection?.[1], kind);
           assert.equal(selection?.[2].model, model.toLowerCase());
-          assert.equal(selection?.[2].effort, 'high');
+          assert.equal(selection?.[2].effort, switched ? null : 'high');
           assert.equal(selection?.[3], null);
         }
         assert.equal($('.popover-layer'), null, 'Escape closes the returned effort pane before the next selection');

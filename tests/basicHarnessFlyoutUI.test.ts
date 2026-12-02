@@ -90,15 +90,31 @@ test('hovering a basic row swaps the open flyout for its own: its account, Auto 
   assert.ok(row('Opencode').className.includes('open'));
   assert.deepEqual(
     [...fly.querySelectorAll('[role=menuitemradio] .menu-title')].map((x) => x.textContent),
-    ['Auto', 'Model 0', 'Model 1', 'Model 2', 'Model 3'],
+    ['Auto model', 'Automatic', 'Model 0', 'Model 1', 'Model 2', 'Model 3'],
   );
   assert.equal(radio('Model 1').getAttribute('aria-checked'), 'true');
-  assert.equal(radio('Auto').getAttribute('aria-checked'), 'false');
+  assert.equal(radio('Auto model').getAttribute('aria-checked'), 'false');
   assert.match(fly.textContent!, /New Opencode chats start with the model picked/);
   // and back to a first-tier row
   await mouse(row('Claude Code'), 'mousemove');
   assert.ok(flyout('Claude Code'));
   assert.ok(!flyout('Opencode'));
+  await m.unmount();
+});
+
+test('new chat: Automatic in the flyout leaves the model to the harness, and the new chat starts on it', async () => {
+  store.set((s: any) => ({ basicHarnesses: BASICS, prefs: { ...s.prefs, basicDefaults: { opencode: { config: { model: 'p/m3' } } } } }));
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  assert.equal(radio('Automatic').getAttribute('aria-checked'), 'false');
+  await click(radio('Automatic'));
+  await flush();
+  assert.deepEqual(defaults(), { opencode: { config: { model: null } } });
+  assert.deepEqual(last('pick'), ['pick', 'acp:opencode']);
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  assert.equal(radio('Automatic').getAttribute('aria-checked'), 'true');
   await m.unmount();
 });
 
@@ -185,7 +201,7 @@ test('the keyboard opens a basic row’s flyout, with focus, instead of picking 
   await click(row('Opencode'));
   assert.ok(!events.some((e) => e[0] === 'pick'));
   assert.ok(flyout('Opencode'));
-  await click(radio('Auto'));
+  await click(radio('Auto model'));
   assert.deepEqual(last('pick'), ['pick', 'acp:opencode']);
   assert.equal(store.get().prefs.autoRouteNewChats, 'harness');
   assert.equal(defaults(), undefined);
@@ -294,7 +310,7 @@ test('the chat on the harness, waiting on a switch away: its models are its own,
   assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, 'Model 2');
   await mouse(row('Opencode'), 'mousemove');
   // in Auto the agent's value is a turn's pick: Auto is the checked row
-  assert.equal(radio('Auto').getAttribute('aria-checked'), 'true');
+  assert.equal(radio('Auto model').getAttribute('aria-checked'), 'true');
   assert.equal(radio('Model 2').getAttribute('aria-checked'), 'false');
   assert.match(flyout('Opencode')!.textContent!, /Applies from the next message/);
   await click(radio('Model 0'));
@@ -312,7 +328,7 @@ test('the chat on the harness, waiting on a switch away: its models are its own,
   await flush();
   await openHarnesses();
   await mouse(row('Opencode'), 'mousemove');
-  await click(radio('Auto'));
+  await click(radio('Auto model'));
   assert.equal(sessionOf('o').pendingSwitch, null);
   assert.equal(store.get().chatConfig.o.autoRoute, 'harness');
   assert.ok(!events.some((e) => e[0] === 'pick'));
@@ -392,9 +408,9 @@ test('a model named with its harness as prefix reads as the model alone, a trail
   const rows = Array.from(document.querySelectorAll('.popover-layer [role=menuitemradio]'));
   assert.deepEqual(
     rows.map((x) => x.querySelector('.menu-title')!.textContent),
-    ['Auto (all harnesses)', 'Auto', 'Big Pickle', 'Beam' + 'Free', 'Anthropic/Claude Sonnet'],
+    ['Auto', 'Auto model', 'Automatic', 'Big Pickle', 'Beam' + 'Free', 'Anthropic/Claude Sonnet'],
   );
-  assert.equal(rows[3].querySelector('.model-free')!.textContent, 'Free');
+  assert.equal(rows[4].querySelector('.model-free')!.textContent, 'Free');
   await m.unmount();
 });
 

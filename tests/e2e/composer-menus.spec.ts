@@ -73,8 +73,13 @@ test('harness list: moving from Codex onto Auto or Manage harnesses closes the C
   await codexRow.hover();
   await expect(codexFlyout).toBeVisible();
   await expect(codexRow).toHaveAttribute('aria-expanded', 'true');
+  // the cross-harness row and the harness's own model row never share a name, and neither has a description
+  await expect(list.locator('.menu-item', { hasText: /^Auto$/ })).toHaveCount(1);
+  await expect(codexFlyout.getByRole('menuitemradio', { name: /^Auto model$/ })).toBeVisible();
+  await expect(page.locator('.menu-desc', { hasText: /^Picks / })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('picker-auto-rows.png') });
 
-  await list.locator('.menu-item', { hasText: 'Auto (all harnesses)' }).hover();
+  await list.locator('.menu-item', { hasText: /^Auto$/ }).hover();
   await expect(codexFlyout).toHaveCount(0);
   await expect(codexRow).toHaveAttribute('aria-expanded', 'false');
   await expect(codexRow).not.toHaveClass(/\bopen\b/);

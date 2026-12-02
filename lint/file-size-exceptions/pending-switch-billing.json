@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "shared/model/harness.d.ts": {
+      "maxLines": 501,
+      "reason": "Owns the shared harness, segment and pending-switch types. Adds PendingSwitch.billing, the one field an automatic usage-limit switch carries to its divider; the type belongs beside the switch's other fields, not in a module of its own."
+    }
+  }
+}

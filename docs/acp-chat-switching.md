@@ -68,6 +68,37 @@ MoMo's brain picker uses the same pending-switch mechanism, retaining the main c
 ACP brains use their session's own model instead of requiring a first-tier model id. Existing
 confinement and availability checks still decide which harnesses can run MoMo.
 
+## Automatic switching and billing
+
+With **Switch harness at a usage limit** on (Settings → General), a chat whose harness has run out moves in
+place to another admitted harness that switches in place (`switchesInPlace`): Codex, Claude Code or an ACP
+harness (`electron/app/limitContinue.cjs`). The pending switch uses `mode: 'auto'`. An ACP destination takes
+the transcript handoff, because ACP has no summary fork, and opens on its own saved model. A MoMo chat never
+switches; it waits for its brain's quota.
+
+The destination is `chooseHarness` (`electron/session/orchestration/autoHarness.cjs`). `start_session`'s
+harness `"auto"` and its usage-limit restart offers use the same function. Each candidate's usable login is
+classified as one of:
+
+- **subscription**: a Codex or Claude Code login other than an API key or credits (a CLI login kept in the
+  keyring is not listed in the registry and counts as a plan), an ACP harness whose plan usage main reads, or an
+  ACP quirk that declares `loginBilling: 'subscription'`;
+- **unknown**: any other ACP harness's own sign-in, such as opencode on the user's provider keys;
+- **pay per use**: an API key or MoPilot credits.
+
+Ranking is: usage left (a nearly spent harness only when nothing else can take the work), then billing
+tier, then the parent's own harness, then the most usage left.
+
+**Automatic switching may use** (`autoSwitchBilling`, `shared/limitPolicy.mjs`) defaults to
+**Subscriptions only**. Under it, a harness other than the parent's own that is pay per use or unknown is
+never picked, and `considered` says why. Staying on the parent's own harness is the user's own billing
+choice, not a switch. **Subscriptions first, then pay-per-use** allows every tier in rank order.
+
+No quirk declares a subscription login today. Copilot CLI bills token-based credits and can use the user's
+own provider key, and the other agents' sign-ins can be provider keys too. The automatic switch's divider
+names the destination and its billing, for example "Usage limit reached. Continued on Claude Code (API key,
+billed per use) · Opus".
+
 ## Failure scenarios and prevention
 
 The root-cause class is `cross-harness-gaps`: the switch table, picker and history stitcher implemented

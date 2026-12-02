@@ -237,8 +237,17 @@ test('serve restarts into a staged version when asked, once idle, and refuses ne
   const dir = mk('srv');
   fs.writeFileSync(
     path.join(dir, 'harnesses.json'),
-    JSON.stringify({ fake: { label: 'Fake', bin: process.execPath, args: [AGENT], env: { FAKE_ACP_STATE: path.join(dir, 's') } } }),
+    JSON.stringify({
+      fake: {
+        label: 'Fake',
+        bin: process.execPath,
+        args: [AGENT],
+        env: { FAKE_ACP_STATE: path.join(dir, 's'), FAKE_ACP_LOG: path.join(dir, 'agent.log') },
+      },
+    }),
   );
+  // the turn is held by the agent until the test releases it: how long the checks below take cannot end it (no watchdog window to race)
+  fs.writeFileSync(path.join(dir, 'agent.log.hold-next'), '');
   const paths = createPaths({ dataDir: dir, env: {} });
   const signals: any = new EventEmitter();
   const unref = { unref: () => {} };
@@ -256,7 +265,7 @@ test('serve restarts into a staged version when asked, once idle, and refuses ne
     loadIdentity(path.join(base, 'serve-app.json'), keySafe),
     o.out.find((l) => l.startsWith('Pairing code: '))!.slice(14),
   );
-  const sent: any = await conn.request('send', { key: 'acp:fake:u', text: 'SLOW', cwd: path.dirname(dir), progressMs: 400 });
+  const sent: any = await conn.request('send', { key: 'acp:fake:u', text: 'hold', cwd: path.dirname(dir), progressMs: 60_000 });
   assert.equal(((await callHost(paths.socketPath, 'update')) as any).result.state, 'none', 'nothing staged yet');
   const cli = io();
   r.sign(trustDataDir(dir));
@@ -268,7 +277,8 @@ test('serve restarts into a staged version when asked, once idle, and refuses ne
   assert.match(((await callHost(paths.socketPath, 'login', { harness: 'fake' })) as any).error, /restarting/);
   assert.equal(((await callHost(paths.socketPath, 'ping')) as any).result, 'pong');
   conn.close();
-  // the watchdog ends the turn, the Host goes idle and leaves
+  // the agent finishes the turn, the Host goes idle and leaves
+  fs.writeFileSync(path.join(dir, 'agent.log.release'), '');
   assert.equal(await running, 0);
   assert.equal(spawnFn.mock.calls.length, 1);
   const [exe, args, opts] = spawnFn.mock.calls[0].arguments;

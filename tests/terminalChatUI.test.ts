@@ -24,7 +24,7 @@ autoMock('src/components/thread/TranscriptView.tsx', 'transcript', {
 });
 
 const { TerminalChat, terminalStatusText, startChoices } = await import('../src/components/terminalChat/TerminalChat.tsx');
-const { TerminalRows, terminalRowLine, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
+const { TerminalRows, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
 const { TerminalAgents, addedAgent } = await import('../src/components/terminalChat/TerminalAgents.tsx');
 const { ThreadView } = await import('../src/components/thread/ThreadView.tsx');
 
@@ -43,6 +43,7 @@ const view = (over: any = {}) => ({
   status: null,
   hooks: false,
   session: null,
+  resumable: false,
   resumes: null,
   ...over,
 });
@@ -58,16 +59,19 @@ test('the status line says only what MoPilot knows', () => {
   assert.equal(terminalStatusText(view()), 'Running');
 });
 
-test('Start (again) is always offered while nothing runs, and Resume session too once the hooks named one', () => {
+test('Start (again) is always offered while nothing runs; Resume leads only when the agent still has the conversation', () => {
   assert.deepEqual(startChoices(undefined), []);
   assert.deepEqual(startChoices(view()), []);
   assert.deepEqual(startChoices(view({ process: 'idle' })), [{ label: 'Start', resume: false }]);
   assert.deepEqual(startChoices(view({ process: 'exited' })), [{ label: 'Start again', resume: false }]);
-  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: true })), [
-    { label: 'Resume session', resume: true },
+  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: true, resumable: true })), [
+    { label: 'Resume', resume: true },
+    { label: 'Start over', resume: false },
+  ]);
+  // a session the hooks named that the agent has no conversation for is nothing to resume
+  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: true, resumable: false })), [
     { label: 'Start again', resume: false },
   ]);
-  assert.deepEqual(startChoices(view({ process: 'exited', session: 's', hooks: false })), [{ label: 'Start again', resume: false }]);
 });
 
 test('the view shows its terminal, read-only while nothing runs, and Start asks main to start it', async () => {
@@ -87,11 +91,16 @@ test('the view shows its terminal, read-only while nothing runs, and Start asks 
   assert.equal(ro.$('button'), null);
   assert.equal(ro.$('[data-term]')!.getAttribute('data-readonly'), 'true');
   await ro.unmount();
-  views[KEY] = view({ process: 'exited', session: 's', hooks: true });
+  views[KEY] = view({
+    process: 'exited',
+    session: 's',
+    hooks: true,
+    resumable: true,
+  });
   const two = await render(h(TerminalChat, { threadId: KEY }));
   assert.deepEqual(
     two.$$('button').map((b) => b.textContent),
-    ['Resume session', 'Start again'],
+    ['Resume', 'Start over'],
   );
   await settle(() => two.$$('button')[0].click());
   assert.deepEqual(callsTo('terminal:startTerminalAgent').at(-1), [KEY, { resume: true }]);
@@ -131,9 +140,6 @@ test('ThreadView shows the terminal while the chat’s current segment is one, e
 });
 
 test('the picker lists installed terminal agents and the user’s own, and picking one starts it', async () => {
-  assert.equal(terminalRowLine({ preset: false, hooks: null, command: 'mine --go' }), 'mine --go');
-  assert.equal(terminalRowLine({ preset: true, hooks: 'claude', command: 'claude' }), 'In its own terminal · status from its hooks');
-  assert.equal(terminalRowLine({ preset: true, hooks: null, command: 'aider' }), 'In its own terminal');
   agents = null;
   const none = await render(h(TerminalRows, { onPicked: () => undefined }));
   assert.equal(none.$('[data-terminal-agent]'), null);
@@ -153,13 +159,14 @@ test('the picker lists installed terminal agents and the user’s own, and picki
     rows.map((el: Element) => el.getAttribute('data-terminal-agent')),
     ['aider', 'opencode', 'codex'],
   );
-  // the harness's own name where it is also a chat harness ("opencode"), and a title that differs from its chat row's for Codex
+  // just the agent's name (the harness list's spelling, "opencode"), with no second line
   assert.deepEqual(
     rows.map((el: Element) => el.querySelector('.menu-title')!.textContent),
-    ['Aider', 'opencode', 'Codex in Terminal'],
+    ['Aider', 'opencode', 'Codex'],
   );
   assert.equal(rows[0].getAttribute('aria-label'), 'Aider in a terminal');
   assert.equal(rows[0].classList.contains('hp-row'), false);
+  assert.equal(rows[0].querySelector('.menu-desc'), null);
   await settle(() => (rows[0] as HTMLElement).click());
   assert.deepEqual(picked, ['closed']);
   assert.deepEqual(callsTo('store:startTerminalChat').at(-1), ['aider', 'Aider']);

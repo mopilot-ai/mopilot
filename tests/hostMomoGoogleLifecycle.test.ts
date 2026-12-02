@@ -1,5 +1,5 @@
 // MoMo's Google grant across a disconnect and a Reset (host/src/momoGoogle.mjs): the grant is revoked at Google first; when Google cannot be asked the revoke is kept owed in the Host's own file and tried again; a Reset with a live grant revokes it; the send step and every changing step go through a real home with an audit line.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -50,18 +50,32 @@ test('remove with Google unreachable: the owner is told, the live token is kept 
 
 test('a Host that starts tries the owed revoke at once, then on a timer, and gives up for this run after a bounded number of tries', async (t) => {
   up = false;
-  const w = await homeWorld(t, { register: true, revoke: flaky, owedEveryMs: 2 });
+  // started once below, after the revoke is owed: registering the service would also start it at once (home.use), racing a second timer
+  const w = await homeWorld(t, { revoke: flaky, owedEveryMs: 2 });
   await w.google.configure({ desktopJson: w.json });
   await connect(w);
   assert.equal((await w.google.disconnect()).owed, true);
   const asked = () => w.fake.requests.filter((r) => r.path === '/revoke').length;
   const start = asked();
-  w.google.start();
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  const tries = asked() - start;
-  assert.ok(tries >= 10 && tries <= 25, `a bounded number of tries: ${tries}`);
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(asked() - start, tries, 'and no more after that');
+  // the Host's interval is driven by hand: how many tries a run makes must not depend on how fast the machine runs them
+  mock.timers.enable({ apis: ['setInterval'] });
+  try {
+    w.google.start();
+    // one try at once, then one per interval; each is awaited to its end (settleOwed joins the one running) before the next
+    // tick, so none is merged into a try still running
+    await w.google.settleOwed();
+    for (let i = 2; i <= 25; i++) {
+      mock.timers.tick(2);
+      await w.google.settleOwed();
+    }
+    // the tick after the 24th timed try stops the timer without a try, and later ones find it gone
+    mock.timers.tick(2);
+    mock.timers.tick(2);
+  } finally {
+    mock.timers.reset();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(asked() - start, 25, 'one try at the start and 24 timed ones: a bounded number, and no more after that');
   assert.equal(fs.existsSync(owedPath(w)), true, 'still owed: the next start tries again');
   up = true;
   await w.google.settleOwed();

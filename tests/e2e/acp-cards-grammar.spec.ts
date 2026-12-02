@@ -99,16 +99,17 @@ test.describe('approval cards and a new file', () => {
 
   test('the picker: terminal rows use the registry label; Auto shows only Auto', async ({ page }) => {
     await openHarnessList(page);
-    const terminal = page.locator('.menu-item', { hasText: 'In its own terminal' });
+    const terminal = page.locator('[data-terminal-agent="opencode"]');
     await expect(terminal.first()).toBeVisible();
-    await expect(terminal.first()).toContainText(/opencode/i);
-    await expect(terminal.first()).not.toContainText(/OpenCode CLI|OpenCode \(/);
+    // just the agent's name: no second line about its terminal or hooks
+    await expect(terminal.first()).toHaveText('opencode');
+    await expect(page.getByText('In its own terminal')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath('picker-terminal-rows.png') });
 
     // Auto: pick it in the opencode flyout, then read the effort popover
     await page.locator('.hp-harnesses .hp-row', { hasText: 'opencode' }).first().hover();
     await page.screenshot({ path: test.info().outputPath('picker-flyout.png') });
-    await page.getByRole('menuitemradio', { name: /^Auto Picks/ }).click();
+    await page.getByRole('menuitemradio', { name: /^Auto model$/ }).click();
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Select model' }).first().click();
     const pop = page.locator('.effort-pop');

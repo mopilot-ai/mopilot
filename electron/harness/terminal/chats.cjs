@@ -7,12 +7,18 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { userError } = require('../../../shared/userError.mjs');
 const { capScrollback } = require('./store.cjs');
 const { EVENTS_ENV, hookArgs, readEvents } = require('./hooks.cjs');
+const { printedSession } = require('./sessions.cjs');
+const { viewOf, exitBody } = require('./view.cjs');
 const { hookStatus, launchFor, parseTerminalKey, terminalPreset, userAgents } = require('../../../shared/terminalAgents.mjs');
 
 /** How often a running terminal's events file is read for its hooks' news. */
 const EVENTS_POLL_MS = 500;
 /** How long output waits before the scrollback is saved: a busy agent writes the file once a second at most. */
 const SAVE_DELAY_MS = 1000;
+/** A resume that ends within this, with an error, found nothing to resume: the terminal starts fresh instead. */
+const RESUME_FAIL_MS = 15000;
+/** Clears a terminal's screen and its scrollback (a window's replay ends clear, whatever came before). */
+const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
 /** What a terminal view sends back by itself (platform/pty.cjs QUERY_REPLY): its answers to the program's queries. */
 // eslint-disable-next-line no-control-regex
 const QUERY_REPLY = /^\x1b(?:\[[0-9;?>]*[Rc]|\[[IO]|[\]P][^]*)$/;
@@ -20,37 +26,10 @@ const QUERY_REPLY = /^\x1b(?:\[[0-9;?>]*[Rc]|\[[IO]|[\]P][^]*)$/;
 const REPLY_MS = 250;
 
 /**
+ * @typedef {import('./view.cjs').TerminalView} TerminalView
+ * @typedef {import('./view.cjs').Live} Live
  * @typedef {import('./store.cjs').TerminalRecord} TerminalRecord
- * @typedef {import('../../../shared/terminalAgents.d.mts').TerminalAgentStatus} TerminalAgentStatus
- * @typedef {{ key: string, chatId: string, agent: string, label: string, cwd: string, title: string | null,
- *   process: 'running' | 'exited' | 'idle', exitCode: number | null, status: TerminalAgentStatus | null,
- *   hooks: boolean, session: string | null, resumes: string | null, createdAt: number, updatedAt: number }} TerminalView
- * @typedef {{ rec: TerminalRecord, output: string, end: number, loaded: boolean, process: TerminalView['process'],
- *   exitCode: number | null, status: TerminalAgentStatus | null, message: string | null, eventsAt: number,
- *   poll: any, save: any, generation: number, outbox: string, reply?: { data: string, at: number } }} Live
  */
-
-/** What windows see of a terminal (its output comes through attach and data). @param {Live} t @returns {TerminalView} */
-const viewOf = (t) => ({
-  key: t.rec.key,
-  chatId: t.rec.chatId,
-  agent: t.rec.launch.agent,
-  label: t.rec.launch.label,
-  cwd: t.rec.cwd,
-  title: t.rec.title,
-  process: t.process,
-  exitCode: t.exitCode,
-  status: t.status,
-  hooks: !!t.rec.launch.hooks,
-  session: t.rec.session,
-  resumes: t.rec.launch.resumes,
-  createdAt: t.rec.createdAt,
-  updatedAt: t.rec.updatedAt,
-});
-
-/** The text of a finished-terminal notification. @param {Live} t */
-const exitBody = (t) =>
-  t.exitCode === 0 || t.exitCode == null ? `${t.rec.launch.label} exited` : `${t.rec.launch.label} exited with code ${t.exitCode}`;
 
 class TerminalChats {
   /**
@@ -65,6 +44,8 @@ class TerminalChats {
    *   notify?: (kind: string, chatId: string, opts: object) => void,
    *   viewing?: (chatId: string) => boolean,
    *   markUnread?: (chatId: string) => void,
+   *   env?: (agent: string) => Record<string, string>,
+   *   resumable?: (agent: string, session: string) => boolean,
    *   platform?: string,
    *   now?: () => number,
    *   timers?: { setTimeout: typeof setTimeout, clearTimeout: typeof clearTimeout, setInterval: typeof setInterval, clearInterval: typeof clearInterval },
@@ -99,7 +80,11 @@ class TerminalChats {
       poll: null,
       save: null,
       generation: 0,
+      resumable: false,
+      resuming: 0,
+      runAt: 0,
     };
+    this.refreshResumable(t);
     this.live.set(key, t);
     return t;
   }
@@ -170,14 +155,18 @@ class TerminalChats {
   /**
    * What a start runs: the launch, or with `resumeId` the preset reopening that session of its own (built at each start
    * from the session the hooks named last, never saved over the launch).
-   * @param {Live} t @param {string | null} resumeId @returns {{ file: string, args: string[] }}
+   * @param {Live} t @param {string | null} resumeId @returns {{ file: string, args: string[], resumed?: boolean }}
    */
   program(t, resumeId) {
     const { launch } = t.rec;
     const preset = resumeId && !launch.resumes ? terminalPreset(launch.agent) : null;
     if (preset?.resume) {
       const argv = [preset.bin, ...preset.args, ...preset.resume, /** @type {string} */ (resumeId)];
-      return { file: argv[0], args: [...argv.slice(1), ...hookArgs(launch.hooks, this.o.scripts(), this.o.platform)] };
+      return {
+        file: argv[0],
+        args: [...argv.slice(1), ...hookArgs(launch.hooks, this.o.scripts(), this.o.platform)],
+        resumed: true,
+      };
     }
     if (launch.argv)
       return { file: launch.argv[0], args: [...launch.argv.slice(1), ...hookArgs(launch.hooks, this.o.scripts(), this.o.platform)] };
@@ -201,7 +190,13 @@ class TerminalChats {
     if (!t) return { ok: false, error: 'That terminal chat is gone.' };
     if (t.process === 'running') return { ok: true, view: viewOf(t) };
     this.load(t);
-    const { file, args } = this.program(t, size.resume ? t.rec.session : null);
+    const { file, args, resumed } = this.program(t, size.resume ? t.rec.session : null);
+    t.size = {
+      cols: size.cols ?? t.size?.cols,
+      rows: size.rows ?? t.size?.rows,
+    };
+    t.runAt = t.end;
+    t.resuming = resumed ? this.o.now() : 0;
     try {
       this.o.store.resetEvents(key);
     } catch (error) {
@@ -221,7 +216,7 @@ class TerminalChats {
           cwd: t.rec.cwd,
           cols: size.cols,
           rows: size.rows,
-          env: { [EVENTS_ENV]: this.o.store.eventsFile(key), MOPILOT_CHAT_ID: t.rec.chatId },
+          env: { ...this.accountEnv(t.rec.launch.agent), [EVENTS_ENV]: this.o.store.eventsFile(key), MOPILOT_CHAT_ID: t.rec.chatId },
         },
         {
           onData: (/** @type {string} */ d) => generation === t.generation && this.output(t, d),
@@ -238,6 +233,20 @@ class TerminalChats {
     if (t.rec.launch.hooks) t.poll = this.o.timers.setInterval(() => this.readHooks(t), EVENTS_POLL_MS);
     this.publish(t);
     return { ok: true, view: viewOf(t) };
+  }
+
+  /**
+   * The account the agent runs on, as a normal chat on that harness would (`o.env`: the config folder or credentials the
+   * user picked in MoPilot). A failure starts the agent on its own login rather than not at all.
+   * @param {string} agent @returns {Record<string, string>}
+   */
+  accountEnv(agent) {
+    try {
+      return this.o.env?.(agent) ?? {};
+    } catch (error) {
+      noteIgnored("read a terminal agent's account", error);
+      return {};
+    }
   }
 
   /** @param {string} key */
@@ -291,14 +300,43 @@ class TerminalChats {
     if (t.save) this.o.timers.clearTimeout(t.save);
     t.save = null;
     t.process = 'exited';
+    // a resume that fails at once found no conversation: the terminal starts a new one, with nothing of the failure left on screen
+    const failedResume = t.resuming > 0 && code !== 0 && this.o.now() - t.resuming < RESUME_FAIL_MS && !this.closed;
+    t.resuming = 0;
+    if (failedResume) return this.startFresh(t);
     t.exitCode = Number.isInteger(code) ? code : null;
     t.status = null;
     const now = this.o.now();
-    t.rec = { ...t.rec, updatedAt: now, lastExit: { code: t.exitCode, at: now } };
+    // the conversation the agent really had is the one it printed on the way out; a session the hooks named at start is
+    // not one until its first turn. Only what this run printed counts: an earlier run's line is not this run's conversation
+    const preset = terminalPreset(t.rec.launch.agent);
+    const ran = t.end - t.runAt;
+    const printed = preset?.resume && ran > 0 ? printedSession(t.output.slice(-ran), preset.bin, preset.resume) : null;
+    t.rec = { ...t.rec, ...(printed ? { session: printed } : {}), updatedAt: now, lastExit: { code: t.exitCode, at: now } };
+    this.refreshResumable(t);
     this.saveRecord(t);
     void this.o.store.writeScrollback(t.rec.key, t.output, () => this.live.get(t.rec.key) === t);
     this.publish(t);
     if (!this.closed) this.finished(t, exitBody(t));
+  }
+
+  /** Start again as a new conversation, after a resume found none. @param {Live} t */
+  startFresh(t) {
+    t.rec = { ...t.rec, session: null };
+    t.resumable = false;
+    this.output(t, CLEAR_SCREEN);
+    this.start(t.rec.key, t.size);
+  }
+
+  /** Whether the session the terminal names is one its agent still has, asked when the agent is not running. @param {Live} t */
+  refreshResumable(t) {
+    const id = t.rec.session;
+    try {
+      t.resumable = !!id && (this.o.resumable ? this.o.resumable(t.rec.launch.agent, id) : !!t.rec.launch.hooks);
+    } catch (error) {
+      noteIgnored("look for a terminal agent's conversation", error);
+      t.resumable = false;
+    }
   }
 
   /** Unread and the turn notification, for a chat no window shows. @param {Live} t @param {string} body */
@@ -380,7 +418,10 @@ class TerminalChats {
 
   /** @param {string} key @param {number} cols @param {number} rows */
   resize(key, cols, rows) {
-    if (this.live.get(key)?.process === 'running') this.o.pty.resize(this.ptyId(key), cols, rows);
+    const t = this.live.get(key);
+    if (t?.process !== 'running') return;
+    t.size = { cols, rows };
+    this.o.pty.resize(this.ptyId(key), cols, rows);
   }
 
   /** Stop the agent's process (the chat's Stop, archive, or delete); its exit is said as usual. @param {string} key */

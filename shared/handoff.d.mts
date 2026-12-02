@@ -22,6 +22,7 @@ export function dividerText(
 ): string;
 /** The divider when a chat comes back to a harness it used before. */
 export function backDivider(label: string, n: number, other: string): string;
+export function switchDivider(fromLabel: string, toLabel: string, modelLabel: string, billing: unknown, back: boolean): string;
 /** The conversation within a token budget: newest turns verbatim, older ones as one-liners. */
 export function renderConversation(turns: TurnState[], budgetTokens: number, firstNumber?: number): { text: string; condensed: number };
 export function turnMessageTexts(turn: TurnState): { user: string; reply: string };

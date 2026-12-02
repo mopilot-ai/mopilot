@@ -296,6 +296,7 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   },
   { pr: 5390, rows: 1, why: 'Harnesses › All harnesses: choose the highest installed version for automatically selected executables' },
   { pr: 5781, rows: 1, why: 'General › Chats: how much price counts when Auto (all harnesses) picks a harness and model' },
+  { pr: 5914, rows: 1, why: 'General › Chats: whether automatic harness switching may use pay-per-use after subscriptions' },
 ];
 /** The `<Row` total the Settings source may reach. */
 export const ROWS_BUDGET = ROWS_BEFORE + ROWS_MAX_GROWTH + ROWS_ACCEPTED.reduce((n, a) => n + a.rows, 0);

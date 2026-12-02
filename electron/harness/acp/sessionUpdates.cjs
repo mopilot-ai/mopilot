@@ -4,6 +4,10 @@ const { isForeignSageCall } = require('./clientMethods.cjs');
 const { FOREIGN_REFUSAL, STALE_REFUSAL, isStaleOwnCall } = require('./staleServers.cjs');
 const { acpPromptSuggestion } = require('./promptSuggestions.cjs');
 const hooks = require('./quirkHooks.cjs');
+const { providerRecovered } = require('./providerErrors.cjs');
+
+/** Updates that say a prompt is getting somewhere: its reply, its thinking or its tools, not its settings. */
+const PROGRESS = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 function recordSessionUpdate(host, chat, update, meta) {
   if (!update || typeof update !== 'object') return;
   const normalize = host.quirksOf(chat.harness)?.normalizeUpdate;
@@ -43,6 +47,7 @@ function recordSessionUpdate(host, chat, update, meta) {
   hooks.noteReply(quirks, chat, update, host.now());
   // a reply that comes after its turn ended (a harness's schedule or subagent) joins the turn it belongs to
   const turnId = hooks.turnOf(quirks, chat, update);
+  if (PROGRESS.has(kind)) providerRecovered(chat.prompting);
   if (!turnId && (kind === 'tool_call' || kind === 'tool_call_update')) host.unattended(chat, 'tool call');
   host.items.appendUpdate(chat.key, { t: 'update', turnId, update, at: host.now() });
   host.emitEvent({ key: chat.key, kind: 'update', turnId, update });

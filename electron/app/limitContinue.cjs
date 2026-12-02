@@ -1,15 +1,13 @@
 // The limit continuation's composition: a chat whose turn ended on its harness's usage limit goes on by itself, with the
 // registry's quotas and the chat controller behind it (session/limitContinue.cjs).
 const { LimitContinuation } = require('../session/limitContinue.cjs');
-const { chooseHarness, quotaResetOf } = require('../session/orchestration/autoHarness.cjs');
+const { chooseHarness, quotaResetOf, billingWords } = require('../session/orchestration/autoHarness.cjs');
+const { switchesInPlace } = require('../session/switch.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { authoredInput } = require('../session/authoredInput.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
-const { resumeAfterQuotaReset, switchHarnessAtLimit } = require('../../shared/limitPolicy.mjs');
-
-/** The harnesses a chat can switch to in place. */
-const FIRST_TIER = ['codex', 'claude'];
+const { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } = require('../../shared/limitPolicy.mjs');
 
 /**
  * @param {object} o
@@ -31,8 +29,13 @@ function attachLimitContinue({ live, orchestrator, prefs, broadcastAll }) {
       // a MoMo chat stays on its brain's harness (only MoMo's brain moves it): it goes on when that quota is back
       if (isMomoMeta(live.chats?.records?.get(chatId)?.meta)) return null;
       try {
-        const others = orchestrator.o.kinds().filter((k) => !FIRST_TIER.includes(k));
-        return (await chooseHarness(orchestrator, chatId, { exclude: [own, ...others] })).harness;
+        // any admitted harness that takes a chat over in place (session/switch.cjs), as subscriptions first allow
+        const others = orchestrator.o.kinds().filter((/** @type {string} */ k) => !switchesInPlace(k));
+        const pick = await chooseHarness(orchestrator, chatId, {
+          exclude: [own, ...others],
+          billing: autoSwitchBilling(prefs()),
+        });
+        return { harness: pick.harness, billing: billingWords(pick.billing) };
       } catch (error) {
         if (error?.code !== 'no_harness') noteIgnored('pick a harness for a chat at its usage limit', error);
         return null;

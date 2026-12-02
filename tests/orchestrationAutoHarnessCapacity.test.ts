@@ -17,9 +17,12 @@ const REFS: Record<string, any> = {
   'acp:kimi': { kind: 'acp:kimi', id: 'k', key: 'acp:kimi:k' },
 };
 
-/** A parent on `own`, with these harnesses known (all usable, none lacking anything). */
+/** A parent on `own`, with these harnesses known (all usable, none lacking anything), pay per use allowed after plans. */
 function routed(own: string, kinds = ['codex', 'claude', 'acp:kimi']) {
-  const h = orchestration({ usable: async () => true });
+  const h = orchestration({
+    usable: async () => true,
+    prefs: () => ({ maxParallelChildren: 3, autoSwitchBilling: 'subscriptionThenPaid' }),
+  });
   h.refs.set('top', REFS[own]);
   h.orch.o.kinds = () => kinds;
   h.orch.o.lacks = () => false;
@@ -48,12 +51,12 @@ test('auto passes over a parent’s harness that is nearly at its usage limit fo
   assert.equal(r.harness, 'claude');
   assert.deepEqual(r.harness_choice.considered, [
     { harness: 'codex', why: 'nearly at its usage limit (5% left)' },
-    { harness: 'acp:kimi', why: 'can do it, but how much usage it has left is not known' },
+    { harness: 'acp:kimi', why: 'can do it, but how its login is billed is not known' },
     { harness: 'claude' },
   ]);
   assert.equal(
     r.harness_choice.reason,
-    "this chat's harness, codex: nearly at its usage limit (5% left); acp:kimi: can do it, but how much usage it has left is not known; claude can do it and has usage left (40% left)",
+    "this chat's harness, codex: nearly at its usage limit (5% left); acp:kimi: can do it, but how its login is billed is not known; claude can do it and has usage left (40% left)",
   );
 });
 
@@ -90,30 +93,43 @@ test('auto ranks a harness whose usage is not known after every known one, and k
   const r = await known.orch.start('top', auto);
   assert.equal(r.harness, 'acp:kimi');
   assert.deepEqual(r.harness_choice.considered[1], { harness: 'claude', why: 'can do it, but how much usage it has left is not known' });
-  // as much left, or neither known: the fixed order, and the later one is never weighed or listed
-  for (const caps of [
-    { codex: { limited: true }, claude: { fraction: 0.5, units: 1 }, 'acp:kimi': { fraction: 0.5, units: 1 } },
-    { codex: { limited: true }, claude: null, 'acp:kimi': null },
-  ]) {
-    const tie = await withCapacity('codex', caps).orch.start('top', auto);
-    assert.equal(tie.harness, 'claude');
-    assert.deepEqual(
-      tie.harness_choice.considered.map((c: any) => c.harness),
-      ['codex', 'claude'],
-    );
-  }
+  // as much left: the fixed order, and the later one is never weighed or listed
+  const tie = await withCapacity('codex', {
+    codex: { limited: true },
+    claude: { fraction: 0.5, units: 1 },
+    'acp:kimi': { fraction: 0.5, units: 1 },
+  }).orch.start('top', auto);
+  assert.equal(tie.harness, 'claude');
+  assert.deepEqual(
+    tie.harness_choice.considered.map((c: any) => c.harness),
+    ['codex', 'claude'],
+  );
+  // neither known: Claude Code's login is a plan, kimi's billing is not known, so kimi is passed over for it
+  const unknown = await withCapacity('codex', { codex: { limited: true }, claude: null, 'acp:kimi': null }).orch.start('top', auto);
+  assert.equal(unknown.harness, 'claude');
+  assert.deepEqual(unknown.harness_choice.considered[1], {
+    harness: 'acp:kimi',
+    why: 'can do it, but how its login is billed is not known',
+  });
 });
 
 test('auto says when the harness it picked bills per use, and ranks pay per use after known plan usage', async () => {
-  // the parent's own on an API key: kept, and the reason says it is billed per use
-  const own = await withCapacity('claude', { claude: { payPerUse: 'apiKey' } }).orch.start('top', auto);
+  // the parent's own on an API key, when no plan can take it: kept, and the reason says it is billed per use
+  const own = await withCapacity('claude', {
+    claude: { payPerUse: 'apiKey' },
+    codex: { limited: true },
+    'acp:kimi': { limited: true },
+  }).orch.start('top', auto);
   assert.equal(own.harness, 'claude');
-  assert.equal(own.harness_choice.reason, "this chat's harness, claude, can do it and runs on an API key (billed per use)");
+  assert.equal(
+    own.harness_choice.reason,
+    "codex: at its usage limit; acp:kimi: at its usage limit; this chat's harness, claude, can do it and runs on an API key (billed per use)",
+  );
   // another on MoPilot credits, picked when no plan usage is known elsewhere
   const credits = await withCapacity('acp:kimi', {
     'acp:kimi': { limited: true },
     codex: { payPerUse: 'credits' },
-    claude: null,
+    claude: { limited: true },
   }).orch.start('top', auto);
   assert.equal(credits.harness, 'codex');
   assert.match(credits.harness_choice.reason, /; codex can do it and runs on MoPilot credits \(billed per use\)$/);

@@ -21,11 +21,4 @@ export function shortSignInError(text: string, label: string): string {
   return sentence.length > MAX ? `${sentence.slice(0, MAX - 1).trimEnd()}…` : `${sentence}.`;
 }
 
-/** A plan as the agent names it ("Antigravity Starter Quota") without the harness's name or a trailing Quota/Plan: "Starter". */
-export function shortPlan(name: string, label: string): string {
-  const own = label.toLowerCase();
-  let t = name.trim();
-  if (t.toLowerCase().startsWith(`${own} `)) t = t.slice(label.length).trim();
-  t = t.replace(/\s+(quota|plan)$/i, '');
-  return t || name.trim();
-}
+export { shortPlan } from '../../shared/shortPlan.mjs';

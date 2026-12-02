@@ -5,7 +5,7 @@ import { useStore } from '../../store/core';
 import { basicLabel, optionValues, useFreshBasics } from '../../session/harness/acp';
 import type { AcpConfigOption } from '../../lib/native';
 import { basicAccountView } from '../../harness/accountView';
-import { modelLabel } from '../../harness/modelLabel';
+import { groupModelOptions, modelLabel, modelText } from '../../harness/modelLabel';
 import { MenuRow } from '../ui/MenuList';
 import { Check } from '../ui/icons';
 import { BasicHarnessIcon } from './badges';
@@ -61,13 +61,14 @@ export function BasicRows({ current, onPick, momo = false }: { current: string |
   );
 }
 
-/** A model's name without its harness prefix, with a Free tag for one the harness offers free. */
+/** A model's name without its harness base prefix, with plan and Free tags when applicable. */
 function ModelName({ name, harness, known }: { name: string; harness: string; known?: ProviderModel }) {
   const m = modelLabel(name, harness, known?.free);
   const window = contextText(known?.context ?? null);
   return (
     <>
       {m.name}
+      {m.tag && <span className="hp-badge ok model-tag">{m.tag}</span>}
       {m.free && <span className="hp-badge model-free">Free</span>}
       {window && <span className="model-window"> {window}</span>}
     </>
@@ -82,6 +83,7 @@ export function OptionValues({
   o,
   onPick,
   auto,
+  automatic,
   harness = '',
   harnessId = null,
 }: {
@@ -93,6 +95,8 @@ export function OptionValues({
   onPick: (value: unknown) => void;
   /** the model option's Auto row (src/session/harness/autoRoute.ts): whether it is on, and turning it on */
   auto?: { on: boolean; pick: () => void };
+  /** the Automatic row of a model or thought-level option: on, MoPilot sets none and the harness keeps its own value */
+  automatic?: { on: boolean; pick: () => void };
 }) {
   const values = optionValues(o);
   const known = useProviderModels(harnessId);
@@ -101,9 +105,12 @@ export function OptionValues({
   useEffect(() => {
     list.current?.querySelector('[aria-checked="true"]')?.scrollIntoView?.({ block: 'nearest' });
   }, []);
-  // in Auto the agent's current value is the last turn's pick, not the chat's choice
-  const checked = (v: { value: unknown }) => !auto?.on && v.value === o.currentValue;
-  const rows = values.map((v) => (
+  // in Auto the agent's current value is the last turn's pick, not the chat's choice; under Automatic it is the harness's own
+  const checked = (v: { value: unknown }) => !auto?.on && !automatic?.on && v.value === o.currentValue;
+  const rawNow = values.find((v) => v.value === o.currentValue)?.name;
+  const now = rawNow && o.category === 'model' ? modelText(rawNow, harness, known.get(String(o.currentValue))?.free) : rawNow;
+  const groups = o.category === 'model' ? groupModelOptions(values, harness, known) : [{ key: 'all', label: null, items: values }];
+  const rowOf = (v: { value: unknown; name: string }) => (
     <MenuRow key={String(v.value)} role="menuitemradio" aria-checked={checked(v)} onClick={() => onPick(v.value)}>
       <span className="menu-label">
         <span className="menu-title">
@@ -112,13 +119,31 @@ export function OptionValues({
       </span>
       <span className="menu-check">{checked(v) ? <Check size={15} strokeWidth={2} /> : null}</span>
     </MenuRow>
-  ));
+  );
+  const rows =
+    groups.length > 1
+      ? groups.flatMap((g) => [
+          <div key={`group:${g.key}`} className="hp-head acp-model-group">
+            {g.label}
+          </div>,
+          ...g.items.map(rowOf),
+        ])
+      : values.map(rowOf);
+  if (automatic)
+    rows.unshift(
+      <MenuRow key="automatic" className="has-desc" role="menuitemradio" aria-checked={automatic.on} onClick={automatic.pick}>
+        <span className="menu-label">
+          <span className="menu-title">Automatic</span>
+          <span className="menu-desc">{now ? `The harness's own choice · now ${now}` : "The harness's own choice"}</span>
+        </span>
+        <span className="menu-check">{automatic.on ? <Check size={15} strokeWidth={2} /> : null}</span>
+      </MenuRow>,
+    );
   if (auto)
     rows.unshift(
-      <MenuRow key={AUTO_MODEL_ID} className="has-desc" role="menuitemradio" aria-checked={auto.on} onClick={auto.pick}>
+      <MenuRow key={AUTO_MODEL_ID} role="menuitemradio" aria-checked={auto.on} onClick={auto.pick}>
         <span className="menu-label">
-          <span className="menu-title">Auto</span>
-          <span className="menu-desc">Picks the model and effort for each message</span>
+          <span className="menu-title">Auto model</span>
         </span>
         <span className="menu-check">{auto.on ? <Check size={15} strokeWidth={2} /> : null}</span>
       </MenuRow>,

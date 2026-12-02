@@ -6,7 +6,7 @@ import { window } from './support/dom.ts';
 import { withStoreSlices } from './support/stubs.ts';
 const document = window.document as unknown as Document;
 import { act, createElement } from 'react';
-import { crowding, toolCap, withLoad, withServer, kTokens, CROWDED_SHARE } from '../src/lib/ownMcp.ts';
+import { crowding, toolCap, withLoad, withoutLoad, withServer, kTokens, CROWDED_SHARE } from '../src/lib/ownMcp.ts';
 import { installNativeStub } from './support/ports/native.ts';
 
 const C = (n: number) => ({ id: `c${n}`, type: 'contextCompaction' });
@@ -81,6 +81,11 @@ test('the choice: loading and each server, per harness, other harnesses kept', (
   assert.deepEqual(withServer(off, 'opencode', 'rea', true).opencode.off, ['rea'], 'once');
   assert.deepEqual(withServer(off, 'opencode', 'rea', false).opencode.off, []);
   assert.deepEqual(withServer(undefined, 'opencode', 'docs', false), { opencode: { off: [] } });
+  assert.deepEqual(withoutLoad({ kimi: { load: false }, opencode: { load: false, off: ['b'] } }, 'opencode', ['a', 'b']), {
+    kimi: { load: false },
+    opencode: { off: ['b', 'a'] },
+  });
+  assert.deepEqual(withoutLoad(undefined, 'opencode', []), { opencode: { off: [] } });
 });
 
 // -- the components ----------------------------------------------------------------------------------------------
@@ -119,6 +124,7 @@ for (const [rel, exports] of Object.entries(
         },
       ],
       ['store/chats.ts', { nativeOf: (id: string) => id }],
+      ['store/projects.ts', { currentCwdForNewChat: () => '/proj' }],
       [
         'store/session/useSession.ts',
         {
@@ -237,20 +243,18 @@ test("the note: a harness that can't turn them off says where to; one with none 
   f.fail = false;
 });
 
-test('Settings: load them or not, and each server; one off in its own settings, or all off, cannot be turned on here', async () => {
+test('Settings: each server by name with its source and a switch; one off in its own settings cannot be turned on here', async () => {
   f.prefs = { acpMcp: {} };
   f.status = { opencode: status() };
   const v = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
-  assert.match(v.text(), /Load opencode's MCP servers/);
-  assert.match(v.text(), /MoPilot chats only\. Project servers always load\./);
-  assert.match(v.text(), /Off in opencode's own settings/);
+  assert.doesNotMatch(v.text(), /Load opencode's MCP servers|Project servers always load/);
+  assert.match(v.text(), /reaGlobal/);
+  assert.match(v.text(), /oldGlobal · Off in opencode's settings/);
   const toggles = () => [...v.host.querySelectorAll('[role="switch"], button')] as HTMLElement[];
-  assert.equal(toggles().length, 3);
-  // the second switch is rea's
-  await act(async () => toggles()[1].click());
-  assert.deepEqual(f.prefs.acpMcp, { opencode: { off: ['rea'] } });
+  assert.equal(toggles().length, 2);
+  assert.equal((toggles()[1] as HTMLButtonElement).disabled, true);
   await act(async () => toggles()[0].click());
-  assert.deepEqual(f.prefs.acpMcp, { opencode: { off: ['rea'], load: false } });
+  assert.deepEqual(f.prefs.acpMcp, { opencode: { off: ['rea'] } });
   await v.unmount();
   // waiting for a turn to end, it says so
   f.status = { opencode: status({ pending: true }) };
@@ -261,6 +265,11 @@ test('Settings: load them or not, and each server; one off in its own settings, 
   const k = await show(createElement(OwnMcpSettings, { harness: 'kimi' }));
   assert.match(k.text(), /Kimi's own MCP serversAlways loaded/);
   await k.unmount();
+  // none listed: just that
+  f.status = { opencode: status({ servers: [] }) };
+  const n = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
+  assert.equal(n.text(), 'No MCP servers');
+  await n.unmount();
   // before main answers: nothing
   f.fail = true;
   const x = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
@@ -269,8 +278,54 @@ test('Settings: load them or not, and each server; one off in its own settings, 
   f.fail = false;
 });
 
-test('Settings: a server MoPilot’s gateway runs shows so, off and fixed here; a harness MoPilot can’t switch says it uses its own', async () => {
+test('Settings: a project server is always on with no sentence; the old "load none" choice becomes each global server off', async () => {
+  f.prefs = { acpMcp: { opencode: { load: false, off: ['b'] } } };
+  f.status = {
+    opencode: status({
+      load: false,
+      servers: [
+        { name: 'a', enabled: true, off: true, source: 'global' },
+        { name: 'proj', enabled: true, off: false, source: 'project' },
+        { name: 'pgone', enabled: false, off: false, source: 'project' },
+      ],
+    }),
+  };
+  const v = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
+  assert.match(v.text(), /projThis project/);
+  assert.match(v.text(), /pgoneThis project · Off in the project's settings/);
+  const sw = [...v.host.querySelectorAll('[role="switch"], button')] as HTMLButtonElement[];
+  assert.deepEqual(
+    sw.map((b) => [b.getAttribute('aria-checked'), b.disabled]),
+    [
+      ['false', false],
+      ['true', true],
+      ['false', true],
+    ],
+  );
+  // the global one is off for MoPilot, the switch dropped; the project's are left alone
+  assert.deepEqual(f.prefs.acpMcp, { opencode: { off: ['b', 'a'] } });
+  await v.unmount();
+});
+
+test('Settings: a harness MoPilot can only list shows its servers with no switch; one MoPilot runs says so', async () => {
   f.prefs = { acpMcp: {} };
+  f.status = {
+    opencode: status({
+      controllable: false,
+      load: false,
+      servers: [{ name: 'web', enabled: true, off: false, source: 'global' }],
+    }),
+  };
+  const v = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
+  assert.match(v.text(), /^Use these in MoPilot chatsweb(Global)$/);
+  const only = [...v.host.querySelectorAll('[role="switch"], button')] as HTMLButtonElement[];
+  assert.deepEqual(
+    only.map((b) => [b.getAttribute('aria-checked'), b.disabled]),
+    [['true', true]],
+    'one switch for all of them, on and fixed: what MoPilot loads is said, not offered',
+  );
+  assert.deepEqual(f.prefs.acpMcp, {}, 'nothing to migrate where nothing can be turned off');
+  await v.unmount();
   f.status = {
     opencode: status({
       servers: [
@@ -279,21 +334,13 @@ test('Settings: a server MoPilot’s gateway runs shows so, off and fixed here; 
       ],
     }),
   };
-  const v = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
-  assert.match(
-    v.text(),
-    /MoPilot's MCP gateway runs this server for every chat, under your rules, so this copy is off in MoPilot's chats\./,
-  );
-  const switches = [...v.host.querySelectorAll('[role="switch"], button')] as HTMLButtonElement[];
-  // load, github (managed: off and fixed), rea
-  assert.equal(switches.length, 3);
-  assert.equal(switches[1].getAttribute('aria-checked'), 'false');
-  assert.equal(switches[1].disabled, true);
-  await v.unmount();
-  f.status = { kimi: status({ harness: 'kimi', label: 'Kimi', supported: false, servers: [] }) };
-  const k = await show(createElement(OwnMcpSettings, { harness: 'kimi' }));
-  assert.match(k.text(), /Kimi's own MCP serversAlways loaded/);
-  await k.unmount();
+  const m = await show(createElement(OwnMcpSettings, { harness: 'opencode' }));
+  assert.match(m.text(), /githubGlobal · Runs through MoPilot/);
+  const switches = [...m.host.querySelectorAll('[role="switch"], button')] as HTMLButtonElement[];
+  assert.equal(switches.length, 2);
+  assert.equal(switches[0].getAttribute('aria-checked'), 'false');
+  assert.equal(switches[0].disabled, true);
+  await m.unmount();
 });
 
 test('the note: a refused tool list names the cap and offers each server; without the capability it says where to turn them off', async () => {

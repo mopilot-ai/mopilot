@@ -1,7 +1,7 @@
 // A Claude turn's model, effort, permission and directory grants come from its own saved settings before global new-chat defaults.
 const { claudePermissionFor } = require('../../../shared/claudeSettings.mjs');
 const { claudeDefaultModel } = require('../../../shared/claudeModels.mjs');
-const { chatModelChoice } = require('../../../shared/modelChoice.mjs');
+const { chatModelChoice, chatEffortChoice } = require('../../../shared/modelChoice.mjs');
 
 function claudeTurnSettings(adapter, chatId, opts) {
   const prefs = adapter.prefs() || {};
@@ -14,7 +14,8 @@ function claudeTurnSettings(adapter, chatId, opts) {
   const pinnedEffort = adapter.pinnedEffort(chatId);
   const sel = {
     ...base,
-    ...(model ? { model, effort: (own?.model === model ? own.effort : null) ?? base.effort } : {}),
+    // Automatic effort (a saved null) stays null, whatever the session reports: the CLI runs the model's own default
+    ...(model ? { model, effort: chatEffortChoice(saved, own?.model === model ? own.effort : null, base.effort) } : {}),
     ...(pinnedEffort ? { effort: pinnedEffort } : {}),
     ...(opts.model ? { model: opts.model } : {}),
     ...(opts.effort ? { effort: opts.effort } : {}),

@@ -1,5 +1,5 @@
 // Auto in the composer's pickers (src/harness/autoRoute.ts, FirstTierPicker, rows.tsx): the Auto model row
-// and the Auto (all harnesses) row, what the model button says in Auto, and a pick by hand ending it, in a chat and for new chats.
+// and the Auto row, what the model button says in Auto, and a pick by hand ending it, in a chat and for new chats.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stubSlice } from './support/stubs.ts';
@@ -36,7 +36,7 @@ storeRef = store;
 const { autoButtonLabel, autoModelRow } = await import('../src/session/harness/autoRoute.ts');
 
 const modelsList = () => $$('.hp-models .menu-item').map((x) => x.textContent);
-const globalRow = () => $$('.menu-item').find((x) => x.textContent!.startsWith('Auto (all harnesses)'))!;
+const globalRow = () => $$('.menu-item').find((x) => x.querySelector('.menu-title')?.textContent === 'Auto')!;
 const label = () => $('[aria-label="Select model"] .model-name').textContent;
 const effortShown = () => $('[aria-label="Select model"] .model-effort')?.textContent ?? null;
 const lastConfig = () => configs.at(-1);
@@ -46,9 +46,9 @@ test('in a chat, Auto leads its own harness’s models; picking it turns Auto on
   store.set({ harnessOf: { c: 'codex' }, chatConfig: {} });
   const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
   await openHarnesses();
-  assert.deepEqual(modelsList(), ['Auto', 'Old', 'New']);
-  assert.equal(item('Auto').getAttribute('aria-checked'), 'false');
-  await click(item('Auto'));
+  assert.deepEqual(modelsList(), ['Auto model', 'Old', 'New']);
+  assert.equal(item('Auto model').getAttribute('aria-checked'), 'false');
+  await click(item('Auto model'));
   assert.deepEqual(lastConfig(), ['c', { autoRoute: 'harness' }]);
   assert.ok(!$('.hp-models'), 'the picker closes');
   await m.unmount();
@@ -77,7 +77,7 @@ test('in Auto the button names the model the last message ran on, the effort pan
   assert.equal(document.querySelector('.hp-no-effort'), null);
   assert.equal(document.querySelector('[aria-label="Reset to default"]'), null);
   await openHarnesses();
-  assert.equal(item('Auto').getAttribute('aria-checked'), 'true');
+  assert.equal(item('Auto model').getAttribute('aria-checked'), 'true');
   assert.equal(item('Old').getAttribute('aria-checked'), 'false');
   // a model picked by hand ends Auto
   configs.length = 0;
@@ -87,7 +87,7 @@ test('in Auto the button names the model the last message ran on, the effort pan
   await m.unmount();
 });
 
-test('Auto (all harnesses) leads the harness list, and cancels a waiting switch', async () => {
+test('Auto leads the harness list, and cancels a waiting switch', async () => {
   configs.length = 0;
   store.set({
     harnessOf: { c: 'codex' },
@@ -98,14 +98,14 @@ test('Auto (all harnesses) leads the harness list, and cancels a waiting switch'
   await openHarnesses();
   assert.equal(globalRow().getAttribute('aria-checked'), 'false');
   // the switch target's models offer no Auto: Auto belongs to the harness the chat is on
-  assert.ok(!modelsList().includes('Auto'));
+  assert.ok(!modelsList().includes('Auto model'));
   await mouse(row('Codex'), 'mousemove');
   await flush();
-  assert.equal(modelsList()[0], 'Auto');
-  await click(item('Auto'));
+  assert.equal(modelsList()[0], 'Auto model');
+  await click(item('Auto model'));
   assert.deepEqual(last('session'), ['session', 'c', { pendingSwitch: null }]);
   assert.deepEqual(lastConfig(), ['c', { autoRoute: 'harness' }]);
-  // a switch waiting again is cancelled by Auto (all harnesses) too
+  // a switch waiting again is cancelled by Auto too
   store.set({ sessions: { c: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', model: 'new', modelLabel: 'New', effort: null } } } });
   events.length = 0;
   await openHarnesses();
@@ -130,13 +130,13 @@ test('for new chats Auto is a pref, and picking it on another harness picks that
   store.set({ prefs: { modelScopeHintSeen: true } });
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   await openHarnesses();
-  await click(item('Auto'));
+  await click(item('Auto model'));
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: 'harness' }]);
   assert.equal(last('pick'), undefined);
   await openHarnesses();
   await mouse(row('Claude Code'), 'mousemove');
   await flush();
-  await click(item('Auto'));
+  await click(item('Auto model'));
   assert.deepEqual(last('pick'), ['pick', 'claude']);
   await openHarnesses();
   await click(globalRow());
@@ -152,7 +152,7 @@ test('a MoMo chat offers neither Auto row', async () => {
   store.set({ harnessOf: { c: 'codex' }, momoModels: { c: { model: 'old' } }, chatConfig: {} });
   const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
   await openHarnesses();
-  assert.ok(!modelsList().includes('Auto'));
+  assert.ok(!modelsList().includes('Auto model'));
   assert.equal(globalRow(), undefined);
   await m.unmount();
   store.set({ momoModels: {} });
@@ -186,7 +186,7 @@ const CATALOG = {
   ],
 };
 
-test('a basic harness: Auto leads its model values, a pick by hand ends it, and Auto (all harnesses) leads its list', async () => {
+test('a basic harness: Auto leads its model values, a pick by hand ends it, and Auto leads its list', async () => {
   store.set((s: any) => ({
     newBasic: 'opencode',
     basicHarnesses: [{ id: 'opencode', state: 'admitted', catalog: CATALOG }],
@@ -196,7 +196,7 @@ test('a basic harness: Auto leads its model values, a pick by hand ends it, and 
   assert.equal(label(), 'Model A');
   assert.equal(effortShown(), 'Low');
   await openHarnesses();
-  const autoRow = () => $$('.menu-item').find((x) => x.textContent!.startsWith('AutoPicks the model'))!;
+  const autoRow = () => $$('.menu-item').find((x) => x.querySelector('.menu-title')?.textContent === 'Auto model')!;
   assert.equal(autoRow().getAttribute('aria-checked'), 'false');
   assert.equal(item('Model A').getAttribute('aria-checked'), 'true');
   await click(autoRow());
@@ -213,7 +213,7 @@ test('a basic harness: Auto leads its model values, a pick by hand ends it, and 
   await click(item('Model B'));
   await flush();
   assert.ok(events.some((e) => e[0] === 'prefs' && e[1].autoRouteNewChats === null));
-  // Auto (all harnesses) has its own mark and the one check: no harness, row or model beside it is checked
+  // Auto has its own mark and the one check: no harness, row or model beside it is checked
   await openHarnesses();
   await click(globalRow());
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: 'global' }]);
@@ -221,7 +221,7 @@ test('a basic harness: Auto leads its model values, a pick by hand ends it, and 
   assert.ok($('[aria-label="Select model"] svg'));
   await openHarnesses();
   assert.equal(globalRow().getAttribute('aria-checked'), 'true');
-  assert.equal($$('.menu-check svg').length, 1, 'only Auto (all harnesses) is checked');
+  assert.equal($$('.menu-check svg').length, 1, 'only Auto is checked');
   // another harness picked by hand for new chats ends it
   await mouse(row('Codex'), 'mousemove');
   await click(item('Old'));
@@ -230,7 +230,7 @@ test('a basic harness: Auto leads its model values, a pick by hand ends it, and 
   await m.unmount();
 });
 
-test('on a first-tier harness, a basic agent picked by hand ends Auto (all harnesses)', async () => {
+test('on a first-tier harness, a basic agent picked by hand ends Auto', async () => {
   store.set((s: any) => ({
     newBasic: null,
     newHarness: 'codex',
@@ -243,7 +243,7 @@ test('on a first-tier harness, a basic agent picked by hand ends Auto (all harne
   assert.deepEqual(last('prefs'), ['prefs', { autoRouteNewChats: null }]);
   assert.deepEqual(last('pick'), ['pick', 'acp:opencode']);
   await m.unmount();
-  // without Auto (all harnesses) on, the pick changes no Auto setting
+  // without Auto on, the pick changes no Auto setting
   store.set((s: any) => ({ prefs: { ...s.prefs, autoRouteNewChats: null } }));
   events.length = 0;
   const n = await mount(createElement(ModelPicker, { threadId: null }));
@@ -254,7 +254,7 @@ test('on a first-tier harness, a basic agent picked by hand ends Auto (all harne
   store.set({ basicHarnesses: [] });
 });
 
-test('a chat waiting on a switch to a basic harness: Auto (all harnesses) cancels the switch', async () => {
+test('a chat waiting on a switch to a basic harness: Auto cancels the switch', async () => {
   configs.length = 0;
   store.set({
     harnessOf: { b: 'codex' },
@@ -274,7 +274,7 @@ test('a chat waiting on a switch to a basic harness: Auto (all harnesses) cancel
 });
 
 test('the Auto row and button label', () => {
-  assert.deepEqual(autoModelRow(), { id: '@auto', label: 'Auto', efforts: [], defaultEffort: null, fast: false, more: false });
+  assert.deepEqual(autoModelRow(), { id: '@auto', label: 'Auto model', efforts: [], defaultEffort: null, fast: false, more: false });
   assert.equal(autoButtonLabel(null), 'Auto');
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'gpt-5.5-mini', at: 1 }), 'Auto · GPT-5.5 Mini');
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'old', at: 1 }, [{ id: 'old', label: 'Old' } as any]), 'Auto · Old');

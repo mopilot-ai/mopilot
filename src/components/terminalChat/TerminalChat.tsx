@@ -1,6 +1,6 @@
 // A terminal chat's view (docs/terminal-chats.md): its agent's own terminal, which main owns, with what MoPilot knows
 // of it above: running or exited, and working, waiting or done when the agent's hooks say so. Nothing starts by itself:
-// a chat restored after a restart shows its saved scrollback and offers Start again (or Resume session).
+// a chat restored after a restart shows its saved scrollback and offers Resume or Start again.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import { useMemo } from 'react';
 import { useStore } from '../../store/core';
@@ -20,13 +20,18 @@ export function terminalStatusText(v: Pick<TerminalView, 'process' | 'exitCode' 
 }
 
 /**
- * What a chat whose agent isn't running offers: Start (again), and Resume session too once its hooks named the agent's
- * own session (Claude Code and Codex reopen one); none while it runs.
+ * What a chat whose agent isn't running offers: one main action and at most one other. "Resume" comes first only when the
+ * agent still has the conversation; otherwise "Start again" (or "Start", before the first run). None while it runs.
  */
-export function startChoices(v: Pick<TerminalView, 'process' | 'session' | 'hooks'> | undefined) {
+export function startChoices(v: Pick<TerminalView, 'process' | 'resumable'> | undefined) {
   if (!v || v.process === 'running') return [];
-  const start = { label: v.process === 'idle' ? 'Start' : 'Start again', resume: false };
-  return v.session && v.hooks ? [{ label: 'Resume session', resume: true }, start] : [start];
+  if (v.process === 'idle') return [{ label: 'Start', resume: false }];
+  return v.resumable
+    ? [
+        { label: 'Resume', resume: true },
+        { label: 'Start over', resume: false },
+      ]
+    : [{ label: 'Start again', resume: false }];
 }
 
 /** `readOnly`: a view that can't act on the chat (an earlier MoMo chat, a read-only pane): no typing, no Start. */

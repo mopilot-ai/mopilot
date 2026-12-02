@@ -13,7 +13,7 @@ const PROVIDER_NEXT_STEP: &str =
     "Try again later, pick another model, or continue on another harness; check the provider account if it keeps failing.";
 
 /// What usage-limit and quota errors say as basic harnesses word them, past what `is_limit_text` works out itself.
-const LIMIT_TEXT: [&str; 33] = [
+const LIMIT_TEXT: [&str; 34] = [
     "usage limit",
     "quota exceeded",
     "quota exhausted",
@@ -42,6 +42,7 @@ const LIMIT_TEXT: [&str; 33] = [
     "hit the monthly limit",
     "hit your session limit",
     "hit the session limit",
+    "spending limit",
     "credit balance is too low",
     "insufficient credits",
     "insufficient balance",

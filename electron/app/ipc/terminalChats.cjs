@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const pty = require('../../platform/pty.cjs');
 const { TerminalStore } = require('../../harness/terminal/store.cjs');
 const { TerminalChats } = require('../../harness/terminal/chats.cjs');
+const { claudeSessionExists, codexSessionExists } = require('../../harness/terminal/sessions.cjs');
 const { writeHookScripts } = require('../../harness/terminal/hooks.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { userError } = require('../../../shared/userError.mjs');
@@ -39,6 +40,46 @@ function agentsOffered(which, users) {
   ];
 }
 
+/** What of the Claude Code CLI's environment is its account: the config folder it signed in with, and the key or gateway it bills. */
+const CLAUDE_ACCOUNT_ENV = /^(CLAUDE_CONFIG_DIR|ANTHROPIC_(API_KEY|AUTH_TOKEN|BASE_URL)|CLAUDE_CODE_USE_[A-Z0-9_]+)$/;
+
+/**
+ * What each terminal agent MoPilot also runs as a chat takes from the account picked in MoPilot: `env` puts the agent on
+ * it, the same one a chat on that harness runs with (Claude Code: its config folder, and the key or gateway it bills;
+ * Codex: the picked login's CODEX_HOME), and `has` asks whether the agent's own record of a session is under that
+ * environment. Other agents have no MoPilot account and sign in on their own.
+ * @type {Record<string, { env: (from: AccountSources) => Record<string, string>, has: (env: Record<string, string>, id: string) => boolean }>}
+ */
+const ACCOUNTS = {
+  claude: {
+    env: (from) => {
+      /** @type {Record<string, string>} */
+      const env = {};
+      for (const [k, v] of Object.entries(from.claudeEnv())) if (CLAUDE_ACCOUNT_ENV.test(k) && v != null) env[k] = v;
+      return env;
+    },
+    has: (env, id) => claudeSessionExists(env.CLAUDE_CONFIG_DIR, id),
+  },
+  codex: {
+    env: (from) => {
+      /** @type {Record<string, string>} */
+      const env = {};
+      const home = from.codexHome();
+      if (home) env.CODEX_HOME = home;
+      return env;
+    },
+    has: (env, id) => codexSessionExists(env.CODEX_HOME, id),
+  },
+};
+
+/** @typedef {{ claudeEnv: () => Record<string, string | undefined>, codexHome: () => string | null }} AccountSources */
+
+/** The environment that puts a terminal agent on the account picked for it. @param {string} agent @param {AccountSources} from @returns {Record<string, string>} */
+const accountEnv = (agent, from) => (Object.hasOwn(ACCOUNTS, agent) ? ACCOUNTS[agent].env(from) : {});
+
+/** Whether the agent still has a conversation under `id`, in the folder its account runs with. @param {string} agent @param {string} id @param {AccountSources} from */
+const sessionExists = (agent, id, from) => Object.hasOwn(ACCOUNTS, agent) && ACCOUNTS[agent].has(ACCOUNTS[agent].env(from), id);
+
 /**
  * @param {import('electron').IpcMain} ipcMain
  * @param {import('../../main.cjs').IpcDeps} deps
@@ -48,12 +89,23 @@ function register(ipcMain, deps, o = {}) {
   const userData = app.getPath('userData');
   /** @type {{ sh: string, ps1: string } | null} */
   let scripts = null;
+  const from = {
+    claudeEnv: () => deps.claude.cleanEnv(),
+    codexHome: () => {
+      const pool = live.accounts;
+      const a = pool?.active();
+      return pool && a ? pool.home(a) : null;
+    },
+  };
   const chats = new TerminalChats({
     store: o.store ?? new TerminalStore(path.join(userData, 'terminal-chats')),
     pty: o.pty ?? pty,
     scripts: () => (scripts ??= writeHookScripts(fs, path.join(userData, 'terminal-hooks'))),
     users: () => readState()?.prefs?.terminalAgents,
     shell: () => pty.loginShell(),
+    env: (agent) => accountEnv(agent, from),
+    // a session is resumed only if the agent's own record of it is in the folder it will run with
+    resumable: (agent, id) => sessionExists(agent, id, from),
     broadcast: broadcastAll,
     notify: (kind, chatId, opts) => live.notifier?.notify(kind, chatId, opts),
     viewing: (chatId) => !!live.controller?.viewing?.(chatId),
@@ -89,4 +141,4 @@ function register(ipcMain, deps, o = {}) {
   return chats;
 }
 
-module.exports = { register, agentsOffered };
+module.exports = { register, agentsOffered, accountEnv };

@@ -8,7 +8,20 @@ const require = createRequire(import.meta.url);
 const { attachLimitContinue } = require('../electron/app/limitContinue.cjs');
 const { quotaOf } = require('../electron/session/orchestration/autoHarness.cjs');
 
-function wire(o: { prefs?: any; kind?: string; destination?: string; kinds?: string[]; instances?: any[] | null } = {}) {
+/** A destination's subscription with usage left (shared/remainingCapacity.mjs's shape). */
+const PLAN = { limited: false, payPerUse: null, fraction: 0.5, units: 0.5 };
+
+function wire(
+  o: {
+    prefs?: any;
+    kind?: string;
+    destination?: string;
+    kinds?: string[];
+    instances?: any[] | null;
+    quotas?: Record<string, any>;
+    usable?: string[];
+  } = {},
+) {
   const calls: any[] = [];
   const asked: any[] = [];
   const state = { turn: 'idle', activeTurn: null, queue: [], pendingSwitch: null };
@@ -31,9 +44,9 @@ function wire(o: { prefs?: any; kind?: string; destination?: string; kinds?: str
   const orchestrator = {
     o: {
       kinds: () => o.kinds ?? ['codex', 'claude', 'acp:kimi'],
-      usable: async (k: string) => k === (o.destination ?? 'claude'),
+      usable: async (k: string) => (o.usable ?? [o.destination ?? 'claude']).includes(k),
       lacks: () => false,
-      quota: (k: string) => (k === (o.kind ?? 'codex') ? quotaOf(o.instances, k) : null),
+      quota: (k: string) => (k === (o.kind ?? 'codex') ? quotaOf(o.instances, k) : Object.hasOwn(o.quotas ?? {}, k) ? o.quotas?.[k] : PLAN),
       controller,
     },
   };
@@ -101,10 +114,27 @@ test('unknown pooled quota never authorizes switching; an ACP limit needs no poo
   assert.equal(limit.exhausted('acp:kimi'), true);
 });
 
-test('the other harness is picked among the first tier that can run, leaving the chat’s own and every ACP harness out', async () => {
+test('the other harness is picked among every admitted one that takes the chat over in place, with its billing', async () => {
   const t = wire();
-  assert.equal(await t.limit.choose('chat', 'codex'), 'claude');
+  assert.deepEqual(await t.limit.choose('chat', 'codex'), { harness: 'claude', billing: 'subscription' });
   assert.equal(await t.limit.choose('chat', 'claude'), null, 'Codex is not usable here');
+  // an ACP harness whose plan main reads is a subscription like the first tier
+  const acp = wire({ destination: 'acp:kimi' });
+  assert.deepEqual(await acp.limit.choose('chat', 'codex'), { harness: 'acp:kimi', billing: 'subscription' });
+  // a kind that can't take a chat over in place is never a destination, even when it is listed and usable
+  const odd = wire({ kinds: ['codex', 'acp:', 'claude'], usable: ['acp:', 'claude'] });
+  assert.deepEqual(await odd.limit.choose('chat', 'codex'), { harness: 'claude', billing: 'subscription' });
+});
+
+test('subscriptions only keeps a limit switch off pay per use and unknown billing; allowing them ranks them after plans', async () => {
+  const quotas = { claude: { limited: false, payPerUse: 'apiKey', fraction: null, units: null }, 'acp:kimi': null };
+  const usable = ['claude', 'acp:kimi'];
+  const only = wire({ quotas, usable, prefs: { autoSwitchHarnessOnLimit: true } });
+  assert.equal(await only.limit.choose('chat', 'codex'), null, 'an API key and an unknown login are refused by default');
+  const paid = wire({ quotas, usable, prefs: { autoSwitchBilling: 'subscriptionThenPaid' } });
+  assert.deepEqual(await paid.limit.choose('chat', 'codex'), { harness: 'acp:kimi', billing: 'billing not known' });
+  const key = wire({ quotas: { ...quotas, 'acp:kimi': { limited: true } }, usable, prefs: { autoSwitchBilling: 'subscriptionThenPaid' } });
+  assert.deepEqual(await key.limit.choose('chat', 'codex'), { harness: 'claude', billing: 'API key, billed per use' });
 });
 
 test('a MoMo chat is never switched to another harness at its limit: it waits for its brain’s quota', async () => {

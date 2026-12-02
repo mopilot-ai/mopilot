@@ -205,8 +205,8 @@ test('a basic harness: its process starts with the gateway’s servers off whate
   assert.deepEqual(own.envFor('opencode', {}), { LAYER: 'gh' });
   const status = own.status('opencode');
   assert.deepEqual(status.servers, [
-    { name: 'gh', enabled: true, off: false, managed: true },
-    { name: 'rea', enabled: true, off: false, managed: false },
+    { name: 'gh', enabled: true, off: false, managed: true, source: 'global' },
+    { name: 'rea', enabled: true, off: false, managed: false, source: 'global' },
   ]);
   assert.doesNotMatch(JSON.stringify(status), /acme|npx/, 'a server’s entry stays in main');
   // a change of the managed set restarts a running process whose servers it changes; the same set again does nothing
@@ -340,7 +340,7 @@ test('opencode: a later file that names where a server runs but not whether it i
     '/b.json': JSON.stringify({ mcp: { gh: { type: 'local', command: ['gh-mcp'] } } }),
   };
   const listed = opencodeServers({ HOME: '/nowhere', XDG_CONFIG_HOME: '/x', OPENCODE_CONFIG: '/b.json' }, (f: string) => files[f] ?? '{}');
-  assert.deepEqual(listed, [{ name: 'gh', enabled: false, config: { command: 'gh-mcp', args: [] } }]);
+  assert.deepEqual(listed, [{ name: 'gh', enabled: false, config: { command: 'gh-mcp', args: [] }, source: 'global' }]);
 });
 
 test('a warm new-chat process is taken only with the managed set it started with (Claude Code’s and Codex’s prewarm keys)', () => {

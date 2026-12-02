@@ -121,7 +121,9 @@ class CodexTurns extends CodexApi {
         const result = {
           model: (configFailed ? previous?.model : c?.config?.model) ?? null,
           effort: (configFailed ? previous?.effort : c?.config?.model_reasoning_effort) ?? null,
-          ...(modelsFailed ? { defaultModel: previous?.defaultModel ?? null, inputs: previous?.inputs ?? {} } : modelDefaults(m)),
+          ...(modelsFailed
+            ? { defaultModel: previous?.defaultModel ?? null, efforts: previous?.efforts ?? {}, inputs: previous?.inputs ?? {} }
+            : modelDefaults(m)),
         };
         if (this.defaultsP === p) {
           this.defaultsAt = this.now();

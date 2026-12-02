@@ -50,12 +50,18 @@ function settingsFiles(env) {
  * @param {(file: string) => string} [read]
  * Each comes with its entry as the MCP gateway reads one (`config`: a local server's command and arguments, a remote
  * one's URL; null for anything else), so a server the gateway runs can be turned off here (#2999 C4).
- * @returns {{ name: string, enabled: boolean, config: { command: string, args: string[] } | { url: string } | null }[]}
+ * @param {string} [cwd] a project folder: its own opencode.json servers come too, tagged `project`
+ * @returns {{ name: string, enabled: boolean, source: 'global' | 'project', config: { command: string, args: string[] } | { url: string } | null }[]}
  */
-function opencodeServers(env, read = (f) => fs.readFileSync(f, 'utf8')) {
-  /** @type {Map<string, { enabled: boolean, config: any }>} */
+function opencodeServers(env, read = (f) => fs.readFileSync(f, 'utf8'), cwd = undefined) {
+  /** @type {Map<string, { enabled: boolean, config: any, source: 'global' | 'project' }>} */
   const servers = new Map();
-  for (const file of settingsFiles(env)) {
+  const files = [
+    ...settingsFiles(env).map((file) => ({ file, source: /** @type {const} */ ('global') })),
+    // a project's own files are read after the global ones and win, as in opencode
+    ...(cwd ? ['opencode.json', 'opencode.jsonc'].map((f) => ({ file: path.join(cwd, f), source: /** @type {const} */ ('project') })) : []),
+  ];
+  for (const { file, source } of files) {
     let text;
     try {
       text = read(file);
@@ -78,6 +84,7 @@ function opencodeServers(env, read = (f) => fs.readFileSync(f, 'utf8')) {
         enabled: typeof on === 'boolean' ? on : (before?.enabled ?? true),
         // a later file that says where the server runs wins; one that only turns it on or off keeps the earlier
         config: launchEntry(server) ?? before?.config ?? null,
+        source,
       });
     }
   }

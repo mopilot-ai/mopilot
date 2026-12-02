@@ -1,8 +1,9 @@
 // The Chrome side panel's model, effort, permission and harness menus (app/chromePanel.cjs): what each harness offers, the chat's or the next chat's current pick, a pick applied as the app's composer applies it, to the chat and as the default for new chats, and a chat's harness switched for its next message as the app's picker switches it.
 const { parseKind } = require('../../shared/harnessKind.mjs');
+const { basicAccountOf } = require('./chromePanelBasicAccount.cjs');
 const { modelLabel, effortLabel } = require('../../shared/modelLabels.mjs');
 const { claudeModels, claudeDefaultModel } = require('../../shared/claudeModels.mjs');
-const { chatModelChoice, effectiveModel } = require('../../shared/modelChoice.mjs');
+const { chatModelChoice, effectiveModel, chatEffortChoice } = require('../../shared/modelChoice.mjs');
 const { permissionMenu, PERMISSION_ORDER, PERMISSION_LABEL } = require('../../shared/permissionMenu.mjs');
 const { loginsOf } = require('./chromePanelShape.cjs');
 const { chatAccountOf } = require('./chromePanelChatAccount.cjs');
@@ -110,7 +111,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
   /**
    * Each family's menus and how a pick is applied: its models and the pick now, its permission menu, a model and effort
    * picked (the chat's own and the default new chats start with, as the app's picker), and a permission picked.
-   * @type {Record<string, { models: (chatId: string | undefined, basic: string) => Promise<{ models: PanelModel[], model: string | null, effort: string | null, recommendedModel?: string | null, automatic?: boolean }>,
+   * @type {Record<string, { models: (chatId: string | undefined, basic: string) => Promise<{ models: PanelModel[], model: string | null, effort: string | null, recommendedModel?: string | null, automatic?: boolean, automaticEffort?: boolean }>,
    *   permissions: (chatId: string | undefined, basic: string, model: PanelModel | undefined) => { value: string | null } | null,
    *   selection: (chatId: string | undefined, basic: string) => unknown[],
    *   choose: (p: { chatId?: string, model: string | null, effort: string | null }, basic: string) => Promise<void>,
@@ -121,7 +122,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     codex: {
       selection(chatId) {
         const config = live.chats.records.get(chatId)?.meta?.config;
-        return [chatModelChoice(config, null, prefs().model ?? null), config?.effort ?? prefs().effort ?? null];
+        return [chatModelChoice(config, null, prefs().model ?? null), chatEffortChoice(config, null, prefs().effort ?? null)];
       },
       async models(chatId) {
         const p = prefs();
@@ -148,12 +149,15 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         const recommendedModel = effectiveModel(null, list.find((/** @type {any} */ m) => m.isDefault)?.model, models[0]?.id);
         const model = effectiveModel(selected, recommendedModel);
         const picked = models.find((m) => m.id === model);
+        // Automatic effort (none chosen) runs at the model's own default (harness/codexParams.cjs modelSettings)
+        const chosen = chatEffortChoice(config, null, p.effort ?? null);
         return {
           models,
           model,
           recommendedModel,
           automatic: selected == null,
-          effort: config.effort ?? p.effort ?? picked?.defaultEffort ?? null,
+          automaticEffort: !chosen,
+          effort: chosen ?? picked?.defaultEffort ?? null,
         };
       },
       permissions: (chatId, _basic, model) => appPermission.menu('codex', model, chatId),
@@ -199,7 +203,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         const model = effectiveModel(selected, recommendedModel);
         const picked = models.find((m) => m.id === model);
         const effort = sel.effort && picked?.efforts.some((e) => e.id === sel.effort) ? sel.effort : (picked?.defaultEffort ?? null);
-        return { models, model, recommendedModel, automatic: selected == null, effort };
+        return { models, model, recommendedModel, automatic: selected == null, automaticEffort: !sel.effort, effort };
       },
       permissions: (chatId, _basic, model) => appPermission.menu('claude', model, chatId),
       // the chat keeps it (on the login it runs on) and it goes with each message the panel sends (app/chromePanel.cjs typed)
@@ -333,6 +337,8 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
         nativeModel: !!family.ownModel,
         harness: labelOf(kind.id),
         harnessId: kind.id,
+        // a basic harness names its account here, as the app's picker does: the email, else its plan; nothing known, none
+        ...(kind.basic ? basicAccountOf(live.acpAdmission?.list().find((/** @type {any} */ x) => x.id === kind.basic)) : {}),
         switching: !!kind.pending,
         permission: family.permissions(kind.permissionChatId, kind.basic ?? '', picked),
       };

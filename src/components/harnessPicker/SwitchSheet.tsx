@@ -78,6 +78,8 @@ function useTierExtras(
 ): TierExtras {
   const session = useSession(threadId);
   const permission = useStore((s) => s.prefs.permission);
+  // MoMo's brain names its effort: no Automatic to carry (FirstTierPicker allowAutomatic)
+  const momo = useStore((s) => !!s.momoModels?.[threadId]);
   const source = useEffectiveSelection(from, threadId);
   const ownThere = useChatAccount(target, threadId);
   const targetAccounts = useHarnessAccounts(target);
@@ -95,6 +97,7 @@ function useTierExtras(
     account: accountName ?? HARNESS_LABEL[target],
     goal: session.goal ? { objective: session.goal.objective, status: session.goal.status } : null,
     effortFrom: source.effort === 'ultra' ? null : source.effort,
+    effortAutomatic: source.effortAutomatic && !momo,
     targetEfforts: model.efforts,
     targetDefaultEffort: model.defaultEffort,
     permission,
@@ -104,7 +107,8 @@ function useTierExtras(
   });
   return {
     accountLine: ownAccount ? plan.account : null,
-    effortLine: plan.effort.to ? plan.effort.text : null,
+    // Automatic carries as Automatic: `to` is null there, so the level the target would run names the line
+    effortLine: plan.effort.shown ? plan.effort.text : null,
     effort: plan.effort.to,
     permissionLine: plan.permission.to !== permission ? plan.permission.text : null,
     goal: plan.goal && session.goal ? session.goal.objective : null,

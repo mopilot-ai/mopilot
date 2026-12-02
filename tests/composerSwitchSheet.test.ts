@@ -274,6 +274,21 @@ test('a switch with nothing at risk applies on the first click; any risk keeps t
   }
 });
 
+test('Automatic effort carries over as Automatic and is named so; a MoMo chat names its level', async () => {
+  source = { effort: 'high', effortAutomatic: true };
+  let s = await sheet();
+  assert.ok($$('.ss-line').some((x) => x.textContent === 'Effort: Automatic · High → Automatic · High'));
+  await click($$('.btn.primary').at(-1)!);
+  assert.equal(s.confirmed[0].effort, null);
+  await s.unmount();
+  // MoMo's brain names its effort: the sheet maps the level as before
+  store.reset({ prefs: { permission: 'default' }, segments: {}, runtime: {}, momoModels: { c1: 'brain' } });
+  s = await sheet();
+  await click($$('.btn.primary').at(-1)!);
+  assert.equal(s.confirmed[0].effort, 'high');
+  await s.unmount();
+});
+
 test('a target model without effort levels shows no effort line and confirms without an effort', async () => {
   const s = await sheet({ model: model({ efforts: [], defaultEffort: null }) });
   assert.doesNotMatch(s.host.textContent!, /Effort/);

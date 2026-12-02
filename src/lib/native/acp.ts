@@ -10,8 +10,13 @@ export interface OwnMcpStatus {
   supported: boolean;
   /** whether the harness's own servers load in MoPilot's chats */
   load: boolean;
-  /** managed: MoPilot's MCP gateway runs it instead (#2999 C4), so MoPilot's chats load no copy of their own */
-  servers: { name: string; enabled: boolean; off: boolean; managed?: boolean }[];
+  /** false: the servers are listed only, MoPilot has no way to turn one off for its chats */
+  controllable?: boolean;
+  /**
+   * source: the harness's global settings, or the project's own (always loaded); managed: MoPilot's MCP gateway runs it
+   * instead (#2999 C4), so MoPilot's chats load no copy of their own
+   */
+  servers: { name: string; enabled: boolean; off: boolean; managed?: boolean; source?: 'global' | 'project' }[];
   /** a change waits for the harness's running turns to end */
   pending: boolean;
 }
@@ -90,7 +95,7 @@ declare module '../native' {
        * the user's own MCP servers for a basic harness (electron/harness/acp/ownMcp.cjs): those its settings list, each
        * with whether MoPilot turns it off; supported is false for a harness that can't turn them off
        */
-      ownMcp(id: string, readOnly?: boolean): Promise<OwnMcpStatus>;
+      ownMcp(id: string, readOnly?: boolean, cwd?: string): Promise<OwnMcpStatus>;
       onEvent(cb: (e: AcpEvent) => void): () => void;
       /** a chat's items, as main translates its events (electron/harness/items/acp.cjs): Codex-shaped notifications */
       onItems(cb: (e: { chatId: string; key: string; method: string; params: Record<string, unknown> }) => void): () => void;

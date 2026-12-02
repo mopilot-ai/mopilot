@@ -1,5 +1,6 @@
 // A basic chat's own mode and config options (model, effort, …) set on its session: the choices its transcript
-// recorded, or for a new chat the defaults new chats on its harness start with, which are then recorded too.
+// recorded, or for a new chat the defaults new chats on its harness start with, which are then recorded too. A null
+// choice is Automatic: MoPilot sets nothing, so the session keeps the value the harness itself starts with.
 const { noteIgnored } = require('../../ignored.cjs');
 const { acpCurrentMode, acpModeControl, selectValues } = require('../../../shared/acpMode.mjs');
 const { acpModelCatalog } = require('../../../shared/acpModels.mjs');
@@ -63,11 +64,16 @@ async function applySettings(host, chat, defaults = null) {
     if (own.has(MODE)) own.add(modeOption);
   }
   const failed = [];
+  // Automatic (a recorded or default null): the agent's own value stays, and no older pick is set again
+  const automatic = [...config].filter(([, value]) => value === null).map(([configId]) => configId);
+  for (const configId of automatic) config.delete(configId);
+  if (st) st.automatic = automatic;
   const keep = (rec) =>
     defaults && !own.has(rec.t === 'mode' ? MODE : rec.configId) && host.items.append(chat.key, { ...rec, at: host.now() });
   // the agent's own current_mode_update echo of what is set here is not a new choice
   chat.reapplying = true;
   try {
+    for (const configId of automatic) keep({ t: 'config', configId, value: null });
     if (mode && control?.via === 'mode') {
       if (!control.options.some((m) => m.id === mode)) failed.push(`mode ${mode}`);
       else if (mode === control.current) keep({ t: 'mode', modeId: mode });
@@ -113,6 +119,32 @@ async function applySettings(host, chat, defaults = null) {
 }
 
 /**
+ * Make one config option of a chat Automatic: recorded as null, so a new or reopened session keeps the value the harness
+ * itself starts with and no older pick is set again (applySettings). An open session keeps what it runs until then; its
+ * state names the option (`automatic`, sent as a state update beside the session event, which names the options).
+ * @param {any} host the AcpHost @param {string} key @param {string} configId
+ */
+async function setAutomatic(host, key, configId) {
+  const chat = host.chats.get(key);
+  if (chat?.isolated) throw new Error("MoMo's chats keep their own settings");
+  host.items.append(key, { t: 'config', configId, value: null, at: host.now() });
+  if (!chat?.state) return;
+  // in place: settings being set again on this session (applySettings) write to the same state
+  chat.state.automatic = [...new Set([...(chat.state.automatic ?? []), configId])];
+  host.emitEvent({ key, kind: 'state', state: { automatic: chat.state.automatic } });
+}
+
+/**
+ * A session opened: its event with what the harness declared, then which options the chat leaves Automatic, as a state
+ * update (the session event names the options themselves).
+ * @param {any} host the AcpHost @param {any} chat @param {object} fields sessionId, caps, note, anchors, fresh
+ */
+function announceSession(host, chat, fields) {
+  host.emitEvent({ key: chat.key, kind: 'session', ...fields, ...chat.state });
+  host.emitEvent({ key: chat.key, kind: 'state', state: { automatic: chat.state?.automatic ?? [] } });
+}
+
+/**
  * What a harness offers new chats, from a session/new answer: its modes and config options with the agent's own
  * current values, plus read-only models from older native ACP interfaces. Null when it declares none.
  */
@@ -123,4 +155,4 @@ function catalogOf(res) {
   return modes || configOptions || models ? { modes, configOptions, ...(models ? { models } : {}) } : null;
 }
 
-module.exports = { applySettings, catalogOf, recordedOf, recordedSettings };
+module.exports = { applySettings, announceSession, catalogOf, recordedOf, recordedSettings, setAutomatic };

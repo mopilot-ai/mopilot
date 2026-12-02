@@ -2,6 +2,8 @@
 // Accounts & billing.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { until } from './support/pages-kit.ts';
+import { useFakeNative } from './support/ports/native.ts';
 import {
   setup,
   calls,
@@ -289,5 +291,49 @@ test('with Auto on for new chats no model is checked, and a model picked by hand
   // Auto is off: the saved model is checked again and the note is gone
   assert.equal(buttons(host, 'Auto picks the model for new chats').length, 0);
   assert.equal(models()[0].getAttribute('aria-checked'), 'true');
+  await unmount();
+});
+
+test('a ready basic harness with multiple providers groups plan sub-providers first and tags them in the profile menu', async (t) => {
+  useFakeNative(t, {
+    providers: {
+      catalog: async () => [
+        { id: 'opencode/big-pickle', free: true, providerName: 'OpenCode Zen', context: 200000 },
+        { id: 'opencode-go/deepseek-v4.1-flash', free: false, providerName: 'OpenCode Go', context: 128000 },
+      ],
+    },
+  });
+  useStore.setState({ basicHarnesses: [{ ...basic('admitted'), providerConnect: true }] as any });
+  ctl.basicSelection = {
+    oc: [
+      {
+        id: 'model',
+        category: 'model',
+        type: 'select',
+        currentValue: 'opencode-go/deepseek-v4.1-flash',
+        options: [
+          { value: 'opencode/big-pickle', name: 'opencode/Big Pickle' },
+          { value: 'opencode/deepseek-v4.1-flash', name: 'opencode/DeepSeek V4.1 Flash 1017' },
+          { value: 'opencode-go/deepseek-v4.1-flash', name: 'opencode-go/DeepSeek V4.1 Flash 1017' },
+          { value: 'opencode-go/fallback-id', name: '' },
+        ],
+      },
+    ],
+  };
+  const { host, unmount } = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  await until('the provider catalog', () => [...host.querySelectorAll('header')].some((x) => text(x) === 'OpenCode Go'));
+  assert.deepEqual(
+    [...host.querySelectorAll('header')].map((x) => text(x)),
+    ['opencode models', 'OpenCode Go', 'OpenCode Zen'],
+  );
+  assert.deepEqual(
+    [...host.querySelectorAll('.menu-item[aria-checked]')].map((m) => [text(m), m.getAttribute('aria-checked')]),
+    [
+      ['DeepSeek V4.1 Flash 1017 · Go', 'true'],
+      ['fallback-id · Go', 'false'],
+      ['Big Pickle · Free', 'false'],
+      ['DeepSeek V4.1 Flash 1017', 'false'],
+    ],
+  );
   await unmount();
 });

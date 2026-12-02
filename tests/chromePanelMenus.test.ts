@@ -220,7 +220,7 @@ test('the model menu: it opens on the effort under the harness and model, which 
   assert.deepEqual(m.pick, { model: 'claude-opus-4-1' });
   // a model without effort levels shows no effort rows and says nothing
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Claude Code · Opus 4.1)']);
+  assert.deepEqual(rows('model-menu'), ['Claude Code · Opus 4.1']);
   m.close();
   const back = m.choose('opus');
   assert.deepEqual(asks[4].params.effort, 'high');
@@ -236,7 +236,7 @@ test('the model menu before its options load: the title row names no model and l
   m.setHarnesses([{ id: 'claude', label: 'Claude Code' }]);
   void m.load({ harness: 'claude' });
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Claude Code)']);
+  assert.deepEqual(rows('model-menu'), ['Claude Code']);
   els['model-rows'].children[0].listeners.click();
   // one harness is no choice: no harness rows
   assert.deepEqual(rows('model-menu'), ['‹ Harness', '# Models']);
@@ -245,7 +245,16 @@ test('the model menu before its options load: the title row names no model and l
   m.setHarnesses([]);
   els.model.listeners.click();
   els.model.listeners.click();
-  assert.deepEqual(rows('model-menu'), ['Default (Choose model)']);
+  assert.deepEqual(rows('model-menu'), ['Choose model']);
+});
+
+test('the model menu: a model with levels and no effort pinned names Default', async () => {
+  const { m, els, asks, rows } = menus();
+  const loaded = m.load({ harness: 'claude' });
+  asks[0].answer({ ...OPTIONS, effort: null });
+  await loaded;
+  els.model.listeners.click();
+  assert.equal(rows('model-menu')[0], 'Default (Claude Code · Opus 5.5)');
 });
 
 test('the permission menu: the rows with their difference, one the model can’t take is off; a basic harness without modes sets it itself', async () => {
@@ -385,4 +394,22 @@ test('the page: a new chat’s menus follow the harness; the pick goes with the 
   await tick();
   const send = p.sent().find((m: any) => m.method === 'send');
   assert.deepEqual(send.params, { chatId: 'claude:9', text: 'more' });
+});
+
+test('the effort view names the account under the levels: a basic harness by email, else plan; Claude and Codex by the login serving; none known, no row', async () => {
+  const cases: [Record<string, unknown>, string[]][] = [
+    [{ basicAccount: { email: 'a@b.com', plan: 'Starter' } }, ['a@b.com']],
+    [{ basicAccount: { email: null, plan: 'Starter' } }, ['Starter']],
+    [{ account: { serving: 'c@d.com' } }, ['c@d.com']],
+    [{}, []],
+  ];
+  for (const [extra, expected] of cases) {
+    const { m, els, asks } = menus();
+    const loaded = m.load({ chatId: 'chat' });
+    asks[0].answer({ ...OPTIONS, ...extra });
+    await loaded;
+    els.model.listeners.click();
+    const lines = els['model-rows'].children.filter((c: any) => c.className === 'hp-account').map((c: any) => c.textContent);
+    assert.deepEqual(lines, expected);
+  }
 });

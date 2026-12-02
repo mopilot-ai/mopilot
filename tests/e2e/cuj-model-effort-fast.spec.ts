@@ -56,10 +56,10 @@ test('model-effort-fast on Codex: model, effort, Fast, reset, /status', async ({
   // a per-chat model pick is marked in the chat, as on Claude
   await expect(transcript(page).locator('.status-note')).toContainText('Model changed to Fake Model Two');
 
-  // Reset to default: only the effort, back to the model's default; the model stays
+  // Reset to default: only the effort, back to Automatic (the model's default); the model stays
   await openEffort(page);
   await page.getByRole('button', { name: 'Reset to default' }).click();
-  await expect(page.locator('.effort-name')).toHaveText('Medium');
+  await expect(page.locator('.effort-name')).toHaveText('Automatic · Medium');
   await page.keyboard.press('Escape');
   await expect(modelButton(page)).toContainText('Fake Model Two');
   // the first model has the priority tier: Fast on
