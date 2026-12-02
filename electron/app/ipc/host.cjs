@@ -170,6 +170,7 @@ function register(
           ?.resume()
           .catch((error) => noteIgnored('send the messages kept for a machine', error));
         chats.followAll();
+        d.live?.hostNative?.sync(); // the sessions started outside MoPilot follow the machines too (ipc/hostNative.cjs)
       },
       onStep: (e) => d.broadcastAll('host:installStep', e),
       beforeLocalPair: (socketPath) => allowConnections.beforePair(socketPath), // this Mac's own Host learns this app's key first

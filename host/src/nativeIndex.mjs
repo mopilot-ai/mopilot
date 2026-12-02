@@ -7,7 +7,7 @@ export const NATIVE_EVENT_GAP_MS = 2000;
 const TITLE_MAX = 200;
 
 /**
- * @typedef {{ family: 'claude' | 'codex', id: string, title?: string, folder?: string, createdAt: number, updatedAt: number, running?: boolean | null, attention?: boolean, app?: 'terminal' | 'desktop' | 'sdk', archived?: boolean, folderMissing?: boolean, format?: 'unknown' }} NativeSession what a discoverer knows of one session, by the agent's own id
+ * @typedef {{ family: 'claude' | 'codex' | `acp:${string}`, id: string, title?: string, folder?: string, createdAt: number, updatedAt: number, running?: boolean | null, attention?: boolean, app?: 'terminal' | 'desktop' | 'sdk', archived?: boolean, folderMissing?: boolean, format?: 'unknown' }} NativeSession what a discoverer knows of one session, by the agent's own id
  * @typedef {NativeSession & { chatId: string, rev: number }} NativeRow
  */
 
@@ -108,7 +108,7 @@ export function createNativeIndex({
       if (visible) tell(wasVisible ? 'changed' : 'created', row);
       else if (wasVisible && had) tell('removed', row);
     },
-    /** The session is gone from the machine (its file was deleted). @param {'claude' | 'codex'} family @param {string} id */
+    /** The session is gone from the machine (its file was deleted). @param {'claude' | 'codex' | `acp:${string}`} family @param {string} id */
     remove(family, id) {
       const chatId = nativeChatId(family, id);
       const had = rows.get(chatId);
@@ -116,7 +116,7 @@ export function createNativeIndex({
       order = null;
       if (listed(had)) tell('removed', had);
     },
-    /** A scan of one family: sessions it names are upserted, and unless it was cut short (`partial`: a budget ran out, so what it did not reach is unknown, not gone) the family's rows it no longer names are removed. A scan that failed must not call this. @param {'claude' | 'codex'} family @param {NativeSession[]} sessions @param {{ partial?: boolean }} [o] */
+    /** A scan of one family: sessions it names are upserted, and unless it was cut short (`partial`: a budget ran out, so what it did not reach is unknown, not gone) the family's rows it no longer names are removed. A scan that failed must not call this. @param {'claude' | 'codex' | `acp:${string}`} family @param {NativeSession[]} sessions @param {{ partial?: boolean }} [o] */
     replace(family, sessions, { partial = false } = {}) {
       const named = new Set(sessions.map((s) => s.id));
       if (!partial) for (const row of [...rows.values()]) if (row.family === family && !named.has(row.id)) index.remove(family, row.id);

@@ -52,6 +52,56 @@ test('rows a Host answers with nonsense are ignored, and a row without an id is 
   );
 });
 
+test('a fresh client follows every page of the rows, so the newest turn is in the view', async (t) => {
+  const w = await world(t);
+  await w.intent({ kind: 'choose-home', machineId: 'studio' });
+  let asked = 0;
+  w.overrides.set('studio', (method) => {
+    if (method !== 'host.momoRows') return undefined;
+    asked++;
+    if (asked === 1) return { rows: [{ id: 'old', kind: 'assistant', at: 1, text: 'old' }], next: 1, more: true };
+    return { rows: [{ id: 'new', kind: 'assistant', at: 2, text: 'new' }], next: 2, more: false };
+  });
+  await w.real.refresh();
+  await waitFor(async () => (await w.view()).chat.some((r: any) => r.id === 'new'), 'the newest page of rows');
+  assert.ok(asked >= 2, 'the host was asked for the page after the first');
+});
+
+test('a row cursor that does not advance is asked once, and ten pages bound a Host that always has more', async (t) => {
+  const stuck = await world(t);
+  await stuck.intent({ kind: 'choose-home', machineId: 'studio' });
+  let calls = 0;
+  stuck.overrides.set('studio', (method) => {
+    if (method !== 'host.momoRows') return undefined;
+    calls++;
+    return { rows: [], next: 0, more: true };
+  });
+  await stuck.real.refresh();
+  await waitFor(() => calls >= 1, 'the stuck page');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(calls, 1, 'a cursor that does not move is not asked again');
+  const many = await world(t);
+  await many.intent({ kind: 'choose-home', machineId: 'studio' });
+  let pages = 0;
+  many.overrides.set('studio', (method, p) => {
+    if (method !== 'host.momoRows') return undefined;
+    pages++;
+    return { rows: [], next: Number((p as any)?.after ?? 0) + 1, more: true };
+  });
+  await many.real.refresh();
+  await waitFor(() => pages >= 10, 'ten pages of rows');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(pages, 10, 'the bound stops a Host that never says there is no more');
+  // an older Host that gives no cursor at all is read once, and its rows are still kept
+  const noCursor = await world(t);
+  await noCursor.intent({ kind: 'choose-home', machineId: 'studio' });
+  noCursor.overrides.set('studio', (method) =>
+    method === 'host.momoRows' ? { rows: [{ id: 'old-host', kind: 'assistant', at: 1, text: 'kept' }] } : undefined,
+  );
+  await noCursor.real.refresh();
+  await waitFor(async () => (await noCursor.view()).chat.some((r: any) => r.id === 'old-host'), 'a row without a cursor');
+});
+
 test('a listener that fails is reported, and what the app cannot do for a machine is said, wake works on the machine MoMo lived on and a move needs a home', async (t) => {
   const w = await world(t);
   assert.match((await w.intent({ kind: 'move', toId: 'studio' })).cause ?? '', /./, 'a move with no home is refused');

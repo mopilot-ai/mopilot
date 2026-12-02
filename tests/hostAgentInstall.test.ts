@@ -80,6 +80,8 @@ test('B: a recipe is the npm line of the install table for Claude Code, Codex an
   ] as const)
     assert.equal(installRecipe(id as any, platform), null, `${String(id)} on ${platform}`);
   assert.equal(installRecipe('codex')?.spec, process.platform === 'win32' ? undefined : '@openai/codex');
+  // the Host installs the build whose ACP session lists a person's OpenCode Go models, not the 1.x-only opencode-ai
+  assert.equal(installRecipe('opencode')?.spec, process.platform === 'win32' ? undefined : '@opencode/cli');
 });
 
 test('B: the Host PATH keeps its own folders first and adds its tools folder and its Node folder once', () => {

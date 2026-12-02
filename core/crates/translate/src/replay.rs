@@ -49,6 +49,12 @@ impl Held {
         Ok(())
     }
 
+    /// A stored transcript with no live translator: a background run left open has nothing more to show, so it is settled.
+    pub fn settle_children(&mut self) -> Result<(), Thrown> {
+        let thrown = self.translator.run(0.0, |translator| translator.settle_children());
+        self.turns.drain(&mut self.translator, thrown)
+    }
+
     /// See `Turns::said`.
     pub fn said(&mut self, said: &Value) {
         self.turns.said(said);
@@ -111,4 +117,37 @@ pub fn replay<'a>(header: &Object, lines: impl Iterator<Item = &'a [u8]>, cancel
     held.settle(header.get("live"))?;
     let keep = held.translator.is_running() && header.get("keep") == Some(&Value::Bool(true));
     Ok(Replayed { turns: held.turns.write(), kept: keep.then_some(held.translator) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object(text: &str) -> Object {
+        parse(text).and_then(|value| value.as_object().cloned()).expect("an object")
+    }
+
+    #[test]
+    fn a_stored_open_child_settles_when_asked() {
+        let header = object(r#"{"threadId":"chat","cwd":"/w","auto":"a"}"#);
+        let records = [
+            r#"{"t":"user","turnId":"t1","user":{"id":"u","content":[]}}"#,
+            r#"{"t":"update","turnId":"t1","update":{"sessionUpdate":"tool_call","toolCallId":"oc","name":"subagent","kind":"think","status":"pending","rawInput":{}}}"#,
+            r#"{"t":"update","turnId":"t1","update":{"sessionUpdate":"tool_call_update","toolCallId":"oc","status":"completed","rawOutput":{"metadata":{"sessionID":"c","status":"running"}}}}"#,
+            r#"{"t":"end","turnId":"t1","stopReason":"end_turn"}"#,
+        ];
+        let mut held = Held::new(&header);
+        for record in records {
+            held.take(parse(record).expect("a record")).expect("a take");
+        }
+        held.settle(None).expect("a settle");
+        let before = String::from_utf8_lossy(&held.turns.write()).into_owned();
+        assert!(before.contains(r#""type":"collabAgentToolCall""#));
+        assert!(before.contains(r#""status":"running""#));
+        // a stored transcript's process is gone: its open child has no more to show
+        held.settle_children().expect("a settle");
+        let after = String::from_utf8_lossy(&held.turns.write()).into_owned();
+        assert!(after.contains(r#""type":"collabAgentToolCall""#));
+        assert!(after.contains(r#""status":"completed""#));
+    }
 }

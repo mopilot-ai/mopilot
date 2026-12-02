@@ -10,6 +10,8 @@ import { native } from '../../lib/native';
 import { toast } from '../../store/core';
 import { navigate } from '../../store/panes';
 import { useHostAgentThere } from '../../session/useHostSigninNeed';
+import { wantsAddress } from '../../../shared/host/signinWords.mjs';
+import { SigninAddress } from '../host/SigninAddress';
 
 /**
  * @param threadId the chat, or null for the new chat (whose machine is the Run on chip's pick)
@@ -73,6 +75,7 @@ export function HostSigninCard({ threadId, agent }: { threadId: string | null; a
             <span className="host-signin-said">{status.details}</span>
           </details>
         )}
+        {wantsAddress(view) && <SigninAddress machineId={machine.id} machineName={machine.name} harness={there.id} />}
         {wantsCode(view) && (
           <form
             className="host-signin-form"

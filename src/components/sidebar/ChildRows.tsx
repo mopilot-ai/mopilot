@@ -2,6 +2,7 @@
 import { useEffect, type CSSProperties } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore, threadTitle } from '../../store/core';
+import { DEFAULT_PREFS } from '../../store/types';
 import { chatOf } from '../../store/chats';
 import { chatAgentTabs } from '../../lib/agentTabs';
 import { linkedChildren, nestedSummary, type NestedCounts } from '../../lib/sideSessions';
@@ -23,6 +24,8 @@ type Props = {
   activeThread: string | null;
   view: NestedView;
   projectHostId?: string;
+  /** The view's own order when it is not the preference, as the By machine list keeps newest-first. */
+  order?: 'listed' | 'activity' | 'created';
 };
 
 /** A flat chat reads only lineage; a family additionally observes every member's current state. */
@@ -33,18 +36,20 @@ export function ChildRows(props: Props) {
 
 const NO_ROWS: string[] = [];
 
-function ChildList({ parentId, activeThread, view, projectHostId }: Props) {
+function ChildList({ parentId, activeThread, view, projectHostId, order }: Props) {
   const v = useSidebarLineage();
   const threads = useStore((s) => s.threads);
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const initialTitles = useStore((s) => s.chatInitialTitles);
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
-  const manual = useStore((s) => s.prefs.chatSort === 'manual');
+  const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
+  const manual = chatSort === 'manual';
   const open = useStore(useShallow(visibleChats));
   useAdapterTasksRevision();
   const hidden = useNestedHidden(view, parentId);
-  const family = familiesOf(v, listed, threads, momoChats, !manual, rewoundAt).descendants.get(parentId) ?? NO_ROWS;
+  const orderBy = order ?? (manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity');
+  const family = familiesOf(v, listed, threads, momoChats, orderBy, rewoundAt).descendants.get(parentId) ?? NO_ROWS;
   const key = family.join('\n');
   // only this family's members: a delta in another chat leaves these slices shallow-equal
   const runtimes = useStore(useShallow((s) => family.map((id) => rowRuntime(s.runtime[id]))));

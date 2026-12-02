@@ -94,6 +94,27 @@ test('projects default to stable placement for new and existing profiles without
   assert.equal(loadPrefs({ chatSort: 'manual', sidebarProjectOrder: ['older', 'newer'] }).projectSort, 'custom');
 });
 
+test('chats keep the order they were created in unless the user chose otherwise', () => {
+  assert.equal(DEFAULT_PREFS.chatSort, 'created');
+  assert.equal(loadPrefs(undefined).chatSort, 'created');
+  for (const chatSort of ['updated', 'created', 'manual'] as const) assert.equal(loadPrefs({ chatSort }).chatSort, chatSort);
+  // a hand-edited or older file's unknown value falls back to the default rather than becoming a fourth order
+  for (const chatSort of [null, '', 'recent', 3, {}, []]) assert.equal(loadPrefs({ chatSort }).chatSort, 'created');
+});
+
+test('version 5 moves the old saved Last updated default to Date created once, while a manual order or a later choice stays', () => {
+  const old = { prefsVersion: 4, chatSort: 'updated', chatOrder: {} };
+  assert.deepEqual(defaultsPatch(old, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
+  // a profile that ordered chats by hand keeps its current choice; a later explicit Last updated is not migrated again
+  assert.deepEqual(defaultsPatch({ ...old, chatOrder: { p: ['a'] } }, legacy), { prefsVersion: PREFS_VERSION });
+  // a malformed saved order is not a manual order
+  assert.deepEqual(defaultsPatch({ ...old, chatOrder: [] }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
+  assert.deepEqual(defaultsPatch({ ...old, chatOrder: 'x' }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
+  assert.deepEqual(defaultsPatch({ prefsVersion: 4, chatSort: 'manual' }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.equal(defaultsPatch({ ...old, prefsVersion: PREFS_VERSION }, legacy), null);
+  assert.equal(defaultsPatch({ prefsVersion: PREFS_VERSION, chatSort: 'updated' }, legacy), null);
+});
+
 test('explicit project sort choices survive loading independently of chat sort', () => {
   for (const projectSort of ['custom', 'updated', 'name'] as const) {
     const prefs = loadPrefs({ projectSort, chatSort: 'manual', sidebarProjectOrder: ['older', 'newer'] });

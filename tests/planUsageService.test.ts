@@ -14,7 +14,9 @@ const NOW = Date.parse('2026-11-29T12:00:00Z');
 test("a reader is the harness's own file here; another id, or one of the shared files, has none", () => {
   assert.equal(typeof readerFor('kimi')?.read, 'function');
   assert.equal(typeof readerFor('muse')?.read, 'function');
-  assert.equal(readerFor('antigravity'), null);
+  assert.equal(typeof readerFor('antigravity')?.read, 'function');
+  assert.equal(typeof readerFor('cursor')?.read, 'function');
+  assert.equal(readerFor('gemini'), null);
   assert.equal(readerFor('common'), null);
   assert.equal(readerFor('index'), null);
   assert.equal(readerFor('../x'), null);

@@ -24,7 +24,9 @@ function requestPermission(host, chat, params) {
   // MoMo's chats use MoMo's tools only: the harness's own shell, file and web tools are refused, never asked about
   if (chat.isolated) return refusal(options);
   if (!chat.prompting) {
-    host.unattended(chat, 'permission');
+    // a harness whose turn is still working after its prompt answered (opencode's background shells) asks from that
+    // turn: the ask is refused without a card, but it is not an unattended harness the user must be told about
+    if (!host.quirksOf?.(chat.harness)?.lateWork) host.unattended(chat, 'permission');
     return { outcome: { outcome: 'cancelled' } };
   }
   // Full access asks no one: an agent that still asks in its full mode (a safety check) is allowed once without a card. A mode

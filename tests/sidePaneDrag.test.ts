@@ -62,6 +62,90 @@ test('a pane rendered outside any lane keeps its window-based width, and drags w
   await act(async () => root.unmount());
 });
 
+test('a press inside the pane while its width springs grabs the edge: the side chat is not selected', async () => {
+  store.set({ paneActive: 'c', paneTabs: [{ id: 'c', kind: 'changes' }], paneFull: false });
+  const host = document.createElement('div');
+  Object.defineProperty(host, 'clientWidth', { value: 1200 });
+  document.body.append(host);
+  const { createRoot } = await import('react-dom/client');
+  const root = createRoot(host);
+  await act(async () => root.render(h(SidePane, { cwd: '/repo', threadId: 't1' })));
+  const pane = one(host, '.side-pane');
+  const edge = one(host, '.pane-resize');
+  const body = one(host, '.pane-tab-body');
+  assert.equal(pane.style.width, '600px');
+  pane.getBoundingClientRect = () => ({ left: 0, width: 600 }) as DOMRect;
+  Object.defineProperty(pane, 'offsetWidth', { configurable: true, value: 0 });
+  (pane as any).getAnimations = () => [{ playState: 'running' }];
+  // the spring moved the edge left since the frame the user aimed at: this press lands 40px inside the pane
+  const press = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(press));
+  assert.equal(press.defaultPrevented, true, 'the press selects no text');
+  assert.equal(document.documentElement.dataset.edgeDrag, 'column');
+  assert.equal(edge.hasPointerCapture(1), true);
+  await act(async () => edge.dispatchEvent(pointerEvent('pointermove', { clientX: 20 })));
+  await frame();
+  assert.equal(pane.style.width, '620px', 'the edge follows the pointer from where it was pressed');
+  await act(async () => edge.dispatchEvent(pointerEvent('pointerup')));
+  assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+  // a press deeper than the strip is the content's own gesture
+  const deep = pointerEvent('pointerdown', { clientX: 200 });
+  await act(async () => body.dispatchEvent(deep));
+  assert.equal(deep.defaultPrevented, false);
+  assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+  // a divider inside the pane keeps its own press, even while the pane springs
+  for (const name of ['tool-tile-divider', 'term-divider']) {
+    const inner = document.createElement('div');
+    inner.className = name;
+    body.append(inner);
+    const innerPress = pointerEvent('pointerdown', { clientX: 40 });
+    await act(async () => inner.dispatchEvent(innerPress));
+    assert.equal(innerPress.defaultPrevented, false);
+    assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+    inner.remove();
+  }
+  // a control keeps its press too: the user aimed at it, not at the moving edge
+  const control = document.createElement('button');
+  body.append(control);
+  const controlPress = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => control.dispatchEvent(controlPress));
+  assert.equal(controlPress.defaultPrevented, false);
+  assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+  control.remove();
+  // mid-spring the drag starts from the width on screen, not from the width the spring is heading for
+  Object.defineProperty(pane, 'offsetWidth', { configurable: true, value: 400 });
+  const mid = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(mid));
+  await act(async () => edge.dispatchEvent(pointerEvent('pointermove', { clientX: 20 })));
+  await frame();
+  assert.equal(pane.style.width, '420px');
+  await act(async () => edge.dispatchEvent(pointerEvent('pointerup')));
+  // a resting pane leaves a press that far inside to its content (the transcript's own selection)
+  (pane as any).getAnimations = () => [{ playState: 'finished' }];
+  const settled = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(settled));
+  assert.equal(settled.defaultPrevented, false);
+  (pane as any).getAnimations = () => [];
+  const resting = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(resting));
+  assert.equal(resting.defaultPrevented, false);
+  assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+  // a host with no Web Animations API, and the full view (no edge to grab), leave the press alone
+  (pane as any).getAnimations = undefined;
+  const noApi = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(noApi));
+  assert.equal(noApi.defaultPrevented, false);
+  (pane as any).getAnimations = () => [{ playState: 'running' }];
+  await act(async () => store.set({ paneFull: true }));
+  const fullPress = pointerEvent('pointerdown', { clientX: 40 });
+  await act(async () => body.dispatchEvent(fullPress));
+  assert.equal(fullPress.defaultPrevented, false);
+  assert.equal(document.documentElement.dataset.edgeDrag, undefined);
+  await act(async () => store.set({ paneFull: false }));
+  await act(async () => root.unmount());
+  await settle(act);
+});
+
 test('dragging the edge resizes the pane between its limits, measured in its lane rather than the window', async () => {
   store.set({ paneActive: 'c', paneTabs: [{ id: 'c', kind: 'changes' }], paneFull: false });
   (window as any).innerWidth = 1400;
@@ -266,7 +350,9 @@ test('a press released without a move leaves the observers following the pane; o
   const edge = one(host, '.pane-resize');
   await act(async () => edge.dispatchEvent(pointerEvent('pointerdown', { button: 2, clientX: 800 })));
   assert.equal(edge.hasPointerCapture(1), false, 'a right press starts nothing');
-  await act(async () => edge.dispatchEvent(pointerEvent('pointerdown', { clientX: 800 })));
+  const press = pointerEvent('pointerdown', { clientX: 800 });
+  await act(async () => edge.dispatchEvent(press));
+  assert.equal(press.defaultPrevented, false, 'the press keeps its mousedown, so an open menu still dismisses');
   assert.equal(edge.hasPointerCapture(1), true);
   await act(async () => edge.dispatchEvent(pointerEvent('pointerup', { clientX: 800 })));
   store.calls.length = 0;

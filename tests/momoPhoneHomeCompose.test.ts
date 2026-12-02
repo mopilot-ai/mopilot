@@ -110,35 +110,40 @@ test('with two live homes the phone fences nothing: no stand-down is sent, both 
 });
 
 /** A phone whose client re-reads the view on every event it hears, as the screens do: how many Host reads it makes while it sits there. */
-async function sitsOn(w: any) {
-  const p = await phoneOn(w);
+async function sitsOn(w: any, hold?: (method: string) => Promise<unknown> | undefined) {
+  const p = await phoneOn(w, sealedStore(), () => true, undefined, {}, hold);
   p.home.channel.onEvent(() => void p.home.channel.request(VIEW_METHOD, {}));
   await p.home.channel.request(VIEW_METHOD, {});
   const reads = () => p.sent.filter((x) => x.method === 'host.momoHomeLook').length;
   // it settles: the same steps are asked for once, said once, and the reads stop growing while the screen stays open
   await waitFor(async () => (await p.home.channel.request(VIEW_METHOD, {})) !== undefined && reads() > 0, 'the first reads');
-  const quiet = async () => {
-    const before = reads();
-    await new Promise((r) => setTimeout(r, 120));
-    return reads() === before;
-  };
-  await waitFor(quiet, 'the reads to stop growing');
   return { p, reads };
 }
 
 test('a phone that hands the rules’ steps to the Mac does not loop: with two live homes, and with no home, it settles once and its Host reads stop growing while the screen stays open', async (t) => {
+  // a machine slow to take the grant: its answer (then a fresh look) arrives long after the first reads, and the phone is not settled before it
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
   const two = await world(t, { second: true });
   await two.a.home.start(A);
   await two.b!.home.start({ name: B.name, floor: 3 });
-  const live = await sitsOn(two);
+  const live = await sitsOn(two, (method) => (method === 'host.momoGrant' ? slow : undefined));
+  const first = live.reads();
+  release();
+  await live.p.idle();
   const stable = live.reads();
-  await new Promise((r) => setTimeout(r, 250));
+  assert.ok(stable > first, 'the look that follows the grant happened');
+  // and once idle, a screen that sits there reads nothing more
+  await live.p.home.channel.request(VIEW_METHOD, {});
+  await live.p.idle();
   assert.equal(live.reads(), stable, 'two live homes: no more reads');
   live.p.home.dispose();
   const none = await world(t, { second: true });
   const empty = await sitsOn(none);
+  await empty.p.idle();
   const steady = empty.reads();
-  await new Promise((r) => setTimeout(r, 250));
+  await empty.p.home.channel.request(VIEW_METHOD, {});
+  await empty.p.idle();
   assert.equal(empty.reads(), steady, 'no home: no more reads');
   empty.p.home.dispose();
 });

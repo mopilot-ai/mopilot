@@ -63,6 +63,8 @@ function createSignin({
     link: a.opened.size > 0,
     // the first page opened, so the row can open it again (it passed openable and the vendor-site check)
     url: a.opened.values().next().value ?? null,
+    // the Host's agent listens for the browser's way back on that machine's loopback: this device's browser cannot reach it, so the window offers to hand the address back (`address`)
+    ...(a.callback ? { callback: true } : {}),
     // the sites of links that were not opened because they are not where this sign-in goes
     blocked: [...a.blocked],
     error: a.error,
@@ -129,7 +131,10 @@ function createSignin({
       if (a.openHere) void Promise.resolve(openExternal(url)).catch(report);
     }
     const codes = strings(s.codes);
+    const callback = !!s.callback && !a.callback;
+    if (callback) a.callback = true;
     if (
+      callback ||
       a.opened.size !== opened ||
       a.blocked.size !== blocked ||
       codes.length !== a.codes.length ||
@@ -284,6 +289,20 @@ function createSignin({
       if (!a || a.over) return false;
       const answer = await call(hostId, 'loginInput', { harness, text });
       return answer?.accepted === true;
+    },
+    /**
+     * The address the person's browser ended on after a browser sign-in (the Host's agent listens for it on its own machine): handed to the Host, which gives it to that listener. `reason` says in words why it was not taken.
+     * @param {string} hostId @param {string} harness @param {string} text
+     * @returns {Promise<{ accepted: boolean, reason?: string }>}
+     */
+    async address(hostId, harness, text) {
+      const a = attempts.get(keyOf(hostId, harness));
+      if (!a || a.over) return { accepted: false, reason: 'This sign-in is not waiting. Start it again.' };
+      const answer = await call(hostId, 'loginInput', { harness, text });
+      return {
+        accepted: answer?.accepted === true,
+        ...(typeof answer?.reason === 'string' ? { reason: answer.reason.slice(0, 300) } : {}),
+      };
     },
     /** The Host is going away from the list: every sign-in under way for it ends, and the Host is told to stop each one. Resolves when it has been told, or could not be; null when none was under way. @param {string} hostId */
     cancelHost(hostId) {

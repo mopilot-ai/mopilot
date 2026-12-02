@@ -310,7 +310,6 @@ function getThread(id) {
   if (!rec) throw Object.assign(new Error(`thread not found: ${id}`), { code: -32600 });
   return rec;
 }
-
 /** Threads that already exist when the app starts, each turn answered and complete. */
 function seedThreads() {
   let list = [];
@@ -326,6 +325,7 @@ function seedThreads() {
       id: s.id,
       name: s.name ?? null,
       preview: s.turns?.[0]?.text ?? s.turns?.[0] ?? '',
+      createdAt: rec.thread.createdAt - i,
       updatedAt: rec.thread.updatedAt - i,
       recencyAt: rec.thread.recencyAt - i,
     });

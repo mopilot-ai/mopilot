@@ -3,10 +3,13 @@ import { selectLocalProject } from '../../store/localProjectDraft';
 import { useShortcutHint } from '../../session/shortcutHints';
 import { useEffect, useRef, useState } from 'react';
 import { launchMark } from '../../lib/launchMarks';
+import { familiesOf } from '../../lib/sidebarFamilyIndex';
+import { useFamilyLineage } from '../../session/harness/claude/desktopLineage';
 import { machineProjectCollapsed } from '../../lib/machineProject';
 import { SidebarShortcutContext, useSidebarShortcutHints } from '../../session/sidebarShortcuts';
 import { Collapse } from '../ui/Presence';
 import { useStore, set as setState, toast, setPrefs, get as getState } from '../../store/core';
+import { DEFAULT_PREFS } from '../../store/types';
 import { navigate } from '../../store/panes';
 import { moveProject, createProject } from '../../store/projects';
 import { MigrationBanner } from './MigrationBanner';
@@ -33,7 +36,7 @@ import { SidebarNav } from './SidebarNav';
 import { MachineGroups } from './MachineGroups';
 import { useSidebarOrganize } from './useSidebarOrganize';
 import { SidebarFooter } from './SidebarFooter';
-import { projectRows, sortProjectRows } from './projectRows';
+import { mergeProjectRows, projectRows } from './projectRows';
 import { focusedChat } from '../../store/split';
 import { isMomoChat } from '../../lib/momoChats';
 export { useProjectGroups, type ProjectGroupData } from './projectGroups';
@@ -54,15 +57,24 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   const manualPrefs = () => {
     const prefs = getState().prefs;
     if (prefs.chatSort === 'manual') return { chatOrder: prefs.chatOrder };
+    const orderBy = (prefs.chatSort ?? DEFAULT_PREFS.chatSort) === 'created' ? 'created' : 'activity';
+    // The same family roots the one-list view draws: a newer child lifts its head.
+    const roots = familiesOf(lineage, threadOrder, threads, momoChats, orderBy, rewoundAt).roots;
+    const rank = new Map(roots.map((id, i) => [id, i]));
+    const rows = groups.flatMap((g) => projectRows(g.threads, g.cloudTasks));
+    // Every project row is one of the family roots computed above.
+    const chats = rows.filter((row) => row.kind === 'chat').sort((a, b) => rank.get(a.thread.id)! - rank.get(b.thread.id)!);
+    const listRows = mergeProjectRows([...chats, ...rows.filter((row) => row.kind === 'cloud')], orderBy);
     return {
       chatOrder: {
         ...prefs.chatOrder,
+        // Keep the order the list shows now, whichever chat sort is active.
         ...Object.fromEntries(
-          groups.map((g) => [groupKey(g), sortProjectRows(projectRows(g.threads, g.cloudTasks)).map((row) => row.key)]),
+          groups.map((g) => [groupKey(g), mergeProjectRows(projectRows(g.threads, g.cloudTasks), orderBy).map((row) => row.key)]),
         ),
         [RECENTS_ORDER]: recents.map((t) => t.id),
         [PINNED_ORDER]: pinnedThreads.map((t) => t.id),
-        [LIST_ORDER]: sortProjectRows(groups.flatMap((g) => projectRows(g.threads, g.cloudTasks))).map((row) => row.key),
+        [LIST_ORDER]: listRows.map((row) => row.key),
       },
     };
   };
@@ -98,7 +110,10 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   const revealed = useStore((s) => s.revealedChats);
   const pinned = useStore((s) => s.pinned);
   const threads = useStore((s) => s.threads);
+  const threadOrder = useStore((s) => s.threadOrder);
+  const rewoundAt = useStore((s) => s.chatRewoundAt);
   const momoChats = useStore((s) => s.momoChats);
+  const lineage = useFamilyLineage();
   const manual = useStore((s) => s.prefs.chatSort === 'manual');
   const pinnedOrder = useStore((s) => s.prefs.chatOrder[PINNED_ORDER] ?? EMPTY_IDS);
   const header = useAnchor();

@@ -49,8 +49,9 @@ Build `sage-mcp` first if `native/sage-mcp/build/sage-mcp` is missing: `node scr
 
 ### opencode
 
-- Official: repo `anomalyco/opencode` (formerly `sst/opencode`), npm `opencode-ai` (maintainer thdxr, MIT). Docs list `curl -fsSL https://opencode.ai/install | bash` and `npm install -g opencode-ai`.
+- Official: repo `anomalyco/opencode` (formerly `sst/opencode`), MIT. The vendor has two lines: 1.x on npm `opencode-ai` (maintainer thdxr, latest 1.19.6) installed by `curl -fsSL https://opencode.ai/install | bash`, and 2.x on npm `@opencode/cli` (latest 2.4.3, platform binaries in `@opencode/cli-<os>-<arch>`) installed by `curl -fsSL https://opencode.ai/v2/install | bash`. The 1.x installer refuses 2.x and names the v2 URL.
 - Install: `npm_i opencode opencode-ai@1.18.35`. The npm package's `postinstall` only copies the platform binary (read and checked); with `--ignore-scripts` the binary is used where npm put it, in the `opencode-darwin-arm64` optional package.
+- What the app offers: the 2.x line — `npm install -g @opencode/cli`, or the v2 installer — because a 1.x ACP session lists only its free models (`opencode/*-free`, Big Pickle) and a person's OpenCode Go plan models (`opencode-go/*`) need 2.x. The tested record below stays 1.18.35 until the contract runs 2.x.
 - Check: `opencode --version` prints `1.18.35`. ACP: `opencode acp`.
 - Sign in: `opencode auth login` (a terminal flow; not done). It works without a login on its free `opencode/*` models.
 - Admission: `initialize` ACP v1, `session/new` returns config options `model` and `mode` (build, plan; no `modes` list) and pushes its command list, hello in about 0.5 s.

@@ -1,6 +1,6 @@
 // useRemoteControlRow (src/session/useRemoteControlRow.ts): the switch a chat shows and what pressing it does, by the chat's harness:
-// Claude Code's session link (a turn first), Codex's whole-computer link (asked first), and a harness without one says why.
-// The last capability answer stands while the next one is read.
+// Claude Code's session link (a turn first), Codex's whole-computer link (asked first), MoPilot's relay for a basic chat (also
+// asked first), and a harness without one says why. The last capability answer stands while the next one is read.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -15,10 +15,14 @@ stubStore({ ...store.exports, navigate: (route: unknown) => void navigations.pus
 let session: any = {};
 let caps: any = {};
 let codexView: any = null;
+let relayView: any = null;
 const claudeSets: [string, boolean][] = [];
 const codexSets: boolean[] = [];
 const codexActive: boolean[] = [];
+const relaySets: boolean[] = [];
+const relayActive: boolean[] = [];
 const setCodex = async (on: boolean) => void codexSets.push(on);
+const setRelay = async (on: boolean) => void relaySets.push(on);
 mock.module('../src/store/session/useSession.ts', {
   namedExports: {
     flushSessionPatches: () => {},
@@ -33,9 +37,16 @@ mock.module('../src/session/harness/claude/remoteControl.ts', {
 mock.module('../src/session/harness/codexRemoteControl.ts', {
   namedExports: { setCodexRemoteControl: setCodex, useCodexRemoteControl: (active: boolean) => (codexActive.push(active), codexView) },
 });
+mock.module('../src/session/harness/relayRemoteControl.ts', {
+  namedExports: { setRelayRemoteControl: setRelay, useRelayRemoteControl: (active: boolean) => (relayActive.push(active), relayView) },
+});
 const { useRemoteControlRow } = await import('../src/session/useRemoteControlRow.ts');
 
-const loaded = (kind: string, why?: object) => ({ loaded: true, kind, caps: { remoteControl: { state: why ? 'none' : 'native', why } } });
+const loaded = (kind: string, why?: object, engine?: string) => ({
+  loaded: true,
+  kind,
+  caps: { remoteControl: { state: engine ? 'sage' : why ? 'none' : 'native', why, engine } },
+});
 const notLoaded = {
   loaded: false,
   kind: 'codex',
@@ -47,19 +58,23 @@ beforeEach(() => {
   store.set({ runtime: { t1: { turns: [{}] }, t2: { turns: [{}] } } });
   session = { remoteControl: null };
   codexView = null;
+  relayView = null;
   claudeSets.length = 0;
   codexSets.length = 0;
   codexActive.length = 0;
+  relaySets.length = 0;
+  relayActive.length = 0;
 });
 
 test("a chat whose harness can't link gets the reason from its capability, and presses nothing", async () => {
-  caps = loaded('acp:kimi', { layer: 'harness', code: 'harness.noRemoteControl' });
+  caps = loaded('terminal', { layer: 'harness', code: 'harness.noRemoteControl' });
   const m = await mount(h(Probe, { id: 't1' }));
   assert.equal(row.visible, false);
   assert.equal(row.disabled, true);
   assert.match(row.note, /Not available for this chat/);
   assert.equal(row.confirmOn, false);
   assert.equal(codexActive.at(-1), false);
+  assert.equal(relayActive.at(-1), false);
   await m.unmount();
 });
 
@@ -105,6 +120,74 @@ test("a Codex chat shows the computer's link, needs no turn, asks before turning
   assert.equal(row.disabled, true);
   assert.equal(row.visible, true, 'the switch can explain how to recover a supported capability');
   assert.match(row.note, /signed-in ChatGPT account/);
+  await m.unmount();
+});
+
+test("an ACP chat is reached through MoPilot's relay: the switch is the computer's, is drawn once main answers, and asks first", async () => {
+  relayView = {
+    visible: true,
+    signedIn: true,
+    account: 'person@example.com',
+    enabled: true,
+    consentWarning: false,
+    running: true,
+    refusal: null,
+    locked: false,
+    pairing: null,
+    devices: [
+      {
+        id: 'd',
+        pairId: 'p',
+        name: 'Phone',
+        lastSeenAt: null,
+        pairedAt: 0,
+        online: true,
+        connected: true,
+        mirrors: false,
+        retired: false,
+        frames: null,
+      },
+    ],
+  };
+  caps = loaded('acp:kimi', undefined, 'remoteControl');
+  const m = await mount(h(Probe, { id: 't1' }));
+  assert.equal(row.visible, true);
+  assert.deepEqual(
+    { on: row.on, disabled: row.disabled, note: row.note },
+    {
+      on: true,
+      disabled: false,
+      note: 'Your phone can reach this chat · this computer',
+    },
+  );
+  assert.equal(row.confirmOn, true);
+  assert.equal(relayActive.at(-1), true);
+  assert.equal(codexActive.at(-1), false, "Codex's own link is not read for an ACP chat");
+  row.set(true);
+  assert.deepEqual(relaySets, [true]);
+  row.manage();
+  assert.deepEqual(navigations.at(-1), { name: 'settings', section: 'connections' });
+  // nothing is drawn before main answers, and a Mac without Mobile Remote keeps no switch
+  relayView = null;
+  await m.render(h(Probe, { id: 't1' }));
+  assert.equal(row.visible, false);
+  relayView = { visible: false };
+  await m.render(h(Probe, { id: 't1' }));
+  assert.equal(row.visible, false);
+  await m.unmount();
+});
+
+test('a basic chat whose relay capability is turned off says why and presses nothing', async () => {
+  caps = loaded('acp:kimi', { layer: 'flag', code: 'flag.killed' });
+  const m = await mount(h(Probe, { id: 't1' }));
+  assert.equal(row.visible, true);
+  assert.equal(row.disabled, true);
+  assert.match(row.note, /turned off for now/);
+  assert.equal(row.confirmOn, false);
+  assert.equal(codexActive.at(-1), false, "Codex's link is never shown for a basic chat");
+  assert.equal(relayActive.at(-1), true, 'the relay is the link a basic chat is offered, even when a switch turned it off');
+  row.set(true);
+  assert.deepEqual(relaySets, []);
   await m.unmount();
 });
 

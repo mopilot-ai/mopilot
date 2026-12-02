@@ -231,7 +231,7 @@ export const FLAG_DEFS = Object.freeze(
       remove: '2027-03-31',
       mode: 'toggle',
       description:
-        "Remote Run, native sessions (#5576, Phase 4): a machine's list also shows the Claude Code and Codex sessions a person started on it outside MoPilot, read-only, to the person's own Macs only; the Host finds them only when it runs with MOPILOT_HOST_NATIVE_SESSIONS=1. This app flag is not read by anything yet (the app does not set that variable on a Host, nor ask for native rows), so it is inert; it stays off until the slices are reviewed and run against real harnesses in a VM",
+        "Remote Run, native sessions (#5576, Phase 4): a machine's list also shows the Claude Code and Codex sessions a person started on it outside MoPilot, read-only, to the person's own Macs only; the Host finds them only when it runs with MOPILOT_HOST_NATIVE_SESSIONS=1. On, the Mac's By machine sidebar lists a machine's native sessions among its chats (asked of its Host only while that group is expanded in a visible window) and opens one read-only; the app does not set that variable on a Host yet (a later slice). Off, nothing is asked or drawn; it stays off until the slices are reviewed and run against real harnesses in a VM",
     },
     {
       key: 'host.managedPolicy',

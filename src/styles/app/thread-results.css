@@ -224,3 +224,24 @@
 .diff-stat .minus {
   color: var(--red-text);
 }
+/* a session started outside MoPilot, opened read-only (src/components/thread/NativeSessionView.tsx): its title and machine */
+.native-session-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 20px 8px;
+}
+.native-session-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+}
+.native-session-machine {
+  flex: none;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}

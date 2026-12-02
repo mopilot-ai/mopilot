@@ -8,7 +8,7 @@ const KINDS = new Set(['longtask', 'slowInput', 'composerRefused', 'composerComp
 const WHY = new Set(['locked', 'preparing', 'starting']);
 // Each word a line may carry comes from a fixed list, so a field that ever carried a chat title, a path or a tool name is dropped, not kept.
 /** The app's routes (shared/model/window.d.ts Route; tests/rendererLog.test.ts keeps the two equal). */
-const ROUTES = new Set(['cloud', 'home', 'momo', 'plugins', 'projects', 'review', 'scheduled', 'settings', 'thread']);
+const ROUTES = new Set(['cloud', 'home', 'momo', 'native', 'plugins', 'projects', 'review', 'scheduled', 'settings', 'thread']);
 /** The event names the browser's Event Timing reports. */
 const EVENTS = new Set(
   'auxclick click contextmenu dblclick mousedown mouseenter mouseleave mouseout mouseover mouseup pointerover pointerenter pointerdown pointerup pointercancel pointerout pointerleave gotpointercapture lostpointercapture touchstart touchend touchcancel keydown keypress keyup beforeinput input compositionstart compositionupdate compositionend dragstart dragend dragenter dragleave dragover drop'.split(

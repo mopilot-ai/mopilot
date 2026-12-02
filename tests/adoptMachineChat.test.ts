@@ -120,8 +120,9 @@ test('the IPC call is the Host IPC own (its gate and error shape), reads this Ma
       },
     },
   });
-  assert.deepEqual([...lists.keys()].sort(), ['host:chatIndex', 'host:machines']);
-  assert.deepEqual([...calls.keys()], ['host:openChat', 'host:releaseChat']);
+  // with the sessions started outside MoPilot beside them (ipc/hostNative.cjs)
+  assert.deepEqual([...lists.keys()].sort(), ['host:chatIndex', 'host:machines', 'host:nativeIndex']);
+  assert.deepEqual([...calls.keys()], ['host:openChat', 'host:releaseChat', 'host:nativeShown', 'host:nativeRetry', 'host:nativeRead']);
   const call = calls.get('host:openChat')!;
   assert.deepEqual(await call('ssh:box', 'claude:z'), { chatId: 'acp:host-claude:z' });
   assert.deepEqual(adopted, [['acp:host-claude:z', { hostId: 'ssh:box', folder: '/f', epoch: 1 }]]);

@@ -168,8 +168,9 @@ function acpBindings(acp, kind) {
     momoContext: sage('momoContext'),
     // publishing to claude.ai is Claude Code's own tool; an ACP harness has none (a viewer link still opens anywhere)
     artifacts: none('harness.noArtifacts'),
-    // the bridge is Claude Code's own: an ACP harness has no equivalent to turn on
-    remoteControl: none('harness.noRemoteControl'),
+    // MoPilot's own link instead: Mobile Remote's relay reaches every chat of a paired phone (electron/remote/*), so an ACP
+    // chat is remote-controlled through it, not through a session URL its harness lacks
+    remoteControl: sage('remoteControl'),
     // ACP has no way into a running prompt (a chat on a machine steers by its Host's agent: machineBindings)
     steer: none('harness.noSteer'),
     ...SHARED,

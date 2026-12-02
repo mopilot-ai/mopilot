@@ -105,7 +105,7 @@ export function SidebarOptions() {
   const organize = useStore((s) => s.prefs.sidebarOrganize ?? 'project');
   // the machine view needs Host: without it the item is not offered
   const hostOn = useHostAccess();
-  const sort = useStore((s) => s.prefs.chatSort ?? 'updated');
+  const sort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const projectSort = useStore((s) => s.prefs.projectSort ?? DEFAULT_PREFS.projectSort);
   const showHarness = useStore((s) => s.prefs.showChatHarness ?? false);
   return (
@@ -143,6 +143,9 @@ export function SidebarOptions() {
         <SubMenu icon={<ArrowUpDown size={15} />} label="Chat order">
           <MenuItem checked={sort === 'updated'} onSelect={() => setPrefs({ chatSort: 'updated' })}>
             Last updated
+          </MenuItem>
+          <MenuItem checked={sort === 'created'} onSelect={() => setPrefs({ chatSort: 'created' })}>
+            Date created
           </MenuItem>
           <MenuItem checked={sort === 'manual'} onSelect={() => setPrefs({ chatSort: 'manual' })}>
             Manual order

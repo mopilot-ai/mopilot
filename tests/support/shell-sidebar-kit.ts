@@ -256,6 +256,7 @@ mock.module('../../src/harness/types.ts', {
 mock.module('../../src/harness/registry.ts', {
   namedExports: {
     resumeCommandFor: (id: string) => (id.startsWith('claude-') ? `claude --resume ${id}` : null),
+    harnessInfo: (kind: string) => ({ codex: { label: 'Codex' }, claude: { label: 'Claude Code' } })[kind] ?? null,
   },
 });
 
@@ -317,7 +318,10 @@ mock.module('../../src/components/ui/Presence.tsx', {
   },
 });
 mock.module('../../src/components/harnessPicker/HarnessPicker.tsx', {
-  namedExports: { ThreadHarnessBadge: ({ threadId }: any) => span({ 'data-harness': threadId }) },
+  namedExports: {
+    ThreadHarnessBadge: ({ threadId }: any) => span({ 'data-harness': threadId }),
+    HarnessIcon: ({ h }: any) => span({ 'data-harness-icon': h }),
+  },
 });
 mock.module('../../src/components/sidebar/ThreadPullRequestBadge.tsx', {
   namedExports: { ThreadPullRequestBadge: ({ threadId, cwd }: any) => span({ 'data-pr': threadId, 'data-pr-cwd': cwd }) },
@@ -409,7 +413,15 @@ export async function drag(el: Element, type: string, { types = [] as string[], 
   return { dt, data, defaultPrevented: ev.defaultPrevented };
 }
 
-export const thread = (id: string, over: Record<string, any> = {}) => ({ id, name: `Chat ${id}`, cwd: '/work/a', updatedAt: 10, ...over });
+export const thread = (id: string, over: Record<string, any> = {}) => ({
+  id,
+  name: `Chat ${id}`,
+  cwd: '/work/a',
+  updatedAt: 10,
+  ...over,
+  // Date created is the default chat order; a fixture that only says when a chat worked created it then.
+  createdAt: over.createdAt ?? over.updatedAt ?? 10,
+});
 export const project = (id: string, path = `/work/${id}`, name = id) => ({ id, name, roots: [{ path }] });
 
 /* -- helpers the sidebar tests share ---------------------------------------- */

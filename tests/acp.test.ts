@@ -39,6 +39,11 @@ function setup(o: { profile?: object; admit?: boolean; items?: string; state?: s
         ? {
             label: 'Fake',
             args: [AGENT],
+            // what a harness reads from initialize (opencode's child-session opt-in is the real one, quirks/opencode.cjs)
+            clientMeta: { 'fake/child-session-updates': true },
+            extensions: {
+              'fake/child': (p: any) => ({ update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: p.text } } }),
+            },
             env: {
               FAKE_ACP_LOG: log,
               FAKE_ACP_STATE: o.state ?? path.join(dir, 'state'),
@@ -90,6 +95,17 @@ const ended = (events: any[], turnId: string) => events.find((e) => e.kind === '
 const key = (n: string) => `acp:fake:${n}`;
 const text = (t: string) => ({ cwd: dir, blocks: [{ type: 'text', text: t }], display: [{ type: 'text', text: t, text_elements: [] }] });
 
+test('initialize capabilities carry a vendor’s meta on the coding side only', () => {
+  const { clientCapabilities } = require('../electron/harness/acp/agent.cjs');
+  assert.deepEqual(clientCapabilities({ clientMeta: { 'fake/child-session-updates': true } })._meta, {
+    'fake/child-session-updates': true,
+  });
+  // a confined chat keeps the reduced capabilities and no vendor meta
+  const isolated = clientCapabilities({ isolated: true, clientMeta: { 'fake/child-session-updates': true } });
+  assert.equal(isolated._meta, undefined);
+  assert.deepEqual(isolated.fs, { readTextFile: false, writeTextFile: false });
+});
+
 test('initialize, session/new with sage-mcp, a streamed reply, and the transcript', async () => {
   const { host, events, items, prepared, agentLog } = setup();
   const { turnId } = await host.send(key('a'), text('hello there'), { human: true, uuid: 'u1', chatId: 'chat-a' });
@@ -97,7 +113,7 @@ test('initialize, session/new with sage-mcp, a streamed reply, and the transcrip
   const end = await until(() => ended(events, turnId));
   assert.equal(end.stopReason, 'end_turn');
   assert.equal(said(events, turnId), 'fake-acp: hello there');
-  // The live session asks for v1 with fs, terminal and bounded form elicitation (no URL capability).
+  // The live session asks for v1 with fs, terminal, bounded form elicitation (no URL capability) and the quirk's own meta.
   const init = agentLog().find((l: any) => l.kind === 'in' && l.msg.method === 'initialize');
   assert.equal(init.msg.params.protocolVersion, 1);
   assert.deepEqual(init.msg.params.clientCapabilities, {
@@ -105,6 +121,7 @@ test('initialize, session/new with sage-mcp, a streamed reply, and the transcrip
     fs: { readTextFile: true, writeTextFile: true },
     terminal: true,
     elicitation: { form: {} },
+    _meta: { 'fake/child-session-updates': true },
   });
   assert.equal(init.msg.params.clientCapabilities.elicitation.url, undefined, 'live sessions do not advertise URL elicitation');
   // the tool channel was prepared for this chat, and its server went into session/new
@@ -129,6 +146,19 @@ test('initialize, session/new with sage-mcp, a streamed reply, and the transcrip
   const session = events.find((e) => e.kind === 'session');
   assert.equal(session.caps.loadSession, false);
   assert.equal(session.caps.mcp.http, true);
+  // a vendor's ext notification that names the chat's session by another field (opencode's rootSessionId) reaches its
+  // quirk's extension, whose update joins the thread
+  const chat = host.chats.get(key('a'));
+  host.onAgentNotification(chat.agent, 'fake/child', { rootSessionId: chat.sessionId, text: 'from the child' });
+  assert.ok(
+    events.some(
+      (e: any) => e.kind === 'update' && e.update.sessionUpdate === 'agent_message_chunk' && e.update.content?.text === 'from the child',
+    ),
+  );
+  // a notification for no chat this agent holds, or one its quirks don't map, changes nothing
+  host.onAgentNotification(chat.agent, 'fake/child', { rootSessionId: 'not-this-chat', text: 'lost' });
+  host.onAgentNotification(chat.agent, 'fake/unknown', { rootSessionId: chat.sessionId });
+  assert.ok(!events.some((e: any) => e.kind === 'update' && e.update.content?.text === 'lost'));
 });
 
 test('a permission card, answered by its own options; sage_<nonce> tools are allowed once without one', async () => {

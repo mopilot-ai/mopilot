@@ -30,6 +30,11 @@ test('a merged-PR continuation resumes the current adapter on every harness with
       assert.equal(f.execs.at(-1)!.kind, expected);
       assert.equal(f.execs.at(-1)!.chatId, id);
       assert.match(f.execs.at(-1)!.item.text, /update_task_list/);
+      // the follow-up stays owed while its turn runs; only a turn that answered consumes it
+      assert.ok(f.monitor.snapshot(id).continuation);
+      assert.equal(f.monitor.snapshot(id).wakePending, true);
+      f.state.patch(id, { turn: 'running', activeTurn: { id: 'carried', human: false } });
+      f.controller.end(id, { drain: true });
       assert.equal(f.monitor.snapshot(id).continuation, null);
     }
   } finally {
@@ -97,6 +102,35 @@ test('turn-end rechecks preserve the user Stop gate and keep the follow-up avail
     assert.equal(f.execs.length, 0);
     assert.match(f.monitor.snapshot('stopped').message, /stopped by user/);
     assert.ok(f.monitor.snapshot('stopped').continuation);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('a harness crash after a wake keeps the follow-up owed for a later read', async () => {
+  const f = prMonitorFixture();
+  try {
+    selectSegment(f.controller, f.chats, 'crashed', [['codex', 'native-crashed']]);
+    const prior = f.deps.github;
+    f.deps.github = async (...args: any[]) => {
+      const reply = await prior(...args);
+      const body = JSON.parse(reply.stdout);
+      if (body.state) body.state = 'MERGED';
+      return { ...reply, stdout: JSON.stringify(body) };
+    };
+    f.monitor.configure('crashed', { url, continuation: { when: 'merged', message: 'Continue authorized work' } });
+    await f.monitor.refresh('crashed');
+    assert.equal(f.execs.length, 1);
+    assert.equal(f.monitor.snapshot('crashed').wakePending, true);
+    // the harness goes away mid-turn: no turn end, no Stop, no Interrupt
+    f.state.patch('crashed', { turn: 'running', activeTurn: { id: 'wake', human: false } });
+    assert.equal(f.controller.crash('crashed', 'the provider closed the stream'), true);
+    assert.equal(f.monitor.snapshot('crashed').wakePending, false);
+    assert.ok(f.monitor.snapshot('crashed').continuation);
+    await f.monitor.refresh('crashed');
+    assert.equal(f.execs.length, 1);
+    assert.equal(f.state.get('crashed').turn, 'crashed');
+    assert.match(f.monitor.snapshot('crashed').message, /Waiting: harness unavailable/);
   } finally {
     f.cleanup();
   }

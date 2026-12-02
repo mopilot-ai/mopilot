@@ -64,13 +64,23 @@ for (const owner of ['', 'sage-approval', 'needs-you-answer']) {
   });
 }
 
-test('elicitation and ACP form action rows use the same intrinsic control sizing', () => {
+test('elicitation and ACP form action rows and fields use intrinsic control sizing', () => {
   const host = surface(
-    '<div class="approval-card"><div class="approval-footer"><button class="btn ghost sm">Decline</button><button class="btn primary sm">Submit</button></div></div>',
+    '<div class="approval-card"><div class="approval-footer"><button class="btn ghost sm">Decline</button><button class="btn primary sm">Submit</button></div></div><section class="approval-card acp-form-card"><div class="approval-body acp-form-body"><label class="acp-field"><input class="text-input acp-form-input" /><select class="text-input acp-form-select"><option>One</option></select></label><label class="question-option acp-check-option disabled"><span class="question-option-label">Opt</span></label></div><div class="approval-foot acp-form-foot"><button class="ap-btn deny acp-form-cancel">Cancel</button><button class="ap-btn deny">Decline</button><button class="ap-btn allow solo">Submit</button></div></section>',
   );
   try {
     assert.equal(getComputedStyle(host.querySelector('.approval-footer')!).flexWrap, 'wrap');
+    assert.equal(getComputedStyle(host.querySelector('.acp-form-foot')!).flexWrap, 'wrap');
     for (const button of host.querySelectorAll('button')) intrinsicHeight(button, button.textContent!);
+    for (const control of host.querySelectorAll('.text-input.acp-form-input, select.text-input.acp-form-select')) {
+      const css = getComputedStyle(control);
+      assert.equal(css.height, 'auto', `${control.className}: grows with font size instead of pinning 32px`);
+      assert.equal(css.minHeight, '32px', `${control.className}: keeps its 32px floor`);
+      assert.equal(css.paddingTop, '6px', `${control.className}: preserves vertical padding over controls.css`);
+    }
+    const selectCss = getComputedStyle(host.querySelector('select.text-input.acp-form-select')!);
+    assert.match(selectCss.backgroundPosition, /50%/, 'styled select chevron stays vertically centered at any font size');
+    assert.equal(getComputedStyle(host.querySelector('.acp-check-option')!).userSelect, 'none');
   } finally {
     host.remove();
   }

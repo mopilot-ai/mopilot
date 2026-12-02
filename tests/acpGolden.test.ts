@@ -87,6 +87,50 @@ test('golden kimi: plan, explored files, a sage tool, a new file, a linked reply
   assert.equal((acp as any).configOptions[0].currentValue, 'kimi-k3');
 });
 
+test('golden opencode 2.x: a background Subagent is one agent item with its child’s words and report', () => {
+  const [turn] = buildAcpTurns(golden('opencode2'), 'acp:opencode:2', '/repo');
+  assert.deepEqual(shape(turn.items), [
+    'userMessage',
+    'agentMessage',
+    'collabAgentToolCall:completed',
+    'commandExecution:completed',
+    'reasoning',
+    'agentMessage',
+  ]);
+  const agent = turn.items.find((i: any) => i.type === 'collabAgentToolCall') as any;
+  // the launch's own completion is a background handle, not the report: the child's message is
+  assert.deepEqual(
+    [agent.agent.description, agent.agent.prompt, agent.agent.status, agent.agent.transcript, agent.agent.report],
+    ['capture', 'Reply with the single word: done. Do not use any tools.', 'completed', 'full', 'done'],
+  );
+  assert.deepEqual(
+    agent.agentItems.map((i: any) => [i.type, i.text]),
+    [['agentMessage', 'done']],
+  );
+  // the child's words are its page's, not the chat's
+  const said = turn.items.filter((i: any) => i.type === 'agentMessage') as any[];
+  assert.deepEqual(
+    said.map((i) => i.text),
+    ["I'll launch the subagent now.", 'The subagent replied with the single word "done," completing without using any tools.'],
+  );
+  assert.equal((turn.items.find((i: any) => i.type === 'commandExecution') as any).command, 'sleep 3');
+});
+
+test('golden opencode 2.x: a child that outlives its turn still lands on its agent', () => {
+  const turns = buildAcpTurns(golden('opencode2-late'), 'acp:opencode:2', '/repo');
+  // the late child updates and status join the turn that launched it; they are not a turn of their own
+  assert.equal(turns.length, 1);
+  const agent = turns[0].items.find((i: any) => i.type === 'collabAgentToolCall') as any;
+  assert.equal(agent.agent.status, 'completed');
+  assert.equal(agent.agent.report, 'done');
+  assert.equal(agent.agent.transcript, 'full');
+  assert.ok(agent.agentItems.some((i: any) => i.type === 'commandExecution' && i.command === 'sleep 8'));
+  assert.deepEqual(
+    turns[0].items.filter((i: any) => i.type === 'agentMessage'),
+    [],
+  );
+});
+
 test('golden opencode (1.18.35, #1942): edit, overwrite and new-file writes are file changes with real line numbers', () => {
   const [turn] = buildAcpTurns(golden('opencode'), 'acp:opencode:g', '/repo');
   const edits = turn.items.filter((i: any) => i.type === 'fileChange') as any[];

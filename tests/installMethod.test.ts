@@ -214,19 +214,19 @@ test('bun and pnpm update with themselves; volta, yarn, mise, asdf and nodenv ar
     'acp:opencode',
     '/b',
     io({
-      links: { '/b': '/Users/ada/.bun/install/global/node_modules/opencode-ai/bin/opencode' },
+      links: { '/b': '/Users/ada/.bun/install/global/node_modules/@opencode/cli/bin/opencode' },
       tools: { bun: '/Users/ada/.bun/bin/bun' },
     }),
   );
-  assert.deepEqual(pick(bun), { via: 'bun', shown: 'bun add -g opencode-ai@latest', blocked: null, from: 'bun', pkg: 'opencode-ai' });
+  assert.deepEqual(pick(bun), { via: 'bun', shown: 'bun add -g @opencode/cli@latest', blocked: null, from: 'bun', pkg: '@opencode/cli' });
   const pnpm = howInstalled(
     'acp:opencode',
     '/p',
-    io({ links: { '/p': '/Users/ada/Library/pnpm/global/5/node_modules/opencode-ai/bin/x' }, tools: { pnpm: '/x/pnpm' } }),
+    io({ links: { '/p': '/Users/ada/Library/pnpm/global/5/node_modules/@opencode/cli/bin/x' }, tools: { pnpm: '/x/pnpm' } }),
   );
-  assert.equal(pnpm.shown, 'pnpm add -g opencode-ai@latest');
+  assert.equal(pnpm.shown, 'pnpm add -g @opencode/cli@latest');
   assert.equal(
-    howInstalled('acp:opencode', '/p2', io({ links: { '/p2': '/a/.pnpm/node_modules/opencode-ai/x' } })).blocked,
+    howInstalled('acp:opencode', '/p2', io({ links: { '/p2': '/a/.pnpm/node_modules/@opencode/cli/x' } })).blocked,
     'unknown-install',
   );
   for (const at of [

@@ -1,7 +1,8 @@
 // The Remote Control switch's projection of a chat's link (src/session/remoteControlRow.ts): position, whether it can be pressed, the line under it and the page it opens.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { codexRemoteControlRow, remoteControlRow } from '../src/session/remoteControlRow.ts';
+import { codexRemoteControlRow, relayRemoteControlRow, remoteControlRow } from '../src/session/remoteControlRow.ts';
+import { REFUSAL_TEXT } from '../shared/remote/relayRefusal.mjs';
 
 const rc = (state: string, extra: object = {}) => ({ state, url: null, error: null, wanted: true, ...extra }) as any;
 
@@ -112,4 +113,77 @@ test("Codex's switch stays on while the app-server retries, with the last reason
   assert.equal(codexRemoteControlRow(codex('connecting', 'Nope.', { retrying: true }), null).note, 'Reconnecting… Nope.');
   assert.equal(codexRemoteControlRow(codex('errored', 'Nope.', { detail: '503' }), null).note, 'Nope. · 503');
   assert.equal(codexRemoteControlRow(codex('errored'), null).note, "Couldn't connect");
+});
+
+const relay = (extra: object = {}) =>
+  ({
+    visible: true,
+    signedIn: true,
+    account: 'person@example.com',
+    enabled: false,
+    consentWarning: false,
+    running: false,
+    refusal: null,
+    locked: false,
+    pairing: null,
+    devices: [],
+    ...extra,
+  }) as any;
+const phone = {
+  id: 'd',
+  pairId: 'p',
+  name: 'Phone',
+  lastSeenAt: null,
+  pairedAt: 0,
+  online: true,
+  connected: true,
+  mirrors: false,
+  retired: false,
+  frames: null,
+};
+
+test("MoPilot's switch: a Mac that is not signed in or is locked cannot link, and says which", () => {
+  assert.deepEqual(relayRemoteControlRow(relay({ signedIn: false })), {
+    on: false,
+    disabled: true,
+    note: 'Sign in to MoPilot to use Remote Control',
+    url: null,
+  });
+  assert.deepEqual(relayRemoteControlRow(relay({ locked: true })), {
+    on: false,
+    disabled: true,
+    note: "Unlock this Mac's keychain to use Remote Control",
+    url: null,
+  });
+});
+
+test("MoPilot's switch: the relay's refusal keeps the switch where the user left it and says why", () => {
+  assert.deepEqual(relayRemoteControlRow(relay({ enabled: true, refusal: 'capacity' })), {
+    on: true,
+    disabled: false,
+    note: REFUSAL_TEXT.capacity,
+    url: null,
+  });
+  assert.equal(relayRemoteControlRow(relay({ enabled: false, refusal: 'disabled' })).on, false);
+});
+
+test("MoPilot's switch: on with a paired phone, on but asking for one, and off until the user turns it on", () => {
+  assert.deepEqual(relayRemoteControlRow(relay({ enabled: true, devices: [phone] })), {
+    on: true,
+    disabled: false,
+    note: 'Your phone can reach this chat · this computer',
+    url: null,
+  });
+  assert.equal(relayRemoteControlRow(relay({ enabled: true })).note, 'Pair a phone in Settings › Connections');
+  // a retired phone is not a way in
+  assert.equal(
+    relayRemoteControlRow(relay({ enabled: true, devices: [{ ...phone, retired: true }] })).note,
+    'Pair a phone in Settings › Connections',
+  );
+  assert.deepEqual(relayRemoteControlRow(relay()), {
+    on: false,
+    disabled: false,
+    note: 'Reach this chat from your phone',
+    url: null,
+  });
 });

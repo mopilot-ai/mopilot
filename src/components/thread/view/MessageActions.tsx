@@ -18,6 +18,7 @@ export function MessageActions({
   turnId,
   startedAt,
   completedAt,
+  copyOnly = false,
 }: {
   text: string;
   threadId: string;
@@ -25,6 +26,8 @@ export function MessageActions({
   /** the turn's own time (seconds): a turn trace that started and ended with it is its Replay */
   startedAt?: number | null;
   completedAt?: number | null;
+  /** a reply MoPilot did not run (a session started outside it): it can be copied, not rated, forked or replayed */
+  copyOnly?: boolean;
 }) {
   const { copied, copy } = useCopyConfirm();
   const [rating, setRating] = useState<null | 'good' | 'bad'>(null);
@@ -52,36 +55,40 @@ export function MessageActions({
           {copied === RESPONSE ? <Check size={15} className="copy-check" /> : <Copy size={15} />}
         </button>
       </Tooltip>
-      <Tooltip label="Good response">
-        <button
-          className={`icon-btn xs ${rating === 'good' ? 'on' : ''}`}
-          aria-label="Good response"
-          aria-pressed={rating === 'good'}
-          onClick={() => send('good')}
-        >
-          <ThumbsUp size={15} />
-        </button>
-      </Tooltip>
-      <Tooltip label="Bad response">
-        <button
-          className={`icon-btn xs ${rating === 'bad' ? 'on' : ''}`}
-          aria-label="Bad response"
-          aria-pressed={rating === 'bad'}
-          onClick={() => send('bad')}
-        >
-          <ThumbsDown size={15} />
-        </button>
-      </Tooltip>
-      <Tooltip label="Fork chat from here">
-        <button
-          className="icon-btn xs"
-          aria-label="Fork chat from here"
-          onClick={() => forkThread(threadId, turnId).catch(toastFailure("Couldn't fork the chat"))}
-        >
-          <Split size={15} style={{ transform: 'rotate(90deg)' }} />
-        </button>
-      </Tooltip>
-      <TurnReplay threadId={threadId} startedAt={startedAt} completedAt={completedAt} />
+      {!copyOnly && (
+        <>
+          <Tooltip label="Good response">
+            <button
+              className={`icon-btn xs ${rating === 'good' ? 'on' : ''}`}
+              aria-label="Good response"
+              aria-pressed={rating === 'good'}
+              onClick={() => send('good')}
+            >
+              <ThumbsUp size={15} />
+            </button>
+          </Tooltip>
+          <Tooltip label="Bad response">
+            <button
+              className={`icon-btn xs ${rating === 'bad' ? 'on' : ''}`}
+              aria-label="Bad response"
+              aria-pressed={rating === 'bad'}
+              onClick={() => send('bad')}
+            >
+              <ThumbsDown size={15} />
+            </button>
+          </Tooltip>
+          <Tooltip label="Fork chat from here">
+            <button
+              className="icon-btn xs"
+              aria-label="Fork chat from here"
+              onClick={() => forkThread(threadId, turnId).catch(toastFailure("Couldn't fork the chat"))}
+            >
+              <Split size={15} style={{ transform: 'rotate(90deg)' }} />
+            </button>
+          </Tooltip>
+          <TurnReplay threadId={threadId} startedAt={startedAt} completedAt={completedAt} />
+        </>
+      )}
     </div>
   );
 }

@@ -17,10 +17,11 @@ async function groups(prefs: Record<string, unknown> = {}, newerRecency = 20, hy
     savedProjects: ['older', 'newer', 'empty'].map((id) => ({ id, name: id, roots: [{ path: `/work/${id}` }] })),
     threadOrder: ['old-chat', 'new-chat', 'newer-old-chat', 'folder-chat'],
     threads: {
-      'old-chat': { id: 'old-chat', projectId: 'older', updatedAt: 4, recencyAt: 10 },
-      'new-chat': { id: 'new-chat', projectId: 'newer', updatedAt: 1, recencyAt: newerRecency },
-      'newer-old-chat': { id: 'newer-old-chat', projectId: 'newer', updatedAt: 5 },
-      'folder-chat': { id: 'folder-chat', cwd: '/work/folder', updatedAt: 15 },
+      'old-chat': { id: 'old-chat', projectId: 'older', updatedAt: 4, recencyAt: 10, createdAt: 5 },
+      // created first at 1, newer-old-chat at 2: activity and Date created disagree on purpose
+      'new-chat': { id: 'new-chat', projectId: 'newer', updatedAt: 1, recencyAt: newerRecency, createdAt: 1 },
+      'newer-old-chat': { id: 'newer-old-chat', projectId: 'newer', updatedAt: 5, createdAt: 2 },
+      'folder-chat': { id: 'folder-chat', cwd: '/work/folder', updatedAt: 15, createdAt: 3 },
     },
   });
   let result: any;
@@ -34,9 +35,9 @@ async function groups(prefs: Record<string, unknown> = {}, newerRecency = 20, hy
 }
 const keys = (value: Awaited<ReturnType<typeof groups>>) => value.map((g) => g.id ?? g.path);
 
-test('by default a more recent chat rises within its project while saved project headings stay in place', async () => {
+test('last updated order: a more recent chat rises within its project while saved project headings stay in place', async () => {
   const order = ['older', 'empty', 'newer', '/work/folder'];
-  const prefs = { sidebarProjectOrder: order };
+  const prefs = { sidebarProjectOrder: order, chatSort: 'updated' };
   for (const [activity, hydrate, first] of [
     [2, true, 'newer-old-chat'],
     [20, true, 'new-chat'],
@@ -46,6 +47,15 @@ test('by default a more recent chat rises within its project while saved project
     assert.deepEqual(keys(sorted), order);
     assert.equal(sorted.find((group) => group.id === 'newer')?.threads[0]?.id, first);
   }
+});
+
+test('date created is the default: activity does not move a chat above one created later', async () => {
+  const sorted = await groups({ sidebarProjectOrder: ['older', 'empty', 'newer', '/work/folder'] }, 20);
+  assert.deepEqual(keys(sorted), ['older', 'empty', 'newer', '/work/folder']);
+  assert.deepEqual(
+    sorted.find((group) => group.id === 'newer')?.threads.map((thread) => thread.id),
+    ['newer-old-chat', 'new-chat'],
+  );
 });
 
 test('manual chat order does not change project recency and pins remain first', async () => {
@@ -78,7 +88,7 @@ test('a project with more chats than a function argument limit remains sortable 
   );
   setFixture({
     ...baseState(),
-    prefs: loadPrefs({ projectSort: 'updated' }),
+    prefs: loadPrefs({ projectSort: 'updated', chatSort: 'updated' }),
     savedProjects: [
       { id: 'empty', name: 'Empty', roots: [{ path: '/empty' }] },
       { id: 'large', name: 'Large', roots: [{ path: '/large' }] },

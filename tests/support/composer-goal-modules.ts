@@ -5,6 +5,7 @@ export const realPaths = [
   'src/components/composer/ComposerSlash.tsx',
   'src/components/composer/ComposerCommands.ts',
   'src/components/composer/ComposerMenus.tsx',
+  'src/components/composer/menuFit.ts',
   'src/components/composer/SketchPad.tsx',
   'src/components/composer/ComposerBars.tsx',
   'src/components/composer/ComposerPopups.tsx',

@@ -91,6 +91,14 @@ test('set_setting: asks the user, then saves; a refusal or a failed save changes
   assert.equal((await broken.call('set_setting', { key: 'theme', value: 'dark' })).error.code, 'save_failed');
 });
 
+test('chat order offers Date created beside Last updated and Manual order', async () => {
+  const t = setup();
+  assert.deepEqual((await t.call('get_settings', { keys: ['chatSort'] })).settings[0].options, ['updated', 'created', 'manual']);
+  const done = await t.call('set_setting', { key: 'chatSort', value: 'created' });
+  assert.deepEqual(done, { key: 'chatSort', value: 'created', changed: true, said: 'Chat order is now “created”.' });
+  assert.equal(t.prefs.chatSort, 'created');
+});
+
 test('set_setting refuses a key off the list, prototype names and invalid values before any card', async () => {
   const t = setup();
   for (const key of ['permission', 'browserChannel', 'keybindings', 'constructor', '__proto__'])

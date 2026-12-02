@@ -9,7 +9,7 @@ import { prLabel, usePrMonitor, type PrMonitorApi } from './usePrMonitor';
 /** Each flag's news, and what it says of a continuation instead. */
 const NEWS: [keyof Pick<PrMonitorState, 'uncertain' | 'limited'>, string, string][] = [
   ['uncertain', 'Auto-fix may not have reached the chat', 'Continuation may not have reached the chat'],
-  ['limited', 'Auto-fix stopped after several tries', 'Auto-fix stopped after several tries'],
+  ['limited', 'Auto-fix stopped after several tries', 'PR follow-up stopped after several tries'],
 ];
 
 /** What this window has told, by chat, PR and kind: a chat opened again does not repeat it until it clears and returns. */

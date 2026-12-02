@@ -14,6 +14,9 @@ import { createOlder } from './momoHomeOlder.mjs';
 import { createAsk, createSteps, machineSides } from './momoHomeAsk.mjs';
 import { createChatOn, createTurns } from './momoHomeTurns.mjs';
 
+/** How many pages of MoMo's rows one read follows in a row: the store keeps at most 500, so a fresh client reaches the newest turn. */
+const ROWS_PAGES = 10;
+
 /** How long an answer of the Hosts is reused before they are asked again (an intent, and a change a Host tells of, ask at once). */
 export const READ_TTL_MS = 5_000;
 export const STATUS_TIMEOUT_MS = 6_000; // how long one Host may take to say what it keeps: one that hangs is "no answer", never a stalled view
@@ -221,10 +224,18 @@ export function createRealHome({
       rowsOf = lease;
     }
     try {
-      const answer = await callWithin(machineId, 'host.momoRows', rowsNext ? { after: rowsNext } : {}, statusMs);
-      if (!live(g) || lease !== rowsOf) return;
-      for (const row of Array.isArray(answer?.rows) ? answer.rows : []) if (typeof row?.id === 'string') rows.set(row.id, row);
-      if (Number.isSafeInteger(answer?.next)) rowsNext = answer.next;
+      // every page, not only the first: a fresh client starts at the oldest row, and the newest turn (the reply it is waiting for) is at the end
+      let after = rowsNext;
+      for (let page = 0; page < ROWS_PAGES; page++) {
+        const answer = await callWithin(machineId, 'host.momoRows', after ? { after } : {}, statusMs);
+        if (!live(g) || lease !== rowsOf) return;
+        for (const row of Array.isArray(answer?.rows) ? answer.rows : []) if (typeof row?.id === 'string') rows.set(row.id, row);
+        const next = Number.isSafeInteger(answer?.next) ? /** @type {number} */ (answer.next) : after;
+        // a Host that does not move its cursor would otherwise be asked the same page until the limit
+        if (next <= after) break;
+        rowsNext = after = next;
+        if (!answer?.more) break;
+      }
     } catch (error) {
       report(error);
     }

@@ -44,7 +44,7 @@ function fakeLogin() {
     ),
     status: (h: string) => (seen.push({ call: 'status', arg: h }), null),
     cancel: (h: string) => (seen.push({ call: 'cancel', arg: h }), true),
-    input: (h: string, text: string) => (seen.push({ call: 'input', arg: [h, text] }), true),
+    submit: async (h: string, text: string) => (seen.push({ call: 'input', arg: [h, text] }), { accepted: true }),
   };
 }
 

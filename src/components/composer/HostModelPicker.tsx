@@ -13,11 +13,13 @@ import { setChatConfig } from '../../store/projects';
 import { navigate } from '../../store/panes';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
 import { agentLabel } from '../../../shared/host/agentReadiness.mjs';
+import { basicMachineModel, effortOnChip, levelName } from '../../../shared/host/basicEffort.mjs';
 import { hostModelSelection, modelDefaultEffort, type HostModelPick } from '../../../shared/host/models.mjs';
 import { newChatEffortOf } from '../../harness/newChatEffort';
 import { effortLabel } from '../../lib/format';
 import { needsSignin, shownWithWanted } from '../../lib/machineAgents';
 import {
+  accountLine,
   accountSigninAction,
   activeLogin,
   agentRow,
@@ -36,6 +38,9 @@ import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
 import { HostMissingFix } from './HostMissingFix';
 import { useComposerCommandOpen } from '../ui/useComposerCommandOpen';
 import { AccountChoiceRow, HarnessRowView, ModelRowsView } from '../harnessPicker/pickerViews';
+import { AccountLine } from '../harnessPicker/AccountLine';
+import { AccountAvatar } from '../accounts/presentation';
+import type { MachineModel } from '../../../shared/host/models.mjs';
 import { HostPickerSignin, useHostPickerSignin } from './HostPickerSignin';
 
 /** An agent's mark: Claude Code's and Codex's own, any other agent's logo or initial. */
@@ -44,6 +49,10 @@ function AgentIcon({ id, size }: { id: string; size: number }) {
   const own = hostFamilyOfHarness(`host-${id}`);
   return own ? <HarnessIcon h={own} size={size} /> : <BasicHarnessIcon id={id} size={size} />;
 }
+
+/** An agent the app runs itself (Claude Code, Codex) names its efforts as it always has; any other agent's levels read as the local picker's do (Thinking off, Auto, the model's own). */
+const isBasic = (id: string) => !!id && !hostFamilyOfHarness(`host-${id}`);
+const modelsOf = (id: string, models: MachineModel[] | undefined) => (isBasic(id) ? (models ?? []).map(basicMachineModel) : (models ?? []));
 
 type PickerOwner = { threadId: string | null; hostId: string };
 
@@ -70,11 +79,16 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
   // the harnesses This Mac's picker lists (its added agents) are listed here too, with their fix when the machine lacks them
   const basics = useStore((s) => s.basicHarnesses);
   const own = (basics ?? []).filter((b) => b.state === 'admitted').map((b) => ({ id: b.id, label: b.label }));
-  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, own).sort(
-    (x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'),
-  );
+  // an agent the machine lacks and its Host installs itself (Antigravity) is listed too, with its Install, so no machine is without the way to add it
+  const offered = (machine?.installable ?? []).map((id) => ({ id, label: agentLabel(id) }));
+  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, [
+    ...own,
+    ...offered,
+  ]).sort((x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'));
   const agent = machine?.agents.find((a) => a.id === harness);
-  const models = agent?.models ?? [];
+  const models = modelsOf(harness, agent?.models);
+  const acp = isBasic(harness);
+  const levelLabel = acp ? (e: string) => levelName(e) : effortLabel;
   // a new chat starts on the effort a new local chat of that harness shows (the one resolver the local picker uses: the remembered pick, then Codex's config file) when this machine's model offers it; a started chat keeps its own pick
   const remembered = useStore((s) => (threadId ? null : newChatEffortOf(harness, s)));
   // a new chat also starts on the model and effort the last chat started on this machine used, while it is the same agent
@@ -86,8 +100,9 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
       ? 'Effort unavailable'
       : 'Model unavailable'
     : (names.labelOf(selected.model?.id) ?? agentLabel(harness));
-  const effort = selected.unavailable ? null : effortWord(selected.effort, effortLabel);
+  const effort = selected.unavailable ? null : effortWord(acp && !effortOnChip(selected.effort) ? null : selected.effort, levelLabel);
   const login = agent ? activeLogin(agent) : null;
+  const account = accountLine(agent?.loginAccount);
   const a = useAnchor();
   const [list, setList] = useState(false);
   // once the harness list has shown, the effort panel coming back is a change of view, not a fresh open (popovers.css, .picker-view)
@@ -166,7 +181,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
     setList(false);
   };
   const flyout = hover ? agents.find((x) => x.id === hover.id && x.state === 'ready') : undefined;
-  const flyoutNames = flyout ? machineChoices(flyout.models ?? [], name) : null;
+  const flyoutNames = flyout ? machineChoices(modelsOf(flyout.id, flyout.models), name) : null;
   const accounts = flyout ? loginRows(flyout) : [];
   const signin = flyout && machine?.status !== 'offline' ? accountSigninAction(flyout) : null;
   const head = `${agentLabel(harness)} · ${chipLabel}`;
@@ -198,6 +213,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           open={a.open && !list}
           efforts={selected.model?.efforts ?? []}
           effort={selected.effort}
+          labelOf={levelLabel}
           model={
             <>
               <AgentIcon id={harness} size={12} /> {head}
@@ -209,6 +225,16 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           onReset={() => selected.model && save({ hostId, harness, model: selected.model.id, effort: modelDefaultEffort(selected.model) })}
         >
           {threadId && <div className="menu-desc hp-note">Applies from the next message</div>}
+          {!login && account && (
+            // an agent with no login list of its own (opencode, Antigravity): the account the Host says it runs on, as the local picker's row names it
+            <AccountLine
+              avatar={account.email ? <AccountAvatar account={{ email: account.email }} size={18} /> : <AgentIcon id={harness} size={18} />}
+              name={account.name}
+              note={account.note}
+              label={account.name}
+              onOpen={() => setList(true)}
+            />
+          )}
           {login && (
             <>
               <div className="menu-sep" role="separator" />

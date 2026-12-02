@@ -56,6 +56,13 @@ test('a stopped or unconfirmed auto-fix is stuck, before anything GitHub says', 
     'Auto-fix stopped after several tries',
     null,
   ]);
+  // a requested follow-up spends its own tries, so the row names it rather than Auto-fix
+  assert.deepEqual(place(src({ monitor: monitor({ limited: true, continuation: { when: 'merged', message: 'Report' } }), pr: null })), [
+    'moving',
+    'stuck',
+    'PR follow-up stopped after several tries',
+    null,
+  ]);
   assert.deepEqual(place(src({ monitor: monitor({ uncertain: true }) })), [
     'moving',
     'stuck',

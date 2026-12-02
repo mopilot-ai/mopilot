@@ -49,12 +49,12 @@ test('the shared index follows each input and both orders', () => {
   const threads = { a: thread('a', { updatedAt: 1 }), b: thread('b', { updatedAt: 9 }), m: thread('m') } as never;
   const order = ['a', 'b', 'm', 'gone'];
   const momo = { m: true } as never;
-  const stored = familiesOf(view, order, threads, momo, false);
+  const stored = familiesOf(view, order, threads, momo, 'listed');
   assert.deepEqual(stored.roots, ['a']);
-  assert.equal(familiesOf(view, order, threads, momo, false), stored, 'same identities hit the cache');
-  const sorted = familiesOf(view, order, threads, momo, true);
+  assert.equal(familiesOf(view, order, threads, momo, 'listed'), stored, 'same identities hit the cache');
+  const sorted = familiesOf(view, order, threads, momo, 'activity');
   assert.deepEqual(sorted.descendants.get('a'), ['b']);
-  assert.notEqual(familiesOf(view, [...order], threads, momo, false), stored, 'a new order rebuilds');
+  assert.notEqual(familiesOf(view, [...order], threads, momo, 'listed'), stored, 'a new order rebuilds');
 });
 
 test('sorted lists share one family index for the same rewind snapshot', () => {
@@ -63,11 +63,24 @@ test('sorted lists share one family index for the same rewind snapshot', () => {
   const order = ['a', 'b'];
   const momo = {};
   const activity = { a: 10 };
-  const listed = familiesOf(view, order, threads, momo, false);
-  const sorted = familiesOf(view, order, threads, momo, true, activity);
+  const listed = familiesOf(view, order, threads, momo, 'listed');
+  const sorted = familiesOf(view, order, threads, momo, 'activity', activity);
   assert.deepEqual(sorted.roots, ['a', 'b']);
-  assert.equal(familiesOf(view, order, threads, momo, false, activity), listed);
-  assert.deepEqual(familiesOf(view, order, threads, momo, true).roots, ['b', 'a']);
-  assert.equal(familiesOf(view, order, threads, momo, true, activity), sorted);
-  assert.deepEqual(familiesOf(view, order, threads, momo, true, {}).roots, ['b', 'a']);
+  assert.equal(familiesOf(view, order, threads, momo, 'listed', activity), listed);
+  assert.deepEqual(familiesOf(view, order, threads, momo, 'activity').roots, ['b', 'a']);
+  assert.equal(familiesOf(view, order, threads, momo, 'activity', activity), sorted);
+  assert.deepEqual(familiesOf(view, order, threads, momo, 'activity', {}).roots, ['b', 'a']);
+});
+
+test('date created orders families by creation, ignores activity and rewinds, and is cached apart from the other orders', () => {
+  const view = { children: {}, deliveries: {}, proposals: {}, queue: [] } as never;
+  // a was created first but worked in last; b the reverse.
+  const threads = { a: thread('a', { createdAt: 1, updatedAt: 9 }), b: thread('b', { createdAt: 9, updatedAt: 1 }) } as never;
+  const order = ['b', 'a'];
+  const momo = {};
+  const created = familiesOf(view, order, threads, momo, 'created');
+  assert.deepEqual(created.roots, ['b', 'a']);
+  assert.equal(familiesOf(view, order, threads, momo, 'created'), created, 'same identities hit the cache');
+  assert.deepEqual(familiesOf(view, order, threads, momo, 'activity').roots, ['a', 'b'], 'activity puts a first');
+  assert.deepEqual(familiesOf(view, order, threads, momo, 'created', { a: 100 }).roots, ['b', 'a'], 'a rewind is no creation time');
 });

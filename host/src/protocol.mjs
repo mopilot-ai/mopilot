@@ -192,6 +192,7 @@ export function createProtocol(options) {
       }
       const turn = turns.get(e.turnId);
       const chatId = typeof e.key === 'string' ? e.key : turn?.key;
+      if (e.kind === 'turnStart' && chatId) options.momo?.turnStarted?.(chatId, e);
       if (e.kind === 'turnEnd' && chatId) options.momo?.turnEnded(chatId, e);
       if (turn?.retired && e.kind !== 'turnEnd') return;
       // a card opens or closes in the approval engine first: it adds the time and reason, and leaves out a close it recorded itself (null)
@@ -202,7 +203,9 @@ export function createProtocol(options) {
         turn.text += String(e.update.content?.text ?? '');
       } else if (e.kind === 'turnEnd') {
         noteEnded(turn.key, e.turnId);
-        finish(turn.key, assistantItem(turn, log.terminal(turn.key, e.turnId).end));
+        const item = assistantItem(turn, log.terminal(turn.key, e.turnId).end);
+        finish(turn.key, item);
+        if (chatId) options.momo?.turnReply?.(chatId, item);
         journal?.end(e.turnId);
         spend?.record(turn.key, e.usage);
         turns.delete(e.turnId);
@@ -292,6 +295,7 @@ export function createProtocol(options) {
         if (!log.deleted(chatId)) {
           closeCutOffCards({ log, approvals, chatId, turnId, record });
           recoverTurn(log, chatId, turnId, record, INTERRUPTED);
+          options.momo?.turnReply?.(chatId, log.terminal(chatId, turnId)?.assistant);
         }
         noteEnded(chatId, turnId);
         journal?.end(turnId);
@@ -375,7 +379,7 @@ export function createProtocol(options) {
             if (!login) throw new UnsupportedError('This host cannot sign in to a harness.');
             if (method === 'host.login') return login.start(params);
             if (method === 'host.logout') return login.logout(params.harness);
-            if (method === 'host.loginInput') return { accepted: login.input(params.harness, params.text) };
+            if (method === 'host.loginInput') return login.submit(params.harness, params.text);
             return method === 'host.loginStatus' ? login.status(params.harness) : login.cancel(params.harness);
           }
           if (Object.hasOwn(handlers, method))

@@ -13,6 +13,10 @@ import { onActivate } from '../../lib/focus';
 import { useHostChats } from '../../lib/hostChats';
 import { useHostMachines } from '../../lib/hostMachines';
 import { useHostChatIndex } from '../../lib/hostChatIndex';
+import { useNativeIndex, useNativeShown } from '../../lib/hostNativeSessions';
+import { panelShown } from '../../lib/shellFit';
+import { ignoring } from '../../lib/ignored';
+import { native } from '../../lib/native';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
 import { isMomoChat } from '../../lib/momoChats';
 import { useSidebarLineage } from '../../session/harness/claude/desktopLineage';
@@ -20,13 +24,18 @@ import { type MachineGroupData, TRUNCATED_NOTE, machineGroups } from './machineG
 import { ThreadRow } from './ThreadRow';
 import { ChildRows } from './ChildRows';
 import { MachineChatRow } from './MachineChatRow';
+import { NativeSessionRow } from './NativeSessionRow';
 import { useRequiredChats } from './useRequiredChats';
 import { WindowFoot } from './WindowFoot';
 import { chatWindow } from './chatWindow';
+import type { HarnessKind } from '../../harness/adapter';
+import { harnessInfo } from '../../harness/registry';
 
 /** Chats a group shows before its Show more. */
 export const VISIBLE_PER_MACHINE = 5;
 const EMPTY: Record<string, number> = {};
+/** An agent family a Host names ('claude', 'acp:opencode') as the registry calls it. */
+const nativeFamilyLabel = (family: string) => harnessInfo(family as HarnessKind)?.label;
 
 /** The groups the view draws, from the chat records, the machines and the Mac's index of what each machine lists. */
 export function useMachineGroups(): MachineGroupData[] {
@@ -41,7 +50,8 @@ export function useMachineGroups(): MachineGroupData[] {
   // a chat deleted here is gone for good: the machine may list it for a while yet (it is told when it is next reached)
   const deletions = useSyncExternalStore(deletionVisibility.subscribe, deletionVisibility.snapshot);
   const { indexes, answered } = useHostChatIndex(() => visibleChats(getState()));
-  const roots = familiesOf(v, listed, threads, momoChats, true).roots;
+  const nativeIndexes = useNativeIndex();
+  const roots = familiesOf(v, listed, threads, momoChats, 'activity').roots;
   return useMemo(() => {
     const gone = new Set(archived.map((t) => t.id));
     return machineGroups({
@@ -56,13 +66,22 @@ export function useMachineGroups(): MachineGroupData[] {
       indexed: indexes,
       answered,
       macName: 'This Mac',
+      native: nativeIndexes,
+      harnessLabel: nativeFamilyLabel,
     });
-  }, [roots, threads, momoChats, owners, status, claudeArchived, archived, deletions, machines, indexes, answered]);
+  }, [roots, threads, momoChats, owners, status, claudeArchived, archived, deletions, machines, indexes, answered, nativeIndexes]);
 }
 
 /** The groups, one under the other. */
 export function MachineGroups({ activeThread }: { activeThread: string | null }) {
   const groups = useMachineGroups();
+  // main asks a machine's Host for the sessions started outside MoPilot only while its group is expanded here and the sidebar shows
+  const collapsed = useStore((s) => s.collapsedProjects);
+  const sidebarShown = useStore((s) => !s.shellFit || panelShown(s, 'sidebar'));
+  useNativeShown(
+    groups.filter((g) => g.id && !collapsed[g.key]).map((g) => g.id),
+    sidebarShown,
+  );
   return (
     <>
       {groups.map((g) => (
@@ -146,12 +165,32 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
       <Collapse open={expanded} className="side-collapse">
         {group.note && <div className={`side-row empty-note machine-note ${group.loading ? 'loading' : ''}`}>{group.note}</div>}
         {group.empty && <div className="side-row empty-note">No chats</div>}
+        {group.nativeFailed && (
+          <div className="side-row empty-note machine-note native-failed">
+            Couldn't read sessions on {group.name}.{' '}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => void native.hostNative.retry(group.id).catch(ignoring('read the sessions on a machine again'))}
+            >
+              Try again
+            </button>
+          </div>
+        )}
         {visible.map((row) =>
           row.kind === 'thread' ? (
             <Fragment key={row.key}>
               <ThreadRow thread={row.thread} active={row.key === activeThread} nestedView="list" projectHostId={group.id || undefined} />
-              <ChildRows parentId={row.key} activeThread={activeThread} view="list" projectHostId={group.id || undefined} />
+              <ChildRows
+                parentId={row.key}
+                activeThread={activeThread}
+                view="list"
+                projectHostId={group.id || undefined}
+                order="activity"
+              />
             </Fragment>
+          ) : row.kind === 'native' ? (
+            <NativeSessionRow key={row.key} machineId={row.machineId} machineName={group.name} row={row.row} offline={offline} />
           ) : (
             <MachineChatRow
               key={row.key}
@@ -165,6 +204,11 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
         )}
         <WindowFoot foot={foot} label={group.name} onMore={() => reveal(more)} onLess={() => reveal(0)} />
         {group.truncated && <div className="side-row empty-note machine-note">{TRUNCATED_NOTE}</div>}
+        {group.nativeNotes.map((words) => (
+          <div key={words} className="side-row empty-note machine-note native-note">
+            {words}
+          </div>
+        ))}
       </Collapse>
       {group.id && (
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom-start" width={200}>

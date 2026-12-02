@@ -2,7 +2,7 @@
 
 /** @typedef {'retry' | 'api-key' | 'cancel'} SigninAction what the person can do next: start again, give an API key instead, or stop the sign-in under way */
 /** @typedef {{ text: string, action?: SigninAction, code?: string, details?: string }} SigninStatus */
-/** @typedef {{ state: string, harness?: string, codes: string[], link: boolean, error: string | null, reason?: 'no_page' | 'host_update' | null }} SigninViewLike what the words read of a sign-in: the Mac's view of it, or the phone's */
+/** @typedef {{ state: string, harness?: string, codes: string[], link: boolean, error: string | null, reason?: 'no_page' | 'host_update' | null, callback?: boolean }} SigninViewLike what the words read of a sign-in: the Mac's view of it, or the phone's */
 
 /** The states in which a sign-in is still going (the button turns into Cancel and the code shows). */
 export const RUNNING_STATES = Object.freeze(['starting', 'waiting']);
@@ -15,6 +15,8 @@ export const SIGNIN_WORDS = Object.freeze({
   cancel: 'Cancel',
   send: 'Send',
   codeField: 'Code from the page',
+  addressField: 'Paste the address your browser ended on',
+  continue: 'Continue',
   ended: 'That sign-in has ended. Start it again.',
   openFailed: "Couldn't open the page.",
 });
@@ -72,7 +74,18 @@ const NO_CODE_BACK = new Set(['codex']);
 
 /** Whether the sign-in waits on a code typed back: a page was opened, the machine relayed no code of its own, and the agent's sign-in reads one. @param {SigninViewLike | undefined} view */
 export const wantsCode = (view) =>
-  !!view && RUNNING_STATES.includes(view.state) && view.link && view.codes.length === 0 && !NO_CODE_BACK.has(view.harness ?? '');
+  !!view &&
+  RUNNING_STATES.includes(view.state) &&
+  view.link &&
+  view.codes.length === 0 &&
+  !view.callback &&
+  !NO_CODE_BACK.has(view.harness ?? '');
+
+/** Whether the sign-in finishes on the machine's own loopback (agy's browser sign-in): this device's browser cannot reach it, so the person hands back the address the browser ended on. @param {SigninViewLike | undefined} view */
+export const wantsAddress = (view) => !!view && RUNNING_STATES.includes(view.state) && view.callback === true;
+
+/** The cause line above the address field. @param {string} machine */
+export const callbackLine = (machine) => `Sign-in finishes on ${machine}.`;
 
 /** The label of the button that starts a sign-in again: a new code for one that expired. @param {string | undefined} state */
 export const startLabel = (state) => (state === 'expired' ? SIGNIN_WORDS.newCode : SIGNIN_WORDS.signIn);

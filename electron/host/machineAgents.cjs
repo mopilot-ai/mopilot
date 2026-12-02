@@ -42,6 +42,11 @@ function createMachineAgents({ registry, hostFor, openExternal, onSignin, onInst
       refuseUnlessAllowed();
       return signin.input(id, harness, text);
     },
+    /** The address the person's browser ended on after a browser sign-in, handed back to the machine that waits for it; `reason` says in words why it was not taken. @param {string} id @param {string} harness @param {string} text */
+    signInAddress(id, harness, text) {
+      refuseUnlessAllowed();
+      return signin.address(id, harness, text);
+    },
     /** @param {string} id @param {string} harness */
     cancelSignIn(id, harness) {
       refuseUnlessAllowed();

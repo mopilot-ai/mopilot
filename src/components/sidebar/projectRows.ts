@@ -37,10 +37,17 @@ export function sortProjectRows<T extends { key: string; activity: number }>(row
   return rows.sort((a, b) => (order ? (ranks.get(a.key) ?? -1) - (ranks.get(b.key) ?? -1) : b.activity - a.activity));
 }
 
-/** Merge task activity into the chat order the sidebar already assigned. */
-export function mergeProjectRows<T extends { kind: 'chat' | 'cloud'; activity: number }>(rows: T[]): T[] {
+/**
+ * Merge cloud tasks into the chat order the sidebar already assigned. Activity order interleaves a task by its
+ * activity; Date created keeps the stable chat rows first and appends the tasks, which have no creation time.
+ */
+export function mergeProjectRows<T extends { kind: 'chat' | 'cloud'; activity: number }>(
+  rows: T[],
+  by: 'activity' | 'created' = 'activity',
+): T[] {
   const tasks = rows.filter((row) => row.kind === 'cloud').sort((a, b) => b.activity - a.activity);
   if (!tasks.length) return rows;
+  if (by === 'created') return [...rows.filter((row) => row.kind === 'chat'), ...tasks];
   const result: T[] = [];
   let index = 0;
   for (const row of rows) {

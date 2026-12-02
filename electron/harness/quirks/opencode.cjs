@@ -62,6 +62,9 @@ module.exports = {
   // opencode tells the model a plan turn is over only when its own build agent follows; MoPilot's agents get it from here
   afterPlan:
     '<system-reminder>Your operational mode has changed from plan to build. You are no longer in read-only mode. You are permitted to make file changes, run shell commands, and utilize your arsenal of tools as needed.</system-reminder>',
+  // 2.x keeps a turn's background children and shells going after the prompt has answered, and a finished shell wakes
+  // the session with no prompt: its updates belong to the turn that ended, not to an unattended harness
+  lateWork: true,
   loginCommand: ['opencode', 'auth', 'login'],
   // its free models run with no login: `auth login` only connects the user's own providers
   signInOptional: true,
@@ -75,6 +78,29 @@ module.exports = {
   instructionsFiles: ['AGENTS.md', '~/.config/opencode/AGENTS.md'],
   // the MCP servers in the user's own opencode settings, and the layer over them that turns some off for MoPilot's process only (#1575; electron/harness/acp/ownMcp.cjs)
   mcp: { servers: (env, cwd) => opencodeServers(env, undefined, cwd), off: (names) => opencodeLayer(CONFIG, names) },
+  // 2.x sends a background sub-agent's child session as `opencode/session/child_update` ext notifications only when
+  // initialize's clientCapabilities asks (its service reads the meta there); each names the child and carries its
+  // status or the child's own update (electron/harness/acp.cjs, core/crates/translate/src/agents.rs)
+  clientMeta: { 'opencode/child-session-updates': true },
+  extensions: {
+    'opencode/session/child_update': (/** @type {any} */ params) => {
+      const child = {
+        id: params.childSessionId,
+        parentID: params.parentSessionId,
+        depth: params.depth,
+        ...(params.title ? { title: params.title } : {}),
+      };
+      // the child's own update already names it; a status is the only signal that says the child is done
+      if (params?.type === 'update' && params.update) return { update: params.update };
+      return {
+        update: {
+          sessionUpdate: 'opencode/child_status',
+          status: params?.status,
+          _meta: { 'opencode/child-session': { ...child, status: params?.status } },
+        },
+      };
+    },
+  },
   // MoMo's chats: a process of their own with opencode's own tools, instructions and settings off (#2278)
   isolation: opencodeIsolation,
 };

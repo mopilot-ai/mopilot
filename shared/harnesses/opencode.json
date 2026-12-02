@@ -12,7 +12,7 @@
     "methods": [
       {
         "via": "script",
-        "command": "curl -fsSL https://opencode.ai/install | bash",
+        "command": "curl -fsSL https://opencode.ai/v2/install | bash",
         "binDir": "~/.opencode/bin",
         "os": [
           "darwin",
@@ -34,14 +34,14 @@
       },
       {
         "via": "npm",
-        "command": "npm install -g opencode-ai",
+        "command": "npm install -g @opencode/cli",
         "os": [
           "darwin",
           "linux",
           "win32"
         ],
         "needs": "node",
-        "npm": "opencode-ai"
+        "npm": "@opencode/cli"
       }
     ]
   },

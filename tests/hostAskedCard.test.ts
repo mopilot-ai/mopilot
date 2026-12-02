@@ -81,7 +81,6 @@ afterEach(async () => {
 test('the card is the app’s question card; an answer sends the card’s own answers, removes the card at once, and the record is written when the machine takes it', async () => {
   const again = await draw(view());
   assert.ok(host.querySelector('.question-card'));
-  assert.equal(host.textContent?.includes('Drafts stay in this window'), false);
   await click(tile('pear'));
   assert.deepEqual(sent, [['chat', 'c1', { action: 'accept', content: { answers: { q1: { answers: ['pear'] } } } }]]);
   assert.equal(host.querySelector('.question-card'), null, 'gone at once');
@@ -169,7 +168,8 @@ test('the Host question card and the ACP form both use the composer column when 
     const question = host.querySelector<HTMLElement>('.question-card')!;
     const formCard = host.querySelector<HTMLElement>('section.approval-card')!;
     assert.match(question.textContent ?? '', /Which fruit\?/);
-    assert.match(formCard.textContent ?? '', /Drafts stay in this window/);
+    assert.ok(formCard.classList.contains('acp-form-card'));
+    assert.match(formCard.textContent ?? '', /Who\?/);
     // The DOM fixture does not resolve CSS min(). Compare the actual width declarations and selector matching.
     const { decls } = cssRules(postcss.parse(appCss()));
     const dockedCard = '.thread-composer-area > .approval-card';

@@ -48,8 +48,13 @@
 //   tierOf(result)         { name, id?, upgradeUri? } the plan a session/new result reports
 //   securityWarning(opts)  the one-line warning a permission's options carry, shown on its card
 //   newSessionMeta({init, layers})  session/new's `_meta` carrying the chat's instructions (layers joined), when the harness takes them there
+//   clientMeta             initialize's `clientCapabilities._meta` the harness reads: opencode 2.x streams a background
+//                          sub-agent's child session as `opencode/session/child_update` only when asked here
 //   refuseText(text)       why a message must not be sent (a command its ACP server doesn't serve), else null
 //   lateReplies            true when replies may arrive after the turn ended: they join the turn that last ended
+//   lateWork               true when the harness keeps working after its prompt has answered (opencode 2.x's background
+//                          children and shells, a finished shell waking the session): every update joins the turn that
+//                          last ended instead of counting as an unattended harness (acp/quirkHooks.cjs)
 //   staleUsageAfterCompact true when a compaction's usage_update carries the total from before it
 //   instructionsFiles      files it reads instructions from
 //   mcpStdio               false when it refuses stdio MCP servers from the client (plugins' local servers are then withheld)

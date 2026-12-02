@@ -127,6 +127,7 @@ test('the list parser keeps only a list of well-formed rows (B1)', () => {
           { id: 'kimi', label: 'Kimi', state: 'ready', reason: '', loginAccount: { name: '', plan: null } },
           { id: 'gemini', label: 'Gemini', state: 'ready', reason: '', loginAccount: 'Meggie' },
           { id: 'amp', label: 'Amp', state: 'ready', reason: '', loginAccount: { name: 'Solo' } },
+          { id: 'agy', label: 'Antigravity', state: 'ready', reason: '', loginAccount: { email: 'a@b.co', name: 3 } },
           { id: 'zed', label: 'Zed', state: 'ready', reason: '' },
         ],
       },
@@ -135,7 +136,7 @@ test('the list parser keeps only a list of well-formed rows (B1)', () => {
   });
   assert.deepEqual(
     logged!.machines[0].agents.map((a) => a.loginAccount),
-    [{ name: 'Meggie', plan: 'Ultra' }, { plan: 'Pro' }, undefined, undefined, { name: 'Solo' }, undefined],
+    [{ name: 'Meggie', plan: 'Ultra' }, { plan: 'Pro' }, undefined, undefined, { name: 'Solo' }, { email: 'a@b.co' }, undefined],
   );
   // the Host's Local Network report and an offline machine's wait for a sign-in: known values only, else none
   const states = parseMachineList({
