@@ -55,11 +55,14 @@ class OwnMcp {
     });
   }
 
-  /** The servers the harness's global settings list; none when it can't list them or they can't be read. */
-  servers(harness, env = this.o.env()) {
+  /**
+   * The servers the harness's global settings list, and a project's when `cwd` is given; none when it can't list them or
+   * they can't be read. Only the global ones can be turned off: the process starts with those alone (envFor, changed).
+   */
+  servers(harness, env = this.o.env(), cwd = undefined) {
     const mcp = this.o.quirksOf(harness)?.mcp;
     try {
-      return mcp ? mcp.servers(env) : [];
+      return mcp ? mcp.servers(env, cwd) : [];
     } catch (error) {
       // the overlay is optional: a harness whose servers can't be listed starts as it is
       noteIgnored("list a harness's own MCP servers", error);
@@ -70,25 +73,37 @@ class OwnMcp {
   /** The env layer a harness's process starts with (AcpHost mcpEnv); it is what that process runs with until it restarts. */
   envFor(harness, env) {
     const mcp = this.o.quirksOf(harness)?.mcp;
-    if (!mcp) return {};
+    // listed only (no layer to turn one off): the process starts as it is
+    if (!mcp?.off) return {};
     const off = offNames(choiceOf(this.o.prefs(), harness), this.servers(harness, env), this.isManaged);
     this.started.set(harness, JSON.stringify(off));
     return off.length ? mcp.off(off) : {};
   }
 
   /** What Settings and the chat's note show for a harness. */
-  status(harness, readOnly = false) {
+  status(harness, readOnly = false, cwd = undefined) {
     // a restart that waited on a session still opening, or on a start that failed, goes once nothing is working
     if (!readOnly && this.pending.has(harness)) this.apply(harness);
     const q = this.o.quirksOf(harness);
     const choice = choiceOf(this.o.prefs(), harness);
     // a server's entry (its command, arguments, URL) stays in main: Settings is told only whether the gateway runs it
-    const servers = this.servers(harness).map(({ config, ...s }) => ({
+    const servers = this.servers(harness, this.o.env(), cwd).map(({ config, source, ...s }) => ({
       ...s,
-      off: !choice.load || choice.off.includes(s.name),
-      managed: this.isManaged(config),
+      source: source ?? 'global',
+      // a project's servers always load: only the global ones are the choice's to turn off
+      off: source !== 'project' && (!choice.load || choice.off.includes(s.name)),
+      managed: source !== 'project' && !!q?.mcp?.off && this.isManaged(config),
     }));
-    return { harness, label: q?.label ?? harness, supported: !!q?.mcp, load: choice.load, servers, pending: this.pending.has(harness) };
+    return {
+      harness,
+      label: q?.label ?? harness,
+      supported: !!q?.mcp,
+      // listed but with no layer to turn a server off for MoPilot's process: Settings shows the list only
+      controllable: typeof q?.mcp?.off === 'function',
+      load: choice.load,
+      servers,
+      pending: this.pending.has(harness),
+    };
   }
 
   /** Whether the gateway runs a server entry in the harness's place. */

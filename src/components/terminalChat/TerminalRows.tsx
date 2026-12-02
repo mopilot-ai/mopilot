@@ -7,22 +7,10 @@ import { SquareTerminal } from '../ui/icons';
 import { refreshTerminalAgents, useTerminalChats, type TerminalAgentOffer } from '../../session/harness/terminal';
 import { startTerminalChat } from '../../store/send';
 import { useStore } from '../../store/core';
-import { HARNESS_LABEL } from '../../harness/types';
 
-/** What a terminal agent's row says under its name. */
-export function terminalRowLine(a: Pick<TerminalAgentOffer, 'preset' | 'hooks' | 'command'>) {
-  if (!a.preset) return a.command;
-  return a.hooks ? 'In its own terminal · status from its hooks' : 'In its own terminal';
-}
-
-/**
- * What a terminal agent's row is called: the harness's own name when MoPilot runs it as a chat too ("opencode", as its
- * harness row says), and "Codex in Terminal" for the two that also have a chat row above, so the two rows differ.
- */
+/** What a terminal agent's row is called: just the agent's name, as the harness list spells it ("opencode"), under the "In a terminal" header. */
 export function terminalRowLabel(a: Pick<TerminalAgentOffer, 'id' | 'label' | 'preset'>, basics: readonly { id: string; label: string }[]) {
   if (!a.preset) return a.label;
-  // the first-tier harnesses (HARNESS_LABEL's keys) have a chat row of their own above
-  if (Object.hasOwn(HARNESS_LABEL, a.id)) return `${HARNESS_LABEL[a.id as keyof typeof HARNESS_LABEL]} in Terminal`;
   return basics.find((h) => h.id === a.id)?.label ?? a.label;
 }
 
@@ -44,7 +32,7 @@ export function TerminalRows({ onPicked }: { onPicked: () => void }) {
         // not a harness row (.hp-row): Claude Code in its terminal is another choice than Claude Code as a chat
         <MenuRow
           key={a.id}
-          className="has-desc terminal-row"
+          className="terminal-row"
           aria-label={`${a.label} in a terminal`}
           data-terminal-agent={a.id}
           onClick={() => {
@@ -57,7 +45,6 @@ export function TerminalRows({ onPicked }: { onPicked: () => void }) {
           </span>
           <span className="menu-label">
             <span className="menu-title hp-title">{terminalRowLabel(a, basics)}</span>
-            <span className="menu-desc">{terminalRowLine(a)}</span>
           </span>
           <span className="menu-check" />
         </MenuRow>

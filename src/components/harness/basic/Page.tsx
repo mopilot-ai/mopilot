@@ -74,12 +74,11 @@ export function BasicHarnessPage({ h }: { h: BasicHarness }) {
       {v.loginTerm}
       {t === 'overview' && (
         <>
-          {/* a harness that connects providers has no one account: "Models from" and Add provider stand in its place */}
+          {/* a harness that connects providers has no one account: each source that works is an account row, as Claude Code's is, with Add provider last */}
           {connects ? (
-            <>
-              <ProviderConnect harness={h.id} label={h.label} />
-              {planRow && <Group>{planRow}</Group>}
-            </>
+            <ProviderConnect harness={h.id} label={h.label}>
+              {planRow}
+            </ProviderConnect>
           ) : (
             <Group title="Account">
               {/* a known account reads as Claude Code's does: avatar, email, plan under it, its sign-in buttons */}

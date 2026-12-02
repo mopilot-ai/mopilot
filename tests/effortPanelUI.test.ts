@@ -180,6 +180,25 @@ test('a title row that opens a list is its menu button: it says whether the list
   await open.unmount();
 });
 
+test('Automatic: named with the level it runs at, or alone while none is known; its row picks it, and no row without levels', async () => {
+  const picked: string[] = [];
+  const { props } = panel({ automatic: true, onAutomatic: () => picked.push('automatic') });
+  const r = await render(h(EffortPanel, props));
+  await flush();
+  assert.equal(r.host.querySelector('.effort-name')!.textContent, 'Automatic · Medium');
+  await click(r.host.querySelector('.hp-effort-auto')!);
+  assert.deepEqual(picked, ['automatic']);
+  await r.unmount();
+  const none = await render(h(EffortPanel, { ...props, effort: null }));
+  await flush();
+  assert.equal(none.host.querySelector('.effort-name')!.textContent, 'Automatic');
+  await none.unmount();
+  const flat = await render(h(EffortPanel, { ...props, efforts: [] }));
+  await flush();
+  assert.equal(flat.host.querySelector('.hp-effort-auto'), null);
+  await flat.unmount();
+});
+
 test('Auto: the head is just Auto and a chevron: no model line, lead, reset, note or account below', async () => {
   const { props } = panel({
     auto: true,

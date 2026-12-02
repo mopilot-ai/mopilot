@@ -11,7 +11,7 @@ import { LanguageRow } from './LanguageRow';
 import { CommandLineRow } from './CommandLineRow';
 import { TimeInput } from '../../momo/settings/Proactivity';
 import { autoApplyReviewFixes } from '../../../../shared/reviewAutoFix.mjs';
-import { resumeAfterQuotaReset, switchHarnessAtLimit } from '../../../../shared/limitPolicy.mjs';
+import { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } from '../../../../shared/limitPolicy.mjs';
 import { native } from '../../../lib/native';
 import { shortPath } from './Rows';
 import type { Automation } from '../../../lib/automations';
@@ -221,6 +221,16 @@ export function General() {
           desc="Automatically continue on another available harness when all accounts on the current harness run out of quota."
         >
           <Toggle on={switchHarnessAtLimit(prefs)} onChange={(v) => setPrefs({ autoSwitchHarnessOnLimit: v })} />
+        </Row>
+        <Row title="Automatic switching may use" desc="For usage-limit switches and sessions MoPilot starts on any harness.">
+          <Select
+            value={autoSwitchBilling(prefs)}
+            options={[
+              { value: 'subscription', label: 'Subscriptions only' },
+              { value: 'subscriptionThenPaid', label: 'Subscriptions first, then pay-per-use' },
+            ]}
+            onChange={(v) => setPrefs({ autoSwitchBilling: v })}
+          />
         </Row>
         <Row
           title="Follow-up behavior"

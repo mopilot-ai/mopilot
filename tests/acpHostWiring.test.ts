@@ -65,9 +65,13 @@ test("the user's own MCP servers: the host asks the app's choice for each start'
     harness: 'gemini',
     label: 'gemini',
     supported: false,
+    controllable: false,
     load: false,
     servers: [],
     pending: false,
   });
   assert.equal((await h.invoke('acp:ownMcp', 'gemini', true)).supported, false);
+  // a project folder is passed on when given; an empty or other value is none
+  assert.equal((await h.invoke('acp:ownMcp', 'gemini', false, '/p')).supported, false);
+  assert.equal((await h.invoke('acp:ownMcp', 'gemini', false, '')).supported, false);
 });

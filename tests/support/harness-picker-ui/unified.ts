@@ -1,5 +1,5 @@
 // Harness picker cases for the one picker on every harness: a switch waiting on a basic harness keeps its options and
-// names its model, and Auto (all harnesses) is the only mark and check, on a basic harness's chat and a Codex one alike.
+// names its model, and Auto is the only mark and check, on a basic harness's chat and a Codex one alike.
 import {
   test,
   assert,
@@ -70,6 +70,13 @@ export function registerUnified() {
     assert.equal(sessionOf('c').pendingSwitch.config.effort, 'high');
     assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
+    // Automatic on the waiting switch: the panel says so, and the switch carries the harness's own level to the session
+    await click($('.hp-effort-auto'));
+    assert.equal(sessionOf('c').pendingSwitch.config.effort, null);
+    assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
+    assert.equal($('.hp-effort-auto').getAttribute('aria-pressed'), 'true');
+    assert.equal($('.effort-name').textContent, 'Automatic · Low');
+    assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     // the target's models are in its flyout, none checked: nothing is this chat's choice there yet
     await openHarnesses();
     assert.ok(item('Model B'));
@@ -123,7 +130,7 @@ export function registerUnified() {
     store.set({ sessions: {} });
   });
 
-  test('Auto (all harnesses) is the one mark and check, on a basic harness and on a first-tier one', async () => {
+  test('Auto is the one mark and check, on a basic harness and on a first-tier one', async () => {
     for (const [chat, threadId] of [
       [{ basicOf: { c: 'opencode' }, sessions: { c: { ...EMPTY_SESSION, acp: CATALOG } } }, 'c'],
       [{ harnessOf: { c: 'codex' }, basicOf: {} }, 'c'],
@@ -139,7 +146,7 @@ export function registerUnified() {
       assert.equal($$('.menu-check svg').filter((x) => !x.closest('[data-account]')).length, 1);
       assert.equal(
         $$('.menu-item')
-          .find((x) => x.textContent!.startsWith('Auto (all harnesses)'))!
+          .find((x) => x.querySelector('.menu-title')?.textContent === 'Auto')!
           .getAttribute('aria-checked'),
         'true',
       );

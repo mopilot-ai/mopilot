@@ -17,6 +17,7 @@ import {
   ModelPicker,
   openPicker,
   last,
+  key,
 } from './fixture.ts';
 
 export function registerTuning() {
@@ -187,8 +188,8 @@ export function registerTuning() {
     await openPicker();
     assert.equal($('.effort-model').textContent, ' Codex · OpenRouter · Old ');
     await click($('[aria-label="Reset to default"]'));
-    // the model's own default effort, not null: a Codex chat would fall back to its thread's effort
-    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: 'high' }, 'c']);
+    // Automatic (null): main runs the model's own default and keeps following it (codexParams.cjs modelSettings)
+    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: null }, 'c']);
     // a model the list doesn't know has no default to go back to
     fx.sel = { ...fx.sel, model: null };
     await m.render(createElement(ModelPicker, { threadId: 'c' }));
@@ -197,6 +198,36 @@ export function registerTuning() {
     assert.equal($('.hp-scope'), null);
     assert.equal(last('makeDefault'), undefined);
     assert.deepEqual(defined(events.find((e) => e[0] === 'caps')).slice(1), ['c', { kind: 'codex', model: 'old' }]);
+    // MoMo's brain names the level (no Automatic offered), and a model with no default has none to go back to: null too
+    store.set({ momoModels: { c: 'brain' } });
+    await m.render(createElement(ModelPicker, { threadId: 'c' }));
+    await click($('[aria-label="Reset to default"]'));
+    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: null }, 'c']);
+    await m.unmount();
+  });
+
+  test('Automatic effort: named with the level it runs at, offered as its own row; a level pins it, and a model pick keeps it', async () => {
+    fx.sel = { ...fx.sel, effort: 'high', effortAutomatic: true };
+    const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+    await openPicker();
+    assert.equal($('.effort-name').textContent, 'Automatic · High');
+    const auto = $('.hp-effort-auto');
+    assert.equal(auto.getAttribute('aria-pressed'), 'true');
+    // the level it already runs at still pins it
+    await key($('.effort-pop'), 'ArrowLeft');
+    assert.equal(defined(last('selection'))[2].effort, 'low');
+    await click(auto);
+    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: null }, 'c']);
+    fx.sel = { ...fx.sel, effortAutomatic: false };
+    await m.render(createElement(ModelPicker, { threadId: 'c' }));
+    assert.equal($('.hp-effort-auto').getAttribute('aria-pressed'), 'false');
+    assert.equal($('.effort-name').textContent, 'High');
+    // MoMo's brain names its effort: no Automatic, and Reset goes back to the model's own level
+    store.set({ momoModels: { c: 'brain' } });
+    await m.render(createElement(ModelPicker, { threadId: 'c' }));
+    assert.equal($('.hp-effort-auto'), null);
+    await click($('[aria-label="Reset to default"]'));
+    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: 'high' }, 'c']);
     await m.unmount();
   });
 }

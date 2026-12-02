@@ -73,7 +73,7 @@ A child's first task shows “Started by {harness} from {parent}”, then Task a
 - `after` allocates a child whose brief waits for named linked predecessors. A failed/stopped/lost predecessor holds it with a visible reason; continuing releases the original full brief once. Waiting work does not hold a parent's wake as running work.
 - Shared-folder concurrent writers must declare up to 20 relative path globs. Overlap is refused before allocation. A lone worker needs no declaration. Native edits outside declared paths are recorded and reported, rather than silently treated as within scope.
 - Worktree facts come from bounded git/gh reads. Bring-back refuses unsafe merges and reports conflicts; Open PR pushes the child's branch and opens GitHub's form. These controls do not grant parent authority over an unrelated or detached session.
-- Harness routing and usage-limit restart offers preserve task context and expose degradation. They do not silently raise model cost or permissions.
+- Harness routing and usage-limit restart offers preserve task context and expose degradation. They do not silently raise model cost or permissions: harness "auto" ranks subscriptions first and, unless Settings allows pay per use after them, never moves work onto a key, credits or an agent whose billing is not known ([acp-chat-switching.md](../acp-chat-switching.md#automatic-switching-and-billing)).
 
 ## Verification
 

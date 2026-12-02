@@ -56,10 +56,13 @@ export async function writesThroughLinks(bin, scratch, run) {
 }
 
 /** Runs a Codex command with its input on stdin, for at most 30 seconds. @type {Parameters<typeof writesThroughLinks>[2]} */
-const runCodex = (bin, args, { env, input }) =>
+export const runCodex = (bin, args, { env, input }) =>
   new Promise((resolve, reject) => {
     const child = execFile(bin, args, { env, timeout: 30_000 }, (error) => (error ? reject(error) : resolve(undefined)));
-    /** @type {import('node:stream').Writable} */ (child.stdin).end(input);
+    const stdin = /** @type {import('node:stream').Writable} */ (child.stdin);
+    // a Codex that exits before it reads its input (a failing login) needs none: the write's EPIPE is not an error of the Host
+    stdin.on('error', () => undefined);
+    stdin.end(input);
   });
 
 /**

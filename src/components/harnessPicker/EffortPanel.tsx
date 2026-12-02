@@ -1,10 +1,13 @@
 // The model picker's effort panel and the More row that opens it: the effort slider under a head that names the effort and
-// the model (back to the model list) with a reset, shared by the composer's model picker and MoMo's brain chip.
+// the model (back to the model list) with a reset and, where offered, Automatic; shared by the composer's model picker and MoMo's brain chip.
 import { useRef, type ReactNode, type Ref } from 'react';
 import { effortLabel } from '../../lib/format';
 import { Tooltip } from '../ui/Popover';
 import { MenuRow, useFocusWhileOpen } from '../ui/MenuList';
-import { ChevronRight, RotateCcw } from '../ui/icons';
+import { Check, ChevronRight, RotateCcw } from '../ui/icons';
+
+/** The effort's name where Automatic picks it: "Automatic · Medium", or "Automatic" while the level is unknown. */
+export const automaticEffortName = (level: string) => (level ? `Automatic · ${level}` : 'Automatic');
 
 /** The model list's More row: effort (and speed) behind it, with what they are now as its line. */
 export function MoreRow({ desc, onClick }: { desc: string; onClick: () => void }) {
@@ -44,6 +47,10 @@ export interface EffortPanelProps {
   modelTitle?: string;
   /** what the head and the slider say while a model with levels has none chosen (a machine whose Host reports no default effort): no knob on any level. Without it that state is the first level, as it always was. */
   unsetLabel?: string;
+  /** the effort follows the model's own default (Automatic) rather than a level picked: the head says so */
+  automatic?: boolean;
+  /** offer Automatic, which leaves the effort to the model's default from then on; none: no Automatic row */
+  onAutomatic?: () => void;
   /** the head's left button (fast mode); an empty slot by default */
   lead?: ReactNode;
   /** Auto picks the model and effort for each message: no harness's effort, model line, reset, speed or account here, just that */
@@ -61,11 +68,12 @@ export function EffortPanel(p: EffortPanelProps) {
   // -1: no level chosen yet and the caller says so (`unsetLabel`), so the slider has no knob on any of them;
   // otherwise a level the model does not list counts as its first
   const unset = p.unsetLabel !== undefined && !p.effort;
+  const automatic = !!p.onAutomatic && !!p.automatic;
   const ei = unset ? -1 : Math.max(0, efforts.indexOf(p.effort ?? ''));
   const setIdx = (i: number) => {
     const e = efforts[Math.max(0, Math.min(efforts.length - 1, i))];
-    // a drag over the same level, or an arrow at either end, changes nothing
-    if (e && e !== p.effort) p.onEffort(e);
+    // a drag over the same level, or an arrow at either end, changes nothing; under Automatic any level pins it
+    if (e && (e !== p.effort || automatic)) p.onEffort(e);
   };
   const trackRef = useRef<HTMLDivElement>(null);
   const fromPointer = (clientX: number) => {
@@ -94,7 +102,9 @@ export function EffortPanel(p: EffortPanelProps) {
           aria-label="Select harness and model"
         >
           {(p.auto || efforts.length > 0) && (
-            <span className="effort-name">{p.auto ? 'Auto' : unset ? p.unsetLabel : name(p.effort ?? '')}</span>
+            <span className="effort-name">
+              {p.auto ? 'Auto' : unset ? p.unsetLabel : automatic ? automaticEffortName(name(p.effort ?? '')) : name(p.effort ?? '')}
+            </span>
           )}
           <span className="effort-model">
             {/* Auto picks the model: no model line, just the chevron */}
@@ -139,6 +149,15 @@ export function EffortPanel(p: EffortPanelProps) {
         </div>
       ) : (
         !p.auto && p.noEffort && <div className="hp-no-effort">{p.noEffort}</div>
+      )}
+      {p.onAutomatic && efforts.length > 0 && (
+        <button type="button" className="menu-item has-desc hp-effort-auto" aria-pressed={automatic} onClick={p.onAutomatic}>
+          <span className="menu-label">
+            <span className="menu-title">Automatic</span>
+            <span className="menu-desc">Follows the model's default effort</span>
+          </span>
+          <span className="menu-check">{automatic ? <Check size={15} strokeWidth={2} /> : null}</span>
+        </button>
       )}
       {!p.auto && p.children}
     </div>

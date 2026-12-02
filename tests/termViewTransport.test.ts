@@ -92,11 +92,17 @@ test('a shared package log is read-only, and changing that view option never res
   const term = terms.at(-1)!;
   assert.equal(term.options.disableStdin, true);
   assert.equal(term.options.cursorBlink, false);
+  // an ended terminal looks ended: its cursor is hidden, also when the window isn't focused
+  assert.equal(term.options.cursorInactiveStyle, 'none');
+  assert.deepEqual(term.written, ['\x1b[?25l']);
   assert.equal(r.host.querySelector('[role=log]')?.getAttribute('aria-label'), 'Command output');
   term.data!('discarded');
   assert.deepEqual(seen, [['open']]);
   await r.rerender(createElement(TermView, { ...props, readOnly: false }));
   assert.equal(term.options.disableStdin, false);
+  assert.equal(term.options.cursorInactiveStyle, 'outline');
+  // taking input again shows the cursor again
+  assert.deepEqual(term.written, ['\x1b[?25l', '\x1b[?25h']);
   term.data!('accepted');
   assert.deepEqual(seen, [['open'], ['write', 'accepted']]);
   await r.unmount();

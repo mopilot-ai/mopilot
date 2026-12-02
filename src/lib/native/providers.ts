@@ -38,6 +38,10 @@ export interface ProviderRow {
   removable: boolean;
   /** its place among the providers the harness lists first, null when it is not one of them */
   popular: number | null;
+  /** how a connected provider is connected: a key, a browser sign-in, or otherwise (its environment or config); null when it is not connected */
+  via: 'key' | 'browser' | 'other' | null;
+  /** the last four characters of a key, null when none is held or it is too short to show them */
+  last4: string | null;
 }
 
 declare module '../native' {

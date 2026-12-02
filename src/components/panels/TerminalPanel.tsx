@@ -308,6 +308,7 @@ export function TermView({
   const ref = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
+  const wasReadOnly = useRef(false);
   const dark = useResolvedDark();
   const fontSize = useStore((s) => s.prefs.codeFontSize);
   // the latest handler: callers pass a new one each render
@@ -386,8 +387,14 @@ export function TermView({
   });
 
   useEffect(() => {
-    termRef.current!.options.disableStdin = readOnly;
-    termRef.current!.options.cursorBlink = !readOnly;
+    const term = termRef.current!;
+    term.options.disableStdin = readOnly;
+    term.options.cursorBlink = !readOnly;
+    term.options.cursorInactiveStyle = readOnly ? 'none' : 'outline';
+    // a terminal that takes no input looks ended: no cursor; one that takes input again shows it (a program hides its own)
+    if (readOnly) term.write('\x1b[?25l');
+    else if (wasReadOnly.current) term.write('\x1b[?25h');
+    wasReadOnly.current = readOnly;
   }, [readOnly]);
   useEffect(() => {
     if (termRef.current) termRef.current.options.theme = termTheme(dark);

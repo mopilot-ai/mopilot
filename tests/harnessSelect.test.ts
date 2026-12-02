@@ -478,11 +478,11 @@ test('useEffectiveSelection for Codex: explicit picks win; Automatic follows rec
   fx.state.chatConfig.cx = {};
   fx.state.runtime.cx = { settings: { model: 'mini', effort: 'low' } };
   r = sel.useEffectiveSelection('codex', 'cx');
-  assert.deepEqual([r.modelId, r.effort], ['gpt-5', 'low']);
+  assert.deepEqual([r.modelId, r.effort], ['gpt-5', 'high']);
   fx.state.runtime.cx = { settings: null };
   fx.state.config = { model: 'mini', model_reasoning_effort: 'minimal', service_tier: 'priority' };
   r = sel.useEffectiveSelection('codex', 'cx');
-  assert.deepEqual([r.modelId, r.effort, r.tier], ['gpt-5', 'minimal', 'priority']);
+  assert.deepEqual([r.modelId, r.effort, r.tier], ['gpt-5', 'high', 'priority']);
   // nothing known at all
   fx.state.config = null;
   fx.state.models = [];

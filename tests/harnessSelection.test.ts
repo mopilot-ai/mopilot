@@ -337,12 +337,12 @@ test("a message sent in a Claude chat makes its own model and effort Claude's ne
   state.runtime.claude.settings = { model: 'opus', effort: null };
   rememberChatSelection('claude');
   assert.deepEqual(state.prefs.claudeSelection, { model: 'opus', effort: 'medium', fast: false });
-  // an effort it saved as none: the default's effort, as a pick there would keep
+  // an effort it saved as none is Automatic: new chats start Automatic too
   reset();
   state.runtime.claude.settings = { model: 'opus', effort: null };
   state.chatConfig.claude = { effort: null };
   rememberChatSelection('claude');
-  assert.deepEqual(state.prefs.claudeSelection, { model: 'opus', effort: 'medium', fast: false });
+  assert.deepEqual(state.prefs.claudeSelection, { model: 'opus', effort: null, fast: false });
 });
 
 test("a Claude chat with nothing of its own, on MoMo's brain, or about to switch leaves the defaults alone", () => {

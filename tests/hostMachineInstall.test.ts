@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createMachineInstall, EXPIRE_MS } = require('../electron/host/machineInstall.cjs');
+import { useFakeClock } from './support/ports/clock.ts';
 
 const until = async (fn: () => any, ms = 4000) => {
   const end = Date.now() + ms;
@@ -160,7 +161,7 @@ test('W: an older Host says to update it; an unreachable machine or no Host acce
   assert.equal(blank.installs.status('ssh:box', 'codex').error, 'The machine did not answer.');
 });
 
-test('W: a Host that lost the install, misses in a row, and the deadline each end it; one miss is forgiven', async () => {
+test('W: a Host that lost the install, or misses in a row, ends it; one miss is forgiven', async () => {
   const lost = world({ answers: [null] });
   lost.installs.start('ssh:box', 'codex');
   await until(() => lost.installs.status('ssh:box', 'codex').state === 'failed');
@@ -173,19 +174,25 @@ test('W: a Host that lost the install, misses in a row, and the deadline each en
   gone.installs.start('ssh:box', 'codex');
   await until(() => gone.installs.status('ssh:box', 'codex').state === 'unreachable');
   assert.equal(gone.installs.status('ssh:box', 'codex').error, 'gone');
+});
+
+test('W: an install that runs past the deadline is stopped; waiting behind another install does not count against it', async (t) => {
+  // the deadline is read from the clock port, so it is a fake one the test moves: a slow runner cannot make a poll "late"
+  const clock = useFakeClock(t);
+  const pump = (fn: () => any) => until(() => (clock.advance(1), fn()));
   const stuck = world({ answers: [{ state: 'running', line: 'Installing Codex…' }], expireMs: 30 });
   stuck.installs.start('ssh:box', 'codex');
-  await until(() => stuck.installs.status('ssh:box', 'codex').state === 'failed');
+  await pump(() => stuck.installs.status('ssh:box', 'codex').state === 'failed');
   assert.equal(stuck.installs.status('ssh:box', 'codex').error, 'The install took too long and was stopped.');
   assert.ok(
     stuck.calls.some((c) => c.method === 'installCancel'),
     'the machine is told to stop it',
   );
-  // waiting behind another install does not count against the deadline
+  // 60 polls (60 ms of the clock) behind another install, twice the deadline, and it still goes on to its end
   const behind = world({ answers: [...Array(60).fill({ state: 'queued', line: '' }), { state: 'done' }], expireMs: 30 });
   behind.installs.start('ssh:box', 'codex');
-  // wait for the end, not for "no longer queued": the state is 'running' between the queue and the machine's 'done', and a slow runner can read it there
-  await until(() => behind.installs.status('ssh:box', 'codex').state === 'installed');
+  // wait for the end, not for "no longer queued": the state is 'running' between the queue and the machine's 'done'
+  await pump(() => behind.installs.status('ssh:box', 'codex').state === 'installed');
   assert.ok(EXPIRE_MS > 20 * 60_000, 'the app waits for one install queued behind another');
 });
 

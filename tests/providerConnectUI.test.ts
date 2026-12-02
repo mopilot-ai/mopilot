@@ -1,5 +1,5 @@
 // A harness's providers in Settings (src/components/harness/basic/ProviderConnect.tsx, AddProviderDialog.tsx) and the models its
-// server lists (src/session/harness/providerModels.ts): "Models from" names what works now, Add provider lists every provider with one
+// server lists (src/session/harness/providerModels.ts): the Account section names what works now, Add provider lists every provider with one
 // Connect (a browser sign-in, or a key in its own row), a failure says so once, and a listed model's free flag and window come from
 // the harness's data, not from its name.
 import { test } from 'node:test';
@@ -56,6 +56,8 @@ const row = (id: string, name: string, connected: boolean, kinds: ('key' | 'brow
   builtin: false,
   removable: true,
   popular: null,
+  via: null,
+  last4: null,
   ...over,
 });
 const free = row('opencode', 'OpenCode Zen', true, ['key'], { models: 8, builtin: true, removable: false });
@@ -72,7 +74,7 @@ const submit = (form: HTMLFormElement) =>
 const dialog = () => document.querySelector('.dialog') as HTMLElement;
 const dbutton = (text: string, within = '') => button(dialog(), text, within);
 const open = async (host: HTMLElement) => {
-  await click(button(host, '+ Add provider'));
+  await click(host.querySelector('.acct-add'));
   await until('the dialog', () => !!document.querySelector('.dialog'));
 };
 const mount = () => (
@@ -80,44 +82,50 @@ const mount = () => (
   render(h(ProviderConnect, { harness: 'opencode', label: 'opencode' }))
 );
 
-test('Models from lists the free provider with its model count and each connected one with Remove; nothing else', async (t) => {
+test('the Account section lists the free provider and each connected one as account rows, with Add provider last; nothing else', async (t) => {
   useFakeNative(t, { providers });
   ctl.calls = [];
   ctl.fail = null;
-  ctl.models = [
-    { id: 'opencode/pickle', name: 'Pickle', providerId: 'opencode', free: true },
-    { id: 'opencode/paid', name: 'Paid', providerId: 'opencode', free: false },
+  ctl.rows = [
+    row('anthropic', 'Anthropic', true, ['key'], { via: 'key', last4: 'a91f', models: 20 }),
+    row('github-copilot', 'GitHub Copilot', true, ['browser'], { via: 'browser', models: 34 }),
+    row('zed', 'Zed', true, ['key'], { via: 'key', models: 1 }),
+    row('openai', 'OpenAI', false, ['browser', 'key']),
+    { ...free, models: 11 },
   ];
-  store.setState({ basicHarnesses: [{ id: 'opencode', providerConnect: true }] });
-  ctl.rows = [row('anthropic', 'Anthropic', true, ['key']), row('openai', 'OpenAI', false, ['browser', 'key']), free];
   const v = await mount();
-  await until('the rows', () => v.host.querySelectorAll('[data-provider]').length === 2);
-  assert.equal(v.host.querySelector('h2')!.textContent, 'Models from');
-  assert.match(v.host.querySelector('[data-provider=opencode]')!.textContent!, /^opencode Free8 models/);
+  await until('the rows', () => v.host.querySelectorAll('[data-provider]').length === 4);
+  assert.equal(v.host.querySelector('h2')!.textContent, 'Account');
+  const text = (id: string) => [
+    id,
+    v.host.querySelector(`[data-provider=${id}] .acct-card-name`)!.textContent,
+    v.host.querySelector(`[data-provider=${id}] .acct-card-sub`)!.textContent,
+  ];
+  assert.deepEqual(text('opencode'), ['opencode', 'opencode Free', '11 models']);
+  assert.deepEqual(text('anthropic'), ['anthropic', 'Anthropic', 'API key ····a91f · 20 models']);
+  assert.deepEqual(
+    text('github-copilot'),
+    ['github-copilot', 'GitHub Copilot', '34 models'],
+    'a browser sign-in: its name, no account line',
+  );
+  assert.deepEqual(text('zed'), ['zed', 'Zed', 'API key · 1 model'], 'a key with no end to show says only that it is a key');
   assert.equal(
     v.host.querySelector('[data-provider=opencode] [data-icon]')!.getAttribute('data-icon'),
     'opencode',
     'the free row wears the harness mark',
   );
-  assert.match(
-    v.host.querySelector('[data-provider=anthropic]')!.textContent!,
-    /^AAnthropic3 models/,
-    'a monogram, then the name and its model count',
-  );
-  assert.equal(
-    v.host.querySelector('.settings-group-head button')!.textContent,
-    '+ Add provider',
-    'Add provider sits in the section header',
-  );
+  assert.equal(v.host.querySelector('[data-provider=anthropic] .provider-avatar .provider-monogram')!.textContent, 'A');
   assert.equal(v.host.querySelector('[data-provider=openai]'), null, 'a provider not connected is not a source');
   assert.ok(button(v.host, 'Remove', '[data-provider=anthropic]'));
   assert.equal(button(v.host, 'Remove', '[data-provider=opencode]'), undefined, 'its own free provider is not removed');
-  // the free row opens to the free models
-  await until('the models', () => ctl.calls.some((c) => c[0] === 'catalog'));
-  await click(v.host.querySelector('[data-provider=opencode] .settings-row'));
-  await until('the names', () => v.host.querySelector('.provider-models')?.textContent === 'Pickle');
-  await click(v.host.querySelector('[data-provider=opencode] .settings-row'));
+  // the rows are static: no chevron, no expansion, no model names
+  assert.equal(v.host.querySelector('.provider-chevron, .provider-models'), null);
+  await click(v.host.querySelector('[data-provider=opencode]'));
   assert.equal(v.host.querySelector('.provider-models'), null);
+  // Add provider is the last row of the section, as Claude Code's add row is, not a header button
+  const card = v.host.querySelector('.settings-card')!;
+  assert.equal(card.lastElementChild!.className, 'acct-add');
+  assert.equal(v.host.querySelector('.settings-group-head button'), null);
   await v.unmount();
 });
 
@@ -154,7 +162,7 @@ test('a failed listing says so; a harness listing nothing shows only Add provide
   const bad = await mount();
   await until('the alert', () => !!bad.host.querySelector('[role=alert]'));
   assert.equal(bad.host.querySelectorAll('[data-provider]').length, 0);
-  assert.ok(button(bad.host, '+ Add provider'));
+  assert.equal(bad.host.querySelector('.acct-add')!.textContent!.trim(), 'Add provider');
   await bad.unmount();
   ctl.fail = null;
 });

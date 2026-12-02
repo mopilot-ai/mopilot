@@ -288,6 +288,7 @@ details.step::before { display: none; }
 .menu-item.effort-title { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 8px; }
 .menu-item.effort-title .effort-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .menu-item.effort-title .effort-model { min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-account { margin-top: 4px; padding: 8px 10px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .menu-item.effort-title .effort-model::after { content: ' ›'; }
 .menu-item.hp-back { color: var(--muted); font-weight: 600; }
 .menu .hp-note { display: block; padding: 4px 8px 6px; color: var(--muted); font-size: 11px; }

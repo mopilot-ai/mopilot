@@ -15,6 +15,11 @@ the [harness matrix](harness-matrix.md#terminal-tier).
   text (`TerminalLaunch`, saved in its record). Editing or removing the preset or command later does not change a
   chat that already exists. A user command runs through the login shell (`-lc`, or PowerShell `-Command` on Windows),
   so it gets the shell's PATH, aliases and quoting.
+- **Account.** An agent MoPilot also runs as a chat starts on the account picked for it in MoPilot, the same one a chat
+  on that harness uses (`electron/app/ipc/terminalChats.cjs` `accountEnv`). Claude Code gets the config folder of the
+  chosen login (`CLAUDE_CONFIG_DIR`), or the key or gateway it bills when one is set. Codex gets the chosen login's
+  `CODEX_HOME`. Other agents have no MoPilot account and sign in on their own. A failure to read the account starts the
+  agent on its own login.
 - **Ownership.** Main owns the pty (`electron/harness/terminal/chats.cjs`). It outlives any window, and every window
   attaches to the same one through `terminalChats:*` IPC. A view replays the kept output, then takes each later chunk
   exactly once, using the output length every data event carries (`src/session/harness/terminal.ts`
@@ -51,9 +56,15 @@ the [harness matrix](harness-matrix.md#terminal-tier).
   draft's folder, project or worktree and starts its agent at once. A terminal chat needs no first message, and it
   refuses a machine or a temporary draft, saying why.
 - **Restart.** After MoPilot restarts, a terminal chat shows its saved scrollback and reads Not running. Nothing starts
-  by itself. Start again runs the same launch. When the hooks named the agent's own session, Resume session is offered
-  beside it and reopens the session named last (`claude --resume <id>`, `codex resume <id>`). The resume arguments are
-  built at each start and never saved over the launch.
+  by itself. Start again runs the same launch, signed in as a new run is.
+- **Resume.** Resume leads the choices only when the agent still has the conversation (`resumable`): Claude Code's
+  transcript is in a project folder of the config folder it runs with, Codex's rollout is under its home
+  (`electron/harness/terminal/sessions.cjs`). The conversation is the one the agent printed on its way out
+  (`claude --resume <id>`, `codex resume <id>`), else the session its hooks named; a session the hooks named at start is
+  no conversation until its first turn. The resume arguments are built at each start and never saved over the launch.
+  Start over then begins a new conversation. A resume that fails within seconds starts a new conversation in the same
+  terminal at once, with the failure cleared from the screen.
+- **Ended.** A terminal whose process ended takes no input and shows no cursor; only the header's choices act.
 - **Quit.** Quitting saves each running terminal's scrollback and exit record synchronously, then ends its process.
   A scrollback save that is still in flight when its chat is deleted does not recreate the folder.
 - **Archive and delete.** Archive ends the agent's process and keeps the scrollback for Unarchive. Deleting the chat

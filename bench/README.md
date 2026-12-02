@@ -301,6 +301,9 @@ fixtures are local pages, so no real account or site is involved.
 3. Start the MoPilot instances in the background with their own user data. The `claude` and `switch` cells use port
    9371, the `codex` cell 9372, and the ACP cells 9373 (`CELLS` in `lib/edge.mjs`):
    `SAGE_E2E_BACKGROUND=1 MOPILOT_BENCH_ATTENDED=1 MOPILOT_FLAGS=native.claude.chrome=0 MOPILOT_USER_DATA=/tmp/mpE1 MOPILOT_CHROME_RELAY_USER_DATA_DIR=/tmp/mpE1-chrome MOPILOT_CHROME_RELAY_EXECUTABLE=$PWD/bench/scratch-chrome.mjs MOPILOT_SCRATCH_CHROME_EXTENSION=$PWD/electron/chrome-extension npx electron . --remote-debugging-port=9371`.
+   Add `MOPILOT_CHROME_NATIVE_HOST=1` for browser use: without it an unpackaged instance writes no native-messaging host
+   into that profile, and the extension's page says "MoPilot isn't set up on this computer" and never pairs. The first
+   pairing then raises "Allow Chrome to connect?" in the instance; the operator answers Allow once per data folder.
    The two Chrome variables give a Chrome the instance starts its own profile, through a wrapper that refuses any start
    without one: the VM's default Chrome profile is a real, signed-in one. Choose Full access in each.
    `MOPILOT_SCRATCH_CHROME_EXTENSION` has the wrapper load MoPilot's extension from that folder into every Chrome it

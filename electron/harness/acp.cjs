@@ -21,7 +21,7 @@ const { authenticate, loginAgent, signInNeeded, planOf } = require('./acp/signin
 const { listChats, searchChats, lastSession } = require('./acp/history.cjs');
 const { searchScans } = require('../platform/searchScans.cjs');
 const { register } = require('./acp/ipc.cjs');
-const { applySettings, catalogOf } = require('./acp/settings.cjs');
+const { applySettings, catalogOf, announceSession } = require('./acp/settings.cjs');
 const { recordSessionUpdate } = require('./acp/sessionUpdates.cjs');
 const { AcpTitleSessions } = require('./acp/titleSessions.cjs');
 const { renameTitle } = require('./acp/rename.cjs');
@@ -47,6 +47,7 @@ const { prepareSessionTools, releasePlugins } = require('./acpSessionTools.cjs')
 const { audioEnd, audioHistory } = require('./acp/audio.cjs');
 const hooks = require('./acp/quirkHooks.cjs');
 const { unattended } = require('./acp/unattended.cjs');
+const { runEnd, clearRunTimers, stopRun } = require('./acp/providerErrors.cjs');
 
 class AcpHost extends EventEmitter {
   /**
@@ -304,7 +305,7 @@ class AcpHost extends EventEmitter {
       note = [note, `${this.label(chat.harness)} didn't take ${failed.join(', ')}; it keeps its own`].filter(Boolean).join(' · ');
     // quirks' anchors per mode (readOnly, ask, auto, full) for the computer-use authorization table
     const anchors = this.quirksOf(chat.harness)?.anchors ?? {};
-    this.emitEvent({ key: chat.key, kind: 'session', sessionId: chat.sessionId, caps, note, anchors, fresh, ...chat.state });
+    announceSession(this, chat, { sessionId: chat.sessionId, caps, note, anchors, fresh });
     return chat;
   }
 
@@ -340,11 +341,10 @@ class AcpHost extends EventEmitter {
   finish(chat, stopReason, error, run = chat.prompting, { forced = false, usage = undefined } = {}) {
     if (!run || chat.prompting !== run) return;
     chat.prompting = null;
-    for (const t of run.escalation ?? []) clock.clearTimeout(t);
-    // a cancelled prompt may answer with an error; it was still a cancel (unless the agent never stopped)
-    const cancel = run.cancelled && !forced;
-    const reason = cancel ? 'cancelled' : (stopReason ?? 'error');
-    const why = audioEnd(this, chat, run, reason, cancel ? null : error);
+    clearRunTimers(run);
+    // a cancelled prompt may answer with an error; it was still a cancel (unless the agent never stopped or its limit stopped it)
+    const { reason, error: said, cancel } = runEnd(run, stopReason, error, forced);
+    const why = audioEnd(this, chat, run, reason, said);
     this.items.append(chat.key, { t: 'end', turnId: run.turnId, stopReason: reason, ...why, at: this.now() });
     // a finished turn is on disk now, not at the next batch
     void this.items.flush?.(chat.key);
@@ -376,7 +376,7 @@ class AcpHost extends EventEmitter {
     if (!chat?.sessionId || !chat.agent) return false;
     const run = chat.prompting;
     if (run) {
-      run.cancelled = true;
+      stopRun(run);
       if (!run.escalation) this.escalate(chat, run);
     }
     this.cancelPermissions(key);
@@ -521,8 +521,8 @@ class AcpHost extends EventEmitter {
     const configOptions = Array.isArray(res?.configOptions)
       ? res.configOptions
       : (chat.state?.configOptions ?? []).map((o) => (o.id === configId ? { ...o, currentValue: value } : o));
-    chat.state = { ...chat.state, configOptions };
-    this.emitEvent({ key, kind: 'state', state: { configOptions } });
+    chat.state = { ...chat.state, configOptions, automatic: (chat.state?.automatic ?? []).filter((id) => id !== configId) };
+    this.emitEvent({ key, kind: 'state', state: { configOptions, automatic: chat.state.automatic } });
     this.items.append(key, { t: 'config', configId, value, at: this.now() });
   }
 
@@ -601,7 +601,7 @@ class AcpHost extends EventEmitter {
     if (run) {
       // its turn ends with the chat: a late answer to the prompt writes nothing (a deleted transcript stays deleted)
       chat.prompting = null;
-      for (const t of run.escalation ?? []) clock.clearTimeout(t);
+      clearRunTimers(run);
       // the agent stops working for a chat that is gone (session/close alone is optional for an agent)
       if (chat.sessionId) chat.agent.notify('session/cancel', { sessionId: chat.sessionId });
       // the controller and the windows see the turn end (as a Stop), so nothing waits on a chat that is gone

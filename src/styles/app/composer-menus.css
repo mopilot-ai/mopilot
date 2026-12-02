@@ -231,6 +231,11 @@
   background: var(--row-hover);
 }
 .effort-name {
+  /* one line ("Automatic · Extra high" included): the head keeps its height, so the slider never covers the title */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: var(--fs-chat);
   line-height: 1.43;
   font-weight: 500;

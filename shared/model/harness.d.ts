@@ -362,6 +362,7 @@ export interface PendingSwitch {
   account?: string | null;
   automaticAccount?: boolean; // explicitly clear a prior account pin when switching
   config?: Record<string, unknown>; // a basic harness's model picked with the switch, set on its session once it opens
+  billing?: string; // an automatic usage-limit switch: how the target's login is billed, said in its divider
 }
 
 /** A basic harness and its runtime admission. */

@@ -1,26 +1,21 @@
-/* A harness's provider lists in Settings: the sources under "Models from" and the Add provider dialog's rows. */
-.provider-source {
-  display: contents;
+/* A harness's provider lists in Settings: the account rows of the sources that work now and the Add provider dialog's rows. */
+/* a source's avatar: the 36px column an account's avatar takes on Claude Code's page, holding a 20px logo */
+.provider-avatar {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(var(--ink), 0.06);
 }
-/* the wrapper makes each row the last of its own: the hairline between sources stays */
-.provider-source .settings-row:last-child::after {
-  display: block;
+/* sources and Add provider stack in one card, a hairline between */
+.settings-card > .acct-card + .acct-card,
+.settings-card > .acct-card + .acct-add {
+  border-top: 0.5px solid var(--hairline-strong);
 }
-.provider-chevron {
-  color: var(--text-3);
-  transform: rotate(-90deg);
-}
-.provider-chevron.open {
-  transform: none;
-}
-.provider-models {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 0 0 14px;
-  color: var(--text-2);
-  font-size: var(--fs-ui);
-}
+
 .provider-search {
   width: 100%;
   box-sizing: border-box;
@@ -85,11 +80,6 @@
 .settings-card > .provider-connect-error {
   padding: 8px 0;
 }
-.provider-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
 .provider-logo {
   flex: none;
   border-radius: 5px;
@@ -102,9 +92,6 @@
   background: rgba(var(--ink), 0.08);
   color: var(--text-2);
   font-weight: 600;
-}
-.provider-source .settings-row-desc {
-  padding-left: 30px;
 }
 .provider-item.after-popular {
   border-top: 0.5px solid var(--card-border);

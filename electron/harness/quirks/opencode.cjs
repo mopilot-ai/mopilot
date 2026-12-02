@@ -74,7 +74,7 @@ module.exports = {
   // AGENTS.md, with CLAUDE.md as the project fallback; the user-level file is ~/.config/opencode/AGENTS.md
   instructionsFiles: ['AGENTS.md', '~/.config/opencode/AGENTS.md'],
   // the MCP servers in the user's own opencode settings, and the layer over them that turns some off for MoPilot's process only (#1575; electron/harness/acp/ownMcp.cjs)
-  mcp: { servers: (env) => opencodeServers(env), off: (names) => opencodeLayer(CONFIG, names) },
+  mcp: { servers: (env, cwd) => opencodeServers(env, undefined, cwd), off: (names) => opencodeLayer(CONFIG, names) },
   // MoMo's chats: a process of their own with opencode's own tools, instructions and settings off (#2278)
   isolation: opencodeIsolation,
 };

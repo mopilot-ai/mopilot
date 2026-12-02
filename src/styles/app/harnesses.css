@@ -406,9 +406,16 @@ button.hp-back.kbd-active {
   justify-content: space-between;
   gap: 8px;
 }
-.model-free {
+.model-free,
+.model-tag {
   margin-left: 6px;
   vertical-align: 1px;
+}
+.acp-model-group {
+  padding-top: 8px;
+}
+.acp-model-group:first-child {
+  padding-top: 4px;
 }
 .model-free-tag {
   color: var(--text-2);

@@ -57,6 +57,7 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
     'Apply code review fixes automatically',
     'Resume after quota resets',
     'Switch harness at a usage limit',
+    'Automatic switching may use',
     'Follow-up behavior: Queue or Steer',
     'Notifications',
     'Notification quiet hours',
@@ -137,7 +138,7 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
     'Goose',
     'ACP',
     'MCP servers from its own settings',
-    'Load MCP servers',
+    'Per-server MCP switches',
   ],
   computer: [
     'Computer control',

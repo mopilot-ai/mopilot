@@ -257,3 +257,62 @@ test('the panel transport admits explicit Automatic and still refuses a missing 
   assert.equal(replies[0].result.chosen, true);
   assert.ok(replies[1].error);
 });
+
+for (const harness of ['codex', 'claude'])
+  test(`${harness}: the side panel names Automatic effort with its level and offers it beside the levels`, async () => {
+    const w = world(harness);
+    await w.panel.load({ chatId: 'chat' });
+    assert.equal(w.panel.now?.automaticEffort, true);
+    assert.equal(w.panel.now?.effort, 'high');
+    const name = () => w.els['model-rows'].children[0].children[0].textContent;
+    assert.equal(name(), 'Automatic · High');
+    const checked = (label: string) =>
+      w.els['model-rows'].children.find((r: any) => r.attrs.role === 'menuitemradio' && r.children[0]?.textContent === label)?.attrs[
+        'aria-checked'
+      ];
+    assert.deepEqual([checked('Automatic'), checked('High')], ['true', 'false']);
+  });
+
+test('codex: a level picked in the side panel pins it, Automatic unpins it, and a model picked after keeps it Automatic', async () => {
+  const w = world('codex');
+  w.live.patchPrefs({ model: null });
+  await w.panel.load({ harness: 'codex' });
+  await w.click('High');
+  assert.deepEqual(w.requests.at(-1), ['choose', { harness: 'codex', model: null, effort: 'high' }]);
+  assert.deepEqual([w.panel.now?.automaticEffort, w.panel.pick], [false, { model: null, effort: 'high' }]);
+  await w.click('Automatic');
+  assert.deepEqual(w.requests.at(-1), ['choose', { harness: 'codex', model: null, effort: null }]);
+  assert.equal(w.prefs().effort, null);
+  assert.deepEqual([w.panel.now?.automaticEffort, w.panel.now?.effort, w.panel.pick], [true, 'high', { model: null }]);
+  w.panel.view = 'list';
+  w.panel.render();
+  await w.click('Old');
+  assert.deepEqual(w.requests.at(-1), ['choose', { harness: 'codex', model: 'old', effort: null }]);
+  assert.deepEqual([w.panel.now?.automaticEffort, w.panel.now?.effort], [true, null]);
+  // the chat's own Automatic is read back from its saved null, a pin from its saved level
+  w.record.meta.config = { model: null, effort: null };
+  assert.equal((await w.menus.options({ chatId: 'chat' })).automaticEffort, true);
+  w.record.meta.config = { model: null, effort: 'high' };
+  assert.deepEqual(
+    [(await w.menus.options({ chatId: 'chat' })).automaticEffort, (await w.menus.options({ chatId: 'chat' })).effort],
+    [false, 'high'],
+  );
+});
+
+test('the side panel names Automatic alone while the level it runs at is unknown', async () => {
+  const w = world('codex');
+  await w.panel.load({ chatId: 'chat' });
+  w.panel.now = { ...(w.panel.now as any), effort: null };
+  w.panel.render();
+  assert.equal(w.els['model-rows'].children[0].children[0].textContent, 'Automatic');
+});
+
+test('codex: Automatic effort picked in the side panel on a pinned model keeps that model', async () => {
+  const w = world('codex');
+  w.live.patchPrefs({ model: 'new', effort: 'high' });
+  await w.panel.load({ harness: 'codex' });
+  assert.deepEqual([w.panel.now?.automatic, w.panel.now?.automaticEffort], [false, false]);
+  await w.click('Automatic');
+  assert.deepEqual(w.requests.at(-1), ['choose', { harness: 'codex', model: 'new', effort: null }]);
+  assert.deepEqual(w.panel.pick, { model: 'new' });
+});

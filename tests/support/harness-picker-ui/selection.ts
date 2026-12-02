@@ -426,12 +426,19 @@ export function registerSelection() {
     await openHarnesses();
     await click(item('New'));
     assert.deepEqual(defined(last('selection'))[2], { model: 'new', effort: 'high', fast: false });
-    // another harness: its default effort, and this draft starts on it (the saved default stays)
+    // another harness: its own choice decides. Pinned there, the level stays where the model has it; Automatic there
+    // stays Automatic. This draft starts on it (the saved default stays)
     fx.sel = { ...fx.sel, tier: null, effort: null };
+    fx.selFor = { claude: { model: null, effort: 'low' } };
     await openHarnesses();
     await mouse(row('Claude Code'), 'mousemove');
     await click(item('Old'));
-    assert.deepEqual(last('selection'), ['selection', 'claude', { model: 'old', effort: 'high', fast: false }, null]);
+    assert.deepEqual(last('selection'), ['selection', 'claude', { model: 'old', effort: 'low', fast: false }, null]);
+    fx.selFor = { claude: { model: null, effort: null } };
+    await openHarnesses();
+    await mouse(row('Claude Code'), 'mousemove');
+    await click(item('Old'));
+    assert.deepEqual(last('selection'), ['selection', 'claude', { model: 'old', effort: null, fast: false }, null]);
     assert.deepEqual(last('pick'), ['pick', 'claude']);
     assert.equal(last('prefs'), undefined);
     // a basic default that can't run now (new chats start on Codex meanwhile): a Codex model leaves it alone (#1293)

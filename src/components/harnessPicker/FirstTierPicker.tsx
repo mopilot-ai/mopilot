@@ -17,6 +17,7 @@ import { SwitchSheet } from './SwitchSheet';
 import {
   canPinChats,
   composerSelect,
+  selectionFor,
   setSelection,
   useEffectiveSelection,
   useHarnessAccounts,
@@ -32,7 +33,7 @@ import { PARTS } from '../harness/parts';
 import { BasicHarnessIcon, HarnessIcon } from './badges';
 import { BasicEffortPanel, BasicSwitch, useBasicView } from './BasicPanel';
 import { BasicFlyout, BasicHarnessRows, onIt, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
-import { chooseBasicConfig } from '../../session/acpControls';
+import { chooseBasicAutomatic, chooseBasicConfig } from '../../session/acpControls';
 import { isFirstTier, type HarnessKind } from '../../harness/adapter';
 import { TerminalRows } from '../terminalChat/TerminalRows';
 import { HarnessRow, AccountList, ModelList } from './rows';
@@ -66,7 +67,10 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   // ACP uses the same chat, with its native settings supplied when the session opens, and the model picked in its flyout set on it
   const [basicSheet, setBasicSheet] = useState<{ id: string; model: BasicModelPick | null } | null>(null);
   const bv = useBasicView(threadId, basic ?? '');
-  const { modelId, model, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(h, threadId);
+  const { modelId, model, efforts, effort, effortAutomatic, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(
+    h,
+    threadId,
+  );
   // a new chat's draft keeps what is picked here over Settings' fixed default (session/newChatStart.ts)
   const select = (patch: Parameters<typeof composerSelect>[1]) => composerSelect(h, patch, threadId);
   const allowAutomatic = useStore((s) => !threadId || !s.momoModels?.[threadId]);
@@ -120,8 +124,12 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   }, [l1.open, a.open]);
 
   const choose = (target: HarnessId, m: HarnessModel, mapped?: string | null) => {
-    const cur = target === h ? effort : null;
-    const eff = mapped !== undefined ? mapped : cur && m.efforts.includes(cur) ? cur : m.defaultEffort;
+    // on another harness its own choice decides: its pinned level, or Automatic
+    const there = target === h ? null : selectionFor(target);
+    const cur = there ? there.effort : effort;
+    // Automatic effort stays Automatic on the model picked (null: its own default), as an Automatic model stays unpinned
+    const keepAutomatic = allowAutomatic && (there ? !there.effort : effortAutomatic);
+    const eff = mapped !== undefined ? mapped : keepAutomatic ? null : cur && m.efforts.includes(cur) ? cur : m.defaultEffort;
     // Fast (or a tier) stays only where the new model offers it
     const keepTier = target === h && tier ? !!m.tiers?.some((t) => t.id === tier) : m.fast;
     const patch = { model: m.id || null, effort: eff, ...(keepTier ? {} : { fast: false }) };
@@ -177,7 +185,9 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
     if (threadId && !onIt(threadId, b)) return setBasicSheet({ id: b, model });
     if (model) {
       endAuto();
-      void chooseBasicConfig(threadId, b, model.sel, model.configId, model.value);
+      // a null value is Automatic: the harness keeps its own model (offered only where the pick is this chat's or the new chat's)
+      if (model.value === null) void chooseBasicAutomatic(threadId, b, model.sel, model.configId);
+      else void chooseBasicConfig(threadId, b, model.sel, model.configId, model.value);
     } else if (!threadId) endGlobal();
     if (threadId) clearPendingSwitch(threadId);
     else pickNewChatHarness(`acp:${b}`);
@@ -221,7 +231,12 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
         {global ? <Sparkles size={14} /> : basic ? <BasicHarnessIcon id={basic} size={14} /> : <HarnessIcon h={h} size={14} />}
         {fast && !basic && <Zap size={13} className="fast-icon" fill="currentColor" />}
         <span className="model-name">{label}</span>
-        {shownEffort && <span className="model-effort">{basic ? shownEffort : effortLabel(shownEffort)}</span>}
+        {/* the harness's own model (Automatic) is marked as such: the effort chip would only crowd it */}
+        {basic && !autoMode && bv.automaticModel ? (
+          <span className="model-effort">Automatic</span>
+        ) : (
+          shownEffort && <span className="model-effort">{basic ? shownEffort : effortLabel(shownEffort)}</span>
+        )}
         <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!basic || (!!caps.provider && !caps.provider.firstParty)} />
         <ChevronDown size={13} strokeWidth={2} className="model-chevron" />
       </button>
@@ -255,8 +270,11 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             effort={autoMode ? null : effort}
             noEffort={autoMode ? 'Auto picks the effort for each message' : ''}
             onEffort={(e) => select({ effort: e })}
-            // only the effort, to the model's own default: the model and speed stay as chosen
-            onReset={() => select({ effort: model?.defaultEffort ?? null })}
+            // only the effort, to the model's own default: the model and speed stay as chosen. Where Automatic is offered the
+            // reset is Automatic, which keeps following the model's default; MoMo's brain names a level
+            onReset={() => select({ effort: allowAutomatic ? null : (model?.defaultEffort ?? null) })}
+            automatic={!autoMode && allowAutomatic && effortAutomatic}
+            onAutomatic={autoMode || !allowAutomatic ? undefined : () => select({ effort: null })}
             // the title row leads to the harness list, with each harness's models beside it
             onBack={l1.toggle}
             titleRef={l1.ref}
@@ -314,7 +332,6 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
           </MenuRow>
           {allowAutomatic && (
             <MenuRow
-              className="has-desc"
               role="menuitemradio"
               aria-checked={autoMode === 'global'}
               onClick={() => {
@@ -324,8 +341,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
               }}
             >
               <span className="menu-label">
-                <span className="menu-title">Auto (all harnesses)</span>
-                <span className="menu-desc">Picks the harness, model and effort for each message</span>
+                <span className="menu-title">Auto</span>
               </span>
               <span className="menu-check">{autoMode === 'global' ? <Check size={15} strokeWidth={2} /> : null}</span>
             </MenuRow>

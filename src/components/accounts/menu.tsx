@@ -19,6 +19,8 @@ import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/HarnessPicker';
 import { Check, Plus, AlertTriangle, Settings, SquarePen, UserRound } from '../ui/icons';
 import { chooseBasicConfig, useBasicSelection } from '../../session/acpControls';
 import { selectValues } from '../../../shared/acpMode.mjs';
+import { groupModelOptions, modelText } from '../../harness/modelLabel';
+import { useProviderModels } from '../../session/harness/providerModels';
 import { setAutoMode, useAutoMode } from '../../session/harness/autoRoute';
 
 import { AccountAvatar, accountAvatars } from './presentation';
@@ -164,20 +166,29 @@ function ReadyBasicMenu({ id, label, description }: { id: string; label: string;
   const isDefault = useStore((s) => savedDefaultHarness(s) === kind);
   // with Auto on for new chats no model is theirs to check, and one picked by hand ends Auto, as in the composer's picker
   const auto = useAutoMode(null);
+  const known = useProviderModels(id);
   const model = sel.options.find((o) => o.category === 'model' && o.type !== 'boolean');
   const values = model ? selectValues(model) : [];
-  const rows = values.map((v) => (
-    <MenuItem
-      key={String(v.value)}
-      checked={!auto && v.value === model!.currentValue}
-      onSelect={() => {
-        if (auto) setAutoMode(null, null);
-        void chooseBasicConfig(null, id, sel, model!.id, v.value).catch((e) => noteIgnored(`choose a ${label} model for new chats`, e));
-      }}
-    >
-      {v.name}
-    </MenuItem>
-  ));
+  const groups = groupModelOptions(values, label, known);
+  const rowOf = (v: { value: unknown; name: string }) => {
+    const value = String(v.value);
+    return (
+      <MenuItem
+        key={value}
+        checked={!auto && v.value === model!.currentValue}
+        onSelect={() => {
+          if (auto) setAutoMode(null, null);
+          void chooseBasicConfig(null, id, sel, model!.id, v.value).catch((e) => noteIgnored(`choose a ${label} model for new chats`, e));
+        }}
+      >
+        {modelText(v.name || value, label, known.get(value)?.free)}
+      </MenuItem>
+    );
+  };
+  const rows =
+    groups.length > 1
+      ? groups.flatMap((g) => [<MenuLabel key={`group:${g.key}`}>{g.label}</MenuLabel>, ...g.items.map(rowOf)])
+      : values.map(rowOf);
   return (
     <SubMenu
       icon={<BasicHarnessIcon id={id} size={15} />}

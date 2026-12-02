@@ -219,10 +219,10 @@ export function registerTurnsCases() {
     await t.host.setMode(KEY, 'ask2');
     assert.equal(t.host.chats.get(KEY).state.modes.currentModeId, 'ask2');
     await t.host.setConfigOption(KEY, 'model', 'b');
-    assert.deepEqual(t.events.at(-1).state, { configOptions: [{ id: 'model', currentValue: 'b' }] });
+    assert.deepEqual(t.events.at(-1).state, { configOptions: [{ id: 'model', currentValue: 'b' }], automatic: [] });
     // an answer without the options: the value it took is patched in and the windows hear it all the same
     await t.host.setConfigOption(KEY, 'level', 'x');
-    assert.deepEqual(t.events.at(-1).state, { configOptions: [{ id: 'model', currentValue: 'b' }] });
+    assert.deepEqual(t.events.at(-1).state, { configOptions: [{ id: 'model', currentValue: 'b' }], automatic: [] });
     t.host.chats.get(KEY).state.configOptions = [
       { id: 'model', currentValue: 'b' },
       { id: 'level', currentValue: 'y' },
@@ -231,7 +231,7 @@ export function registerTurnsCases() {
     assert.deepEqual(t.events.at(-1).state.configOptions[1], { id: 'level', currentValue: 'x' });
     t.host.chats.get(KEY).state = null;
     await t.host.setConfigOption(KEY, 'level', 'z');
-    assert.deepEqual(t.events.at(-1).state, { configOptions: [] });
+    assert.deepEqual(t.events.at(-1).state, { configOptions: [], automatic: [] });
     assert.deepEqual(
       (await t.items.readAsync(KEY)).filter((r: any) => r.t === 'config').map((r: any) => r.value),
       ['b', 'x', 'x', 'z'],

@@ -4,26 +4,39 @@
 /**
  * Usage-limit and quota errors as basic harnesses word them (Gemini CLI, Claude over ACP, opencode, Goose, Kimi...).
  * A basic harness signs in on its own and has no account pool, so nothing switches: the chat says so instead.
+ * These say the account is out until a reset or a top-up (opencode Zen's "5-hour usage limit reached", "Subscription
+ * quota exceeded", "You have reached your monthly spending limit"): a retry soon fails the same way.
  */
-const LIMIT_TEXT = [
+const HARD_LIMIT_TEXT = [
   /usage limit/i,
   /quota (was |has been )?(exceeded|exhausted|reached)/i,
   /exhausted (your|the) .*quota/i,
   /exceeded (your|the) current quota/i,
   /exceeded_current_quota/i,
-  /resource[_ ]exhausted/i,
-  /rate[ -]?limit(ed| exceeded| reached)?\b/i,
-  /too many requests/i,
   /hit (your|the) (usage |weekly |daily |monthly |session )?limit/i,
+  /spending limit/i,
   /credit balance is too low/i,
   /insufficient (credits|balance|quota)/i,
   /out of credits/i,
 ];
 
+/** A rate limit: also how a short burst limit reads (opencode Zen's per-key limit asks for a retry in 60s). */
+const RATE_LIMIT_TEXT = [/resource[_ ]exhausted/i, /rate[ -]?limit(ed| exceeded| reached)?\b/i, /too many requests/i];
+
 /** Whether a failed prompt's error text says the harness hit its usage limit. */
 export function isLimitError(text) {
+  return isHardLimitError(text) || matches(RATE_LIMIT_TEXT, text);
+}
+
+/** Whether a limit error says the account is out until a reset or a top-up, not only that it went too fast. */
+export function isHardLimitError(text) {
+  return matches(HARD_LIMIT_TEXT, text);
+}
+
+/** @param {RegExp[]} list @param {unknown} text */
+function matches(list, text) {
   const t = typeof text === 'string' ? text : '';
-  return !!t && LIMIT_TEXT.some((re) => re.test(t));
+  return !!t && list.some((re) => re.test(t));
 }
 
 /**
