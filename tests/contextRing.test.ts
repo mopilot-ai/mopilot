@@ -52,24 +52,26 @@ test('the tooltip says the share and tokens, then what to do: the breakdown, how
   assert.equal(contextTip({ used: 300, window: 200 }).used, '100%+ used');
 });
 
-test('a draft shows the ring once it has an agent and can explain the missing reading', async () => {
+test('a draft with no reading draws no ring, and one with a reading keeps it', async () => {
   reset();
   store.set({ runtime: {}, segments: {} });
   const r = await render(contextRing(null));
   assert.equal(r.host.querySelector('.context-ring'), null);
-  for (const selection of ['codex', 'claude', 'acp:kimi'] as const) {
+  for (const selection of ['codex', 'claude', 'acp:kimi', 'acp:antigravity'] as const) {
     await r.rerender(h(ContextRing, { threadId: null, selection }));
-    const ring = one(r.host, '.context-ring');
-    assert.equal(ring.getAttribute('aria-label'), 'Usage details');
-    assert.equal(ring.hasAttribute('data-empty'), true);
-    assert.equal(r.host.querySelector('.context-ring-fill'), null);
-    await act(() => ring.click());
-    assert.match(one(document.body, '.ctx-popover').textContent!, /No context usage reported yet/);
-    assert.equal(document.querySelector('.ctx-popover [role="meter"]'), null);
+    assert.equal(r.host.querySelector('.context-ring'), null);
   }
   await r.rerender(h(ContextRing, { threadId: null, selection: 'claude', momo: true }));
   assert.equal(r.host.querySelector('.context-ring'), null);
-  assert.deepEqual(ctx.asks, []);
+  await r.rerender(h(ContextRing, { threadId: 'chat-m', selection: 'claude', momo: true }));
+  assert.equal(r.host.querySelector('.context-ring'), null);
+  // a reading brings it back, and losing it again takes it away
+  ctx.newChatContext = { used: 1000, window: 200_000, autoCompactAt: null };
+  await r.rerender(h(ContextRing, { threadId: null, selection: 'acp:antigravity' }));
+  assert.ok(r.host.querySelector('.context-ring'));
+  ctx.newChatContext = null;
+  await r.rerender(h(ContextRing, { threadId: null, selection: 'acp:antigravity' }));
+  assert.equal(r.host.querySelector('.context-ring'), null);
   await r.unmount();
 });
 

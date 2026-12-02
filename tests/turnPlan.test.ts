@@ -49,6 +49,16 @@ test('with neither, an earlier turn’s own plan shows, stale once the user spok
   assert.deepEqual(boxPlan([older, earlier, turn('inProgress')], undefined, none)!.steps, steps);
 });
 
+test('a plan from before a harness switch is not the new harness’s: only the divider’s turn and later are looked at', () => {
+  const earlier = turn('completed', [user('a')], { explanation: null, steps });
+  const divider = turn('completed', [{ type: 'statusNote', kind: 'switch', id: 'd' }, user('b')]);
+  assert.equal(boxPlan([earlier, divider, turn('inProgress', [user('c')])], undefined, none), null);
+  // the new segment's own plan still shows, and a plan before an older divider with no later one is found as before
+  const own = turn('completed', [user('c')], { explanation: null, steps: done });
+  assert.deepEqual(boxPlan([earlier, divider, own, turn('inProgress', [user('d')])], undefined, none)!.steps, done);
+  assert.deepEqual(boxPlan([earlier, turn('inProgress', [user('b')])], undefined, none)!.steps, steps);
+});
+
 test('while a turn runs: a fresh plan spins while a step is open; a stale one is still, and goes once done', () => {
   assert.deepEqual(boxShows({ steps, stale: false }, 'inProgress', false), { spin: true });
   assert.deepEqual(boxShows({ steps: done, stale: false }, 'inProgress', false), { spin: false });

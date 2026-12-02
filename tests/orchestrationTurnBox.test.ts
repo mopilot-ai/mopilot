@@ -13,7 +13,7 @@ import { orchestration } from './support/orchestration-harness.ts';
 import { SESSION_BACKGROUND as BACKGROUND } from './support/orchestration-harness.ts';
 
 const require = createRequire(import.meta.url);
-const { recapOf, boxed, MAX_STEPS, RECAP_CHARS } = require('../electron/session/orchestration/turnBox.cjs');
+const { recapOf, boxed, dropListOnSwitch, MAX_STEPS, RECAP_CHARS } = require('../electron/session/orchestration/turnBox.cjs');
 const { OrchestrationJournal } = require('../electron/session/orchestration/journal.cjs');
 
 const code = (c: string) => (e: any) => e.code === c;
@@ -329,6 +329,21 @@ test('a plan from before the user’s message is carried through one turn: a tur
   // with the journal off nothing happens
   h.journal.startupError = 'journal_unavailable';
   h.orch.finished({ chatId: 'top', inputToken: 'pending-d', text: '', completed: true });
+});
+
+test('a harness switch drops the task list of the harness the chat left; a chat with none, or a journal that is off, is left alone', () => {
+  const h = orchestration();
+  h.userTurn();
+  h.orch.taskList('top', { items: [{ content: 'old', status: 'in_progress' }] });
+  dropListOnSwitch(h.orch, 'top');
+  assert.equal(h.journal.data.plans.top, undefined);
+  const before = h.journal.data;
+  dropListOnSwitch(h.orch, 'top');
+  dropListOnSwitch(undefined, 'top');
+  assert.equal(h.journal.data, before);
+  h.orch.taskList('top', { items: [{ content: 'new', status: 'pending' }] });
+  h.journal.startupError = 'journal_unavailable';
+  dropListOnSwitch(h.orch, 'top');
 });
 
 test('in MoMo’s chats an open plan is cleared as the next turn starts: the thread shows nothing of it (#4927)', () => {

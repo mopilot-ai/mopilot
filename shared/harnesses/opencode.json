@@ -13,6 +13,7 @@
       {
         "via": "script",
         "command": "curl -fsSL https://opencode.ai/install | bash",
+        "binDir": "~/.opencode/bin",
         "os": [
           "darwin",
           "linux"
@@ -49,7 +50,7 @@
   "runtimeQuirks": true,
   "acp": {
     "env": {
-      "OPENCODE_CONFIG_CONTENT": "{\"share\":\"disabled\",\"agent\":{\"mopilot-ask\":{\"mode\":\"primary\",\"description\":\"Asks before edits, commands and web fetches\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}},\"mopilot-full\":{\"mode\":\"primary\",\"description\":\"Edits, runs commands and fetches without asking\",\"permission\":{\"edit\":\"allow\",\"bash\":\"allow\",\"webfetch\":\"allow\",\"external_directory\":\"allow\"}}}}"
+      "OPENCODE_CONFIG_CONTENT": "{\"share\":\"disabled\",\"default_agent\":\"mopilot-ask\",\"agent\":{\"mopilot-ask\":{\"mode\":\"primary\",\"description\":\"Asks before edits, commands and web fetches\",\"permission\":{\"edit\":\"ask\",\"bash\":\"ask\",\"webfetch\":\"ask\"}},\"mopilot-full\":{\"mode\":\"primary\",\"description\":\"Edits, runs commands and fetches without asking\",\"permission\":{\"edit\":\"allow\",\"bash\":\"allow\",\"webfetch\":\"allow\",\"external_directory\":\"allow\"}}}}"
     },
     "privacyDefaults": [
       "session sharing (share: disabled)"

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { firstClassRowState, basicRowState } = await import('../src/harness/rowState.ts');
+const { firstClassRowState, basicRowState, basicWho } = await import('../src/harness/rowState.ts');
 
 const row = (p: any = {}) => ({ active: false, name: 'a@example.com', state: 'signed-in', account: { id: p.id ?? 'a' }, ...p });
 const view = (p: any = {}) => ({ label: 'Codex', phase: 'ready', active: null, accounts: [], error: null, ...p }) as any;
@@ -67,9 +67,20 @@ test('a ready first-class harness by its login: quiet, signed out again, or at i
   assert.equal(firstClassRowState(view({ active: limited, accounts: [limited, key] }), false).action?.label, 'Use Work key');
 });
 
+test("a ready basic harness's account line: email and plan, else its model sources, else nothing; never Signed in", () => {
+  const free = { providerName: 'OpenCode Zen', free: true };
+  const paid = (providerName: string) => ({ providerName, free: false });
+  const a = { label: 'Antigravity' };
+  assert.equal(basicWho({ ...a, email: 'me@x.com', plan: 'Antigravity Starter Quota' }, []), 'me@x.com · Starter');
+  assert.equal(basicWho({ ...a, plan: 'Antigravity Starter Quota' }, [free]), 'Starter');
+  assert.equal(basicWho({ label: 'opencode' }, [free, paid('Anthropic'), paid('Anthropic')]), 'Free · Anthropic');
+  assert.equal(basicWho({ label: 'opencode' }, [paid('A'), paid('B'), paid('C'), paid('D'), free]), 'Free · A · B · +2');
+  assert.equal(basicWho({ label: 'Kimi Code', email: null, plan: null }, []), undefined);
+});
+
 test('a basic harness by its admission: the same states, with its own sign-in or setup', () => {
   const b = (p: any) => basicRowState({ label: 'Kimi Code', reason: null, signsIn: true, state: 'admitted', ...p });
-  assert.deepEqual(b({}), { kind: 'ready', line: 'Signed in and billed by Kimi Code', action: null });
+  assert.deepEqual(b({}), { kind: 'ready', line: null, action: null });
   assert.equal(b({ state: 'checking' }).kind, 'checking');
   assert.equal(b({ state: 'missing' }).kind, 'missing');
   assert.deepEqual(b({ state: 'signin' }).action, { do: 'signin', label: 'Sign in to Kimi Code' });

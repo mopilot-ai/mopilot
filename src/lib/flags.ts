@@ -52,6 +52,7 @@ export type FlagKey =
   | 'data.legacyMirror'
   | 'shared.perf.probe'
   | 'momo.enabled'
+  | 'momo.hostLink'
   | 'superagent'
   | 'remote.enabled'
   | 'cli.enabled'

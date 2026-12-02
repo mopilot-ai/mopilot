@@ -33,11 +33,17 @@ export interface SwitchConfig {
 
 /**
  * Record the confirmed switch of `threadId` to `target` on `model` (and `account`, when one was picked; `config`, a basic
- * harness's model picked with it). `select` sets the target's model and effort the way the asking picker does.
+ * harness's model picked with it; `label`, the model it starts on when none is picked). `select` sets the target's model and effort the way the asking picker does.
  */
 export async function applySwitch(
   threadId: string,
-  { target, model, account, config }: { target: HarnessKind; model: HarnessModel; account?: string | null; config?: SwitchConfig | null },
+  {
+    target,
+    model,
+    account,
+    config,
+    label,
+  }: { target: HarnessKind; model: HarnessModel; account?: string | null; config?: SwitchConfig | null; label?: string },
   c: SwitchChoices,
   select: (effort: string | null) => void,
 ) {
@@ -98,7 +104,7 @@ export async function applySwitch(
     pendingSwitch: {
       harness: target,
       model: model.id || null,
-      modelLabel: config?.label || model.label,
+      modelLabel: config?.label || label || model.label,
       mode: c.mode,
       goal: c.goal,
       multiAgent: c.multiAgent,

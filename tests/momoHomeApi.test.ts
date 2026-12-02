@@ -200,6 +200,7 @@ test('the scripted home shows every scenario the design draws, from the same vie
     'move-stuck': ['running', 'Studio'],
     'moved-away': ['asleep', null],
     'lost-connection': ['running', 'Studio'],
+    'host-link': ['running', 'Studio'],
   };
   for (const name of SCENARIOS.filter((s: string) => s !== 'moving')) {
     const fake = fakeHome({ scenario: name, stepMs: 0 });
@@ -331,6 +332,7 @@ test('the scripted home is a MomoView of the contract: where MoMo went reaches t
     assert.deepEqual(
       Object.keys(checked.home).sort(),
       [
+        'access',
         'agentProblem',
         'homeMachineId',
         'lastSeenAt',
@@ -348,7 +350,19 @@ test('the scripted home is a MomoView of the contract: where MoMo went reaches t
     );
     assert.deepEqual(
       Object.keys(checked).sort(),
-      ['chat', 'home', 'notes', 'problems', 'rules', 'settings', 'setup', 'signals', 'tasks'],
+      // the machines MoMo may use (#5474) are optional: only a home that says lists them
+      [
+        'chat',
+        'home',
+        ...(name === 'host-link' ? ['linkedMachines'] : []),
+        'notes',
+        'problems',
+        'rules',
+        'settings',
+        'setup',
+        'signals',
+        'tasks',
+      ],
       name,
     );
     assert.ok(checked.home.machines.every((m) => typeof m.machineId === 'string' && !('id' in m)));

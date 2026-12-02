@@ -1,13 +1,15 @@
 // The folders a user's command-line tools are installed in, one list for every harness detector and for child
 // processes' PATH: npm's prefixes, nvm's and fnm's default Node, volta, mise and asdf shims, bun, pnpm,
-// ~/.local/bin, Homebrew and cargo. A login shell that is fish, slow or non-interactive may not export them, and an
-// app opened from the Dock never has them. Only folders that exist are listed. Windows: winbin.cjs finds CLIs there.
+// ~/.local/bin, Homebrew, cargo and each vendor install script's own folder (~/.opencode/bin). A login shell that is
+// fish, slow or non-interactive may not export them, and an app opened from the Dock never has them. Only folders
+// that exist are listed. Windows: winbin.cjs finds CLIs there.
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { nvmBins, fnmBins, nodeBins, isDir } = require('./nodeManagers.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { HARNESS_INSTALL } = require('../../shared/harnessInstall.mjs');
 
 /** The variables that move a manager's folder; read from the login shell's environment and this process's. */
 const DIR_VARS = [
@@ -27,6 +29,18 @@ const TTL_MS = 60_000;
 
 /** `v` when it is an absolute path, else `fallback`. */
 const abs = (v, fallback) => (v && path.isAbsolute(v) ? v : fallback);
+
+/**
+ * The folders the vendors' install scripts put a CLI in (a `binDir` of an install method, home as ~): opencode's
+ * ~/.opencode/bin, Kimi's ~/.kimi-code/bin, ~/.local/bin. Found there even when the profile line the script appended
+ * isn't on this process's PATH yet.
+ */
+function installerBins(home) {
+  const dirs = Object.values(HARNESS_INSTALL).flatMap((h) =>
+    h.methods.flatMap((m) => (m.binDir ? [path.join(home, m.binDir.slice(2))] : [])),
+  );
+  return [...new Set(dirs)];
+}
 
 /** The bin folder of the npm prefix NPM_CONFIG_PREFIX or ~/.npmrc names; null when neither names one. */
 function npmPrefixBin(home, vars) {
@@ -79,6 +93,7 @@ function userToolDirs({ home = os.homedir(), vars = process.env, everyNode = fal
     '/opt/homebrew/bin',
     '/usr/local/bin',
     path.join(home, '.cargo', 'bin'),
+    ...installerBins(home),
   ];
   if (everyNode) list.push(...nvm.all, ...fnm.flatMap((f) => f.all), ...nodeBins(path.join(mise, 'installs', 'node')));
   return [...new Set(list.filter((d) => d && keep(d)))];

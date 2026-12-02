@@ -86,6 +86,12 @@ async function prepareAcp(r, kind, nativeId, cwd, claim, chatId, config) {
 async function configure(r, kind, chat, config) {
   const missed = [];
   for (const [configId, value] of Object.entries(config)) {
+    // an option the session doesn't declare (one picked for another harness, or an agent that lists its models only in the older
+    // `models` shape) is not sent: the agent would refuse it, or take and record a setting it doesn't have
+    if (!chat.state?.configOptions?.some((o) => o.id === configId)) {
+      missed.push(String(value));
+      continue;
+    }
     try {
       await r.acpHost.setConfigOption(chat.key, configId, value);
     } catch (error) {

@@ -22,10 +22,17 @@ import { ALPHABET } from '../shared/host/codePair.mjs';
 await setup();
 await import('../src/lib/native/host.ts');
 const { createElement: h } = await import('react');
-const { AddByCodeDialog, CODE_ALPHABET, NOT_IN_CODES, codeChars } = await import('../src/components/pages/settings/AddByCodeDialog.tsx');
+const { AddByCodeDialog, CODE_ALPHABET, NOT_IN_CODES, PAIRING, WAITING, codeChars } = await import(
+  '../src/components/pages/settings/AddByCodeDialog.tsx'
+);
 const { HostMachines } = await import('../src/components/pages/settings/HostMachines.tsx');
 
+/** The pages' listeners for the run's steps (window.native.host.onAddByCodeProgress). */
+const progress: ((e: any) => void)[] = [];
+const step = async (e: object) => act(async () => void [...progress].forEach((cb) => cb(e)));
+
 beforeEach(() => {
+  progress.length = 0;
   resetCtl();
   useStore.setState({ ...defaultState(), route: { name: 'settings', section: 'connections', tab: 'other' } }, true);
   Object.assign(responses, {
@@ -36,6 +43,10 @@ beforeEach(() => {
     'host.onInstallStep': () => () => undefined,
     'host.onSignin': () => () => undefined,
     'host.cancelAddByCode': () => undefined,
+    'host.onAddByCodeProgress': (cb: (e: any) => void) => {
+      progress.push(cb);
+      return () => void progress.splice(progress.indexOf(cb), 1);
+    },
   });
 });
 
@@ -202,4 +213,45 @@ test('with the flag on, Add opens the code dialog; off, it is the SSH sheet as b
   await waitFor(() => button(off.host, 'Add machine'), 'Add machine');
   await click(button(off.host, 'Add machine'));
   assert.equal(off.host.querySelector('input.code-box'), null);
+});
+
+test('while it waits for the other Mac to allow, the dialog shows the safety number of this run only, and it goes when the run ends (#5762)', async (t) => {
+  let finish: (r: any) => void = () => undefined;
+  responses['host.addByCode'] = () => new Promise((r) => (finish = r));
+  const view = await render(h(AddByCodeDialog, { onClose: () => undefined }));
+  t.after(() => view.unmount());
+  await paste(boxes(view.host)[0], 'ABCD-EFGH');
+  await waitFor(() => sent().length === 1, 'the code to be sent');
+  const runId = calls.find((c) => c[0] === 'host.addByCode')![2];
+  assert.match(String(runId), /^[A-Za-z0-9_-]{8,64}$/, 'the run is named so the main process can tag its steps');
+  const status = () => text(view.host.querySelector('[role=status]')!);
+  const number = () => view.host.querySelector('[aria-label="Safety number"]');
+  assert.equal(status(), PAIRING);
+  await step({ runId: 'another-run', state: 'safety', safety: '9999 0000' });
+  await step({ runId, state: 'waiting' });
+  await step({ runId, state: 'safety' });
+  assert.equal(number(), null, 'a step of another run, or one with no number, shows nothing');
+  await step({ runId, state: 'safety', safety: '1234 5678 9012' });
+  assert.equal(status(), `${WAITING}1234 5678 9012`, 'the number is read with the line, in the one live region');
+  assert.equal(text(number()!), '1234 5678 9012');
+  assert.equal(number()!.getAttribute('role'), 'group');
+  await step({ runId, state: 'waiting' });
+  assert.equal(text(number()!), '1234 5678 9012', 'kept while it waits');
+  await act(async () => finish({ ok: false, code: 'denied', cause: "The other Mac didn't allow it.", fix: null }));
+  await waitFor(() => /didn't allow it/.test(text(view.host)), 'the refusal');
+  assert.equal(number(), null);
+  assert.equal(progress.length, 0, 'the dialog stops listening when the run ends');
+});
+
+test('a step that arrives after the dialog closed changes nothing', async () => {
+  let finish: (r: any) => void = () => undefined;
+  responses['host.addByCode'] = () => new Promise((r) => (finish = r));
+  const view = await render(h(AddByCodeDialog, { onClose: () => undefined }));
+  await paste(boxes(view.host)[0], 'ABCD-EFGH');
+  await waitFor(() => sent().length === 1, 'the code to be sent');
+  const runId = calls.find((c) => c[0] === 'host.addByCode')![2];
+  view.unmount();
+  await step({ runId, state: 'safety', safety: '1234' });
+  await act(async () => finish({ ok: false, code: 'cancelled', cause: 'x', fix: null }));
+  assert.equal(progress.length, 0);
 });

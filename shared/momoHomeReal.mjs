@@ -7,8 +7,9 @@ import { googleIntents } from './momoGoogle/intents.mjs';
 import { homeView } from './momoHomeView.mjs';
 import { leaseProblems, lookAtHosts, moveOfStatus } from './momoHomeLook.mjs';
 import { createMail } from './momoHomeMail.mjs';
+import { readLinked } from './momoHomeLinked.mjs';
 import { createConfirmations } from './momoHomeConfirm.mjs';
-import { createChooseHome, createFixes, createMachineAct, createSerial, fitHome, reclaimOf } from './momoHomeFix.mjs';
+import { createChooseHome, createFixes, createMachineAct, createSerial, fitHome, MACHINE_KINDS, reclaimOf } from './momoHomeFix.mjs';
 import { createOlder } from './momoHomeOlder.mjs';
 import { createAsk, createSteps, machineSides } from './momoHomeAsk.mjs';
 import { createChatOn, createTurns } from './momoHomeTurns.mjs';
@@ -25,7 +26,7 @@ export const FRESH_MS = 10 * 60_000; // how long the owner's confirmed Start fre
  * @typedef {object} Hosts what the app knows of its machines and how it asks one
  * @property {() => MachineRecord[]} machines the app's machine list in MachineRecord's shape
  * @property {(machineId: string, method: string, params: object, how: { timeoutMs: number }) => Promise<any>} call one request to a machine's Host; a refusal throws with the Host's `code` and its words as the message; a call that takes longer than `timeoutMs` is ended, with whatever it holds open
- * @property {(machineId: string) => Promise<unknown>} [grant] tells that machine's Host that the signed-in account may see MoMo (`host.momoGrant`)
+ * @property {(machineId: string, how?: { force?: boolean }) => Promise<unknown>} [grant] tells that machine's Host that the signed-in account may see MoMo (`host.momoGrant`); `force`: with a freshly fetched entitlement
  * @property {(machineId: string) => number | null} [heardAt] when the app last heard from that machine (a heartbeat or an answer), null when never
  * @property {(fn: () => void) => () => void} [onChange] told when a machine's row changed; returns the way to stop
  * @property {(intent: { kind: string, machineId: string, agent?: string }) => Promise<unknown>} [act] what the app itself does for a machine (`update-machine`, `install-agent`, `sign-in-agent`, `set-up-machine`, `wake`); one it does not do throws, and the screen is told why
@@ -85,13 +86,11 @@ export function createRealHome({
   /** The rows the home Host holds beyond the chat's words (`host.momoRows`), by id, and where to read from next; reset when the home changes. @type {Map<string, any>} */
   let rows = new Map();
   let rowsNext = 0;
-  /** @type {string} */
   let rowsOf = '';
-  /** Google's part of the view, from the home's Host, read off the critical path. @type {{ sources: any[], setupGoogle: string } | null} */
+  /** Google's part of the view and the machines MoMo may use, from the home's Host, read off the critical path. @type {{ sources: any[], setupGoogle: string, linked: any[] } | null} */
   let googlePart = null;
   let sideAt = 0;
-  /** @type {Promise<void> | null} */
-  let sideRunning = null;
+  let sideRunning = /** @type {Promise<void> | null} */ (null);
   let listeners = 0;
   let scheduled = false;
   /** @type {unknown} */
@@ -127,6 +126,7 @@ export function createRealHome({
     epoch++;
     inflight = null;
     if (cache) cache = { ...cache, at: 0 };
+    sideAt = 0; // the side parts are read again too (a machine allowed or removed)
   };
 
   /** What a Host says of MoMo's home: its look, which needs no live grant (momoHomeAsk.mjs); a lapsed grant is sent again. */
@@ -238,9 +238,10 @@ export function createRealHome({
       try {
         const before = JSON.stringify([[...rows.entries()], googlePart]);
         await readRows(home.machine.id, `${home.status.home.homeId}:${home.status.home.leaseEpoch}`);
-        const g = await composeGoogle({ call: (method, params) => callWithin(home.machine.id, method, params, statusMs) });
+        const call = (/** @type {string} */ method, /** @type {object} */ params) => callWithin(home.machine.id, method, params, statusMs);
+        const [g, linked] = await Promise.all([composeGoogle({ call }), readLinked(call, report)]);
         if (!live(gs)) return;
-        googlePart = { sources: g.sources, setupGoogle: g.setupGoogle };
+        googlePart = { sources: g.sources, setupGoogle: g.setupGoogle, linked };
         sideAt = now();
         if (JSON.stringify([[...rows.entries()], googlePart]) !== before) void emitNow();
       } finally {
@@ -294,6 +295,7 @@ export function createRealHome({
         chat: chatRows(r),
         problems: [...leaseProblems({ ...r, failure }), ...older.problems(r), ...mail.problems()],
         keptOlder: older.kept(),
+        linkedMachines: googlePart?.linked ?? [],
         ...(googlePart ? { setup: { step: 'done', google: googlePart.setupGoogle, notifications: 'unknown' } } : {}),
       },
     };
@@ -330,7 +332,7 @@ export function createRealHome({
     return callWithin(home.machine.id, method, params, callMs);
   };
 
-  const machineAct = createMachineAct({ machines: () => hosts.machines(), act: hosts.act, invalidate, refresh: () => read(true) });
+  const machineAct = createMachineAct({ machines: () => hosts.machines(), act: hosts.act, invalidate, read });
 
   /** The home's own Host decides what a lease-bound intent may do, and every call here goes through a fresh look: nothing is judged from what was seen before. */
   const running = () => true;
@@ -365,6 +367,8 @@ export function createRealHome({
     checkAgain: () => void (told.clear(), (failure = null)),
     startedFresh: () => void (freshUntil = now() + FRESH_MS),
     dropRows: () => void ((rows = new Map()), (rowsNext = 0)),
+    grant: hosts.grant,
+    act: hosts.act,
   });
   const chooseHome = createChooseHome({
     machines: () => hosts.machines(),
@@ -406,10 +410,8 @@ export function createRealHome({
       if (!at) throw new IntentError('Nothing is asleep.');
       await machineAct('wake')({ machineId: at });
     },
-    'update-machine': machineAct('update-machine'),
-    'set-up-machine': machineAct('set-up-machine'),
-    'install-agent': machineAct('install-agent'),
-    'sign-in-agent': machineAct('sign-in-agent'),
+    // an update, a set-up, an install, a sign-in, and MoMo allowed on another machine or not: what the app does (momoHomeFix.mjs)
+    ...Object.fromEntries(MACHINE_KINDS.map((kind) => [kind, machineAct(kind)])),
     // a fix the view offered (momoHomeFix.mjs); a turn stopped, and what the home says of a message (momoHomeTurns.mjs)
     fix: one(({ id }) => fixes(id)),
     'stop-turn': turns.stop,

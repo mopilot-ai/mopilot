@@ -14,12 +14,11 @@ import { basicIdOf, defaultHarnessNote, resolveDefaultHarness, type DefaultFallb
 import { ownTable } from '../../shared/ownTable.mjs';
 import { currentNativeId } from '../harness/ownership';
 import { HARNESS_IDS, HARNESS_LABEL, acpHarnessOf, type HarnessId, type HarnessModel } from '../harness/types';
-import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, otherFirstTier, type HarnessFamily } from '../harness/family';
+import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, type HarnessFamily } from '../harness/family';
 import { harnessKindOf } from '../harness/registry';
 import { terminalLabelOf } from '../harness/terminalLabels';
-import { setSession } from './session/useSession';
 import { segmentAliases } from '../../shared/segmentAlias.mjs';
-import { get, set, setPrefs, toast, patchTurn } from './core';
+import { get, set, setPrefs, toast, toastFailure, patchTurn } from './core';
 import { openMachines, openSettings } from './settingsLink';
 import { isMomoChat } from '../lib/momoChats';
 import { dispatchComposerCommand } from '../lib/shortcutFocus';
@@ -27,6 +26,7 @@ import { modelLabel } from '../lib/format';
 import { contextTokens } from '../lib/contextFormat';
 import { reportedTokenUsage } from './contextUsage';
 import { limitNoteText } from '../harness/limitNote';
+import { clearLimitDetail, limitDetailOf, limitDetailText, noteLimitDetail, type LimitDetail } from '../harness/limitDetail';
 import { switchHarnessAtLimit } from '../../shared/limitPolicy.mjs';
 import { ALREADY_ENDED, ALREADY_SWITCHED } from './liveAction';
 import { runtime } from './runtime';
@@ -298,71 +298,78 @@ interface LimitWayForward {
   /** A destination exists; main still checks source accounts and policy before it actually switches. */
   canAutoSwitch?: boolean;
   action: { label: string; run: () => unknown };
+  /** more buttons beside the action: Upgrade and Switch account when the harness reported its quota */
+  extra?: { label: string; run: () => unknown }[];
 }
 
 /** A Settings page, opened from a note (loaded on use: the panes module reads the store). */
 export { openSettings, openMachines };
 
-/** A first-tier chat switches in place to the other first-tier harness (automatic handoff, with the next message). */
-function inPlaceWayForward(chatId: string, from: HarnessId): LimitWayForward {
-  const other = otherFirstTier(from);
+/** Whether another first-tier harness can take over this chat automatically (main's LimitContinuation policy). */
+function hasOtherFirstTier(current: HarnessKind, s: AppState): boolean {
+  return HARNESS_IDS.some((h) => h !== current && harnessUsable(h, s) && FIRST_TIER[h].models(s).length > 0);
+}
+
+/** Opens a chat's composer picker when mounted; otherwise navigates to the chat first so another chat's picker is never opened. */
+function openChatPicker(chatId: string, detail?: { harness?: boolean }) {
+  if (dispatchComposerCommand('open-model-picker', { chatId, detail })) return;
+  void import('./panes').then(({ navigate }) => {
+    navigate(isMomoChat(get().momoChats, chatId) ? { name: 'momo', tab: 'chat', chatId } : { name: 'thread', id: chatId });
+    setTimeout(() => dispatchComposerCommand('open-model-picker', { chatId, detail }), 0);
+  }, toastFailure("Couldn't open chat"));
+}
+
+/** Local Codex, Claude Code and ACP chats open the composer's harness picker instead of guessing a single fallback harness. */
+function switchableWayForward(chatId: string): LimitWayForward {
   const s = get();
-  const models = FIRST_TIER[other].models(s);
-  const model = models.find((m) => m.id === FIRST_TIER[other].model(s)) ?? models.find((m) => m.isDefault) ?? models[0];
-  const can = harnessUsable(other, s) && !!model;
+  const current = chatKind(chatId, s);
+  const canAutoSwitch = hasOtherFirstTier(current, s);
+  const canSwitch = canAutoSwitch || admittedBasics(s.basicHarnesses).some((b) => `acp:${b.id}` !== current);
+  const label = chatHarnessLabel(chatId);
   return {
-    text: limitNoteText(HARNESS_LABEL[from], HARNESS_LABEL[other], can),
-    ...(can ? { canAutoSwitch: true } : {}),
-    // the switch where it can run, else where the other harness is set up
-    action:
-      can && model
-        ? {
-            label: `Continue on ${HARNESS_LABEL[other]}`,
-            run: () =>
-              setSession(chatId, {
-                pendingSwitch: { harness: other, model: FIRST_TIER[other].model(get()), modelLabel: model.label, mode: 'auto' },
-              }),
-          }
-        : { label: `Set up ${HARNESS_LABEL[other]}`, run: openSettings(other) },
+    text: limitNoteText(label, canSwitch),
+    ...(canAutoSwitch ? { canAutoSwitch: true } : {}),
+    action: canSwitch
+      ? {
+          label: 'Switch harness',
+          run: () => openChatPicker(chatId, { harness: true }),
+        }
+      : { label: 'Harness settings', run: openSettings('harnesses') },
   };
 }
 
 /**
- * Each family's way forward at its usage limit. ACP continues in the same chat on the new-chat harness,
- * or the first first-tier harness with a usable model; otherwise it offers setup.
+ * Each family's way forward at its usage limit. Codex, Claude Code and ACP open the harness picker when another harness
+ * can run on this Mac (or Settings → Harnesses when none can); terminal chats point to their terminal and Settings.
  */
 const LIMIT_WAY_FORWARD: Record<HarnessFamily, (chatId: string) => LimitWayForward> = {
-  codex: (chatId) => inPlaceWayForward(chatId, 'codex'),
-  claude: (chatId) => inPlaceWayForward(chatId, 'claude'),
-  acp: (chatId) => {
-    const label = chatHarnessLabel(chatId);
-    // the harness new chats start on, else the first that can run
-    const to = [newChatHarness(), ...HARNESS_IDS].find((h) => harnessUsable(h) && FIRST_TIER[h].models(get()).length > 0);
-    if (!to)
-      return {
-        text: `${label} limit reached. Set up another harness to continue.`,
-        action: { label: 'Harness settings', run: openSettings('harnesses') },
-      };
-    const models = FIRST_TIER[to].models(get());
-    const model = models.find((m) => m.id === FIRST_TIER[to].model(get())) ?? models.find((m) => m.isDefault) ?? models[0];
-    return {
-      text: `${label} limit reached. Continue on ${HARNESS_LABEL[to]} in this chat.`,
-      canAutoSwitch: true,
-      action: {
-        label: `Continue on ${HARNESS_LABEL[to]}`,
-        run: () =>
-          void setSession(chatId, {
-            pendingSwitch: { harness: to, model: FIRST_TIER[to].model(get()), modelLabel: model.label, mode: 'auto' },
-          }),
-      },
-    };
-  },
+  codex: switchableWayForward,
+  claude: switchableWayForward,
+  acp: switchableWayForward,
   // a terminal agent says its own limit in its terminal; MoPilot reads none of it
   terminal: (chatId) => ({
     text: `${chatHarnessLabel(chatId)} reached a limit. Its terminal says what to do.`,
     action: { label: 'Harness settings', run: openSettings('harnesses') },
   }),
 };
+
+/** A way forward for a harness that said when its quota resets and where it upgrades: one short sentence, the way on, Upgrade, Switch account. */
+function withLimitDetail(chatId: string, way: LimitWayForward): LimitWayForward {
+  const detail = limitDetailOf(chatId);
+  if (!detail) return way;
+  const upgrade = detail.upgradeUri;
+  return {
+    ...way,
+    text: limitDetailText(detail),
+    action: way.action.label === 'Switch harness' ? { ...way.action, label: 'Continue on another harness' } : way.action,
+    extra: [
+      ...(upgrade
+        ? [{ label: 'Upgrade', run: () => native.shell.openExternal(upgrade).catch(toastFailure("Couldn't open the link")) }]
+        : []),
+      { label: 'Switch account', run: openSettings('harnesses') },
+    ],
+  };
+}
 
 /** A chat's way on at its usage limit (limitNote.ts's text, and the action), worked out now. */
 /**
@@ -376,23 +383,33 @@ function wayForward(chatId: string, from: HarnessFamily): LimitWayForward {
     const where = hostOfChatNow(chatId) ? " on this chat's machine" : '';
     return { text: `${chatHarnessLabel(chatId)} limit reached${where}.`, action: { label: 'Machines', run: openMachines } };
   }
-  if (!isMomoChat(get().momoChats, chatId)) return LIMIT_WAY_FORWARD[from](chatId);
+  if (!isMomoChat(get().momoChats, chatId)) return withLimitDetail(chatId, LIMIT_WAY_FORWARD[from](chatId));
   const text = `${chatHarnessLabel(chatId)} limit reached. Change MoMo's brain to continue.`;
-  return { text, action: { label: 'Change brain', run: () => dispatchComposerCommand('open-model-picker') } };
+  return { text, action: { label: 'Change brain', run: () => openChatPicker(chatId) } };
 }
 export const limitNoteWay = (chatId: string) => wayForward(chatId, chatFamily(chatId));
 /** The way on a chat's usage-limit note offers when clicked, worked out then (the other harness may be set up since). */
 export const limitNoteAction = (chatId: string) => limitNoteWay(chatId).action;
+/** The extra buttons of a chat's usage-limit note (Upgrade, Switch account), worked out now. */
+export const limitNoteExtras = (chatId: string) => limitNoteWay(chatId).extra ?? [];
 
 /** The limit turns already taken up: every harness reports a limit more than once. */
 const limitSeen = new Set<string>();
+
+/** Exact harness identity of a chat (distinguishing individual basic harnesses while keeping every family safe). */
+const harnessIdentity = (chatId: string, family: HarnessFamily): string => {
+  const basic = chatBasicHarness(chatId);
+  return basic ? `acp:${basic}` : family;
+};
 
 /**
  * When a chat's harness runs out of quota, note it once and point at continuing on another harness (design §05). Main
  * may switch when opted in (Settings → General, electron/session/limitContinue.cjs), so its toast stays away. The note
  * offers recovery until main confirms a switch; `transient`: a pause that names no end of quota.
  */
-export function suggestOtherHarness(chatId: string, from: HarnessFamily, note = true, transient = false) {
+export function suggestOtherHarness(chatId: string, from: HarnessFamily, note = true, transient = false, detail?: LimitDetail) {
+  if (detail) noteLimitDetail(chatId, detail);
+  else clearLimitDetail(chatId);
   const way = wayForward(chatId, from);
   const rt = get().runtime[chatId];
   const last = rt?.turns[rt.turns.length - 1];
@@ -417,16 +434,16 @@ export function suggestOtherHarness(chatId: string, from: HarnessFamily, note = 
   if (auto) return;
   // one click readies the way forward, worked out at the click like the note's
   const { label } = way.action;
-  toast(way.text, 'error', { action: { label, run: () => takeWayForward(chatId, from, label) } });
+  const fromIdentity = harnessIdentity(chatId, from);
+  toast(way.text, 'error', { action: { label, run: () => takeWayForward(chatId, from, fromIdentity, label) } });
 }
 
 /**
  * The limit toast's way forward, read at the click: the chat may have switched since the toast showed (it says so and
- * does nothing), and the other harness's model may have changed (the switch takes it as it is now). A way that is no
- * longer the one the button named (that harness can't run now) does nothing either: the chat's note offers the new one.
+ * does nothing), and another harness may no longer be available (it says so instead of opening a different action).
  */
-function takeWayForward(chatId: string, from: HarnessFamily, label: string) {
-  if (chatFamily(chatId) !== from) return toast(ALREADY_SWITCHED);
+function takeWayForward(chatId: string, from: HarnessFamily, fromIdentity: string, label: string) {
+  if (harnessIdentity(chatId, chatFamily(chatId)) !== fromIdentity) return toast(ALREADY_SWITCHED);
   const { action } = wayForward(chatId, from);
   if (action.label !== label) return toast(ALREADY_ENDED);
   action.run();

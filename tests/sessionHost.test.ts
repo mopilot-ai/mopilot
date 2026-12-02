@@ -21,7 +21,11 @@ function setup(o: { downloads?: string; context?: any; instances?: any; history?
   const records = new Map<string, any>(
     Object.keys(KINDS).map((id) => [
       id,
-      { segments: [{ kind: KINDS[id] }], meta: { notes: [], archived: id === 'cx' ? 5 : null, pinned: id === 'cl' }, updatedAt: 1000 },
+      {
+        segments: [{ kind: KINDS[id], nativeId: id === 'cx' ? 'thread-cx' : `native-${id}` }],
+        meta: { notes: [], archived: id === 'cx' ? 5 : null, pinned: id === 'cl' },
+        updatedAt: 1000,
+      },
     ]),
   );
   const live: any = {
@@ -224,7 +228,7 @@ test('usage reads a harness’s logins and the chat’s last context measurement
   assert.equal((await unknownKind.host.usage('cx')).plan.status, 'unavailable');
 });
 
-test('setTitle names the chat on its own harness and keeps the link’s title in step', async () => {
+test('setTitle names the chat in its session on its own harness and keeps the link’s title in step', async () => {
   const s = setup();
   await s.host.setTitle('cx', 'New');
   await s.host.setTitle('cl', 'New');
@@ -232,31 +236,51 @@ test('setTitle names the chat on its own harness and keeps the link’s title in
   assert.deepEqual(s.calls, [
     ['codex rename', 'thread-cx', 'New'],
     ['claude rename', 'native-cl', 'New'],
-    ['acp rename', 'key-ap', 'New', false],
+    ['acp rename', 'acp:kimi:native-ap', 'New', false],
   ]);
   // a chat on a machine whose Host did not take the name (the phone's rename comes this way): the ACP host's answer reaches the caller, in the machine's words
   s.live.acpHost.rename = async () =>
     Promise.reject(new Error("Can't reach the machine, so it did not get the new name. The chat keeps it here."));
   await assert.rejects(s.host.setTitle('ap', 'x'), /Can't reach the machine/);
-  s.records.set('alpha', { segments: [{ kind: 'codex' }], meta: {}, updatedAt: 1 });
+  s.records.set('alpha', { segments: [{ kind: 'codex', nativeId: 'n' }], meta: {}, updatedAt: 1 });
   s.live.controller.ref = () => ({ kind: 'codex', id: 'n', key: 'k' });
   await s.host.setTitle('alpha', 'Linked new');
   assert.equal(s.fam.children.alpha.title, 'Linked new');
   await assert.rejects(s.host.setTitle('nobody', 'x'), /no longer available/);
-  s.live.noThread = true;
-  await assert.rejects(s.host.setTitle('alpha', 'x'), /Session alpha is no longer available/);
+});
+
+test('setTitle on a switched chat names every session behind it, and get_session reports the name a later session has (#5929)', async () => {
+  const s = setup();
+  // Codex first, now on Claude Code: the repro's chat
+  s.records.set('sw', {
+    segments: [
+      { kind: 'codex', nativeId: 'thread-sw' },
+      { kind: 'claude', nativeId: 'native-sw' },
+    ],
+    meta: {},
+    updatedAt: 1,
+  });
+  s.live.controller.ref = () => ({ kind: 'claude', id: 'native-sw', key: 'claude:native-sw' });
+  await s.host.setTitle('sw', 'Marketing自动化');
+  assert.deepEqual(s.calls.slice(-2), [
+    ['codex rename', 'thread-sw', 'Marketing自动化'],
+    ['claude rename', 'native-sw', 'Marketing自动化'],
+  ]);
+  // the chat is on Claude Code now, which Codex's chatName does not answer for: the title is read from its sessions
+  s.live.codex.meta = new Map([['thread-sw', { name: 'Marketing自动化' }]]);
+  assert.equal((await s.host.describe('sw'))?.title, 'Marketing自动化');
 });
 
 test('setTitle names a terminal chat with its terminal, and says when main has no such terminal', async () => {
   const s = setup();
-  s.records.set('tm', { segments: [{ kind: 'terminal:aider' }], meta: {}, updatedAt: 1 });
+  s.records.set('tm', { segments: [{ kind: 'terminal:aider', nativeId: 't1' }], meta: {}, updatedAt: 1 });
   s.live.controller.ref = () => ({ kind: 'terminal:aider', id: 't1', key: 'terminal:aider:t1' });
   const renamed: any[] = [];
   s.live.terminalChats = { rename: (key: string, title: string) => (renamed.push([key, title]), key === 'terminal:aider:t1') };
   await s.host.setTitle('tm', 'Fix it');
   assert.deepEqual(renamed, [['terminal:aider:t1', 'Fix it']]);
-  s.live.controller.ref = () => ({ kind: 'terminal:aider', id: 'gone', key: 'terminal:aider:gone' });
-  await assert.rejects(s.host.setTitle('tm', 'x'), /Session tm is no longer available/);
+  s.records.get('tm').segments[0].nativeId = 'gone';
+  await assert.rejects(s.host.setTitle('tm', 'x'), (e: any) => e.code === 'not_found' && /terminal chat is gone/.test(e.message));
 });
 
 test('unarchive restores the chat, tells the windows, and keeps Codex’s own archive in step without depending on it', async () => {

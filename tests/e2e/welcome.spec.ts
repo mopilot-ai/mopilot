@@ -5,20 +5,23 @@ import { test, expect } from './fixtures/app';
 import { savedDefaultHarness } from './fixtures/defaultHarness';
 import { agentRow, connectWith, continueWelcome, welcomeHeading } from './fixtures/welcome';
 import { ACP_PUBLIC_IDS } from '../../shared/harnessCatalog.mjs';
-
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
+import { isNoPlanBasic } from '../../src/lib/welcome';
 
 test.use({ harnesses: 'none' });
 
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
-const missingAgents = new RegExp(`^${ACP_PUBLIC_IDS.length} more: Copilot, Cursor, Gemini, `);
+// the no-plan starts (Antigravity, opencode) stay listed when missing; the rest wait behind the fold, featured ones first
+const foldedIds = ACP_PUBLIC_IDS.filter((id) => !isNoPlanBasic(`acp:${id}`));
+const missingAgents = new RegExp(`^${foldedIds.length} more: Copilot, Cursor, Gemini, `);
 
 test('every agent is listed: Claude Code to connect, Codex to install, the others folded; no chat yet', async ({ page }) => {
   await expect(welcomeHeading(page)).toBeVisible();
-  await expect(agentRow(page, 'Claude Code').getByRole('button', { name: 'Connect' })).toBeVisible();
+  await expect(agentRow(page, 'Claude Code').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(agentRow(page, 'Codex').getByRole('button', { name: 'Install' })).toBeVisible();
   await expect(page.getByRole('button', { name: missingAgents })).toBeVisible();
+  // a no-plan start is listed with its Install, not behind the fold
+  await expect(agentRow(page, 'Antigravity').getByRole('button', { name: 'Install', exact: true })).toBeVisible();
+  await expect(agentRow(page, 'opencode').getByRole('button', { name: 'Install', exact: true })).toBeVisible();
   await expect(composer(page)).toHaveCount(0);
   // nothing connected: Continue asks for one and stays
   await continueWelcome(page);
@@ -40,21 +43,21 @@ test('Codex missing: its row offers the recommended install, the other ways fold
   await expect(page.locator('.term-view')).toHaveCount(0);
 });
 
-test('Antigravity without a one-line installer offers setup instructions, vendor docs and a location', async ({ page }) => {
-  await page.getByRole('button', { name: missingAgents }).click();
+test("Antigravity offers Google's agy installer, the Homebrew cask behind it, and nothing runs until Install", async ({ page }) => {
   const antigravity = agentRow(page, 'Antigravity');
   await antigravity.getByRole('button', { name: 'Install', exact: true }).click();
-  await expect(antigravity.getByText(/localharness_external/)).toBeVisible();
-  await expect(antigravity.getByRole('button', { name: 'Get it from Google ↗', exact: true })).toBeVisible();
-  await expect(antigravity.getByRole('button', { name: 'Set location…', exact: true })).toBeVisible();
-  await expect(antigravity.getByRole('button', { name: /^Run / })).toHaveCount(0);
+  await expect(page.getByLabel('Install command for Antigravity with Script')).toHaveText(
+    'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+  );
+  await antigravity.getByRole('button', { name: 'Other ways to install' }).click();
+  await expect(page.getByLabel('Install command for Antigravity with Homebrew')).toHaveText('brew install --cask antigravity-cli');
   await expect(page.locator('.term-view')).toHaveCount(0);
 });
 
 test('MoPilot credits on Claude Code ask for the MoPilot sign-in, not a claude.ai login', async ({ page }) => {
   const claude = await connectWith(page, 'Claude Code', 'MoPilot credits');
   await expect(claude.getByRole('button', { name: 'Sign in to MoPilot' })).toBeVisible();
-  await expect(claude.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0);
+  await expect(claude.getByRole('button', { name: 'Sign in with Claude', exact: true })).toHaveCount(0);
 });
 
 test('API key: save it, the row connects, Continue starts the first chat on it', async ({ page, harness }) => {
@@ -75,7 +78,7 @@ test.describe('Claude Code only (A1, A2 gate)', () => {
     await expect(composer(page)).toBeVisible();
     await expect(welcomeHeading(page)).toHaveCount(0);
     await expect(page.getByText("Couldn't connect to Codex")).toHaveCount(0);
-    await expect(page.getByText('Only a basic harness is set up.')).toHaveCount(0);
+    await expect(page.getByText('Add Codex or Claude Code')).toHaveCount(0);
   });
 });
 
@@ -85,16 +88,16 @@ test.describe('only a basic harness (A2 gate)', () => {
   test('Home opens and offers Codex or Claude Code; the welcome page lists the basic harness first, connected', async ({ page }) => {
     await expect(composer(page)).toBeVisible();
     await expect(welcomeHeading(page)).toHaveCount(0);
-    await page.getByText('Set up Codex or Claude Code').click();
+    await page.getByText('Add Codex or Claude Code').click();
     await expect(welcomeHeading(page)).toBeVisible();
     await expect(page.getByRole('list', { name: 'Coding agents' }).getByRole('listitem').first()).toContainText('Kimi Code');
     await expect(agentRow(page, 'Kimi Code').getByText('Connected')).toBeVisible();
     // Claude Code connects from its own row, one click away
-    await expect(agentRow(page, 'Claude Code').getByRole('button', { name: 'Connect' })).toBeVisible();
+    await expect(agentRow(page, 'Claude Code').getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('Continue leaves the welcome page and new chats start on the basic harness', async ({ page }) => {
-    await page.getByText('Set up Codex or Claude Code').click();
+    await page.getByText('Add Codex or Claude Code').click();
     await expect(page.getByText('New chats start with Kimi Code.')).toBeVisible();
     await continueWelcome(page);
     await expect(welcomeHeading(page)).toHaveCount(0);
@@ -119,7 +122,7 @@ test.describe('a basic harness installed but signed out (A2 gate)', () => {
     const release = harness.holdAcpLogin('gemini');
     try {
       await gemini.getByRole('button', { name: 'Sign in' }).click();
-      await gemini.getByRole('button', { name: 'Log in in terminal' }).click();
+      await gemini.getByRole('button', { name: 'Sign in in terminal' }).click();
       await expect(gemini.locator('.term-view')).toBeVisible();
       release();
       // The login exits and the harness is checked again: it is admitted, so it connects, and the first agent

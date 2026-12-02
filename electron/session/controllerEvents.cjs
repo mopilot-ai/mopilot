@@ -1,6 +1,6 @@
 // Harness event interpretation on the shared ChatController owner: Codex, ACP and Claude turn, approval and task events.
 const { clock } = require('../platform/ports/clock.cjs');
-const { acpStateUpdate } = require('../../shared/acpSessionState.mjs');
+const { acpSessionState, acpStateUpdate } = require('../../shared/acpSessionState.mjs');
 const { leaveLinkedPlan } = require('./linkedPlan.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { ControllerNames } = require('./controllerNames.cjs');
@@ -12,7 +12,7 @@ const crypto = require('node:crypto');
 const { acpFormCardId } = require('../../shared/panelCardIds.mjs');
 const { RENDERER_METHODS, requestThread } = require('../capabilities/contract/serverRequests.cjs');
 const { provisionalTitle } = require('../../shared/title.mjs');
-const { acpStop, isLimitError, stopErrorText } = require('../../shared/acpStop.mjs');
+const { acpStop, acpLimit, stopErrorText } = require('../../shared/acpStop.mjs');
 const { followCodexReadState } = require('../harness/codexReadState.cjs');
 const { codexCompaction, claudeCompaction } = require('../harness/compactionSignals.cjs');
 const { observeCompaction, retireCompaction } = require('./compactionQueue.cjs');
@@ -242,8 +242,8 @@ class ControllerEvents extends ControllerNames {
         if (e.stopReason === 'cancelled') r.interrupted = true;
         // as the chat reads it (shared/acpStop.mjs): a cut-off reply is complete, with a note the notification repeats
         const stop = acpStop(e.stopReason, stopErrorText(e.error));
-        // a chat on a machine ran out on that machine's account: going on by itself would pick a harness by this Mac's logins
-        if (e.stopReason !== 'cancelled' && !e.onMachine && isLimitError(e.error)) this.onLimit(chatId);
+        const limit = acpLimit(e, r.lastText, clock.now());
+        if (limit) this.onLimit(chatId, limit);
         return void this.end(chatId, {
           outcome: stop.status === 'completed' && !stop.error ? 'completed' : 'failed',
           summary: stop.note?.text ?? null,
@@ -255,7 +255,7 @@ class ControllerEvents extends ControllerNames {
           id: e.requestId,
           method: 'acp/permission',
           source: { kind: 'acp', key: e.key },
-          params: { toolCall: e.toolCall ?? null, options: e.options ?? [] },
+          params: { toolCall: e.toolCall ?? null, options: e.options ?? [], ...(e.warning ? { warning: e.warning } : {}) },
         });
       case 'permissionCancelled':
         return void this.resolveApproval(e.requestId, chatId);
@@ -269,14 +269,7 @@ class ControllerEvents extends ControllerNames {
         return void this.crash(chatId, e.error ?? 'The harness exited', { kind: 'acp', key: e.key });
       case 'session': {
         if (!this.isCurrentSource(chatId, { kind: 'acp', key: e.key })) return;
-        const next = {
-          modes: e.modes ?? null,
-          configOptions: e.configOptions ?? null,
-          commands: e.switched || e.fresh ? (e.commands ?? null) : (e.commands ?? s.acp?.commands ?? null),
-          usage: e.switched || e.fresh ? (e.usage ?? null) : (e.usage ?? s.acp?.usage ?? null),
-          anchors: e.anchors ?? {},
-          ...(typeof e.caps?.audio === 'boolean' ? { audio: e.caps.audio } : {}),
-        };
+        const next = acpSessionState(e, s.acp);
         // An activated segment starts on its own mode, not a Plan chip derived from the prior ACP owner.
         if (e.switched) return void this.state.patch(chatId, { acp: next, plan: acpPlanOn(next, this.acpPlan(this.ref(chatId).kind)) });
         return void this.patchAcp(chatId, next);

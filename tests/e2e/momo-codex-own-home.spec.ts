@@ -6,9 +6,6 @@ import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { goToMomoView, momoChat, momoSeed, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({ harnesses: 'codex', env: { MOPILOT_MOMO_DEV: '1', FAKE_CODEX_ROLLOUTS: '1' }, ...momoSeed('codex') });
 
 /** Every rollout file under a Codex home's sessions folder. */

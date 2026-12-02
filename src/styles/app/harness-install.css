@@ -104,6 +104,39 @@
   content: '⚠ ';
   color: var(--orange);
 }
+.install-bar {
+  grid-column: 1 / -1;
+  position: relative;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+  overflow: hidden;
+}
+.install-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 35%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: install-bar 1.4s ease-in-out infinite;
+}
+@keyframes install-bar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(290%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .install-bar::after {
+    animation: none;
+    width: 100%;
+    opacity: 0.5;
+  }
+}
 .install-term {
   margin: 4px 0 0;
 }

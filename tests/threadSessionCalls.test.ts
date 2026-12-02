@@ -132,7 +132,7 @@ test("a turn's session calls are counted as sessions in its summary and named in
   const handoff = call('h1', 'hand_off_to_session', { title: 'x' }, { status: 'started', chat_id: 'c2' });
   const other = call('o1', 'list_sessions', {}, { sessions: [] });
   const steps = [started, handoff, offered, suggested, dismiss, dismiss, other].flatMap((i) => itemSteps(i as any));
-  assert.equal(summarizeSteps(steps).text, 'Started 2 sessions, suggested 2 tasks, withdrew 2 suggestions, called a tool');
+  assert.equal(summarizeSteps(steps).text, 'Started 2 sessions, suggested 2 tasks, withdrew 2 suggestions, used a tool');
   assert.equal(summarizeSteps(itemSteps(offered as any)).text, 'Suggested a task');
   assert.equal(summarizeSteps(itemSteps(started as any)).text, 'Started a session');
   assert.equal(summarizeSteps(itemSteps(dismiss as any)).text, 'Withdrew a suggestion');
@@ -141,10 +141,10 @@ test("a turn's session calls are counted as sessions in its summary and named in
     status: 'failed',
     error: { message: 'not_user_turn' },
   });
-  assert.equal(summarizeSteps(itemSteps(refused as any)).text, 'Called a tool');
+  assert.equal(summarizeSteps(itemSteps(refused as any)).text, 'Used a tool');
   const running = call('r1', 'start_session', { initiation: 'offer' }, null);
   assert.equal(activeStepLabel(itemSteps(running as any)[0]), 'Offering a new session');
-  assert.equal(activeStepLabel(itemSteps(call('r2', 'other_tool', {}, null) as any)[0]), 'Calling other_tool');
+  assert.equal(activeStepLabel(itemSteps(call('r2', 'other_tool', {}, null) as any)[0]), 'Using other_tool');
 });
 
 test('a session call row reads as its line with a fork icon; a running one stays a step until it answers', async () => {

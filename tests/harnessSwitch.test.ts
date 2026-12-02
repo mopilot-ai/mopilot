@@ -70,6 +70,8 @@ test('a composite chat reopened during an ACP turn continues streaming under its
     onHarnesses() {},
     onSignIns() {},
     signIns: async () => ({}),
+    onUsage() {},
+    usage: async () => ({ readable: [], usage: {} }),
     harnesses: async () => [],
     list: async () => [],
     turns: async (id: string, chatId: string) => (

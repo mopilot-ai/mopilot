@@ -32,6 +32,8 @@ export async function world(
     timeouts?: { status?: number; call?: number };
     wire?: boolean;
     noAct?: boolean;
+    /** no way to send a Host the grant again (a device without the account's call) */
+    noGrant?: boolean;
     ids?: (key: string) => string;
   } = {},
 ) {
@@ -119,12 +121,16 @@ export async function world(
           return asHost(id, method, params);
         },
         heardAt: () => null,
-        grant: async (named: string) => {
-          const id = keyOf(named);
-          granted.push(id);
-          if (opts.wire && overrides.get(id)?.('host.momoGrant', {}) === undefined)
-            await asHost(id, 'host.momoGrant', { account: 'a1', features: ['momo'] });
-        },
+        ...(opts.noGrant
+          ? {}
+          : {
+              grant: async (named: string) => {
+                const id = keyOf(named);
+                granted.push(id);
+                if (opts.wire && overrides.get(id)?.('host.momoGrant', {}) === undefined)
+                  await asHost(id, 'host.momoGrant', { account: 'a1', features: ['momo'] });
+              },
+            }),
         onChange: (fn: () => void) => (changed.push(fn), () => void changed.splice(changed.indexOf(fn), 1)),
         ...(opts.noAct
           ? {}

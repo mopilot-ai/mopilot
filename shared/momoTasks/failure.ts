@@ -160,8 +160,8 @@ export function fromSessionFailure(signal: unknown, message: string | undefined,
 export const stoppedByUser = (c: FailureContext): TaskError =>
   error(c, 'stopped_by_user', 'You stopped this task. Files already made are kept.', [], false);
 
-/** The machine restarted, or the session is gone, while the task ran: it may have partly finished, so it is never started again by itself. */
-export const interrupted = (c: FailureContext, reason: 'machine_restarted' | 'session_gone' | 'never_started'): TaskError =>
+/** The machine restarted, the session is gone, or MoMo's home moved (its old key no longer reaches the session, and the machine stops it when the new key is allowed there) while the task ran: it may have partly finished, so it is never started again by itself. */
+export const interrupted = (c: FailureContext, reason: 'machine_restarted' | 'session_gone' | 'home_moved' | 'never_started'): TaskError =>
   error(
     c,
     'interrupted',
@@ -169,7 +169,9 @@ export const interrupted = (c: FailureContext, reason: 'machine_restarted' | 'se
       ? `${machineName(c)} restarted while this ran. It may have partly finished.`
       : reason === 'session_gone'
         ? `The session for this task is gone from ${machineName(c)}. It may have partly finished.`
-        : `MoMo restarted while this was starting, so it may already be running on ${machineName(c)}. Start again reconnects to it if so.`,
+        : reason === 'home_moved'
+          ? `MoMo moved, so this ends on ${machineName(c)}. It may have partly finished.`
+          : `MoMo restarted while this was starting, so it may already be running on ${machineName(c)}. Start again reconnects to it if so.`,
     [
       ...(reason === 'never_started' ? [] : [{ action: 'openSession' as const, label: 'Open the session' }]),
       { action: 'startAgain', label: 'Start again' },

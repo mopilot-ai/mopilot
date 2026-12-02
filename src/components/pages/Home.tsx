@@ -74,12 +74,12 @@ export function Home() {
         <Composer threadId={null} variant="home" />
       </div>
       {basicOnly && (
+        // not a warning: the agent that runs works as it is; Codex and Claude Code only add goals
         <p className="home-setup login-hint">
-          Only a basic harness is set up.{' '}
           <button type="button" className="text-link" onClick={openWelcome}>
-            Set up Codex or Claude Code
+            Add Codex or Claude Code
           </button>{' '}
-          for goals, plan mode and the full chat experience.
+          for goals.
         </p>
       )}
       <ProjectMenu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom" />

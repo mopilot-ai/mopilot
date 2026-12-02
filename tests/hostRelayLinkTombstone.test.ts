@@ -138,7 +138,7 @@ const assertRefused = (answers: any[]) => {
   }
 };
 
-test('a retired link is a tombstone: kept on disk, its session ended, and no request authenticates through it, before or after a Host restart', async (t) => {
+test('a retired link is a tombstone: kept on disk, its session kept for the refusal, and no request authenticates through it, before or after a Host restart', async (t) => {
   const r = await rig(t);
   const links = r.make();
   const root = enrollApp(links);
@@ -150,7 +150,7 @@ test('a retired link is a tombstone: kept on disk, its session ended, and no req
   assert.deepEqual(links.retire({ hostId: HOST }), { retired: true });
   assert.deepEqual(r.told, [{ kind: 'link.retired', outcome: 'kept' }]);
   assert.equal(JSON.parse(fs.readFileSync(r.file, 'utf8')).links[0].retiredAt, r.clock.now);
-  assert.equal(links.status().links[0].session, 'closed', 'the session on it ends at once');
+  assert.equal(links.status().links[0].session, 'open', 'the session stays: its streams end, and the next one is refused as a tombstone');
   assert.equal(links.status().links[0].retired, true);
   r.clock.now += 5;
   assert.deepEqual(links.retire({ hostId: HOST }), { retired: true }, 'retiring again is safe');
@@ -169,6 +169,41 @@ test('a retired link is a tombstone: kept on disk, its session ended, and no req
   assertRefused(await appAsks(r, root, ASKS));
   assert.equal(r.reached(), 1);
   assert.deepEqual(again.pushTargets(), [], 'a tombstone is never a push target');
+});
+
+test('retiring a link the other Mac is using resets its open streams at both ends and keeps the session, so its next stream hears the removal at once (#5576)', async (t) => {
+  const r = await rig(t);
+  const links = r.make();
+  const root = enrollApp(links);
+  await until(() => links.status().links[0]?.relay === 'open', 'the link opens');
+  const app = createRelaySession({ prim, root, pair: PAIR, role: 'app', send: (f) => (r.relay.last().say({ t: 'frame', ...f }), true) });
+  r.relay.setApp((f: any) => app.handleFrame(f));
+  t.after(() => app.close('done'));
+  await app.start();
+  // a live stream, piped to the Host's socket (an echo here), as the other Mac's open connection is
+  const live: any = app.openStream();
+  const echoed: Uint8Array[] = [];
+  let reset = '';
+  live.onData = (b: Uint8Array) => (live.consumed(b.length), echoed.push(b));
+  live.onReset = (why: string) => (reset = why);
+  live.write(new Uint8Array([1, 2, 3]));
+  await until(() => echoed.length > 0, 'the echo');
+
+  assert.deepEqual(links.retire({ hostId: HOST }), { retired: true });
+  await until(() => reset !== '', 'the other Mac hears its open stream reset');
+  assert.equal(links.status().links[0].session, 'open', 'the session stays, so the next stream is judged as a tombstone');
+  assert.equal(app.state, 'open');
+
+  // the next stream on the same session hears the removal without a new session
+  const next: any = app.openStream();
+  const decoder = createDecoder();
+  const got: any[] = [];
+  next.onData = (b: Uint8Array) => (next.consumed(b.length), got.push(...decoder.push(b).map((f: any) => f.message)));
+  next.write(new Uint8Array(encodeControl({ id: 7, method: 'host.challenge' })));
+  await until(() => got.length > 0, 'an answer on the next stream');
+  assert.equal(got[0].code, 'unknown_client');
+  assert.deepEqual(got[0].details, { linkRemoved: true });
+  assert.equal(r.reached(), 1, 'only the stream opened before the removal reached the Host socket');
 });
 
 test('a tombstone goes when the other Mac removes the pair (or the relay revokes the credential), and that is told', async (t) => {

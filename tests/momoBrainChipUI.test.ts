@@ -116,7 +116,7 @@ mock.module('../src/components/harnessPicker/badges.tsx', {
     BasicHarnessIcon: ({ id }: any) => h('i', { 'data-icon': `acp:${id}` }),
   },
 });
-mock.module('../src/components/harnessPicker/BasicPicker.tsx', {
+mock.module('../src/components/harnessPicker/BasicRows.tsx', {
   namedExports: {
     BasicRows: ({ current, onPick, momo }: any) =>
       h('button', { 'data-current': current ?? '', 'data-momo': String(momo), onClick: () => onPick('kimi') }, 'row kimi'),

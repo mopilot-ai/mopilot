@@ -15,7 +15,6 @@ function panel(over: Record<string, unknown> = {}) {
     open: true,
     efforts: ['low', 'medium', 'high'],
     effort: 'medium',
-    noEffort: 'This model has no effort levels',
     onEffort: (e: string) => log.push(['effort', e]),
     onReset: () => log.push(['reset']),
     onBack: () => log.push(['back']),
@@ -90,14 +89,14 @@ test('a caller that says so shows a model with levels and none chosen as unset: 
   assert.equal(r.host.querySelector('.effort-fill'), null);
   assert.equal(r.host.querySelectorAll('.effort-dot').length, 3);
   await r.unmount();
-  // a level chosen is shown as always; no levels says Default whatever the caller says
+  // a level chosen is shown as always; no levels names no effort whatever the caller says
   const chosen = await render(h(EffortPanel, panel({ effort: 'high', unsetLabel: 'Default' }).props));
   assert.equal(chosen.host.querySelector('.effort-name')!.textContent, 'High');
   assert.equal(chosen.host.querySelector('[role=slider]')!.getAttribute('aria-valuetext'), null);
   assert.ok(chosen.host.querySelector('.effort-knob'));
   await chosen.unmount();
   const flat = await render(h(EffortPanel, panel({ efforts: [], effort: null, unsetLabel: 'Unset' }).props));
-  assert.equal(flat.host.querySelector('.effort-name')!.textContent, 'Default');
+  assert.equal(flat.host.querySelector('.effort-name'), null);
   await flat.unmount();
 });
 
@@ -118,10 +117,32 @@ test('a harness’s own level names; no effort picked; no reset; no levels', asy
   await n.unmount();
   const flat = panel({ efforts: [], effort: null });
   const f = await render(h(EffortPanel, flat.props));
-  assert.equal(f.host.querySelector('.effort-name')!.textContent, 'Default');
+  // no levels: no title, no slider, no note; only the one-line head
+  assert.equal(f.host.querySelector('.effort-name'), null);
   assert.equal(f.host.querySelector('[role=slider]'), null);
-  assert.equal(f.host.querySelector('.hp-no-effort')!.textContent, 'This model has no effort levels');
+  assert.equal(f.host.querySelector('.hp-no-effort'), null);
+  assert.ok(f.host.querySelector('.effort-head.bare'));
+  assert.ok(f.host.querySelector('.effort-model > .effort-model-text'));
   await f.unmount();
+  // a caller's own note (Auto's) still shows; the model's full name is the line's tooltip
+  const note = await render(
+    h(
+      EffortPanel,
+      panel({
+        efforts: [],
+        effort: null,
+        noEffort: 'Auto picks',
+        modelTitle: 'Full name',
+      }).props,
+    ),
+  );
+  assert.equal(note.host.querySelector('.hp-no-effort')!.textContent, 'Auto picks');
+  assert.equal(note.host.querySelector('.effort-model-text')!.getAttribute('title'), 'Full name');
+  await note.unmount();
+  const one = await render(h(EffortPanel, panel({ efforts: ['high'], effort: 'high' }).props));
+  assert.equal(one.host.querySelector('.effort-name')!.textContent, 'High');
+  assert.equal(one.host.querySelector('.effort-head.bare'), null);
+  await one.unmount();
 });
 
 test('the More row names what is behind it', async () => {
@@ -157,4 +178,25 @@ test('a title row that opens a list is its menu button: it says whether the list
   assert.equal(t.getAttribute('aria-expanded'), 'true');
   assert.equal(t.className, 'effort-title open');
   await open.unmount();
+});
+
+test('Auto: the head is just Auto and a chevron: no model line, lead, reset, note or account below', async () => {
+  const { props } = panel({
+    auto: true,
+    efforts: [],
+    effort: null,
+    noEffort: 'a note',
+    lead: h('button', { className: 'lead-btn' }, 'fast'),
+  });
+  const r = await render(h(EffortPanel, props, h('p', null, 'account row')));
+  await flush();
+  assert.equal(r.host.querySelector('.effort-name')!.textContent, 'Auto');
+  assert.equal(r.host.querySelector('.effort-model')!.textContent!.trim(), '');
+  assert.equal(r.host.querySelector('.hp-no-effort'), null);
+  assert.doesNotMatch(r.host.textContent!, /Claude Code · Opus/);
+  assert.ok(r.host.querySelector('.effort-head')!.classList.contains('auto'));
+  assert.equal(r.host.querySelector('.lead-btn'), null);
+  assert.equal(r.host.querySelector('button[aria-label="Reset to default"]'), null);
+  assert.equal(r.host.textContent!.includes('account row'), false);
+  await r.unmount();
 });

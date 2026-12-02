@@ -7,6 +7,7 @@ const { clock } = require('../platform/ports/clock.cjs');
 const crypto = require('node:crypto');
 const { installArgv, installGroup, installMethod, packageExecutionBlock } = require('../../shared/harnessInstall.mjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { watchDownload } = require('./downloadWatch.cjs');
 
 /** Output kept per run for a window that attaches later; older output drops off the front. */
 const OUTPUT_MAX = 256 * 1024;
@@ -14,13 +15,13 @@ const OUTPUT_MAX = 256 * 1024;
 /**
  * @typedef {{ id: string, kind: string, purpose: 'install' | 'update', via: string, command: string,
  *   group: 'npm' | 'brew' | null, quiet: boolean, state: 'running' | 'exited', code: number | null, stopped: boolean,
- *   checked: boolean, startedAt: number, endedAt: number | null }} RunView
- * @typedef {RunView & { output: string, end: number, handle: { kill: () => void } | null }} Run
+ *   checked: boolean, startedAt: number, endedAt: number | null, downloaded: number | null }} RunView
+ * @typedef {RunView & { output: string, end: number, handle: { kill: () => void } | null, unwatch: (() => void) | null }} Run
  * @typedef {{ ok: true, run: RunView, joined: boolean } | { ok: false, error: 'unknown' | 'busy' | 'spawn', by?: string, message?: string }} StartResult
  */
 
 /** @param {Run} r @returns {RunView} what windows see of a run (its output comes through attach and data) */
-const view = ({ output: _o, end: _e, handle: _h, ...r }) => ({ ...r });
+const view = ({ output: _o, end: _e, handle: _h, unwatch: _u, ...r }) => ({ ...r });
 
 class HarnessRuns {
   /**
@@ -35,10 +36,11 @@ class HarnessRuns {
    *     handlers: { onData: (d: string) => void, onExit: (e: { exitCode: number | null }) => void, onStopping?: () => void }) => { kill: () => void },
    *   now?: () => number,
    *   defer?: (fn: () => void) => void,
+   *   watchDownload?: typeof watchDownload,
    * }} o
    */
   constructor(o) {
-    this.o = { platform: process.platform, now: () => clock.now(), defer: setImmediate, ...o };
+    this.o = { platform: process.platform, now: () => clock.now(), defer: setImmediate, watchDownload, ...o };
     /** @type {Map<string, Run>} */
     this.runs = new Map();
     /** @type {Set<(run: RunView) => void>} */
@@ -74,14 +76,17 @@ class HarnessRuns {
     const m = installMethod(String(kind), index, this.o.platform);
     if (!m) return { ok: false, error: 'unknown' };
     const command = m.command;
-    return this.launch({ kind, purpose: 'install', via: m.via, command, argv: installArgv(command, this.o.platform) }, size);
+    return this.launch(
+      { kind, purpose: 'install', via: m.via, command, argv: installArgv(command, this.o.platform), progressFiles: m.progressFiles },
+      size,
+    );
   }
 
   /**
    * Run `spec` under the same rules as an install: one run per harness (a second start joins it), one per package
    * manager. In a terminal windows attach to, or quietly (stdin closed, output kept) for an update nobody watches.
    * @param {{ kind: string, purpose: 'install' | 'update', via: string, command: string, argv: string[],
-   *   env?: Record<string, string> | null, cwd?: string, quiet?: boolean, timeoutMs?: number }} spec
+   *   env?: Record<string, string> | null, cwd?: string, quiet?: boolean, timeoutMs?: number, progressFiles?: string[] }} spec
    * @returns {StartResult}
    */
   launch(spec, size = {}) {
@@ -109,9 +114,11 @@ class HarnessRuns {
       checked: false,
       startedAt: this.o.now(),
       endedAt: null,
+      downloaded: null,
       output: '',
       end: 0,
       handle: null,
+      unwatch: null,
     };
     let pending = '';
     const flush = () => {
@@ -152,12 +159,25 @@ class HarnessRuns {
     // a new run replaces this harness's last result
     for (const r of this.runs.values()) if (r.kind === kind) this.runs.delete(r.id);
     this.runs.set(run.id, run);
+    if (spec.progressFiles?.length) {
+      run.unwatch = this.o.watchDownload({
+        files: spec.progressFiles,
+        home: this.o.home(),
+        onBytes: (bytes) => {
+          if (run.state !== 'running') return;
+          run.downloaded = bytes;
+          this.publish();
+        },
+      });
+    }
     this.publish();
     return { ok: true, run: view(run), joined: false };
   }
 
   /** The run has ended: windows see it exited, the harness is looked for again, then windows hear it was. */
   async finish(run, code) {
+    run.unwatch?.();
+    run.unwatch = null;
     run.state = 'exited';
     run.code = code;
     run.endedAt = this.o.now();

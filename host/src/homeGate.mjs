@@ -1,15 +1,14 @@
 // What a `home` client (MoMo's home on another of the user's machines) may do on THIS Host: a short allow-list for task chats it started, the lease stamp every request carries, only "Ask for approval" or read-only modes on agents whose mode this Host enforces, and its standing taken away at once, with its sessions fully stopped, when its key is removed.
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { createStampSink } from '../../shared/momoStamp.mjs';
-import { hostPermissionFamily } from '../../shared/host/permissions.mjs';
 import { HostRefusal } from './hostFs.mjs';
 import { MOMO_FORM } from './momoChats.mjs';
 import { createFileSafeStorage } from './secretStore.mjs';
 import { hostLinkOn } from './hostLinkFlag.mjs';
 import { createFlight, createMarkers, floorOf, repairWhat, stopUnder, trimAside } from './homeGateParts.mjs';
+import { homeAgent, isApart, taskFolder } from './homeGateParts.mjs';
 
 const require = createRequire(import.meta.url);
 const { SealedJson } = require('../../electron/gateway/sealedFile.cjs');
@@ -26,6 +25,11 @@ export const HOME_METHODS = Object.freeze([
 ]);
 /** The chat requests that name a task session, which must be one this home started. */
 const TASK_METHODS = new Set(['chat.send', 'chat.stop', 'chat.subscribe', 'chat.history']);
+/** What this machine says when MoMo has no standing here at all (the flag is off, or its key was removed): the home reads only these as "not allowed"; every other refusal is told in the machine's own words. */
+export const NO_STANDING = Object.freeze({
+  off: 'MoMo is not set up to use this machine.',
+  removed: 'MoMo was removed from this machine.',
+});
 /** The only modes a home may start a session in, whatever this machine's own default is. */
 export const HOME_MODES = Object.freeze(['default', 'read-only']);
 /** What a start may not carry: another agent's session as parent, a borrowed credential, a looser plan base. */
@@ -255,9 +259,9 @@ export function createHomeGate({
     },
     /** @param {{ fingerprint: string, name: string, kind: string }} principal @param {string} method @param {any} raw */
     async admitNow(principal, method, raw) {
-      if (!enabled()) throw forbidden('MoMo is not set up to use this machine.');
+      if (!enabled()) throw forbidden(NO_STANDING.off);
       if (!HOME_METHODS.includes(method)) throw forbidden('MoMo may not do that on this machine.');
-      if (!standing(principal.fingerprint)) throw forbidden('MoMo was removed from this machine.');
+      if (!standing(principal.fingerprint)) throw forbidden(NO_STANDING.removed);
       checkStamp(raw?.home, principal.fingerprint);
       await keeping;
       const { home: _stamp, human: _human, ...params } = raw;
@@ -294,11 +298,10 @@ export function createHomeGate({
           },
         );
       // a mode MoMo asks for must be one this Host holds the agent to: only the first-tier agents' modes are enforced here
-      if (typeof params.harness !== 'string' || !hostPermissionFamily(params.harness))
-        throw forbidden("This machine can't hold that agent to the mode MoMo asks for, so it does not start it.");
+      homeAgent(params.harness);
       for (const field of START_FORBIDDEN) if (params[field] != null) throw forbidden('A task starts with its brief and nothing else.');
       if (own) tooMany(chatId, principal.fingerprint);
-      const cwd = own?.cwd ?? path.join(workDir, crypto.createHash('sha256').update(chatId).digest('hex').slice(0, 32));
+      const cwd = own?.cwd ?? taskFolder(workDir, chatId);
       if (!own) {
         const s = state();
         // a start that never became a session is forgotten after a while, and so is one that ended a day ago; a session in use never is
@@ -318,7 +321,7 @@ export function createHomeGate({
         if (!standing(principal.fingerprint)) {
           s.chats = s.chats.filter((c) => c.id !== chatId);
           await persist();
-          throw forbidden('MoMo was removed from this machine.');
+          throw forbidden(NO_STANDING.removed);
         }
       }
       return { ...params, cwd };
@@ -392,6 +395,7 @@ export function createHomeGate({
         return null;
       }
     },
+    apart: (/** @type {unknown} */ chatId) => isApart(workDir, (id) => state().chats.some((c) => c.id === id), chatId),
     /** The home's key was removed: what it started is stopped in full, then forgotten, and the lease it advanced is let go (the owner's next Allow starts clean). Answers how many sessions stopped. @param {string} fingerprint */
     async revoke(fingerprint) {
       revoked.add(fingerprint);
@@ -455,7 +459,7 @@ export function createHomeGate({
 
 /**
  * The gate over this Host's parts: each task's folder beside the data dir, a chat known from the sessions or the epoch table, the full Stop, and the end of a home's sessions when its key is forgotten (by the owner, the CLI or a signed revocation). Start `sweep` once the Host's sessions are recovered.
- * @param {{ paths: { configDir: string, dataDir: string }, pairing: { stillKnows: (fingerprint: string) => boolean, onAdded: (fn: (fingerprint: string, kind: string, succeeds: string | undefined) => Promise<unknown> | undefined | void) => void, onForgotten: (fn: (fingerprint: string, kind: string) => void) => void }, sessions: { state: { has: (chatId: string) => boolean, get: (chatId: string) => { turn?: string } } }, epochs: { current: (chatId: string) => number }, policy: { modeOf: (chatId: string) => string | undefined }, audit: { note: (e: any) => unknown }, report: (message: string) => void }} o
+ * @param {{ paths: { configDir: string, dataDir: string }, pairing: { stillKnows: (fingerprint: string) => boolean, onAdded: (fn: (fingerprint: string, kind: string, succeeds: string | undefined) => Promise<unknown> | undefined | void) => void, onForgotten: (fn: (fingerprint: string, kind: string) => void) => void }, sessions: { state: { has: (chatId: string) => boolean, get: (chatId: string) => { turn?: string } }, keepApart?: (fn: (chatId: string) => boolean) => void }, epochs: { current: (chatId: string) => number }, policy: { modeOf: (chatId: string) => string | undefined }, audit: { note: (e: any) => unknown }, report: (message: string) => void }} o
  */
 export function homeGateFor({ paths, pairing, sessions, epochs, policy, audit, report }) {
   /** The protocol, given once the Host's sessions are recovered (`sweep`): a removal before then has nothing running to stop. @type {{ asHost: (method: 'chat.stop', p: { chatId: string }) => unknown } | null} */
@@ -488,6 +492,7 @@ export function homeGateFor({ paths, pairing, sessions, epochs, policy, audit, r
         })
       : undefined,
   );
+  sessions.keepApart?.(gate.apart); // a home's tasks run without this machine's own rules, hooks and MCP servers (homeGateParts isApart)
   const sweep = gate.sweep;
   /** After the Host's sessions are recovered, with the protocol that stops them as a person's Stop does. @param {(fingerprint: string) => boolean} knowsNow @param {NonNullable<typeof host>} protocol */
   gate.sweep = (knowsNow, protocol) => ((host = protocol), sweep(knowsNow));

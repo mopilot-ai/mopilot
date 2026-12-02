@@ -1,4 +1,5 @@
 // ACP composer modes and permissions share one current-state trigger and a complete, grouped selection menu.
+import { switchTargetOf } from '../../session/switchTarget';
 import { useEffect, useMemo } from 'react';
 import { useStore } from '../../store/core';
 import { useSessionField } from '../../store/session/useSession';
@@ -7,9 +8,13 @@ import { chooseBasicMode, splitModes, useBasicSelection, type BasicSelection, ty
 import { copy } from '../../harness/copy';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow } from '../ui/MenuList';
-import { Bot, Check, ChevronDown, Hand } from '../ui/icons';
+import { Bot, Check, Hand } from '../ui/icons';
+import { WebLink } from '../ui/WebLink';
+import { harnessInfo } from '../../harness/registry';
 import { permissionIcon } from './permissionIcon';
 import { ownsComposerCommand } from '../../lib/shortcutFocus';
+import { usePendingPermission } from '../../session/pendingPermission';
+import { PERMISSION_LABEL } from '../../harness/permissionsMenu';
 
 export function ModePicker({ threadId, id }: { threadId: string | null; id: string }) {
   const sel = useBasicSelection(threadId, id);
@@ -23,15 +28,25 @@ export function ModePicker({ threadId, id }: { threadId: string | null; id: stri
   const agent = split?.agent ?? [];
   const hasModes = !!(permission.length || agent.length);
   const label = basicLabel(id);
-  const pending = useSessionField(threadId, (s) => s.pendingSwitch);
+  const pending = useSessionField(threadId, (s) => switchTargetOf(s));
+  const carried = usePendingPermission(threadId ?? '', id);
   if (pending || !hasModes) {
+    // a waiting switch names the row as it will apply on the target
+    const named = pending && carried ? PERMISSION_LABEL[carried.row] : null;
     const why = pending
-      ? "The session's mode applies when the next message switches."
+      ? (carried?.note ?? 'Applies when the next message switches.')
       : copy('harness', sel.known ? 'permissionsNoModes' : 'permissionsModesUnknown', { label });
+    // a named row is drawn as the picker draws it (its full label and tone); only the bare hand is an icon-sized slot
     return (
       <Tooltip label={why}>
-        <span className="perm-btn set-by acp-permission-info" aria-label="Permissions" aria-description={why} tabIndex={0}>
-          <Hand size={15} strokeWidth={1.7} />
+        <span
+          className={named ? `perm-btn perm-pending ${carried!.row}` : 'perm-btn set-by acp-permission-info'}
+          aria-label={named ? `Permissions: ${named}` : 'Permissions'}
+          aria-description={why}
+          tabIndex={0}
+        >
+          {named ? permissionIcon(carried!.row, 15) : <Hand size={15} strokeWidth={1.7} />}
+          {named && <span>{named}</span>}
         </span>
       </Tooltip>
     );
@@ -67,6 +82,7 @@ function AvailableModes({
   const name = cur?.label ?? (current || copy('harness', 'agentModeNone'));
   const why = cur?.permission ? cur.label : copy('harness', 'permissionsSetByMode', { mode: name, label });
   const title = `What ${label} can do`;
+  const docs = harnessInfo(`acp:${id}`)?.docsUrl;
   const groups = [
     { name: 'Permissions', rows: permission },
     { name: 'Mode', rows: agent },
@@ -85,13 +101,14 @@ function AvailableModes({
         >
           {modeIcon(cur, 15)}
           <span>{name}</span>
-          <ChevronDown size={11} strokeWidth={2} />
         </button>
       </Tooltip>
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="top-start">
-        <div className="menu perm-menu acp-mode-menu acp-perm-menu" style={{ width: 320 }}>
+        {/* the first-tier permission menu's frame (ComposerMenus.tsx PermissionPicker): its width, title and Learn more */}
+        <div className="menu perm-menu acp-mode-menu acp-perm-menu" style={{ width: 460 }}>
           <div className="perm-menu-head">
             <span>{title}</span>
+            {docs && <WebLink href={docs}>Learn more</WebLink>}
           </div>
           {!cur?.permission && current && permission.some((r) => r.permission) && (
             <p className="perm-mode-note">

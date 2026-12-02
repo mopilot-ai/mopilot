@@ -77,7 +77,11 @@ export function Shortcuts() {
           const key = keys.map((k) => shortcutLabel(k)).join(' / ');
           const conflict = keys.map((k) => bindingConflict(a.id, k, prefs.keybindings, platform)).find(Boolean);
           return (
-            <Row key={a.id} title={a.title} desc={conflict ? `Also assigned to ${conflict.title}` : a.desc}>
+            <Row
+              key={a.id}
+              title={a.title}
+              desc={conflict ? `Also assigned to ${conflict.title}` : a.desc === a.title ? undefined : a.desc}
+            >
               {recording === a.id ? (
                 <span className="kbd-recording">Press keys…</span>
               ) : key ? (

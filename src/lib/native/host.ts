@@ -184,8 +184,7 @@ export type CloudEvent =
   | { kind: 'gone' }
   | { kind: 'state'; hostId?: string }
   | { kind: 'stopping'; hostId: string; stopping: boolean };
-/** A cloud machine's line (shared/cloud/cloudLine.mjs); null when none of the cloud states applies. */
-/** `line` is empty when none of the cloud states applies (the ordinary line shows); `idle` is "Stops when idle · 30 min" for an online machine. */
+/** A cloud machine's line (shared/cloud/cloudLine.mjs): `line` is empty when none of the cloud states applies (the ordinary line shows); `idle` is "Stops when idle · 30 min" for an online machine. */
 export type CloudLine = { line: string; dot: 'off' | 'warn'; action: 'Remove' | 'Cancel' | 'Wake' | null; idle?: string } | null;
 /** What Delete names first, and the token that confirms it. */
 export type CloudDeletePlan = { chats: { chatId: string; title: string; folder: string | null }[]; token: string };
@@ -357,8 +356,9 @@ declare module '../native' {
       /** let the machine that ran the command join; resolves its id (it is listed at once and finishes joining in the background) */
       bootAllow(): Promise<{ id: string }>;
       bootDeny(): Promise<void>; // do not let it join, or end the command: its credential is revoked
-      addByCode(code: string): Promise<import('../hostCodePairTypes').AddByCodeResult>; // pair a Mac by its code (R2b, #5576, behind host.codePair)
+      addByCode(code: string, runId?: string): Promise<import('../hostCodePairTypes').AddByCodeResult>; // pair a Mac by its code (R2b, #5576, behind host.codePair); its steps reach onAddByCodeProgress under runId (#5762)
       cancelAddByCode(): Promise<void>;
+      onAddByCodeProgress(cb: (e: import('../hostCodePairTypes').AddByCodeProgress) => void): () => void;
       onBoot(cb: (view: HostBootView) => void): () => void;
       /** what each machine chat waits for, as its Host says (a chat with nothing is absent); changes arrive through onAttention */
       attentions(): Promise<Record<string, HostAttention>>;

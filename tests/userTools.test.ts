@@ -179,3 +179,22 @@ test('version comparison re-reads an executable replaced during a scan and drops
     assert.equal(calls, 2);
   }
 });
+
+test('a CLI a vendor script put in its own folder is found without that folder on PATH, and refreshTools reads the login shell first', async (t) => {
+  const home = withHome(t);
+  fake.childPath = '/nowhere';
+  ut.forgetTool();
+  assert.equal(ut.resolveTool(['opencode']), null, 'nothing installed yet');
+  const bin = exe(path.join(home, '.opencode', 'bin', 'opencode'));
+  // the folder did not exist when the list was last read: only a fresh look sees it
+  const order: string[] = [];
+  await ut.refreshTools({ refresh: async () => order.push('login shell') });
+  assert.deepEqual(order, ['login shell']);
+  const hit = ut.resolveTool(['opencode', 'opencode2']);
+  assert.equal(hit.path, bin);
+  assert.equal(hit.source, 'known');
+  assert.ok(ut.toolCandidates(['opencode']).includes(bin));
+  // an env module that cannot refresh (Windows, tests) is no reason to fail
+  await ut.refreshTools({}, bin);
+  await ut.refreshTools(undefined);
+});

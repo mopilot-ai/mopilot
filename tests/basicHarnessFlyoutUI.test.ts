@@ -40,8 +40,8 @@ const CATALOG = {
   ],
 };
 const BASICS = [
-  { id: 'opencode', state: 'admitted', catalog: CATALOG },
-  { id: 'kimi', state: 'admitted' },
+  { id: 'opencode', state: 'admitted', catalog: CATALOG, authMethods: [{ id: 'login', name: 'Log in' }], plan: 'Opencode Starter Quota' },
+  { id: 'kimi', state: 'admitted', authMethods: [{ id: 'login', name: 'Log in' }] },
   { id: 'goose', state: 'blocked' },
 ];
 const flyout = (label: string) => $(`.popover-layer [role=menu][aria-label="${label}"]`);
@@ -51,7 +51,7 @@ const radio = (label: string) =>
 const tap = (el: Element) => mouse(el, 'click', { detail: 1 });
 const defaults = () => store.get().prefs.basicDefaults;
 
-test('a basic harness row is drawn like Codex and Claude Code: chevron, Limited badge, the model it starts on, no separate group', async () => {
+test('a basic harness row is drawn like Codex and Claude Code: chevron, no tier badge, the model it starts on, no separate group', async () => {
   store.set({ basicHarnesses: BASICS });
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   await openHarnesses();
@@ -59,7 +59,9 @@ test('a basic harness row is drawn like Codex and Claude Code: chevron, Limited 
   assert.equal(oc.getAttribute('aria-haspopup'), 'menu');
   assert.ok(oc.querySelector('.menu-chevron'));
   assert.equal(oc.querySelector('.hp-title')!.textContent, 'Opencode');
-  assert.equal(oc.querySelector('.hp-badge.basic')!.textContent, 'Limited');
+  // no tier badge beside the name: it read as a usage limit next to the first-tier rows' quota
+  assert.equal(oc.querySelector('.hp-badge'), null);
+  assert.ok(!oc.textContent!.includes('Limited'));
   // MoPilot can't see its usage: the line names the model it starts on, else that it starts on its own
   assert.equal(oc.querySelector('[data-account="acp:opencode"]')!.textContent, 'Model 1');
   assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, OWN_DEFAULT);
@@ -82,8 +84,9 @@ test('hovering a basic row swaps the open flyout for its own: its account, Auto 
     [...fly.querySelectorAll('.hp-head')].map((x) => x.textContent),
     ['Account', 'Models'],
   );
-  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Managed by Opencode');
-  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-status')!.textContent, 'Signs in and bills on its own · Ready');
+  // one line: signed in, with the plan its sign-in named; nothing under it
+  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Starter');
+  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-status'), null);
   assert.ok(row('Opencode').className.includes('open'));
   assert.deepEqual(
     [...fly.querySelectorAll('[role=menuitemradio] .menu-title')].map((x) => x.textContent),
@@ -96,6 +99,59 @@ test('hovering a basic row swaps the open flyout for its own: its account, Auto 
   await mouse(row('Claude Code'), 'mousemove');
   assert.ok(flyout('Claude Code'));
   assert.ok(!flyout('Opencode'));
+  await m.unmount();
+});
+
+test('a harness with no sign-in to speak of has no account part in its flyout', async () => {
+  store.set({ basicHarnesses: [{ ...BASICS[0], authMethods: [] }, BASICS[1]] });
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  assert.deepEqual(
+    [...flyout('Opencode')!.querySelectorAll('.hp-head')].map((x) => x.textContent),
+    ['Models'],
+  );
+  assert.equal(flyout('Opencode')!.querySelector('[data-account]'), null);
+  await m.unmount();
+});
+
+test('a harness whose plan MoPilot reads says what is left on its row and in its flyout; a failed read warns there', async () => {
+  const now = Date.now();
+  const at = (p: Record<string, unknown>) => ({ windows: [], at: now, attemptedAt: now, fetchError: null, plan: null, ...p });
+  store.set({
+    basicHarnesses: BASICS,
+    basicUsage: {
+      readable: ['opencode', 'kimi'],
+      usage: {
+        opencode: at({ fetchState: 'success', windows: [{ label: '5h', usedPercent: 38, resetsAt: null }] }),
+        kimi: at({ fetchState: 'error', fetchError: 'Kimi Code refused the usage request (401)' }),
+      },
+    },
+  });
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  await openHarnesses();
+  assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, '62% left · Model 1');
+  // a failed first read has no figure: the row names the model as before
+  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, OWN_DEFAULT);
+  await mouse(row('Opencode'), 'mousemove');
+  const status = flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-status')!;
+  assert.equal(status.textContent, '62% left');
+  assert.equal(flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Starter');
+  assert.ok(!status.className.includes('warn'));
+  await mouse(row('Kimi'), 'mousemove');
+  const kimi = flyout('Kimi')!.querySelector('[data-account="acp:kimi"] .acct-status')!;
+  assert.equal(kimi.textContent, 'Kimi Code refused the usage request (401)');
+  assert.ok(kimi.className.includes('warn'));
+  // a plan read with no model to name is the figure alone
+  store.set({
+    basicUsage: {
+      readable: ['kimi'],
+      usage: { kimi: at({ fetchState: 'success', windows: [{ label: 'Weekly', usedPercent: 10, resetsAt: null }] }) },
+    },
+  });
+  await flush();
+  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, '90% left');
+  store.set({ basicUsage: { readable: [], usage: {} } });
   await m.unmount();
 });
 
@@ -178,7 +234,7 @@ test('in a chat on another harness: its models are listed, the one picked goes w
   assert.equal(row('Opencode').getAttribute('data-harness'), 'opencode');
   await mouse(row('Opencode'), 'mousemove');
   const fly = flyout('Opencode')!;
-  assert.match(fly.textContent!, /Managed by Opencode/);
+  assert.match(fly.textContent!, /Starter/);
   // its models as Codex and Claude Code list theirs, without Auto, and none is this chat's choice yet
   assert.deepEqual(
     [...fly.querySelectorAll('[role=menuitemradio] .menu-title')].map((x) => x.textContent),
@@ -263,14 +319,15 @@ test('the chat on the harness, waiting on a switch away: its models are its own,
   await m.unmount();
 });
 
-test('a basic flyout: ArrowLeft goes back to the harness list, its own name on its account, and it closes when its harness leaves', async () => {
+test('a basic flyout: ArrowLeft goes back to the harness list, its account line, and it closes when its harness leaves', async () => {
   store.set({ basicHarnesses: [{ ...BASICS[0], label: 'OpenCode CLI' }, BASICS[1]] });
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   await openHarnesses();
   await click(row('Opencode'));
   await flush();
   assert.equal(document.activeElement, flyout('Opencode'), 'opened from the keyboard: the flyout takes focus');
-  assert.equal(flyout('Opencode')!.querySelector('.acct-email')!.textContent, 'Managed by OpenCode CLI');
+  // the plan loses the harness's name only when it is the name the harness goes by
+  assert.equal(flyout('Opencode')!.querySelector('.acct-email')!.textContent, 'Opencode Starter');
   await f.fire(
     document.activeElement!,
     new (window as any).KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }),
@@ -313,10 +370,50 @@ test("MoMo's chat on a basic harness: its models without Auto, which MoMo's brai
 
 test('a model picked for a switch is named as its harness lists it, else by its value', () => {
   const sel: any = { options: CATALOG.configOptions };
-  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/m2' }), { values: { model: 'p/m2' }, label: 'Model 2' });
-  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/new' }), { values: { model: 'p/new' }, label: 'p/new' });
-  assert.deepEqual(switchConfigOf({ sel: { options: [] } as any, configId: 'model', value: 'p/m2' }), {
+  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/m2' }, 'Opencode'), { values: { model: 'p/m2' }, label: 'Model 2' });
+  assert.deepEqual(switchConfigOf({ sel, configId: 'model', value: 'p/new' }, 'Opencode'), { values: { model: 'p/new' }, label: 'p/new' });
+  assert.deepEqual(switchConfigOf({ sel: { options: [] } as any, configId: 'model', value: 'p/m2' }, 'Opencode'), {
     values: { model: 'p/m2' },
     label: 'p/m2',
   });
+});
+
+test('a model named with its harness as prefix reads as the model alone, a trailing Free becomes a tag, another maker stays', async () => {
+  const names = ['OpenCode/Big Pickle', 'OpenCode/Beam Free', 'Anthropic/Claude Sonnet'];
+  const options = names.map((name, i) => ({ value: 'v' + i, name }));
+  const catalog = {
+    modes: null,
+    configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'v0', options }],
+  };
+  store.set({ basicHarnesses: [{ id: 'opencode', state: 'admitted', catalog }] });
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  const rows = Array.from(document.querySelectorAll('.popover-layer [role=menuitemradio]'));
+  assert.deepEqual(
+    rows.map((x) => x.querySelector('.menu-title')!.textContent),
+    ['Auto (all harnesses)', 'Auto', 'Big Pickle', 'Beam' + 'Free', 'Anthropic/Claude Sonnet'],
+  );
+  assert.equal(rows[3].querySelector('.model-free')!.textContent, 'Free');
+  await m.unmount();
+});
+
+test('the harness row and a switch to it name the model without the harness prefix, a free one as "· Free"; only what the name marks is free', async () => {
+  const options = [
+    { value: 'v0', name: 'OpenCode / Hy4 flash Free' },
+    { value: 'v1', name: 'OpenCode / Big Pickle' },
+  ];
+  const sel: any = { options: [{ id: 'model', category: 'model', type: 'select', currentValue: 'v0', options }] };
+  assert.equal(switchConfigOf({ sel, configId: 'model', value: 'v0' }, 'Opencode').label, 'Hy4 flash · Free');
+  assert.equal(
+    switchConfigOf({ sel, configId: 'model', value: 'v1' }, 'Opencode').label,
+    'Big Pickle',
+    'nothing in the name says it is free',
+  );
+  const catalog = { modes: null, configOptions: sel.options };
+  store.set({ basicHarnesses: [{ id: 'opencode', state: 'admitted', catalog }] });
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  await openHarnesses();
+  assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, 'Hy4 flash · Free');
+  await m.unmount();
 });

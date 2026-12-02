@@ -28,6 +28,8 @@ export type MachineStatusLine = {
   action?: MachineAction;
   title?: string;
   update?: { label: string };
+  /** the Host is not where the app installed it: reinstall it over ssh (the Add install), or by command where there is no ssh */
+  reinstall?: { label: string; by: 'ssh' | 'command' };
   check?: { label: string };
   /** the row's own Remove, when removing the machine here is the fix */
   remove?: { label: string };
@@ -100,6 +102,19 @@ export const MACHINE_STATES: readonly MachineState[] = [
           text: 'Pair again',
           title: `${m.updateError || 'This Mac is not paired with the Host.'} Add this machine again with its pairing code.`,
         };
+      // no Host where the app installed it: another try fails the same way; installing it again (the Add install, which keeps the machine and its chats) fixes it
+      if (m.update === 'failed' && m.updateHostMissing) {
+        const cause = m.updateError || 'MoPilot’s Host is not where this app installed it.';
+        // no ssh from here (a machine added by command), or no address to reach it by: the one command to run there
+        return m.id.startsWith('relay:') || !m.address
+          ? {
+              dot: 'warn',
+              text: 'Host missing',
+              title: `${cause} No ssh from here: run the Add by command line on ${m.name} to install it again.`,
+              reinstall: { label: 'Get the command', by: 'command' },
+            }
+          : { dot: 'warn', text: 'Host missing', title: cause, reinstall: { label: 'Reinstall Host', by: 'ssh' } };
+      }
       if (m.update === 'failed')
         return { dot: 'warn', text: 'Update failed', title: m.updateError || undefined, update: { label: 'Try again' } };
       // Update would replace a Host newer than this app with the app's older build (#4923)

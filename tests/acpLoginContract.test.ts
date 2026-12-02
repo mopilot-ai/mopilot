@@ -78,7 +78,7 @@ for (const failure of [undefined, 'sign-in', 'terminal-login', 'terminal', 'read
       getByRole: (_role: string, { name }: { name: string }) => ({
         click: async () => {
           const step = name === 'Sign in' ? 'sign-in' : 'terminal-login';
-          assert.ok(name === 'Sign in' || name === 'Log in in terminal');
+          assert.ok(name === 'Sign in' || name === 'Sign in in terminal');
           order.push(step);
           if (failure === step) throw error;
         },

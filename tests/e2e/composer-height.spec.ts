@@ -86,7 +86,6 @@ for (const fontSize of [14, 24]) {
     },
   ] as const) {
     test.describe(`${family.label} composer at ${fontSize}px`, () => {
-      if (family.label === 'ACP') test.skip(process.platform !== 'darwin', 'ACP admission requires the macOS bridge');
       test.use({
         harnesses: family.harnesses,
         acp: family.acp,

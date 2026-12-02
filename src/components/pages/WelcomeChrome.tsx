@@ -9,6 +9,9 @@ import { Connected } from './WelcomeAgents';
 /** What the row gives, once it works: the extension is named as Settings → Browser names it (#2034). */
 const CONNECTED_HINT = 'Agents can work in your signed-in Chrome through the MoPilot extension.';
 
+/** The reasons that only say to press the row's own button ("Press Connect; …"): with that button there, no line says it again. */
+const SAID_BY_STEP = new Set<string | undefined>(['chrome.install', 'chrome.allow', 'chrome.pair']);
+
 /** Nothing where this build doesn't use its extension; else Connected, or its next step (or state) and why. */
 export function WelcomeChrome() {
   const ext = useNativeAvailability()?.extension;
@@ -37,7 +40,9 @@ export function WelcomeChrome() {
               <span className="welcome-row-state">{ext.label}</span>
             )}
           </div>
-          <p className="login-hint welcome-row-hint">{connected ? CONNECTED_HINT : capabilityReasonText(ext.reasonCode)}</p>
+          {(connected || !(steps.length > 0 && SAID_BY_STEP.has(ext.reasonCode))) && (
+            <p className="login-hint welcome-row-hint">{connected ? CONNECTED_HINT : capabilityReasonText(ext.reasonCode)}</p>
+          )}
         </div>
       </div>
     </>

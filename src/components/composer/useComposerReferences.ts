@@ -1,5 +1,6 @@
 // Prepares chat references only for the current composer input and route, rejecting unsupported Cloud chips first.
 
+import { switchTargetOf } from '../../session/switchTarget';
 import { useRef, useState, type RefObject } from 'react';
 import { chatReferences } from '../../session/chatReference';
 import { sessionMentions } from '../../lib/sessionMentions';
@@ -80,7 +81,7 @@ export function useComposerReferences(input: Input, editor: RefObject<ComposerIn
     const isCurrent = () => {
       const state = getState();
       const basic = pendingBasic(
-        sessionOf(threadId).pendingSwitch?.harness,
+        switchTargetOf(sessionOf(threadId))?.harness,
         threadId ? chatBasicHarness(threadId, state) : newChatBasic(state),
       );
       const currentKind = harnessKindFrom(composerFirstTier(threadId, state), basic);

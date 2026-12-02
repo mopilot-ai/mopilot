@@ -54,18 +54,18 @@ export function registerTuning() {
     await m.unmount();
   });
 
-  test('effort: none to choose shows Default and why; keys change nothing', async () => {
+  test('effort: none to choose shows only the head; keys change nothing', async () => {
     fx.sel = { ...fx.sel, efforts: [], effort: null };
     const m = await mount(createElement(ModelPicker, { threadId: null }));
     await openPicker();
-    assert.equal($('.effort-name').textContent, 'Default');
-    assert.equal($('.hp-no-effort').textContent, 'This model has no effort levels');
+    assert.equal(document.querySelector('.effort-name'), null);
+    assert.equal(document.querySelector('.hp-no-effort'), null);
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.equal(last('selection'), undefined);
     fx.sel = { ...fx.sel, model: null, efforts: ['high'], effort: 'high' };
     await m.render(createElement(ModelPicker, { threadId: null }));
     assert.equal($('.effort-name').textContent, 'High');
-    assert.equal($('.hp-no-effort').textContent, '');
+    assert.equal(document.querySelector('.hp-no-effort'), null);
     await m.unmount();
   });
 

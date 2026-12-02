@@ -401,6 +401,7 @@ export function MomoDraftComposer({
   drafts,
   ...props
 }: { drafts: DraftHandle } & Omit<ComponentProps<typeof MomoComposer>, 'draft' | 'setDraft'>) {
-  const [draft, setDraft] = useDraft(drafts);
-  return <MomoComposer {...props} draft={draft} setDraft={setDraft} />;
+  // the composer's setter is only the field's
+  const [draft, , typed] = useDraft(drafts);
+  return <MomoComposer {...props} draft={draft} setDraft={typed} />;
 }

@@ -159,6 +159,23 @@ test('the four methods are parsed, and gated on the `clients` feature', () => {
   });
   assert.throws(() => parseParams('host.clientAdd', { publicKey: '', kind: 'phone' }), /publicKey/);
   assert.throws(() => parseParams('host.clientAdd', { publicKey: 'K', kind: 'robot' }), /kind/);
+  // a home key's relay link passes through whole (extra fields dropped); anything else that names a link is refused
+  const link = { id: 'p_link0001', home: 'h_home000000000000001', secret: 'S'.repeat(43) };
+  assert.deepEqual(parseParams('host.clientAdd', { publicKey: 'K', kind: 'home', succeeds: 'floor', link: { ...link, extra: 1 } }), {
+    publicKey: 'K',
+    kind: 'home',
+    name: '',
+    succeeds: 'floor',
+    link,
+  });
+  for (const bad of [
+    { kind: 'desktop', link },
+    { kind: 'home', link: 'x' },
+    { kind: 'home', link: { ...link, secret: 7 } },
+    { kind: 'home', link: { ...link, id: '' } },
+    { kind: 'home', link: { ...link, home: 'h'.repeat(101) } },
+  ])
+    assert.throws(() => parseParams('host.clientAdd', { publicKey: 'K', ...bad }), /relay link/);
   assert.deepEqual(parseParams('host.clientRemove', { fingerprint: 'a'.repeat(64) }), { fingerprint: 'a'.repeat(64) });
   assert.throws(() => parseParams('host.clientRemove', { fingerprint: 'zz' }), /fingerprint/);
   assert.deepEqual(parseParams('host.clientRename', { name: ' Me\n' }), {

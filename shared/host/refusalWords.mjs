@@ -7,6 +7,7 @@ import { PERMISSION_LABEL } from '../permissionMenu.mjs';
 import { LINK_WORDS } from './refusalWordsLink.mjs';
 import { CODE_PAIR_WORDS } from './refusalWordsCodePair.mjs';
 import { MOMO_WORDS } from './refusalWordsMomo.mjs';
+import { NATIVE_WORDS } from './refusalWordsNative.mjs';
 
 /** the Host's names for the two modes the chip words differently */
 const MODE_WORDS = { Default: PERMISSION_LABEL.default, 'Auto-review': PERMISSION_LABEL['auto-review'] };
@@ -311,6 +312,7 @@ const TABLE = {
   ...MOMO_WORDS,
   ...CODE_PAIR_WORDS,
   ...LINK_WORDS,
+  ...NATIVE_WORDS,
   home_state_unreadable: (c) => ({
     line: `MoMo's permissions on ${c.machine} can't be read, so MoMo is not allowed to use it until they are set again.`,
     action: null,

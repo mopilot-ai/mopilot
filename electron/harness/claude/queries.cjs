@@ -10,6 +10,7 @@ const { slashCommand } = require('./catalog.cjs');
 const { noteIgnored, messageOf } = require('../../ignored.cjs');
 const { loginEmail } = require('./loginIdentity.cjs');
 const { confineHelperOptions } = require('./helperIsolation.cjs');
+const { withoutMachineRules } = require('./isolation.cjs');
 const { denyManaged } = require('./gatewayNative.cjs');
 const { createTitleHelper } = require('./titleHelper.cjs');
 
@@ -246,8 +247,12 @@ function createQueries(state, { auth, cli }) {
     };
     // a MoMo chat's note is written without the user's coding-side instructions, memory or tools (#2364)
     if (chatId && state.isolated?.(chatId)) confineHelperOptions(options);
-    // the MCP gateway's servers stay out of its note too: the user's allow rules could otherwise run their own copy (gatewayNative.cjs)
-    else denyManaged(options, state.sageTools?.gatewayDenials?.() ?? []);
+    else {
+      // the MCP gateway's servers stay out of its note too: the user's allow rules could otherwise run their own copy (gatewayNative.cjs)
+      denyManaged(options, state.sageTools?.gatewayDenials?.() ?? []);
+      // a task MoMo's home started here (or a note no chat names, on a Host) is written without this machine's settings, hooks or MCP servers
+      if (state.apart?.(chatId)) withoutMachineRules(options);
+    }
     return helperReply(query({ prompt, options }));
   }
 

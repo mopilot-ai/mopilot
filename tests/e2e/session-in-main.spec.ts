@@ -102,9 +102,6 @@ test.describe('Claude Code, translated in main', () => {
 });
 
 test.describe('a basic harness, translated in main', () => {
-  // a basic harness is admitted only with sage-mcp, which builds only on macOS, so the PR check runs this spec on its
-  // macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-  test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
   test.use({ harnesses: 'none', acp: { kimi: {} } });
 
   test('a reply once with the chat in another window, a reload mid-turn, then a restart', async ({ harness }) => {

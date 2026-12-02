@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 // the test site is on 127.0.0.1, which is not paced unless asked (siteBlock.cjs pacedHost)
 test.use({ harnesses: 'codex', env: { SAGE_E2E_PACE_LOCAL: '1' } });
 

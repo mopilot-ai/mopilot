@@ -84,6 +84,7 @@ function acpHost(isolated: boolean) {
   const host: any = {
     label: () => 'Kimi',
     starting: new Map(),
+    quirksOf: () => ({}),
     ensure: async () => chat,
     items: { append: () => {} },
     emitEvent: () => {},

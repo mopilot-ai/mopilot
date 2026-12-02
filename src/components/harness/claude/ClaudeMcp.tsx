@@ -83,11 +83,10 @@ export function ClaudeMcp({
   return (
     <Group
       title="MCP servers"
-      desc="Connect tools to Claude Code. Sign in where required, then check the connection."
       action={
-        <div className="settings-actions">
+        <div className="settings-group-actions">
           <button className="btn-pill" onClick={reload}>
-            Refresh status
+            Refresh
           </button>
           {!adding && (
             <button className="btn-pill soft" onClick={() => setAdding(true)}>

@@ -80,6 +80,8 @@ export type HostMachineRow = {
   updateError?: string;
   /** Host authentication explicitly requires pairing, not a stale update key or transport failure. */
   updateNeedsPair?: true;
+  /** the update found no Host where the app installed it: removing the machine and adding it again installs it (#5840) */
+  updateHostMissing?: true;
   /** how this Mac reaches it (the machine page's second line): the path in use and the relay's round trip */
   path?: { mode: 'auto' | 'ssh' | 'relay'; path: 'ssh' | 'relay' | null; latencyMs: number | null };
 };
@@ -200,6 +202,7 @@ export function parseMachineList(v: unknown): HostMachineList | null {
         update: row.update as HostMachineRow['update'],
         updateError: typeof row.updateError === 'string' ? row.updateError : '',
         ...(row.updateNeedsPair === true ? { updateNeedsPair: true as const } : {}),
+        ...(row.updateHostMissing === true ? { updateHostMissing: true as const } : {}),
       }),
     });
   }

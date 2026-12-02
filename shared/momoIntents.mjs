@@ -24,6 +24,9 @@ export const INTENT_TABLE = {
   'install-agent': { lane: 'home', args: { machineId: 'string', agent: 'string' }, lease: false },
   'sign-in-agent': { lane: 'home', args: { machineId: 'string', agent: 'string' }, lease: false },
   'set-up-machine': { lane: 'home', args: { machineId: 'string' }, lease: false },
+  // the owner lets MoMo's home start and follow tasks on another of their machines, or takes that back (#5474, `momo.hostLink`): the app does it, with the home's key
+  'allow-machine': { lane: 'home', args: { machineId: 'string' }, lease: false },
+  'remove-machine': { lane: 'home', args: { machineId: 'string' }, lease: false },
   fix: { lane: 'home', args: { id: 'string' }, lease: false },
   // the chat's turns
   // a message sent while MoMo sleeps is held and delivered when it wakes, so sending needs no running home

@@ -43,7 +43,6 @@ autoMock('src/components/harnessPicker/HarnessPicker.tsx', 'picker', { HarnessIc
 autoMock('src/components/harnessPicker/badges.tsx', 'badges', {
   HarnessIcon: nul,
   BasicHarnessIcon: nul,
-  BasicBadge: nul,
   signInHarness: nul,
 });
 const part = (h: string) => ({
@@ -73,7 +72,7 @@ const { AccountsSettings, ClaudeAccount } = await import('../src/components/acco
 const { AccountCard } = await import('../src/components/harness/Overview.tsx');
 const { HarnessAccountsMenu, BasicHarnessMenuRow } = await import('../src/components/accounts/menu.tsx');
 const { HarnessRow, AccountList } = await import('../src/components/harnessPicker/rows.tsx');
-const { BasicRows, UNCONFINED } = await import('../src/components/harnessPicker/BasicPicker.tsx');
+const { BasicRows, UNCONFINED } = await import('../src/components/harnessPicker/BasicRows.tsx');
 
 /* ------------------------------------------------------------------ */
 /* one store state per scenario                                        */
@@ -355,7 +354,7 @@ test('a never-signed-in Claude Code login: Settings offers Sign in, never "Sign 
   assert.doesNotMatch(textOf(draw(createElement(ClaudeAccount))), /Not signed in\s*Sign in/);
 });
 
-test('an ACP harness is "Managed by" itself, the same in the profile menu and the picker', () => {
+test('an ACP harness says its state in a word, the same in the profile menu and the picker', () => {
   (globalThis as any).__accountSurfaces = { state: state(), mp: { signedIn: false, user: null, balanceMicros: null } };
   const { basicHarnesses } = fx().state;
   const profile = draw(createElement('div', null, ...basicHarnesses.map((b: any) => createElement(BasicHarnessMenuRow, { key: b.id, b }))));
@@ -364,9 +363,9 @@ test('an ACP harness is "Managed by" itself, the same in the profile menu and th
     const e = marked(root, key)[0];
     return textOf(e.querySelector('.acct-line') ?? e);
   };
-  assert.equal(line(profile, 'acp:opencode'), 'Managed by opencode · Ready');
-  assert.equal(line(picked, 'acp:opencode'), 'Managed by opencode · Ready');
-  assert.equal(line(profile, 'acp:kimi'), 'Managed by kimi · Not signed in');
+  assert.equal(line(profile, 'acp:opencode'), 'Ready');
+  assert.equal(line(picked, 'acp:opencode'), 'Ready');
+  assert.equal(line(profile, 'acp:kimi'), 'Not signed in');
   // only an admitted one can start a chat from the picker
   assert.equal(marked(picked, 'acp:kimi').length, 0);
 });
@@ -383,7 +382,7 @@ test("MoMo's brain menu shows a basic harness it can't confine off, with why; ot
   const row = (root: Element, id: string) => root.querySelector(`[data-harness="${id}"]`)!;
   const momo = draw(createElement(BasicRows, { current: null, onPick: nul, momo: true }));
   assert.equal(row(momo, 'opencode').getAttribute('aria-disabled'), null);
-  assert.equal(textOf(marked(momo, 'acp:opencode')[0]), 'Managed by opencode · Ready');
+  assert.equal(textOf(marked(momo, 'acp:opencode')[0]), 'Ready');
   assert.equal(row(momo, 'gemini').getAttribute('aria-disabled'), 'true');
   assert.equal(textOf(marked(momo, 'acp:gemini')[0]), UNCONFINED);
   // one that isolates but can't run MoMo now says why (#2357)

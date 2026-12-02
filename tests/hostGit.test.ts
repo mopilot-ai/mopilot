@@ -7,7 +7,7 @@ import path from 'node:path';
 // @ts-ignore: plain ESM without declarations
 import { HostRefusal, createHostFs } from '../host/src/hostFs.mjs';
 // @ts-ignore: plain ESM without declarations
-import { createHostGit, folderOf, progressOf, runGit } from '../host/src/hostGit.mjs';
+import { createHostGit, folderOf, legacyFolderOf, progressOf, runGit } from '../host/src/hostGit.mjs';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-git-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -52,10 +52,19 @@ test('progressOf reads git progress lines', () => {
   assert.equal(progressOf('Cloning into x...'), null);
 });
 
-test('B1/I1: a branch maps to one folder name, and two branches never share one', () => {
-  assert.equal(folderOf('feat/x'), 'feat%2fx');
-  assert.notEqual(folderOf('a/b'), folderOf('a%2fb'));
+test('B1/I1: a branch maps to one folder name with no percent escape, and two branches never share one', () => {
+  assert.equal(folderOf('feat/x'), 'feat~2fx');
+  assert.notEqual(folderOf('a/b'), folderOf('a~2fb'));
+  assert.notEqual(
+    folderOf('a/0'),
+    folderOf('a\u02f0'),
+    'every byte is two hex digits, so a longer code point is not a shorter one and a digit',
+  );
+  assert.equal(folderOf('a\u00e9'), 'a~c3~a9');
   assert.equal(folderOf('v1.0-rc_1'), 'v1.0-rc_1');
+  // opencode reads a percent escape in its folder's path as the character it stands for
+  assert.doesNotMatch(folderOf('mopilot/e167d298%41'), /%[0-9a-f]{2}/i);
+  assert.equal(legacyFolderOf('feat/x'), 'feat%2fx');
 });
 
 test('clone streams progress, lands whole in the final place, leaves no partial folder', async () => {
@@ -119,7 +128,7 @@ test('worktree: makes a new branch beside the repo, uses an existing one, repeat
   const f = fakeGit({ answers: { 'rev-parse': { ok: false } } });
   const g = createHostGit({ hostFs, run: f.run });
   const r = await g.worktree({ key: 'key-wt-0001', repo, branch: 'feat/x' });
-  assert.deepEqual(r, { path: path.join(root, 'repo.worktrees', 'feat%2fx'), existed: false });
+  assert.deepEqual(r, { path: path.join(root, 'repo.worktrees', 'feat~2fx'), existed: false });
   assert.ok(f.calls.some((c) => c.args.includes('-b')));
   assert.equal((await g.worktree({ key: 'key-wt-0001', repo, branch: 'feat/x' })).existed, false);
   const known = fakeGit({ answers: { 'rev-parse': { ok: true, stdout: 'main\n' } } });
@@ -130,6 +139,21 @@ test('worktree: makes a new branch beside the repo, uses an existing one, repeat
   assert.equal((await createHostGit({ hostFs, run: there.run }).worktree({ key: 'key-wt-0003', repo, branch: 'feat/x' })).existed, true);
   const wrong = fakeGit({ answers: { 'rev-parse': { ok: true, stdout: 'other\n' } } });
   await refusal(createHostGit({ hostFs, run: wrong.run }).worktree({ key: 'key-wt-0004', repo, branch: 'feat/x' }), 'invalid_path');
+});
+
+test('worktree: the branch’s folder from an older Host (feat%2fx) is still its folder; another branch’s there is passed over', async () => {
+  const repo = path.join(root, 'repo');
+  const dir = path.join(root, 'repo.worktrees');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'old%2fy'), { recursive: true });
+  const there = fakeGit({ answers: { 'rev-parse': { ok: true, stdout: 'old/y\n' } } });
+  const kept = await createHostGit({ hostFs, run: there.run }).worktree({ key: 'key-wt-0101', repo, branch: 'old/y' });
+  assert.deepEqual(kept, { path: path.join(dir, 'old%2fy'), existed: true });
+  assert.ok(!there.calls.some((c) => c.args[0] === 'worktree'), 'nothing is made beside it');
+  const other = fakeGit({ answers: { 'rev-parse': { ok: false } } });
+  const made = await createHostGit({ hostFs, run: other.run }).worktree({ key: 'key-wt-0102', repo, branch: 'old/y' });
+  assert.deepEqual(made, { path: path.join(dir, 'old~2fy'), existed: false });
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('worktree refusals: bad branch, git failure, repo outside roots, repo at the root itself', async () => {

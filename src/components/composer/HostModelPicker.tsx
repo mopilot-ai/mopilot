@@ -32,7 +32,7 @@ import { Popover, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
 import { ChevronDown, ChevronRight } from '../ui/icons';
 import { EffortPanel } from '../harnessPicker/EffortPanel';
-import { BasicBadge, BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
+import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
 import { HostMissingFix } from './HostMissingFix';
 import { useComposerCommandOpen } from '../ui/useComposerCommandOpen';
 import { AccountChoiceRow, HarnessRowView, ModelRowsView } from '../harnessPicker/pickerViews';
@@ -204,7 +204,6 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
             </>
           }
           modelTitle={head}
-          noEffort="This model has no effort levels"
           onBack={() => setList(true)}
           onEffort={(e) => selected.model && save({ hostId, harness, model: selected.model.id, effort: e })}
           onReset={() => selected.model && save({ hostId, harness, model: selected.model.id, effort: modelDefaultEffort(selected.model) })}
@@ -255,13 +254,20 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
                 key={x.id}
                 icon={<AgentIcon id={x.id} size={18} />}
                 title={x.label}
-                titleBadge={hostFamilyOfHarness(`host-${x.id}`) ? null : <BasicBadge id={x.id} />}
                 badge={row.badge}
                 usage={row.usage}
                 usageTone={row.usageTone}
                 extra={
                   <>
-                    {row.why && <span className="menu-desc">{row.why}</span>}
+                    {/* a missing agent's hint keeps to one line (its badge already says Not installed); the whole hint stays in its title */}
+                    {row.why && (
+                      <span
+                        className={x.state === 'missing' ? 'menu-desc hp-why one-line' : 'menu-desc hp-why'}
+                        title={x.state === 'missing' ? row.why : undefined}
+                      >
+                        {row.why}
+                      </span>
+                    )}
                     {x.state === 'missing' && machine && (
                       <HostMissingFix machine={machine} agentId={x.id} label={x.label} onTerminal={a.close} />
                     )}

@@ -10,6 +10,7 @@ const { FOCUS_EMULATION, emulatesFocus } = require('../views.cjs');
 const { forgetViewport } = require('./viewport.cjs');
 const { screenRead } = require('./readTaint.cjs');
 const { withLoadInterruption } = require('../loadInterruption.cjs');
+const { showUpload } = require('../fileChoosers.cjs');
 const {
   awaitsCursor,
   cdpClass,
@@ -96,6 +97,8 @@ const HANDLERS = ownTable({
     }
     // a view's focus emulation is the host tab's for the turn (focusForInput): the plugin can't turn it off
     if (method === FOCUS_EMULATION && raw.enabled === false && emulatesFocus(tab.backend)) return {};
+    // MoPilot intercepts choosers only while the agent acts, so a person's own click opens Chrome's picker (fileChoosers.cjs)
+    if (method === 'Page.setInterceptFileChooserDialog') return {};
     const params = method === 'Target.setAutoAttach' ? autoAttachParams(raw) : raw;
     const write = writes(kind, params);
     const need = write ? 'write' : 'read';
@@ -230,6 +233,8 @@ const HANDLERS = ownTable({
         throw this.refuse('password_field', NO_PASSWORDS);
       // the plugin acted on this tab: the turn's result tab is the one acted on last (hostTabs.cjs turnEnded)
       if (kind !== 'viewport') this.host().acted(tab);
+      // the plugin's upload shows on the page as browser_file_upload's does (fileChoosers.cjs)
+      if (method === 'DOM.setFileInputFiles') await showUpload(this.host(), tab, null, Array.isArray(params.files) ? params.files : []);
       return screened();
     });
   },

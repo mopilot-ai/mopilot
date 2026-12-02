@@ -8,7 +8,12 @@ const { instance } = require('../contract/registry.cjs');
 const STATUS = { admitted: 'ok', signin: 'signedOut' };
 
 class AcpDriver {
-  /** @param {{ list: () => { id: string, label?: string, state: string, authMethods?: any[] }[] }} o the admission list (electron/harness/admission.cjs) */
+  /**
+   * @param {{ list: () => { id: string, label?: string, state: string, authMethods?: any[] }[],
+   *   usage?: (id: string) => { left: number | null, limited: boolean, limitedUntil?: number } | null | undefined }} o
+   *   list: the admission list (electron/harness/admission.cjs); usage: what main last read of a harness's plan
+   *   (electron/harness/planUsage), for the harnesses it can read
+   */
   constructor(o) {
     this.harness = 'acp';
     this.o = o;
@@ -28,6 +33,8 @@ class AcpDriver {
           label: null,
           status: STATUS[h.state] ?? 'unavailable',
           active: true,
+          // its percent left and limit, when main reads its plan
+          ...(this.o.usage?.(h.id) ?? {}),
         }),
       );
   }

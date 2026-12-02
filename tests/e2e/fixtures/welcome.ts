@@ -11,12 +11,12 @@ export const agentRow = (page: Page, name: string) =>
     .filter({ has: page.getByText(name, { exact: true }) });
 
 /**
- * Open a row's Connect and pick a way to connect it ("Claude subscription", "ChatGPT account", "API key", "MoPilot
+ * Open a row's Sign in and pick a way to connect it ("Claude subscription", "ChatGPT account", "API key", "MoPilot
  * credits"): the subscription is offered alone, the others behind "Use an API key or credits".
  */
 export async function connectWith(page: Page, name: string, method: string) {
   const row = agentRow(page, name);
-  await row.getByRole('button', { name: 'Connect', exact: true }).click();
+  await row.getByRole('button', { name: 'Sign in', exact: true }).click();
   await row.getByRole('button', { name: 'Use an API key or credits', exact: true }).click();
   await row.getByRole('button', { name: method, exact: true }).click();
   return row;

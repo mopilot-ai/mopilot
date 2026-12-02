@@ -127,6 +127,22 @@ export function HomeBanner({ home, onMove }: Props) {
         Open {home.movedAway.machine.name}
       </button>,
     );
+  // the home's Host does not take the account's access: MoMo is paused there; the cause is the Host's, and the fix is the one there is (none for a withdrawn invite)
+  if (home.access) {
+    const f = home.access.fix;
+    return wrap(
+      `MoMo is paused on ${name}`,
+      home.access.cause,
+      'warn',
+      f?.id === 'update-app' ? (
+        <button type="button" key="update" className={styles.primary} onClick={() => navigate({ name: 'settings', section: 'about' })}>
+          {f.label}
+        </button>
+      ) : f ? (
+        btn(f.label, { type: 'fix.run', id: f.id }, true)
+      ) : null,
+    );
+  }
   if (home.state === 'asleep')
     return wrap(
       `MoMo’s home went to sleep${home.stateSince ? ` at ${clock(home.stateSince)}` : ''}`,

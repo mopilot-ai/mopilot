@@ -78,8 +78,13 @@ export function userError(error, { fallback = UNKNOWN_ERROR, who = 'It' } = {}) 
   const net = /\bnet::ERR_([A-Z_]+)/.exec(text)?.[1];
   if (net) return Object.hasOwn(NET, net) ? NET[net] : 'Network error.';
   if (/\bexit(?:ed)?(?: with)?(?: code| signal)? \(?(?:-?\d+|SIG[A-Z]+)\b/i.test(text)) return `${who} quit unexpectedly.`;
-  const line = text
-    .split('\n')[0]
+  // a Node stack dump starts with where it was thrown (`node:internal/modules/cjs/loader:1433`, `/x/y.js:12`, `    at …`): its own `Error: …` line is the cause
+  const lines = text.split('\n');
+  // a split always has a first line
+  const first = String(lines[0]);
+  const thrownAt = /^(?:node:[\w/.-]+:\d+|\S+\.[cm]?js:\d+|\s*at\s)/.test(first);
+  const said = thrownAt ? lines.find((l) => /^\w*Error: \S/.test(l)) : undefined;
+  const line = (said ? said.replace(/^\w*Error: /, '') : thrownAt ? '' : first)
     // another system error's code and the call it failed in ("EISDIR: illegal operation on a directory, open '…'")
     .replace(/^E[A-Z]{2,}: (.*?)(?:, [a-z]+\b.*)?$/, '$1')
     // a vendor's error domain and number at the end ("… (SQRLUpdaterErrorDomain error 8.)")

@@ -7,9 +7,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 // the nav's "New contact" and the account shown above the menu are in one sentence with an option of the closed menu:
 // the page the screen flagged in the bench (the options have no box, so they counted as hidden text)
 const PAGE = `<!doctype html><title>Deal</title><nav>CRM Accounts Contacts Deals New contact New deal</nav>

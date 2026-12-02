@@ -293,7 +293,7 @@ const SPECS = {
   browser_file_upload: {
     policy: 'act',
     description:
-      "Set files on a file input (ref) or on the file chooser the page opened: files inside this chat's upload folder (see browser_tabs_context), or screenshots by the Screenshot ID their result names. The user confirms each upload unless the chat has Full access.",
+      "Set files on a file input, or the button or label that opens one (ref), or on the file chooser the page opened (no ref needed): files inside this chat's upload folder (see browser_tabs_context), or screenshots by the Screenshot ID their result names. The user confirms each upload unless the chat has Full access.",
     inputSchema: {
       type: 'object',
       properties: {

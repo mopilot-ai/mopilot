@@ -12,7 +12,8 @@ import { SYSTEM_THEME } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
 import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
 
-test.skip(process.platform !== 'darwin', NO_HOST_HERE);
+// its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
+test.skip(process.platform === 'win32', NO_HOST_HERE);
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'old-host-effort-')));
 fs.mkdirSync(path.join(ROOT, 'app/.git'), { recursive: true });

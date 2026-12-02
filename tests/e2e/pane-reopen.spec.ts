@@ -4,7 +4,6 @@ import { test, expect, sendAppCommand } from './fixtures/app';
 for (const family of ['codex', 'claude', 'acp'] as const)
   for (const fontSize of [14, 24])
     test.describe(`Pane restore on ${family} at font ${fontSize}`, () => {
-      test.skip(process.platform !== 'darwin' && family === 'acp', 'ACP admission needs sage-mcp on macOS');
       test.use({
         harnesses: family === 'acp' ? 'none' : family,
         acp: family === 'acp' ? { kimi: {} } : {},

@@ -12,7 +12,7 @@ const isDevRun = (app, env = process.env) => !app.isPackaged && env.MOPILOT_MOMO
 /**
  * @param {import('electron').IpcMain} ipcMain
  * @param {{ broadcastAll: (channel: string, payload: unknown) => void }} deps
- * @param {{ allowed?: () => boolean, dev?: boolean, loadFake?: () => Promise<any>, scenario?: string }} [o] for tests
+ * @param {{ allowed?: () => boolean, dev?: boolean, loadFake?: () => Promise<any>, scenario?: string, makeLink?: () => { link: object, frames: () => object[] } }} [o] for tests
  */
 function register(ipcMain, deps, o = {}) {
   const allowed = o.allowed ?? momoAllowed;
@@ -22,12 +22,15 @@ function register(ipcMain, deps, o = {}) {
   // the scripted home ships with the home lane's view code (#5490); where it is not there yet this import fails and the home stays unavailable
   const FAKE = '../../../shared/momoHomeFake.mjs';
   const loadFake = o.loadFake ?? (() => import(FAKE));
+  /** The scripted home's machine link (dev runs): the app's real Allow and Remove steps over a scripted relay that keeps its frames. @type {{ link: object, frames: () => object[] } | null} */
+  let devLink = null;
   /** Makes the scripted home on first use; a build without it (the file is not there) leaves the home unavailable. */
   const ensureFake = () => {
     if (!dev) return Promise.resolve(null);
     fake ??= loadFake().then(
       (m) => {
-        const home = m.createFakeHome({ scenario: o.scenario ?? process.env.MOPILOT_MOMO_HOME_SCENARIO ?? 'running' });
+        devLink = (o.makeLink ?? (() => require('../momoDevLink.cjs').createDevMachineLink()))();
+        const home = m.createFakeHome({ scenario: o.scenario ?? process.env.MOPILOT_MOMO_HOME_SCENARIO ?? 'running', link: devLink.link });
         setHomeApi(home.api);
         return home;
       },
@@ -82,6 +85,11 @@ function register(ipcMain, deps, o = {}) {
     if (typeof home?.turnAnswer !== 'function') return false;
     home.turnAnswer(turnId, answer);
     return true;
+  });
+  // the frames the scripted relay lane was sent (homelink.add, homelink.remove): a journey's view of the relay half
+  ipcMain.handle('momoHome:devRelay', async () => {
+    const home = dev && allowed() ? await ensureFake() : null;
+    return home && devLink ? devLink.frames() : false;
   });
   ipcMain.handle('momoHome:devRelease', async () => {
     const home = dev && allowed() ? await ensureFake() : null;

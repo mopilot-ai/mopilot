@@ -146,12 +146,6 @@
   flex: none;
   margin-top: 1px;
 }
-.config-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 20px;
-}
 .select-btn.static {
   pointer-events: none;
 }

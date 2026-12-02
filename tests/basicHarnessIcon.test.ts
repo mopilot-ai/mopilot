@@ -13,7 +13,6 @@ stubStore({ useStore: () => null, navigate: () => {}, chatFamily: () => null, ch
 mock.module('../src/session/harness/acp.ts', {
   namedExports: {
     basicLabel: (id: string) => harnessInfo(`acp:${id}`)?.label ?? id,
-    BASIC_HOVER: (l: string) => l,
   },
 });
 // what the module needs besides the mark, which loads the terminal and its stylesheet

@@ -338,3 +338,37 @@ test("a new chat on a machine: Claude Code or Codex (the ready agent, else the o
     useStore.setState({ newChatHost: null });
   }
 });
+
+test('a basic harness in its own plan mode shows Plan once (the mode picker); the Plan chip stays where the picker does not say it', async () => {
+  const { useSessions } = await import('../src/store/session/useSession.ts');
+  const { EMPTY_SESSION } = await import('../src/store/session/sessionState.ts');
+  const modes = { currentModeId: 'plan', availableModes: [] };
+  const sessions = (o: Record<string, unknown>) =>
+    act(async () => useSessions.setState({ sessions: { t1: { ...EMPTY_SESSION, ...o } as any }, loaded: { t1: true } }));
+  const props = { threadId: 't1', harness: null, goalMode: false, planMode: true, onClearGoal: () => {}, onClearPlan: () => {} };
+  const chip = async (basic: string | null, session: Record<string, unknown>) => {
+    await sessions(session);
+    const m = await mount(createElement(ComposerModeChips, { ...props, basic, harness: basic ? null : 'claude' }));
+    try {
+      return !!$('.plan-chip', m.host);
+    } finally {
+      await m.unmount();
+    }
+  };
+  const inPlan = { acp: { modes, anchors: { plan: 'readOnly' } } };
+  assert.equal(await chip('antigravity', inPlan), false, 'the picker says Plan');
+  assert.equal(
+    await chip('antigravity', { acp: { modes: { currentModeId: 'default' }, anchors: { default: 'ask' } } }),
+    true,
+    'Plan on by another route',
+  );
+  assert.equal(await chip('antigravity', { acp: { modes, anchors: {} } }), true, 'a mode with no anchor');
+  assert.equal(
+    await chip('antigravity', { ...inPlan, pendingSwitch: { harness: 'acp:antigravity' } }),
+    true,
+    'a switch waiting: the picker is a bare icon',
+  );
+  assert.equal(await chip('host-claude', inPlan), true, 'a machine agent has no mode picker');
+  assert.equal(await chip(null, inPlan), true, 'Claude Code keeps its Plan chip');
+  await sessions({});
+});

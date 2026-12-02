@@ -81,6 +81,8 @@ export type AcpPermissionParams = {
   turnId: null;
   toolCall: AcpToolCall | null;
   options: AcpPermissionOption[];
+  /** the harness's own one-line warning on a risky option (Antigravity's "always allow"), shown on the card */
+  warning?: string;
 };
 
 /**

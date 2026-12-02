@@ -31,7 +31,6 @@ const mark = {
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => mark,
   BasicHarnessIcon: () => mark,
-  BasicBadge: () => null,
 });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => null, setSession: async () => undefined });
 mockSource('src/store/machineChatSwitch.ts', {

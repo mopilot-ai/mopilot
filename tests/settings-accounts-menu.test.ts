@@ -183,7 +183,7 @@ const basic = (state: string) => ({
   login: null,
 });
 
-test('an installed basic harness that is not ready: managed by itself, its state, opening Other harnesses', async () => {
+test('an installed basic harness that is not ready: its state, opening Other harnesses', async () => {
   for (const [state, line] of [
     // never signed in, or lapsed: both read true (#2034)
     ['signin', 'Not signed in'],
@@ -195,7 +195,7 @@ test('an installed basic harness that is not ready: managed by itself, its state
     const r = await render(h(BasicHarnessMenuRow, { b: basic(state) as any }));
     const it = r.host.querySelector('.menu-item')!;
     assert.equal(r.host.querySelector('.submenu'), null);
-    assert.equal(text(it), `opencodeManaged by opencode · ${line}`);
+    assert.equal(text(it), `opencode${line}`);
     assert.ok(it.querySelector('.acct-status.warn'));
     // only a sign-in it is waiting for gets the warning mark
     assert.equal(!!it.querySelector('.acct-warn'), state === 'signin');
@@ -217,7 +217,7 @@ test('a ready basic harness opens its models: the one new chats start on is chec
   ctl.basicSelection = { oc: [{ id: 'think', category: 'thought_level', type: 'boolean' }, modelOption(3, 'm2')] };
   const { host, unmount } = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
   const label = host.querySelector('.submenu-label')!;
-  assert.equal(text(label), 'opencodeManaged by opencode · Ready');
+  assert.equal(text(label), 'opencodeReady');
   assert.ok(label.querySelector('[data-account="acp:oc"]'));
   assert.equal(!!label.querySelector('.acct-status.warn'), false);
   assert.equal(text(host.querySelector('header')), 'opencode models');

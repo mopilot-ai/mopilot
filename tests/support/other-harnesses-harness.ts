@@ -15,6 +15,8 @@ export const ctl = {
   versionChecks: 0,
   /** harness kinds main has an update for (useHarnessUpdate) */
   updates: new Set<string>(),
+  /** what the next authenticateBasic says went wrong (null: it signed in) */
+  authFailure: null as string | null,
 };
 const calls: any[] = [];
 const store = fakeStore<any>({ basicHarnesses: [], basicSignIns: {}, prefs: {}, home: '/home/ada' });
@@ -32,12 +34,19 @@ mock.module('../../src/session/harness/acp.ts', {
   namedExports: {
     TURNED_OFF: (r: string | null) => r ?? 'Turned off for now',
     UNSUPPORTED: admissionFailure,
-    SIGNIN_WAITING: 'Waiting for sign-in in the browser…',
-    authenticateBasic: (b: any, m: string) => calls.push(['auth', b.id, m]),
+    SIGNIN_WAITING: 'Finish signing in in your browser…',
+    authenticateBasic: async (b: any, m: string, o?: any) => {
+      calls.push(o ? ['auth', b.id, m, o] : ['auth', b.id, m]);
+      return ctl.authFailure;
+    },
     cancelBasicSignIn: (id: string) => calls.push(['cancelSignIn', id]),
     loginCommand: (b: any, m: string | null) => ctl.loginFor[`${b.id}:${m}`] ?? null,
+    terminalLogin: (b: any) => ctl.loginFor[`${b.id}:terminal`] ?? null,
     recheckBasic: (id: string) => calls.push(['recheck', id]),
     useFreshBasics: () => (ctl.fresh += 1),
+    // the composer's choices (session/acpControls.ts) set a chat's own value; a new-chat default needs neither
+    setAcpConfig: async () => true,
+    setAcpMode: async () => true,
   },
 });
 mock.module('../../src/components/panels/TerminalPanel.tsx', {
@@ -86,13 +95,13 @@ mock.module('../../src/components/harness/HarnessUpdate.tsx', {
 mock.module('../../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
 mock.module('../../src/components/harnessPicker/HarnessPicker.tsx', {
   namedExports: {
-    BasicBadge: ({ id }: any) => h('em', { 'data-badge': id }),
     BasicHarnessIcon: ({ id }: any) => h('i', { 'data-icon': id }),
   },
 });
 // the version row itself is tests/harnessVersionRow.test.ts': here, what an installed harness hands it
 mock.module('../../src/components/harness/HarnessVersionRow.tsx', { namedExports: versionRowExports });
 mock.module('../../src/components/pages/Settings.tsx', { namedExports: settingsExports });
+mock.module('../../src/components/pages/settings/Controls.tsx', { namedExports: settingsExports });
 // the route notice and the tab strip are the harness pages' own (tests/harnessPages.test.ts): here, stand-ins
 mock.module('../../src/components/harness/RouteNotice.tsx', {
   namedExports: { RouteNotice: ({ harness }: any) => h('div', { 'data-route': harness }) },
@@ -105,16 +114,6 @@ mock.module('../../src/components/pages/settings/HarnessPage.tsx', {
         { 'data-tabs': value },
         ['overview', 'extensions', 'advanced'].map((t) => h('button', { key: t, 'data-tab': t, onClick: () => onChange(t) }, t)),
       ),
-  },
-});
-// the New chats use row itself is tests/allHarnesses.test.ts': here, which pages have it
-mock.module('../../src/components/harness/AllHarnesses.tsx', {
-  namedExports: { NewChatsUseRow: ({ own }: any) => h('div', { 'data-row': 'New chats use', 'data-own': own }) },
-});
-// the checklist itself is WhatWorks' (tests/whatWorks.test.ts): here, which harness it is for and where
-mock.module('../../src/components/harness/WhatWorks.tsx', {
-  namedExports: {
-    WhatWorks: ({ kind, label, inline }: any) => h('div', { 'data-works': kind, 'data-label': label, 'data-inline': String(!!inline) }),
   },
 });
 // the user's own MCP servers have their own tests (tests/ownMcpUI.test.ts): here, which harness's rows sit where

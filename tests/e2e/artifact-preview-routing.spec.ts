@@ -10,7 +10,6 @@ for (const family of [
   { label: 'ACP', harnesses: 'none', acp: { kimi: { resume: true } } },
 ] as const)
   test.describe(`artifact preview on ${family.label}`, () => {
-    if (family.label === 'ACP') test.skip(process.platform !== 'darwin', 'ACP admission requires the macOS bridge');
     test.use({ harnesses: family.harnesses, acp: family.acp, seed: { uiState: { prefs: { fontSize: 24, zoomLevel: 0 } } } });
     test('opens HTML and existing canvas plans as rendered interactive artifacts and retains the original source', async ({
       page,

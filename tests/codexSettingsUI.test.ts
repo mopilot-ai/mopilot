@@ -234,7 +234,7 @@ test('Configuration writes each models setting to config.toml and reports a fail
   }
 });
 
-test('Configuration (cli) shows config warnings and opens config.toml once Codex home is known', async () => {
+test('Configuration (cli) shows config warnings; config.toml opens from the Runtime group', async () => {
   fixture.state.config = {};
   fixture.state.configWarnings = [
     { summary: 'Unknown key foo', details: 'line 3' },
@@ -246,18 +246,10 @@ test('Configuration (cli) shows config warnings and opens config.toml once Codex
       [...v.host.querySelectorAll('.config-warning code')].map((x) => x.textContent),
       ['Unknown key foo', 'line 3', 'Deprecated bar'],
     );
-    await v.click('Open config.toml ');
-    assert.deepEqual(fixture.opened, [], 'nothing to open before Codex home is known');
+    // opening config.toml is a row of the Runtime group (tests/settings-about.test.ts), not a link under the warnings
+    assert.equal(v.host.querySelector('button'), null);
   } finally {
     await v.dispose();
-  }
-  fixture.state.codexHome = '/Users/me/.codex';
-  const h = await mount(createElement(Configuration, { part: 'cli' }));
-  try {
-    await h.click('Open config.toml ');
-    assert.deepEqual(fixture.opened, ['/Users/me/.codex/config.toml']);
-  } finally {
-    await h.dispose();
   }
 });
 
@@ -291,7 +283,9 @@ test('Hooks lists hooks by plugin and config, expands a group, and refreshes', a
   const v = await mount(createElement(Hooks));
   try {
     await v.flush();
-    assert.equal(v.host.querySelector('section')?.getAttribute('data-title'), 'From plugins and config');
+    // under the Hooks section, titled and laid out as Claude Code's, its hooks by where they come from
+    assert.equal(v.host.querySelector('section')?.getAttribute('data-title'), 'Hooks');
+    assert.equal(v.host.querySelector('section + section')?.getAttribute('data-title'), 'From plugins and config');
     assert.deepEqual(
       [...v.host.querySelectorAll('.import-src')].map((x) => x.textContent),
       ['Stripe', 'Config.toml', 'Lint'],
@@ -322,7 +316,7 @@ test('Hooks lists hooks by plugin and config, expands a group, and refreshes', a
       (v.host.querySelector('button[title="Refresh"]') as any).dispatchEvent(new window.MouseEvent('click', { bubbles: true })),
     );
     await v.flush();
-    assert.equal(v.host.querySelector('section')?.getAttribute('data-title'), 'From Plugins');
+    assert.equal(v.host.querySelector('section + section')?.getAttribute('data-title'), 'From Plugins');
     await v.clickLink('Learn more');
     assert.deepEqual(fixture.opened, ['https://developers.openai.com/codex/hooks']);
     data = 'fail';
@@ -331,7 +325,8 @@ test('Hooks lists hooks by plugin and config, expands a group, and refreshes', a
     );
     await v.flush();
     // a list that couldn't be read says why with Retry, not that there are no hooks
-    assert.equal(v.host.querySelector('.empty-state'), null);
+    const titles = () => [...v.host.querySelectorAll('.row-title')].map((t) => t.textContent);
+    assert.ok(!titles().includes('No hooks configured'));
     assert.equal(v.host.querySelector('[role=alert]')?.textContent, "Couldn't list the hooks: hooks/list failed Retry");
     data = [];
     await act(async () =>
@@ -339,7 +334,8 @@ test('Hooks lists hooks by plugin and config, expands a group, and refreshes', a
     );
     await v.flush();
     assert.equal(v.host.querySelector('[role=alert]'), null);
-    assert.equal(v.host.querySelector('.empty-state')?.textContent, 'No hooks configured');
+    // none is a row of the Hooks section, as Claude Code's says it
+    assert.deepEqual(titles(), ['No hooks configured']);
   } finally {
     await v.dispose();
   }

@@ -45,6 +45,8 @@ test('a basic harness event commits the held session patches first, except a str
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();

@@ -21,6 +21,8 @@ export interface HarnessRun {
   checked: boolean;
   startedAt: number;
   endedAt: number | null;
+  /** bytes the installer has downloaded so far, for an install that names its download file; null until some arrive */
+  downloaded: number | null;
 }
 
 export type HarnessRunStart =

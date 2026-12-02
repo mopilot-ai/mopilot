@@ -67,7 +67,9 @@ const NONE: BasicDefaults = {};
 export function useBasicSelection(threadId: string | null, harness: string): BasicSelection {
   const session = useSessionField(threadId, (s) => ({ acp: s.acp }));
   const same = !!threadId && nativeOf(threadId).startsWith(`acp:${harness}:`);
-  const live = same ? session.acp : null;
+  // a switch commits the target's segment before the target reports its state: the state still held is the harness
+  // being left's, whose model and modes are not this one's (src/session/switchTarget.ts)
+  const live = same && (!session.acp?.key || session.acp.key === nativeOf(threadId!)) ? session.acp : null;
   const catalog = useStore((s) => s.basicHarnesses.find((h) => h.id === harness)?.catalog);
   const defaults = useStore((s) => s.prefs.basicDefaults?.[harness]);
   // a chat now on another harness that ran on this one: a switch back resumes its latest session there (main's SwitchRunner)

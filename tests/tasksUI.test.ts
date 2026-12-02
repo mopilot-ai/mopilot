@@ -166,6 +166,52 @@ test('an agent task takes its title, model and counts from the call that launche
   await act(() => app.setState({ runtime: {} }));
 });
 
+test('a resumed Claude agent: its task names the resuming call, yet the card is the launched run and opens its page', async () => {
+  // Claude Code re-registers a resumed agent under its agent id with the SendMessage call's tool_use id
+  const run = {
+    key: 'toolu_launch',
+    agentId: 'a1a150001f8452cd0',
+    description: 'Automatic model and effort',
+    model: null,
+    tokens: 9,
+    toolUses: 2,
+  };
+  // a Codex run is keyed by its child thread and has no agent id
+  const codex = {
+    type: 'collabAgentToolCall',
+    id: 'y',
+    tool: 'spawnAgent',
+    receiverThreadIds: ['th1'],
+    prompt: 'Fix lint',
+    status: 'inProgress',
+  };
+  const items = [{ type: 'dynamicToolCall', id: 'x', agent: run }, codex];
+  await act(() => app.setState({ runtime: { c10: { turns: [{ items }] } } }));
+  await setTasks('c10', [
+    task('a1a150001f8452cd0', { type: 'local_agent', description: 'Resumed', agentKey: 'toolu_sendmessage', startedAt: Date.now() }),
+    task('a-other', { type: 'local_agent', description: 'Lost', agentKey: 'toolu_unknown', startedAt: Date.now() }),
+    task('codex-agent:th1', { type: 'local_agent', description: 'Codex', agentKey: 'th1', startedAt: Date.now() }),
+  ]);
+  const v = await mount(h(TaskList, { chatId: 'c10' }));
+  const cards = [...v.$$('.task-card')] as any[];
+  assert.deepEqual(
+    cards.map((c) => text(c.querySelector('.task-title'))),
+    ['Automatic model and effort', 'Lost', 'Fix lint'],
+  );
+  calls.length = 0;
+  await click(byText(cards[0], 'button', 'View transcript'));
+  await click(cards[1].querySelector('.task-opener'));
+  await click(cards[2].querySelector('.task-opener'));
+  assert.deepEqual(calls, [
+    ['openAgentPage', 'c10', 'toolu_launch', 'Automatic model and effort'],
+    // a task no run answers to keeps its own key
+    ['openAgentPage', 'c10', 'toolu_unknown', 'Lost'],
+    ['openAgentPage', 'c10', 'th1', 'Fix lint'],
+  ]);
+  await v.unmount();
+  await act(() => app.setState({ runtime: {} }));
+});
+
 test('a running timer ticks once a second; a card with no start shows no time', async () => {
   await setTasks('c2', [task('a', { startedAt: Date.now() }), task('b')]);
   const v = await mount(h(TaskList, { chatId: 'c2' }));

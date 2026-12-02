@@ -9,15 +9,19 @@ const UNAVAILABLE = Object.freeze({ approval: { available: false, reason: 'no_ap
 const OFFER_ID = /^r_[A-Za-z0-9_-]{22}$/;
 const refused = (/** @type {string} */ code) => ({ error: { code } });
 
-/** @param {import('electron').IpcMain} ipcMain @param {{ live: Record<string, any>, flagOn?: () => boolean, windows?: { owner: (event: unknown, token: unknown) => string, onRetire?: (fn: (owner: string) => void) => unknown } }} deps */
-function register(ipcMain, { live, flagOn = () => isEnabled('host.codePair'), windows }) {
+/**
+ * @param {import('electron').IpcMain} ipcMain
+ * @param {{ live: Record<string, any>, flagOn?: () => boolean, pageLeases?: { owner: (event: unknown, token: unknown) => string, onRetire?: (fn: (owner: string) => void) => unknown } }} deps
+ * `pageLeases` is a test's own registry: never `windows`, which main's shared IPC deps name the app's window manager (#5758)
+ */
+function register(ipcMain, { live, flagOn = () => isEnabled('host.codePair'), pageLeases }) {
   /** Which document made each open offer: only it may allow, deny or cancel it, and its going away cancels it. @type {Map<string, string>} */
   const offers = new Map();
   /** The page each owner is, so a run's steps (the other device's name, the safety number) go to the page that made the offer and no other. @type {Map<string, { send: (channel: string, payload: unknown) => void, isDestroyed: () => boolean }>} */
   const pages = new Map();
   /** Owners whose page went away: an offer that comes back for one after it left is cancelled at once. */
   const gone = new Set();
-  const docs = windows ?? registerRemoteWindows(ipcMain);
+  const docs = pageLeases ?? registerRemoteWindows(ipcMain);
   // a page that goes away (navigation, renderer loss, its window closed) takes its open offers with it
   docs.onRetire?.((owner) => retire(owner));
   const service = () => (flagOn() ? (live.codePairHost ?? null) : null);

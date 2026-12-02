@@ -412,6 +412,19 @@ export function createRelaySession({
     start,
     handleFrame,
     close,
+    /**
+     * Ends every open stream at both ends (the other end hears each one reset, the local side is told) and keeps the session, so
+     * the next stream is judged afresh: a Host whose controller was removed refuses it at once instead of going quiet.
+     * @param {string} reason
+     */
+    resetStreams(reason) {
+      for (const s of [...streams.values()]) {
+        // a reset the relay did not take ended the session, and with it every stream left: each is told once
+        if (!streams.has(s.api.id)) continue;
+        s.api.reset();
+        s.gone(reason);
+      }
+    },
     /** The app's: a new stream in the open session. */
     openStream() {
       if (role !== 'app') throw new Error('Only the app opens streams.');

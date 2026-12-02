@@ -8,9 +8,6 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { goToMomoSettings, goToMomoView, momoChatSession, momoSeed, momoSetupDone, openMomo } from './fixtures/momo';
 
-// needs a Mac: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS, and MoMo writes through the macOS helper
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const EVENT = 'CUCALL momo_calendar_create_event {"title":"Dentist","start":"2026-11-12T15:00","end":"2026-11-12T16:00"}';
 /** Settings replaces MoMo's navigation: Back to app returns to MoMo, and its Chat is one click away again. */
 const backToChat = async (page: Page) => {

@@ -37,6 +37,11 @@ function labelFor(a) {
       return 'Typing';
     case 'key':
       return `Pressing ${quote(a.keys, 30)}`;
+    case 'upload': {
+      // the files it attaches, by name: what a person would see in the picker (#5923)
+      const files = Array.isArray(a.files) ? a.files : [];
+      return files.length === 1 ? `Attaching “${quote(files[0])}”` : `Attaching ${files.length} files`;
+    }
     default:
       return '';
   }

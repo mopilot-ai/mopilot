@@ -6,7 +6,8 @@ const { handedOff } = require('../capabilities/browser/handoffPages.cjs');
 /** @param {{ shell: { openExternal: (url: string, ...options: any[]) => any }, preferHighestCli: () => boolean }} o */
 function createClaudeHarness({ shell, preferHighestCli }) {
   installOpenExternal((url, ...options) => shell.openExternal(url, ...options));
-  return create({ handedOff, preferHighestCli });
+  // every new chat's session is marked as MoPilot's, so a Host on this machine never lists it as started outside MoPilot
+  return create({ handedOff, preferHighestCli, markOwn: true });
 }
 
 module.exports = { createClaudeHarness };

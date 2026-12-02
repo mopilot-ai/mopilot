@@ -2,9 +2,9 @@
 
 /**
  * @param {{ write: (text: string) => unknown, onData: (fn: (chunk: string) => void) => unknown, kill: () => void, closed: Promise<unknown> }} stream
- * @param {{ timeoutMs?: number, tap?: (dir: 'out' | 'in', msg: any) => void }} [o] `tap` hears every message sent and received (the trace of a failing step)
+ * @param {{ timeoutMs?: number, tap?: (dir: 'out' | 'in', msg: any) => void, fields?: Record<string, unknown> }} [o] `tap` hears every message sent and received (the trace of a failing step); `fields` go on every request beside its method (the CLI's `token`), and never to `tap`
  */
-export function lineClient(stream, { timeoutMs = 60_000, tap } = {}) {
+export function lineClient(stream, { timeoutMs = 60_000, tap, fields = {} } = {}) {
   /** @type {Map<number, { resolve: (r: any) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
   const waiting = new Map();
   /** Messages with no id: a chat's frames and the app events. @type {any[]} */
@@ -31,7 +31,7 @@ export function lineClient(stream, { timeoutMs = 60_000, tap } = {}) {
       }
       waiting.delete(message.id);
       clearTimeout(w.timer);
-      if (message.error) w.reject(Object.assign(new Error(message.error), { code: message.code }));
+      if (message.error) w.reject(Object.assign(new Error(message.error), { code: message.code, details: message.details }));
       else w.resolve(message.result);
     }
   });
@@ -51,7 +51,7 @@ export function lineClient(stream, { timeoutMs = 60_000, tap } = {}) {
         );
         waiting.set(n, { resolve, reject, timer });
         tap?.('out', { id: n, method, params });
-        stream.write(`${JSON.stringify({ id: n, method, params })}\n`);
+        stream.write(`${JSON.stringify({ id: n, method, params, ...fields })}\n`);
       });
     },
     /** Wait until an event matches. @param {(e: any) => boolean} match @param {number} [ms] */

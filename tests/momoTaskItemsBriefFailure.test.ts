@@ -213,6 +213,11 @@ test('stopped, interrupted, cap, repeat, busy, check and watch failures say what
     ['stopped_by_user', [], 'You stopped this task. Files already made are kept.'],
   );
   assert.equal(f.interrupted(c, 'machine_restarted').message, 'Mac mini restarted while this ran. It may have partly finished.');
+  const moved = f.interrupted(c, 'home_moved');
+  assert.deepEqual(
+    [moved.message, moved.fixes.map((x) => x.action)],
+    ['MoMo moved, so this ends on Mac mini. It may have partly finished.', ['openSession', 'startAgain']],
+  );
   assert.deepEqual(
     f.interrupted(c, 'session_gone').fixes.map((x) => x.action),
     ['openSession', 'startAgain'],

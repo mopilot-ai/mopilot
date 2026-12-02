@@ -392,9 +392,8 @@ export interface CliCandidate extends OffPathFields {
 }
 
 export interface BasicHarnessStatus extends OffPathFields {
-  /** Main's validated contract for an installed ACP registry adapter. */
   descriptor?: import('../harnessCatalog.mjs').NativeAcpDescriptor;
-  /** Managed sign-in owner; null means unavailable, while undefined keeps the native binary's login contract. */
+  /** Managed sign-in owner: null is unavailable, undefined keeps the native binary's login contract. */
   authBin?: string | null;
   id: string;
   label: string;
@@ -410,15 +409,16 @@ export interface BasicHarnessStatus extends OffPathFields {
     type?: string;
     args?: unknown;
     env?: unknown;
-    _meta?: {
-      'terminal-auth'?: { command: string; args?: unknown; label?: string; env?: unknown };
-      type?: unknown;
-      args?: unknown;
-      env?: unknown;
-    } & Record<string, unknown>;
+    _meta?: { 'terminal-auth'?: { command: string; args?: unknown; label?: string; env?: unknown } } & Record<string, unknown>;
   }[];
-  /** argv for signing in in a terminal, from its quirks */
+  /** argv for signing in in a terminal, from its quirks; with `signIn` (its primary auth method) only a fallback */
   login: string[] | null;
+  signIn?: { primary: string };
+  /** the plan its sign-in named ("Antigravity Starter Quota") and the account email its own files name (best effort), while signed in */
+  plan?: string;
+  email?: string;
+  signInOptional?: boolean; // optional: it runs without a login (its method connects own providers)
+  providerConnect?: boolean; // its providers connect from Settings with a key or a browser sign-in (window.native.providers)
   /** what its last new session offered (modes, model, effort, …), shown in a new chat before its session opens */
   catalog?: AcpCatalog | null;
   /** whether its prompts take images, as its last handshake declared; null: not known yet */
@@ -477,8 +477,7 @@ export interface HarnessVersionInfo {
   harness: string;
   bin: string;
   installed: string | null;
-  /** null: not known (offline, or nothing to ask) */
-  latest: string | null;
+  latest: string | null; // null: not known (offline, or nothing to ask)
   via: 'self' | 'brew' | 'npm' | 'bun' | 'pnpm' | 'app-bundle' | 'unknown';
   /** where it came from, as the row says it ("npm (~/.npm-global)", "Homebrew cask", "Claude.app") */
   from: string;
@@ -488,6 +487,7 @@ export interface HarnessVersionInfo {
   blockedReason: 'unknown-install' | 'needs-admin' | 'app-bundle' | 'version-manager' | 'manual-terminal' | null;
   /** the compatibility table's word for the newest version (first-class only; null for the rest) */
   latestStatus: 'ok' | 'unverified' | 'tooOld' | 'knownBad' | null;
+  selfUpdates?: boolean;
   checkedAt: number | null;
   state: 'idle' | 'checking' | 'waiting' | 'updating';
   /** chats still mid-turn while an update waits for them */

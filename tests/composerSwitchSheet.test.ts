@@ -12,6 +12,7 @@ let status: any;
 let source: any;
 let vendors: Record<string, any>;
 let own: any = null;
+let family = 'claude';
 let pool: any = {
   active: { id: 'me', email: 'me@x.test' },
   accounts: [
@@ -40,6 +41,8 @@ mock.module('../src/session/harness/select.ts', {
     switchAccountLabel: (await import('../src/harness/chatAccountLabel.ts')).switchAccountLabel,
   },
 });
+// the harness the chat is on now
+mock.module('../src/store/chats.ts', { namedExports: { chatFamily: () => family } });
 mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => `Basic ${id}` } });
 // what main says a switch changes about who controls each surface (its own tests: controllerChangesHook.test.ts)
 let controls: string[] = [];
@@ -47,7 +50,6 @@ mock.module('../src/harness/controllerChanges.ts', { namedExports: { useControll
 mockTsx(new URL('../src/components/harnessPicker/HarnessPicker.tsx', import.meta.url), {
   HarnessIcon: ({ h }: any) => `[icon ${h}]`,
   BasicHarnessIcon: () => null,
-  BasicBadge: ({ id }: any) => `[badge ${id}]`,
 });
 // the sheets below are looked at, so the quiet-switch shortcut (src/components/harnessPicker/quickSwitch.ts, its own test)
 // is off unless a test turns it on
@@ -63,15 +65,16 @@ const { SwitchSheet } = await import('../src/components/harnessPicker/SwitchShee
 const model = (o: any = {}) => ({ id: 'gpt', label: 'GPT', efforts: ['low', 'high'], defaultEffort: 'high', ...o });
 async function sheet(props: any = {}) {
   const out: any = { confirmed: [] as any[], cancelled: 0 };
+  family = props.from ?? 'claude';
   const m = await mount(
     h(SwitchSheet, {
       threadId: 'c1',
-      from: 'claude',
       target: 'codex',
       model: model(),
       onCancel: () => out.cancelled++,
       onConfirm: (c: any) => out.confirmed.push(c),
       ...props,
+      from: undefined,
     }),
   );
   return Object.assign(out, m);
@@ -159,12 +162,12 @@ test('queued messages can be left behind; a goal can continue; multi-agent carri
   await s.unmount();
 });
 
-test('multi-agent cannot carry to a model without ultra; a finished goal is not offered', async () => {
+test('multi-agent that cannot carry to a model without ultra is not mentioned; a finished goal is not offered', async () => {
   session = { queue: [], goal: { objective: 'done', status: 'complete' }, ultracode: { on: false } };
   source = { effort: 'ultra' };
   const s = await sheet({ from: 'codex', target: 'claude' });
   assert.equal($$('input[type=checkbox]').length, 0);
-  assert.match($('.switch-sheet').textContent!, /Multiple agents will turn off/);
+  assert.doesNotMatch($('.switch-sheet').textContent!, /Multiple agents/);
   await click($('.btn.primary'));
   assert.deepEqual(s.confirmed[0], { mode: 'auto', goal: null, multiAgent: false, queued: 'send', effort: 'high' });
   await s.unmount();
@@ -194,7 +197,7 @@ test('the account falls back to the plan, then the harness; the vendor to the ha
   vendors = {};
   s = await sheet();
   assert.equal($('.ss-cols'), null);
-  assert.equal($('.ss-privacy').textContent, 'This conversation will be sent to .');
+  assert.equal($('.ss-privacy').textContent, 'This conversation will be sent to Codex.');
   await s.unmount();
 });
 
@@ -269,4 +272,12 @@ test('a switch with nothing at risk applies on the first click; any risk keeps t
     session = { queue: [], goal: null, ultracode: null };
     controls = [];
   }
+});
+
+test('a target model without effort levels shows no effort line and confirms without an effort', async () => {
+  const s = await sheet({ model: model({ efforts: [], defaultEffort: null }) });
+  assert.doesNotMatch(s.host.textContent!, /Effort/);
+  await act(async () => ($('.btn.primary', s.host) as HTMLElement).click());
+  assert.equal(s.confirmed[0].effort, null);
+  await s.unmount();
 });

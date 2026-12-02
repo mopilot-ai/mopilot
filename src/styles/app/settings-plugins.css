@@ -2,26 +2,20 @@
 /* ---------- Settings → Plugins (plugins / apps / MCPs / skills / marketplaces) ---------- */
 .ps-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
-.ps-head .settings-title {
+.ps-head .settings-group-title {
   margin: 0;
   line-height: 1.2;
 }
 .ps {
-  margin-top: -1px;
-}
-.ps-sub.settings-sub {
-  margin: 4px 0 0;
-  font-size: var(--fs-chat);
-  line-height: 1.714;
+  margin: -1px 0 40px;
 }
 .ps-head-actions {
   display: flex;
   gap: 8px;
-  margin-top: 15px;
 }
 .ps-btn {
   height: 32px;
@@ -60,7 +54,7 @@
   opacity: 0.4;
 }
 .ps-tabbar {
-  margin-top: 33px;
+  margin-top: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -119,13 +113,13 @@
 }
 .ps-loading,
 .ps-empty {
-  margin-top: 40px;
-  padding: 24px 8px;
+  margin-top: 16px;
+  padding: 12px 0;
   color: var(--text-3);
   font-size: var(--fs-ui);
 }
 .ps-list {
-  margin-top: 40px;
+  margin-top: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;

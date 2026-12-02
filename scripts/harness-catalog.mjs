@@ -10,6 +10,10 @@ export const OUTPUT = 'shared/harness-catalog.generated.json';
 const ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const strings = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string' && v.length > 0);
 
+/** Home-relative file paths an installer downloads into. */
+const progressFiles = (v) =>
+  strings(v) && v.length > 0 && v.every((p) => /^~\/[^~]+$/.test(p) && !p.endsWith('/') && !p.split('/').includes('..'));
+
 /** Reject malformed static contracts before any consumer can offer a launch or install command. */
 export function validateDescriptor(value, name) {
   const bad = (field) => {
@@ -27,11 +31,17 @@ export function validateDescriptor(value, name) {
     if (!['script', 'brew', 'npm', 'winget', 'powershell'].includes(method?.via)) bad('install.via');
     if (typeof method.command !== 'string' || !method.command.trim()) bad('install.command');
     if (!strings(method.os) || !method.os.length || method.os.some((os) => !['darwin', 'linux', 'win32'].includes(os))) bad('install.os');
+    if (method.via === 'script' && !(typeof method.binDir === 'string' && /^~\/[^~]+$/.test(method.binDir))) bad('install.binDir');
+    if (method.progressFiles !== undefined && !(method.via === 'script' && progressFiles(method.progressFiles)))
+      bad('install.progressFiles');
     if (method.via === 'npm' && (typeof method.npm !== 'string' || !method.npm)) bad('install.npm');
     if (method.via === 'brew' && (typeof method.brew?.name !== 'string' || typeof method.brew.cask !== 'boolean')) bad('install.brew');
   }
   for (const field of ['instructionsFiles', 'skillRoots', 'dataNotes', 'tested'])
     if (value[field] !== undefined && !strings(value[field])) bad(field);
+  // macOS app bundles whose presence means the product is here though its CLI is not (a hint beside the install line)
+  if (value.appBundles !== undefined && !(strings(value.appBundles) && value.appBundles.every((b) => /^[^/\\]+\.app$/.test(b))))
+    bad('appBundles');
   if (!value.acp || typeof value.acp !== 'object' || Array.isArray(value.acp)) bad('acp');
   if (value.runtimeQuirks !== undefined && typeof value.runtimeQuirks !== 'boolean') bad('runtimeQuirks');
   if (!value.runtimeQuirks && !strings(value.acp.args)) bad('acp.args');

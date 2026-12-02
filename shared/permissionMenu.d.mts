@@ -4,6 +4,7 @@ import type { HarnessId } from './model/harness';
 
 export const PERMISSION_ORDER: PermissionMode[];
 export const PERMISSION_LABEL: Record<PermissionMode, string>;
+export const PERMISSION_STANDARD: Record<PermissionMode, string>;
 export interface PermissionRow {
   id: PermissionMode;
   label: string;
@@ -11,7 +12,7 @@ export interface PermissionRow {
   detail: string;
 }
 export function permissionMenu(h: HarnessId): { title: string; learnMore: string; rows: PermissionRow[] };
-export function fullAccessBannerText(h: HarnessId): string;
+export function fullAccessBannerText(h: HarnessId | null, label?: string): string;
 export function permissionLearnMore(h: HarnessId): string;
 
 /** Normalize the current native permission without guessing an unknown scope. */

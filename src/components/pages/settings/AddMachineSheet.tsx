@@ -16,6 +16,7 @@ import { busyField, isEnter } from '../../../lib/focus';
 import { ignoring } from '../../../lib/ignored';
 import { userError } from '../../../../shared/userError.mjs';
 import { normalDestination as normal } from '../../../lib/hostAddress';
+import { takeStartOn } from '../../../lib/addMachine';
 
 type Added = Awaited<ReturnType<typeof native.host.add>>;
 type Mode = 'list' | 'any';
@@ -82,7 +83,7 @@ export function AddMachineSheet({
   }, [askUser]);
   // each time the sheet opens it starts on the field, never inside a command a closed sheet left behind
   useEffect(() => {
-    if (open) setMode('list');
+    if (open) setMode(takeStartOn());
   }, [open]);
   const steps = useInstallSteps(running);
   const prompt = useConnectPrompt(running);

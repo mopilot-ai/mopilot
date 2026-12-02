@@ -10,8 +10,8 @@ const WIN = ['win32'];
 /** What each way of installing is called on its line. */
 export const INSTALL_VIA_LABEL = ownTable({ script: 'Script', brew: 'Homebrew', npm: 'npm', winget: 'winget', powershell: 'PowerShell' });
 
-/** A vendor's standalone script for macOS and Linux (no Node.js needed). */
-const script = (command) => ({ via: 'script', command, os: POSIX });
+/** A vendor's standalone script for macOS and Linux (no Node.js needed); `binDir` is the folder it puts the CLI in. */
+const script = (command, binDir = '~/.local/bin') => ({ via: 'script', command, binDir, os: POSIX });
 /** A vendor's PowerShell one-liner for Windows. */
 const powershell = (command, note) => ({ via: 'powershell', command, os: WIN, ...(note ? { note } : {}) });
 /** A global npm install; `spec` is what follows `npm install -g` when it is not the bare package. */

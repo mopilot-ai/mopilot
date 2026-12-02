@@ -92,7 +92,7 @@ const checkFailed = (c: PollCheck) =>
 export function pollSummary(block: PollBlock): { text: string; target: string; failed: number } {
   const n = block.checks.length;
   const waited = stepsWaited(block.checks.flatMap((c) => c.items.flatMap(itemSteps)))?.ms;
-  const did = block.target.kind === 'command' ? `Ran the same command ${n} times` : `Called the same tool ${n} times`;
+  const did = block.target.kind === 'command' ? `Ran the same command ${n} times` : `Used the same tool ${n} times`;
   return {
     text: `${did}, ${waited ? `waited ${formatDuration(waited)}` : 'waited'}`,
     target: block.target.text,

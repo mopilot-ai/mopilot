@@ -1,5 +1,5 @@
 // e2e-runner: bench
-// #5061 (L37, L38) on a real Host over real ssh: a started chat on a machine has the same model picker as This Mac's. The open-model-picker shortcut (⌃⇧M) opens it, and a basic agent the machine has (one of the VM's own, such as opencode) shows the Limited badge with its "See what's different" link. L36 (Install on <machine> for a missing agent) is not exercised: the isolated VM has the real agents on its PATH, so none is missing. One test, one Host.
+// #5061 (L37, L38) on a real Host over real ssh: a started chat on a machine has the same model picker as This Mac's. The open-model-picker shortcut (⌃⇧M) opens it, and a basic agent the machine has (one of the VM's own, such as opencode) is listed with no tier badge. L36 (Install on <machine> for a missing agent) is not exercised: the isolated VM has the real agents on its PATH, so none is missing. One test, one Host.
 // The isolated VM only (MOPILOT_ACCEPT_VM=1: it turns on sshd, and its user is `admin`). Named on the command line only.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,7 +51,7 @@ test.use({
   },
 });
 
-test("a machine chat's model picker opens on its shortcut, badges a basic agent Limited", async ({ harness }) => {
+test("a machine chat's model picker opens on its shortcut, lists a basic agent with no tier badge", async ({ harness }) => {
   const page = harness.page;
   await connectRemote(page, remote, 'claude');
   await startRemoteChat(page, 'Claude Code', 'hello machine');
@@ -83,17 +83,11 @@ test("a machine chat's model picker opens on its shortcut, badges a basic agent 
   const list = page.locator('.hp-harnesses');
   await expect(list).toBeVisible();
 
-  // L37: the basic agent's row says Limited, and its hover links to what is different
+  // L37: the basic agent is listed like Claude Code, with no tier badge beside its name
   const fake = list.locator('.hp-row', { hasText: 'opencode' });
   await expect(fake).toHaveCount(1);
-  const limited = fake.locator('.hp-badge.basic');
-  await expect(limited).toHaveText('Limited');
-  await limited.hover();
-  const diff = page.getByRole('button', { name: "See what's different" });
-  await expect(diff).toBeVisible({ timeout: 10_000 });
-  console.log(`LIMITED-ROW ${JSON.stringify(await fake.innerText())}`);
-  // Claude Code is a first-tier agent: no badge
-  await expect(list.locator('.hp-row', { hasText: 'Claude Code' }).locator('.hp-badge.basic')).toHaveCount(0);
+  await expect(fake).not.toContainText('Limited');
+  console.log(`BASIC-ROW ${JSON.stringify(await fake.innerText())}`);
 
   await shootBoth(page, harness.app, 'host-picker-parity');
 });

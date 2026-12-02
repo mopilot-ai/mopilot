@@ -14,6 +14,7 @@ export function shellEnvStub(wrap: (impl?: (...a: any[]) => any) => any) {
     childEnv: wrap(() => ({ PATH: '/bin' })),
     gitEnv: wrap(() => ({ PATH: '/bin' })),
     ready: wrap(async () => undefined),
+    refresh: wrap(async () => false),
     status: wrap(() => 'env-ok'),
   };
 }

@@ -33,7 +33,6 @@ test('labels, copy and the / menu for a basic harness', () => {
   // a chat that runs Claude Code or Codex on a machine goes by that agent's name
   assert.equal(acp.acpLabelOf('acp:host-claude:1'), 'Claude Code');
   assert.equal(acp.basicLabel('host-codex'), 'Codex');
-  assert.match(acp.BASIC_HOVER('Kimi Code'), /only if Kimi Code has them/);
   assert.equal(acp.UNSUPPORTED(null), "Installed · Can't run in MoPilot");
   assert.equal(acp.UNSUPPORTED('too old'), "Installed · Can't run in MoPilot · too old");
   assert.deepEqual([acp.TURNED_OFF('Paused by MoPilot'), acp.TURNED_OFF(null)], ['Paused by MoPilot', 'Turned off for now']);
@@ -324,6 +323,8 @@ test('events from main drive the chat: turns, names, notes and a harness that qu
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();
@@ -408,6 +409,11 @@ test('events from main drive the chat: turns, names, notes and a harness that qu
   fx.state.segments['acp:kimi:old'] = [{ harness: 'acp:kimi', nativeId: 'acp:kimi:new', start: 0, count: null }];
   onEvent({ kind: 'turnEnd', key: 'acp:kimi:old', turnId: 'T4', error: 'Rate limit exceeded (429)', running: true });
   assert.equal(called('suggestOtherHarness').length, 1);
+  // a harness's own reading of its quota (reset, upgrade page) goes with the suggestion, from a turn that ended well too
+  fx.calls.length = 0;
+  const limit = { resetsAt: 5, upgradeUri: 'https://up' };
+  onEvent({ kind: 'turnEnd', key: chat, turnId: 'T5', stopReason: 'end_turn', limit, running: true });
+  assert.deepEqual(called('suggestOtherHarness'), [[chat, 'acp', true, false, limit]]);
   // approvals are main's
   onEvent({ kind: 'permission', key: chat });
   onEvent({ kind: 'permissionCancelled', key: chat });

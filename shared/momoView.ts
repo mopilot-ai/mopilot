@@ -115,6 +115,13 @@ export interface MomoSourceView {
   progress: { done: number; total: number } | null; // the first look at the last 30 days, while it runs
 }
 
+/** One of the user's other machines MoMo may start and follow tasks on (#5474, `momo.hostLink`): `needsAllow` while it waits for "Allow again" after a move. */
+export interface MomoLinkedMachineView {
+  machineId: string;
+  name: string;
+  needsAllow: boolean;
+}
+
 /** First-run setup: three steps, in this order. */
 export const MOMO_SETUP_STEPS = ['where', 'read', 'reach'] as const;
 export type MomoSetupStep = (typeof MOMO_SETUP_STEPS)[number];
@@ -138,6 +145,7 @@ export interface MomoView {
   signals: MomoRuleSignalView[];
   settings: MomoSettingsView;
   problems: MomoDeliveryProblem[]; // delivery problems, each with its one-click fix
+  linkedMachines?: MomoLinkedMachineView[]; // the other machines MoMo may use (#5474); absent from a home that does not say
   keptOlder?: string[]; // the older MoMos the owner chose to keep (`olderKey`): a client that composes the home itself does not ask about them again; absent from an older Mac
 }
 

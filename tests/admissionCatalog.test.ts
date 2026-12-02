@@ -99,6 +99,59 @@ test('Admission.noteCatalog: a new session updates it once and tells the windows
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).x.catalog, next);
 });
 
+test('Admission.notePlan: the plan a sign-in named shows while signed in, survives a check, and is dropped by the next sign-in that names none', async () => {
+  let signedOut = false;
+  const { a, heard, file } = admission({
+    'session/new': () => {
+      if (signedOut) throw new Error('Not logged in');
+      return { sessionId: 's' };
+    },
+  });
+  await a.check('x');
+  a.notePlan('nope', 'Free');
+  assert.equal(a.list()[0].plan, undefined, 'an unchecked harness keeps none');
+  const n = heard.length;
+  a.notePlan('x', 'Antigravity Starter Quota');
+  a.notePlan('x', 'Antigravity Starter Quota');
+  assert.equal(heard.length, n + 1, 'the same plan is not heard twice');
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).x.plan, 'Antigravity Starter Quota');
+  await a.check('x');
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota', 'a check keeps it');
+  signedOut = true;
+  await a.check('x');
+  assert.equal(a.list()[0].plan, undefined, 'signed out, it says no plan');
+  signedOut = false;
+  await a.check('x');
+  a.notePlan('x', null);
+  assert.equal(a.list()[0].plan, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).x.plan, undefined);
+});
+
+test('Admission: the plan every session/new names is kept with the harness, and a later check that names none keeps it', async () => {
+  let named = true;
+  const { a } = admission({
+    'session/new': () => ({
+      sessionId: 's',
+      ...(named ? { _meta: { antigravity: { tier: { name: 'Antigravity Starter Quota' } } } } : {}),
+    }),
+  });
+  await a.check('x');
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota');
+  named = false;
+  await a.check('x');
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota');
+});
+
+test('Admission.noteCatalog: the plan a chat session names is kept; none named leaves the plan as it was', async () => {
+  const { a } = admission({ 'session/new': () => ({ sessionId: 's' }) });
+  await a.check('x');
+  a.noteCatalog('x', null, 'Antigravity Starter Quota');
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota');
+  a.noteCatalog('x', null, null);
+  assert.equal(a.list()[0].plan, 'Antigravity Starter Quota');
+});
+
 test('Admission: an admission cached before catalogs were kept is checked once more; a missing binary lists none', async () => {
   const file = path.join(dir, 'legacy.json');
   fs.writeFileSync(file, JSON.stringify({ x: { state: 'admitted', reason: null, version: '1', stamp: binStamp(BIN) } }));

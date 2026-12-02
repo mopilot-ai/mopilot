@@ -2,9 +2,6 @@
 // e2e-covers: src/components/panels/SummaryPanel.tsx src/components/panels/SummaryConnectors.tsx src/components/panels/SummaryContext.tsx src/components/panels/SummarySources.tsx src/styles/app/summary-panel.css
 import { test, expect } from './fixtures/app';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 for (const family of [
   { label: 'Codex', harnesses: 'codex', reply: 'fake-codex', acp: {} },
   { label: 'Claude Code', harnesses: 'claude', reply: 'fake-claude', acp: {} },

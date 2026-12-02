@@ -459,7 +459,7 @@ export function registerActivity() {
     await v.unmount();
   });
 
-  test('notes, questions and later messages stay visible while the work is folded', async () => {
+  test('notes, questions and a message sent mid-turn stay in view, and the message keeps all the work in view', async () => {
     const items = [
       { id: 'n0', type: 'statusNote', kind: 'model', text: 'Model changed' },
       { id: 'c1', type: 'commandExecution', command: 'ls', status: 'completed' },
@@ -480,7 +480,8 @@ export function registerActivity() {
     assert.ok(v.$('.work [data-stub="AsyncQuestions"]'));
     assert.equal(v.$$('.work .status-note').length, 1);
     assert.equal(v.$$('.work .user-message').length, 1);
-    assert.equal(v.$$('.work .commentary').length, 0);
+    // the work before and after the message is in view, and the header folds nothing (as Claude Desktop shows it)
+    assert.equal(v.$$('.work .commentary').length, 1);
     await settle(() => v.$('.worked-for')!.click());
     assert.equal(v.$$('.work .commentary').length, 1);
     // a compaction the user asked for is just its divider

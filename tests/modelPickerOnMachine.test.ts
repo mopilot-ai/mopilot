@@ -10,17 +10,17 @@ let owner: string | null = '';
 mockSource('src/lib/hostChats.ts', { useHostChats: () => ({}), machineOfChat: () => owner });
 let harness: { basic: string | null; harness: string | null } = { basic: null, harness: 'claude' };
 mockSource('src/store/core.ts', { useStore: (sel: (s: unknown) => unknown) => sel({}) });
+let enabled = ['codex', 'claude'];
+mockSource('src/lib/flags.ts', { useEnabledHarnesses: () => enabled });
 mockSource('src/store/projects.ts', { newChatHostPick: () => pick });
 mockSource('src/session/useComposerHarness.ts', { useComposerHarness: () => harness });
 const { createElement } = await import('react');
 const stub = (name: string) => () => createElement('i', { 'data-picker': name });
 mockTsx(new URL('../src/components/composer/HostModelPicker.tsx', import.meta.url), { HostModelPicker: stub('machine') });
 mockTsx(new URL('../src/components/harnessPicker/FirstTierPicker.tsx', import.meta.url), { FirstTierPicker: stub('first') });
-mockTsx(new URL('../src/components/harnessPicker/BasicPicker.tsx', import.meta.url), { BasicPicker: stub('basic') });
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => null,
   BasicHarnessIcon: () => null,
-  BasicBadge: () => null,
   UsageMeters: () => null,
   signInHarness: () => null,
   ThreadHarnessBadge: () => null,
@@ -50,7 +50,12 @@ test("a new chat on a machine folder shows the machine's agents; a chat or a loc
     assert.equal(shown(m), 'first');
     harness = { basic: 'kimi', harness: null };
     await m.render(createElement(ModelPicker, { threadId: null }));
-    assert.equal(shown(m), 'basic');
+    assert.equal(shown(m), 'first', 'a basic harness uses the same picker');
+    // even with no first-tier harness turned on
+    enabled = [];
+    await m.render(createElement(ModelPicker, { threadId: null }));
+    assert.equal(shown(m), 'first');
+    enabled = ['codex', 'claude'];
     harness = { basic: null, harness: null };
     await m.render(createElement(ModelPicker, { threadId: null }));
     assert.equal(shown(m), null);

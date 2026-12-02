@@ -238,6 +238,10 @@ export type AcpEvent =
       usage?: unknown;
       /** set when main translates (electron/harness/items/acp.cjs): a turn was running when this ended it */
       running?: boolean;
+      /** the usage limit the turn ended on, as its harness's quirks read it: when it resets (ms) and where its plan upgrades */
+      limit?: { resetsAt: number | null; upgradeUri?: string };
+      /** a compaction ended it: the context total the harness last sent is the old one */
+      compacted?: boolean;
     }
   // the harness's provider failed and it retries in silence (electron/harness/acp/providerErrors.cjs)
   | { key: string; kind: 'providerError'; turnId: string; error: string }
@@ -249,6 +253,8 @@ export type AcpEvent =
       turnId: string;
       toolCall: unknown;
       options: { optionId: string; name: string; kind: string }[];
+      /** the harness's own one-line warning on a risky option, shown on the card */
+      warning?: string;
     }
   | { key: string; kind: 'permissionCancelled'; requestId: string; line?: string }
   | {

@@ -1,4 +1,4 @@
-//! What the parity fixtures can't hold (`history` has a chat's history): the routes themselves, what a handle does when its owner or session goes, what a panic
+//! What the parity fixtures can't hold (`history` has a chat's history, `tool_rows` how calls read as Claude Code's rows): the routes themselves, what a handle does when its owner or session goes, what a panic
 //! leaves, ids nothing in JS can predict, and the places this leaves the JS on purpose.
 
 use crate::translator::Translator;
@@ -265,3 +265,4 @@ fn opens_past_the_limit_are_refused_and_nothing_open_is_taken_away() {
 }
 
 mod history;
+mod tool_rows;

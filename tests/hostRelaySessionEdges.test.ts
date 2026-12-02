@@ -204,3 +204,41 @@ test('a socket paused on a spent window resumes when the stream grants credit ba
   stream.onCredit();
   assert.equal(socket.resume.mock.callCount(), 1);
 });
+
+test('resetStreams ends every open stream at both ends and keeps the session; a reset the relay does not take tells each stream once', async () => {
+  const root = prim.randomBytes(32);
+  let take = true;
+  const a = app(root, () => take);
+  const host = forged(root);
+  const ready = a.s.start();
+  a.s.handleFrame(host.accept(a.sent[0]));
+  await ready;
+  const told: string[] = [];
+  const open = () => {
+    const st: any = a.s.openStream();
+    st.onReset = (why: string) => told.push(`${st.id}:${why}`);
+    return st;
+  };
+  const [one, two] = [open(), open()];
+  const before = a.sent.length;
+  a.s.resetStreams('removed');
+  assert.deepEqual(
+    a.sent.slice(before).map((f) => [...host.open(f).subarray(0, 5)]),
+    [
+      [4, 0, 0, 0, one.id],
+      [4, 0, 0, 0, two.id],
+    ],
+    'the other end hears each stream reset',
+  );
+  assert.deepEqual(told, [`${one.id}:removed`, `${two.id}:removed`]);
+  assert.equal(a.s.state, 'open');
+  assert.equal(a.s.streams, 0);
+
+  told.length = 0;
+  const [three, four] = [open(), open()];
+  take = false;
+  a.s.resetStreams('removed');
+  // the first reset the relay does not take ends the session, which tells the rest; the stream being reset hears its own reason
+  assert.deepEqual(told, [`${four.id}:The relay is not connected.`, `${three.id}:removed`], 'once each');
+  assert.equal(a.s.state, 'closed');
+});

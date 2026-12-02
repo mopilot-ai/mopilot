@@ -3,9 +3,6 @@ import { test, expect } from './fixtures/app';
 import { sizeViewport } from './fixtures/window';
 import { momoChatSession, momoSeed, momoSetupDone, openMomo } from './fixtures/momo';
 
-// needs a Mac: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const save = (args: object) => `CUCALL momo_save_file ${JSON.stringify(args)}`;
 const CSV = { name: 'meetings.csv', content: 'title,when\n=HYPERLINK("http://evil.test","x"),Mon\n', note: 'next week' };
 

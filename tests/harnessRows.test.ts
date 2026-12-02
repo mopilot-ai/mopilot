@@ -29,6 +29,9 @@ mock.module('../src/session/harness/select.ts', {
     chooseAccount: (a: any) => calls.push(['chooseAccount', a.id]),
   },
 });
+// the models its providers offer (session/harness/providerModels.ts), by id
+let providerModels = new Map<string, any>();
+mock.module('../src/session/harness/providerModels.ts', { namedExports: { useProviderModels: () => providerModels } });
 mock.module('../src/session/harness/acp.ts', { namedExports: { signInBasic: (id: string) => calls.push(['signInBasic', id]) } });
 mock.module('../src/session/harness/harnessRuns.ts', {
   namedExports: {
@@ -41,7 +44,6 @@ mock.module('../src/session/harness/harnessRuns.ts', {
 mock.module('../src/components/harnessPicker/badges.tsx', {
   namedExports: {
     BasicHarnessIcon: ({ id }: any) => h('i', { 'data-basic-icon': id }),
-    BasicBadge: ({ id }: any) => h('em', { 'data-badge': id }),
     signInHarness: (k: string) => calls.push(['signInHarness', k]),
   },
 });
@@ -240,17 +242,27 @@ test('a known problem with the installed version: a note saying what breaks and 
   await r.unmount();
 });
 
-test('a basic harness: ready, sign in through its own login, set up or re-check; its row opens Other harnesses', async () => {
+test('a basic harness: ready, sign in through its own login, set up or re-check; its row opens its own page', async () => {
   const r = await mount(h(BasicRow, { b: basic({}) }));
   const row = () => r.host.querySelector('[data-harness-row]')!;
   assert.equal(row().getAttribute('data-harness-row'), 'acp:oc');
   assert.equal(text(row().querySelector('.hrow-name')), 'opencode');
-  assert.ok(row().querySelector('[data-badge=oc]'));
-  assert.equal(text(row().querySelector('.hrow-sub')), 'Signed in and billed by opencode');
+  // ready with nothing known about whom it runs as: its name alone, never a filler line
+  assert.equal(row().querySelector('.hrow-sub'), null);
+  // with a plan (and an email once admission reads it), or the sources its models run on, the line a first-class row has
+  await r.render(h(BasicRow, { b: basic({ plan: 'opencode Go Plan', email: 'me@x.com' }) }));
+  assert.equal(text(row().querySelector('.hrow-sub')), 'me@x.com · Go');
+  providerModels = new Map([
+    ['f', { providerName: 'OpenCode Zen', free: true }],
+    ['a', { providerName: 'Anthropic', free: false }],
+  ]);
+  await r.render(h(BasicRow, { b: basic({}) }));
+  assert.equal(text(row().querySelector('.hrow-sub')), 'Free · Anthropic');
+  providerModels = new Map();
+  await r.render(h(BasicRow, { b: basic({}) }));
   await click(row().querySelector('.hrow-open'));
-  assert.deepEqual(calls.splice(0), [['navigate', { name: 'settings', section: 'other-harnesses' }]]);
+  assert.deepEqual(calls.splice(0), [['navigate', { name: 'settings', section: 'other-harnesses', tab: 'harness:oc' }]]);
   await r.render(h(BasicRow, { b: basic({ state: 'signin', authMethods: [{ id: 'm', name: 'Login' }] }) }));
-  assert.equal(row().querySelector('[data-badge]'), null);
   await click(button(r.host, 'Sign in to opencode'));
   assert.deepEqual(calls.splice(0), [['signInBasic', 'oc']]);
   await r.render(h(BasicRow, { b: basic({ state: 'signin', login: { command: 'oc login' } }) }));
@@ -266,5 +278,32 @@ test('a basic harness: ready, sign in through its own login, set up or re-check;
   await r.render(h(BasicRow, { b: basic({}) }));
   assert.equal(r.host.querySelector('[data-pill]'), null);
   assert.equal(text(r.host.querySelector('[data-known-issue]')), 'opencode 1.18 drops images. Update to 2.0 to fix it.');
+  await r.unmount();
+});
+
+test('a basic harness whose plan MoPilot reads has its meters on its row; a signed-out one, or one with nothing read, has none', async () => {
+  const now = Date.now();
+  store.set({
+    basicUsage: {
+      readable: ['oc'],
+      usage: {
+        oc: {
+          windows: [{ label: '5h', usedPercent: 38, resetsAt: null }],
+          at: now,
+          attemptedAt: now,
+          fetchState: 'success',
+          fetchError: null,
+          plan: null,
+        },
+      },
+    },
+  });
+  const r = await mount(h(BasicRow, { b: basic({}) }));
+  assert.match(text(r.host.querySelector('.hp-meters')), /5h.*62% left/);
+  await r.render(h(BasicRow, { b: basic({ state: 'signin', authMethods: [{ id: 'm', name: 'Login' }] }) }));
+  assert.equal(r.host.querySelector('.hp-meters'), null);
+  store.set({ basicUsage: { readable: [], usage: {} } });
+  await r.render(h(BasicRow, { b: basic({}) }));
+  assert.equal(r.host.querySelector('.hp-meters'), null);
   await r.unmount();
 });

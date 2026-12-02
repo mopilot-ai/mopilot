@@ -82,10 +82,19 @@ const view = () => render(h(HarnessVersionLine, { kind: 'claude', label: 'Claude
 const line = (host: HTMLElement) => host.querySelector('.hver-line')!.textContent;
 
 test('the line under the version says where it is from and how it updates, or why not', () => {
-  assert.equal(sourceLine(info() as any, 'Native installer'), 'Updates with claude update');
+  assert.equal(sourceLine(info() as any, 'Native installer'), 'Native installer');
   assert.equal(sourceLine(info({ updatable: false, latest: '2.1.296' }) as any, 'Native installer'), 'Up to date · Native installer');
   assert.equal(
     sourceLine(info({ updatable: false, latest: null }) as any, 'Native installer'),
+    "Native installer · couldn't check for a newer version",
+  );
+  // a CLI that updates itself and has no newest version to read was not left unchecked
+  assert.equal(
+    sourceLine(info({ updatable: false, latest: null, selfUpdates: true }) as any, 'Native installer'),
+    'Native installer · updates itself',
+  );
+  assert.equal(
+    sourceLine(info({ updatable: false, latest: null, selfUpdates: false }) as any, 'Native installer'),
     "Native installer · couldn't check for a newer version",
   );
   assert.equal(
@@ -160,21 +169,24 @@ test('nothing for a harness main has no version for; the version and the update 
   await none.unmount();
   await set([info()]);
   const v = await view();
-  assert.equal(v.host.querySelector('.hver-version')!.textContent, '2.1.296');
+  // in the header the version and where it came from are one short line; the sentence and the path are on hover
+  assert.match(v.host.querySelector('.hver-version')!.textContent!, /^2\.1\.296 · \S/);
+  assert.equal(v.host.querySelector('.hver-sub'), null);
   const pill = byText(v.host, 'Update to 2.1.302');
   assert.equal(pill.getAttribute('aria-label'), 'Update Claude Code from 2.1.296 to 2.1.302');
   // what updates it and from which version to which; no tested / not yet tested word
   assert.equal(pill.title, 'Updates with claude update\nFrom 2.1.296 → 2.1.302');
-  assert.equal(v.host.querySelector('.hver-sub')!.getAttribute('title'), '/u/.local/bin/claude');
+  assert.match(v.host.querySelector('.hver-version')!.getAttribute('title')!, /\n\/u\/\.local\/bin\/claude$/);
   await click(pill);
   assert.deepEqual(calls.splice(0), [['update', 'claude', undefined]]);
   await set([info({ installed: null, latest: '2.1.295' })]);
-  assert.equal(v.host.querySelector('.hver-version')!.textContent, 'Version unknown');
+  assert.match(v.host.querySelector('.hver-version')!.textContent!, /^Version unknown · /);
   assert.equal(byText(v.host, 'Update to').title, 'Updates with claude update\nFrom null → 2.1.295');
   await v.unmount();
-  // where the page already says the version, only how it updates
+  // where the page already says the version, only how it updates, in full
   const bare = await render(h(HarnessVersionLine, { kind: 'claude', label: 'Claude Code', binary, version: false }));
   assert.equal(bare.host.querySelector('.hver-version'), null);
+  assert.ok(bare.host.querySelector('.hver-sub')!.textContent);
   assert.ok(byText(bare.host, 'Update to 2.1.295'));
   await bare.unmount();
 });
@@ -363,8 +375,10 @@ test('the header names the install as its Version row does, from the same binary
     const v = await render(
       h(HarnessVersionLine, { kind: 'claude', label: 'Claude Code', binary: { bin: c.bin, installs: c.installs, manual: c.manual } }),
     );
-    assert.equal(v.host.querySelector('.hver-sub')!.textContent, c.line, c.name);
-    assert.ok(c.line.includes(c.words), c.name);
+    // the sentence on hover; the line says the version and the install in its own words
+    const el = v.host.querySelector('.hver-version')!;
+    assert.equal(el.getAttribute('title')!.split('\n')[0], c.line, c.name);
+    assert.ok(el.textContent!.startsWith('2.1.302 · ') && c.line.includes(c.words), c.name);
     await v.unmount();
   }
 });
@@ -382,7 +396,7 @@ test("main's check of another binary says nothing, and is asked once to check th
   checkAnswer = () => ({ harnesses: fresh, all: null, checkedAt: 6, checking: false });
   await set(stale);
   assert.deepEqual(calls.splice(0), [['check', false]]);
-  assert.match(v.host.querySelector('.hver-sub')!.textContent!, /^Custom location: /);
+  assert.match(v.host.querySelector('.hver-version')!.getAttribute('title')!, /^Custom location: /);
   // the same binary chosen again later asks again; a fresh answer that still names another binary isn't asked for again
   checkAnswer = () => ({ harnesses: stale, all: null, checkedAt: 7, checking: false });
   await set(stale);
@@ -402,6 +416,7 @@ test("main's check of another binary says nothing, and is asked once to check th
 test('an older main that names no installer still reads as installed manually', async () => {
   await set([info({ via: undefined, from: '/private/unknown', updatable: false, latest: '2.1.296' })]);
   const v = await view();
-  assert.equal(v.host.querySelector('.hver-sub')!.textContent, 'Up to date · Installed manually');
+  assert.match(v.host.querySelector('.hver-version')!.textContent!, / · Installed manually$/);
+  assert.match(v.host.querySelector('.hver-version')!.getAttribute('title')!, /^Up to date · Installed manually\n/);
   await v.unmount();
 });

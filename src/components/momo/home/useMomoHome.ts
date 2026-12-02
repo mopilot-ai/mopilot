@@ -75,6 +75,9 @@ function subscribe(cb: () => void) {
   };
 }
 
+/** The view as this window holds it now, for a move that reads what the last answer changed. */
+export const currentMomoView = (): MomoView | null => view;
+
 /** Forgets what was read; the next reader reads again (a seam swap, or a test). */
 export function resetMomoHomeStore() {
   started?.();

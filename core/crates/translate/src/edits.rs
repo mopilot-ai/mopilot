@@ -40,6 +40,20 @@ pub fn replace_diff(old: Option<&Value>, new: Option<&Value>) -> Result<Text, Th
     Ok(diff)
 }
 
+/// A hunk inserting `new` into nothing (an empty old text, as opencode sends for a new file): +N lines and no removed one.
+fn insert_diff(new: Option<&Value>) -> Result<Text, Thrown> {
+    let new = text_or_empty(new)?;
+    // a file's final newline ends its last line; it does not start another one
+    let new = lines_of(&new);
+    let new = match new.split_last() {
+        Some((last, rest)) if last.is_empty() && !rest.is_empty() => rest,
+        _ => &new[..],
+    };
+    let mut diff = Text::from(format!("@@ -0,0 +1,{} @@\n", new.len()).as_str());
+    push_lines(&mut diff, "+", new);
+    Ok(diff)
+}
+
 /// `line.slice(4).replace(/\t.*$/, '')`: `.` stops at a line terminator, so the first tab after the last of those.
 fn header_path(line: &[u8]) -> &[u8] {
     let path = &line[4..];
@@ -155,6 +169,7 @@ fn block_changes(diffs: &[Cow<'_, Object>]) -> Result<Vec<Value>, Thrown> {
             let path = diff.get("path");
             let (kind, text) = match given(diff.get("oldText")) {
                 None => (add(), text_or_empty(diff.get("newText"))?),
+                Some(Value::String(text)) if text.as_bytes().is_empty() => (update(), insert_diff(diff.get("newText"))?),
                 old => (update(), replace_diff(old, diff.get("newText"))?),
             };
             let mut item = Object::default();
@@ -315,6 +330,20 @@ mod tests {
         assert_eq!(
             edits(r#"{"content":[{"type":"diff","oldText":"o","newText":"n"}]}"#),
             r#"[{"kind":{"type":"update","move_path":null},"diff":"@@ -1,1 +1,1 @@\n-o\n+n"}]"#
+        );
+        // an empty old text (opencode's new file) is an insertion: +N lines, nothing removed
+        assert_eq!(
+            edits(r#"{"content":[{"type":"diff","path":"a","oldText":"","newText":"x\ny"}]}"#),
+            r#"[{"path":"a","kind":{"type":"update","move_path":null},"diff":"@@ -0,0 +1,2 @@\n+x\n+y"}]"#
+        );
+        // the file's final newline ends its last line: "hi\n" is +1, not +2 with an empty line
+        assert_eq!(
+            edits(r#"{"content":[{"type":"diff","path":"a","oldText":"","newText":"hi\n"}]}"#),
+            r#"[{"path":"a","kind":{"type":"update","move_path":null},"diff":"@@ -0,0 +1,1 @@\n+hi"}]"#
+        );
+        assert_eq!(
+            edits(r#"{"content":[{"type":"diff","path":"a","oldText":""}]}"#),
+            r#"[{"path":"a","kind":{"type":"update","move_path":null},"diff":"@@ -0,0 +1,1 @@\n+"}]"#
         );
         assert!(edit_changes(&object(r#"{"content":[{"type":"diff","oldText":{"toString":1}}]}"#)).is_err());
     }

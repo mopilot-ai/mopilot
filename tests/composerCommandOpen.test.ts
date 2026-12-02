@@ -16,7 +16,10 @@ function Control({ name }: { name: string }) {
   return h('button', { ref: setAnchor, 'data-open': String(open) }, name);
 }
 
-test('the command opens the main composer’s control only; after unmounting nothing listens', async () => {
+test('the command opens the main composer’s control only; chatId targets a side composer and passes detail; after unmounting nothing listens', async () => {
+  const details: unknown[] = [];
+  const onEvent = (e: Event) => details.push((e as CustomEvent).detail);
+  window.addEventListener('open-model-picker', onEvent);
   const r = await render(
     h(
       'div',
@@ -25,10 +28,36 @@ test('the command opens the main composer’s control only; after unmounting not
       h('div', { 'data-composer-chat': 'b' }, h(Control, { name: 'side' })),
     ),
   );
-  const state = () => [...r.host.querySelectorAll('button')].map((b) => `${b.textContent}:${b.dataset.open}`);
-  assert.deepEqual(state(), ['main:false', 'side:false']);
-  await act(async () => dispatchComposerCommand('open-model-picker'));
-  assert.deepEqual(state(), ['main:true', 'side:false']);
-  await r.unmount();
-  await act(async () => void window.dispatchEvent(new Event('open-model-picker')));
+  try {
+    const state = () => [...r.host.querySelectorAll('button')].map((b) => `${b.textContent}:${b.dataset.open}`);
+    assert.deepEqual(state(), ['main:false', 'side:false']);
+    // an unmounted chatId never falls back to another chat's composer
+    let dispatched = false;
+    await act(async () => {
+      dispatched = dispatchComposerCommand('open-model-picker', { chatId: 'missing' });
+    });
+    assert.equal(dispatched, false);
+    assert.deepEqual(state(), ['main:false', 'side:false']);
+    await act(async () => {
+      dispatched = dispatchComposerCommand('open-model-picker', { chatId: 'b', detail: { harness: true } });
+    });
+    assert.equal(dispatched, true);
+    assert.deepEqual(state(), ['main:false', 'side:true']);
+    assert.deepEqual(details, [{ harness: true }]);
+    // omitting options falls back to main composer
+    await act(async () => {
+      dispatched = dispatchComposerCommand('open-model-picker');
+    });
+    assert.equal(dispatched, true);
+    assert.deepEqual(state(), ['main:true', 'side:true']);
+    await r.unmount();
+    await act(async () => void window.dispatchEvent(new Event('open-model-picker')));
+    // no composer mounted at all returns false
+    await act(async () => {
+      dispatched = dispatchComposerCommand('open-model-picker');
+    });
+    assert.equal(dispatched, false);
+  } finally {
+    window.removeEventListener('open-model-picker', onEvent);
+  }
 });

@@ -5,9 +5,6 @@ import { sizeViewport } from './fixtures/window';
 import { captureExternal } from './fixtures/externalUrls';
 import { momoChatSession, momoSeed, momoSetupDone, openMomo } from './fixtures/momo';
 
-// needs a Mac: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 /** The names of a card's buttons: the copy icon and × are named by their label, the others by their text. */
 const names = (card: Locator) => card.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label') ?? b.textContent));
 

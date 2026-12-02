@@ -12,8 +12,6 @@ export interface HarnessRowViewProps {
   title: string;
   /** the state word beside the title when the harness cannot be used yet ("Signed out", "Not installed") */
   badge?: { text: string; tone: '' | 'ok' | 'warn' | 'err' } | null;
-  /** right after the title: the Limited badge of a basic harness */
-  titleBadge?: ReactNode;
   /** the usage / state line under the title; `usageKey` is its account's key for tests and the usage refresh */
   usage?: string | null;
   usageKey?: string;
@@ -49,9 +47,8 @@ export function HarnessRowView(p: HarnessRowViewProps) {
       <span className="menu-icon hp-icon">{p.icon}</span>
       <span className="menu-label">
         <span className="menu-title hp-heading">
-          {/* the name alone, so the row's title reads exactly the agent's name; the badges beside it */}
-          <span className="hp-title">{p.title}</span> {p.titleBadge}
-          {p.badge && <span className={`hp-badge ${p.badge.tone}`}>{p.badge.text}</span>}
+          {/* the name alone, so the row's title reads exactly the agent's name; its state word beside it */}
+          <span className="hp-title">{p.title}</span> {p.badge && <span className={`hp-badge ${p.badge.tone}`}>{p.badge.text}</span>}
         </span>
         {!p.disabled && p.usage && (
           <span className={p.usageTone ? `menu-desc acct-status ${p.usageTone}` : 'menu-desc'} data-account={p.usageKey}>
@@ -117,7 +114,7 @@ export function AccountChoiceRow(p: AccountChoiceRowProps) {
     <>
       <span className="menu-label">
         <span className="menu-title acct-email">{p.name}</span>
-        <span className={`menu-desc acct-status ${p.tone}`}>{p.desc}</span>
+        {p.desc && <span className={`menu-desc acct-status ${p.tone}`}>{p.desc}</span>}
       </span>
       <span className="menu-check">{p.checked ? <Check size={15} strokeWidth={2} /> : null}</span>
     </>

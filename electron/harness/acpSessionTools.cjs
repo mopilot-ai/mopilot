@@ -1,5 +1,6 @@
 // Prepare ACP tool channels and plugin servers, retaining folders until the owning session ends.
 const { noteIgnored } = require('../ignored.cjs');
+const { ownPastServers } = require('./acp/staleServers.cjs');
 
 /** Let go of the plugin folders a chat's session was given (once: a second call does nothing). */
 function releasePlugins(chat) {
@@ -25,6 +26,9 @@ async function prepareSessionTools(host, chat, agent, prev) {
     });
     host.assertChatCurrent(chat);
     chat.serverName = t.serverName;
+    // a reopened chat's model may still name a tool server its earlier sessions had (#5919)
+    if (prev) chat.pastServers = await ownPastServers(host.items, chat.key);
+    host.assertChatCurrent(chat);
     mcpServers = t.mcpServers;
   }
   // a chat kept apart from the coding side (MoMo's) gets MoMo's tools through its own server only

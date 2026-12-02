@@ -16,8 +16,9 @@ const { noteIgnored } = require('../ignored.cjs');
  *   the message is not to be sent now (superseded, or the switch could not settle)
  */
 async function settleSwitch(c, chatId, item, ps, superseded) {
-  // the chip is gone once the message is on its way
-  c.state.patch(chatId, { pendingSwitch: null });
+  // the chip is gone once the message is on its way; the composer keeps showing the target while the switch opens it, never
+  // the harness being left (src/session/switchTarget.ts)
+  c.state.patch(chatId, { pendingSwitch: null, switching: ps });
   let ready = false;
   let retired = false;
   const check = () => {
@@ -62,7 +63,9 @@ async function settleSwitch(c, chatId, item, ps, superseded) {
     if (from && r.switchingFrom === from) r.switchingFrom = null;
     // a current switch that did not settle (or threw) is still the user's choice: its queued message goes through it when
     // sent again, not to the harness they left (unless they changed their mind meanwhile)
-    if (!ready && !retired && !ps.continue && !c.state.get(chatId).pendingSwitch) c.state.patch(chatId, { pendingSwitch: ps });
+    const keep = !ready && !retired && !ps.continue && !c.state.get(chatId).pendingSwitch;
+    // one patch: the target never drops out between the settling mark and the restored choice
+    c.state.patch(chatId, keep ? { pendingSwitch: ps, switching: null } : { switching: null });
   }
 }
 

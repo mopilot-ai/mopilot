@@ -28,3 +28,9 @@ export declare function acpHasPermissionModes(
 ): boolean;
 /** The session's current mode id, from either source; null when it has none. */
 export declare function acpCurrentMode(acp: { modes?: unknown; configOptions?: unknown } | null | undefined): string | null;
+/** Whether the session is in the agent's plan mode ("plan"). */
+export declare function acpInPlanMode(acp: { modes?: unknown; configOptions?: unknown } | null | undefined): boolean;
+/** The mode a planning session leaves to (the one that asks first) and the call that sets it; null when not planning or none. */
+export declare function acpPlanExit(
+  acp: { modes?: unknown; configOptions?: unknown; anchors?: Record<string, string> | null } | null | undefined,
+): { via: 'mode' | 'config'; configId: string | null; modeId: string } | null;

@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { HostRefusal } from '../hostFs.mjs';
 import { helloParams } from '../../../shared/host/schema.mjs';
+import { NO_STANDING } from '../homeGate.mjs';
 
 const require = createRequire(import.meta.url);
 const { authenticate } = require('../../../electron/host/pairingClient.cjs');
@@ -12,8 +13,11 @@ const { authenticate } = require('../../../electron/host/pairingClient.cjs');
  * @typedef {{ request: (method: string, params?: object) => Promise<any>, onEvent: (fn: (event: any) => void) => () => void, onClose: (fn: () => void) => void, close: () => void }} Transport
  */
 
-/** The codes a Host answers a connection it does not serve, read as "MoMo is not allowed here". */
-const NOT_ALLOWED = new Set(['unknown_client', 'home_not_allowed']);
+/** What a Host answers a home it does not serve at all, read as "MoMo is not allowed here": an unknown key, or its gate saying MoMo has no standing. Any other refusal of the gate (an agent it cannot hold, too many sessions, a session that is not the home's) keeps the machine's own words. */
+const NO_STANDING_WORDS = new Set(Object.values(NO_STANDING));
+/** @param {any} error */
+const notAllowed = (error) =>
+  error?.code === 'unknown_client' || (error?.code === 'home_not_allowed' && NO_STANDING_WORDS.has(error.message));
 /** How long making a connection (dial, proof, hello) may take, and how long one request may wait for its answer. */
 export const OPEN_MS = 20_000;
 export const REQUEST_MS = 60_000;
@@ -120,7 +124,9 @@ export function createHomeClient({ identity, stamp, dial, openMs = OPEN_MS, requ
    * @param {{ name: string }} machine @param {any} error @param {boolean} sent whether the request had been sent
    */
   function refusalOf(machine, error, sent) {
-    if (NOT_ALLOWED.has(error?.code)) return new HostRefusal('machine_not_allowed', `MoMo isn't allowed to use ${machine.name} yet.`);
+    if (notAllowed(error)) return new HostRefusal('machine_not_allowed', `MoMo isn't allowed to use ${machine.name} yet.`);
+    // the machine's own sentence, which says what it will not do (an agent it cannot hold, too many sessions): the words table puts the machine's name in it
+    if (error?.code === 'home_not_allowed') return new HostRefusal('machine_refused', String(error.message));
     if (typeof error?.code === 'string') return error;
     return sent
       ? new HostRefusal('machine_lost', `The connection to ${machine.name} was lost, so it may have started.`)

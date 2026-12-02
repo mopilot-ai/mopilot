@@ -64,7 +64,8 @@ export function registerSigninCases() {
       await new Promise((r) => setImmediate(r));
       assert.equal((await ask).result, null);
       releaseAuth();
-      assert.equal(await p, true);
+      // signed in; the agent named no plan ({} answers), so there is none to keep
+      assert.equal(await p, null);
       // started only to sign in: it goes once the sign-in is over (stdin closed, SIGTERM after the grace)
       mock.timers.tick(2000);
       assert.deepEqual(proc.kills, ['SIGTERM']);
@@ -81,7 +82,7 @@ export function registerSigninCases() {
       // signing in through it leaves it running: the chat goes on
       const signin = t.host.authenticate('fake', 'oauth');
       for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
-      assert.equal(await signin, true);
+      assert.equal(await signin, null);
       mock.timers.tick(2000);
       assert.equal(t.host.agents.has('fake'), true);
       assert.deepEqual(t.sp.procs.at(-1)!.kills, []);

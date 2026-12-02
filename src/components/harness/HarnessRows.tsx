@@ -10,15 +10,17 @@ import { useAccountView } from '../../session/harness/useAccountView';
 import { chooseAccount, useHarnessStatus } from '../../session/harness/select';
 import { HARNESS_LABEL, type HarnessId } from '../../harness/types';
 import { signInBasic, type BasicHarness } from '../../session/harness/acp';
+import { useBasicUsage } from '../../session/harness/basicUsage';
 import { recheckHarness } from '../../session/harness/harnessRuns';
 import { errorText } from '../../lib/ignored';
-import { basicRowState, firstClassRowState, type RowAction, type RowState } from '../../harness/rowState';
+import { basicRowState, basicWho, firstClassRowState, type RowAction, type RowState } from '../../harness/rowState';
+import { useProviderModels } from '../../session/harness/providerModels';
 import { knownIssueExit, knownIssueFor } from '../../harness/knownIssues';
 import { compareVersions } from '../../harness/compat';
 import type { AppState } from '../../store/state';
 import { ChevronRight } from '../ui/icons';
 import { LimitMeters } from '../accounts/meters';
-import { BasicBadge, BasicHarnessIcon, signInHarness } from '../harnessPicker/badges';
+import { BasicHarnessIcon, signInHarness } from '../harnessPicker/badges';
 import { PARTS } from './parts';
 import { UpdateFlow, UpdatePill, useHarnessUpdate, type HarnessUpdate } from './HarnessUpdate';
 
@@ -60,7 +62,6 @@ interface ShellProps {
   label: string;
   version: string | null | undefined;
   icon: ReactNode;
-  badge?: ReactNode;
   state: RowState;
   /** the account line, shown while the state has no line of its own */
   who: string | undefined;
@@ -72,7 +73,7 @@ interface ShellProps {
 }
 
 /** One row: the harness's mark and name, its state's line or account line, meters, one button and its notes. */
-function RowShell({ kind, label, version: own, icon, badge, state, who, account, meters, u, act, open }: ShellProps) {
+function RowShell({ kind, label, version: own, icon, state, who, account, meters, u, act, open }: ShellProps) {
   // the harness's own word for its version, else main's (an idle Codex has not said yet)
   const version = own ?? u?.v.installed;
   const line = state.line ?? who;
@@ -88,13 +89,15 @@ function RowShell({ kind, label, version: own, icon, badge, state, who, account,
             <button type="button" className="hrow-open" onClick={open}>
               {label}
             </button>
-            {badge}
             <DefaultMark kind={kind} />
             {u && !state.action && !issue && <UpdatePill u={u} />}
           </span>
-          <span className="hrow-sub" data-account={account} title={line}>
-            {line}
-          </span>
+          {/* a ready harness with no account line of its own (a basic one) is its name alone, centered */}
+          {line && (
+            <span className="hrow-sub" data-account={account} title={line}>
+              {line}
+            </span>
+          )}
         </span>
         {meters}
         {state.action && (
@@ -168,6 +171,12 @@ export function BasicRow({ b }: { b: BasicHarness }) {
   const kind = `acp:${b.id}`;
   const u = useHarnessUpdate(kind, b.label);
   const state = basicRowState({ label: b.label, state: b.state, reason: b.reason, signsIn: b.authMethods.length > 0 || !!b.login });
+  // what its plan has left, when MoPilot reads it (docs/acp-usage.md)
+  const usage = useBasicUsage(b.state === 'admitted' ? b.id : null);
+  // who it runs as, as a first-class row says it: its email and plan, else the sources its models run on. `email` is
+  // read by admission once #5969 lands (antigravityAccount.cjs); until then the plan alone
+  const models = useProviderModels(b.id);
+  const who = b.state === 'admitted' ? basicWho({ ...b, email: (b as { email?: string }).email }, [...models.values()]) : undefined;
   const act = (a: RowAction) => (a.do === 'signin' ? signInBasic(b.id) : recheck(kind, b.label));
   return (
     <RowShell
@@ -175,13 +184,14 @@ export function BasicRow({ b }: { b: BasicHarness }) {
       label={b.label}
       version={b.version}
       icon={<BasicHarnessIcon id={b.id} size={20} />}
-      badge={b.state === 'admitted' ? <BasicBadge id={b.id} /> : null}
       state={state}
-      who={undefined}
+      who={who}
       account={kind}
+      meters={usage?.windows.length ? <LimitMeters windows={usage.windows} /> : null}
       u={u}
       act={act}
-      open={() => navigate({ name: 'settings', section: 'other-harnesses' })}
+      // its own page, as a first-class row opens its own
+      open={() => navigate({ name: 'settings', section: 'other-harnesses', tab: `harness:${b.id}` })}
     />
   );
 }

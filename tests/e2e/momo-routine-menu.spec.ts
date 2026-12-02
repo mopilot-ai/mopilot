@@ -3,9 +3,6 @@ import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoSettings, goToMomoView, momoChatSession, openMomo } from './fixtures/momo';
 
-// needs a Mac, as the routines spec does: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 test.use({
   harnesses: 'claude',
   env: { MOPILOT_MOMO_DEV: '1' },

@@ -12,6 +12,7 @@ import { PushService } from './push.mjs';
 import { Store } from './store.mjs';
 import { messageOf } from './processGuards.mjs';
 import { isHostToken, laneOf, verifyHost } from './hosts.mjs';
+import { bucketId, homeLinkIdentity } from './homeLink.mjs';
 import { clientAddress } from './address.mjs';
 import { accountDisabled, closeOf, countRefusal, setAccountAccess } from './access.mjs';
 import { serveRendezvous } from './rendezvousHttp.mjs';
@@ -167,14 +168,22 @@ export function createRelay({
   );
 
   /**
-   * Who an upgrade is from: a Host by its credential, else an account token, on the host lane when the URL asks for it (`?as=hostlink`, desktops and phones).
+   * Who an upgrade is from: a Host by its credential (on a MoMo home link's lane with `?as=homelink&link=<id>`), else an account
+   * token, on the host lane when the URL asks for it (`?as=hostlink`, desktops and phones).
    * @param {http.IncomingMessage} req
    */
   const identify = async (req) => {
     const token = bearer(req) ?? '';
-    if (isHostToken(token)) return verifyHost(hub, token, clientAddress(req, config.trustProxy));
+    const params = new URL(String(req.url), 'http://relay').searchParams;
+    const as = params.get('as');
+    if (isHostToken(token)) {
+      const host = await verifyHost(hub, token, clientAddress(req, config.trustProxy));
+      // the link is checked at every connect: it exists, it is this Host's, and both its Hosts are still the account's
+      return as === 'homelink' && host && typeof host === 'object' ? homeLinkIdentity(hub, host, params.get('link')) : host;
+    }
+    if (as === 'homelink') return null;
     const identity = await verifier.verify(token);
-    if (new URL(String(req.url), 'http://relay').searchParams.get('as') !== 'hostlink') return identity;
+    if (as !== 'hostlink') return identity;
     return identity?.kind === 'desktop' || identity?.kind === 'phone' ? laneOf(identity) : null;
   };
 
@@ -221,7 +230,7 @@ export function createRelay({
     if (refused) {
       // a refused socket is outside the caps, so a device that keeps dialing is held to its connect rate here: past it the upgrade is
       // answered in plain HTTP, which costs no handshake and holds no socket (the shipped apps wait 15 s or more and never get here)
-      if (hub.connectBuckets.get(identity.deviceId).tryTake() > 0) {
+      if (hub.connectBuckets.get(bucketId(identity)).tryTake() > 0) {
         socket.end('HTTP/1.1 429 Too Many Requests\r\nRetry-After: 10\r\nConnection: close\r\n\r\n', () => socket.destroy());
         return;
       }

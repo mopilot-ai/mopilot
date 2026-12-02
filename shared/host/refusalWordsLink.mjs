@@ -12,4 +12,10 @@ export const LINK_WORDS = {
     retry: true,
   }),
   machine_not_allowed: (c) => ({ line: `MoMo isn't allowed to use ${c.machine} yet.`, action: null, retry: false }),
+  // the other machine refused something MoMo asked for there, in its own sentence ("this machine" named)
+  machine_refused: (c) => {
+    const text = (c.message?.trim() || "doesn't let MoMo do that.").replace(/\bthis machine\b/gi, c.machine);
+    return { line: text.includes(c.machine) ? text : `${c.machine}: ${text}`, action: null, retry: false };
+  },
+  machine_link_unknown: (c) => ({ line: `MoMo can't reach ${c.machine} through the relay. Allow it again.`, action: null, retry: false }),
 };

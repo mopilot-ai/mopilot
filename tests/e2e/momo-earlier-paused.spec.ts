@@ -10,9 +10,6 @@ import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { momoChat, momoNav, openMomo } from './fixtures/momo';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const MODE = {
   id: 'mode',
   name: 'Mode',

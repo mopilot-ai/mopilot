@@ -138,8 +138,8 @@ test('an authenticate that leaves the harness signed out says so, with its reaso
   };
   await acp.authenticateBasic(harness({ id: 'goose', label: 'Goose' }) as any, 'goose-provider');
   assert.deepEqual(called('toast'), [
-    ['Goose is still signed out: Sign in to Goose first', 'error'],
-    ['Goose is still signed out', 'error'],
+    ['Goose: Still signed out.', 'error'],
+    ['Goose: Still signed out.', 'error'],
   ]);
 });
 
@@ -160,9 +160,33 @@ test("authenticate over ACP: main's list on success, the reason without IPC nois
   };
   await acp.authenticateBasic(harness() as any, 'oauth');
   assert.deepEqual(called('toast'), [
-    ['Kimi Code: denied', 'error'],
-    ['Kimi Code: nope', 'error'],
+    ['Kimi Code: Denied.', 'error'],
+    ['Kimi Code: Nope.', 'error'],
   ]);
+});
+
+test('a quiet sign-in hands its failure to the caller instead of toasting it; success, a cancel and a repeat give none', async () => {
+  const quiet = (id = 'kimi') => acp.authenticateBasic(harness({ id }) as any, 'oauth', { quiet: true });
+  fx.native.acp = { authenticate: async () => ({ harnesses: [harness({ state: 'admitted' })], cancelled: false }) };
+  assert.equal(await quiet(), null);
+  fx.native.acp = { authenticate: async () => ({ harnesses: [harness({ state: 'signin' })], cancelled: true }) };
+  assert.equal(await quiet(), null);
+  fx.native.acp = { authenticate: async () => ({ harnesses: [harness({ state: 'signin', reason: 'No account' })], cancelled: false }) };
+  assert.equal(await quiet(), "Kimi Code: Couldn't sign in: still signed out; No account");
+  fx.native.acp = {
+    authenticate: async () => {
+      throw new Error('Authentication required');
+    },
+  };
+  assert.equal(await quiet(), 'Kimi Code: Authentication required');
+  assert.deepEqual(called('toast'), [], 'said by the row, not a toast');
+  // one that is already waiting gives none
+  let finish!: (r: any) => void;
+  fx.native.acp = { authenticate: () => new Promise((r) => (finish = r)) };
+  const first = quiet();
+  assert.equal(await quiet(), null);
+  finish({ harnesses: [harness({ state: 'admitted' })], cancelled: false });
+  assert.equal(await first, null);
 });
 
 test('a cancelled sign-in takes the list as it is and says nothing', async () => {
@@ -228,6 +252,8 @@ test('a harness installed while the app ran shows once the window regains focus,
     list: async () => [],
     onSignIns: (cb: any) => (onSignIns = cb),
     signIns: async () => ({ kimi: 'oauth' }),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
   };
   let onSignIns: any;
   acp.startAcp();

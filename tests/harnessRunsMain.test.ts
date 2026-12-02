@@ -78,6 +78,7 @@ test('a run starts the table command in a login-shell pty at home, and every win
       checked: false,
       startedAt: 0,
       endedAt: null,
+      downloaded: null,
     },
   );
   assert.deepEqual(states(sent), [[r.run]]);

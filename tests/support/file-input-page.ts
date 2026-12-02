@@ -14,15 +14,21 @@ type Input = {
  * One input (`<input type=file>` unless `kind` says otherwise) that page functions run against, in their own context
  * with File, DataTransfer and Event as a page has them. `cdp` plugs into a fake Chrome's command table.
  */
-export function fileInputPage({ multiple = true, localName = 'input', type = 'file' } = {}) {
-  const input: Input = {
+export function fileInputPage({ multiple = true, localName = 'input', type = 'file', clearsOnChange = false } = {}) {
+  const input: Input & { received: string[] } = {
     localName,
     type,
     multiple,
     files: null,
     events: [],
+    received: [],
     dispatchEvent(e) {
       this.events.push(e.type);
+      // a React upload widget: it reads the files in its change handler, then sets value '' so the same file can be picked again
+      if (clearsOnChange && e.type === 'change') {
+        this.received.push(...(this.files ?? []).map((f) => f.name));
+        this.files = [];
+      }
     },
   };
   class DataTransfer {

@@ -151,8 +151,10 @@ export function refusalFor(hub, identity, self) {
   if (hub.draining) return 'restarting';
   const others = [...hub.all].filter((c) => c !== self && !c.closed && !c.gone && c.identity.deviceId !== identity.deviceId);
   if (others.length >= hub.limits.maxConnections) return 'busy';
-  // a Host's socket is bounded by the account's Host cap (host.register), not the device cap
-  if (identity.kind === 'host') return null;
-  const own = others.filter((c) => c.identity.userId === identity.userId && c.identity.kind !== 'host').length;
+  // a Host's socket is bounded by the account's Host cap (host.register), not the device cap; a home link's by its Hosts
+  if (identity.kind === 'host' || identity.kind === 'homelink') return null;
+  const own = others.filter(
+    (c) => c.identity.userId === identity.userId && c.identity.kind !== 'host' && c.identity.kind !== 'homelink',
+  ).length;
   return own >= hub.limits.maxConnectionsPerAccount ? 'account_limit' : null;
 }

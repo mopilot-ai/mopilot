@@ -16,6 +16,7 @@ import { OPEN_BUG_REPORT, type BugReportRequest } from '../../lib/bugReportEvent
 import { HARNESS_LABEL, type HarnessId } from '../../harness/types';
 import { firstTierOf } from '../../harness/family';
 import { acpModelName, basicLabel } from '../../session/harness/acp';
+import { modelText } from '../../harness/modelLabel';
 import { useSession } from '../../store/session/useSession';
 import { chatAccountLabel, pinnedElsewhere, useEffectiveSelection } from '../../session/harness/select';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
@@ -103,7 +104,7 @@ function BasicStatus({ threadId, onClose }: { threadId: string | null; onClose: 
   // a new chat is on a basic harness only when one is picked (newChatFamily)
   const label = useStore(() => (threadId ? chatHarnessLabel(threadId) : basicLabel(newChatBasic()!)));
   const totalTokens = useTotalTokens(threadId);
-  const model = acpModelName(useSession(threadId).acp?.configOptions);
+  const model = modelText(acpModelName(useSession(threadId).acp?.configOptions), label);
   const rows = statusRows({
     chatId: threadId,
     harnessLabel: label,

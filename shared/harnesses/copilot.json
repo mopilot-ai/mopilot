@@ -12,6 +12,7 @@
       {
         "via": "script",
         "command": "curl -fsSL https://gh.io/copilot-install | bash",
+        "binDir": "~/.local/bin",
         "os": [
           "darwin",
           "linux"

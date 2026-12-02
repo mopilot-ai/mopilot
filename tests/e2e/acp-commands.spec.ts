@@ -123,7 +123,8 @@ test('modes, config options and the command catalog', async ({ page }) => {
   // config options from the harness
   await expect(page.getByRole('button', { name: 'Select model' })).toContainText('Fast one');
   await page.getByRole('button', { name: 'Select model' }).click();
-  await page.locator('.acp-config .menu-item', { hasText: 'Smart one' }).click();
+  await page.getByRole('button', { name: 'Select harness and model' }).click();
+  await page.getByRole('menu', { name: 'Kimi Code', exact: true }).getByRole('menuitemradio', { name: 'Smart one' }).click();
   await expect(page.getByRole('button', { name: 'Select model' })).toContainText('Smart one');
   await send(page, 'SETTINGS');
   await expect(transcript(page).getByText('[mode: plan config: {"model":"smart"}]')).toBeVisible();
@@ -150,9 +151,12 @@ test('the Plan chip follows the mode the quirks mark as plan', async ({ page }) 
   await expect(page.locator('.plan-chip')).toHaveCount(0);
   await page.getByRole('button', { name: 'Change permissions' }).click();
   await page.locator('.perm-menu .menu-item', { hasText: 'Plan' }).click();
-  await expect(page.locator('.plan-chip')).toBeVisible();
+  // the mode picker already says Plan, so the chip beside it would repeat it (#5919)
+  await expect(page.getByRole('button', { name: 'Change permissions' })).toHaveText('Plan');
+  await expect(page.locator('.plan-chip')).toHaveCount(0);
   await page.getByRole('button', { name: 'Change permissions' }).click();
   await page.locator('.perm-menu .menu-item', { hasText: 'Default' }).click();
+  await expect(page.getByRole('button', { name: 'Change permissions' })).not.toHaveText('Plan');
   await expect(page.locator('.plan-chip')).toHaveCount(0);
 });
 
@@ -167,8 +171,8 @@ test('a new chat starts on the mode and model chosen before its first message, a
   await expect(page.getByRole('button', { name: 'Change permissions' })).toHaveText('Ask for approval');
   await expect(page.getByRole('button', { name: 'Change mode' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Select model' }).click();
-  await expect(page.locator('.acp-config .hp-head')).toHaveText(['Model', 'Harness']);
-  await page.locator('.acp-config .menu-item', { hasText: 'Smart one' }).click();
+  await page.getByRole('button', { name: 'Select harness and model' }).click();
+  await page.getByRole('menu', { name: 'opencode', exact: true }).getByRole('menuitemradio', { name: 'Smart one' }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Select model' })).toContainText('Smart one');
   await send(page, 'SETTINGS');
@@ -193,9 +197,11 @@ test.describe('permission preset presentation', () => {
       'Build runs under opencode’s own permission settings. Choosing a permission preset switches modes.',
     );
     await expect(menu).not.toContainText(/mopilot-(ask|full)/);
+    // MoPilot's own sentence per row (PERMISSION_STANDARD), not the harness's; Read-only names its native mode
     await expect(menu.locator('.menu-desc')).toHaveText([
-      opencodePresets['mopilot-ask'].description,
-      opencodePresets['mopilot-full'].description,
+      'plan · Reads only; makes no changes',
+      'Asks before edits and commands',
+      'Runs everything without asking',
     ]);
     for (const desc of await menu.locator('.menu-desc').all()) {
       await expect.poll(() => desc.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);

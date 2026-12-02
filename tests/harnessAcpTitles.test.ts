@@ -17,6 +17,8 @@ test("the agent's title replaces the first words it names, never a name given si
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
   };
   acp.startAcp();

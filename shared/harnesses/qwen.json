@@ -12,6 +12,7 @@
       {
         "via": "script",
         "command": "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
+        "binDir": "~/.local/bin",
         "os": [
           "darwin",
           "linux"

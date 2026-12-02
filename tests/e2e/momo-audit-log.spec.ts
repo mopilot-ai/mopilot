@@ -8,9 +8,6 @@ import { twoCodexAccounts } from './fixtures/codexAccounts';
 import { goToMomoView, momoChat, openMomo } from './fixtures/momo';
 import { settingsEntry } from './fixtures/settings';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const modDot = process.platform === 'darwin' ? 'Meta+Period' : 'Control+Period';
 
 function journey(harnesses: 'claude' | 'codex') {

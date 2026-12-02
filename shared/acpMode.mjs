@@ -67,3 +67,23 @@ export function acpCurrentMode(acp) {
   const id = acp?.modes?.currentModeId;
   return typeof id === 'string' ? id : (acpModeControl(acp)?.current ?? null);
 }
+
+/**
+ * Whether the session is in the agent's plan mode (its mode is "plan": agy's and opencode's), so a turn sent now ends in a plan.
+ * @param {{ modes?: any, configOptions?: any } | null | undefined} acp
+ */
+export const acpInPlanMode = (acp) => /^plan$/i.test(acpModeControl(acp)?.current ?? '');
+
+/**
+ * How a plan mode session leaves plan mode: the mode that asks before it acts (the quirks' `ask` anchor), through the
+ * call its mode takes. Null when the session is not planning or declares no such mode.
+ * @param {{ modes?: any, configOptions?: any, anchors?: Record<string, string> | null } | null | undefined} acp
+ * @returns {{ via: 'mode' | 'config', configId: string | null, modeId: string } | null}
+ */
+export function acpPlanExit(acp) {
+  const control = acpModeControl(acp);
+  if (!control || !acpInPlanMode(acp)) return null;
+  const anchors = acp?.anchors ?? {};
+  const ask = control.options.find((o) => Object.hasOwn(anchors, o.id) && anchors[o.id] === 'ask');
+  return ask ? { via: control.via, configId: control.configId, modeId: ask.id } : null;
+}

@@ -28,3 +28,6 @@ export declare function createGoogleClient(options: ClientOptions): GoogleMailCl
 export declare function startOfDayIn(ms: number, timeZone: string): number;
 /** The text of an HTML part in one linear pass; tags, comments, style and script content dropped. */
 export declare function htmlToText(html: string): string;
+
+export declare const TOKEN_REMOVED: string;
+export declare function withoutSecrets<T>(value: T, secrets: unknown[]): T;

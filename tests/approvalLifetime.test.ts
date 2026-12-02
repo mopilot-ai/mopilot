@@ -62,6 +62,8 @@ test('old Claude and ACP exits cannot erase replacement cards or send their repl
     harnesses: async () => [],
     onSignIns: () => {},
     signIns: async () => ({}),
+    onUsage: () => {},
+    usage: async () => ({ readable: [], usage: {} }),
     list: async () => [],
     permission: async (...args: any[]) => void replies.push(['acp', ...args]),
   };

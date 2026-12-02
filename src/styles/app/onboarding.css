@@ -3,6 +3,10 @@
 .welcome .basic-login-term {
   width: 100%;
 }
+/* an install's output in a row: a few lines, not a window */
+.welcome .install-term {
+  height: 120px;
+}
 .welcome-tagline {
   margin: -4px 0 18px;
 }
@@ -42,6 +46,16 @@
   gap: 4px;
   font-size: var(--fs-small);
   color: var(--text-2);
+}
+/* who a connected agent is signed in as: one line, cut short rather than wrapped */
+.welcome-row-account {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  color: var(--text-3);
 }
 .welcome-row .welcome-row-note {
   margin: 0;
@@ -125,10 +139,19 @@
 .welcome-more > svg:last-child {
   margin-left: auto;
 }
+/* "N more" stays on one line; the marks behind it give way at the edge instead */
+.welcome-more > span:first-child {
+  white-space: nowrap;
+}
 .welcome-more-marks {
   display: inline-flex;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-2);
+}
+.welcome-more-marks > * {
+  flex-shrink: 0;
 }
 .welcome-more-marks .harness-icon.logo {
   color: inherit;

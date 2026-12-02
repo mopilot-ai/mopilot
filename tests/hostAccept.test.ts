@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createChannel, sshLauncher, vmLauncher } from '../scripts/host-accept/channel.mjs';
+import { PATH_PREFIX, createChannel, sshLauncher, vmLauncher } from '../scripts/host-accept/channel.mjs';
 import { NOT_VERIFIED, exitCode, formatReport } from '../scripts/host-accept/report.mjs';
 import { STEPS, until } from '../scripts/host-accept/steps.mjs';
 import { lineClient } from '../scripts/host-accept/wire.mjs';
@@ -41,7 +41,7 @@ test('B: the report is a table with timings, never shows a pipe or a line break 
 test('B: a Tart VM is reached through vm-exec.sh, with --stdin only when bytes go in; any other machine over ssh', () => {
   assert.deepEqual(vmLauncher('mopilot-work', '/r/vm-exec.sh')('echo hi', false), {
     bin: '/r/vm-exec.sh',
-    args: ['--vm', 'mopilot-work', 'sh', '-c', 'export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; echo hi'],
+    args: ['--vm', 'mopilot-work', 'sh', '-c', `${PATH_PREFIX}echo hi`],
   });
   assert.deepEqual(vmLauncher('mopilot-work', '/r/vm-exec.sh')('cat', true).args.slice(0, 4), ['--vm', 'mopilot-work', '--stdin', 'sh']);
   assert.deepEqual(sshLauncher('me@box', ['-p', '2222'])('uname'), {

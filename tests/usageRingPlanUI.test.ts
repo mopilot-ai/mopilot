@@ -92,20 +92,13 @@ test('a machine draft keeps the usage action without borrowing this Mac’s plan
   assert.match(panel().textContent!, /local@example.com/);
   ctx.location = { machine: 'box', machineId: 'host:box', pending: false };
   await r.rerender(usageRing('claude', null));
+  // a machine's draft has no reading and none of this Mac's plan to show: no ring
   assert.equal(document.querySelector('.ctx-popover'), null);
-  const ring = one(r.host, '.context-ring');
-  assert.equal(ring.getAttribute('aria-label'), 'Usage details');
-  assert.equal(r.host.querySelector('.context-ring-fill'), null);
-  await open();
-  assert.match(panel().textContent!, /No context usage reported yet/);
-  assert.equal(panel().querySelector('.ctx-limits'), null);
+  assert.equal(r.host.querySelector('.context-ring'), null);
   await r.rerender(usageRing(null, null));
-  assert.equal(one(r.host, '.context-ring').getAttribute('aria-label'), 'Usage details');
-  await open();
-
+  assert.equal(r.host.querySelector('.context-ring'), null);
   ctx.location = { machine: 'other', machineId: 'host:other', pending: false };
   await r.rerender(usageRing(null, null));
-  assert.equal(document.querySelector('.ctx-popover'), null);
   ctx.location = { machine: null, pending: true };
   await r.rerender(usageRing('claude'));
   assert.equal(one(r.host, '.context-ring').getAttribute('aria-label'), 'Usage details');
@@ -200,7 +193,8 @@ test('a draft can open plan usage before a context reading, and expired windows 
     assert.equal(panel().querySelector('.ctx-limits-foot'), null);
     accounts[0] = login('codex', 'default', [], { kind: 'apiKey' });
     await r.rerender(usageRing('codex', null));
-    assert.equal(one(r.host, '.context-ring').getAttribute('aria-label'), 'Usage details');
+    // an API-key draft has no plan and no reading yet: no ring
+    assert.equal(r.host.querySelector('.context-ring'), null);
     assert.equal(document.querySelector('.ctx-popover'), null);
     accounts[0] = login('codex', 'default', [limit('Weekly', 10)]);
     await r.rerender(usageRing('codex', null));

@@ -32,7 +32,7 @@ const NO_PASSWORDS = 'This is a password field: agents never type passwords. Ask
  * chooser.setFiles that did attach the file, and the plugin's own upload troubleshooting names the ChatGPT extension.
  */
 const UPLOAD_HINT =
-  "File uploads with the Browser plugin on MoPilot's browsers: chooser.setFiles(...) that returns without an error attached the file. An element in tab.playwright evaluate() has no `files` (the plugin gives page scripts a read-only element), so `el.files` reads empty even then; check the input's `value` (it reads C:\\fakepath\\<file name> once a file is attached) or carry on and check the page's result. When setFiles fails, its error says what to fix; the plugin's upload troubleshooting about the ChatGPT browser extension does not apply to MoPilot's browsers.";
+  "File uploads with the Browser plugin on MoPilot's browsers: chooser.setFiles(...) that returns without an error attached the file. An element in tab.playwright evaluate() has no `files` (the plugin gives page scripts a read-only element), so `el.files` reads empty even then; check the input's `value` (it reads C:\\fakepath\\<file name> once a file is attached) or carry on and check the page's result. Many sites read the files and then clear the input (an empty `value` after that is not a failure): look for the page's own sign (a preview, a file name, a progress bar) before uploading again, or the page gets the file twice. When setFiles fails, its error says what to fix; the plugin's upload troubleshooting about the ChatGPT browser extension does not apply to MoPilot's browsers.";
 
 /**
  * Both screenshot hints end with when to save (#1539 IAB check: a thread took the plugin's screenshot of one page, moved to

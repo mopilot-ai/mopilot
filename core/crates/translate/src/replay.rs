@@ -25,7 +25,9 @@ impl Held {
     /// One transcript record. What was said before it failed stays.
     pub fn take(&mut self, record: Value) -> Result<(), Thrown> {
         let at = record.field("at").cloned();
+        self.translator.at = Some(if let Some(Value::Number(at)) = at { at } else { f64::NAN });
         let thrown = self.translator.run(0.0, |translator| translator.replay(record));
+        self.translator.at = None;
         self.turns.drain(&mut self.translator, thrown)?;
         if let (Some(turn), Some(Value::Number(at))) = (self.turns.turns.last_mut(), at) {
             turn.stamp(at);

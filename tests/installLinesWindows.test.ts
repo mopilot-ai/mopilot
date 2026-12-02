@@ -10,7 +10,11 @@ const { createElement: h } = await import('react');
 const calls: string[] = [];
 const copied: string[] = [];
 installNativeStub({ harnessRuns: { find: async () => false } });
-stubStore({ connect: async () => undefined, toast: () => undefined });
+stubStore({
+  connect: async () => undefined,
+  toast: () => undefined,
+  useStore: (sel: (s: any) => unknown) => sel({ prefs: { codeFontSize: 12 } }),
+});
 mock.module('../src/session/harness/claude.ts', {
   namedExports: { detectClaude: async () => undefined, recheckClaude: async () => undefined },
 });

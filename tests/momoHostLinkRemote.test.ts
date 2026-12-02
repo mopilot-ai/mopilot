@@ -296,8 +296,16 @@ test('stop reaches the machine with a key of its own; probe reads a kept end, fo
   w.ended.set(chatId, { kind: 'finished', report: 'r' });
   assert.deepEqual(await w.port.probe('m1', chatId), { state: 'ended', event: { kind: 'finished', report: 'r' } });
   assert.deepEqual(await w.port.probe('m9', 'claude:zzz'), { state: 'gone' });
+  // the home moved here: every machine waits to be allowed again, and a task running there ends as moved, without dialling it
+  await w.machines.needAllowAll();
+  const subscribes = w.hosts[0].calls.filter((c) => c.method === 'chat.subscribe').length;
+  assert.deepEqual(await w.port.probe('m1', 'claude:old'), { state: 'ended', event: { kind: 'lost', reason: 'home_moved' } });
+  assert.equal(w.hosts[0].calls.filter((c) => c.method === 'chat.subscribe').length, subscribes);
+  await w.machines.allowed('m1');
   const away = await remoteWorld(t, { 'chat.subscribe': coded('home_not_allowed') });
   assert.deepEqual(await away.port.probe('m1', 'claude:old'), { state: 'gone' });
+  const notHers = await remoteWorld(t, { 'chat.subscribe': coded('home_not_allowed', 'That session was not started by MoMo here.') });
+  assert.deepEqual(await notHers.port.probe('m1', 'claude:old'), { state: 'gone' });
   const off = await remoteWorld(t, { 'chat.subscribe': new Error('closed') });
   assert.deepEqual(await off.port.probe('m1', 'claude:old'), { state: 'unreachable' });
   const lost = await remoteWorld(t, { 'chat.subscribe': coded('stale_epoch') });

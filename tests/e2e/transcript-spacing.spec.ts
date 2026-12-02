@@ -182,3 +182,80 @@ for (const [fontSize, theme] of [
     });
   });
 }
+
+// A message sent while a turn ran: the work before it, the message and the work after it stay in view in order, with
+// Claude Desktop's spacing (more room above the message than below). Exercises 'src/components/thread/view/TurnView.tsx'.
+const MID_ROOT = '019c0000-0000-7000-8000-0000000000e1';
+const MID_PROMPT = 'Run the checks';
+const MID = 'Also run lint';
+const user = (id: string, text: string) => ({ type: 'userMessage', id, content: [{ type: 'text', text, text_elements: [] }] });
+const midCommand = (id: string, text: string) => ({
+  type: 'commandExecution',
+  id,
+  command: text,
+  cwd: '/tmp',
+  processId: null,
+  source: 'agent',
+  status: 'completed',
+  commandActions: [],
+  aggregatedOutput: '',
+  exitCode: 0,
+  durationMs: 1,
+});
+
+test.describe('a message sent mid-turn', () => {
+  test.use({
+    harnesses: 'codex',
+    env: {
+      FAKE_CODEX_THREADS: JSON.stringify([
+        {
+          id: MID_ROOT,
+          name: 'Mid-turn message',
+          turns: [
+            {
+              text: MID_PROMPT,
+              items: [
+                user('prompt', MID_PROMPT),
+                midCommand('first', 'npm test'),
+                user('mid', MID),
+                midCommand('second', 'npm run lint'),
+                midCommand('third', 'npm run typecheck'),
+                { type: 'agentMessage', id: 'final', text: 'Tests, lint and types pass.', phase: 'final_answer' },
+              ],
+            },
+          ],
+        },
+      ]),
+    },
+  });
+
+  test('the work before and after a mid-turn message stays in view, in order, with no fold', async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 1024, height: 682 });
+    await page.getByRole('complementary').locator(`[data-sidebar-chat="${MID_ROOT}"]`).first().click();
+    const turn = page.locator('.turn').filter({ hasText: MID_PROMPT });
+    const header = turn.locator('.worked-for');
+    await expect(header).toContainText('Worked');
+    await expect(header.locator('svg'), 'nothing to fold: no chevron').toHaveCount(0);
+    const work = turn.locator('.work');
+    await expect(work.locator('.step-text, .user-bubble')).toHaveText([/^Ran npm test/, MID, 'Ran 2 commands']);
+    const gaps = await work.evaluate((el, mid) => {
+      const bubble = [...el.querySelectorAll('.user-bubble')].find((b) => b.textContent === mid)!;
+      const rows = [...el.querySelectorAll('.step-row')];
+      const b = bubble.getBoundingClientRect();
+      const before = rows
+        .filter((r) => r.getBoundingClientRect().bottom <= b.top)
+        .at(-1)!
+        .getBoundingClientRect();
+      const after = rows.find((r) => r.getBoundingClientRect().top >= b.bottom)!.getBoundingClientRect();
+      return { above: b.top - before.bottom, below: after.top - b.bottom };
+    }, MID);
+    // more room above the message than below it, as Claude Desktop places it, and neither the 52px+ gap of a fold's header
+    expect(gaps.above).toBeGreaterThan(gaps.below);
+    expect(gaps.above).toBeLessThanOrEqual(44);
+    expect(gaps.below).toBeLessThanOrEqual(32);
+    testInfo.annotations.push({ type: 'gaps', description: JSON.stringify(gaps) });
+    await turn.screenshot({ path: testInfo.outputPath('mid-turn.png') });
+    await header.click();
+    await expect(work.locator('.user-bubble')).toHaveText([MID]);
+  });
+});

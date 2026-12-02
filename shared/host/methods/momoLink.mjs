@@ -1,4 +1,4 @@
-// The wire method of MoMo's link to the user's other machines (#5474): the owner's own devices make MoMo's key, allow or remove a machine, and after a move register the home's new key. Nothing here starts a task; what a task does is `host.momoTasks`.
+// The wire method of MoMo's link to the user's other machines (#5474): the owner's own devices make MoMo's key, list, allow or remove a machine, and after a move register the home's new key. Nothing here starts a task; what a task does is `host.momoTasks`.
 import { MOMO_FEATURE } from './momo.mjs';
 
 /** A machine's id is a key of a table: the names an object already has are never one. */
@@ -7,7 +7,7 @@ const ID = /^(?!__proto__$|constructor$|prototype$)[A-Za-z0-9_.:-]{1,128}$/;
 const LINK = /^[a-z][a-z0-9+.-]{1,20}:[^\s\u0000-\u001f\u007f]{1,1900}$/i;
 const HOST_ID = /^[0-9a-f]{32}$/;
 const KEY = /^[A-Za-z0-9+/=]{20,200}$/;
-const OPS = ['key', 'allow', 'disallow', 'contract', 'registered', 'retired'];
+const OPS = ['key', 'allow', 'disallow', 'contract', 'registered', 'retired', 'machines'];
 const MAX_NAME = 120;
 const MAX_LINK = 2000;
 
@@ -21,7 +21,7 @@ export default ({ bad, matchOf }) => ({
       parse: (/** @type {any} */ p) => {
         const op = OPS.find((o) => o === p?.op);
         if (!op) throw bad('That is not something to do with MoMo and another machine.');
-        if (op === 'key' || op === 'contract') return { op };
+        if (op === 'key' || op === 'contract' || op === 'machines') return { op };
         if (op === 'disallow' || op === 'registered') return { op, id: matchOf(p.id, ID, 'That is not a machine id.') };
         if (op === 'retired') return { op, publicKey: matchOf(p.publicKey, KEY, 'That is not a key.') };
         const m = p.machine;

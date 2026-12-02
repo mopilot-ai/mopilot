@@ -11,9 +11,6 @@ import { sessionToken } from '../../shared/sessionMentions.mjs';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { claudeChatProcesses } from './fixtures/claudeChat';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 type Who = 'Codex' | 'Claude Code';
 
 /** The Codex CLI's own sign-in, as a signed-in user has it: the peer gate checks a Codex recipient's login. */

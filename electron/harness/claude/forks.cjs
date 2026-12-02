@@ -2,10 +2,11 @@
 // Every other Claude delete is a whole chat's, through main's ChatDeletion (chats:delete), which retires its identity.
 
 const { compactedHistory } = require('../../platform/claudeCompactedHistory.cjs');
+const { markOwnSession } = require('./ownSessions.cjs');
 
 /**
- * @param {{ sdk: () => Promise<any>, sessions: Map<string, unknown>, retiring: Map<string, unknown> }} state the Agent SDK,
- *   and the live and ending CLIs by key (`claude:<id>`)
+ * @param {{ sdk: () => Promise<any>, sessions: Map<string, unknown>, retiring: Map<string, unknown>, markOwn?: boolean }} state the Agent SDK,
+ *   the live and ending CLIs by key (`claude:<id>`), and whether MoPilot's sessions get its mark (ownSessions.cjs)
  * @param {(messages: any, turnUuid: string) => string | null} forkPoint the message a fork from that turn ends at
  * @param {(sessionId: string) => Promise<unknown>} deleteSession ends the session's CLI, then deletes its transcript
  * @param {(sessionId: string) => Promise<string | null>} [findTranscript] where the session's transcript file is, so a turn
@@ -30,6 +31,8 @@ function createForks(state, forkPoint, deleteSession, findTranscript) {
     const folded = turnUuid && findTranscript ? await compactedHistory(await findTranscript(sessionId), read) : [];
     const upTo = turnUuid ? forkPoint([...folded, ...read], turnUuid) : null;
     const r = await forkSession(sessionId, upTo ? { upToMessageId: upTo } : undefined);
+    // the fork is a new transcript the chat resumes from now on: it is MoPilot's, never a session started outside it
+    if (state.markOwn && typeof r?.sessionId === 'string') await markOwnSession(r.sessionId);
     if (discardable === true && typeof r?.sessionId === 'string' && r.sessionId) unclaimed.add(`claude:${r.sessionId}`);
     return r;
   }

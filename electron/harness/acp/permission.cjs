@@ -1,8 +1,16 @@
-// Native ACP tool permissions remain separate from form questions, including the existing own-tool allow-once policy; a
+// Native ACP tool permissions remain separate from form questions, including the own-tool and Full access allow-once policies; a
 // chat kept apart from the coding side (MoMo's) has every native tool refused without a card (acp/isolation.cjs).
 const crypto = require('node:crypto');
 const { isSageToolCall, isForeignSageCall, allowOnce } = require('./clientMethods.cjs');
 const { refusal } = require('./isolation.cjs');
+const { acpModeControl } = require('../../../shared/acpMode.mjs');
+const { anchorOf } = require('../quirks/index.cjs');
+
+/** The chat's current mode is one its harness's quirks anchor at Full access (an unknown mode is not). */
+function inFullAccess(host, chat) {
+  const mode = acpModeControl(chat.state)?.current;
+  return !!mode && anchorOf(host.quirksOf?.(chat.harness), mode) === 'full';
+}
 
 function requestPermission(host, chat, params) {
   const options = Array.isArray(params.options) ? params.options : [];
@@ -19,6 +27,13 @@ function requestPermission(host, chat, params) {
     host.unattended(chat, 'permission');
     return { outcome: { outcome: 'cancelled' } };
   }
+  // Full access asks no one: an agent that still asks in its full mode (a safety check) is allowed once without a card. A mode
+  // switch (an agent's plan to accept, as claude-acp's ExitPlanMode) is the user's choice, never an approval Full access stands in for
+  if (params.toolCall?.kind !== 'switch_mode' && inFullAccess(host, chat)) {
+    const o = allowOnce(options);
+    if (o) return { outcome: { outcome: 'selected', optionId: o.optionId } };
+  }
+  const warning = host.quirksOf?.(chat.harness)?.securityWarning?.(options) ?? null;
   const requestId = `acpperm-${++host.permSeq}-${crypto.randomUUID().slice(0, 8)}`;
   void host.items.flush?.(chat.key); // the turn may wait here long: what it did so far goes to disk now
   return new Promise((resolve) => {
@@ -30,6 +45,8 @@ function requestPermission(host, chat, params) {
       turnId: chat.prompting.turnId,
       toolCall: params.toolCall ?? null,
       options,
+      // the harness's own one-line warning on a risky option (its quirks read it)
+      ...(warning ? { warning } : {}),
     });
   });
 }

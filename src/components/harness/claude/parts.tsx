@@ -231,7 +231,7 @@ function pickClaudeBin(v: string | null) {
 export function ClaudeAdvanced() {
   const st = useHarnessStatus('claude');
   return (
-    <Group title="How Claude Code runs">
+    <Group title="Runtime">
       <ClaudeRows status={st} />
     </Group>
   );
@@ -269,11 +269,7 @@ export const claudeParts: HarnessParts = {
   fastTip: 'Fast mode: billed to extra usage, not your plan limits',
   usageHint: 'Usage shows after your first chat',
   LoginTerm: ClaudeLoginTerm,
-  CardAction: () => (
-    <button className="btn-pill" onClick={() => recheckClaude()}>
-      Re-check
-    </button>
-  ),
+  recheck: () => recheckClaude(),
   useBilling,
   useAutoSwitch: () => [useStore((s) => s.claudeAccounts.autoSwitch), setClaudeAutoSwitch],
   // what ClaudeRows gives its Version row

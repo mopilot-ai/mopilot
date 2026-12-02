@@ -24,8 +24,18 @@ export function connectMethods(info: { subscription: string; subscriptionPlans: 
   return methods;
 }
 
-/** The basic harnesses most people already pay for: listed first among the others. */
-const FEATURED_BASICS = ['acp:copilot', 'acp:cursor', 'acp:gemini'];
+/**
+ * The basic harnesses most people already pay for: listed first among the others. Antigravity is Google's flagship agent
+ * (a Google sign-in is all it needs) and what Gemini CLI's retired Google login points to, so it stands before Gemini CLI.
+ */
+const FEATURED_BASICS = ['acp:copilot', 'acp:cursor', 'acp:antigravity', 'acp:opencode', 'acp:gemini'];
+
+/**
+ * The basic harnesses a new user can start on with no paid plan (Antigravity: a Google sign-in; opencode: free models, no
+ * sign-in): listed even when not installed, instead of behind "N more".
+ */
+const NO_PLAN_BASICS = ['acp:antigravity', 'acp:opencode'];
+export const isNoPlanBasic = (kind: string) => NO_PLAN_BASICS.includes(kind);
 
 /** The basic harnesses with the featured ones first, the rest in the order given. */
 export function featuredFirst<T extends { kind: string }>(basics: readonly T[]): T[] {
@@ -51,11 +61,16 @@ const RANK: Record<Presence, number> = { connected: 0, installed: 1, missing: 2 
 
 /**
  * The page's list, ranked by what is on this Mac: connected first, then installed, then missing, each in the order
- * given. A missing first-class harness stays listed; a missing basic one waits behind "N more".
+ * given. A missing first-class harness stays listed; a missing basic one waits behind "N more", unless its vendor's app
+ * is on this Mac (`appFound`: only its CLI is missing) that one ranks as installed and stays in view. A `pinned` one (a no-plan start) stays in view in its missing place.
  */
-export function rankAgents<T extends { tier: 'first' | 'basic'; presence: Presence }>(agents: readonly T[]): { shown: T[]; more: T[] } {
-  const ranked = agents.map((a, i) => ({ a, i })).sort((x, y) => RANK[x.a.presence] - RANK[y.a.presence] || x.i - y.i);
-  const folded = (a: T) => a.tier === 'basic' && a.presence === 'missing';
+export function rankAgents<T extends { tier: 'first' | 'basic'; presence: Presence; appFound?: boolean; pinned?: boolean }>(
+  agents: readonly T[],
+): { shown: T[]; more: T[] } {
+  const kept = (a: T) => a.appFound || a.pinned;
+  const rank = (a: T) => RANK[a.presence === 'missing' && a.appFound ? 'installed' : a.presence];
+  const ranked = agents.map((a, i) => ({ a, i })).sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i);
+  const folded = (a: T) => a.tier === 'basic' && a.presence === 'missing' && !kept(a);
   return { shown: ranked.filter(({ a }) => !folded(a)).map(({ a }) => a), more: ranked.filter(({ a }) => folded(a)).map(({ a }) => a) };
 }
 

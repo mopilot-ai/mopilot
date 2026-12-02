@@ -2,6 +2,7 @@
 export {
   PERMISSION_ORDER,
   PERMISSION_LABEL,
+  PERMISSION_STANDARD,
   permissionMenu,
   fullAccessBannerText,
   permissionLearnMore,

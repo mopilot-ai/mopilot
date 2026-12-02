@@ -5,9 +5,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { createdTaskText } from './fixtures/tasks';
 
-// needs a Mac: a basic harness is admitted only with sage-mcp, which builds only on macOS
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const select = (id: string, name: string, category: string, currentValue: string, values: [string, string][]) => ({
   id,
   name,

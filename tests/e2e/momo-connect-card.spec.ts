@@ -11,9 +11,6 @@ import { test, expect, type Harness } from './fixtures/app';
 import { captureExternal, openedExternal, refuseExternal } from './fixtures/externalUrls';
 import { goToMomoSettings, momoChatSession, momoSeed, momoSetupDone, openMomo } from './fixtures/momo';
 
-// needs a Mac: the harness reaches MoPilot's tools through sage-mcp, which builds only on macOS, and MoMo reads through the macOS helper
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const NEEDS_CALENDAR = 'Turn on MoPilot under Privacy & Security › Calendars.';
 const NO_PROMPT_CALENDAR =
   "macOS didn't show its Calendar prompt. Restart MoPilot and Connect again; if it still doesn't appear, update MoPilot.";

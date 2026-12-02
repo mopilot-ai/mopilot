@@ -33,7 +33,8 @@
 //     presentPlan); set_permission_mode and an approved plan announce the new mode in system/status;
 //   - "BGTASK <what>": a background Agent with task_* events, background_tasks_changed, a sub-agent
 //     step and a progress summary; it runs until stop_task, or an interrupt when the app didn't
-//     declare perTaskStopAffordance. "BGWORKFLOW <name>" is a background workflow task (local_workflow,
+//     declare perTaskStopAffordance. "BGRESUME <what>" is that agent resumed by a SendMessage call, as the real CLI reports it:
+//     its task keeps the agent id as its id and carries the SendMessage call's tool_use id. "BGWORKFLOW <name>" is a background workflow task (local_workflow,
 //     stage "Stage 2 of 3") with two sub-agent tasks under it. get_settings and apply_flag_settings model ultracode (C6);
 //   - checkpoints: with CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING a file-history snapshot per prompt; rewind_files lists
 //     notes.txt (logged as {kind: 'rewind'}); --resume-session-at continues the transcript from that entry;
@@ -79,6 +80,7 @@ import { askTheApp } from './fake-claude-asks.mjs';
 import { renameSession, remoteControl } from './fake-claude-rename.mjs';
 import { createFakeClaudeTrouble } from './fake-claude-trouble.mjs';
 import { cuCallsOf } from './fake-cu-calls.mjs';
+import { createFakeBackgroundAgents } from './fake-claude-agents.mjs';
 
 const VERSION = '999.0.0';
 const args = process.argv.slice(2);
@@ -695,72 +697,7 @@ function endTask(id, status) {
   level();
   log({ kind: 'task', id, status });
 }
-
-/**
- * "BGTASK <what>": an Agent tool call that runs in the background. Its sub-agent reports a step
- * and a progress summary, then keeps running until stop_task (or an interrupt without the
- * perTaskStopAffordance declaration) ends it.
- */
-function startBackgroundAgent(what) {
-  const base = { session_id: sessionId };
-  const toolUseId = `toolu_fake_${randomUUID().slice(0, 8)}`;
-  const id = `task_${randomUUID().slice(0, 6)}`;
-  const description = `Explore ${what}`;
-  const message = {
-    id: `msg_fake_${randomUUID().replace(/-/g, '').slice(0, 20)}`,
-    type: 'message',
-    role: 'assistant',
-    model: resolvedModel(),
-    content: [
-      { type: 'tool_use', id: toolUseId, name: 'Agent', input: { description, prompt: `look at ${what}`, run_in_background: true } },
-    ],
-    stop_reason: 'tool_use',
-    stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
-  };
-  send({ type: 'assistant', message, parent_tool_use_id: null, ...base, uuid: randomUUID() });
-  tasks.set(id, { description, toolUseId });
-  level();
-  send({
-    type: 'system',
-    subtype: 'task_started',
-    task_id: id,
-    tool_use_id: toolUseId,
-    description,
-    task_type: 'local_agent',
-    subagent_type: 'general-purpose',
-    is_backgrounded: true,
-    ...base,
-    uuid: randomUUID(),
-  });
-  const sub = {
-    id: `msg_fake_${randomUUID().replace(/-/g, '').slice(0, 20)}`,
-    type: 'message',
-    role: 'assistant',
-    model: resolvedModel(),
-    content: [
-      { type: 'tool_use', id: `toolu_fake_${randomUUID().slice(0, 8)}`, name: 'Read', input: { file_path: `${process.cwd()}/README.md` } },
-    ],
-    stop_reason: 'tool_use',
-    stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
-  };
-  send({ type: 'assistant', message: sub, parent_tool_use_id: toolUseId, ...base, uuid: randomUUID() });
-  send({
-    type: 'system',
-    subtype: 'task_progress',
-    task_id: id,
-    tool_use_id: toolUseId,
-    description,
-    usage: { total_tokens: 10, tool_uses: 1, duration_ms: 5 },
-    last_tool_name: 'Read',
-    summary: `Reading ${what}`,
-    ...base,
-    uuid: randomUUID(),
-  });
-  const content = [{ type: 'tool_result', tool_use_id: toolUseId, content: `Async agent launched (${id})` }];
-  send({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...base, uuid: randomUUID() });
-}
+const { startBackgroundAgent } = createFakeBackgroundAgents({ sessionId, send, resolvedModel, tasks, level });
 
 /** "BGWORKFLOW <name>": a background workflow with two sub-agent tasks under it, at a stage. */
 function startBackgroundWorkflow(name) {
@@ -893,8 +830,8 @@ async function runTurn(msg) {
   }
   // HOOKOK / HOOKFAIL: a hook that passed, one that failed (fake-turn-details.mjs)
   if (!helper) for (const m of claudeHookResponses(text)) send({ ...m, session_id: sessionId, uuid: randomUUID() });
-  const bg = /BGTASK (\S+)/.exec(text);
-  if (bg) startBackgroundAgent(bg[1]);
+  const bg = /BG(TASK|RESUME) (\S+)/.exec(text);
+  if (bg) startBackgroundAgent(bg[2], bg[1] === 'RESUME');
   const wf = /BGWORKFLOW (\S+)/.exec(text);
   if (wf) startBackgroundWorkflow(wf[1]);
   const msgId = `msg_fake_${randomUUID().replace(/-/g, '').slice(0, 20)}`;

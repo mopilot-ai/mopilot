@@ -213,6 +213,13 @@ export default ({ home, sessions, harnesses, report, env, now = Date.now }) => {
         needLink();
         return ensure().machines.set(machine);
       }),
+    /** The machines the owner allowed MoMo to use, as a client lists them: id, name and whether it waits for "Allow again" after a move; never the link. */
+    listMachines: () =>
+      whileHome(() =>
+        ensure()
+          .machines.list()
+          .map((m) => ({ id: m.id, name: m.name, needsAllow: Boolean(m.needsAllow) })),
+      ),
     /** The owner took MoMo's standing from a machine (or the machine was removed): it is no longer used. @param {string} id */
     disallowMachine: (id) => whileHome(() => ensure().machines.remove(id)),
     /**

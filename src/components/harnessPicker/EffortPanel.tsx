@@ -27,8 +27,8 @@ export interface EffortPanelProps {
   effort: string | null;
   /** a level's name; the app's effort names by default */
   labelOf?: (effort: string) => string;
-  /** what the panel says without effort levels */
-  noEffort: string;
+  /** what the panel says without effort levels (Auto's note); empty or none: it says nothing, only the head shows */
+  noEffort?: string;
   onEffort: (effort: string) => void;
   /** back to the model's default effort; none: the model names no default */
   onReset?: () => void;
@@ -46,6 +46,8 @@ export interface EffortPanelProps {
   unsetLabel?: string;
   /** the head's left button (fast mode); an empty slot by default */
   lead?: ReactNode;
+  /** Auto picks the model and effort for each message: no harness's effort, model line, reset, speed or account here, just that */
+  auto?: boolean;
   /** below the slider: speed tiers, notes, the account row */
   children?: ReactNode;
 }
@@ -80,8 +82,8 @@ export function EffortPanel(p: EffortPanelProps) {
         if (e.key === 'ArrowRight') setIdx(ei + 1);
       }}
     >
-      <div className="effort-head">
-        {p.lead ?? <span className="effort-icon-btn" aria-hidden />}
+      <div className={`effort-head${p.auto ? ' auto' : efforts.length ? '' : ' bare'}`}>
+        {(!p.auto && p.lead) || <span className="effort-icon-btn" aria-hidden />}
         <button
           type="button"
           ref={p.titleRef}
@@ -91,11 +93,13 @@ export function EffortPanel(p: EffortPanelProps) {
           aria-expanded={p.titleExpanded}
           aria-label="Select harness and model"
         >
-          <span className="effort-name">{efforts.length ? (unset ? p.unsetLabel : name(p.effort ?? '')) : 'Default'}</span>
+          {(p.auto || efforts.length > 0) && (
+            <span className="effort-name">{p.auto ? 'Auto' : unset ? p.unsetLabel : name(p.effort ?? '')}</span>
+          )}
           <span className="effort-model">
-            {p.modelTitle === undefined ? (
-              p.model
-            ) : (
+            {/* Auto picks the model: no model line, just the chevron */}
+            {!p.auto && (
+              // one line whatever the model's name: truncated with an ellipsis, never wrapped
               <span className="effort-model-text" title={p.modelTitle}>
                 {p.model}
               </span>
@@ -103,7 +107,7 @@ export function EffortPanel(p: EffortPanelProps) {
             <ChevronRight size={12} />
           </span>
         </button>
-        {p.onReset ? (
+        {p.onReset && !p.auto ? (
           <Tooltip label="Reset to default">
             <button className="effort-icon-btn" onClick={p.onReset} aria-label="Reset to default">
               <RotateCcw size={16} strokeWidth={1.7} />
@@ -134,9 +138,9 @@ export function EffortPanel(p: EffortPanelProps) {
           {ei >= 0 && <span className="effort-knob" style={{ left: `calc(${ei / (efforts.length - 1)} * (100% - 28px))` }} />}
         </div>
       ) : (
-        <div className="hp-no-effort">{p.noEffort}</div>
+        !p.auto && p.noEffort && <div className="hp-no-effort">{p.noEffort}</div>
       )}
-      {p.children}
+      {!p.auto && p.children}
     </div>
   );
 }

@@ -24,7 +24,6 @@ const mark = { type: 'span', props: { className: 'mark' }, key: null, ref: null,
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => mark,
   BasicHarnessIcon: () => mark,
-  BasicBadge: () => mark,
 });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => null, setSession: async () => undefined });
 mockSource('src/store/machineChatSwitch.ts', {
@@ -81,7 +80,16 @@ test('a missing agent says where to install once, and its fix is the Host instal
     await openRows();
     assert.match(rowOf('Codex').textContent!, /Install Codex on Box\./);
     assert.doesNotMatch(rowOf('Codex').textContent!, /Not installed on Box/);
-    assert.ok($$('.hp-mini', rowOf('Codex')).some((b) => b.textContent === 'Install on Box'));
+    // a missing agent's hint keeps to one line with the whole hint in its title; a signed-out agent's reason may wrap
+    const why = $('.hp-why', rowOf('Codex'))!;
+    assert.ok(why.classList.contains('one-line'));
+    assert.equal(why.getAttribute('title'), 'Install Codex on Box.');
+    const grokWhy = $('.hp-why', rowOf('Grok'))!;
+    assert.equal(grokWhy.classList.contains('one-line'), false);
+    assert.equal(grokWhy.getAttribute('title'), null);
+    // the hint names the machine, so the button says the verb alone and its accessible name keeps the machine
+    const button = $$('.hp-mini', rowOf('Codex')).find((b) => b.getAttribute('aria-label') === 'Install on Box')!;
+    assert.equal(button.textContent, 'Install');
     assert.equal($('.install-by-hand'), null, 'the by-hand command is for a Host that cannot install');
   } finally {
     await m.unmount();
@@ -110,6 +118,11 @@ test('a Host that neither installs nor needs an update: the vendor command; over
     await openRows();
     assert.ok($('[data-install-by-hand="codex"]', rowOf('Codex')));
     const open = $$('.hp-mini', rowOf('Codex')).find((b) => b.textContent === 'Open terminal')!;
+    assert.equal(
+      open.closest('.install-by-hand'),
+      $('[data-install-by-hand="codex"]'),
+      'Open terminal sits in one row with Copy and Check again',
+    );
     await click(open);
     assert.equal(state.bottomPanelOpen, true, "the bottom terminal panel opens: its shell on this machine comes from the chat's machine");
     assert.equal($('.hp-harnesses'), null, 'the picker closes');
@@ -302,7 +315,7 @@ test('every action in a disabled row is pressable and does its work: no ancestor
   m = await mount(withShell(h(HostModelPicker, { threadId: null, hostId: 'box' })));
   try {
     await openRows();
-    const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.textContent === 'Install on Box')!;
+    const install = $$('.hp-mini', rowOf('Codex')).find((b) => b.getAttribute('aria-label') === 'Install on Box')!;
     noDisabledAncestor(install);
     await click(install);
     assert.deepEqual(fake.callsTo('host.installAgent').pop(), ['box', 'codex']);
@@ -322,6 +335,31 @@ test('every action in a disabled row is pressable and does its work: no ancestor
     await click(update);
     assert.deepEqual(fake.callsTo('host.update').pop(), ['box']);
   } finally {
+    await m.unmount();
+  }
+});
+
+test('an agent the install catalog does not offer, over ssh: Open terminal alone in the row of actions', async () => {
+  reset(
+    {
+      agents: [
+        { id: 'claude', label: 'Claude Code', state: 'ready', models: [MODEL] },
+        { id: 'nocatalog', label: 'Nocatalog', state: 'missing', reason: 'Not installed on Box' },
+      ],
+    },
+    [MODEL],
+    'ssh:me@box',
+  );
+  wanted = 'nocatalog';
+  const m = await mount(withShell(h(HostModelPicker, { threadId: null, hostId: 'ssh:me@box' })));
+  try {
+    // the wanted agent has no model, so the chip opens straight on the harness list
+    await click($('button[aria-label="Select model"]'));
+    assert.equal($('.install-by-hand'), null, 'no command or docs to show');
+    const open = $$('.hp-mini', rowOf('Nocatalog')).find((b) => b.textContent === 'Open terminal')!;
+    assert.ok(open.closest('.hp-actions'), 'still in a row of actions');
+  } finally {
+    wanted = 'claude';
     await m.unmount();
   }
 });

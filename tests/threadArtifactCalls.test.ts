@@ -53,7 +53,7 @@ test('design calls read as what they do in the running line, the summary and the
   const { activeStepLabel } = await import('../src/components/thread/items/presentation.tsx');
   assert.equal(activeStepLabel(itemSteps(publish('a5', null) as any)[0]), 'Publishing artifact');
   const listing = { ...publish('a6', '[]'), arguments: { action: 'list' } };
-  assert.equal(summarizeSteps(itemSteps(listing as any)).text, 'Called a tool');
+  assert.equal(summarizeSteps(itemSteps(listing as any)).text, 'Used a tool');
   let v = await render(h(StepRow, { step: itemSteps(listing as any)[0], cwd: '/r' }));
   assert.match(text(v.host), /Listed artifacts/);
   assert.doesNotMatch(text(v.host), /Called/);

@@ -19,7 +19,7 @@ test('a started process reconnects what the user had on, reattaching to its brid
   const b = next.session();
   next.rc.onStart(b, { fresh: false });
   await until(() => b.rc?.phase === 'on');
-  assert.deepEqual(b.q.calls, [[true, 'project', { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]]);
+  assert.deepEqual(b.q.calls, [[true, undefined, { keepSessionOnExit: true, reattachSessionId: 'cse_a' }]]);
 
   const c = next.session();
   let refused = true;
@@ -52,7 +52,7 @@ test('a started process links a new session only when the setting is on; an expl
   const fresh = session({ sessionId: 'fresh' });
   rc.onStart(fresh, { fresh: true });
   await until(() => fresh.rc?.phase === 'on');
-  assert.deepEqual(fresh.q.calls, [[true, 'project', { keepSessionOnExit: true }]]);
+  assert.deepEqual(fresh.q.calls, [[true, undefined, { keepSessionOnExit: true }]]);
   // the process's own init arrives once; a second one is not a start
   rc.onStart(fresh, { fresh: true });
   assert.equal(fresh.q.calls.length, 1);

@@ -159,6 +159,7 @@ test('the IPC answers with the gate and the bridge names its channels', async ()
     'bootDeny',
     'addByCode',
     'cancelAddByCode',
+    'onAddByCodeProgress',
     'onBoot',
     'attentions',
     'onAttention',

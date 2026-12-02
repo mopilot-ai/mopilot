@@ -3,7 +3,7 @@
 // an app restart) by remembering the bridge session it made and reattaching to it. The bridge needs a claude.ai subscription
 // login that the organization allows; where it is unavailable the session says so instead of pretending.
 const { clock } = require('../../platform/ports/clock.cjs');
-const path = require('node:path');
+const { within } = require('../autoTitle.cjs');
 const { AUTH, NETWORK, TRANSIENT, OFFLINE, RECONNECTING, UNAVAILABLE, isRecord, text, linkOf } = require('./remoteControlText.cjs');
 
 /** How long a connect or disconnect gets before the session shows it failed; a late answer is still dealt with. */
@@ -31,13 +31,25 @@ const LIVE = new Set(['on', 'connecting', 'offline', 'signin']);
  * @param {{ lifetime: { active: (s: any) => boolean }, file?: string | null | (() => string | null),
  *           io?: { read: (file: string) => any, write: (file: string, text: string) => void },
  *           note: (what: string, error: unknown) => void, requestMs?: number, online?: () => boolean, now?: () => number,
- *           ticking?: boolean }} deps
+ *           ticking?: boolean, title?: (sessionId: string) => Promise<string | null> }} deps
  *   `file` keeps the remembered choices (null: in memory only), read and written through `io`; `note` records an error
- *   that is ignored on purpose; `online` says whether the network is up, and `ticking: false` leaves the periodic check to the caller
+ *   that is ignored on purpose; `online` says whether the network is up, `ticking: false` leaves the periodic check to the caller,
+ *   and `title` reads the title a session shows, which names its link
  */
 function createRemoteControl(state, { lifetime, note, requestMs = REQUEST_MS, now = () => clock.now(), ticking = true, ...given }) {
   // where the choices live, how they are read and written, and whether the network is up: the state's, unless a test brings its own
   const { file: fileOf = state.remoteFile, io = state.remoteIo, online = state.online ?? (() => true) } = given;
+  /** The title a session shows (transcripts.cjs shownTitle: its name, else the CLI's own), or null; none without a reader. */
+  const titleOf = given.title ?? (async () => null);
+  const nameOf = async (s) => {
+    try {
+      // a read that hangs never holds the link: it connects untitled after the request time
+      return s.sessionId ? ((await within(Promise.resolve(titleOf(s.sessionId)), requestMs)) ?? null) : null;
+    } catch (error) {
+      note("read a Claude Code session's title for its Remote Control link", error);
+      return null;
+    }
+  };
   /** The store's file (resolved on first use, as userData is), or null for none. */
   const file = () => (typeof fileOf === 'function' ? fileOf() : fileOf);
   /** @type {{ connectNew: boolean, choices: Record<string, { on: boolean, bridge?: string, account?: string, waitSince?: number, lostSince?: number }> } | undefined} */
@@ -170,8 +182,13 @@ function createRemoteControl(state, { lifetime, note, requestMs = REQUEST_MS, no
     if (gen !== r.gen || !lifetime.active(s)) return view(s);
     Object.assign(r, { phase: 'connecting', want: true, error: null });
     publish(s);
+    // the link is named as the chat is: its own name, else the title its CLI wrote; with neither the CLI titles it, never
+    // after the folder, which it would then keep (#5929)
+    const name = title || (await nameOf(s));
+    // a newer request (or the end of this process) took over while the title was read
+    if (gen !== r.gen || !lifetime.active(s)) return view(s);
     const call = Promise.resolve().then(() =>
-      s.q.enableRemoteControl(true, title, { keepSessionOnExit: true, ...(reattach ? { reattachSessionId: reattach } : {}) }),
+      s.q.enableRemoteControl(true, name || undefined, { keepSessionOnExit: true, ...(reattach ? { reattachSessionId: reattach } : {}) }),
     );
     const late = Symbol('late');
     let timer;
@@ -336,9 +353,7 @@ function createRemoteControl(state, { lifetime, note, requestMs = REQUEST_MS, no
     if (on) r.want = true;
     // a fresh ask is not a continuation of a wait that is over
     if (on && r.phase === 'error') r.lostSince = null;
-    const run = on
-      ? connect(s, r, gen, { title: o.title || path.basename(s.cwd || '') || 'MoPilot', reattach: o.reattach })
-      : disconnect(s, r, gen);
+    const run = on ? connect(s, r, gen, { title: o.title, reattach: o.reattach }) : disconnect(s, r, gen);
     r.pending = run;
     r.connecting = on;
     const done = () => void (r.pending === run && (r.connecting = false));

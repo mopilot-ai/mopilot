@@ -9,13 +9,15 @@ export function fakeDraft(
   const listeners = new Set<() => void>();
   let ticks = 0;
   const tell = () => listeners.forEach((l) => l());
+  const set = (next: string) => {
+    held = next;
+    on.set?.(next);
+    tell();
+  };
   return {
     get: () => held,
-    set(next) {
-      held = next;
-      on.set?.(next);
-      tell();
-    },
+    set,
+    typed: set,
     clear(expected) {
       on.clear?.(expected);
       if (held === expected) {

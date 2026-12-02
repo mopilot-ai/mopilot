@@ -252,7 +252,7 @@ test('a chat starts on the machine, streams its reply, stops, and has a permissi
   // a permission card is the machine's: answering it gives the machine the option picked, and the reply follows
   await send(page, 'approve this');
   const card = page.locator('.approval-card');
-  await expect(card).toContainText('wants to: Run ls', { timeout: 30_000 });
+  await expect(card).toContainText('to run `ls`?', { timeout: 30_000 });
   await page.keyboard.press('1');
   await expect(main(page).getByText('fake-host: approve this', { exact: true })).toBeVisible({ timeout: 30_000 });
   expect(calls().find((c) => c.method === 'chat.answer')?.params).toMatchObject({ optionId: 'allow' });
@@ -356,7 +356,7 @@ test.describe('a card nobody answers', () => {
     const shown = () => harness.app.evaluate(() => (globalThis as any).__shown as string[]);
     await pickTarget(page);
     await send(page, 'approve this');
-    await expect(page.locator('.approval-card')).toContainText('wants to: Run ls', { timeout: 30_000 });
+    await expect(page.locator('.approval-card')).toContainText('to run `ls`?', { timeout: 30_000 });
     // nobody answers: the third period without an answer pauses the run
     await expect.poll(shown, { timeout: 30_000 }).toContain('Run paused: no one answered its approvals');
     expect(calls().some((c) => c.method === 'chat.stop')).toBe(true);

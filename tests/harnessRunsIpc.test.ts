@@ -87,12 +87,15 @@ test('once a run ends main looks again per family: a basic harness by its check,
     live: { acpAdmission: { refresh: async (o: any) => calls.push(['refresh', o]) } },
     server: { stop: () => calls.push(['stop']), start: () => calls.push(['start']) },
   };
-  const after = afterExit(deps);
+  const refreshed: string[] = [];
+  const after = afterExit({ ...deps, shellEnv: { refresh: async () => refreshed.push('login shell') } });
   await after('acp:gemini');
   await after('codex');
   await after('claude');
   await after('nonsense');
   assert.deepEqual(calls, [['refresh', { force: true, only: 'gemini' }], ['stop'], ['start']]);
+  // the vendor's installer may have edited the profile: the login shell is read again once per run that ends (not for a kind main doesn't know)
+  assert.deepEqual(refreshed, ['login shell', 'login shell', 'login shell']);
   // a Codex app-server already running (found on focus, or installed before) may be mid-turn: left alone
   calls.length = 0;
   await afterExit({ ...deps, server: { ...deps.server, status: 'running' } })('codex');

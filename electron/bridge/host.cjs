@@ -111,6 +111,7 @@ module.exports = {
   bootDeny: call('host:bootDeny'),
   addByCode: call('host:addByCode'),
   cancelAddByCode: call('host:cancelAddByCode'),
+  onAddByCodeProgress: on('host:addByCodeProgress'),
   onBoot: on('host:boot'),
   attentions: invoke('host:attentions'),
   onAttention: on('host:attention'),

@@ -1,15 +1,12 @@
-// A usage-limit note offers the switch to the other harness only where it can run (#1523).
+// A usage-limit note offers switching harness only when another harness is available (#1523).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { limitNoteText } from '../src/harness/limitNote.ts';
 
-test('the limit note promises a switch only where it can run, else names what can be done', () => {
+test('the limit note promises a harness switch only when another harness can run, else points to Settings', () => {
+  assert.equal(limitNoteText('Codex', true), 'Codex limit reached. Switch harness to continue in this chat.');
   assert.equal(
-    limitNoteText('Codex', 'Claude Code', true),
-    'Codex limit reached. You can switch to Claude Code and continue in this chat.',
-  );
-  assert.equal(
-    limitNoteText('Codex', 'Claude Code', false),
-    'Codex limit reached. Set up Claude Code in Settings to continue in this chat, or try again when the limit resets.',
+    limitNoteText('Codex', false),
+    'Codex limit reached. Set up another harness in Settings to continue in this chat, or try again when the limit resets.',
   );
 });

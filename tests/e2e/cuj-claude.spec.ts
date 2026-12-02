@@ -99,7 +99,7 @@ test.describe('Nothing usable', () => {
     // a signed-out Claude Code is asked to sign in, with a Re-check beside it once it has had a while; Codex to install
     await expect(agentRow(page, 'Codex').getByRole('button', { name: 'Install' })).toBeVisible();
     const claude = await connectWith(page, 'Claude Code', 'Claude subscription');
-    await expect(claude.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(claude.getByRole('button', { name: 'Sign in with Claude', exact: true })).toBeVisible();
     await expect(claude.getByRole('button', { name: 'Re-check' })).toBeVisible({ timeout: 30_000 });
     await expect(home(page)).toHaveCount(0);
     await expect(composer(page)).toHaveCount(0);

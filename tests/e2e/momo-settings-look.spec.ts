@@ -5,9 +5,6 @@ import { test, expect } from './fixtures/app';
 import { goToMomoView, openMomo } from './fixtures/momo';
 import { settingsEntry } from './fixtures/settings';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`MoMo's fields in ${theme}`, () => {
     test.use({ harnesses: 'claude', env: { MOPILOT_MOMO_DEV: '1' }, seed: { uiState: { prefs: { theme } } } });

@@ -1,12 +1,10 @@
 // Harness icons, usage meters, sign-in dispatch and thread identity badges.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import { useStore } from '../../store/core';
-import { navigate } from '../../store/panes';
 import { chatFamily, chatBasicHarness } from '../../store/chats';
-import { BASIC_HOVER, basicLabel } from '../../session/harness/acp';
+import { basicLabel } from '../../session/harness/acp';
 import { HARNESS_LABEL, type HarnessId, type HarnessStatus } from '../../harness/types';
 import { firstTierOf } from '../../harness/family';
-import { Tooltip } from '../ui/Popover';
 import { PARTS } from '../harness/parts';
 import { LimitMeters } from '../accounts/meters';
 import { BASIC_LOGOS } from './logos';
@@ -55,25 +53,6 @@ export function BasicHarnessIcon({ id, size = 16 }: { id: string; size?: number 
   );
 }
 
-/** The Limited badge (a basic harness); its hover says what's different and links to Other harnesses, where each basic harness says what works. */
-export function BasicBadge({ id }: { id: string }) {
-  return (
-    <Tooltip
-      label={
-        <span className="basic-hover">
-          {BASIC_HOVER(basicLabel(id))}{' '}
-          <button type="button" className="text-link" onClick={() => navigate({ name: 'settings', section: 'other-harnesses' })}>
-            See what's different
-          </button>
-        </span>
-      }
-      delay={200}
-      interactive
-    >
-      <span className="hp-badge basic">Limited</span>
-    </Tooltip>
-  );
-}
 /** A harness's usage meters, as percent left: "5h ▓▓▓ 82% left" (compact: "82%"). */
 export function UsageMeters({ usage, compact = false }: { usage: HarnessStatus['usage']; compact?: boolean }) {
   return <LimitMeters windows={usage?.windows ?? []} variant={compact ? 'compact' : 'inline'} />;

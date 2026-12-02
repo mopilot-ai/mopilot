@@ -1,4 +1,4 @@
-// Codex/Claude model, effort and speed selection with cross-harness handoff state.
+// The one composer model picker for every harness: model, effort and speed selection with cross-harness handoff state.
 import { ownsComposerCommand } from '../../lib/shortcutFocus';
 import { useEffect, useRef, useState } from 'react';
 import { useStore, toast } from '../../store/core';
@@ -9,11 +9,11 @@ import { useChatCaps } from '../../store/session/useCaps';
 import { modelHeader } from '../../harness/modelHeader';
 import { COPY } from '../../harness/copy';
 import { effortLabel } from '../../lib/format';
+import { effortOnChip } from '../../harness/basicEffort';
 import { useEnabledHarnesses } from '../../lib/flags';
 import { HARNESS_LABEL, type HarnessId, type HarnessModel, type PendingSwitch } from '../../harness/types';
 import { firstTierOf } from '../../harness/family';
 import { SwitchSheet } from './SwitchSheet';
-import { AcpSwitchSheet } from './AcpSwitchSheet';
 import {
   canPinChats,
   composerSelect,
@@ -26,11 +26,12 @@ import {
 import { fastBillingNote, type Account } from '../../harness/accounts';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
-import { Check, ChevronDown, Zap } from '../ui/icons';
+import { Check, ChevronDown, Sparkles, Zap } from '../ui/icons';
 import { EffortPanel } from './EffortPanel';
 import { PARTS } from '../harness/parts';
-import { HarnessIcon } from './badges';
-import { BasicFlyout, BasicHarnessRows, onIt, switchConfigOf, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
+import { BasicHarnessIcon, HarnessIcon } from './badges';
+import { BasicEffortPanel, BasicSwitch, useBasicView } from './BasicPanel';
+import { BasicFlyout, BasicHarnessRows, onIt, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
 import { chooseBasicConfig } from '../../session/acpControls';
 import { isFirstTier, type HarnessKind } from '../../harness/adapter';
 import { TerminalRows } from '../terminalChat/TerminalRows';
@@ -47,8 +48,12 @@ function pendingAccountOf(pending: PendingSwitch | null | undefined, target: Har
   return pending?.harness === target ? (pending.automaticAccount ? null : (pending.account ?? undefined)) : undefined;
 }
 
-/** The first-tier picker for `h`, the composer's resolved first-tier harness (ModelPicker draws it only when there is one). */
-export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: HarnessId }) {
+/**
+ * The picker for the chat (or its pending switch): `basic` is the basic harness it is on or going to, else `h` the first-tier
+ * one. Either way the button opens the effort view, whose title row opens the harness list with a flyout per harness.
+ * With a basic harness `h` only stands in for the hooks of the first-tier side (any harness will do).
+ */
+export function FirstTierPicker({ threadId, h, basic = null }: { threadId: string | null; h: HarnessId; basic?: string | null }) {
   const enabledHarnesses = useEnabledHarnesses();
   useStore((s) => newChatHarness(s));
   const pending = useSession(threadId).pendingSwitch;
@@ -60,6 +65,7 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const [sheet, setSheet] = useState<{ target: HarnessId; model: HarnessModel; account?: string | null } | null>(null);
   // ACP uses the same chat, with its native settings supplied when the session opens, and the model picked in its flyout set on it
   const [basicSheet, setBasicSheet] = useState<{ id: string; model: BasicModelPick | null } | null>(null);
+  const bv = useBasicView(threadId, basic ?? '');
   const { modelId, model, efforts, effort, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(h, threadId);
   // a new chat's draft keeps what is picked here over Settings' fixed default (session/newChatStart.ts)
   const select = (patch: Parameters<typeof composerSelect>[1]) => composerSelect(h, patch, threadId);
@@ -88,18 +94,23 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const rows = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
     const open = (event: Event) => {
-      if (ownsComposerCommand(event, a.anchor)) a.setOpen(true);
+      if (!ownsComposerCommand(event, a.anchor)) return;
+      a.setOpen(true);
+      if ((event as CustomEvent<{ harness?: boolean }>).detail?.harness) l1.setOpen(true);
     };
     window.addEventListener('open-model-picker', open);
     return () => window.removeEventListener('open-model-picker', open);
-  }, [a]);
+  }, [a, l1]);
   useEffect(() => {
     if (!a.open) l1.close();
   }, [a.open, l1]);
   useEffect(() => {
     if (!l1.open) setHover(null);
-    else if (rows.current[h]) setHover({ h, el: rows.current[h]! });
-  }, [l1.open, h]);
+    else {
+      const kind = basic ? (`acp:${basic}` as const) : h;
+      if (rows.current[kind]) setHover({ h: kind, el: rows.current[kind]! });
+    }
+  }, [l1.open, h, basic]);
   // Once the harness list has shown, the effort panel coming back is a change of view, not a fresh open: its
   // sections slide in (popovers.css, .picker-view) instead of the whole picker popping open again.
   const [viewed, setViewed] = useState(false);
@@ -182,10 +193,17 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
   const fastNote = fastBillingNote(h, useHarnessAccounts(h).active);
   const fastTip =
     fastUnavailable ?? [PARTS[h].fastTip ?? (fast ? 'Disable fast mode' : 'Enable fast mode'), fastNote].filter(Boolean).join(' · ');
-  const label = autoMode
-    ? autoButtonLabel(autoDecision, harnessModels)
-    : ((model?.id === modelId ? model?.label : null) ?? modelId ?? 'Model');
-  const shownEffort = autoMode ? (autoDecision?.fallback ? null : (autoDecision?.effort ?? null)) : effort;
+  const own = basic ? bv.name : ((model?.id === modelId ? model?.label : null) ?? modelId ?? 'Model');
+  const label = autoMode ? autoButtonLabel(autoDecision, basic ? [] : harnessModels) : own;
+  const shownEffort = autoMode
+    ? autoDecision?.fallback
+      ? null
+      : (autoDecision?.effort ?? null)
+    : basic
+      ? effortOnChip(bv.effort) && bv.effortName(bv.effort)
+      : effort;
+  // Auto (all harnesses) is not on any harness: its own mark, and no row or model is checked
+  const global = autoMode === 'global';
   const caps = useChatCaps(threadId && h === onHarness ? threadId : null, { kind: h, model: modelId ?? undefined });
   // a provider MoPilot chose for the chat is its route; otherwise the harness's own config may set one
   const route = useHarnessRoute(h);
@@ -193,15 +211,21 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
 
   return (
     <>
-      <button ref={a.ref} className={`model-btn ${a.open ? 'active' : ''}`} onClick={a.toggle} aria-label="Select model">
-        <HarnessIcon h={h} size={14} />
-        {fast && <Zap size={13} className="fast-icon" fill="currentColor" />}
+      <button
+        ref={a.ref}
+        title={basic && !autoMode ? bv.full : undefined}
+        className={`model-btn ${basic ? 'acp-model-trigger ' : ''}${a.open ? 'active' : ''}`}
+        onClick={a.toggle}
+        aria-label="Select model"
+      >
+        {global ? <Sparkles size={14} /> : basic ? <BasicHarnessIcon id={basic} size={14} /> : <HarnessIcon h={h} size={14} />}
+        {fast && !basic && <Zap size={13} className="fast-icon" fill="currentColor" />}
         <span className="model-name">{label}</span>
-        {shownEffort && <span className="model-effort">{effortLabel(shownEffort)}</span>}
-        <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!caps.provider && !caps.provider.firstParty} />
+        {shownEffort && <span className="model-effort">{basic ? shownEffort : effortLabel(shownEffort)}</span>}
+        <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!basic || (!!caps.provider && !caps.provider.firstParty)} />
         <ChevronDown size={13} strokeWidth={2} className="model-chevron" />
       </button>
-      {hStatus.state === 'apikey' && (
+      {!basic && hStatus.state === 'apikey' && (
         <Tooltip label={`Billed per token to your API key. Switch back in Settings → ${HARNESS_LABEL[h]}.`}>
           <span className="api-chip">API</span>
         </Tooltip>
@@ -213,61 +237,74 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
         placement="top-end"
         className={viewed ? 'picker picker-view' : 'picker'}
       >
-        <EffortPanel
-          open={a.open && !l1.open}
-          efforts={autoMode ? [] : efforts}
-          effort={autoMode ? null : effort}
-          noEffort={autoMode ? 'Auto picks the effort for each message' : model ? 'This model has no effort levels' : ''}
-          onEffort={(e) => select({ effort: e })}
-          // only the effort, to the model's own default: the model and speed stay as chosen
-          onReset={() => select({ effort: model?.defaultEffort ?? null })}
-          // the title row leads to the harness list, with each harness's models beside it
-          onBack={l1.toggle}
-          titleRef={l1.ref}
-          titleExpanded={l1.open}
-          model={
-            <>
-              <HarnessIcon h={h} size={12} /> {header}
-            </>
-          }
-          lead={
-            fastHidden ? undefined : (
-              <Tooltip label={fastTip}>
-                <button
-                  className={`effort-icon-btn ${fast ? 'on' : ''}`}
-                  disabled={!!fastUnavailable}
-                  onClick={() => select(tiers.length ? { tier: fast ? null : tiers[0].id } : { fast: !fast })}
-                  aria-label="Toggle fast mode"
-                >
-                  <Zap size={16} strokeWidth={1.7} fill={fast ? 'currentColor' : 'none'} />
-                </button>
-              </Tooltip>
-            )
-          }
-        >
-          {tiers.length > 1 && !fastUnavailable && (
-            <div className="hp-tiers" role="radiogroup" aria-label={COPY.fast.speed}>
-              {[{ id: null as string | null, name: COPY.fast.standard, description: COPY.fast.standardNote }, ...tiers].map((t) => (
-                <button
-                  type="button"
-                  key={t.id ?? 'standard'}
-                  className="menu-item has-desc"
-                  role="radio"
-                  aria-checked={tier === t.id}
-                  onClick={() => select({ tier: t.id })}
-                >
-                  <span className="menu-label">
-                    <span className="menu-title">{t.name}</span>
-                    {t.description && <span className="menu-desc">{t.description}</span>}
-                  </span>
-                  <span className="menu-check">{tier === t.id ? <Check size={15} strokeWidth={2} /> : null}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {/* the account is named here, never on the model button */}
-          <AccountRow h={h} chatId={threadId} onOpen={l1.toggle} />
-        </EffortPanel>
+        {basic ? (
+          <BasicEffortPanel
+            open={a.open && !l1.open}
+            id={basic}
+            view={bv}
+            auto={!!autoMode}
+            onBack={l1.toggle}
+            titleRef={l1.ref}
+            titleExpanded={l1.open}
+          />
+        ) : (
+          <EffortPanel
+            open={a.open && !l1.open}
+            auto={!!autoMode}
+            efforts={autoMode ? [] : efforts}
+            effort={autoMode ? null : effort}
+            noEffort={autoMode ? 'Auto picks the effort for each message' : ''}
+            onEffort={(e) => select({ effort: e })}
+            // only the effort, to the model's own default: the model and speed stay as chosen
+            onReset={() => select({ effort: model?.defaultEffort ?? null })}
+            // the title row leads to the harness list, with each harness's models beside it
+            onBack={l1.toggle}
+            titleRef={l1.ref}
+            titleExpanded={l1.open}
+            model={
+              <>
+                <HarnessIcon h={h} size={12} /> {header}
+              </>
+            }
+            lead={
+              fastHidden ? undefined : (
+                <Tooltip label={fastTip}>
+                  <button
+                    className={`effort-icon-btn ${fast ? 'on' : ''}`}
+                    disabled={!!fastUnavailable}
+                    onClick={() => select(tiers.length ? { tier: fast ? null : tiers[0].id } : { fast: !fast })}
+                    aria-label="Toggle fast mode"
+                  >
+                    <Zap size={16} strokeWidth={1.7} fill={fast ? 'currentColor' : 'none'} />
+                  </button>
+                </Tooltip>
+              )
+            }
+          >
+            {tiers.length > 1 && !fastUnavailable && (
+              <div className="hp-tiers" role="radiogroup" aria-label={COPY.fast.speed}>
+                {[{ id: null as string | null, name: COPY.fast.standard, description: COPY.fast.standardNote }, ...tiers].map((t) => (
+                  <button
+                    type="button"
+                    key={t.id ?? 'standard'}
+                    className="menu-item has-desc"
+                    role="radio"
+                    aria-checked={tier === t.id}
+                    onClick={() => select({ tier: t.id })}
+                  >
+                    <span className="menu-label">
+                      <span className="menu-title">{t.name}</span>
+                      {t.description && <span className="menu-desc">{t.description}</span>}
+                    </span>
+                    <span className="menu-check">{tier === t.id ? <Check size={15} strokeWidth={2} /> : null}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {/* the account is named here, never on the model button */}
+            <AccountRow h={h} chatId={threadId} onOpen={l1.toggle} />
+          </EffortPanel>
+        )}
       </Popover>
       {/* Replaces the effort popover (never shown together); the Models flyout opens beside it. */}
       <Popover anchor={a.anchor} open={l1.open && a.open} onClose={a.close} placement="top-end" className="picker picker-view">
@@ -298,7 +335,7 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
               key={id}
               h={id}
               chatId={threadId && id === onHarness ? threadId : null}
-              current={id === h}
+              current={!basic && !global && id === h}
               hovered={hover?.h === id}
               onHover={(hh, el, byKey) => setHover({ h: hh, el, byKey })}
               rowRef={(el) => (rows.current[id] = el)}
@@ -306,6 +343,7 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
           ))}
           <BasicHarnessRows
             threadId={threadId}
+            currentId={global ? null : basic}
             hovered={hoverBasic}
             onOpen={(kind: BasicKind, el, byKey) => setHover({ h: kind, el, byKey })}
             onPick={(b) => pickBasic(b, null)}
@@ -348,9 +386,9 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
             <ModelList
               h={hoverFirst}
               chatId={threadId}
-              currentModel={hoverFirst === h ? modelId : null}
+              currentModel={!basic && !global && hoverFirst === h ? modelId : null}
               offerAuto={allowAutomatic && (!threadId || hoverFirst === onHarness)}
-              autoOn={hoverFirst === h && autoMode === 'harness'}
+              autoOn={!basic && hoverFirst === h && autoMode === 'harness'}
               onPick={(m) => pick(hoverFirst, m)}
             />
           </MenuList>
@@ -361,7 +399,8 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
             id={hoverBasic}
             threadId={threadId}
             allowAutomatic={allowAutomatic}
-            autoOn={onIt(threadId, hoverBasic) && autoMode === 'harness'}
+            autoOn={(threadId ? onIt(threadId, hoverBasic) : hoverBasic === basic) && autoMode === 'harness'}
+            quiet={global}
             autoFocus={!!hover.byKey}
             onBack={() => setHover(null)}
             onPick={(model) => pickBasic(hoverBasic, model)}
@@ -370,49 +409,28 @@ export function FirstTierPicker({ threadId, h }: { threadId: string | null; h: H
         )}
       </Popover>
       {threadId && basicSheet && (
-        <Popover anchor={a.anchor} open onClose={() => setBasicSheet(null)} placement="top-end" className="picker">
-          <AcpSwitchSheet
-            threadId={threadId}
-            target={`acp:${basicSheet.id}`}
-            onCancel={() => setBasicSheet(null)}
-            onConfirm={(choices) => {
-              const target = `acp:${basicSheet.id}` as const;
-              const config = basicSheet.model && switchConfigOf(basicSheet.model);
-              setBasicSheet(null);
-              // a model picked by hand ends Auto, which would otherwise pick over it from the first message there
-              void applySwitch(threadId, { target, model: switchModel(target)!, config }, choices, config ? endAuto : endGlobal);
-            }}
-          />
-        </Popover>
+        <BasicSwitch
+          threadId={threadId}
+          anchor={a.anchor}
+          sheet={basicSheet}
+          onClose={() => setBasicSheet(null)}
+          onApplied={(picked) => (picked ? endAuto() : endGlobal())}
+        />
       )}
       {threadId && sheet && (
         <Popover anchor={a.anchor} open={!!sheet} onClose={() => setSheet(null)} placement="top-end" className="picker">
-          {onHarness ? (
-            <SwitchSheet
-              threadId={threadId}
-              from={onHarness}
-              target={sheet.target}
-              model={sheet.model}
-              account={sheet.account}
-              onCancel={() => setSheet(null)}
-              onConfirm={(c) => {
-                const picked = sheet;
-                setSheet(null);
-                void applySwitch(threadId, picked, c, (effort) => choose(picked.target, picked.model, effort));
-              }}
-            />
-          ) : (
-            <AcpSwitchSheet
-              threadId={threadId}
-              target={sheet.target}
-              onCancel={() => setSheet(null)}
-              onConfirm={(choices) => {
-                const picked = sheet;
-                setSheet(null);
-                void applySwitch(threadId, picked, choices, (effort) => choose(picked.target, picked.model, effort));
-              }}
-            />
-          )}
+          <SwitchSheet
+            threadId={threadId}
+            target={sheet.target}
+            model={sheet.model}
+            account={sheet.account}
+            onCancel={() => setSheet(null)}
+            onConfirm={(c) => {
+              const picked = sheet;
+              setSheet(null);
+              void applySwitch(threadId, picked, c, (effort) => choose(picked.target, picked.model, effort));
+            }}
+          />
         </Popover>
       )}
     </>
