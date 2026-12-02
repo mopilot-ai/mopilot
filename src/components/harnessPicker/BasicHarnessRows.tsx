@@ -5,7 +5,7 @@ import { useStore } from '../../store/core';
 import { chatBasicHarness } from '../../store/chats';
 import { acpModelName, basicLabel, optionValues, useFreshBasics } from '../../session/harness/acp';
 import type { SwitchConfig } from './applySwitch';
-import { useBasicSelection, type BasicSelection } from '../../session/acpControls';
+import { automaticEligible, useBasicSelection, type BasicSelection } from '../../session/acpControls';
 import { OWN_DEFAULT, basicAccountView } from '../../harness/accountView';
 import { useBasicUsage } from '../../session/harness/basicUsage';
 import { MenuList, MenuRow } from '../ui/MenuList';
@@ -16,7 +16,7 @@ import { AccountChoiceRow, HarnessRowView } from './pickerViews';
 
 export type BasicKind = `acp:${string}`;
 
-/** A model picked in a basic harness's flyout: the selection it came from, its config option and value. */
+/** A model picked in a basic harness's flyout: the selection it came from, its config option and value (null: Automatic). */
 export interface BasicModelPick {
   sel: BasicSelection;
   configId: string;
@@ -187,6 +187,11 @@ export function BasicFlyout({
             harnessId={id}
             onPick={(value) => onPick({ sel, configId: shown.id, value })}
             auto={allowAutomatic && here ? { on: autoOn, pick: onAuto } : undefined}
+            automatic={
+              allowAutomatic && here && automaticEligible(shown)
+                ? { on: !autoOn && sel.automatic.includes(shown.id), pick: () => onPick({ sel, configId: shown.id, value: null }) }
+                : undefined
+            }
           />
           <div className="menu-desc hp-note">
             {own

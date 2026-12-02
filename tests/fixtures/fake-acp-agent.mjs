@@ -24,8 +24,8 @@
 //   REFUSE       the prompt ends with stopReason "refusal" (the agent's safety filter paused the chat); RATELIMITED fails it with "Rate limit exceeded"
 //   SPEND <model> <in> <out>  the turn ends with a usage report of that model and token counts (`usage` of the prompt result), so the Host can price it
 //   SLOW         wait after the first chunk until session/cancel (HOLDREPLY too: no chunk at all, so its steps stay the thread's last rows)
-//   PROVIDERFAIL its provider fails as opencode's does: a "stream error" line on stderr for its title agent and its
-//                main agent (opencode with --print-logs), then nothing, retrying silently until session/cancel
+//   PROVIDERFAIL ["<error>"]  a "stream error" (default a rate limit) on stderr for its title and main agents, as opencode
+//                with --print-logs, then silent retries until session/cancel; with SLOW its reply follows 50ms later
 //   MCPCALL <w>  call sage_debug_echo on each MCP server it connected, answers in the reply
 //   MCPTOOL <name> <json>  call tool <name> with the JSON arguments (no spaces) on the server that lists it, as a tool call
 //                titled the way opencode titles one (<server>_<tool>), its text in the reply
@@ -190,10 +190,10 @@ async function prompt({ sessionId, prompt: blocks }) {
         ['false', 'build'],
       ])
         process.stderr.write(
-          `timestamp=${new Date().toISOString()} level=ERROR run=fake message="stream error" providerID=fake modelID=m1 session.id=${sessionId} small=${small} agent=${agent} mode=primary error.error="AI_APICallError: Rate limit exceeded"\n`,
+          `timestamp=${new Date().toISOString()} level=ERROR run=fake message="stream error" providerID=fake modelID=m1 session.id=${sessionId} small=${small} agent=${agent} mode=primary error.error="${/PROVIDERFAIL "([^"]*)"/.exec(text)?.[1] ?? 'AI_APICallError: Rate limit exceeded'}"\n`,
         );
-      if (!run.cancelled) await new Promise((r) => (run.wake = r));
-      return { stopReason: 'cancelled' };
+      if (!text.includes('SLOW')) return await (run.cancelled || new Promise((r) => (run.wake = r))), { stopReason: 'cancelled' };
+      await new Promise((r) => setTimeout(r, 50));
     }
     if (text.includes('HISTORY')) reply += ` [history: ${s.history.length}]`;
     if (text.includes('SETTINGS')) reply += ` [mode: ${s.mode} config: ${JSON.stringify(s.config)}]`;

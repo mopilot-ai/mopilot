@@ -44,12 +44,14 @@ export function useProviderModels(id: string | null): ReadonlyMap<string, Provid
   useEffect(() => {
     if (id && enabled) void loadProviderModels(id);
   }, [id, enabled]);
+  const snap = () => (id ? (lists.get(id)?.models ?? NONE) : NONE);
   return useSyncExternalStore(
     (cb) => {
       listeners.add(cb);
       return () => void listeners.delete(cb);
     },
-    () => (id ? (lists.get(id)?.models ?? NONE) : NONE),
+    snap,
+    snap,
   );
 }
 

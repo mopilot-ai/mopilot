@@ -7,8 +7,32 @@ import { store, OtherHarnesses, harness, h, act, render, byText } from './suppor
 import { until } from './support/pages-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 
-const free = { id: 'opencode', name: 'OpenCode Zen', connected: true, methods: [], models: 8, builtin: true, removable: false };
-const claude = { id: 'anthropic', name: 'Anthropic', connected: true, methods: [], models: 5, builtin: false, removable: true };
+const { loadProviderModels } = await import('../src/session/harness/providerModels.ts');
+
+const free = {
+  id: 'opencode',
+  name: 'OpenCode Zen',
+  connected: true,
+  methods: [],
+  models: 8,
+  builtin: true,
+  removable: false,
+  via: null,
+  last4: null,
+  popular: null,
+};
+const claude = {
+  id: 'anthropic',
+  name: 'Anthropic',
+  connected: true,
+  methods: [],
+  models: 5,
+  builtin: false,
+  removable: true,
+  via: 'key',
+  last4: null,
+  popular: null,
+};
 const oc = (over: Record<string, unknown> = {}) =>
   harness({
     id: 'opencode',
@@ -35,7 +59,7 @@ const oc = (over: Record<string, unknown> = {}) =>
     ...over,
   });
 
-test('its page has Models from and Add provider instead of an account, and a Default model select with Free from the data', async (t) => {
+test('its page has an Account section of sources with Add provider last, and a Default model select with Free from the data', async (t) => {
   useFakeNative(t, {
     providers: {
       list: async () => [free, claude],
@@ -50,14 +74,61 @@ test('its page has Models from and Add provider instead of an account, and a Def
   const v = await render(h(OtherHarnesses, { harnessId: 'opencode' }));
   await until('the sources', () => v.host.querySelectorAll('[data-provider]').length === 2);
   const heads = [...v.host.querySelectorAll('section h3')].map((e) => e.textContent);
-  assert.deepEqual(heads, ['Models from', 'Defaults']);
-  for (const gone of ['Account', 'Free models need no sign-in', 'More', 'Connect a provider', 'Providers'])
+  assert.deepEqual(heads, ['Account', 'Defaults'], "the same two sections as Claude Code's page");
+  for (const gone of ['Models from', 'Free models need no sign-in', 'More', 'Connect a provider', 'Providers'])
     assert.equal(v.host.textContent!.includes(gone), false, `${gone} is gone`);
-  assert.ok(byText(v.host, '+ Add provider'));
+  assert.equal(v.host.querySelector('.acct-add')!.textContent!.trim(), 'Add provider');
   await until('the models', () => [...v.host.querySelectorAll('[data-row="Default model"] option')].some((o) => o.textContent === 'Paid'));
   assert.deepEqual(
     [...v.host.querySelectorAll('[data-row="Default model"] option')].map((o) => o.textContent),
     ['Big Pickle · Free', 'Paid', 'Anthropic/Sonnet'],
+  );
+  await v.unmount();
+});
+
+test('Default model puts plan sub-provider models (such as opencode-go) first and distinguishes them from base models', async (t) => {
+  useFakeNative(t, {
+    providers: {
+      list: async () => [free],
+      logo: async () => null,
+      catalog: async () => [
+        { id: 'opencode/deepseek-v4.1-flash', free: false, context: 128000 },
+        { id: 'opencode-go/deepseek-v4.1-flash', free: false, context: 128000 },
+      ],
+    },
+  });
+  await loadProviderModels('opencode', true);
+  store.setState({
+    prefs: {},
+    basicSignIns: {},
+    basicHarnesses: [
+      oc({
+        catalog: {
+          configOptions: [
+            {
+              id: 'model',
+              name: 'Model',
+              category: 'model',
+              type: 'select',
+              currentValue: 'opencode-go/deepseek-v4.1-flash',
+              options: [
+                { value: 'opencode/deepseek-v4.1-flash', name: 'opencode/DeepSeek V4.1 Flash 1017' },
+                { value: 'opencode-go/deepseek-v4.1-flash', name: 'opencode-go/DeepSeek V4.1 Flash 1017' },
+              ],
+            },
+          ],
+        },
+      }),
+    ],
+  });
+  const v = await render(h(OtherHarnesses, { harnessId: 'opencode' }));
+  await until('the default model options', () => v.host.querySelectorAll('[data-row="Default model"] option').length === 2);
+  assert.deepEqual(
+    [...v.host.querySelectorAll<HTMLOptionElement>('[data-row="Default model"] option')].map((o) => [o.value, o.textContent]),
+    [
+      ['opencode-go/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash 1017 · Go'],
+      ['opencode/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash 1017'],
+    ],
   );
   await v.unmount();
 });
@@ -86,7 +157,7 @@ test('its plan limits, when read, stand under the sources', async (t) => {
   const v = await render(h(OtherHarnesses, { harnessId: 'opencode' }));
   await until('the row', () => !!v.host.querySelector('[data-row="Plan limits"]'));
   assert.match(v.host.querySelector('[data-row="Plan limits"]')!.textContent!, /62% left/);
-  assert.equal(v.host.querySelector('[data-row="Account"]'), null);
+  assert.equal(v.host.querySelector('.acct-add')!.textContent!.trim(), 'Add provider');
   // a read that failed says so beside the last windows
   await act(async () =>
     store.setState({

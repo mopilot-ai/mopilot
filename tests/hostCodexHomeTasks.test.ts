@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { createCodexFamily } from '../host/src/codexFamily.mjs';
 import { refusalWords } from '../shared/host/refusalWords.mjs';
 // @ts-ignore: plain ESM without declarations
-import { createCodexHomeTasks, machineHomeOf, prepareTaskHome, writesThroughLinks } from '../host/src/codexHomeTasks.mjs';
+import { createCodexHomeTasks, machineHomeOf, prepareTaskHome, runCodex, writesThroughLinks } from '../host/src/codexHomeTasks.mjs';
 
 const { SessionStore } = createRequire(import.meta.url)('../electron/session/state.cjs');
 
@@ -191,4 +191,14 @@ test("the task home's parts: a stale rule, hook or plugin and a wrong link are p
   await assert.rejects(createCodexHomeTasks({ env: { CODEX_HOME: m.home }, taskHome }).ready(failing), refused);
   assert.equal(machineHomeOf({ HOME: '/u' }), path.join('/u', '.codex'));
   assert.equal(machineHomeOf({}), path.join(os.homedir(), '.codex'));
+});
+
+test('a Codex that exits before it reads the probe input is not trusted, and its closed stdin is not an error of the Host (EPIPE)', async (t) => {
+  const m = machine(t);
+  const failing = path.join(m.dir, 'exits-at-once');
+  fs.writeFileSync(failing, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const tasks = createCodexHomeTasks({ env: { CODEX_HOME: m.home }, taskHome: path.join(m.dir, 'task-home') });
+  await assert.rejects(tasks.ready(failing), refused);
+  // the probe's few bytes may or may not be written before the child is gone; an input far larger than the pipe holds always meets the closed end
+  await assert.rejects(runCodex(failing, ['login'], { env: process.env, input: 'x'.repeat(8 * 1024 * 1024) }), /Command failed|exit/i);
 });

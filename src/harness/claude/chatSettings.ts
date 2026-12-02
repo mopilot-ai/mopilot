@@ -3,6 +3,7 @@
 import { native } from '../../lib/native';
 import { noteIgnored } from '../../lib/ignored';
 import { claudeModelFor } from '../claudeTranslate';
+import { chatEffortChoice } from '../../../shared/modelChoice.mjs';
 import { claudeSessionId, type HarnessModel } from '../types';
 
 type Settings = { model?: string | null; effort?: string | null };
@@ -37,7 +38,7 @@ export async function loadSessionSettings(
   store.patchRuntime(chatId, (r) =>
     r.settings?.model && r.settings.model !== model && running(nativeId)
       ? {}
-      : { settings: { model, effort: config?.effort ?? ss.effort } },
+      : { settings: { model, effort: chatEffortChoice(config, null, ss.effort) } },
   );
 }
 

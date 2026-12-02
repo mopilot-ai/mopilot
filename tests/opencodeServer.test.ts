@@ -2,76 +2,15 @@
 // the connected providers' models and for the ways to connect a provider, against a fake opencode HTTP server and a fake process.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { useFakeClock } from './support/ports/clock.ts';
 import { waitFor } from './support/waitFor.ts';
+import { fakeChild, fakeServer, serveWith, serviceOn } from './support/opencode-fakes.ts';
 
 const require = createRequire(import.meta.url);
 const { OpencodeServe, OpencodeService } = require('../electron/harness/opencode/index.cjs');
 const { IDLE_MS, START_TIMEOUT_MS } = require('../electron/harness/opencode/serve.cjs');
 const { modelsFromProviders, modelsFromApi, isFree } = require('../electron/harness/opencode/catalog.cjs');
-
-type Route = (req: { method: string; url: string; body: any }) => [number, unknown] | [number, unknown, string];
-
-/** A fake opencode server: it answers only the request that carries its password; `calls` is what it saw. */
-async function fakeServer(route: Route, password = () => passwordOf.value) {
-  const calls: { method: string; url: string; body: any }[] = [];
-  const server = http.createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const expected = `Basic ${Buffer.from(`opencode:${password()}`).toString('base64')}`;
-      if (req.headers.authorization !== expected) {
-        res.writeHead(401).end();
-        return;
-      }
-      const raw = Buffer.concat(chunks).toString();
-      const call = { method: req.method!, url: req.url!, body: raw ? JSON.parse(raw) : undefined };
-      calls.push(call);
-      const [status, body, text] = route(call);
-      res.writeHead(status, { 'content-type': 'application/json' }).end(text ?? (body === undefined ? '' : JSON.stringify(body)));
-    });
-  });
-  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-  const port = (server.address() as { port: number }).port;
-  return { calls, port, close: () => new Promise<void>((r) => server.close(() => r())) };
-}
-const passwordOf = { value: '' };
-
-function fakeChild() {
-  const c: any = new EventEmitter();
-  c.stdout = new EventEmitter();
-  c.stderr = Object.assign(new EventEmitter(), { resume() {} });
-  c.killed = 0;
-  c.kill = () => {
-    c.killed++;
-    c.emit('exit', null);
-    return true;
-  };
-  return c;
-}
-
-/** A serve whose process is fake: `launch(child, env)` is what the process would print and do once started. */
-function serveWith(port: () => number, o: { resolve?: () => unknown; say?: (c: any) => void } = {}) {
-  const children: any[] = [];
-  const spawned: { command: string; args: string[]; options: any }[] = [];
-  const serve = new OpencodeServe({
-    resolve: o.resolve ?? (() => ({ bin: '/bin/opencode', env: { PATH: '/bin' }, cwd: '/tmp' })),
-    spawn: (command: string, args: string[], options: any) => {
-      const child = fakeChild();
-      children.push(child);
-      spawned.push({ command, args, options });
-      passwordOf.value = options.env.OPENCODE_SERVER_PASSWORD;
-      queueMicrotask(() =>
-        (o.say ?? ((c) => c.stdout.emit('data', Buffer.from(`opencode server listening on http://127.0.0.1:${port()}\n`))))(child),
-      );
-      return child;
-    },
-  });
-  return { serve, children, spawned };
-}
 
 test('the server starts once on 127.0.0.1 with a random password in its environment only, and every request carries it', async (t) => {
   useFakeClock(t);
@@ -173,15 +112,6 @@ test('the server stops after it has been idle, when it exits, and when asked; a 
   throwing.child = fakeChild();
   throwing.stop();
 });
-
-const serviceOn = async (t: any, route: Route, o: { open?: (u: string) => unknown; popular?: string[] } = {}) => {
-  useFakeClock(t);
-  const fake = await fakeServer(route);
-  t.after(fake.close);
-  const { serve } = serveWith(() => fake.port);
-  const service = new OpencodeService({ serve, ...(o.open ? { open: o.open } : {}), ...(o.popular ? { popular: o.popular } : {}) });
-  return { service, fake };
-};
 
 const V1 = {
   all: [
@@ -294,93 +224,6 @@ test('a health check that cannot be made is asked again next time', async (t) =>
   await assert.rejects(service.api(), /not installed/);
 });
 
-const AUTH = {
-  openai: [
-    { type: 'oauth', label: 'ChatGPT (browser)' },
-    { type: 'oauth', label: 'ChatGPT (headless)' },
-    { type: 'api', label: 'Manually enter API Key' },
-  ],
-  zed: [{ type: 'wellknown' }],
-  odd: 'x',
-};
-const KEY = [{ index: 0, kind: 'key', label: 'API key' }];
-
-test('every provider in the catalog is listed, by name: those a plugin signs in keep their ways, the rest take a key (1.x)', async (t) => {
-  // /provider/auth names a handful; /provider lists hundreds, among them the ones that take a plain key
-  const free = { cost: { input: 0 } };
-  const paid = { cost: { input: 2 } };
-  const { service } = await serviceOn(
-    t,
-    ({ url }) =>
-      url === '/global/health'
-        ? [200, { version: '1.19.3' }]
-        : url === '/provider/auth'
-          ? [200, AUTH]
-          : [
-              200,
-              {
-                all: [
-                  { id: 'openai', name: 'OpenAI', models: { a: paid } },
-                  { id: 'anthropic', name: 'Anthropic', models: { a: paid, b: paid } },
-                  {
-                    id: 'opencode',
-                    name: 'OpenCode Zen',
-                    models: { f: free, g: free, h: paid, j: 'junk', k: { cost: 'free' }, m: { cost: { input: 'free' } } },
-                  },
-                  { id: 'zed', name: 'Zed' },
-                  { id: 'bare', name: 4, models: 'x' },
-                  { name: 'x' },
-                  7,
-                ],
-                connected: ['opencode', 'anthropic'],
-              },
-            ],
-    { popular: ['openai', 'anthropic'] },
-  );
-  assert.deepEqual(await service.providers(), [
-    { id: 'anthropic', name: 'Anthropic', connected: true, methods: KEY, models: 2, builtin: false, removable: true, popular: 1 },
-    { id: 'bare', name: 'bare', connected: false, methods: KEY, models: 0, builtin: false, removable: true, popular: null },
-    { id: 'odd', name: 'odd', connected: false, methods: KEY, models: 0, builtin: false, removable: true, popular: null },
-    {
-      id: 'openai',
-      name: 'OpenAI',
-      connected: false,
-      methods: [
-        { index: 0, kind: 'browser', label: 'ChatGPT (browser)' },
-        { index: 1, kind: 'browser', label: 'ChatGPT (headless)' },
-        { index: 2, kind: 'key', label: 'Manually enter API Key' },
-      ],
-      models: 1,
-      builtin: false,
-      removable: true,
-      popular: 0,
-    },
-    { id: 'opencode', name: 'OpenCode Zen', connected: true, methods: KEY, models: 2, builtin: true, removable: false, popular: null },
-    { id: 'zed', name: 'Zed', connected: false, methods: KEY, models: 0, builtin: false, removable: true, popular: null },
-  ]);
-});
-
-test('2.x providers: those with a key method, connected when they hold a connection, removed in the terminal', async (t) => {
-  const data = [
-    { id: 'zeta', name: 'Zeta', methods: [{ type: 'key' }, { type: 'oauth' }], connections: [{}] },
-    { id: 'alpha', methods: [{ type: 'key' }] },
-    { id: 'opencode', name: 'OpenCode', methods: [{ type: 'key' }] },
-    { id: 'env-only', name: 'Env', methods: [{ type: 'env' }], connections: [] },
-    { name: 'no id' },
-    { id: 'no-methods', name: 'None' },
-  ];
-  const { service } = await serviceOn(t, ({ url }) => (url === '/global/health' ? [200, { version: '2.0.0' }] : [200, { data }]));
-  assert.deepEqual(await service.providers(), [
-    { id: 'alpha', name: 'alpha', connected: false, methods: KEY, models: 0, builtin: false, removable: false, popular: null },
-    { id: 'opencode', name: 'OpenCode', connected: false, methods: KEY, models: 0, builtin: true, removable: false, popular: null },
-    { id: 'zeta', name: 'Zeta', connected: true, methods: KEY, models: 0, builtin: false, removable: false, popular: null },
-  ]);
-  const empty = await serviceOn(t, ({ url }) => (url === '/global/health' ? [200, { version: '2.0.0' }] : [200, {}]));
-  assert.deepEqual(await empty.service.providers(), []);
-  const down = await serviceOn(t, ({ url }) => (url === '/global/health' ? [200, { version: '2.0.0' }] : [500, {}]));
-  await assert.rejects(down.service.providers(), /no providers \(500\)/);
-});
-
 test('an API key goes to the server’s auth store as one request and comes back nowhere', async (t) => {
   const { service, fake } = await serviceOn(t, ({ url, method }) =>
     url === '/global/health'
@@ -403,14 +246,6 @@ test('an API key goes to the server’s auth store as one request and comes back
   await assert.rejects(service.disconnect('a/b'), /Not a provider/);
   // the key is in no reply of the service
   assert.equal(JSON.stringify(await service.providers().catch(() => null)).includes('sk-test'), false);
-});
-
-test('2.x connects a key through its integration and leaves a sign-in and a disconnect to the terminal', async (t) => {
-  const { service, fake } = await serviceOn(t, ({ url }) => (url === '/global/health' ? [200, { version: '2.1.0' }] : [200, {}]));
-  await service.setKey('openai', 'k');
-  assert.deepEqual(fake.calls.at(-1), { method: 'POST', url: '/api/integration/openai/connect/key', body: { key: 'k' } });
-  await assert.rejects(service.disconnect('openai'), /terminal/);
-  await assert.rejects(service.signIn('openai', 0), /terminal/);
 });
 
 test('a browser sign-in opens only the web page the server names, then finishes with the browser or a pasted code', async (t) => {

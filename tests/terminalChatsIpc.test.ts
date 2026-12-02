@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const { register, agentsOffered } = require('../electron/app/ipc/terminalChats.cjs');
+const { register, agentsOffered, accountEnv } = require('../electron/app/ipc/terminalChats.cjs');
 
 function fixture() {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'term-ipc-'));
@@ -106,4 +106,107 @@ test('a window makes a terminal in an existing folder only, and drives it throug
   assert.equal(typeof f.chats.o.shell(), 'string');
   // its hook poll ends with it
   f.chats.closeAll();
+});
+
+test('a terminal agent runs on the account the user picked: Claude Code’s config folder and billing, Codex’s login folder, nothing for the rest', () => {
+  const claudeEnv = () => ({
+    PATH: '/bin',
+    CLAUDE_CONFIG_DIR: '/accounts/work',
+    ANTHROPIC_BASE_URL: 'https://gateway.test',
+    ANTHROPIC_AUTH_TOKEN: 'k',
+    ANTHROPIC_API_KEY: '',
+    CLAUDE_CODE_USE_BEDROCK: '1',
+    ANTHROPIC_MODEL: 'x',
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: '9',
+    ABSENT: undefined,
+    CLAUDE_CODE_USE_VERTEX: undefined,
+  });
+  const from = (home: string | null) => ({ claudeEnv, codexHome: () => home });
+  assert.deepEqual(accountEnv('claude', from(null)), {
+    CLAUDE_CONFIG_DIR: '/accounts/work',
+    ANTHROPIC_BASE_URL: 'https://gateway.test',
+    ANTHROPIC_AUTH_TOKEN: 'k',
+    ANTHROPIC_API_KEY: '',
+    CLAUDE_CODE_USE_BEDROCK: '1',
+  });
+  assert.deepEqual(accountEnv('codex', from('/codex/work')), {
+    CODEX_HOME: '/codex/work',
+  });
+  assert.deepEqual(accountEnv('codex', from(null)), {});
+  assert.deepEqual(accountEnv('opencode', from('/codex/work')), {});
+});
+
+test('a started terminal reads the picked accounts from the harnesses', () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'term-ipc-'));
+  const spawned: any[] = [];
+  const pty = {
+    spawn: (...a: any[]) => spawned.push(a),
+    write() {},
+    resize() {},
+    kill: () => true,
+  };
+  const active = { id: 'work' };
+  const live: any = {
+    accounts: { active: () => active, home: (a: any) => `/codex/${a.id}` },
+  };
+  const deps: any = {
+    app: { getPath: () => userData },
+    live,
+    readState: () => null,
+    broadcastAll() {},
+    shellEnv: {},
+    claude: { cleanEnv: () => ({ CLAUDE_CONFIG_DIR: '/claude/work' }) },
+  };
+  const chats = register({ handle() {}, on() {} }, deps, { pty });
+  for (const agent of ['claude', 'codex']) {
+    chats.create(`terminal:${agent}:a`, { cwd: userData });
+    chats.start(`terminal:${agent}:a`);
+  }
+  assert.equal(spawned[0][1].env.CLAUDE_CONFIG_DIR, '/claude/work');
+  assert.equal(spawned[1][1].env.CODEX_HOME, '/codex/work');
+  // no Codex login chosen yet, or its accounts not loaded: Codex runs on its own
+  live.accounts = { active: () => null, home: () => '/x' };
+  chats.create('terminal:codex:b', { cwd: userData });
+  chats.start('terminal:codex:b');
+  live.accounts = undefined;
+  chats.create('terminal:codex:c', { cwd: userData });
+  chats.start('terminal:codex:c');
+  assert.equal(spawned[2][1].env.CODEX_HOME, undefined);
+  assert.equal(spawned[3][1].env.CODEX_HOME, undefined);
+  chats.closeAll();
+});
+
+test('a session is resumable when the agent’s own record of it is in the folder of the account it will run with', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'term-ipc-'));
+  fs.mkdirSync(path.join(dir, 'claude', 'projects', 'p'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'claude', 'projects', 'p', 'c1.jsonl'), '{}\n');
+  fs.mkdirSync(path.join(dir, 'codex', 'sessions', '2026', '12', '01'), {
+    recursive: true,
+  });
+  fs.writeFileSync(path.join(dir, 'codex', 'sessions', '2026', '12', '01', 'rollout-t-x1.jsonl'), '{}\n');
+  const live: any = {
+    accounts: {
+      active: () => ({ id: 'work' }),
+      home: () => path.join(dir, 'codex'),
+    },
+  };
+  const chats = register(
+    { handle() {}, on() {} },
+    {
+      app: { getPath: () => dir },
+      live,
+      readState: () => null,
+      broadcastAll() {},
+      shellEnv: {},
+      claude: {
+        cleanEnv: () => ({ CLAUDE_CONFIG_DIR: path.join(dir, 'claude') }),
+      },
+    } as any,
+    { pty: { spawn() {}, write() {}, resize() {}, kill: () => true } },
+  );
+  assert.equal(chats.o.resumable('claude', 'c1'), true);
+  assert.equal(chats.o.resumable('claude', 'c2'), false);
+  assert.equal(chats.o.resumable('codex', 'x1'), true);
+  assert.equal(chats.o.resumable('codex', 'x2'), false);
+  assert.equal(chats.o.resumable('opencode', 'c1'), false);
 });

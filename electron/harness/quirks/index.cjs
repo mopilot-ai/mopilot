@@ -69,6 +69,9 @@
 //                          the mode pinned for them (acp/isolation.cjs). A harness without it can't be confined and
 //                          runs no MoMo chat (#2278). Its optional blocked(ctx) says why MoMo can't run on it now
 //                          (opencode with free models only, #2357), or null
+//   loginBilling           'subscription' when its sign-in can only be a plan the user pays for by the month, never a
+//                          provider key or per-token billing; without it MoPilot can't tell what its usage costs, and
+//                          an automatic harness choice treats it as unknown (session/orchestration/autoHarness.cjs)
 const { localOverride } = require('../../platform/flags.cjs');
 
 const { ACP_PUBLIC_IDS: IDS, ACP_SPIKE_IDS: SPIKE_IDS, ACP_CATALOG, catalogQuirks } = require('../../../shared/harnessCatalog.mjs');
@@ -110,8 +113,8 @@ function validate(q) {
   if (!Array.isArray(q.bins) || !q.bins.length) out.push('bins');
   if (!Array.isArray(q.args) && typeof q.launch !== 'function') out.push('args or launch');
   if (!Array.isArray(q.privacyDefaults)) out.push('privacyDefaults');
-  // the user's own MCP servers: listed and turned off both, or not offered at all (acp/ownMcp.cjs)
-  if (q.mcp != null && (typeof q.mcp?.servers !== 'function' || typeof q.mcp?.off !== 'function')) out.push('mcp');
+  // the user's own MCP servers: listed, and turned off when `off` is given; a harness without `off` shows the list only (acp/ownMcp.cjs)
+  if (q.mcp != null && (typeof q.mcp?.servers !== 'function' || (q.mcp.off != null && typeof q.mcp.off !== 'function'))) out.push('mcp');
   if (!q.admission || typeof q.admission !== 'object' || !(q.admission.handshakeTimeoutMs > 0)) out.push('admission');
   else if (q.admission.privacyGate != null && typeof q.admission.privacyGate !== 'function') out.push('admission.privacyGate');
   if (q.anchors != null && (typeof q.anchors !== 'object' || Object.values(q.anchors).some((a) => !ANCHORS.has(a)))) out.push('anchors');
@@ -134,6 +137,7 @@ function validate(q) {
     out.push('modalities');
   if (q.resumeCommand != null && typeof q.resumeCommand !== 'function') out.push('resumeCommand');
   if (q.titleSessions != null && typeof q.titleSessions !== 'boolean') out.push('titleSessions');
+  if (q.loginBilling != null && q.loginBilling !== 'subscription') out.push('loginBilling');
   if (q.versions != null && typeof q.versions !== 'object') out.push('versions');
   if (q.signIn != null && (typeof q.signIn !== 'object' || typeof q.signIn.primary !== 'string' || !q.signIn.primary)) out.push('signIn');
   if (q.signInOptional != null && typeof q.signInOptional !== 'boolean') out.push('signInOptional');

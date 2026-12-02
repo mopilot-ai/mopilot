@@ -69,6 +69,15 @@ export function withLoad(all: Choices | undefined, harness: string, load: boolea
   return { ...all, [harness]: { ...c, load } };
 }
 
+/**
+ * The choices with "load none" turned into the same thing per server: the names given turned off, the all-or-nothing
+ * switch dropped (Settings lists each server now, so nothing reads it).
+ */
+export function withoutLoad(all: Choices | undefined, harness: string, names: string[]): Choices {
+  const { load: _load, ...c } = all?.[harness] ?? {};
+  return { ...all, [harness]: { ...c, off: [...new Set([...(c.off ?? []), ...names])] } };
+}
+
 /** The choices with one of a harness's servers turned off for MoPilot's chats, or on again. */
 export function withServer(all: Choices | undefined, harness: string, name: string, off: boolean): Choices {
   const c = all?.[harness] ?? {};

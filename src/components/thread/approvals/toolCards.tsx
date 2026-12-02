@@ -8,6 +8,14 @@ import { permissionChoices, toolItem } from '../../../harness/acpTranslate';
 import type { AcpToolCall } from '../../../harness/requestParams';
 import { relPath } from '../../../lib/paths';
 import { Card, NO_SOURCE } from './shared';
+/** The folders a permission request asks to reach outside the chat's folder ({ directories, patterns } or { filepath, parentDir }), or none. */
+export function outsideFolders(raw: unknown): string[] {
+  const r = raw as { directories?: unknown; patterns?: unknown; parentDir?: unknown; filepath?: unknown } | null | undefined;
+  if (!r || typeof r !== 'object') return [];
+  if (typeof r.parentDir === 'string' && r.parentDir !== '' && typeof r.filepath === 'string') return [r.parentDir];
+  if (!Array.isArray(r.directories) || !Array.isArray(r.patterns)) return [];
+  return r.directories.filter((d): d is string => typeof d === 'string' && d !== '');
+}
 /**
  * A basic harness's session/request_permission, with its own options as the buttons. `host`: the chat is Claude Code or Codex on a machine, whose
  * approval says what This Mac's card says for the same tool (audit turn:T10): the Host sends the tool call, the words are the same.
@@ -46,7 +54,10 @@ export function AcpPermission({
       : null;
   // the same sentence on every harness: what it runs, between backticks (the full command is below)
   const runSays = command ? `Allow ${agent === NO_SOURCE ? 'the agent' : agent} to run \`${command.split('\n')[0].slice(0, 80)}\`?` : null;
-  const generic = fileSays ?? runSays ?? (tc.title ? `${agent} wants to: ${tc.title}` : `${agent} is asking for permission`);
+  // a request to reach outside the chat's folder (opencode's external_directory) names the folder, not its raw input
+  const reach = outsideFolders(tc.rawInput);
+  const reachSays = reach.length ? `Allow ${agent === NO_SOURCE ? 'the agent' : agent} to use files in ${reach[0]}?` : null;
+  const generic = fileSays ?? runSays ?? reachSays ?? (tc.title ? `${agent} wants to: ${tc.title}` : `${agent} is asking for permission`);
   const fetched = tc.kind === 'fetch' ? (tc.rawInput as { url?: unknown } | undefined)?.url : null;
   const url = typeof fetched === 'string' ? fetched : null;
   const plan = tc.kind === 'switch_mode';
@@ -82,7 +93,7 @@ export function AcpPermission({
           ))}
         </div>
       )}
-      {!command && !files.length && !!tc.rawInput && (
+      {!command && !files.length && !reach.length && !!tc.rawInput && (
         <div className="approval-cmd">{JSON.stringify(tc.rawInput, null, 2).slice(0, 4000)}</div>
       )}
     </Card>

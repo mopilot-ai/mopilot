@@ -16,7 +16,9 @@ import {
   createElement,
   ModelPicker,
   item,
+  mouse,
   openHarnesses,
+  row,
 } from './fixture.ts';
 
 const MODELS = Array.from({ length: 12 }, (_, i) => ({ value: `p/m${i}`, name: `Model ${i}` }));
@@ -46,6 +48,8 @@ const CATALOG = {
   ],
 };
 const configEvents = () => events.filter((e) => e[0] === 'acpConfig');
+const radio = (label: string) =>
+  $$('.popover-layer [role=menuitemradio]').find((x) => x.querySelector('.menu-title')?.textContent === label)!;
 
 export function registerBasicOptions() {
   test('basic harness, switch settling: the effort slider takes no choice the message has already left behind', async () => {
@@ -63,6 +67,10 @@ export function registerBasicOptions() {
     try {
       await click($('[aria-label="Select model"]'));
       await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      await flush();
+      // nor Automatic, which would otherwise land on the default or a session not yet open
+      assert.ok($('.hp-effort-auto'));
+      await click($('.hp-effort-auto'));
       await flush();
       assert.equal(configEvents().length, 0, 'no session of the target to set yet');
       assert.deepEqual(store.get().prefs.basicDefaults, defaults, 'and not the default new chats start with');
@@ -103,6 +111,39 @@ export function registerBasicOptions() {
     await m.unmount();
   });
 
+  test('opencode-go models stay distinct from base opencode models on the trigger button and in the flyout', async () => {
+    const options = [
+      { value: 'opencode/deepseek-v4.1-flash', name: 'opencode/DeepSeek V4.1 Flash 1017' },
+      { value: 'opencode-go/deepseek-v4.1-flash', name: 'opencode-go/DeepSeek V4.1 Flash 1017' },
+    ];
+    store.set({
+      newBasic: 'opencode',
+      basicHarnesses: [
+        {
+          id: 'opencode',
+          state: 'admitted',
+          catalog: {
+            configOptions: [
+              { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'opencode-go/deepseek-v4.1-flash', options },
+            ],
+          },
+        },
+      ],
+    });
+    const m = await mount(createElement(ModelPicker, { threadId: null }));
+    const btn = $('[aria-label="Select model"]');
+    assert.equal(btn.querySelector('.model-name')!.textContent, 'DeepSeek V4.1 Flash 1017 · Go');
+    assert.equal(btn.getAttribute('title'), 'Opencode · opencode-go/DeepSeek V4.1 Flash 1017');
+    await openHarnesses();
+    assert.deepEqual(
+      $$('.acp-model-group').map((e) => e.textContent),
+      ['Opencode Go', 'Opencode'],
+    );
+    const goRow = $$('.popover-layer [role=menuitemradio]').find((r) => r.querySelector('.model-tag')?.textContent === 'Go')!;
+    assert.equal(goRow.getAttribute('aria-checked'), 'true');
+    await m.unmount();
+  });
+
   test('basic harness, new chat: its catalog on the defaults chosen for new chats, and a choice sets that default', async () => {
     store.set((s: any) => ({
       newBasic: 'opencode',
@@ -136,9 +177,10 @@ export function registerBasicOptions() {
     assert.deepEqual(scrolled, ['Model 3']);
     // a long list scrolls on its own
     assert.equal($$('.acp-values').length, 1);
-    // the model's values, after Auto
-    assert.equal($$('.acp-values .menu-item').length, 13);
-    assert.match($$('.acp-values .menu-item')[0].textContent!, /^Auto/);
+    // the model's values, after Auto and Automatic
+    assert.equal($$('.acp-values .menu-item').length, 14);
+    assert.match($$('.acp-values .menu-item')[0].textContent!, /^Auto model/);
+    assert.match($$('.acp-values .menu-item')[1].textContent!, /^Automatic/);
     assert.match(document.body.textContent!, /New Opencode chats start with the model picked/);
     proto.scrollIntoView = was;
     await m.unmount();
@@ -163,6 +205,94 @@ export function registerBasicOptions() {
     await flush();
     assert.deepEqual(configEvents().at(-1), ['acpConfig', 'c', 'model', 'p/m7']);
     assert.deepEqual(store.get().prefs.basicDefaults, { opencode: { config: { model: 'p/m5' } } });
+    await m.unmount();
+  });
+
+  test('basic harness Automatic: the model and thought level leave the value to the harness, marked, until a pick pins it', async () => {
+    store.set((s: any) => ({
+      newBasic: 'kimi',
+      basicHarnesses: [{ id: 'kimi', state: 'admitted', catalog: CATALOG }],
+      prefs: { ...s.prefs, basicDefaults: { kimi: { config: { model: 'p/m3', effort: 'high' } } } },
+    }));
+    const m = await mount(createElement(ModelPicker, { threadId: null }));
+    const btn = $('[aria-label="Select model"]');
+    assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
+    // the effort's Automatic row is in the slider's panel, as on Codex and Claude Code
+    await click(btn);
+    const automaticEffort = () => $('.hp-effort-auto')!;
+    assert.equal(automaticEffort().getAttribute('aria-pressed'), 'false');
+    await click(automaticEffort());
+    await flush();
+    assert.equal(configEvents().length, 0);
+    assert.deepEqual(store.get().prefs.basicDefaults, { kimi: { config: { model: 'p/m3', effort: null } } });
+    assert.equal(automaticEffort().getAttribute('aria-pressed'), 'true');
+    assert.equal($('.effort-name')!.textContent, 'Automatic · Low');
+    // the model's Automatic is in its flyout; its row says what it runs now, and no value row is checked
+    await openHarnesses();
+    await mouse(row('Kimi'), 'mousemove');
+    assert.equal(radio('Automatic').getAttribute('aria-checked'), 'false');
+    await click(radio('Automatic'));
+    await flush();
+    assert.equal(configEvents().length, 0);
+    assert.deepEqual(store.get().prefs.basicDefaults, { kimi: { config: { model: null, effort: null } } });
+    assert.equal(btn.querySelector('.model-name')!.textContent, 'Model 0');
+    assert.equal(btn.querySelector('.model-effort')!.textContent, 'Automatic');
+    assert.equal(btn.getAttribute('title'), 'Kimi · Model 0 · Automatic');
+    await openHarnesses();
+    await mouse(row('Kimi'), 'mousemove');
+    assert.equal(radio('Automatic').getAttribute('aria-checked'), 'true');
+    assert.match(radio('Automatic').textContent!, /now Model 0/);
+    assert.equal(item('Model 0').getAttribute('aria-checked'), 'false');
+    // picking a value pins the model again
+    await click(item('Model 5'));
+    await flush();
+    assert.deepEqual(store.get().prefs.basicDefaults, { kimi: { config: { model: 'p/m5', effort: null } } });
+    // the effort stays Automatic, so the trigger names the level the harness's own choice gives it
+    assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
+    await m.unmount();
+    // a value the harness reports that it does not list: the row names no current value
+    store.set((s: any) => ({
+      basicHarnesses: [
+        {
+          id: 'kimi',
+          state: 'admitted',
+          catalog: { modes: null, configOptions: [{ ...CATALOG.configOptions[0], currentValue: 'p/unlisted' }] },
+        },
+      ],
+      prefs: { ...s.prefs, basicDefaults: { kimi: { config: { model: null } } } },
+    }));
+    const n = await mount(createElement(ModelPicker, { threadId: null }));
+    await openHarnesses();
+    await mouse(row('Kimi'), 'mousemove');
+    assert.equal(radio('Automatic').querySelector('.menu-desc')!.textContent, "The harness's own choice");
+    await n.unmount();
+  });
+
+  test('basic harness Automatic in a chat: shown from its session, a level pins it, a refused pick keeps the default', async () => {
+    store.set((s: any) => ({
+      basicOf: { c: 'opencode' },
+      basicHarnesses: [{ id: 'opencode', state: 'admitted', catalog: CATALOG }],
+      sessions: { c: { ...EMPTY_SESSION, acp: { configOptions: CATALOG.configOptions, automatic: ['effort'] } } },
+      prefs: { ...s.prefs, basicDefaults: {} },
+    }));
+    const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+    // the session says the effort is Automatic: the slider says so, and names the model's own level
+    await click($('[aria-label="Select model"]'));
+    assert.equal($('.hp-effort-auto')!.getAttribute('aria-pressed'), 'true');
+    assert.equal($('.effort-name')!.textContent, 'Automatic · Low');
+    // a level picked on the slider pins it
+    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await flush();
+    assert.deepEqual(configEvents().at(-1), ['acpConfig', 'c', 'effort', 'high']);
+    // a model pick the harness refuses changes neither the chat nor the default
+    await openHarnesses();
+    await mouse(row('Opencode'), 'mousemove');
+    assert.equal(radio('Model 0').getAttribute('aria-checked'), 'true');
+    fx.acpRefuses = true;
+    await click(radio('Model 2'));
+    await flush();
+    assert.deepEqual(configEvents().at(-1), ['acpConfig', 'c', 'model', 'p/m2']);
+    assert.deepEqual(store.get().prefs.basicDefaults, { opencode: { config: { effort: 'high' } } });
     await m.unmount();
   });
 

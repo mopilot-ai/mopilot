@@ -1,8 +1,10 @@
-// start_session's harness "auto": main, not the agent (#2084), picks where a linked session runs from what its brief
-// needs and what each harness has left, the parent's own first (the only one that can fork its conversation), and a
-// session whose harness ran out of usage mid-run is offered as a restart on another one, carrying its conversation.
+// start_session's harness "auto" and the usage-limit switch: main, not the agent (#2084), picks a harness from what the
+// brief needs, how each is billed (subscriptions first; pay per use only when Settings allows it) and what each has left,
+// and a session whose harness ran out of usage mid-run is offered as a restart on another one, carrying its conversation.
 const crypto = require('node:crypto');
 const { parseKind } = require('../../../shared/harnessKind.mjs');
+const { autoSwitchBilling } = require('../../../shared/limitPolicy.mjs');
+const acpQuirks = require('../../harness/quirks/index.cjs');
 const { remainingCapacity, LOW_CAPACITY } = require('../../../shared/remainingCapacity.mjs');
 const { addNote } = require('./journal.cjs');
 const { liveSelfOrAbove } = require('./family.cjs');
@@ -82,25 +84,69 @@ function standing(/** @type {Capacity | null} */ cap) {
 const byCapacity = (/** @type {{ cap: Capacity | null }} */ x, /** @type {{ cap: Capacity | null }} */ y) =>
   (y.cap?.units ?? -1) - (x.cap?.units ?? -1);
 
+/** @typedef {'subscription' | 'unknown' | 'payPerUse'} BillingTier */
+/** @typedef {{ tier: BillingTier, payPerUse: string | null }} Billing */
+/** How a harness's usable login is paid for, the best for the user first. */
+const TIERS = ['subscription', 'unknown', 'payPerUse'];
+
 /**
- * The harness a linked session of `parentId` runs on: the parent's when it can do the piece and has usage left that is
- * not nearly spent (LOW_CAPACITY), else of the others that can (o.kinds: Codex, Claude Code, then admitted ACP
- * harnesses), the one with the most left (shared/remainingCapacity.mjs), that order among equals and for one whose
- * usage is not known. A nearly spent one takes it only when no other can. Refused when none can.
+ * How the login harness `kind` runs on now is paid for: pay per use when it runs on a key or credits; an ACP harness's
+ * own sign-in is a plan when main reads that plan's usage or its quirks say so (loginBilling), else unknown (opencode
+ * may run on the user's own provider keys); Codex and Claude Code run on a plan unless the registry shows the key or
+ * credits they run on (a CLI login kept in the keyring is not listed, and is a sign-in to a plan).
+ * @param {string} kind
+ * @param {Capacity | null} cap
+ * @returns {Billing}
+ */
+function billingOf(kind, cap) {
+  if (cap?.payPerUse) return { tier: 'payPerUse', payPerUse: cap.payPerUse };
+  const basic = parseKind(kind)?.basic;
+  // an ACP harness whose plan usage main reads (a percent left) runs on that plan
+  const plan = !basic || cap?.fraction != null || acpQuirks.quirks(basic)?.loginBilling === 'subscription';
+  return { tier: plan ? 'subscription' : 'unknown', payPerUse: null };
+}
+
+/** @type {Record<string, string>} what a switch's notice calls each pay-per-use billing */
+const PAID_NAMES = { apiKey: 'API key', credits: 'MoPilot credits' };
+/** How a switch's notice names the billing of the harness it moved to ("API key, billed per use"). */
+function billingWords(/** @type {Billing} */ billing) {
+  if (billing.tier !== 'payPerUse') return billing.tier === 'subscription' ? 'subscription' : 'billing not known';
+  const paid = String(billing.payPerUse);
+  return Object.hasOwn(PAID_NAMES, paid) ? `${PAID_NAMES[paid]}, billed per use` : 'billed per use';
+}
+
+/** Why a harness "subscriptions only" keeps out was not considered (Settings → General, "Automatic switching may use"). */
+const ONLY_PLANS = 'and automatic switching may use only subscriptions (Settings → General)';
+const NOT_KNOWN = 'how its login is billed is not known';
+const billingRefusal = (/** @type {Billing} */ b, /** @type {Capacity | null} */ cap) =>
+  `${b.tier === 'payPerUse' ? standing(cap) : NOT_KNOWN}, ${ONLY_PLANS}`;
+
+/**
+ * The harness a linked session of `parentId` runs on, or a chat at its usage limit moves to, of those that can (o.kinds:
+ * Codex, Claude Code, then admitted ACP harnesses). A subscription with usage left goes first, then a harness whose
+ * billing MoPilot can't see (an ACP harness's own sign-in), then pay per use; within each the parent's own (the only one
+ * that can fork its conversation), then the one with the most left (shared/remainingCapacity.mjs), that order among
+ * equals and for one whose usage is not known. A nearly spent one (LOW_CAPACITY) takes it only when no other can. Under
+ * "subscriptions only" (shared/limitPolicy.mjs autoSwitchBilling, the default) a harness other than the parent's own that
+ * is billed per use or whose billing is not known is never picked: staying on the parent's is the user's own choice of
+ * billing, not a switch. Refused when none can.
  * @param {{ o: any }} orch
  * @param {string} parentId
- * @param {{ needs?: string[], exclude?: string[] }} [want] exclude: harnesses not to consider (a restart's own)
- * @returns {Promise<{ harness: string, reason: string, considered: { harness: string, why?: string }[] }>}
+ * @param {{ needs?: string[], exclude?: string[], billing?: string }} [want] exclude: harnesses not to consider (a restart's
+ *   own); billing: the "Automatic switching may use" choice, else the one o.prefs holds
+ * @returns {Promise<{ harness: string, reason: string, billing: Billing, considered: { harness: string, why?: string }[] }>}
  */
-async function chooseHarness(orch, parentId, { needs = [], exclude = [] } = {}) {
+async function chooseHarness(orch, parentId, { needs = [], exclude = [], billing: allowed } = {}) {
   const { o } = orch;
   const own = o.controller.ref(parentId).kind;
+  const paid = (allowed ?? autoSwitchBilling(o.prefs?.())) === 'subscriptionThenPaid';
   const kinds = [...new Set([own, ...(o.kinds?.() ?? [])])].filter((k) => parseKind(k) && !exclude.includes(k));
   const named = (/** @type {string} */ k) => (k === own ? `this chat's harness, ${own}` : k);
   /** why each harness passed over could not take it, or was not the pick */
   /** @type {Map<string, string>} */
   const whys = new Map();
-  /** @type {{ harness: string, cap: Capacity | null }[]} the harnesses that can take it, in order, with what each has left */
+  /** @typedef {{ harness: string, cap: Capacity | null, billing: Billing }} Fit */
+  /** @type {Fit[]} the harnesses that can take it, in order, with what each has left and how it is billed */
   const fit = [];
   for (const kind of kinds) {
     const why = await unfit(o, kind, needs);
@@ -110,14 +156,24 @@ async function chooseHarness(orch, parentId, { needs = [], exclude = [] } = {}) 
     }
     /** @type {Capacity | null} */
     const cap = o.quota?.(kind) ?? null;
-    // the parent's own goes first while it has usage left: the only one that can fork its conversation
-    if (kind === own && !nearlyOut(cap))
-      return { harness: kind, reason: `${named(own)}, can do it and ${standing(cap)}`, considered: [{ harness: kind }] };
-    fit.push({ harness: kind, cap });
+    const billing = billingOf(kind, cap);
+    // the parent's own subscription goes first while it has usage left: nothing can rank above it
+    if (kind === own && !nearlyOut(cap) && billing.tier === 'subscription')
+      return { harness: kind, reason: `${named(own)}, can do it and ${standing(cap)}`, billing, considered: [{ harness: kind }] };
+    if (kind !== own && !paid && billing.tier !== 'subscription') {
+      whys.set(kind, billingRefusal(billing, cap));
+      continue;
+    }
+    fit.push({ harness: kind, cap, billing });
   }
-  const ample = fit.filter((f) => !nearlyOut(f.cap)).sort(byCapacity);
-  const low = fit.filter((f) => nearlyOut(f.cap)).sort(byCapacity);
-  const pick = ample[0] ?? low[0];
+  const tierOf = (/** @type {Fit} */ f) => TIERS.indexOf(f.billing.tier);
+  /** below 0 when x goes first: usage left, then billing, then the parent's own (while it is not nearly spent), then what is left */
+  const rank = (/** @type {Fit} */ x, /** @type {Fit} */ y) =>
+    Number(nearlyOut(x.cap)) - Number(nearlyOut(y.cap)) ||
+    tierOf(x) - tierOf(y) ||
+    (nearlyOut(x.cap) ? 0 : Number(x.harness !== own) - Number(y.harness !== own)) ||
+    byCapacity(x, y);
+  const pick = [...fit].sort(rank)[0];
   if (!pick) {
     const why = [...whys].map(([k, w]) => `${k}: ${w}`).join('; ') || 'none is set up';
     throw Object.assign(
@@ -125,17 +181,19 @@ async function chooseHarness(orch, parentId, { needs = [], exclude = [] } = {}) 
       { code: 'no_harness', why },
     );
   }
-  // each one passed over for what it has left; one after the pick only by order (as much left, or neither known) was
-  // never weighed against it, as before every harness was checked
+  // each one passed over for what it has left or how it is billed; one after the pick only by order (as much left, or
+  // neither known) was never weighed against it, as before every harness was checked
   for (const f of fit) {
-    if (f === pick || (!nearlyOut(f.cap) && byCapacity(pick, f) === 0)) continue;
+    if (f === pick || rank(pick, f) === 0) continue;
     const why = nearlyOut(f.cap)
       ? `nearly at its usage limit (${percentLeft(/** @type {Capacity} */ (f.cap))})`
-      : f.cap?.fraction != null
-        ? `can do it, but has less usage left (${percentLeft(f.cap)})`
-        : f.cap?.payPerUse
-          ? `can do it, but ${standing(f.cap)}`
-          : 'can do it, but how much usage it has left is not known';
+      : tierOf(f) > tierOf(pick)
+        ? `can do it, but ${f.billing.tier === 'payPerUse' ? standing(f.cap) : NOT_KNOWN}`
+        : pick.harness === own
+          ? "can do it, but this chat's harness goes first"
+          : f.cap?.fraction != null
+            ? `can do it, but has less usage left (${percentLeft(f.cap)})`
+            : 'can do it, but how much usage it has left is not known';
     whys.set(f.harness, why);
   }
   // in the order they were checked, then the pick
@@ -143,10 +201,11 @@ async function chooseHarness(orch, parentId, { needs = [], exclude = [] } = {}) 
   const who = pick.harness === own ? `${named(own)},` : pick.harness;
   const chosen = nearlyOut(pick.cap)
     ? `${who} can do it but is nearly at its usage limit (${percentLeft(/** @type {Capacity} */ (pick.cap))}), and no other harness can`
-    : `${who} can do it and ${standing(pick.cap)}`;
+    : `${who} can do it and ${standing(pick.cap)}${pick.billing.tier === 'unknown' ? ` (${NOT_KNOWN})` : ''}`;
   return {
     harness: pick.harness,
     reason: [...passed.map((c) => `${named(c.harness)}: ${c.why}`), chosen].join('; '),
+    billing: pick.billing,
     considered: [...passed, { harness: pick.harness }],
   };
 }
@@ -237,4 +296,4 @@ async function offerRestart(orch, childId) {
   return id;
 }
 
-module.exports = { quotaOf, quotaResetOf, chooseHarness, requireNeeds, ranOut, offerRestart, NEEDS, RESTART_DAYS };
+module.exports = { quotaOf, quotaResetOf, chooseHarness, billingWords, requireNeeds, ranOut, offerRestart, NEEDS, RESTART_DAYS };

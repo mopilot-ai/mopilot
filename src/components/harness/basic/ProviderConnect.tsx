@@ -1,27 +1,31 @@
-// A harness's providers in its Settings page: "Models from" the ones that work now (its own free provider, then each
-// connected one with Remove) and Add provider, which opens the dialog that lists every provider the harness's server knows.
-// The server does the connecting and the removing; MoPilot keeps no key.
+// A harness's Account section when it connects providers (Settings → its page), laid out as Claude Code's is: one account row
+// per source that works now (its own free provider, then each connected provider: logo, name, a line under it, Remove), and Add
+// provider as the last row. The server does the connecting and the removing; MoPilot keeps no key. A browser sign-in shows the
+// provider's name: opencode's API names no account or email for one.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { native } from '../../../lib/native';
 import type { ProviderRow } from '../../../lib/native/providers';
 import { noteIgnored } from '../../../lib/ignored';
 import { userError } from '../../../../shared/userError.mjs';
-import { loadProviderModels, useProviderModels } from '../../../session/harness/providerModels';
-import { Group, Row } from '../../pages/settings/Controls';
-import { ChevronDown } from '../../ui/icons';
+import { loadProviderModels } from '../../../session/harness/providerModels';
+import { Group } from '../../pages/settings/Controls';
+import { Plus } from '../../ui/icons';
 import { BasicHarnessIcon } from '../../harnessPicker/HarnessPicker';
+import { AccountHead } from '../AccountHead';
 import { AddProviderDialog } from './AddProviderDialog';
 import { ProviderLogo } from './ProviderLogo';
 
 const count = (n: number) => `${n} ${n === 1 ? 'model' : 'models'}`;
 
-export function ProviderConnect({ harness, label }: { harness: string; label: string }) {
+/** The line under a source's name: how it is connected, then its models. */
+export const sourceLine = (p: Pick<ProviderRow, 'via' | 'last4' | 'models'>) =>
+  [p.via === 'key' ? (p.last4 ? `API key ····${p.last4}` : 'API key') : null, count(p.models)].filter(Boolean).join(' · ');
+
+export function ProviderConnect({ harness, label, children }: { harness: string; label: string; children?: ReactNode }) {
   const [rows, setRows] = useState<ProviderRow[] | null>(null);
   const [adding, setAdding] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const known = useProviderModels(harness);
 
   const load = useCallback(async () => {
     try {
@@ -54,48 +58,33 @@ export function ProviderConnect({ harness, label }: { harness: string; label: st
   if (rows === null) return null;
   // the ones that work now: its own free provider while it lists models, and every connected one
   const working = rows.filter((r) => (r.builtin ? r.models > 0 || r.connected : r.connected));
-  const modelsOf = (p: ProviderRow) => [...known.values()].filter((m) => m.providerId === p.id && (!p.builtin || m.free));
   return (
     <>
-      <Group
-        title="Models from"
-        action={
-          <button type="button" className="btn-pill" onClick={() => setAdding(true)}>
-            + Add provider
-          </button>
-        }
-      >
+      <Group title="Account">
         {working.map((p) => (
-          <div key={p.id} className="provider-source" data-provider={p.id}>
-            <Row
-              title={
-                <span className="provider-title">
+          <div key={p.id} className="acct-card" data-provider={p.id}>
+            <AccountHead
+              avatar={
+                <span className="provider-avatar">
                   {p.builtin ? <BasicHarnessIcon id={harness} size={20} /> : <ProviderLogo id={p.id} name={p.name} />}
-                  {p.builtin ? `${label} Free` : p.name}
                 </span>
               }
-              desc={count(p.models)}
-              onClick={p.builtin ? () => setOpen(open === p.id ? null : p.id) : undefined}
-            >
-              {p.builtin ? (
-                <ChevronDown size={14} className={open === p.id ? 'provider-chevron open' : 'provider-chevron'} />
-              ) : (
+              name={p.builtin ? `${label} Free` : p.name}
+              sub={sourceLine(p)}
+              actions={
                 p.removable && (
                   <button type="button" className="btn-pill" onClick={() => void remove(p)}>
                     Remove
                   </button>
                 )
-              )}
-            </Row>
-            {p.builtin && open === p.id && (
-              <div className="provider-models">
-                {modelsOf(p).map((m) => (
-                  <span key={m.id}>{m.name}</span>
-                ))}
-              </div>
-            )}
+              }
+            />
           </div>
         ))}
+        {children}
+        <button type="button" className="acct-add" onClick={() => setAdding(true)}>
+          <Plus size={13} /> Add provider
+        </button>
         {error && (
           <div className="provider-connect-error" role="alert">
             {error}

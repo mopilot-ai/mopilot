@@ -1,6 +1,8 @@
 /** ACP stop reasons → the turn status the thread shows. */
 /** Whether a failed prompt's error text says the harness hit its usage limit. */
 export declare function isLimitError(text: unknown): boolean;
+/** Whether a limit error says the account is out until a reset or a top-up, not only that it went too fast. */
+export declare function isHardLimitError(text: unknown): boolean;
 /** The harness's own quota notice line that ends a reply, or null when it ends with none. */
 export declare function quotaNoticeLine(text: unknown): string | null;
 /** Whether a reply ends with a harness's own quota notice line. */

@@ -1,5 +1,5 @@
 // A chat whose turn ended on its harness's usage limit follows two independent preferences (Settings → General): switch
-// to another first-tier harness, or resume when its quota resets. Main owns it on every harness, so it
+// to another harness that takes it over in place, or resume when its quota resets. Main owns it on every harness, so it
 // works with no window open and two windows cannot both send the Continue.
 const { addHook, addGuard } = require('./hookChain.cjs');
 const { guardInput } = require('./contract/inputGuard.cjs');
@@ -35,7 +35,8 @@ class LimitContinuation {
    * @param {() => boolean} o.switchEnabled switch to another harness at a usage limit
    * @param {(kind: string) => boolean} o.exhausted all usable accounts of the source harness have run out
    * @param {() => any} [o.prefs] the destination harness's configured model, captured with its pending switch
-   * @param {(chatId: string, own: string) => Promise<string | null>} o.choose the first-tier harness that can run instead of `own`
+   * @param {(chatId: string, own: string) => Promise<string | { harness: string, billing?: string } | null>} o.choose the harness
+   *   that can run instead of `own`, with how its login is billed as its divider says it ("subscription")
    * @param {(kind: string) => number | null} o.resetAt when `kind`'s usage is back (ms), null when unknown or not out
    * @param {(chatId: string, item: object) => Promise<{ action?: string } | undefined>} o.send
    * @param {((chatId: string, text: string, show: { by: string, title: string }) => object) | null} [o.make] an authored input (authoredInput.cjs)
@@ -142,16 +143,23 @@ class LimitContinuation {
     // one automatic switch per limit: a limit in the Continue it sent means the other harness is out too
     const to = !owner.afterSwitch && this.canSwitch(owner.kind) ? await this.choose(owner.chatId, owner.kind) : null;
     if (!this.stopped(owner)) return;
-    if (to && this.canSwitch(owner.kind)) return void (await this.switchTo(owner, to));
+    const pick = typeof to === 'string' ? { harness: to } : to;
+    if (pick?.harness && this.canSwitch(owner.kind)) return void (await this.switchTo(owner, pick.harness, pick.billing));
     this.wait(owner);
   }
 
-  /** Readies the switch and sends Continue, which settles it. */
-  async switchTo(owner, harness) {
+  /** Readies the switch and sends Continue, which settles it; `billing` is said in its divider (switch.cjs). */
+  async switchTo(owner, harness, billing) {
     const { chatId } = owner;
     const model = configuredSwitchModel(harness, null, this.prefs());
     this.controller.state.patch(chatId, {
-      pendingSwitch: { harness, model, modelLabel: model ? modelLabel(model) : '', mode: 'auto' },
+      pendingSwitch: {
+        harness,
+        model,
+        modelLabel: model ? modelLabel(model) : '',
+        mode: 'auto',
+        ...(billing ? { billing } : {}),
+      },
     });
     const ps = this.controller.state.get(chatId).pendingSwitch;
     this.switched.add(chatId);

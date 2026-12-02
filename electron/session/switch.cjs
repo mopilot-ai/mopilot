@@ -7,13 +7,12 @@ const { keptOf, switchedConfig } = require('./keepSelection.cjs');
 const { turnFromServer } = require('../../shared/codexTurns.mjs');
 const { readChatTurns } = require('../harness/items/acpTranslator.cjs');
 const {
-  backDivider,
   composeHandoff,
-  dividerText,
   estimateTokens,
   goalAgain,
   heldText,
   sliceSegments,
+  switchDivider,
   workspaceText,
 } = require('../../shared/handoff.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
@@ -497,9 +496,8 @@ class SwitchRunner {
       fresh,
       start: n,
     });
-    const label = prev
-      ? backDivider(this.label(ps.harness), n - since, this.label(from))
-      : dividerText(from, ps.harness, ps.modelLabel, mode, tokens, this.label(from), this.label(ps.harness));
+    // an automatic usage-limit switch names the target's billing, a return to a harness used before says so
+    const label = switchDivider(this.label(from), this.label(ps.harness), ps.modelLabel, ps.billing, !!prev);
     const note = { kind: 'switch', text: label, handoff: text };
     // a goal the user chose to continue is set again on the new segment once the message's turn is over
     const after = ps.goal && inPlace(ps.harness)?.summarize ? [goalAgain(ps.harness, ps.goal)] : undefined;

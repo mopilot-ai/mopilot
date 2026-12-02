@@ -31,6 +31,8 @@ export interface TerminalView {
   hooks: boolean;
   /** the agent's own session, which its CLI resumes by, once its hooks named it */
   session: string | null;
+  /** the agent still has a conversation under that session, in the folder it runs with: Resume is offered only then */
+  resumable: boolean;
   /** the agent's own session this terminal reopened */
   resumes: string | null;
   createdAt: number;

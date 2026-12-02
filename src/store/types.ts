@@ -65,6 +65,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoApplyReviewFixes: false,
   autoContinueOnLimit: true,
   autoSwitchHarnessOnLimit: false,
+  autoSwitchBilling: 'subscription',
   projectlessFolder: null,
   openDestination: 'finder',
   showInMenuBar: false,

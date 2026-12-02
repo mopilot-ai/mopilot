@@ -1,6 +1,16 @@
 // A basic harness's provider failures read from its stderr (#1534): a harness that retries a failing provider in
 // silence (opencode answers no update and no prompt result while it backs off) still says why in its own log, so a
 // quirk's `providerError(line)` names the failure and the chat whose prompt runs shows it while the harness retries.
+// A usage limit it retries would hold the prompt until the limit resets, so MoPilot ends that turn as the limit it is.
+const { clock } = require('../../platform/ports/clock.cjs');
+const { isLimitError, isHardLimitError } = require('../../../shared/acpStop.mjs');
+
+/**
+ * How long a rate limit may keep a prompt from getting anywhere before it counts as the account's limit. opencode retries
+ * a rate limit about five to ten times within about 90s (1.19 and 2.x, without a retry-after) and then fails the prompt
+ * itself; a prompt still held after this waits on a provider's long retry-after, which is a limit window.
+ */
+const RATE_LIMIT_STOP_MS = 120_000;
 
 /** How much of one stderr line is read: a log line past this is not a provider error worth showing. */
 const LINE_MAX = 8000;
@@ -51,7 +61,7 @@ function opencodeStreamError(line) {
   return { sessionId: field(line, 'session.id'), text };
 }
 
-/** @typedef {{ chatOf(agent: object, sessionId: string): any, chats: Map<string, any>, emitEvent(e: object): void }} ErrorHost */
+/** @typedef {{ chatOf(agent: object, sessionId: string): any, chats: Map<string, any>, emitEvent(e: object): void, cancel(key: string): unknown, rateLimitStopMs?: number }} ErrorHost */
 
 /**
  * The chat a provider error belongs to: the one with that session on the agent, or, when the line names no session,
@@ -88,8 +98,66 @@ function watchProviderErrors(host, agent, parse) {
       if (!chat || chat.prompting.cancelled) return;
       chat.prompting.providerError = text;
       host.emitEvent({ key: chat.key, kind: 'providerError', turnId: chat.prompting.turnId, error: text });
+      watchLimit(host, chat, chat.prompting, text);
     }),
   );
+}
+
+/**
+ * A usage limit ends the prompt it holds: a hard one (a quota, a usage limit, no credits) at once, a rate limit once it
+ * has held the prompt for `host.rateLimitStopMs` with no progress (providerRecovered). The harness is asked to stop
+ * (session/cancel), and the turn ends failed with the limit's text (`run.limitStop`, AcpHost.finish), so the chat's limit
+ * handling runs; a user's own Stop before it stays a Stop.
+ * @param {Pick<ErrorHost, 'cancel' | 'chats' | 'rateLimitStopMs'>} host
+ */
+function watchLimit(host, chat, run, text) {
+  if (!isLimitError(text)) return;
+  const stop = () => {
+    run.limitTimer = null;
+    if (chat.prompting !== run || run.cancelled || host.chats.get(chat.key) !== chat) return;
+    run.limitStop = isLimitError(run.providerError) ? run.providerError : text;
+    host.cancel(chat.key);
+  };
+  if (isHardLimitError(text)) return void (clock.clearTimeout(run.limitTimer), stop());
+  if (run.limitTimer) return;
+  run.limitTimer = clock.setTimeout(stop, host.rateLimitStopMs ?? RATE_LIMIT_STOP_MS);
+  run.limitTimer.unref?.();
+}
+
+/**
+ * A Stop asked of a running prompt. The first one may be the limit's own (watchLimit); one after it is a person's or the
+ * host's Stop, and that ends the turn as a Stop, so nothing continues by itself after it.
+ */
+function stopRun(run) {
+  if (run.cancelled) run.limitStop = undefined;
+  run.cancelled = true;
+}
+
+/**
+ * How a prompt ended, as AcpHost.finish records it: a cancelled prompt may answer with an error and was still a cancel
+ * (unless the agent never stopped: forced); one its usage limit stopped failed for that limit, however the agent answers
+ * the cancel, unless the reply had finished anyway (end_turn).
+ * @param {{ cancelled?: boolean, limitStop?: string }} run @param {string | null} stopReason @param {string | null} error @param {boolean} forced
+ */
+function runEnd(run, stopReason, error, forced) {
+  if (run.limitStop)
+    return stopReason === 'end_turn'
+      ? { reason: stopReason, error, cancel: false }
+      : { reason: 'error', error: run.limitStop, cancel: false };
+  const cancel = !!run.cancelled && !forced;
+  return { reason: cancel ? 'cancelled' : (stopReason ?? 'error'), error: cancel ? null : error, cancel };
+}
+
+/** The timers a prompt holds: its Stop's escalation and its rate-limit window. */
+function clearRunTimers(run) {
+  for (const t of [...(run.escalation ?? []), run.limitTimer]) clock.clearTimeout(t);
+}
+
+/** The agent's prompt got somewhere after its provider failed: a rate limit it was waiting out is over. */
+function providerRecovered(run) {
+  if (!run?.limitTimer) return;
+  clock.clearTimeout(run.limitTimer);
+  run.limitTimer = null;
 }
 
 /**
@@ -103,4 +171,15 @@ function endWhy(run, reason, error) {
   return { error: error ?? (reason === 'error' ? (said ?? null) : null), ...(said ? { providerError: said } : {}) };
 }
 
-module.exports = { lineReader, opencodeStreamError, watchProviderErrors, promptingChat, endWhy };
+module.exports = {
+  lineReader,
+  opencodeStreamError,
+  watchProviderErrors,
+  promptingChat,
+  endWhy,
+  providerRecovered,
+  stopRun,
+  runEnd,
+  clearRunTimers,
+  RATE_LIMIT_STOP_MS,
+};

@@ -3,6 +3,7 @@ const { compareVersions } = require('../../../shared/semver.mjs');
 const { toolVersion } = require('../../platform/toolVersion.cjs');
 const dialect = require('./antigravityDialect.cjs');
 const { readEmail } = require('./antigravityAccount.cjs');
+const { antigravityServers } = require('./antigravityMcp.cjs');
 /** Whether `bin` is the `agy` CLI, which serves ACP as its `acp` subcommand and takes none of the server's flags. */
 const isCli = (/** @type {string | undefined} */ bin) => /(^|[\\/])agy(\.exe|\.cmd)?$/i.test(bin ?? '');
 /** The first agy that has `acp` (an older CLI, 1.4.7, refuses it at admission). */
@@ -53,6 +54,8 @@ module.exports = {
   privacyDefaults: ['--disable-telemetry (the agy CLI, 1.5.20 or newer)', 'syslog_on_start=false (the standalone ACP server)'],
   // agy's ACP gives no email; its own server log names the signed-in account (best effort)
   accountEmail: readEmail,
+  // the MCP servers in agy's own settings: listed only, MoPilot can't turn one off for its process (acp/ownMcp.cjs)
+  mcp: { servers: (/** @type {any} */ env) => antigravityServers(env) },
   admission: { handshakeTimeoutMs: 10_000 },
   // agy's dialect (antigravityDialect.cjs): the generic adapter calls these where a harness differs
   // only the commands its ACP server handles are offered (the rest of the terminal's reach the model as text)

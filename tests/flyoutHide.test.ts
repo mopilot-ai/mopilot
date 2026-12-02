@@ -1,5 +1,5 @@
 // A flyout beside a harness list closes once the pointer rests on a row that opens none (useFlyoutHide in
-// src/components/ui/MenuList.tsx): the model picker kept Codex's flyout, and Codex highlighted, beside Auto (all harnesses).
+// src/components/ui/MenuList.tsx): the model picker kept Codex's flyout, and Codex highlighted, beside Auto.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { stubSlice } from './support/stubs.ts';
@@ -24,13 +24,13 @@ const plainRow = (title: string) => $$('.hp-harnesses .menu-item').find((r) => r
 /** Lets the hide delay run out (real timers: React's act flushes the update the timer makes). */
 const waitHide = (ms = SUBMENU_HIDE_MS + 40) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
-test('model picker: the pointer resting on Auto (all harnesses) closes the Codex flyout, so only the row under it looks highlighted', async () => {
+test('model picker: the pointer resting on Auto closes the Codex flyout, so only the row under it looks highlighted', async () => {
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   await openHarnesses();
   await mouse(row('Codex'), 'mousemove');
   assert.ok(flyout('Codex'));
   assert.match(row('Codex').className, /\bopen\b/);
-  await mouse(plainRow('Auto (all harnesses)'), 'mousemove');
+  await mouse(plainRow('Auto'), 'mousemove');
   // crossing the row on the way into the flyout keeps it for a moment
   assert.ok(flyout('Codex'), 'the flyout stays while the pointer may be on its way into it');
   await waitHide();
@@ -52,19 +52,19 @@ test('model picker: reaching a harness row or the flyout in time keeps it; a key
   await openHarnesses();
   await mouse(row('Codex'), 'mousemove');
   // over Auto, then back onto Codex before the delay ends: Codex keeps its flyout
-  await mouse(plainRow('Auto (all harnesses)'), 'mousemove');
+  await mouse(plainRow('Auto'), 'mousemove');
   await mouse(row('Codex'), 'mousemove');
   await waitHide();
   assert.ok(flyout('Codex'));
   // over Auto, then out of the list (into the flyout beside it): kept
-  await mouse(plainRow('Auto (all harnesses)'), 'mousemove');
+  await mouse(plainRow('Auto'), 'mousemove');
   await mouse($('.hp-harnesses')!, 'mouseout', { relatedTarget: flyout('Codex') });
   await waitHide();
   assert.ok(flyout('Codex'), 'the pointer went into the flyout');
   // opened from the keyboard (a click without detail), it stays until the keyboard closes it
   await click(row('Claude Code'));
   assert.ok(flyout('Claude Code'));
-  await mouse(plainRow('Auto (all harnesses)'), 'mousemove');
+  await mouse(plainRow('Auto'), 'mousemove');
   await waitHide();
   assert.ok(flyout('Claude Code'));
   await m.unmount();

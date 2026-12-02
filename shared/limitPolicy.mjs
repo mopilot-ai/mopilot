@@ -9,3 +9,8 @@ export function resumeAfterQuotaReset(prefs) {
 export function switchHarnessAtLimit(prefs) {
   return prefs?.autoSwitchHarnessOnLimit === true;
 }
+
+/** Subscriptions only unless the user allowed pay per use after them: no saved choice moves a chat onto paid usage. */
+export function autoSwitchBilling(prefs) {
+  return prefs?.autoSwitchBilling === 'subscriptionThenPaid' ? 'subscriptionThenPaid' : 'subscription';
+}

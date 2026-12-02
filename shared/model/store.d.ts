@@ -237,6 +237,8 @@ export interface Prefs {
   autoContinueOnLimit: boolean;
   /** switch to another harness when quota runs out; off until explicitly enabled (Settings → General) */
   autoSwitchHarnessOnLimit: boolean;
+  /** what an automatic harness choice may be billed on: subscriptions only (the default), or pay per use after them (shared/limitPolicy.mjs) */
+  autoSwitchBilling: 'subscription' | 'subscriptionThenPaid';
   projectlessFolder: string | null;
   openDestination: OpenApp;
   showInMenuBar: boolean;

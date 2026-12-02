@@ -1,8 +1,8 @@
 // A basic harness's composer controls, from whatever its ACP session declares: its modes (session modes or a mode
 // config option, split into the permission rows its quirks name and the agent's own modes) and its other config options (model, effort,
 // …). Before a chat's session opens they come from the harness's catalog, on the choices its transcript recorded or,
-// for a new chat, on the defaults new chats start with.
-import { useEffect, useMemo, useState } from 'react';
+// for a new chat, on the defaults new chats start with. A model or thought-level option may be left Automatic (a saved null).
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { native, type AcpCatalog, type AcpConfigOption, type AcpSessionState } from '../lib/native';
 import { ignoring } from '../lib/ignored';
 import type { BasicDefaults } from '../store/types';
@@ -21,7 +21,19 @@ export interface BasicSelection {
   /** config options other than the mode: the model picker's groups */
   options: AcpConfigOption[];
   mode: AcpModeControl | null;
+  /** ids of the options left Automatic: MoPilot sets none of them, so the harness's own value stays */
+  automatic: string[];
 }
+
+/**
+ * The options that can be Automatic: a select whose ACP category is the model or the thought level (effort). Only the
+ * category the harness declares counts, never a guess from an option's id or name.
+ */
+export const automaticEligible = (o: AcpConfigOption) => o.type === 'select' && (o.category === 'model' || o.category === 'thought_level');
+
+/** The eligible options a saved choice leaves Automatic: an explicit null, never a key that is missing. */
+const automaticOf = (options: AcpConfigOption[], config: Record<string, unknown> | undefined) =>
+  options.filter((o) => automaticEligible(o) && config?.[o.id] === null).map((o) => o.id);
 
 const offered = (o: AcpConfigOption, value: unknown) => o.type !== 'select' || selectValues(o).some((v) => v.value === value);
 
@@ -43,21 +55,29 @@ function withDefaults(catalog: AcpCatalog, defaults: BasicDefaults | undefined):
  * catalog is a harness that declared nothing; undefined, one not checked yet.
  */
 export function basicSelection(
-  live: Pick<AcpSessionState, 'modes' | 'configOptions'> | null | undefined,
+  live: (Pick<AcpSessionState, 'modes' | 'configOptions'> & { automatic?: string[] }) | null | undefined,
   catalog: AcpCatalog | null | undefined,
   defaults?: BasicDefaults,
 ): BasicSelection {
   const fromLive = !!(live && (live.modes || live.configOptions));
   const src = fromLive ? live : catalog ? withDefaults(catalog, defaults) : null;
-  return {
-    live: fromLive,
-    known: fromLive || catalog !== undefined,
-    options: (src?.configOptions ?? []).filter((o) => o.category !== 'mode'),
-    mode: acpModeControl(src),
-  };
+  const options = (src?.configOptions ?? []).filter((o) => o.category !== 'mode');
+  const automatic = fromLive
+    ? options.filter((o) => automaticEligible(o) && live?.automatic?.includes(o.id)).map((o) => o.id)
+    : automaticOf(options, defaults?.config);
+  return { live: fromLive, known: fromLive || catalog !== undefined, options, mode: acpModeControl(src), automatic };
 }
 
 const NONE: BasicDefaults = {};
+
+/** Bumped when a chat's recorded choices change without its session open, so the picker reads them again. */
+let recordedRevision = 0;
+const recordedListeners = new Set<() => void>();
+const subscribeRecorded = (l: () => void) => (recordedListeners.add(l), () => void recordedListeners.delete(l));
+const recordedChanged = () => {
+  recordedRevision++;
+  for (const l of recordedListeners) l();
+};
 
 /**
  * A chat whose session isn't open but can reopen shows the choices its transcript recorded, which main reopens it on
@@ -79,8 +99,14 @@ export function useBasicSelection(threadId: string | null, harness: string): Bas
   const key = same ? nativeOf(threadId!) : earlier;
   const reopens = !!key && !(live?.modes || live?.configOptions) && !!acpSessionOf(key);
   const [recorded, setRecorded] = useState<{ key: string; settings: BasicDefaults } | null>(null);
+  const revision = useSyncExternalStore(
+    subscribeRecorded,
+    () => recordedRevision,
+    () => recordedRevision,
+  );
   useEffect(() => {
-    if (!reopens || !key) return;
+    // a revision change (Automatic chosen without the session open) reads the recorded choices again
+    if (!reopens || !key || revision < 0) return;
     // a read for a chat the composer has left since is dropped
     let current = true;
     native.acp
@@ -89,7 +115,7 @@ export function useBasicSelection(threadId: string | null, harness: string): Bas
     return () => {
       current = false;
     };
-  }, [reopens, key]);
+  }, [reopens, key, revision]);
   const own = reopens ? (recorded?.key === key ? recorded.settings : NONE) : defaults;
   return useMemo(() => basicSelection(live, catalog, own), [live, catalog, own]);
 }
@@ -112,6 +138,21 @@ function saveDefault(harness: string, patch: (d: BasicDefaults) => BasicDefaults
 export async function chooseBasicConfig(threadId: string | null, harness: string, sel: BasicSelection, configId: string, value: unknown) {
   if (toChat(threadId, harness, sel) && !(await setAcpConfig(threadId, configId, value))) return false;
   saveDefault(harness, (d) => ({ ...d, config: { ...d.config, [configId]: value } }));
+  return true;
+}
+
+/**
+ * An option (model or thought level) made Automatic: the chat's own, and the default new chats on the harness start
+ * with. Saved as null, so a value the harness reports never becomes a pick and no older pick is set again; a session
+ * already open keeps what it runs until the chat's next session.
+ */
+export async function chooseBasicAutomatic(threadId: string | null, harness: string, sel: BasicSelection, configId: string) {
+  if (toChat(threadId, harness, sel)) {
+    // a null value is Automatic: main records it and sets nothing on the session (electron/harness/acp/settings.cjs)
+    if (!(await setAcpConfig(threadId, configId, null))) return false;
+    if (!sel.live) recordedChanged();
+  }
+  saveDefault(harness, (d) => ({ ...d, config: { ...d.config, [configId]: null } }));
   return true;
 }
 

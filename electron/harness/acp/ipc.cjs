@@ -3,6 +3,7 @@ const { searchCaller } = require('../../platform/searchScans.cjs');
 const { answerAcpCard, acpCardRoutes } = require('./cardAnswer.cjs');
 const { historySource } = require('./audio.cjs');
 const { userError } = require('../../../shared/userError.mjs');
+const { setAutomatic } = require('./settings.cjs');
 
 /**
  * acp:* IPC for the windows; events go out on acp:event. Sends and Stop go through the ChatController.
@@ -40,7 +41,10 @@ function register(
   ipcMain.handle('acp:list', () => host.list());
   ipcMain.handle('acp:search', (e, term, limit, scope) => host.search(term, limit, searchCaller(e, scope)));
   ipcMain.handle('acp:setMode', (_e, key, modeId) => host.setMode(String(key), String(modeId)));
-  ipcMain.handle('acp:setConfigOption', (_e, key, configId, value) => host.setConfigOption(String(key), String(configId), value));
+  // a null value is Automatic: recorded for the chat, nothing set on its session (acp/settings.cjs setAutomatic)
+  ipcMain.handle('acp:setConfigOption', (_e, key, configId, value) =>
+    value === null ? setAutomatic(host, String(key), String(configId)) : host.setConfigOption(String(key), String(configId), value),
+  );
   // the name is kept here first; a chat on a machine answers whether the machine took it: null, or why not (`{ error }`)
   ipcMain.handle('acp:rename', (_e, key, name) => {
     const sent = host.rename(String(key), name);

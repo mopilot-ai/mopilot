@@ -1,4 +1,4 @@
-// The effort a chat of a harness starts on before the model's own default, in the one order This Mac's picker uses (session/harness/select.ts): the remembered pick, then Codex's own config file; a machine chat's picker calls it too.
+// The effort a machine chat's picker starts a new chat on before the model's own default: This Mac's remembered pick, then Codex's own config file.
 import type { HarnessId } from './types';
 
 /**

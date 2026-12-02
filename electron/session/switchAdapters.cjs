@@ -47,7 +47,7 @@ const ADAPTERS = {
     resume: (r, seg, cwd, claim, chatId, config) => prepareAcp(r, seg.kind, seg.nativeId, cwd, claim, chatId, config),
     activate: (r, prepared) => {
       const chat = prepared.chat;
-      // session/new answers before the segment commits; publish its options again under the committed owner.
+      // session/new answers before the segment commits; publish its options (and which are Automatic) again under the committed owner.
       r.acpHost.emitEvent({
         key: chat.key,
         kind: 'session',
@@ -58,6 +58,8 @@ const ADAPTERS = {
         anchors: r.acpQuirks.describe(chat.harness)?.anchors ?? {},
         ...chat.state,
       });
+      // the session event names the options; which of them the chat leaves Automatic follows (acp/settings.cjs announceSession)
+      r.acpHost.emitEvent({ key: chat.key, kind: 'state', state: { automatic: chat.state?.automatic ?? [] } });
     },
   },
 };

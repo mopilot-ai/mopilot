@@ -23,9 +23,19 @@ const REFS: Record<string, any> = {
   'acp:kimi': { kind: 'acp:kimi', id: 'k', key: 'acp:kimi:k' },
 };
 
-/** A parent on `own`, with these harnesses known: what each lacks, which are out of usage, which can't run. */
-function routed(own: string, o: { limited?: string[]; down?: string[]; lacking?: string[]; kinds?: string[] | null } = {}) {
-  const h = orchestration({ usable: async (kind: string) => !(o.down ?? []).includes(kind) });
+/**
+ * A parent on `own`, with these harnesses known: what each lacks, which are out of usage, which can't run. Kimi's
+ * billing is not known (its quota reads no plan), so it may be picked only where pay per use is allowed after
+ * subscriptions, as these routing tests do unless `billing` says otherwise.
+ */
+function routed(
+  own: string,
+  o: { limited?: string[]; down?: string[]; lacking?: string[]; kinds?: string[] | null; billing?: string } = {},
+) {
+  const h = orchestration({
+    usable: async (kind: string) => !(o.down ?? []).includes(kind),
+    prefs: () => ({ maxParallelChildren: 3, autoSwitchBilling: o.billing ?? 'subscriptionThenPaid' }),
+  });
   h.refs.set('top', REFS[own]);
   if (o.kinds !== null) h.orch.o.kinds = () => o.kinds ?? ['codex', 'claude', 'acp:kimi'];
   h.orch.o.quota = (kind: string) =>
@@ -56,7 +66,8 @@ test('quotaOf: a harness is out only when every signed-in plan login it could ru
 const TABLE: [string, Parameters<typeof routed>[1], string[], string][] = [
   ['codex', {}, [], 'codex'],
   ['claude', {}, ['computer_use'], 'claude'],
-  ['acp:kimi', {}, [], 'acp:kimi'],
+  // a subscription goes before the parent's own harness whose billing is not known
+  ['acp:kimi', {}, [], 'codex'],
   ['codex', { limited: ['codex'] }, [], 'claude'],
   ['claude', { limited: ['claude'] }, [], 'codex'],
   ['claude', { limited: ['claude', 'codex'] }, [], 'acp:kimi'],
@@ -84,7 +95,10 @@ for (const [own, state, needs, expected] of TABLE)
     if (expected === own) assert.match(r.harness_choice.reason, new RegExp(`this chat's harness, ${own}, can do it and has usage left`));
     else {
       assert.match(r.harness_choice.reason, new RegExp(`^this chat's harness, ${own}: `));
-      assert.match(r.harness_choice.reason, new RegExp(`; ${expected} can do it and has usage left$`));
+      assert.match(
+        r.harness_choice.reason,
+        new RegExp(`; ${expected} can do it and has usage left( \\(how its login is billed is not known\\))?$`),
+      );
     }
   });
 
@@ -99,7 +113,7 @@ test('auto says why each harness it passed over could not take the piece', async
   ]);
   assert.equal(
     r.harness_choice.reason,
-    "this chat's harness, codex: at its usage limit; claude: not available now (not installed, not signed in, or switched off); acp:kimi can do it and has usage left",
+    "this chat's harness, codex: at its usage limit; claude: not available now (not installed, not signed in, or switched off); acp:kimi can do it and has usage left (how its login is billed is not known)",
   );
 });
 
@@ -222,7 +236,10 @@ test('a proposal with harness auto is routed when it starts, by what holds then'
   h.orch.o.quota = (kind: string) => ({ limited: kind === 'codex' });
   const r = await h.orch.act(p.task_id, 'start');
   assert.equal(r.harness, 'claude');
-  assert.match(r.harness_choice.reason, /codex: at its usage limit; claude can do it/);
+  assert.match(
+    r.harness_choice.reason,
+    /codex: at its usage limit; acp:kimi: can do it, but how its login is billed is not known; claude can do it/,
+  );
 });
 
 /** A parent on `own` with a child on `childKind` that has run a turn the parent drove. */
@@ -244,7 +261,8 @@ async function childOn(own: string, childKind: string, over: any = {}) {
 for (const [own, childKind, restartOn] of [
   ['codex', 'codex', 'claude'],
   ['claude', 'codex', 'claude'],
-  ['acp:kimi', 'claude', 'acp:kimi'],
+  // a subscription goes before the parent's own harness whose billing is not known
+  ['acp:kimi', 'claude', 'codex'],
 ] as const)
   test(`a ${childKind} child of a ${own} parent that fails at its usage limit is offered as a restart on ${restartOn}`, async () => {
     const h = await childOn(own, childKind, { worktree: undefined });

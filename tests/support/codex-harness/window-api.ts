@@ -87,7 +87,7 @@ export function registerWindowApiCases() {
 
   test('defaults: missing config and models leave nulls; models without input modalities say null', async () => {
     const { a } = setup({ 'config/read': () => ({}), 'model/list': () => ({ data: [{ model: 'm' }] }) });
-    assert.deepEqual(await a.defaults(), { model: null, effort: null, defaultModel: null, inputs: { m: null } });
+    assert.deepEqual(await a.defaults(), { model: null, effort: null, defaultModel: null, efforts: { m: null }, inputs: { m: null } });
     const b = setup({
       'config/read': () => {
         throw new Error('x');
@@ -96,12 +96,18 @@ export function registerWindowApiCases() {
         throw new Error('x');
       },
     });
-    assert.deepEqual(await b.a.defaults(), { model: null, effort: null, defaultModel: null, inputs: {} });
+    assert.deepEqual(await b.a.defaults(), { model: null, effort: null, defaultModel: null, efforts: {}, inputs: {} });
     const c = setup({
       'config/read': () => ({ config: { model: 'cfg', model_reasoning_effort: 'high' } }),
       'model/list': () => ({ data: [{ model: 'd', isDefault: true, inputModalities: ['text'] }] }),
     });
-    assert.deepEqual(await c.a.defaults(), { model: 'cfg', effort: 'high', defaultModel: 'd', inputs: { d: ['text'] } });
+    assert.deepEqual(await c.a.defaults(), {
+      model: 'cfg',
+      effort: 'high',
+      defaultModel: 'd',
+      efforts: { d: null },
+      inputs: { d: ['text'] },
+    });
   });
 
   test('defaults: a failed read answers nulls for now and is read again; a complete read is kept', async () => {
@@ -113,8 +119,8 @@ export function registerWindowApiCases() {
       },
       'model/list': () => ({ data: [{ model: 'd', isDefault: true }] }),
     });
-    assert.deepEqual(await a.defaults(), { model: null, effort: null, defaultModel: 'd', inputs: { d: null } });
-    assert.deepEqual(await a.defaults(), { model: 'cfg', effort: null, defaultModel: 'd', inputs: { d: null } });
+    assert.deepEqual(await a.defaults(), { model: null, effort: null, defaultModel: 'd', efforts: { d: null }, inputs: { d: null } });
+    assert.deepEqual(await a.defaults(), { model: 'cfg', effort: null, defaultModel: 'd', efforts: { d: null }, inputs: { d: null } });
     await a.defaults();
     assert.equal(reads, 2);
   });

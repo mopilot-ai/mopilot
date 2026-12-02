@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/providerConnectUI.test.ts": {
+      "maxLines": 520,
+      "reason": "One fixture (fake bridge, store and dialog helpers) drives the Account section's source rows and the Add provider dialog's flows (key, sign-in, sign-in with a key link, popular lead, search, stale answers); splitting it would repeat that fixture."
+    }
+  }
+}

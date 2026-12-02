@@ -5,8 +5,8 @@ import { trackMenuSpace } from './panelMenuLayout.mjs';
  * @typedef {{ id: string, label: string }} Effort
  * @typedef {{ id: string, label: string, description: string | null, efforts: Effort[], defaultEffort: string | null, more: boolean }} Model
  * @typedef {{ id: string, label: string, detail: string, disabled?: string }} Permission
- * @typedef {{ models: Model[], model: string | null, effort: string | null, harness: string | null, automatic?: boolean, recommendedModel?: string | null, nativeModel?: boolean,
- *   harnessId?: string, switching?: boolean, permission: { title: string, value: string | null, rows: Permission[] } | null }} Options
+ * @typedef {{ models: Model[], model: string | null, effort: string | null, harness: string | null, automatic?: boolean, automaticEffort?: boolean, recommendedModel?: string | null, nativeModel?: boolean,
+ *   harnessId?: string, switching?: boolean, basicAccount?: { email: string | null, plan: string | null }, account?: { serving?: string | null }, permission: { title: string, value: string | null, rows: Permission[] } | null }} Options
  */
 
 export class PanelMenus {
@@ -53,7 +53,10 @@ export class PanelMenus {
   get pick() {
     if (this.target?.chatId || this.now?.nativeModel) return {};
     return this.now?.model
-      ? { model: this.now.automatic ? null : this.now.model, ...(this.now.effort ? { effort: this.now.effort } : {}) }
+      ? {
+          model: this.now.automatic ? null : this.now.model,
+          ...(this.now.effort && !this.now.automaticEffort ? { effort: this.now.effort } : {}),
+        }
       : {};
   }
 
@@ -178,18 +181,38 @@ export class PanelMenus {
     if (this.view === 'effort') {
       // the effort, under the harness and model it is for: that row leads to the list
       const title = nav('effort-title', 'Select harness and model', () => (this.view = 'list'));
-      title.append(
-        span('effort-name', effort?.label ?? 'Default'),
-        span('effort-model', [harnessLabel, model?.label].filter(Boolean).join(' · ') || 'Choose model'),
-      );
+      // as the app's head: a name only where there are levels to name; a model with none shows just its line.
+      // Automatic (Codex, Claude Code) follows the model's own default: named with the level it runs at
+      const auto = !!now?.automaticEffort && !!model?.efforts.length;
+      if (model?.efforts.length)
+        title.append(span('effort-name', auto ? `Automatic${effort ? ` · ${effort.label}` : ''}` : (effort?.label ?? 'Default')));
+      title.append(span('effort-model', [harnessLabel, model?.label].filter(Boolean).join(' · ') || 'Choose model'));
       rows.push(title);
       if (model?.efforts.length)
         rows.push(
           head('Effort'),
           ...model.efforts.map((e) =>
-            item(e.label, '', e.id === now?.effort, () => void this.choose(now?.automatic ? '' : model.id, e.id, true)),
+            item(e.label, '', !auto && e.id === now?.effort, () => void this.choose(now?.automatic ? '' : model.id, e.id, true)),
           ),
+          ...(now?.automaticEffort === undefined
+            ? []
+            : [
+                item(
+                  'Automatic',
+                  "Follows the model's default effort",
+                  auto,
+                  () => void this.choose(now.automatic ? '' : model.id, null, true),
+                ),
+              ]),
         );
+      // the account the chat runs on, named under the levels as the app's picker names it: the email, else the plan; nothing known, no row
+      const who = now?.basicAccount ? (now.basicAccount.email ?? now.basicAccount.plan) : (now?.account?.serving ?? null);
+      if (who) {
+        const line = document.createElement('div');
+        line.className = 'hp-account';
+        line.textContent = who;
+        rows.push(line);
+      }
     } else {
       rows.push(nav('hp-back', 'Back to effort', () => (this.view = 'effort'), '‹ Harness'));
       // one harness is no choice; the one a waiting switch goes to says when it applies
@@ -243,8 +266,11 @@ export class PanelMenus {
     );
   }
 
-  /** A model (and effort) picked: the effort stays when the new model has it, else the model's own default. */
-  async choose(/** @type {string} */ modelId, effortId = '', effortOnly = false) {
+  /**
+   * A model (and effort) picked: the effort stays when the new model has it, else the model's own default; Automatic stays
+   * Automatic. `effortId` null picks Automatic (the model's own default from then on).
+   */
+  async choose(/** @type {string} */ modelId, /** @type {string | null} */ effortId = '', effortOnly = false) {
     const now = this.now;
     // a menu that loaded has its target
     const target = /** @type {{ harness?: string, chatId?: string }} */ (this.target);
@@ -252,15 +278,21 @@ export class PanelMenus {
     // only a model the menu lists
     const model = now.models.find((m) => m.id === (modelId || now.recommendedModel));
     if (!model) return;
-    const keep = model.efforts.some((e) => e.id === now.effort) ? now.effort : model.defaultEffort;
-    const effort = effortId || keep;
+    const keep = now.automaticEffort ? null : model.efforts.some((e) => e.id === now.effort) ? now.effort : model.defaultEffort;
+    const effort = effortId === null ? null : effortId || keep;
     this.close();
     try {
       // Native ACP owns an unselected model; changing its effort must not create a model default to replay later.
       const choice = effortOnly && now.nativeModel ? null : modelId || null;
       await this.o.request('choose', { ...target, model: choice, effort });
       // the menu shows the pick once MoPilot has it
-      if (this.target === target && this.now === now) this.now = { ...now, model: model.id, automatic: !modelId, effort };
+      if (this.target === target && this.now === now)
+        this.now = {
+          ...now,
+          model: model.id,
+          automatic: !modelId,
+          ...(now.automaticEffort === undefined ? { effort } : { automaticEffort: !effort, effort: effort ?? model.defaultEffort }),
+        };
     } catch (e) {
       if (this.target === target && this.now === now) this.o.onError(String(/** @type {Error} */ (e).message));
     }

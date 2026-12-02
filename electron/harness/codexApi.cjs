@@ -302,11 +302,12 @@ class CodexApi extends CodexLeases {
   }
 }
 
-/** The recommended model and input capabilities in one successful native model/list answer. */
+/** The recommended model, each model's default effort and input capabilities in one successful native model/list answer. */
 function modelDefaults(list) {
   const models = list?.data ?? [];
   return {
     defaultModel: models.find((m) => m.isDefault)?.model ?? null,
+    efforts: Object.fromEntries(models.map((m) => [m.model, m.defaultReasoningEffort ?? null])),
     inputs: Object.fromEntries(models.map((m) => [m.model, m.inputModalities ?? null])),
   };
 }

@@ -50,6 +50,8 @@ export interface SheetInput {
   account: string;
   goal: { objective: string; status: string } | null;
   effortFrom: string | null;
+  /** the effort follows the model's default (Automatic): it stays Automatic on the target */
+  effortAutomatic?: boolean;
   targetEfforts: string[];
   targetDefaultEffort: string | null;
   permission: string;
@@ -64,7 +66,8 @@ export interface SheetPlan {
   /** goal: only when the chat has one; the rest are always there */
   goal: { pauses: string; continueLabel: string } | null;
   account: string;
-  effort: { text: string; to: string | null };
+  /** to: the effort saved for the target (null: Automatic or none); shown: the level it runs at, named in the sheet */
+  effort: { text: string; to: string | null; shown: string | null };
   permission: { text: string; to: string };
   multiAgent: { on: boolean; label: string };
   queued: { n: number; text: string } | null;
@@ -77,12 +80,12 @@ export function sheetPlan(i: SheetInput): SheetPlan {
     const [pauses, cont] = fmt(COPY.switchSheet.goal, { condition: i.goal.objective, from: i.fromLabel, to: i.toLabel }).split(/\s*☐\s*/);
     goal = { pauses: pauses.trim(), continueLabel: cont.trim() };
   }
-  const to = mapEffort(i.effortFrom, i.targetEfforts, i.targetDefaultEffort);
+  // Automatic carries over as Automatic (null: the target model's own default), never as the level it resolved to
+  const to = i.effortAutomatic ? null : mapEffort(i.effortFrom, i.targetEfforts, i.targetDefaultEffort);
+  const shown = i.effortAutomatic ? i.targetDefaultEffort : to;
+  const named = (e: string | null) => (i.effortAutomatic ? `Automatic${e ? ` · ${effortLabel(e)}` : ''}` : effortLabel(e) || 'Default');
   // named as the picker names them ("Extra high"), so the sheet says which effort the target starts at
-  const effort = {
-    to,
-    text: fmt(COPY.switchSheet.effort, { from: effortLabel(i.effortFrom) || 'Default', to: effortLabel(to) || 'Default' }),
-  };
+  const effort = { to, shown, text: fmt(COPY.switchSheet.effort, { from: named(i.effortFrom), to: named(shown) }) };
   const perm = permissionChange(i.permission, i.targetAutoMode);
   const multiAgent = { on: i.multiAgentOn, label: COPY.switchSheet.multiAgent.replace(/^☐\s*/, '') };
   const q = i.queued > 0 ? { n: i.queued, text: fmt(COPY.switchSheet.queued, { n: i.queued }).split(/\s*·\s*/)[0] } : null;

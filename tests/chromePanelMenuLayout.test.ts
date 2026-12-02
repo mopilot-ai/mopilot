@@ -212,8 +212,10 @@ for (const harness of ['Codex', 'Claude Code', 'ACP']) {
       await menus.load({ harness });
       (document.getElementById('model') as HTMLButtonElement).click();
       assert.equal(document.querySelectorAll('#model-rows .menu-item').length, harness === 'ACP' ? 1 : 2);
-      const name = document.querySelector('.effort-name')!;
-      assert.equal(window.getComputedStyle(name).flexShrink, '0');
+      const name = document.querySelector('.effort-name');
+      // no effort levels, no name: the head is just the harness and model
+      if (harness === 'ACP') assert.equal(name, null);
+      else assert.equal(window.getComputedStyle(name!).flexShrink, '0');
       assert.equal(window.getComputedStyle(document.querySelector('.effort-model')!).minWidth, '0');
       document.querySelector<HTMLButtonElement>('.effort-title')!.click();
       assert.equal(document.querySelectorAll('#model-rows [role=menuitemradio]').length, 5);

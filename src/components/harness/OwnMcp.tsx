@@ -1,4 +1,4 @@
-// The user's own MCP servers on a basic harness (#1575): Settings' rows that turn them off for MoPilot's chats only,
+// The user's own MCP servers on a basic harness (#1575): Settings' list of them by name, each switchable for MoPilot's chats only,
 // and the note a chat shows when they crowd the model's context, with the same switch one click away.
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
@@ -9,21 +9,22 @@ import { acpHarnessOf } from '../../harness/types';
 import { native } from '../../lib/native';
 import type { OwnMcpStatus } from '../../lib/native/acp';
 import { ignoring } from '../../lib/ignored';
-import { crowding, kTokens, withLoad, withServer } from '../../lib/ownMcp';
+import { crowding, kTokens, withLoad, withoutLoad, withServer } from '../../lib/ownMcp';
+import { currentCwdForNewChat } from '../../store/projects';
 import { Row, Toggle } from '../pages/settings/Controls';
 import { Plug } from '../ui/icons';
 
 /** The harness's own servers as main reads them, read again when the choice changes or `again` does (a turn ended). */
-export function useOwnMcp(harness: string | null, again?: unknown): OwnMcpStatus | null {
+export function useOwnMcp(harness: string | null, again?: unknown, cwd?: string): OwnMcpStatus | null {
   const choice = useStore((s) => (harness ? s.prefs.acpMcp?.[harness] : undefined));
   const [status, setStatus] = useState<OwnMcpStatus | null>(null);
   // one read per harness, choice and turn end: each is a new read, since main's answer depends on all three
-  const read = useMemo(() => (harness ? { harness, choice, again } : null), [harness, choice, again]);
+  const read = useMemo(() => (harness ? { harness, choice, again, cwd } : null), [harness, choice, again, cwd]);
   useEffect(() => {
     if (!read) return void setStatus(null);
     // a read for a harness this view has left since is dropped
     let current = true;
-    native.acp.ownMcp(read.harness).then((s) => current && setStatus(s), ignoring("read a harness's own MCP servers"));
+    native.acp.ownMcp(read.harness, undefined, read.cwd).then((s) => current && setStatus(s), ignoring("read a harness's own MCP servers"));
     return () => {
       current = false;
     };
@@ -35,36 +36,56 @@ const setLoad = (harness: string, load: boolean) => setPrefs({ acpMcp: withLoad(
 const setServer = (harness: string, name: string, off: boolean) =>
   setPrefs({ acpMcp: withServer(getState().prefs.acpMcp, harness, name, off) });
 
-/** A server MoPilot's gateway runs: its own copy is off in MoPilot's chats (#2999 C4). */
-const GATEWAY_RUNS = "MoPilot's MCP gateway runs this server for every chat, under your rules, so this copy is off in MoPilot's chats.";
-
 /** When a change reaches the harness: its process restarts once its running turns end. */
 const whenApplied = (s: OwnMcpStatus) =>
   s.pending ? `It applies when ${s.label}'s current turns end.` : 'It applies from the next message.';
 
-/** Settings → Other harnesses → a harness: whether MoPilot's chats load its own MCP servers, all or some. */
+/** One line under a server's name: where it comes from, and what keeps it from being switched. */
+function sourceOf(s: OwnMcpStatus, m: OwnMcpStatus['servers'][number]) {
+  if (m.source === 'project') return m.enabled ? 'This project' : "This project · Off in the project's settings";
+  if (m.managed) return 'Global · Runs through MoPilot';
+  return m.enabled ? 'Global' : `Global · Off in ${s.label}'s settings`;
+}
+
+/** Settings → a harness → Extensions: the harness's MCP servers by name, each with its source and, where MoPilot can, a switch. */
 export function OwnMcpSettings({ harness }: { harness: string }) {
-  const s = useOwnMcp(harness);
+  const cwd = currentCwdForNewChat();
+  const s = useOwnMcp(harness, undefined, cwd);
+  // the old all-or-nothing choice is now each global server turned off
+  useEffect(() => {
+    if (s?.supported && s.controllable !== false && !s.load)
+      setPrefs({
+        acpMcp: withoutLoad(
+          getState().prefs.acpMcp,
+          s.harness,
+          s.servers.filter((m) => m.source !== 'project').map((m) => m.name),
+        ),
+      });
+  }, [s]);
   if (!s) return null;
   // one line each: what it is, and only what the switch changes
-  if (!s.supported) return <Row title={`${s.label}'s own MCP servers`} desc="Always loaded" />;
+  if (!s.supported || !s.servers.length)
+    return <Row title={s.supported ? 'No MCP servers' : `${s.label}'s own MCP servers`} desc={s.supported ? undefined : 'Always loaded'} />;
   return (
     <>
-      <Row
-        title={`Load ${s.label}'s MCP servers`}
-        desc={`MoPilot chats only. Project servers always load.${s.pending ? ` ${whenApplied(s)}` : ''}`}
-      >
-        <Toggle on={s.load} onChange={(v) => setLoad(harness, v)} />
-      </Row>
+      {/* listed only: MoPilot can't turn one off, so what is on is said once, as a switch that can't move */}
+      {s.controllable === false && (
+        <Row title="Use these in MoPilot chats">
+          <Toggle on disabled onChange={Boolean} />
+        </Row>
+      )}
       {s.servers.map((m) => (
-        <Row key={m.name} mono title={m.name} desc={m.managed ? GATEWAY_RUNS : m.enabled ? undefined : `Off in ${s.label}'s own settings`}>
-          <Toggle
-            on={m.enabled && !m.off && !m.managed}
-            disabled={!s.load || !m.enabled || m.managed === true}
-            onChange={(v) => setServer(harness, m.name, !v)}
-          />
+        <Row key={`${m.source}:${m.name}`} title={m.name} desc={sourceOf(s, m)}>
+          {s.controllable !== false && (
+            <Toggle
+              on={m.source === 'project' ? m.enabled : m.enabled && !m.off && !m.managed}
+              disabled={m.source === 'project' || !m.enabled || m.managed === true}
+              onChange={(v) => setServer(harness, m.name, !v)}
+            />
+          )}
         </Row>
       ))}
+      {s.pending && <Row title={whenApplied(s)} />}
     </>
   );
 }

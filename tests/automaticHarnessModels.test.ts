@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { claudeOwnOf } from '../src/harness/claude/own.ts';
 import { automaticModel } from '../src/harness/automaticModel.ts';
-import { chatModelChoice, effectiveModel } from '../shared/modelChoice.mjs';
+import { chatEffortChoice, chatModelChoice, effectiveEffort, effectiveModel } from '../shared/modelChoice.mjs';
 import { claudeDefaultModel, claudeModels } from '../shared/claudeModels.mjs';
 import { deferred } from './support/async-scenarios.ts';
 
@@ -112,7 +112,13 @@ test('a failed first Codex catalog read is retryable and retired reads cannot cl
   owner.request = async () => {
     throw new Error('offline');
   };
-  assert.deepEqual(await CodexTurns.prototype.defaults.call(owner), { model: null, effort: null, defaultModel: null, inputs: {} });
+  assert.deepEqual(await CodexTurns.prototype.defaults.call(owner), {
+    model: null,
+    effort: null,
+    defaultModel: null,
+    efforts: {},
+    inputs: {},
+  });
   assert.equal(owner.defaultsP, null);
   owner.request = async (method: string) =>
     method === 'model/list'
@@ -341,4 +347,129 @@ test('ACP automatic chats retain the native recommendation across reopened sessi
   }
   assert.deepEqual(requests, []);
   assert.deepEqual(records, []);
+});
+
+test('automatic effort is a saved null: a receipt cannot pin it; a missing key keeps the legacy receipt; it resolves to the model default', () => {
+  assert.equal(chatEffortChoice({ effort: null }, 'high', 'low'), null);
+  assert.equal(chatEffortChoice({}, 'high', 'low'), 'high');
+  assert.equal(chatEffortChoice({ effort: 'medium' }, null, 'low'), 'medium');
+  assert.equal(chatEffortChoice(null, null, 'low'), 'low');
+  assert.equal(effectiveEffort(null, 'medium', 'high'), 'medium');
+  assert.equal(effectiveEffort('low', 'medium', 'high'), 'low');
+  assert.equal(effectiveEffort(null, undefined, 'high'), 'high');
+  assert.equal(effectiveEffort(undefined, null), null);
+});
+
+test('Codex Automatic effort follows the effective model, including an Automatic upgrade; a pin or a message effort stays', () => {
+  const defaults = { model: 'old', effort: 'xhigh', defaultModel: 'new', efforts: { old: 'low', new: 'medium' } };
+  const run = (prefs: any, opts: any = {}, d: any = defaults) => turnParams('chat', 'input', { text: 'go', opts }, prefs, '/w', d);
+  const automatic = run({ model: null, effort: null });
+  assert.deepEqual([automatic.model, automatic.effort, automatic.collaborationMode.settings.reasoning_effort], ['new', 'medium', 'medium']);
+  // the same Automatic chat on an explicitly picked model runs that model's own default
+  assert.equal(run({ model: 'old', effort: null }).effort, 'low');
+  assert.equal(run({ model: null, effort: 'high' }).effort, 'high', 'a picked level stays pinned across an upgrade');
+  assert.equal(run({ model: null, effort: null }, { effort: 'low' }).effort, 'low');
+  // a model list that names no default for the model: Codex's own configured effort, else none
+  assert.equal(run({ model: null, effort: null }, {}, { ...defaults, efforts: {} }).effort, 'xhigh');
+  assert.equal(run({ model: null, effort: null }, {}, {}).collaborationMode.settings.reasoning_effort, null);
+});
+
+test('Codex defaults carry each model default effort and keep the last good ones when the model list fails', async () => {
+  let fail = false;
+  const owner: any = {
+    now: () => 0,
+    request: async (method: string) => {
+      if (method === 'model/list' && fail) throw new Error('offline');
+      return method === 'config/read'
+        ? { config: {} }
+        : { data: [{ model: 'new', isDefault: true, defaultReasoningEffort: 'medium' }, { model: 'old' }] };
+    },
+  };
+  const first = await CodexTurns.prototype.defaults.call(owner);
+  assert.deepEqual(first.efforts, { new: 'medium', old: null });
+  fail = true;
+  owner.defaultsP = null;
+  assert.deepEqual((await CodexTurns.prototype.defaults.call(owner)).efforts, { new: 'medium', old: null });
+  owner.defaultsP = null;
+  owner.defaultsGood = null;
+  assert.deepEqual((await CodexTurns.prototype.defaults.call(owner)).efforts, {});
+});
+
+test('Claude Automatic effort runs on the CLI default whatever the session reported; a legacy chat keeps its receipt; a pin stays', () => {
+  let saved: any = { model: 'opus', effort: null };
+  const adapter: any = {
+    prefs: () => ({ claudeSelection: { model: null, effort: 'low' } }),
+    accountOf: () => 'account',
+    savedSettings: () => saved,
+    own: new Map([['chat', { model: 'opus', effort: 'high' }]]),
+    pinnedModel: () => null,
+    pinnedEffort: () => null,
+    probeInfo: () => ({ models: [{ value: 'opus' }, { value: 'sonnet' }] }),
+  };
+  assert.equal(claudeTurnSettings(adapter, 'chat', {}).effort, null);
+  assert.equal(claudeTurnSettings(adapter, 'chat', { effort: 'max' }).effort, 'max', "a message's own effort wins for its run");
+  saved = { model: 'opus' };
+  assert.equal(claudeTurnSettings(adapter, 'chat', {}).effort, 'high', 'no durable effort: the session’s own stays');
+  saved = { model: 'opus', effort: 'medium' };
+  adapter.own.set('chat', { model: 'opus', effort: 'medium' });
+  assert.equal(claudeTurnSettings(adapter, 'chat', {}).effort, 'medium');
+});
+
+test('ACP Automatic options are never set on a session, recorded for a new chat, and outrank an older recorded pin', async () => {
+  const requests: any[] = [];
+  const records: any[] = [];
+  const host = {
+    assertChatCurrent() {},
+    now: () => 0,
+    items: { readAsync: async () => records, append: (_key: string, record: any) => records.push(record) },
+  };
+  const chatOn = (model: string) => ({
+    key: 'acp:kimi:chat',
+    sessionId: 's',
+    state: {
+      configOptions: [
+        {
+          id: 'model',
+          category: 'model',
+          type: 'select',
+          currentValue: model,
+          options: [{ value: 'kimi-k3' }, { value: 'kimi-k3-turbo' }],
+        },
+        { id: 'thinking', category: 'thought_level', type: 'select', currentValue: 'on', options: [{ value: 'on' }, { value: 'off' }] },
+      ],
+    } as any,
+    agent: { request: async (...args: any[]) => (requests.push(args), {}) },
+  });
+  // a new chat on Automatic model and a pinned thought level: only the thought level is set; both are recorded
+  const fresh = chatOn('kimi-k3');
+  assert.deepEqual(await applySettings(host, fresh, { config: { model: null, thinking: 'off' } }), []);
+  assert.deepEqual(
+    requests.map((r) => r[1].configId),
+    ['thinking'],
+  );
+  assert.deepEqual(fresh.state.automatic, ['model']);
+  assert.deepEqual(
+    records.map((r) => [r.configId, r.value]),
+    [
+      ['model', null],
+      ['thinking', 'off'],
+    ],
+  );
+  // reopened later on a session the harness starts on another model: an older pin before the null is not set again
+  records.unshift({ t: 'config', configId: 'model', value: 'kimi-k3' });
+  requests.length = 0;
+  const reopened = chatOn('kimi-k3-turbo');
+  assert.deepEqual(await applySettings(host, reopened, null), []);
+  assert.deepEqual(
+    requests.map((r) => r[1].configId),
+    ['thinking'],
+  );
+  assert.equal(reopened.state.configOptions[0].currentValue, 'kimi-k3-turbo');
+  assert.deepEqual(reopened.state.automatic, ['model']);
+  // a pick after Automatic is the newest record: it is set again
+  records.push({ t: 'config', configId: 'model', value: 'kimi-k3' });
+  const pinned = chatOn('kimi-k3-turbo');
+  await applySettings(host, pinned, null);
+  assert.deepEqual(pinned.state.automatic, []);
+  assert.ok(requests.some((r) => r[1].configId === 'model' && r[1].value === 'kimi-k3'));
 });

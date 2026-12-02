@@ -31,7 +31,7 @@ export function useAutoDecision(threadId: string | null): AutoRouteDecision | nu
 export function autoModelRow(): HarnessModel {
   return {
     id: AUTO_MODEL_ID,
-    label: 'Auto',
+    label: 'Auto model',
     efforts: [],
     defaultEffort: null,
     fast: false,
