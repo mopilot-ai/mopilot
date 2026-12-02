@@ -74,7 +74,7 @@
   text-align: start;
   transition: background-color 0.12s ease-out;
 }
-.question-option:not(:disabled):hover,
+.question-option:not(:disabled):not(.disabled):hover,
 .question-option.hl {
   background: rgba(var(--ink), 0.075);
 }
@@ -230,4 +230,172 @@
 }
 .answered-answer.skipped {
   font-style: italic;
+}
+
+/* Native ACP form card (AcpQuestions.tsx): matches the approval/question card chrome with clean option tiles. */
+.acp-form-head {
+  gap: 4px;
+  padding-bottom: 10px;
+}
+.acp-form-head .approval-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.acp-form-tool {
+  margin-inline-start: auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(var(--ink), 0.05);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.acp-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 16px 10px;
+}
+.acp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.acp-field-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.acp-field-group > legend {
+  margin-bottom: 6px;
+}
+.acp-field-label {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 0;
+  font-size: var(--fs-ui);
+  font-weight: 500;
+  line-height: 1.43;
+  color: var(--text);
+}
+.acp-field-req {
+  color: var(--accent);
+}
+.acp-field-prompt {
+  padding: 0;
+  margin: 0;
+  font-size: var(--fs-ui);
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.acp-field-desc {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.acp-choice-option,
+.acp-bool-option,
+.acp-check-option {
+  cursor: pointer;
+}
+.acp-choice-option:disabled,
+.acp-bool-option:disabled,
+.acp-check-option.disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.acp-radio {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1px solid rgba(var(--ink), 0.3);
+  border-radius: 999px;
+  color: var(--on-color);
+  transition:
+    border-color var(--dur-snap) ease-out,
+    background-color var(--dur-snap) ease-out;
+}
+.acp-radio.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.acp-bool-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.acp-check-option {
+  position: relative;
+  user-select: none;
+}
+.acp-check-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.acp-check-option:has(.acp-check-input:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.text-input.acp-form-input,
+.text-input.acp-form-select {
+  height: auto;
+  min-height: 32px;
+  padding: 6px 10px;
+  line-height: 1.43;
+}
+select.text-input.acp-form-select {
+  padding-right: 28px;
+  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+}
+.acp-form-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--row-radius);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red-text);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.acp-form-alert > svg {
+  flex-shrink: 0;
+  height: 1lh;
+  min-height: 14px;
+}
+.acp-form-note,
+.acp-form-status {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--text-3);
+}
+.acp-form-foot {
+  padding-top: 4px;
+}
+.acp-form-foot .acp-form-cancel {
+  margin-inline-end: auto;
+}
+.acp-form-foot .ap-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
 }

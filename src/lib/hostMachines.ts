@@ -25,7 +25,7 @@ export type MachineAgent = {
   /** the agent's logins on the machine (Claude Code today): the account, its standing and usage */
   logins?: HostLogin[];
   /** which login the agent runs on there, as its CLI records it (a name and a plan, never a token); an older Host does not say */
-  loginAccount?: { name?: string; plan?: string };
+  loginAccount?: { name?: string; email?: string; plan?: string };
 };
 
 /** `signin` is the agent on the machine that is installed but signed out (it can be signed in from here), else null. */
@@ -210,11 +210,14 @@ export function parseMachineList(v: unknown): HostMachineList | null {
 }
 
 /** The login line an agent's row carries: its name and plan when they are text, else nothing. */
-function loginAccountOf(v: unknown): { loginAccount?: { name?: string; plan?: string } } {
-  const a = (v ?? {}) as { name?: unknown; plan?: unknown };
+function loginAccountOf(v: unknown): { loginAccount?: { name?: string; email?: string; plan?: string } } {
+  const a = (v ?? {}) as { name?: unknown; email?: unknown; plan?: unknown };
   const name = typeof a.name === 'string' && a.name ? a.name : undefined;
+  const email = typeof a.email === 'string' && a.email ? a.email : undefined;
   const plan = typeof a.plan === 'string' && a.plan ? a.plan : undefined;
-  return name || plan ? { loginAccount: { ...(name ? { name } : {}), ...(plan ? { plan } : {}) } } : {};
+  return name || email || plan
+    ? { loginAccount: { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(plan ? { plan } : {}) } }
+    : {};
 }
 
 function follow() {

@@ -357,8 +357,8 @@ export type Route =
   | { name: 'review' }
   | { name: 'projects' }
   | { name: 'cloud'; id: string }
-  // MoMo (#2139): only while the account was invited (src/lib/momo.ts); App sends it home otherwise. chatId: a MoMo chat
-  // other than its main one (a routine's run) on the Chat tab
+  | { name: 'native'; machineId: string; chatId: string; title?: string } // a session started outside MoPilot (hosts.nativeSessions)
+  // MoMo (#2139), invited accounts only (src/lib/momo.ts; App sends others home); chatId: a non-main MoMo chat (a routine's run)
   | { name: 'momo'; tab?: 'chat' | 'tasks' | 'memory' | 'notes' | 'rules'; chatId?: string };
 
 /** A split pane: one chat, its column weight, and the agent chat that opened it until the user arranges it. */

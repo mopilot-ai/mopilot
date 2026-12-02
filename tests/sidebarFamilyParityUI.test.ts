@@ -36,7 +36,7 @@ test('families follow the most active member, flatten grandchildren and retain a
     threadOrder: ids,
     threads,
     pending: [{ threadId: 'waiting', method: 'item/tool/requestUserInput' }],
-    prefs: { sidebarFolders: [], sidebarProjectOrder: [] },
+    prefs: { chatSort: 'updated', sidebarFolders: [], sidebarProjectOrder: [] },
   });
   const child = (parentId: string) => ({
     parentId,
@@ -162,6 +162,90 @@ test('private MoMo chats affect neither family rank nor children/caret, while us
     );
     assert.equal(view.host.querySelector('[data-sidebar-chat="parent"] .nested-caret'), null, 'no caret for a hidden private child');
     assert.equal(view.host.querySelector('.side-children'), null, 'private MoMo descendants never enter a user family');
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('Date created orders the one-list view and its nested rows by creation, not by activity', async () => {
+  resetSideSessions();
+  const threads = {
+    parent: thread('parent', { updatedAt: 300, createdAt: 1 }),
+    kid: thread('kid', { updatedAt: 1, createdAt: 2 }),
+    other: thread('other', { updatedAt: 2, createdAt: 3 }),
+  };
+  reset({
+    threads,
+    threadOrder: ['parent', 'kid', 'other'],
+    prefs: { sidebarOrganize: 'list', chatSort: 'created', sidebarFolders: [], sidebarProjectOrder: [] },
+  });
+  fx.orchestration = {
+    children: {
+      kid: { parentId: 'parent', name: 'worker', title: 'Worker', createdAt: 2, useWorktree: false, harness: 'claude', lastReport: null },
+    },
+    queue: [],
+    deliveries: {},
+    proposals: {},
+  };
+  const { OneList } = await import('../src/components/sidebar/ChatLists.tsx');
+  const view = await render(
+    createElement(OneList, {
+      groups: [
+        {
+          id: null,
+          path: '/repo',
+          name: 'Repo',
+          saved: false,
+          threads: [threads.other, threads.parent] as Thread[],
+        },
+      ],
+      activeThread: null,
+      reorderChat: () => {},
+    }),
+  );
+  await flush();
+  try {
+    const rows = [...view.host.querySelectorAll('.thread-row')];
+    assert.deepEqual(
+      rows.map((row) => row.getAttribute('data-sidebar-chat')),
+      ['other', 'parent', 'kid'],
+      'Date created puts other (created last) first; kid stays nested under its parent',
+    );
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('By machine nested rows keep activity order when the preference is Date created', async () => {
+  resetSideSessions();
+  const threads = {
+    parent: thread('parent', { updatedAt: 1, createdAt: 1 }),
+    c1: thread('c1', { updatedAt: 100, createdAt: 1 }),
+    c2: thread('c2', { updatedAt: 1, createdAt: 100 }),
+  };
+  reset({
+    threads,
+    threadOrder: ['parent', 'c1', 'c2'],
+    prefs: { chatSort: 'created' },
+  });
+  fx.orchestration = {
+    children: {
+      c1: { parentId: 'parent', name: 'one', title: 'One', createdAt: 1, useWorktree: false, harness: 'claude', lastReport: null },
+      c2: { parentId: 'parent', name: 'two', title: 'Two', createdAt: 100, useWorktree: false, harness: 'claude', lastReport: null },
+    },
+    queue: [],
+    deliveries: {},
+    proposals: {},
+  };
+  const { ChildRows } = await import('../src/components/sidebar/ChildRows.tsx');
+  const view = await render(createElement(ChildRows, { parentId: 'parent', activeThread: null, view: 'list', order: 'activity' }));
+  await flush();
+  try {
+    assert.deepEqual(
+      [...view.host.querySelectorAll('.thread-row')].map((row) => row.getAttribute('data-sidebar-chat')),
+      ['c1', 'c2'],
+      'the machine view keeps its newest-first order, not the Date created preference',
+    );
   } finally {
     await view.unmount();
   }

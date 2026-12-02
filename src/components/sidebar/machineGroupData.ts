@@ -2,6 +2,7 @@
 import type { Thread } from '../../store/types';
 import type { HostMachineRow } from '../../lib/hostMachines';
 import type { HostChatIndex, HostChatRow } from '../../lib/native/hostChats';
+import type { NativeIndex } from '../../lib/native/hostNative';
 import { appChatId } from '../../../shared/host/chatIds.mjs';
 import { activityAt } from '../../lib/chatActivity';
 
@@ -13,7 +14,9 @@ export type MachineGroupRow =
   /** `at`: the chat's last activity in ms, the one clock a chat of this Mac's (seconds) and a Host's row (ms) are sorted by */
   | { kind: 'thread'; key: string; thread: Thread; at: number }
   /** `key` is `machineId:chatId`: the same chat id on two machines is two rows. `live`: the machine answers now (a row of an offline machine or a stale list is the last it said). */
-  | { kind: 'remote'; key: string; row: HostChatRow; machineId: string; at: number; live: boolean };
+  | { kind: 'remote'; key: string; row: HostChatRow; machineId: string; at: number; live: boolean }
+  /** a session started outside MoPilot on the machine (flag `hosts.nativeSessions`), read-only; `key` as a remote row's */
+  | { kind: 'native'; key: string; row: HostChatRow; machineId: string; at: number };
 
 export type MachineGroupData = {
   key: string;
@@ -33,6 +36,10 @@ export type MachineGroupData = {
   truncated: boolean;
   /** the group says "No chats": nothing to list, and nothing wrong with the list that the note would say */
   empty: boolean;
+  /** what the machine's Host said it could not list of the sessions started outside MoPilot, in its words, each once */
+  nativeNotes: string[];
+  /** the last read of those sessions failed: the group offers Try again */
+  nativeFailed: boolean;
 };
 
 /** The one line each state of a machine's list asks for; `ready` asks for none. */
@@ -74,6 +81,10 @@ export function machineGroups(o: {
   /** whether the Mac's index has answered at all: before it has, a machine with no chats of this Mac's own is loading, not empty */
   answered: boolean;
   macName: string;
+  /** the sessions started outside MoPilot each machine lists (flag `hosts.nativeSessions`): none while they are not shown */
+  native?: ReadonlyMap<string, NativeIndex>;
+  /** What a note's agent family ('claude', 'acp:opencode') is called, from the app's harness registry; none for a family it does not know. Passed in so this module stays free of the registry's imports. */
+  harnessLabel: (family: string) => string | undefined;
 }): MachineGroupData[] {
   const groups = new Map<string, MachineGroupData>();
   const group = (id: string, name: string, cloud: MachineGroupData['cloud'], dot: MachineGroupData['dot']): MachineGroupData => {
@@ -88,6 +99,8 @@ export function machineGroups(o: {
       loading: false,
       empty: false,
       truncated: false,
+      nativeNotes: [],
+      nativeFailed: false,
     };
     groups.set(id, g);
     return g;
@@ -134,6 +147,7 @@ export function machineGroups(o: {
     g.loading = state === 'loading' && g.rows.length === 0;
     g.truncated = index?.truncated === true;
     failing.set(m.id, state === 'failed' || state === 'unsupported');
+    addNative(g, m.id, o.native?.get(m.id), o.harnessLabel);
   }
 
   const out = [...groups.values()];
@@ -141,9 +155,29 @@ export function machineGroups(o: {
     g.rows.sort((a, b) => b.at - a.at);
     let remote = 0;
     // a chat that runs or waits for a person is never cut, however old: it is the one a person must find
-    const kept = g.rows.filter((r) => r.kind === 'thread' || r.row.state !== 'idle' || ++remote <= GROUP_ROW_CAP);
+    const kept = g.rows.filter((r) => r.kind === 'thread' || (r.kind === 'remote' && r.row.state !== 'idle') || ++remote <= GROUP_ROW_CAP);
     if (kept.length < g.rows.length) Object.assign(g, { rows: kept, truncated: true });
-    g.empty = g.rows.length === 0 && !g.loading && !failing.get(g.id);
+    g.empty = g.rows.length === 0 && !g.loading && !failing.get(g.id) && !g.nativeFailed;
   }
   return out;
+}
+
+/** A machine's native sessions: rows beside its chats (sorted with them), the one note the contract has (an agent not running there, worded with its name and this machine's, not the Host's), and whether the list failed. */
+function addNative(
+  g: MachineGroupData,
+  machineId: string,
+  index: NativeIndex | undefined,
+  harnessLabel: (family: string) => string | undefined,
+) {
+  if (!index) return;
+  for (const row of index.rows) g.rows.push({ kind: 'native', key: `${machineId}:${row.chatId}`, row, machineId, at: row.updatedAt });
+  g.nativeNotes = [
+    ...new Set(
+      (index.notes ?? []).flatMap((n) => {
+        const label = n.reason === 'not_started' ? harnessLabel(n.family) : undefined;
+        return label ? [`${label} isn't running on ${g.name}. Start a ${label} chat there to list its sessions.`] : [];
+      }),
+    ),
+  ];
+  g.nativeFailed = index.state === 'failed';
 }

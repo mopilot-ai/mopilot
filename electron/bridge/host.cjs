@@ -33,6 +33,7 @@ module.exports = {
   signin: call('host:signin'),
   signinViews: call('host:signinViews'),
   signinInput: call('host:signinInput'),
+  signinAddress: call('host:signinAddress'),
   cancelSignin: call('host:signinCancel'),
   onSignin: on('host:signin'),
   // the user's model keys for their machines: shown as their last four characters only

@@ -150,7 +150,11 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
   controller.beforeDispatch = beforeDispatch;
   // a review's findings applied without a click, through the same gate as Auto-fix (and always in a chat Auto-fix monitors)
   attachReviewAutoFix({ live, monitor, blocked, readState, broadcastAll });
-  addHook(controller, 'onFinished', (event) => monitor.afterTurn(event.chatId));
+  addHook(controller, 'onFinished', (event) => monitor.afterTurn(event.chatId, event.completed === true));
+  // a Stop is the user's decision: the follow-up it interrupted waits for Retry instead of running itself again
+  for (const name of ['onStopped', 'onInterrupt']) addHook(controller, name, (/** @type {string} */ chatId) => monitor.wakeStopped(chatId));
+  // the harness went away mid-turn (a provider close or an overload): that turn failed, so the follow-up is still owed
+  addHook(controller, 'onCrash', (/** @type {string} */ chatId) => monitor.afterTurn(chatId, false));
   const validWindow = (event) => {
     if (!execWindows.has(event.sender) || event.sender.isDestroyed()) throw new Error('Unknown app window');
   };

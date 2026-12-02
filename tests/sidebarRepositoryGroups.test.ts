@@ -213,6 +213,11 @@ test('Cloud activity joins the list without changing the chat order previously a
     mergeProjectRows(rows).map((row) => row.key),
     ['cloud:new-task', 'family-head', 'solo', 'cloud:older-task'],
   );
+  // Date created keeps the stable chat rows first; tasks have no creation time and follow, newest activity first
+  assert.deepEqual(
+    mergeProjectRows(rows, 'created').map((row) => row.key),
+    ['family-head', 'solo', 'cloud:new-task', 'cloud:older-task'],
+  );
   assert.equal(cloudActivity({ updated_at: 1700000000000 }), 1700000000);
   assert.equal(cloudActivity({ updated_at: Infinity }), 0);
   assert.equal(cloudActivity({ updated_at: 'unavailable' }), 0);

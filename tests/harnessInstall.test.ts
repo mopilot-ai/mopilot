@@ -33,6 +33,14 @@ test('every supported harness has, on every OS, a command to run or its vendor p
   assert.deepEqual(installLines('acp:goose', 'win32', ALL), []);
 });
 
+test('opencode installs the build that lists its plan models: the 2.x npm package and the v2 installer', () => {
+  // opencode 1.x's ACP session lists only its free models; `opencode-go/*` (a person's OpenCode Go plan) comes with 2.x,
+  // which the vendor publishes as @opencode/cli (its older opencode-ai package stops at 1.19.6) and installs from /v2/install
+  const methods = HARNESS_INSTALL['acp:opencode'].methods;
+  assert.equal(methods.find((m: any) => m.via === 'npm')?.npm, '@opencode/cli');
+  assert.equal(methods.find((m: any) => m.via === 'script')?.command, 'curl -fsSL https://opencode.ai/v2/install | bash');
+});
+
 test('lines follow the OS: macOS-only casks stay off Linux, Windows gets its own commands', () => {
   const via = (kind: string, os: string) => installLines(kind, os, ALL).map((l) => l.via);
   assert.deepEqual(via('codex', 'darwin'), ['script', 'brew', 'npm']);

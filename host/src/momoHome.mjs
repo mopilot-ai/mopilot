@@ -11,6 +11,7 @@ import { SchemaError } from '../../shared/host/schema.mjs';
 import { createEntitlementKeep } from './momoEntitlementKeep.mjs';
 import { MOMO_FEATURE } from '../../shared/host/methods/momo.mjs';
 import { createMomoTurns, settledAs } from './momoTurns.mjs';
+import { replyRow, turnWords, userRow } from './momoRows.mjs';
 import { createMomoKept } from './momoKept.mjs';
 import { adoptRule, resetRule, startRule } from '../../shared/host/momoHomeSafety.mjs';
 import { createHomeSafety } from './momoHomeSafety.mjs';
@@ -432,6 +433,26 @@ export function createMomoHome({
         // the owner's words of that turn are no longer kept (host/src/momoServices/ownerWords.mjs)
         .then(() => home.service('ownerWords')?.settled?.(chatId))
         .catch((error) => report(`MoMo's turn ledger could not settle a turn: ${error.message}`));
+    },
+    /**
+     * The owner's words as a turn of MoMo's main chat starts: one user row under the turn's own id, so the Mac, the phone and a device
+     * that was not open then draw one conversation (a device's own outbox row is replaced by it, never shown twice).
+     * @param {string} chatId @param {any} e the `turnStart` event
+     */
+    turnStarted(chatId, e) {
+      if (!stores || !home.rows || !home.chats?.isMain?.(chatId)) return;
+      const row = userRow(e?.turnId, turnWords(e?.user?.content), now());
+      if (row) home.rows.put(row).catch((error) => report(`MoMo's chat could not keep your message: ${error.message}`));
+    },
+    /**
+     * MoMo's words at the end of a turn of its main chat: the reply, or the harness's failure (a usage limit, a sign-in that ended),
+     * as one row every client draws. A turn with no words of its own (tool calls only) adds no row.
+     * @param {string} chatId @param {{ turnId?: unknown, text?: unknown, error?: unknown } | null | undefined} item the turn's finished assistant item
+     */
+    turnReply(chatId, item) {
+      if (!stores || !home.rows || !home.chats?.isMain?.(chatId)) return;
+      const row = replyRow(item, now());
+      if (row) home.rows.put(row).catch((error) => report(`MoMo's chat could not keep MoMo's reply: ${error.message}`));
     },
     /** What a device asks after a lost connection: the turn as the home kept it, `unknown` when it never saw it. @param {string} turnId */
     async turn(turnId) {

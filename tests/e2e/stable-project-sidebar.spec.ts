@@ -54,11 +54,12 @@ test.describe('saved projects', () => {
     },
   });
 
-  test('archive and Undo preserve project position and chat recency; the last archive drops the project until a chat returns', async ({
+  test('archive and Undo preserve project position and Date created order; the last archive drops the project until a chat returns', async ({
     page,
     harness,
   }) => {
     await orderMenu(page, 'Project order', 'Custom');
+    await orderMenu(page, 'Chat order', 'Date created');
     await expect(chatNames(page, 'taiwan')).toHaveText(['Latest itinerary', 'Older itinerary']);
     await expect(projectNames(page)).toHaveText(['taiwan', 'alpha']);
     await archive(page, 'taiwan', 'Latest itinerary');

@@ -375,3 +375,68 @@ test('Send waits only while the chat’s agent is signed out there and nothing s
     await b.unmount();
   }
 });
+
+test('a browser sign-in that finishes on the machine shows one cause line and an address field instead of a code field; the machine’s reason shows inline, a refusal too, and an accepted address empties it', async () => {
+  owner = 'mini';
+  machines = [machine('signin')];
+  const answers: { accepted: boolean; reason?: string }[] = [
+    { accepted: false, reason: 'That address is not this sign-in’s.' },
+    { accepted: true },
+  ];
+  let boom = false;
+  const fake = fakeNative({
+    host: {
+      signin: async () => view({ link: true, callback: true }),
+      signinAddress: async () => {
+        if (boom) throw new Error('The machine went away.');
+        return answers.shift()!;
+      },
+    },
+  });
+  installNative(fake);
+  const m = await mount(createElement(HostSigninCard, { threadId: 'c1', agent: 'gemini' }));
+  const submit = () => act(async () => $('.host-signin-address').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  const type = async (text: string) => {
+    const input = $('.host-signin-address input') as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await submit();
+    return input;
+  };
+  try {
+    await click(button());
+    assert.equal($('.host-signin-address .host-signin-line')!.textContent, 'Sign-in finishes on mac-mini-test.');
+    assert.equal($('.host-signin-address input')!.getAttribute('aria-label'), 'Paste the address your browser ended on');
+    assert.equal($$('.host-signin-form input').length, 1, 'no second, code field');
+    assert.equal(($('.host-signin-address button') as HTMLButtonElement).textContent, 'Continue');
+    await submit();
+    assert.deepEqual(fake.callsTo('host.signinAddress'), [], 'empty: nothing sent');
+    const input = await type('  http://localhost:1/cb?state=s  ');
+    assert.deepEqual(fake.callsTo('host.signinAddress'), [['mini', 'gemini', 'http://localhost:1/cb?state=s']]);
+    assert.equal($('.host-signin-address [role="alert"]')!.textContent, 'That address is not this sign-in’s.');
+    assert.equal(input.value, '  http://localhost:1/cb?state=s  ', 'a refused address stays to be fixed');
+    await submit();
+    assert.equal($('.host-signin-address [role="alert"]'), null);
+    assert.equal(input.value, '', 'an accepted address empties the field');
+    boom = true;
+    await type('x');
+    assert.match($('.host-signin-address [role="alert"]')!.textContent!, /went away/);
+    boom = false;
+    answers.push({ accepted: false });
+    await type('y');
+    assert.equal($('.host-signin-address [role="alert"]')!.textContent, 'That sign-in has ended. Start it again.');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('wantsAddress: a running sign-in the machine finishes itself, and nothing else', async () => {
+  const { wantsAddress, callbackLine } = await import('../shared/host/signinWords.mjs');
+  assert.equal(wantsAddress(undefined), false);
+  assert.equal(wantsAddress(view({ callback: true })), true);
+  assert.equal(wantsAddress(view({ callback: true, state: 'failed' })), false);
+  assert.equal(wantsAddress(view({ link: true })), false);
+  assert.equal(callbackLine('Mini'), 'Sign-in finishes on Mini.');
+});

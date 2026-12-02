@@ -12,6 +12,7 @@ import { hostModelSelection } from '../../../shared/host/models.mjs';
 import { Check } from '../ui/icons';
 import { MenuList, MenuRow } from '../ui/MenuList';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
+import { useFittedMenuWidth } from './menuFit';
 import { WebLink } from '../ui/WebLink';
 
 /** The line This Mac's menu gives for a model that cannot auto-approve. */
@@ -36,6 +37,7 @@ export function HostPermissionPicker({ threadId, family, hostId }: { threadId: s
   const mode = useHostPermission(threadId, family, hostId);
   // Normalization above restricts mode to the four anchors every first-tier menu contains.
   const cur = rows.find((p) => p.id === mode)!;
+  const { width, narrow } = useFittedMenuWidth(a.anchor, a.open);
   return (
     <>
       <Tooltip label="Change permissions">
@@ -45,7 +47,7 @@ export function HostPermissionPicker({ threadId, family, hostId }: { threadId: s
         </button>
       </Tooltip>
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="top-start">
-        <div className="menu perm-menu" style={{ width: 460 }}>
+        <div className="menu perm-menu" style={{ width }} data-narrow={narrow || undefined}>
           <div className="perm-menu-head">
             <span>{menu.title}</span>
             <WebLink href={menu.learnMore}>Learn more</WebLink>

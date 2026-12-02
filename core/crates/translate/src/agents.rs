@@ -20,20 +20,68 @@ pub struct Agent {
     pub running: Ordered<Object>,
     pub items: Vec<Arc<Object>>,
     pub count: u64,
+    /// The child session a launch started, when the harness works in the background and names it (opencode 2.x).
+    pub child: Option<Text>,
+    /// The launch itself said a child runs (even one it couldn't name): its result is a handle, never the report.
+    pub background: bool,
+    /// The child is still running: the launch's own completion only says it started, so the run stays open until the
+    /// harness or the chat's next turn shows it is done.
+    pub open: bool,
 }
 
 impl Agent {
     pub fn new(turn: TurnId, tc: Object) -> Self {
-        Agent { turn, tc, calls: HashMap::new(), running: Ordered::default(), items: Vec::new(), count: 0 }
+        Agent {
+            turn,
+            tc,
+            calls: HashMap::new(),
+            running: Ordered::default(),
+            items: Vec::new(),
+            count: 0,
+            child: None,
+            background: false,
+            open: false,
+        }
+    }
+
+    /// What the sub-agent last said: its report, for a background launch whose own result was only a handle.
+    pub fn report(&self) -> Value {
+        self.items
+            .iter()
+            .rev()
+            .find(|item| is(item.get("type"), "agentMessage"))
+            .and_then(|item| item.get("text").cloned())
+            .unwrap_or(Value::Null)
     }
 }
 
-/// A tool call that launches a sub-agent: its tool is named so (claude-agent-acp's Task and Agent, Qwen Code's agent), or its
-/// input names a sub-agent type. `toLowerCase` folds as Rust's does on every name that could come out as one of these.
+/// The child session an update belongs to, from opencode 2.x's `_meta`: `{"opencode/child-session":{"id":…}}`. Its
+/// child's updates stream into the parent's session only when the client asks for them (electron/harness/acp/quirkHooks).
+pub fn child_session_of(update: Option<&Object>) -> Option<Text> {
+    let child = at(update.and_then(|update| update.get("_meta")), "opencode/child-session")?;
+    match child {
+        Value::Object(child) => string(child.get("id")).cloned(),
+        _ => None,
+    }
+}
+
+/// A background child's status from the same meta: opencode's `created`, `running`, `completed`, `failed` or
+/// `interrupted`.
+pub fn child_status_of(update: Option<&Object>) -> Option<Text> {
+    let child = at(update.and_then(|update| update.get("_meta")), "opencode/child-session")?;
+    match child {
+        Value::Object(child) => string(child.get("status")).cloned(),
+        _ => None,
+    }
+}
+
+/// A tool call that launches a sub-agent: its tool is named so (claude-agent-acp's Task and Agent, Qwen Code's agent,
+/// opencode 2.x's Subagent, which 1.x called Task), or its input names a sub-agent type. `toLowerCase` folds as Rust's does
+/// on every name that could come out as one of these.
 pub fn is_agent_call(tc: &Object) -> bool {
     let meta = tc.get("_meta");
     let name = given(at(at(meta, "claudeCode"), "toolName")).or(given(at(meta, "toolName"))).or(given(tc.get("name")));
-    if string(name).is_some_and(|name| matches!(name.lossy().to_lowercase().as_str(), "task" | "agent")) {
+    if string(name).is_some_and(|name| matches!(name.lossy().to_lowercase().as_str(), "task" | "agent" | "subagent")) {
         return true;
     }
     string(at(tc.get("rawInput"), "subagent_type")).is_some() && !is(tc.get("kind"), "execute")
@@ -91,7 +139,8 @@ pub fn agent_item(tc: &Object, thread: &Value, agent: &Agent) -> Result<Item, Th
     let input = tc.get("rawInput");
     let prompt = at(input, "prompt").filter(|prompt| matches!(prompt, Value::String(_)));
     let model = at(input, "model").filter(|model| matches!(model, Value::String(_))).cloned().unwrap_or(Value::Null);
-    let running = status == "inProgress";
+    // a background launch says it completed when it started: the run is open while its child is
+    let running = agent.open || status == "inProgress";
     let live = if running { agent.running.values().next_back() } else { None };
     let tool_uses = agent.items.iter().filter(|item| !is(item.get("type"), "agentMessage") && !is(item.get("type"), "reasoning"));
     let run = Object::of([
@@ -120,7 +169,16 @@ pub fn agent_item(tc: &Object, thread: &Value, agent: &Agent) -> Result<Item, Th
         ("tokens", Value::Null),
         ("startedAt", Value::Null),
         ("completedAt", Value::Null),
-        ("report", if running { Value::Null } else { report(tc)? }),
+        (
+            "report",
+            if agent.background {
+                agent.report()
+            } else if running {
+                Value::Null
+            } else {
+                report(tc)?
+            },
+        ),
         ("transcript", Value::text(if agent.items.is_empty() { "summary" } else { "full" })),
     ]);
     let head = Object::of([
@@ -168,6 +226,7 @@ mod tests {
             r#"{"_meta":{"toolName":"agent"}}"#,
             r#"{"name":"Task"}"#,
             r#"{"name":"TASK"}"#,
+            r#"{"name":"subagent","kind":"think","rawInput":{"agent":"explore"}}"#,
             r#"{"rawInput":{"subagent_type":"reviewer"},"kind":"other"}"#,
         ] {
             assert!(is_agent_call(&object(tc)), "{tc}");
@@ -181,6 +240,55 @@ mod tests {
         ] {
             assert!(!is_agent_call(&object(tc)), "{tc}");
         }
+    }
+
+    #[test]
+    fn a_child_session_comes_from_the_metas_id() {
+        let child = |update: &str| child_session_of(parse(update).as_ref().and_then(Value::as_object)).map(|child| child.lossy());
+        assert_eq!(child(r#"{"_meta":{"opencode/child-session":{"id":"c1","parentID":"p"}}}"#), Some("c1".to_string()));
+        for update in [
+            r#"{"_meta":{"opencode/child-session":{}}}"#,
+            r#"{"_meta":{"opencode/child-session":"c"}}"#,
+            r#"{"_meta":{"opencode/child-session":{"id":7}}}"#,
+            r#"{"_meta":{}}"#,
+            "{}",
+        ] {
+            assert_eq!(child(update), None, "{update}");
+        }
+    }
+
+    #[test]
+    fn a_childs_status_comes_from_the_same_meta() {
+        let status = |update: &str| child_status_of(parse(update).as_ref().and_then(Value::as_object)).map(|status| status.lossy());
+        assert_eq!(status(r#"{"_meta":{"opencode/child-session":{"id":"c","status":"completed"}}}"#), Some("completed".to_string()));
+        for update in [r#"{"_meta":{"opencode/child-session":{"id":"c"}}}"#, r#"{"_meta":{"opencode/child-session":"c"}}"#, "{}"] {
+            assert_eq!(status(update), None, "{update}");
+        }
+    }
+
+    #[test]
+    fn a_background_childs_run_stays_open_until_it_is_settled() {
+        let tc = object(r#"{"toolCallId":"a","status":"completed","rawOutput":{"metadata":{"sessionID":"c","status":"running"}}}"#);
+        let mut agent = Agent::new(None, tc.clone());
+        agent.child = Some("c".into());
+        agent.background = true;
+        agent.open = true;
+        let run = run_of(&agent_item(&tc, &Value::text("chat"), &agent).expect("an item"));
+        assert_eq!(run.field("status"), Some(&Value::text("running")));
+        assert_eq!(run.field("report"), Some(&Value::Null));
+        // a handle that names no child is still a background launch: its own text is never the report
+        let mut unnamed = Agent::new(None, tc.clone());
+        unnamed.background = true;
+        unnamed.open = true;
+        let run = run_of(&agent_item(&tc, &Value::text("chat"), &unnamed).expect("an item"));
+        assert_eq!(run.field("report"), Some(&Value::Null));
+        agent.items.push(Arc::new(Object::of([("type", Value::text("agentMessage")), ("text", Value::text("done"))])));
+        let run = run_of(&agent_item(&tc, &Value::text("chat"), &agent).expect("an item"));
+        assert_eq!(run.field("report"), Some(&Value::text("done")));
+        agent.open = false;
+        let run = run_of(&agent_item(&tc, &Value::text("chat"), &agent).expect("an item"));
+        assert_eq!(run.field("status"), Some(&Value::text("completed")));
+        assert_eq!(run.field("report"), Some(&Value::text("done")));
     }
 
     #[test]

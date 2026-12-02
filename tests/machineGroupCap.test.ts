@@ -21,6 +21,7 @@ test('2,000 chats of a machine make GROUP_ROW_CAP rows, the newest, with the gro
     answered: true,
     ownersKnown: true,
     macName: 'This Mac',
+    harnessLabel: () => undefined,
   });
   const g = groups[1];
   assert.equal(g.rows.filter((r) => r.kind === 'remote').length, GROUP_ROW_CAP);
@@ -44,6 +45,7 @@ test('a chat that runs or waits for a person is kept however old it is: the cap 
     answered: true,
     ownersKnown: true,
     macName: 'This Mac',
+    harnessLabel: () => undefined,
   });
   const kept = groups[1].rows.map((r) => (r as any).row.chatId);
   assert.equal(kept.length, GROUP_ROW_CAP + 2);

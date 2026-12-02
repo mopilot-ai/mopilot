@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "core/crates/translate/src/translator.rs": {
+      "maxLines": 890,
+      "reason": "The ACP translator's turn state machine: session/prompt turns, tool and agent items, sub-agent launches that continue in a background child (opencode's child status and child updates), streamed messages, plans and the settle rules, with its unit tests inline (a separate test-only module is absent from the Rust coverage report the PR check reads). It stays one state machine per session; splitting the child bookkeeping out would duplicate its maps, agent state and emit path."
+    }
+  }
+}

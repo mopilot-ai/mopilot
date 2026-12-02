@@ -45,7 +45,7 @@ beforeEach(() => {
   reset({
     threadOrder: [A, B, C],
     threads: { [A]: thread(A, { cwd: first }), [B]: thread(B, { cwd: second }), [C]: thread(C, { cwd: repo }) },
-    prefs: { sidebarFolders: [key(HOST.id, first), key(HOST.id, second)] },
+    prefs: { chatSort: 'updated', sidebarFolders: [key(HOST.id, first), key(HOST.id, second)] },
   });
 });
 

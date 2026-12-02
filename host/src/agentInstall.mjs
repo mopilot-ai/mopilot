@@ -1,12 +1,14 @@
 // Installing a missing agent CLI on this Host: only the vendor's npm package from the app's own install table (shared/harnessInstall.mjs), into a prefix of this Host's own (`<data dir>/tools`, no root), one install at a time, its output reduced to one calm line and an exact error.
 import { spawn as spawnChild } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { ACP_CATALOG } from '../../shared/harnessCatalog.mjs';
 import { HARNESS_INSTALL, installOs } from '../../shared/harnessInstall.mjs';
 import { which as whichOnPath } from './acp.mjs';
 import { isAlive, startedAfterWriting } from './children.mjs';
+import { loginShellPath } from './loginPath.mjs';
 
 /** How long one install may run before it is stopped. */
 export const INSTALL_MS = 10 * 60_000;
@@ -19,6 +21,13 @@ const TAIL_LINES = 40;
 /** What follows `npm install -g ` in the table: a package name, maybe scoped, maybe with a dist-tag or version. Anything else is not run. */
 const SPEC = /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[\w.-]+)?$/;
 const NPM_PREFIX = 'npm install -g ';
+/** A vendor's install script as the table gives it: fetch an https address and hand it to sh or bash, and nothing else. Any other shape is not run. */
+const SCRIPT = /^curl -fsSL (https:\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/[\w.-]+)+) \| (?:ba)?sh$/;
+/** The folder a vendor script puts its CLI in, as the table writes it: only the home folder's `.local/bin`. */
+const BIN_DIR = '~/.local/bin';
+/** The agents whose vendor script this Host runs when they have no npm package: each one's script is vetted as the table gives it (SCRIPT). */
+/** and the one host its script may be fetched from. */
+const SCRIPT_AGENTS = new Map([['antigravity', 'antigravity.google']]);
 
 /** Where this Host's installs go: a prefix of its own, so no root is needed and removing the folder removes them. @param {string} dataDir */
 export const toolsDir = (dataDir) => path.join(dataDir, 'tools');
@@ -33,6 +42,22 @@ export function hostPath(pathEnv, dataDir, execPath = process.execPath) {
   return dirs.join(path.delimiter);
 }
 
+/**
+ * The PATH a serving Host runs with: the login shell's as it is now, then the PATH this Host was started with, then its
+ * own installs (hostPath). A service's unit carries the PATH the shell had when it was installed, but a Host can be started
+ * before that (a Windows task's bare PATH, an ssh session's) or outlive it, and an agent the person installed since then —
+ * opencode's `~/.opencode/bin`, a later nvm, Homebrew — is only in the shell's. The person's own copy therefore comes
+ * before one this Host installed.
+ * @param {{ env: NodeJS.ProcessEnv, dataDir: string, platform?: NodeJS.Platform, shellPath?: typeof loginShellPath }} o
+ * @returns {string}
+ */
+export function servedPath({ env, dataDir, platform = process.platform, shellPath = loginShellPath }) {
+  const dirs = [...shellPath({ env, platform }).split(path.delimiter), ...(env.PATH ?? '').split(path.delimiter)];
+  // where a vendor script (Antigravity's) puts its CLI; the person's own folders still come first
+  if (env.HOME) dirs.push(path.join(env.HOME, '.local', 'bin'));
+  return hostPath([...new Set(dirs.filter(Boolean))].join(path.delimiter), dataDir);
+}
+
 /** The id the install table keys a harness the Host lists under: Claude Code and Codex by name, an ACP agent as `acp:<id>`. @param {string} harness */
 const kindOf = (harness) => (harness === 'claude' || harness === 'codex' ? harness : `acp:${harness}`);
 
@@ -45,19 +70,25 @@ const binsOf = (harness) => (harness === 'claude' || harness === 'codex' ? [harn
 /**
  * What this Host may install for a harness: the vendor's npm package from the install table, for this OS. Null for a harness with no npm line (a vendor that ships only a script or an app), on Windows, or for an id the table does not know.
  * @param {string} harness @param {NodeJS.Platform} [platform]
- * @returns {{ harness: string, name: string, spec: string, bins: string[] } | null}
+ * @returns {{ harness: string, name: string, spec: string, bins: string[], via?: undefined } | { harness: string, name: string, via: 'script', command: string, bins: string[], spec?: undefined } | null}
  */
 export function installRecipe(harness, platform = process.platform) {
   if (typeof harness !== 'string' || installOs(platform) === 'win32') return null;
   const kind = kindOf(harness);
   if (!Object.hasOwn(HARNESS_INSTALL, kind)) return null;
-  const line = HARNESS_INSTALL[kind].methods.find(
-    (/** @type {any} */ m) => m.via === 'npm' && m.os.includes(installOs(platform)) && m.command.startsWith(NPM_PREFIX),
-  );
-  const spec = line?.command.slice(NPM_PREFIX.length);
+  const methods = /** @type {any[]} */ (HARNESS_INSTALL[kind].methods).filter((m) => m.os.includes(installOs(platform)));
   const bins = binsOf(harness);
-  if (!spec || !SPEC.test(spec) || bins.length === 0) return null;
-  return { harness, name: nameOf(harness), spec, bins };
+  const spec = methods.find((m) => m.via === 'npm' && m.command.startsWith(NPM_PREFIX))?.command.slice(NPM_PREFIX.length);
+  if (spec && SPEC.test(spec) && bins.length > 0) return { harness, name: nameOf(harness), spec, bins };
+  // no npm package (Antigravity ships a script and a cask): the vendor's own script, from the table and no one else's, as the local installer runs it
+  const line =
+    !spec &&
+    bins.length > 0 &&
+    SCRIPT_AGENTS.has(harness) &&
+    methods.find(
+      (m) => m.via === 'script' && m.binDir === BIN_DIR && SCRIPT.exec(m.command)?.[1].startsWith(`https://${SCRIPT_AGENTS.get(harness)}/`),
+    );
+  return line ? { harness, name: nameOf(harness), via: /** @type {const} */ ('script'), command: line.command, bins } : null;
 }
 
 /** Output of another machine's tools is shown to the person: tokens, passwords in addresses and auth headers are cut out first. @param {string} line */
@@ -86,6 +117,15 @@ export function npmReason(tail, code) {
   return said || (code === null ? 'npm was stopped before it finished.' : `npm ended with code ${code}.`);
 }
 
+/** The reason a failed vendor script gives, as one line: its own last lines, else its exit code. @param {string[]} tail @param {number | null} code */
+export function scriptReason(tail, code) {
+  const said = tail
+    .filter((l) => /\b(error|failed|could not|couldn't|cannot|denied|not found)\b/i.test(l))
+    .slice(-2)
+    .join(' ');
+  return said || (code === null ? 'The install was stopped before it finished.' : `The install ended with code ${code}.`);
+}
+
 /** @typedef {{ harness: string, state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled', line: string, error: string | null, version: string | null }} Install */
 
 /**
@@ -99,7 +139,8 @@ export function npmReason(tail, code) {
  *   installMs?: number,
  *   versionMs?: number,
  *   killMs?: number,
- * }} o env: the Host's own (its PATH already carries the tools folder, ./agentInstall.mjs hostPath); which/spawnFn/execPath/platform: replaced by tests
+ *   home?: string,
+ * }} o home: where a vendor script puts its CLI (the Host user's own); env: the Host's own (its PATH already carries the tools folder, ./agentInstall.mjs hostPath); which/spawnFn/execPath/platform: replaced by tests
  */
 export function createInstaller({
   dataDir,
@@ -111,6 +152,7 @@ export function createInstaller({
   installMs = INSTALL_MS,
   versionMs = VERSION_MS,
   killMs = KILL_MS,
+  home = os.homedir(),
 }) {
   const prefix = toolsDir(dataDir);
   /** The install under way or waiting for each harness. @type {Map<string, { install: Install, abort: AbortController }>} */
@@ -213,32 +255,84 @@ export function createInstaller({
     }
     fs.rmSync(pidFile, { force: true });
   }
+  /** Where a recipe's binaries land: npm's prefix, or the folder a vendor script writes to (this Host's own home). @param {NonNullable<ReturnType<typeof installRecipe>>} recipe */
+  const binDirOf = (recipe) => (recipe.via === 'script' ? path.join(home, '.local', 'bin') : path.join(prefix, 'bin'));
   /** What a run that did not finish put on the PATH goes again: a binary that does not start must not read as installed. @param {NonNullable<ReturnType<typeof installRecipe>>} recipe */
-  const dropBins = (recipe) => {
-    for (const b of recipe.bins) fs.rmSync(path.join(prefix, 'bin', b), { force: true });
+  const dropBins = (recipe, kept = /** @type {string[]} */ ([])) => {
+    for (const b of recipe.bins.filter((x) => !kept.includes(x))) fs.rmSync(path.join(binDirOf(recipe), b), { force: true });
   };
 
   /** @param {Install} install @param {NonNullable<ReturnType<typeof installRecipe>>} recipe @param {AbortSignal} signal */
   async function run(install, recipe, signal) {
     if (signal.aborted) throw Object.assign(new Error('Install was cancelled.'), { cancelled: true });
-    const npm = npmBin();
-    if (!npm) throw new Error("npm isn't on this machine's PATH. Install Node.js 22 or later with npm, then try again.");
+    const npm = recipe.via === 'script' ? null : npmBin();
+    if (recipe.via !== 'script' && !npm)
+      throw new Error("npm isn't on this machine's PATH. Install Node.js 22 or later with npm, then try again.");
     install.state = 'running';
     install.line = `Installing ${recipe.name}…`;
     fs.mkdirSync(prefix, { recursive: true, mode: 0o700 });
-    await reapOrphan();
+    if (recipe.via !== 'script') await reapOrphan();
+    // a binary that was there before this run is the person's own: a failed run never takes it off
+    const had = recipe.bins.filter((b) => fs.existsSync(path.join(binDirOf(recipe), b)));
     try {
-      await runNpm(install, recipe, signal, npm);
+      await (recipe.via === 'script' ? runScript(install, recipe, signal) : runNpm(install, recipe, signal, /** @type {string} */ (npm)));
     } catch (e) {
-      dropBins(recipe);
+      dropBins(recipe, had);
       throw e;
     }
+  }
+
+  /** The vendor's script, run through sh as the local installer runs it: its output reduced to the line the app shows, then the CLI must start. @param {Install} install @param {NonNullable<ReturnType<typeof installRecipe>> & { via: 'script' }} recipe @param {AbortSignal} signal */
+  async function runScript(install, recipe, signal) {
+    if (signal.aborted) throw Object.assign(new Error('Install was cancelled.'), { cancelled: true });
+    if (!which('curl', runEnv())) throw new Error("curl isn't on this machine's PATH. Install curl, then try again.");
+    /** @type {any} */
+    let result;
+    try {
+      // bash with pipefail where there is one: a download that fails midway must fail the install, not run what arrived
+      const bash = which('bash', runEnv());
+      result = await runProcess(bash ?? '/bin/sh', [...(bash ? ['-o', 'pipefail'] : []), '-c', recipe.command], {
+        signal,
+        ms: installMs,
+        onLine: (line) => (install.line = line),
+      });
+    } catch (e) {
+      if (/** @type {any} */ (e).timedOut) throw new Error('The install ran too long and was stopped.');
+      throw e;
+    }
+    if (result.code !== 0) throw new Error(scriptReason(result.tail, result.code));
+    await checkStarts(install, recipe, signal);
+  }
+
+  /** The new CLI must start here: one that cannot (a missing platform package, a Node too old for it) is not installed. @param {Install} install @param {NonNullable<ReturnType<typeof installRecipe>>} recipe @param {AbortSignal} signal @param {string} [ended] */
+  async function checkStarts(install, recipe, signal, ended = 'The install finished') {
+    const bin = recipe.bins.map((b) => path.join(binDirOf(recipe), b)).find((b) => fs.existsSync(b));
+    if (!bin) throw new Error(`${ended}, but ${recipe.name} has no ${recipe.bins[0]} command to run.`);
+    install.line = `Checking ${recipe.name}…`;
+    const checked = /** @type {any} */ (
+      await runProcess(bin, ['--version'], { signal, ms: versionMs }).catch((e) => {
+        if (e.cancelled) throw e;
+        return { code: null, tail: [e.timedOut ? 'it did not answer in time.' : String(e.message)] };
+      })
+    );
+    if (checked.code !== 0)
+      throw new Error(`${recipe.name} was installed but does not start: ${checked.tail.slice(-2).join(' ') || `code ${checked.code}`}`);
+    install.version = String(checked.tail[0] ?? '').slice(0, 80) || null;
   }
 
   /** @param {Install} install @param {NonNullable<ReturnType<typeof installRecipe>>} recipe @param {AbortSignal} signal @param {string} npm */
   async function runNpm(install, recipe, signal, npm) {
     if (signal.aborted) throw Object.assign(new Error('Install was cancelled.'), { cancelled: true });
-    const args = ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', '--no-update-notifier', recipe.spec];
+    const args = [
+      'install',
+      '--global',
+      '--prefix',
+      prefix,
+      '--no-audit',
+      '--no-fund',
+      '--no-update-notifier',
+      /** @type {string} */ (recipe.spec),
+    ];
     /** @type {any} */
     let result;
     try {
@@ -255,19 +349,7 @@ export function createInstaller({
       fs.rmSync(pidFile, { force: true });
     }
     if (result.code !== 0) throw new Error(npmReason(result.tail, result.code));
-    const bin = recipe.bins.map((b) => path.join(prefix, 'bin', b)).find((b) => fs.existsSync(b));
-    if (!bin) throw new Error(`npm finished, but ${recipe.name} has no ${recipe.bins[0]} command to run.`);
-    // the new CLI must start here: one that cannot (a missing platform package, a Node too old for it) is not installed
-    install.line = `Checking ${recipe.name}…`;
-    const checked = /** @type {any} */ (
-      await runProcess(bin, ['--version'], { signal, ms: versionMs }).catch((e) => {
-        if (e.cancelled) throw e;
-        return { code: null, tail: [e.timedOut ? 'it did not answer in time.' : String(e.message)] };
-      })
-    );
-    if (checked.code !== 0)
-      throw new Error(`${recipe.name} was installed but does not start: ${checked.tail.slice(-2).join(' ') || `code ${checked.code}`}`);
-    install.version = String(checked.tail[0] ?? '').slice(0, 80) || null;
+    await checkStarts(install, recipe, signal, 'npm finished');
   }
 
   return {
@@ -288,7 +370,7 @@ export function createInstaller({
       /** @type {Install} */
       const install = { harness, state: 'queued', line: 'Waiting for another install to finish…', error: null, version: null };
       // already on this machine (the person installed it, or an earlier install did): nothing to run
-      if (recipe.bins.some((b) => which(b, env))) {
+      if (recipe.bins.some((b) => which(b, env) || (recipe.via === 'script' && fs.existsSync(path.join(binDirOf(recipe), b))))) {
         install.state = 'done';
         install.line = '';
         last.set(harness, install);

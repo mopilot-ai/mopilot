@@ -39,7 +39,8 @@ function effortsFor(h: Harness, text: string) {
   return out;
 }
 
-test.use({ harnesses: 'claude' });
+// This test walks the sidebar by last-activity order; the app's Date created default is another test's subject.
+test.use({ harnesses: 'claude', seed: { uiState: { prefs: { chatSort: 'updated', prefsVersion: 5 } } } });
 test('an effort picked in one Claude Code chat leaves another chat on its own', async ({ page, harness }) => {
   await expect(home(page)).toBeVisible();
   await send(page, 'chat A one');

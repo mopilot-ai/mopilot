@@ -159,6 +159,10 @@ fn settle(payload: &[u8]) -> Reply {
     HISTORIES.with(id_of(&input), |held| {
         // a call that can't be read is left out of its turn's end, which ends all the same
         let _ = held.settle(input.get("live"));
+        // a live translator still runs the child; only a stored transcript's open children are settled here
+        if input.get("stream").is_none() {
+            let _ = held.settle_children();
+        }
         for said in lines.filter_map(record_of) {
             held.said(&said);
         }

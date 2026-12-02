@@ -273,3 +273,20 @@ test('opencode: the two agents MoPilot adds come only through its process config
   // build follows the user's own opencode permissions, so it keeps its name
   assert.equal(q.permissionModes.build, undefined);
 });
+
+test('opencode asks for its background sub-agents’ child sessions and maps their notifications', () => {
+  // 2.x reads the opt-in from initialize's clientCapabilities._meta, then sends `opencode/session/child_update` ext
+  // notifications; without them a subagent's page has no transcript (core/crates/translate/src/agents.rs)
+  const q = Q.quirks('opencode');
+  assert.deepEqual(q.clientMeta, { 'opencode/child-session-updates': true });
+  const map = q.extensions['opencode/session/child_update'];
+  const update = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } };
+  assert.deepEqual(map({ type: 'update', update, childSessionId: 'c', parentSessionId: 'p', depth: 1, title: 'capture' }), { update });
+  assert.deepEqual(map({ type: 'status', status: 'completed', childSessionId: 'c', parentSessionId: 'p', depth: 1 }), {
+    update: {
+      sessionUpdate: 'opencode/child_status',
+      status: 'completed',
+      _meta: { 'opencode/child-session': { id: 'c', parentID: 'p', depth: 1, status: 'completed' } },
+    },
+  });
+});

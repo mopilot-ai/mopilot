@@ -123,6 +123,7 @@ test('every Host channel answers cheaply and inertly: the gate, an empty list, n
   assert.equal(handlers.get('host:owner')!({}, 'acp:kimi:u1'), null);
   assert.deepEqual(handlers.get('host:remoteChats')!({}), []);
   assert.deepEqual(handlers.get('host:chatIndex')!(), []);
+  assert.deepEqual(handlers.get('host:nativeIndex')!(), []);
   assert.deepEqual(handlers.get('host:attentions')!({}), {});
   assert.deepEqual(await handlers.get('host:openSideChat')!({}, 'acp:kimi:u1'), { value: null });
   const others = [...handlers].filter(
@@ -131,6 +132,7 @@ test('every Host channel answers cheaply and inertly: the gate, an empty list, n
         'host:access',
         'host:machines',
         'host:chatIndex',
+        'host:nativeIndex',
         'host:owner',
         'host:remoteChats',
         'host:attentions',

@@ -10,6 +10,7 @@ import {
   nativeFamily,
   otherFirstTier,
   pendingBasic,
+  remoteControlScope,
 } from '../src/harness/family.ts';
 import { noteOwner } from '../src/harness/ownership.ts';
 
@@ -52,6 +53,15 @@ test('every family answers every trait, and the first-tier picks come from the t
     ],
   );
   assert.equal(HARNESS_TRAITS.acp.skills, 'commands');
+});
+
+test("Remote Control is the chat's on Claude Code, the computer's on Codex and every basic chat, and nothing for an unknown kind", () => {
+  assert.equal(remoteControlScope('claude'), 'chat');
+  assert.equal(remoteControlScope('codex'), 'computer');
+  // a basic chat has no session URL: MoPilot's relay, which reaches every chat of a paired phone, is the computer's
+  assert.equal(remoteControlScope('acp:kimi'), 'computer');
+  assert.equal(remoteControlScope('terminal:claude' as never), 'chat');
+  assert.equal(remoteControlScope('not-a-harness' as never), 'chat');
 });
 
 test("a kind is the first-tier pick, else the basic harness, else null: never 'acp:null' (#2862)", () => {

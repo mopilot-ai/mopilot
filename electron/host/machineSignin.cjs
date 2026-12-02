@@ -107,6 +107,7 @@ function createMachineSignin({ registry, hostFor, openExternal, onChange, report
     views: signin.views,
     cancel: signin.cancel,
     input: signin.input,
+    address: signin.address,
     /** The machine is leaving the list: its sign-ins end and the machine is told to stop them. Resolves when it has been told, or could not be (null when none was under way); call before the registry drops the record. @param {string} id */
     forget(id) {
       places.delete(id);

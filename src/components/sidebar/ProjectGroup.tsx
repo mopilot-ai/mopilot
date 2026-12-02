@@ -3,6 +3,7 @@ import { activeCloudTask } from '../../store/route';
 import { Fragment, useState, useRef, useEffect } from 'react';
 import { Collapse } from '../ui/Presence';
 import { useStore, set as setState, toast, toastFailure, setPrefs, get as getState } from '../../store/core';
+import { DEFAULT_PREFS } from '../../store/types';
 import { navigate } from '../../store/panes';
 import { archiveThread } from '../../store/actions';
 import { renameProject, setNewChatHostFolder } from '../../store/projects';
@@ -64,13 +65,16 @@ export function ProjectGroup({
   const expanded = !collapsed;
   const required = useRequiredChats(group.threads, activeThread);
   const cloudActive = useStore(activeCloudTask);
-  const manual = useStore((s) => s.prefs.chatSort === 'manual');
+  const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
+  const manual = chatSort === 'manual';
   const order = useStore((s) => s.prefs.chatOrder?.[key]);
   const { machines } = useHostMachines();
   const sharedHost = group.sessionHostId;
   const sharedHostName = sharedHost && (machines.find((machine) => machine.id === sharedHost)?.name ?? sharedHost);
   const entries = projectRows(group.threads, group.cloudTasks);
-  const rows = manual ? sortProjectRows(entries, order ?? group.threads.map((thread) => thread.id)) : mergeProjectRows(entries);
+  const rows = manual
+    ? sortProjectRows(entries, order ?? group.threads.map((thread) => thread.id))
+    : mergeProjectRows(entries, chatSort === 'created' ? 'created' : 'activity');
   const { visible, foot, more } = chatWindow(rows, VISIBLE_PER_PROJECT, revealed, (row) =>
     row.kind === 'chat' ? required.has(row.thread.id) : row.task.id === cloudActive || cloudRunning(row.task),
   );

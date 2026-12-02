@@ -16,7 +16,7 @@ export function useRequiredChats(roots: readonly Thread[], activeThread: string 
   const threads = useStore((s) => s.threads);
   const listed = useStore((s) => s.threadOrder);
   const momo = useStore((s) => s.momoChats);
-  const families = familiesOf(lineage, listed, threads, momo, false);
+  const families = familiesOf(lineage, listed, threads, momo, 'listed');
   const members = roots.flatMap((root) => [
     { thread: root, root: root.id },
     ...(families.descendants.get(root.id) ?? []).map((id) => ({ thread: threads[id], root: root.id })),

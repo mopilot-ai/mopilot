@@ -152,6 +152,11 @@
   display: block;
   white-space: nowrap;
 }
+/* a menu narrowed to a small chat column (composer/menuFit.ts) wraps its descriptions instead of running under a side
+   pane, whose browser page hides while an app menu covers it */
+.perm-menu[data-narrow] .perm-item .menu-desc {
+  white-space: normal;
+}
 .perm-mode-note {
   margin: 0;
   padding: 6px 12px;

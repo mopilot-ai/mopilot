@@ -110,6 +110,11 @@
   opacity: 0.6;
 }
 /* a chat of a machine that does not answer is the last it said */
-.machine-chat-row.not-live {
+.machine-chat-row.not-live,
+.native-session-row.not-live {
   opacity: 0.55;
+}
+/* the line under a group whose sessions started outside MoPilot could not be read, with its Try again */
+.machine-group .native-failed .link-btn {
+  margin-left: 2px;
 }

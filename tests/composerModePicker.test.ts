@@ -2,7 +2,7 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { $, $$, click, fire } from './support/composer-kit.ts';
+import { $, $$, click, fire, setRect } from './support/composer-kit.ts';
 import { all, fx, last, mountComposer, reset, settle, setSessionState, store } from './support/composer-setup.ts';
 
 beforeEach(() => reset());
@@ -252,6 +252,22 @@ test('one menu contains every permission and agent mode; choices retain native v
     }
   } finally {
     await live.unmount();
+  }
+});
+
+test('the ACP permission menu narrows inside a narrow chat column so a side pane page stays visible', async () => {
+  store.set({ newBasic: 'opencode', basicOf: { t1: 'opencode' }, basicHarnesses: [OPENCODE] });
+  const m = await mountComposer({ threadId: null });
+  try {
+    m.host.className = 'thread-composer-area';
+    setRect(m.host, { left: 0, width: 486, height: 400 });
+    setRect(trigger(), { left: 56, top: 300, width: 90, height: 28 });
+    await click(trigger());
+    const menu = $('.perm-menu');
+    assert.equal(menu.style.width, '422px');
+    assert.equal(menu.getAttribute('data-narrow'), 'true');
+  } finally {
+    await m.unmount();
   }
 });
 

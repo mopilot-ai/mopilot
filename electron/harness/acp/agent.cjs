@@ -31,6 +31,18 @@ const INIT_TIMEOUT_MS = 20_000;
 const CLIENT_INFO = { name: 'mopilot', title: 'MoPilot', version: '0' };
 const CLIENT_CAPABILITIES = { fs: { readTextFile: true, writeTextFile: true }, terminal: true, session: { promptSuggestions: {} } };
 
+/**
+ * initialize's clientCapabilities: what this client offers, and the meta this vendor reads (never in a confined chat).
+ * @param {{ isolated?: boolean, forms?: boolean, clientMeta?: object | null }} [o]
+ */
+function clientCapabilities({ isolated = false, forms = false, clientMeta = null } = {}) {
+  return {
+    ...(isolated ? ISOLATED_CAPABILITIES : CLIENT_CAPABILITIES),
+    ...(forms ? { elicitation: { form: {} } } : {}),
+    ...(clientMeta && !isolated ? { _meta: clientMeta } : {}),
+  };
+}
+
 /** What an initialize result declares, flattened. Anything not declared counts as unsupported. */
 function negotiate(init) {
   const a = init?.agentCapabilities ?? {};
@@ -65,8 +77,21 @@ class AcpAgent extends EventEmitter {
    * @param [o.onNotification] (method, params) => void: the agent's notifications
    * @param {boolean} [o.forms] the host can own session-scoped form elicitation
    * @param {boolean} [o.isolated] it runs only chats kept apart from the coding side: told the client has no files or terminal
+   * @param {object | null} [o.clientMeta] what its vendor reads from initialize's clientCapabilities._meta
    */
-  constructor({ harness, command, args = [], env, cwd, spawnFn = spawn, onRequest, onNotification, forms = false, isolated = false }) {
+  constructor({
+    harness,
+    command,
+    args = [],
+    env,
+    cwd,
+    spawnFn = spawn,
+    onRequest,
+    onNotification,
+    forms = false,
+    isolated = false,
+    clientMeta = null,
+  }) {
     super();
     this.harness = harness;
     this.command = command;
@@ -77,6 +102,7 @@ class AcpAgent extends EventEmitter {
     this.onRequest = onRequest;
     this.forms = forms;
     this.isolated = isolated;
+    this.clientMeta = clientMeta;
     this.onNotification = onNotification;
     this.stderr = new StderrTail(2000);
     /** @type {Promise<AcpAgent> | null} the host's entry for this agent once it started (AcpHost.agent) */
@@ -136,10 +162,7 @@ class AcpAgent extends EventEmitter {
       'initialize',
       {
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: {
-          ...(this.isolated ? ISOLATED_CAPABILITIES : CLIENT_CAPABILITIES),
-          ...(this.forms ? { elicitation: { form: {} } } : {}),
-        },
+        clientCapabilities: clientCapabilities({ isolated: this.isolated, forms: this.forms, clientMeta: this.clientMeta }),
         clientInfo: CLIENT_INFO,
       },
       { timeoutMs: INIT_TIMEOUT_MS },
@@ -182,4 +205,4 @@ class AcpAgent extends EventEmitter {
   }
 }
 
-module.exports = { AcpAgent, binStamp, negotiate, spawn, PROTOCOL_VERSION, CLIENT_CAPABILITIES };
+module.exports = { AcpAgent, binStamp, clientCapabilities, negotiate, spawn, PROTOCOL_VERSION, CLIENT_CAPABILITIES };

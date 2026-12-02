@@ -263,6 +263,8 @@ export function createMomoChats({
       /** The chat's id and whether it is a new one. */
       let chatId = '';
       let fresh = false;
+      /** The chats this start replaces: their record tag becomes `previous` too, so a turn in one of them never lands in the current chat. @type {Set<string>} */
+      const replaced = new Set();
       await registry
         .change((r) => {
           const current = Object.entries(r.chats).find(([, c]) => c.kind === 'main' && c.harness === harness);
@@ -275,13 +277,19 @@ export function createMomoChats({
           // the tag is the record's own and is written before anything names the chat: losing the registry never loses it
           sessions.chats.patchMeta(chatId, { [MOMO_META_KEY]: 'main' });
           if (!isMomoMeta(sessions.chats.records.get(chatId)?.meta)) throw new Error('the chat could not be tagged');
-          for (const c of Object.values(r.chats)) if (c.kind === 'main') c.kind = 'previous';
+          for (const [oldId, c] of Object.entries(r.chats)) {
+            if (c.kind !== 'main') continue;
+            c.kind = 'previous';
+            replaced.add(oldId);
+          }
           r.chats[chatId] = { kind: 'main', harness, at: now() };
         })
         .catch((error) => {
           report(`MoMo's chat could not be made: ${error.message}`);
           throw new HostRefusal('momo_chat_not_started', "MoMo's chat could not be set up on this machine, so none was started.");
         });
+      // the record is the tag every reader trusts (`isMain`): the registry alone saying `previous` would leave the old chat drawing into the new one
+      for (const id of replaced) sessions.chats.patchMeta(id, { [MOMO_META_KEY]: 'previous' });
       const id = chatId;
       if (fresh) /** @type {Set<string>} */ (names()).add(id);
       // an existing chat keeps the tag it has; one that lost it has it again

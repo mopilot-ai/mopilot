@@ -2,6 +2,7 @@
 
 import { HostRefusal } from './hostFs.mjs';
 import crypto from 'node:crypto';
+import { prefixUnits } from '../../shared/textPrefix.mjs';
 
 /** How many settled rows the store keeps, newest by when they were written; an open card (a pending approval or question) is never counted or evicted by this. */
 export const ROWS_KEEP = 500;
@@ -11,6 +12,8 @@ export const PENDING_KEEP = 100;
 export const PAGE = 100;
 /** The longest a field of a row built here may be (characters), and the most files a result lists. */
 export const CAPS = { title: 300, summary: 2000, evidence: 2000, checked: 1000, detail: 600, file: 300, files: 50, id: 100, action: 100 };
+/** The most of a turn's words one chat row keeps (characters): a stream every client draws, not an archive of long answers. */
+export const CHAT_WORDS_CAP = 8000;
 
 /** @param {any} v */
 export const rowsShape = (v) => ({
@@ -79,6 +82,56 @@ export function watchRow(notice, key, nameOf) {
       machine: machineOf(String(notice.machineId ?? ''), nameOf),
     },
   };
+}
+
+/** A turn's words as one row keeps them: cut on a whole character, and marked with an ellipsis when the rest did not fit. @param {string} said */
+const clipWords = (said) => (said.length > CHAT_WORDS_CAP ? `${prefixUnits(said, CHAT_WORDS_CAP - 1)}…` : said);
+
+/** The words of a turn's `user` content (its text blocks, never an attachment alone), as one string. @param {unknown} content */
+export const turnWords = (content) =>
+  Array.isArray(content)
+    ? content
+        .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text)
+        .join('')
+    : '';
+
+/**
+ * The owner's words as a row of MoMo's chat, under the turn's own id (a device's outbox row is replaced by it, never shown twice), or
+ * null when the turn said nothing.
+ * @param {unknown} turnId @param {unknown} text @param {number} at
+ */
+export function userRow(turnId, text, at) {
+  const said = String(text ?? '').trim();
+  return said
+    ? {
+        kind: /** @type {const} */ ('user'),
+        id: String(turnId),
+        at,
+        text: clipWords(said),
+        delivery: /** @type {const} */ ('accepted'),
+      }
+    : null;
+}
+
+/**
+ * MoMo's words at the end of a turn of its chat: its reply, or the harness's failure (a usage limit, a sign-in that ended) in its own
+ * words, as a row every client draws; null when the turn had neither.
+ * @param {{ turnId?: unknown, text?: unknown, error?: unknown } | null | undefined} item the turn's finished assistant item @param {number} at
+ */
+export function replyRow(item, at) {
+  const said = String(item?.text ?? '').trim() || String(item?.error ?? '').trim();
+  return said
+    ? {
+        kind: /** @type {const} */ ('assistant'),
+        id: `reply:${String(item?.turnId)}`,
+        at,
+        text: clipWords(said),
+        source: null,
+        whyTold: null,
+        notNeeded: null,
+      }
+    : null;
 }
 
 /**

@@ -6,12 +6,16 @@
 const REPLY_KINDS = new Set(['agent_message_chunk', 'agent_thought_chunk']);
 
 /**
- * The turn a session update belongs to: the one prompting, else (a harness whose replies can come late) the one that last ended.
+ * The turn a session update belongs to: the one prompting, else (a harness that keeps working after it, or whose replies
+ * can come late) the one that last ended.
  * @param {any} q the harness's quirks @param {any} chat @param {any} update
  */
 function turnOf(q, chat, update) {
   if (chat.prompting) return chat.prompting.turnId;
-  return q?.lateReplies && REPLY_KINDS.has(update?.sessionUpdate) && chat.lastTurnId ? chat.lastTurnId : null;
+  if (!chat.lastTurnId) return null;
+  // background work outliving its prompt (opencode's shells and children) is still that turn's, never an unattended harness
+  if (q?.lateWork) return chat.lastTurnId;
+  return q?.lateReplies && REPLY_KINDS.has(update?.sessionUpdate) ? chat.lastTurnId : null;
 }
 
 /** A reply chunk that is the harness's own quota notice is kept on the running prompt, whose end then carries the limit. */

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { $, $$, click, mount } from './support/composer-kit.ts';
+import { $, $$, click, mount, setRect } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 let state: any = {};
 let told: any = null;
@@ -56,6 +56,22 @@ test('each Host family offers exactly four anchors; draft choice never changes t
     }
   }
 });
+test('a machine permission menu narrows inside a narrow chat column so a side pane page stays visible', async () => {
+  reset();
+  const m = await mount(h(HostPermissionPicker, { threadId: 'c', family: 'claude', hostId: 'box' }));
+  try {
+    m.host.className = 'thread-composer-area';
+    setRect(m.host, { left: 0, width: 486, height: 400 });
+    setRect($('[aria-label="Change permissions"]'), { left: 56, top: 300, width: 90, height: 28 });
+    await open();
+    const menu = $('.perm-menu');
+    assert.equal(menu.style.width, '422px');
+    assert.equal(menu.getAttribute('data-narrow'), 'true');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('started chat reads its persisted machine choice or native snapshot and changes only that chat', async () => {
   reset();
   told = 'read-only';

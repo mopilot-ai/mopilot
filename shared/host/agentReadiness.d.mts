@@ -21,7 +21,7 @@ export type HostAgent = {
   sources?: { own: boolean; key: boolean; org: boolean };
   loginsSupported?: boolean;
   planMode?: boolean;
-  loginAccount?: { name?: string; plan?: string };
+  loginAccount?: { name?: string; email?: string; plan?: string };
   models?: import('./models.mjs').MachineModel[];
   logins?: HostLogin[];
 };
@@ -43,10 +43,14 @@ export function agentsOf(
     loginsSupported?: boolean;
     planMode?: true;
     loginAccount?: { name?: string; plan?: string };
+    account?: { name?: string; email?: string; plan?: string };
+    acp?: unknown;
   }[],
   machine: string,
 ): HostAgent[];
 export function installedIds(harnesses: { id: string; detected: boolean }[]): string;
+/** What a Host's advertised ACP modes and options let a client offer: Plan where one is the plan mode. */
+export function modesOf(acp: unknown): { plan: boolean };
 export function loginsOf(raw: unknown): HostLogin[] | undefined;
 
 /** The line under an agent that is not installed: where to install it (`settings` names this Mac's path page, `machine` the machine). */

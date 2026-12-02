@@ -33,7 +33,7 @@ test('sidebar options switch organization, project order, chat order and harness
     await click(menu().querySelector('[data-close]')!);
     return out;
   };
-  assert.deepEqual(await checked(), ['By project', 'Custom', 'Last updated']);
+  assert.deepEqual(await checked(), ['By project', 'Custom', 'Date created']);
   for (const item of [
     'In one list',
     'By project',
@@ -41,6 +41,7 @@ test('sidebar options switch organization, project order, chat order and harness
     'Recent activity',
     'Name',
     'Manual order',
+    'Date created',
     'Last updated',
     'Show harness icons',
   ]) {
@@ -54,6 +55,7 @@ test('sidebar options switch organization, project order, chat order and harness
     { projectSort: 'updated' },
     { projectSort: 'name' },
     { chatSort: 'manual' },
+    { chatSort: 'created' },
     { chatSort: 'updated' },
     { showChatHarness: true },
   ]);
@@ -196,7 +198,12 @@ test('the project actions menu pins, renames, sections, reveals, archives and re
     savedProjects: [project('p1', '/work/p1', 'Proj')],
     threadOrder: ['a', 'b'],
     threads: { a: thread('a', { projectId: 'p1' }), b: thread('b', { projectId: 'p1' }) },
-    prefs: { sidebarFolders: ['/work/empty'], sidebarProjectOrder: ['p1', '/work/empty'], sidebarSections: [{ id: 's1', name: 'Work' }] },
+    prefs: {
+      chatSort: 'updated',
+      sidebarFolders: ['/work/empty'],
+      sidebarProjectOrder: ['p1', '/work/empty'],
+      sidebarSections: [{ id: 's1', name: 'Work' }],
+    },
   });
   const view = await mountSidebar();
   const openMenu = async (name = 'Proj') => {

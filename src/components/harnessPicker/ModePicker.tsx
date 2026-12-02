@@ -8,6 +8,7 @@ import { chooseBasicMode, splitModes, useBasicSelection, type BasicSelection, ty
 import { copy } from '../../harness/copy';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow } from '../ui/MenuList';
+import { useFittedMenuWidth } from '../composer/menuFit';
 import { Bot, Check, Hand } from '../ui/icons';
 import { WebLink } from '../ui/WebLink';
 import { harnessInfo } from '../../harness/registry';
@@ -79,6 +80,7 @@ function AvailableModes({
   const label = basicLabel(id);
   const current = sel.mode!.current;
   const cur = [...permission, ...agent].find((r) => r.id === current);
+  const { width, narrow } = useFittedMenuWidth(a.anchor, a.open);
   const name = cur?.label ?? (current || copy('harness', 'agentModeNone'));
   const why = cur?.permission ? cur.label : copy('harness', 'permissionsSetByMode', { mode: name, label });
   const title = `What ${label} can do`;
@@ -105,7 +107,7 @@ function AvailableModes({
       </Tooltip>
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="top-start">
         {/* the first-tier permission menu's frame (ComposerMenus.tsx PermissionPicker): its width, title and Learn more */}
-        <div className="menu perm-menu acp-mode-menu acp-perm-menu" style={{ width: 460 }}>
+        <div className="menu perm-menu acp-mode-menu acp-perm-menu" style={{ width }} data-narrow={narrow || undefined}>
           <div className="perm-menu-head">
             <span>{title}</span>
             {docs && <WebLink href={docs}>Learn more</WebLink>}

@@ -8,6 +8,6 @@ export function useSidebarNests(id: string, enabled: boolean): boolean {
   // the selector below reads the family view as it is when it runs: this renders the row when who-started-whom changed
   useLineageStamp();
   return useStore(
-    (s) => enabled && !!familiesOf(familyLineageNow(), s.threadOrder, s.threads, s.momoChats, false).descendants.get(id)?.length,
+    (s) => enabled && !!familiesOf(familyLineageNow(), s.threadOrder, s.threads, s.momoChats, 'listed').descendants.get(id)?.length,
   );
 }

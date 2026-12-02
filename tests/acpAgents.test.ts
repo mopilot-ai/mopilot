@@ -1,5 +1,5 @@
-// ACP sub-agents (core/crates/translate, src/session/harness/acpAgents.ts): a Task/Agent tool call becomes a collab agent
-// item with its AgentRun; calls and messages naming it as parent (claude-agent-acp, Qwen meta) become its transcript
+// ACP sub-agents (core/crates/translate, src/session/harness/acpAgents.ts): a Task/Agent/Subagent tool call becomes a collab
+// agent item with its AgentRun; calls and messages naming it as parent (claude-agent-acp, Qwen meta) become its transcript
 // instead of the main turn's items, stream into its agent page, and read back from a replayed chat.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -51,6 +51,226 @@ test('a Task call is a collab agent item: titled by its description, summary tra
   const done = items().at(-1);
   assert.equal(done.item.agent.status, 'completed');
   assert.equal(done.item.agent.report, 'Found it.');
+});
+
+const subagentLaunch = (child = 'ses_child', call = 'oc-1') => ({
+  sessionUpdate: 'tool_call_update',
+  toolCallId: call,
+  status: 'completed',
+  content: [
+    {
+      type: 'content',
+      content: { type: 'text', text: `The subagent is working in the background (sessionID: ${child}).` },
+    },
+  ],
+  rawOutput: { metadata: { sessionID: child, status: 'running' } },
+});
+
+test('a foreground Task’s result is its report even when its metadata names a session', () => {
+  // only opencode's background handle (metadata.status "running") makes a launch a child that outlives it
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'fg-1',
+    title: 'Explore',
+    kind: 'think',
+    status: 'in_progress',
+    rawInput: { description: 'Foreground', prompt: 'p', subagent_type: 'explore' },
+    _meta: { claudeCode: { toolName: 'Task' } },
+  });
+  tr.onUpdate({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'fg-1',
+    status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: 'Found it.' } }],
+    rawOutput: { metadata: { sessionID: 'ses_something', status: 'completed' } },
+  });
+  const item = items().at(-1).item;
+  assert.equal(item.type, 'collabAgentToolCall');
+  assert.equal(item.agent.status, 'completed');
+  assert.equal(item.agent.report, 'Found it.');
+  assert.equal(item.agent.transcript, 'summary');
+});
+
+test('opencode 2.x: a Subagent launch is an agent, and its background handle is not the report', () => {
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'oc-1',
+    name: 'subagent',
+    title: 'subagent',
+    kind: 'think',
+    status: 'pending',
+    rawInput: {},
+  });
+  tr.onUpdate({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'oc-1',
+    status: 'in_progress',
+    rawInput: { agent: 'general', description: 'capture', prompt: 'Reply with the single word: done.' },
+  });
+  tr.onUpdate(subagentLaunch());
+  let item = items().at(-1).item;
+  assert.equal(item.type, 'collabAgentToolCall');
+  assert.equal(item.agent.status, 'running', 'the launch completed, but its child is still running');
+  assert.equal(item.agent.report, null, 'the handle text is not the sub-agent’s report');
+  assert.equal(item.agent.transcript, 'summary');
+});
+
+test('opencode 2.x: the child session’s own updates join the agent, and its status settles it', () => {
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch());
+  // the child's reply streams into the parent with its session meta when the client asked for child updates
+  tr.onUpdate({
+    sessionUpdate: 'agent_message_chunk',
+    messageId: 'msg_child',
+    content: { type: 'text', text: 'done' },
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_parent', depth: 1, title: 'capture' } },
+  });
+  let item = items().at(-1).item;
+  assert.equal(item.agent.status, 'running');
+  assert.equal(item.agent.report, 'done');
+  assert.equal(item.agent.transcript, 'full');
+  assert.deepEqual(
+    item.agentItems.map((i: any) => [i.type, i.text]),
+    [['agentMessage', 'done']],
+  );
+  // the turn's end does not finish a background child: its own status does
+  tr.endTurn('end_turn', null);
+  item = items().at(-1).item;
+  assert.equal(item.agent.status, 'running');
+  tr.onUpdate({
+    sessionUpdate: 'opencode/child_status',
+    status: 'completed',
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_parent', depth: 1, status: 'completed' } },
+  });
+  item = items().at(-1).item;
+  assert.equal(item.agent.status, 'completed');
+  assert.equal(item.agent.report, 'done');
+});
+
+test('opencode 2.x: the child’s own status settles, fails or stops the run', () => {
+  const status = (value: string) => ({
+    sessionUpdate: 'opencode/child_status',
+    status: value,
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_parent', depth: 1, status: value } },
+  });
+  for (const [value, expected] of [
+    ['completed', 'completed'],
+    ['failed', 'failed'],
+    ['interrupted', 'stopped'],
+    ['running', 'running'],
+  ] as const) {
+    const { tr, items } = run();
+    tr.beginTurn('t1');
+    tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+    tr.onUpdate(subagentLaunch());
+    tr.endTurn('end_turn', null);
+    // OpenCode sends the child's status as its own ext notification, after the launch's turn has ended
+    tr.onUpdate(status(value));
+    const item = items().at(-1).item;
+    assert.equal(item.agent.status, expected, value);
+  }
+});
+
+test('opencode 2.x: a settled child that says it is running again shows running', () => {
+  const { tr, items } = run();
+  const status = (value: string) => ({
+    sessionUpdate: 'opencode/child_status',
+    status: value,
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_parent', depth: 1, status: value } },
+  });
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch());
+  tr.onUpdate(status('completed'));
+  assert.equal(items().at(-1).item.agent.status, 'completed');
+  // the child is still working (a later round): its status reopens the run on screen
+  tr.onUpdate(status('running'));
+  assert.equal(items().at(-1).item.agent.status, 'running');
+});
+
+test('opencode 2.x: a background handle that names no child is still not the report', () => {
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate({
+    sessionUpdate: 'tool_call_update',
+    toolCallId: 'oc-1',
+    status: 'completed',
+    content: [{ type: 'content', content: { type: 'text', text: 'The subagent is working in the background.' } }],
+    rawOutput: { metadata: { status: 'running' } },
+  });
+  const item = items().at(-1).item;
+  assert.equal(item.agent.status, 'running');
+  assert.equal(item.agent.report, null);
+});
+
+test('opencode 2.x: a follow-up call for the same child takes its next updates', () => {
+  const { tr, items } = run();
+  const child = (update: any = {}) => ({
+    ...update,
+    _meta: { 'opencode/child-session': { id: 'ses_child', parentID: 'ses_parent', depth: 1, title: 'capture' } },
+  });
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-A', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch('ses_child', 'oc-A'));
+  // a tool call of the child is in flight
+  tr.onUpdate(
+    child({
+      sessionUpdate: 'tool_call',
+      toolCallId: 'ses_child:call_1',
+      title: 'sleep 8',
+      kind: 'execute',
+      status: 'in_progress',
+      rawInput: { command: 'sleep 8' },
+    }),
+  );
+  // the person continues the same child: a second launch names it
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-B', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch('ses_child', 'oc-B'));
+  // its completion belongs to the round that is waiting for it (B), not the earlier round (A)
+  tr.onUpdate(child({ sessionUpdate: 'tool_call_update', toolCallId: 'ses_child:call_1', status: 'completed' }));
+  const b = items().at(-1).item;
+  assert.equal(b.agent.key, 'oc-B');
+  assert.ok(b.agentItems.some((i: any) => i.id === 'ses_child:call_1' && i.status === 'completed'));
+  const a = items()
+    .filter((p) => p.item.type === 'collabAgentToolCall' && p.item.agent.key === 'oc-A')
+    .at(-1).item;
+  assert.equal(a.agent.status, 'completed', 'the earlier round is settled when the next one starts');
+});
+
+test('opencode 2.x: a child still running when its turn ends settles when the next turn starts', () => {
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch());
+  tr.endTurn('end_turn', null);
+  let item = items().at(-1).item;
+  assert.equal(item.agent.status, 'running');
+  // the background result wakes the parent as a new turn; opencode sends no child-done event
+  tr.beginTurn('t2');
+  item = items().at(-1).item;
+  assert.equal(item.agent.status, 'completed');
+  assert.equal(item.agent.report, null);
+});
+
+test('opencode 2.x: a message from the person leaves a child that outlived its turn running', () => {
+  const { tr, items } = run();
+  tr.beginTurn('t1');
+  tr.onUpdate({ sessionUpdate: 'tool_call', toolCallId: 'oc-1', name: 'subagent', kind: 'think', status: 'pending', rawInput: {} });
+  tr.onUpdate(subagentLaunch());
+  tr.endTurn('end_turn', null);
+  // the person sends a new message before the background child answers: it is still running
+  tr.beginTurn('t2', { content: [{ type: 'text', text: 'meanwhile' }] });
+  const item = items()
+    .filter((p) => p.item.type === 'collabAgentToolCall')
+    .at(-1).item;
+  assert.equal(item.agent.status, 'running');
 });
 
 test('calls and messages naming the agent as parent are its transcript, not the main turn', () => {

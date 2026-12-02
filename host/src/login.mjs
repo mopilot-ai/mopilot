@@ -6,6 +6,7 @@ import { probeHarness } from './harnessState.mjs';
 import { proseLinks } from '../../shared/proseLinks.mjs';
 import { stripAnsi } from '../../shared/ansiText.mjs';
 import { OPENED_ENV } from './opener.mjs';
+import { callbackOf, callFor, forwardCallback, listenerIsAgent } from './loginCallback.mjs';
 import { createGitSignInCheck } from './gitSignIn.mjs';
 import { GIT_HOST, GIT_LOGIN, gitDevicePage } from '../../shared/host/gitLogin.mjs';
 
@@ -21,11 +22,22 @@ const NO_REMOTE_CLIPBOARD = '--clipboard=false';
 /** The most links or codes kept for one sign-in. */
 const MAX_RELAYED = 10;
 
-/** @typedef {{ harness: string, state: 'starting' | 'waiting' | 'done' | 'failed' | 'cancelled' | 'expired', methodId: string | null, methods: { id: string, name: string }[], links: string[], codes: string[], error: string | null }} Login */
+/** @typedef {{ harness: string, state: 'starting' | 'waiting' | 'done' | 'failed' | 'cancelled' | 'expired', methodId: string | null, methods: { id: string, name: string }[], links: string[], codes: string[], error: string | null, callback?: { port: number, path: string, state: string }, handedBack?: boolean }} Login callback: where the agent listens for a browser sign-in's redirect on this machine (./loginCallback.mjs) */
 
 /** Add `found` to `list`, once each. @param {string[]} list @param {string[]} found */
 function collect(list, found) {
   for (const item of found) if (!list.includes(item) && list.length < MAX_RELAYED) list.push(item);
+}
+/** The process each browser sign-in's agent runs as, so the listener a link names can be checked to be its own. @type {WeakMap<object, number | null>} */
+const agentPids = new WeakMap();
+/** A sign-in link that names a loopback redirect says where the agent listens for the way back (the first one counts). @param {Login} login */
+function noteCallback(login) {
+  // only an ACP agent's browser sign-in: a vendor CLI that waits for a pasted line (Claude Code, Codex) takes an address there as it takes any line
+  if (login.callback || Object.hasOwn(CLI_LOGINS, login.harness)) return;
+  for (const link of login.links) {
+    const callback = callbackOf(link);
+    if (callback) return void (login.callback = callback);
+  }
 }
 /** The device codes a line shows. @param {string} line */
 const codesIn = (line) => line.match(CODE_PATTERN) ?? [];
@@ -72,6 +84,7 @@ export const loginEnv = (env) => ({ ...env, BROWSER: env[OPENED_ENV] && env.BROW
  *   opened?: { take: () => string[] },
  *   gitSignInCheck?: ReturnType<typeof createGitSignInCheck>,
  *   retire?: typeof retireGroup,
+ *   callbackDeps?: { forward?: typeof forwardCallback, owns?: typeof listenerIsAgent },
  * }} o env/which/spawnFn/probe: where the CLIs are found, how they start, and how a finished sign-in is checked (tests replace them); families: told of a sign-out, so a process that holds the old login in memory (Codex's app-server, a Claude Code CLI) lets it go; opened: the links the Host's opener recorded (./opener.mjs), relayed while a sign-in waits
  */
 export function createLogin({
@@ -86,6 +99,7 @@ export function createLogin({
   logoutMs = LOGOUT_MS,
   opened = { take: () => [] },
   gitSignInCheck = createGitSignInCheck(),
+  callbackDeps = {},
   retire = retireGroup,
 }) {
   const host = runtime.host;
@@ -98,12 +112,14 @@ export function createLogin({
   async function run(login, signal, wanted) {
     const own = !processesOf(host, login.harness).length;
     const agent = await host.agentForLogin(login.harness);
+    agentPids.set(login, agent.pid ?? null);
     // a link is read from whole lines: a chunk can end in the middle of one
     let partial = '';
     const read = (/** @type {string} */ raw) => {
       const line = plainLine(raw);
       collect(login.links, proseLinks(line));
       collect(login.codes, codesIn(line));
+      noteCallback(login);
     };
     const onStderr = (/** @type {string} */ text) => {
       const lines = (partial + text).split('\n');
@@ -316,6 +332,7 @@ export function createLogin({
           const line = plainLine(raw);
           collect(login.links, proseLinks(line));
           collect(login.codes, codesIn(line));
+          noteCallback(login);
         }
       };
       const relay = setInterval(relayOpened, RELAY_MS);
@@ -368,6 +385,34 @@ export function createLogin({
       if (!child || child.stdin.destroyed || !line) return false;
       child.stdin.write(`${line}\n`);
       return true;
+    },
+    /**
+     * What the person handed back for the sign-in under way: the address their browser was sent to after a browser sign-in (given to the agent's own listener on this machine, ./loginCallback.mjs), else a line for the CLI that waits for one (`input`). `reason` says in words why an address was not taken.
+     * @param {string} harness @param {string} text
+     * @returns {Promise<{ accepted: boolean, reason?: string }>}
+     */
+    async submit(harness, text) {
+      const login = running.get(harness)?.login ?? last.get(harness);
+      if (!login?.callback || !/^https?:\/\//i.test(String(text).trim())) return { accepted: this.input(harness, text) };
+      if (login.state !== 'waiting') return { accepted: false, reason: 'This sign-in is not waiting. Start it again.' };
+      const call = callFor(login.callback, String(text));
+      if ('reason' in call) return { accepted: false, reason: call.reason };
+      // a redirect is handed over once: a second address, or one racing the first, is refused until the first is known not to have been taken
+      if (login.handedBack) return { accepted: false, reason: 'The address was already handed over. Wait for the sign-in to finish.' };
+      login.handedBack = true;
+      let outcome = /** @type {Awaited<ReturnType<typeof forwardCallback>>} */ ('down');
+      try {
+        // only the agent's own listener is called: a port some other process holds is not this sign-in's
+        if (!(await (callbackDeps.owns ?? listenerIsAgent)({ port: login.callback.port, pid: agentPids.get(login) }))) outcome = 'down';
+        else outcome = await (callbackDeps.forward ?? forwardCallback)(login.callback, call.path);
+      } finally {
+        // handed over again only when it is known not to have arrived or been taken: one that may have reached the agent is not sent twice
+        if (outcome === 'refused' || outcome === 'down') login.handedBack = false;
+      }
+      if (outcome === 'taken') return { accepted: true };
+      if (outcome === 'unknown')
+        return { accepted: false, reason: 'The agent has not answered yet. Wait for the sign-in to finish, or start it again.' };
+      return { accepted: false, reason: 'The agent on this machine did not take it. The sign-in may have timed out: start it again.' };
     },
     /**
      * Sign the harness out on this machine with its own CLI (a sign-in under way is cancelled first), then ask the CLI whether it still is.

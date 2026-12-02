@@ -6,10 +6,12 @@ import { pluralize } from './format';
 /** What the PR monitor knows of a chat's tracked PR (electron/session/prMonitor.cjs), as far as the inbox reads it. */
 export interface InboxMonitor {
   autoFix: boolean;
-  /** auto-fix stopped after its tries */
+  /** auto-fix, or a requested follow-up, stopped after its tries */
   limited: boolean;
   /** an auto-fix or continuation may not have reached the chat */
   uncertain: boolean;
+  /** the chat tracks a requested follow-up, whose tries are its own rather than Auto-fix's */
+  continuation?: unknown;
 }
 
 /** One PR of the family with what the window knows of it and of the chat it belongs to. */
@@ -127,7 +129,12 @@ export function classify(src: InboxSource, since: number | null): InboxRow | nul
   if (pr?.state === 'merged')
     return since === null || (pr.mergedAt !== undefined && pr.mergedAt >= since) ? row('landed', 'landed', 'Merged') : null;
   if (src.asking) return row('needs', 'asks', src.ask?.text ?? 'Waiting for your answer or approval');
-  if (src.monitor?.limited) return row('moving', 'stuck', 'Auto-fix stopped after several tries');
+  if (src.monitor?.limited)
+    return row(
+      'moving',
+      'stuck',
+      src.monitor.continuation ? 'PR follow-up stopped after several tries' : 'Auto-fix stopped after several tries',
+    );
   if (src.monitor?.uncertain) return row('moving', 'stuck', 'Auto-fix may not have reached the session');
   const d = pr?.details;
   if (!pr || pr.state === 'unknown' || !d) return row('moving', 'unknown', 'Status unavailable');

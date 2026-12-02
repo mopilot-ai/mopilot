@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/acpFormsUI.test.ts": {
+      "maxLines": 544,
+      "reason": "One component's suite for the ACP form card: draft retention, delivery recovery, validation and numeric precision, choice rendering, radio keyboard behavior, required and descriptive accessibility wiring all share a single mocked session/IPC harness and the same card mount helpers; splitting them would duplicate that harness and couple the halves that must be edited together."
+    }
+  }
+}

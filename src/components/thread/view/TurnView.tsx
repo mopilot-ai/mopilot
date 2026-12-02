@@ -90,6 +90,7 @@ export const TurnView = memo(function TurnView({
   dockedQuestion,
   narration,
   runningCalls: calls,
+  foreign = false,
 }: {
   turn: TurnState;
   cwd: string;
@@ -107,6 +108,8 @@ export const TurnView = memo(function TurnView({
   narration?: NarrationContext;
   /** the tool calls whose background task still runs in this chat */
   runningCalls: ReadonlySet<string>;
+  /** a session MoPilot does not run (started outside it, NativeSessionView): nothing in it edits, rates or forks */
+  foreign?: boolean;
 }) {
   const auth = useAuthRecovery(threadId, turn.error?.message);
   // MoMo's chat with the shell on: a reply is drawn whole, once it is complete, never token by token
@@ -241,7 +244,7 @@ export const TurnView = memo(function TurnView({
               threadId={threadId}
               turnId={turn.id}
               userIndex={userIndexes.get(u.id)!}
-              canEdit={isLast && !running}
+              canEdit={isLast && !running && !foreign}
             />
           )}
         </Enter>
@@ -423,6 +426,7 @@ export const TurnView = memo(function TurnView({
           turnId={turn.id}
           startedAt={turn.startedAt}
           completedAt={turn.completedAt}
+          copyOnly={foreign}
         />
       )}
       {isLast && !running && !readOnly && <RoutineOffer chatId={threadId} />}

@@ -1,7 +1,7 @@
 // src/lib/chatActivity.ts: a chat's last activity (the sidebar's order) and the store change that records it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityAt, byActivity, isChatOutput, touched, withChatRewinds } from '../src/lib/chatActivity.ts';
+import { activityAt, byActivity, byCreated, isChatOutput, touched, withChatRewinds } from '../src/lib/chatActivity.ts';
 
 test("a chat's activity is the later of its harness's last write and the last activity seen here", () => {
   // Codex moves recencyAt only when the user starts a turn; the agent's output after it moves updatedAt
@@ -19,6 +19,36 @@ test("a chat's activity is the later of its harness's last write and the last ac
     chats.sort(byActivity).map((c) => c.id),
     ['answered', 'sent-to', 'idle'],
   );
+});
+
+test('date created is newest first whatever happened since; a same-second tie uses the stable id', () => {
+  const chats = [
+    { id: 'old-active', createdAt: 100, updatedAt: 900 },
+    { id: 'new-idle', createdAt: 900, updatedAt: 100 },
+    { id: 'same-b', createdAt: 500, updatedAt: 1 },
+    { id: 'same-a', createdAt: 500, updatedAt: 2 },
+  ];
+  assert.deepEqual(
+    [...chats].sort(byCreated).map((c) => c.id),
+    ['new-idle', 'same-b', 'same-a', 'old-active'],
+    'same-a and same-b were created in the same second: the greater id leads, wherever the stored order starts',
+  );
+  // a Codex UUIDv7 made later in the same second is greater, so it leads without depending on threadOrder
+  assert.deepEqual(
+    [
+      { id: '019b0000-0000-7000-8000-000000000001', createdAt: 100 },
+      { id: '019b0000-0000-7000-8000-000000000002', createdAt: 100 },
+    ]
+      .sort(byCreated)
+      .map((c) => c.id),
+    ['019b0000-0000-7000-8000-000000000002', '019b0000-0000-7000-8000-000000000001'],
+  );
+  // the same rows by activity move whenever an agent works; that is the churn Date created avoids
+  assert.deepEqual(
+    [...chats].sort(byActivity).map((c) => c.id),
+    ['old-active', 'new-idle', 'same-a', 'same-b'],
+  );
+  assert.equal(byCreated(chats[0], chats[0]), 0, 'one row never moves against itself');
 });
 
 test('an item boundary requires output, excluding synthetic notes and output polling', () => {

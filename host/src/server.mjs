@@ -234,8 +234,7 @@ async function answer(req, runtime, login, updater, runningVersion, dirs, pairin
     if (runtime && req.method === 'send') return { result: await runtime.send(req.params ?? {}) };
     if (login && req.method === 'login') return { result: login.start(req.params ?? {}) };
     if (login && req.method === 'loginStatus') return { result: login.status(req.params?.harness) };
-    if (login && req.method === 'loginInput')
-      return { result: { accepted: login.input(req.params?.harness, String(req.params?.text ?? '')) } };
+    if (login && req.method === 'loginInput') return { result: await login.submit(req.params?.harness, String(req.params?.text ?? '')) };
     if (login && req.method === 'loginCancel') return { result: login.cancel(req.params?.harness) };
     if (runtime && req.method === 'permit') return { result: runtime.permit(req.params ?? {}) };
     if (runtime && req.method === 'turn') return { result: runtime.turn(req.params?.turnId) };

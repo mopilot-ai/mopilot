@@ -155,6 +155,37 @@ test('a typed code reaches the machine through the shared connection', async (t)
   );
 });
 
+test('a browser sign-in that finishes on the machine says so, and the address the browser ended on reaches it with the reason it was not taken', async (t) => {
+  const w = world(t);
+  const sent: any[] = [];
+  w.net.handlers['host.login'] = () => ({ state: 'waiting' });
+  w.net.handlers['host.loginStatus'] = () => ({
+    state: 'waiting',
+    links: ['https://login.test/x'],
+    codes: [],
+    callback: { port: 1, path: '/cb', state: 's' },
+  });
+  w.net.handlers['host.loginInput'] = (p) => (sent.push(p), { accepted: false, reason: 'x'.repeat(400) });
+  assert.deepEqual(await w.m.signInAddress('ssh:box', 'gemini', 'http://localhost:1/cb'), {
+    accepted: false,
+    reason: 'This sign-in is not waiting. Start it again.',
+  });
+  w.m.signIn('ssh:box', 'gemini');
+  await settle();
+  assert.equal(w.views.at(-1).callback, true);
+  const answer = await w.m.signInAddress('ssh:box', 'gemini', 'http://localhost:1/cb');
+  assert.equal(answer.accepted, false);
+  assert.equal(answer.reason!.length, 300);
+  assert.deepEqual(sent, [{ harness: 'gemini', text: 'http://localhost:1/cb' }]);
+  w.net.handlers['host.loginInput'] = () => ({ accepted: true });
+  assert.deepEqual(await w.m.signInAddress('ssh:box', 'gemini', 'http://localhost:1/cb'), { accepted: true });
+  w.set(false);
+  assert.throws(
+    () => w.m.signInAddress('ssh:box', 'gemini', 'x'),
+    (e: any) => e.code === 'not_allowed',
+  );
+});
+
 test('cancel stops the sign-in on the machine; a second sign-in joins the one under way', async (t) => {
   const w = world(t);
   const logins: string[] = [];
@@ -212,6 +243,7 @@ test('IPC: sign-in and cancel are handlers that return values or errors, and mai
     signInViews: () => [{ hostId: 'ssh:a', harness: 'git:github.com', state: 'waiting' }],
     cancelSignIn: (id: string, harness: string) => id + harness,
     signInInput: (id: string, harness: string, text: string) => `${id}|${harness}|${text}`,
+    signInAddress: (id: string, harness: string, text: string) => ({ accepted: true, reason: `${id}|${harness}|${text}` }),
   };
   const broadcasts: any[] = [];
   const opened: string[] = [];
@@ -234,12 +266,16 @@ test('IPC: sign-in and cancel are handlers that return values or errors, and mai
   assert.deepEqual(await call('host:signinCancel'), { value: '' });
   assert.deepEqual(await call('host:signinInput', 'ssh:a', 'gemini', 'abc'), { value: 'ssh:a|gemini|abc' });
   assert.deepEqual(await call('host:signinInput'), { value: '||' });
+  assert.deepEqual(await call('host:signinAddress', 'ssh:a', 'agy', 'http://x'), {
+    value: { accepted: true, reason: 'ssh:a|agy|http://x' },
+  });
+  assert.deepEqual(await call('host:signinAddress'), { value: { accepted: true, reason: '||' } });
   await opts.openExternal('https://login.test/x');
   opts.onSignin({ state: 'waiting' });
   assert.deepEqual(opened, ['https://login.test/x']);
   assert.deepEqual(broadcasts, [['host:signin', { state: 'waiting' }]]);
   allowed = false;
-  for (const c of ['host:signin', 'host:signinCancel', 'host:signinInput', 'host:signinViews'])
+  for (const c of ['host:signin', 'host:signinCancel', 'host:signinInput', 'host:signinAddress', 'host:signinViews'])
     assert.equal((await call(c, 'a', 'b')).error.code, 'not_allowed');
 });
 

@@ -20,6 +20,7 @@ function build(o: Partial<Parameters<typeof machineGroups>[0]> = {}) {
     answered: true,
     ownersKnown: true,
     macName: 'This Mac',
+    harnessLabel: (family) => ({ codex: 'Codex', claude: 'Claude Code', 'acp:opencode': 'opencode' })[family],
     ...o,
   });
 }
@@ -192,4 +193,49 @@ test('a chat deleted or archived here does not come back from the machine that s
     groups[1].rows.map((r) => r.key),
     ['a:claude:kept'],
   );
+});
+
+test('native sessions (flag hosts.nativeSessions): rows of their machine by activity, notes once, a failed list is not "No chats"', () => {
+  const [, a, b] = build({
+    machines: [machine('a'), machine('b')],
+    indexed: new Map([['a', index('a', 'ready', [row('c1', 30)])]]),
+    native: new Map([
+      [
+        'a',
+        {
+          ...index('a', 'ready', [row('native:claude:s1', 40), row('native:codex:t1', 10)]),
+          notes: [
+            { family: 'codex', reason: 'not_started', words: 'The Host says: Codex is off on this Host.' },
+            { family: 'codex', reason: 'not_started', words: 'again' },
+            { family: 'codex', reason: 'other', words: 'The Host says: 3 sessions were not reached.' },
+            { family: 'claude', reason: 'not_started', words: 'The Host says: Claude is off.' },
+            { family: 'acp:opencode', reason: 'not_started', words: 'an ACP agent is named by the registry' },
+            { family: 'mystery', reason: 'not_started', words: 'a family with no display name shows nothing' },
+          ],
+        },
+      ],
+      ['b', index('b', 'failed')],
+    ]),
+  });
+  assert.deepEqual(
+    a.rows.map((r) => [r.kind, r.key]),
+    [
+      ['native', 'a:native:claude:s1'],
+      ['remote', 'a:c1'],
+      ['native', 'a:native:codex:t1'],
+    ],
+  );
+  assert.deepEqual(
+    a.nativeNotes,
+    [
+      `Codex isn't running on ${a.name}. Start a Codex chat there to list its sessions.`,
+      `Claude Code isn't running on ${a.name}. Start a Claude Code chat there to list its sessions.`,
+      `opencode isn't running on ${a.name}. Start a opencode chat there to list its sessions.`,
+    ],
+    "each agent's own name (from the note's family) and the machine's, once; the Host's words, other reasons and an unnamed family are not shown",
+  );
+  assert.equal(a.nativeFailed, false);
+  assert.equal(b.nativeFailed, true);
+  assert.equal(b.empty, false, 'the failure says what is wrong instead of "No chats"');
+  assert.deepEqual(build({ machines: [machine('a')] })[1].nativeNotes, [], 'none shown: nothing of them');
 });

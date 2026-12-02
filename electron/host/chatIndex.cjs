@@ -66,6 +66,13 @@ function rowOf(r) {
   };
 }
 
+/** What a list's first page says it could not list (`native.notes`, shared/host/nativeChats.mjs): each note's family, reason and the Host's words, cut; at most four. @param {any} page */
+const notesOf = (page) =>
+  (Array.isArray(page?.native?.notes) ? page.native.notes : [])
+    .filter((/** @type {any} */ n) => n && typeof n.words === 'string' && n.words)
+    .slice(0, 4)
+    .map((/** @type {any} */ n) => ({ family: text(n.family, 20), reason: text(n.reason, 40), words: text(n.words, 300) }));
+
 /** @param {string} message @param {string} code */
 const refusal = (message, code) => Object.assign(new Error(message), { code });
 
@@ -78,6 +85,10 @@ const refusal = (message, code) => Object.assign(new Error(message), { code });
  * @param {(error: unknown) => void} [o.report]
  * @param {number} [o.maxRows]
  * @param {number} [o.pageSize]
+ * @param {object} [o.listParams] what every `host.chats` page asks besides its place (a list of native sessions: `{ origin: 'native' }`)
+ * @param {object} [o.watchParams] what `host.chats.watch` asks (none: the Host's own chats)
+ * @param {string[]} [o.needs] features the Host must offer besides the chat list, else it counts as one that cannot list
+ * @param {(row: NonNullable<ReturnType<typeof rowOf>>) => boolean} [o.keep] the rows this index holds, of all a page or event names
  */
 function createChatIndex({
   open,
@@ -87,8 +98,12 @@ function createChatIndex({
   report = () => undefined,
   maxRows = MAX_ROWS,
   pageSize = PAGE,
+  listParams = {},
+  watchParams,
+  needs = [],
+  keep = () => true,
 }) {
-  /** @typedef {{ state: 'loading' | 'ready' | 'partial' | 'failed' | 'stale' | 'unsupported', rows: Map<string, NonNullable<ReturnType<typeof rowOf>>>, truncated: boolean, run: number, session: { close: () => void } | null, tries: number, timer: any, generation: string, baseline: number, pin: string, okAt: number, notices: number[] }} Entry */
+  /** @typedef {{ state: 'loading' | 'ready' | 'partial' | 'failed' | 'stale' | 'unsupported', rows: Map<string, NonNullable<ReturnType<typeof rowOf>>>, truncated: boolean, run: number, session: { close: () => void } | null, tries: number, timer: any, generation: string, baseline: number, pin: string, okAt: number, notices: number[], notes: ReturnType<typeof notesOf> }} Entry */
   /** @type {Map<string, Entry>} */
   const entries = new Map();
   let disposed = false;
@@ -149,7 +164,7 @@ function createChatIndex({
   function apply(e, ev) {
     if (ev.op === 'remove') return { dirty: typeof ev.chatId === 'string' && e.rows.delete(ev.chatId), row: null, held: false };
     const row = ev.op === 'upsert' ? rowOf(ev.chat) : null;
-    if (!row) return { dirty: false, row: null, held: false };
+    if (!row || !keep(row)) return { dirty: false, row: null, held: false };
     const held = e.rows.get(row.chatId);
     if (held && row.rev <= held.rev) return { dirty: false, row: null, held: true };
     hold(e, row);
@@ -235,9 +250,10 @@ function createChatIndex({
       // a Host answers the versioned methods only after hello (and a Host without the chat list or its events refuses with feature_missing)
       const agreed = await sayHello({ call: (method, params) => ask(session, method, params) }, 'host.chats.watch');
       if (!live()) return;
-      if (!agreed.features.includes('chatList')) throw refusal('That Host cannot list its chats. Update it.', 'feature_missing');
+      if (!['chatList', ...needs].every((f) => agreed.features.includes(f)))
+        throw refusal('That Host cannot list its chats. Update it.', 'feature_missing');
       const paging = agreed.features.includes('chatPaging');
-      const watched = await ask(session, 'host.chats.watch');
+      const watched = await (watchParams ? ask(session, 'host.chats.watch', watchParams) : ask(session, 'host.chats.watch'));
       if (!live()) return;
       const generation = text(watched?.generation, 80);
       if (!generation) throw refusal('The machine did not say which run of its Host this is.', 'bad_answer');
@@ -248,16 +264,19 @@ function createChatIndex({
       let cursor;
       let incomplete = false;
       let truncated = false;
+      /** @type {ReturnType<typeof notesOf>} */
+      let notes = [];
       for (let pages = 0; ; pages++) {
         if (pages >= maxPages) throw refusal('The machine’s chat list does not end.', 'bad_answer');
-        const page = await ask(session, 'host.chats', { limit: pageSize, ...(paging && cursor ? { cursor } : {}) });
+        const page = await ask(session, 'host.chats', { ...listParams, limit: pageSize, ...(paging && cursor ? { cursor } : {}) });
         if (!live()) return;
         if (text(page?.generation, 80) !== generation) return retry(id, e, 'loading');
         if (pages === 0) e.baseline = whole(page?.at);
         incomplete ||= page?.incomplete === true;
+        if (pages === 0) notes = notesOf(page);
         for (const r of Array.isArray(page?.chats) ? page.chats : []) {
           const row = rowOf(r);
-          if (row) fresh.set(row.chatId, row);
+          if (row && keep(row)) fresh.set(row.chatId, row);
         }
         // a Host that has not offered paging shows its newest page only, and is never sent a cursor
         cursor = paging && typeof page?.next === 'string' && page.next ? page.next : undefined;
@@ -277,6 +296,7 @@ function createChatIndex({
         truncated = true;
       } else e.rows = fresh;
       e.truncated = truncated;
+      e.notes = notes;
       const queued = buffer;
       buffer = null;
       e.state = incomplete ? 'partial' : 'ready';
@@ -332,6 +352,7 @@ function createChatIndex({
           pin: m.pin ?? '',
           okAt: 0,
           notices: [],
+          notes: [],
         };
         entries.set(m.id, e);
       } else if (e.state === 'unsupported') continue;
@@ -345,13 +366,21 @@ function createChatIndex({
 
   return {
     sync,
-    /** Every machine's index: its state and its rows, newest activity first. */
+    /** Reads a machine's list again now, when its last read failed (a person's Try again): the waits before it start over. @param {string} id */
+    again(id) {
+      const e = entries.get(id);
+      if (disposed || e?.state !== 'failed') return;
+      e.tries = 0;
+      void start(id);
+    },
+    /** Every machine's index: its state and its rows, newest activity first, and what its Host said it could not list (`notes`, when it said anything). */
     snapshot: () =>
       [...entries].map(([machineId, e]) => ({
         machineId,
         state: e.state,
         truncated: e.truncated,
         rows: [...e.rows.values()].sort((a, b) => b.updatedAt - a.updatedAt || a.chatId.localeCompare(b.chatId)),
+        ...(e.notes.length ? { notes: e.notes } : {}),
       })),
     dispose() {
       disposed = true;

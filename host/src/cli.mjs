@@ -16,7 +16,7 @@ import { pairCommand, resetApprovalCommand } from './pairingCommands.mjs';
 import { uninstallCommand } from './uninstallCommand.mjs';
 import { createPorts } from './ports.mjs';
 import { createLogin } from './login.mjs';
-import { createInstaller, hostPath } from './agentInstall.mjs';
+import { createInstaller, servedPath } from './agentInstall.mjs';
 import { createHostTools } from './tools.mjs';
 import { createPairing } from './pairing.mjs';
 import { activeCli, createUpdater, hasUpdateKey, markHealthy, stageUpdate, updateFacts, updateKeysOf, writeUpdateKey } from './update.mjs';
@@ -39,6 +39,7 @@ import { enroll } from './relayEnroll.mjs';
 import { enrollCommand } from './enrollCommand.mjs';
 import { createClaudeFamily } from './claudeFamily.mjs';
 import { nativeSessionsFor } from './nativeWiring.mjs';
+import { acpNative } from './native/acpSqlite.mjs';
 import { createCredentialLeases } from './credentialLease.mjs';
 import { createOwnCredentials } from './ownCredentials.mjs';
 import { createOrgKeyHelper } from './orgKeyHelper.mjs';
@@ -87,7 +88,7 @@ function parse(argv) {
 }
 /**
  * @param {string[]} argv
- * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, runService?: typeof runCommand, wsl?: boolean, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown } }} [io]
+ * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, shellPath?: typeof import('./loginPath.mjs').loginShellPath, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, runService?: typeof runCommand, wsl?: boolean, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown } }} [io]
  * @returns {Promise<number>}
  */
 export async function main(
@@ -100,6 +101,8 @@ export async function main(
     pollMs = 1000,
     home,
     platform,
+    // how a serving Host reads the login shell's PATH (loginPath.mjs); a test brings its own
+    shellPath,
     delegated = false,
     spawnFn = spawn,
     fetchFn = fetch,
@@ -160,8 +163,8 @@ export async function main(
         stop = (/** @type {'signal' | 'restart'} */ why) => ((stopping = true), resolve(why));
         for (const sig of /** @type {const} */ (['SIGINT', 'SIGTERM'])) signals.once(sig, () => stop('signal'));
       });
-      // an agent this Host installed is found, by every harness and the status, as soon as its install ends
-      env.PATH = hostPath(env.PATH, paths.dataDir);
+      // an agent this Host installed is found at once; one the person installed themselves keeps coming first (servedPath)
+      env.PATH = servedPath({ env, dataDir: paths.dataDir, platform, shellPath });
       const restorePorts = installElectronPorts(ports);
       // nothing the Host starts opens a page on this machine's screen: the opener records it for the app (./opener.mjs)
       const opener = createOpener({ dataDir: paths.dataDir });
@@ -229,7 +232,7 @@ export async function main(
       });
       const roots = policy.roots() ?? (env.MOPILOT_HOST_ROOTS ? env.MOPILOT_HOST_ROOTS.split(path.delimiter).filter(Boolean) : undefined);
       const hostFs = createHostFs({ roots, denied: hostFolders(paths) });
-      const native = nativeSessionsFor({ env, caps: [claude.nativeSessions, codex.nativeSessions], hostFs, report: err });
+      const native = nativeSessionsFor({ env, caps: [claude.nativeSessions, codex.nativeSessions, ...acpNative()], hostFs, report: err });
       const epochs = createEpochStore(path.join(paths.dataDir, 'epochs.json'), { report: err });
       const ledger = createLedger(path.join(paths.dataDir, 'ledger'), { report: err });
       // clone and worktree keys are kept in the ledger too, so a repeat after a restart gets the first request's answer
