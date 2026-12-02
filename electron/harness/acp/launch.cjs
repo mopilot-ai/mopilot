@@ -46,6 +46,7 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
     spawnFn: host.spawnFn,
     forms: true,
     isolated,
+    clientMeta: q.clientMeta,
     onRequest: (method, params, context) => host.onAgentRequest(agent, method, params, context),
     onNotification: (method, params) => host.onAgentNotification(agent, method, params),
   });

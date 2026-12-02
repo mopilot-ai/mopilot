@@ -25,7 +25,7 @@ const SETTINGS = {
   showChatHarness: { label: 'Show each chat’s harness in the sidebar', options: ['true', 'false'], valid: bool },
   sidebarOrganize: { label: 'Sidebar layout', options: ['project', 'list', 'machine'], valid: oneOf('project', 'list', 'machine') },
   projectSort: { label: 'Project order', options: ['custom', 'updated', 'name'], valid: oneOf('custom', 'updated', 'name') },
-  chatSort: { label: 'Chat order', options: ['updated', 'manual'], valid: oneOf('updated', 'manual') },
+  chatSort: { label: 'Chat order', options: ['updated', 'created', 'manual'], valid: oneOf('updated', 'created', 'manual') },
 };
 const KEYS = Object.keys(SETTINGS);
 

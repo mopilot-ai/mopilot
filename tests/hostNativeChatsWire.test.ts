@@ -2,7 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { helloParams, negotiate, parseParams, requireFeatures } from '../shared/host/schema.mjs';
-import { hostIdOfNative, nativeChatId, nativeNeeds, parseNativeChatId, wantsNative } from '../shared/host/nativeChats.mjs';
+import {
+  hostIdOfNative,
+  isNativeFamily,
+  nativeChatId,
+  nativeChatIdOfHostChat,
+  nativeNeeds,
+  parseNativeChatId,
+  wantsNative,
+} from '../shared/host/nativeChats.mjs';
 import { offeredFeatures } from '../host/src/offeredFeatures.mjs';
 import { FLAG_DEFS } from '../shared/flagDefs.mjs';
 
@@ -85,4 +93,28 @@ test('the hello offers the two features only to a Host built with the option, an
   const hello = helloParams({ switching: false, continueFamilies: false });
   const agreed = negotiate({ ...hello, features: withOption }, { ...hello, features: ['chatList'] });
   assert.equal(agreed.features.includes('nativeList'), false);
+});
+
+test('an ACP agent is a native family by its app harness id, and its Host chat is the same session', () => {
+  assert.equal(nativeChatId('acp:opencode', UUID), `native:acp:opencode:${UUID}`);
+  assert.deepEqual(parseNativeChatId(`native:acp:antigravity:${UUID}`), { family: 'acp:antigravity', id: UUID });
+  for (const bad of [
+    `native:acp:${UUID}`,
+    'native:acp::x',
+    `native:acp:Bad Name:${UUID}`,
+    'native:acp:opencode:',
+    'native:acp:opencode:a/b',
+  ])
+    assert.equal(parseNativeChatId(bad), null, bad);
+  assert.equal(isNativeFamily('claude'), true);
+  assert.equal(isNativeFamily('acp:opencode'), true);
+  assert.equal(isNativeFamily('opencode'), false);
+  assert.equal(isNativeFamily('acp:host-codex'), false, 'host-* is the app id of Claude Code and Codex, never an ACP family');
+  assert.equal(parseNativeChatId(`native:acp:host-codex:${UUID}`), null);
+  assert.equal(isNativeFamily(7), false);
+  assert.equal(hostIdOfNative('acp:opencode', UUID), `acp:opencode:${UUID}`);
+  assert.equal(nativeChatIdOfHostChat(`acp:opencode:${UUID}`), `native:acp:opencode:${UUID}`);
+  assert.equal(nativeChatIdOfHostChat(`claude:${UUID}`), `native:claude:${UUID}`);
+  assert.equal(nativeChatIdOfHostChat(`acp:host-gemini:${UUID}`), null, 'a host-* name is never an ACP family');
+  assert.equal(nativeChatIdOfHostChat('acp:opencode'), null);
 });

@@ -3,6 +3,8 @@
 import type { CodexRemoteControlView } from '../harness/adapters/codexApi';
 import type { RemoteControlView } from '../store/session/sessionState';
 import { codexFailure, codexReconnecting } from './harness/codexRemoteControlText';
+import { REFUSAL_TEXT } from '../../shared/remote/relayRefusal.mjs';
+import type { RemoteSettingsState } from '../lib/native/remoteSettings';
 
 export interface RemoteControlRow {
   /** the switch's position: the link is up or wanted (coming up, or waiting for the network or a sign-in) */
@@ -55,4 +57,18 @@ export function codexRemoteControlRow(rc: CodexRemoteControlView | null, why: st
   if (rc.status === 'connected') return { on: true, disabled: false, note: 'Connected · this computer', url: null };
   if (rc.status === 'errored') return { on: false, disabled: false, note: codexFailure(rc) || "Couldn't connect", url: null };
   return { on: false, disabled: false, note: rc.error ?? 'Applies to this computer', url: null };
+}
+
+/**
+ * MoPilot's switch: Mobile Remote's relay reaches every chat of a paired phone, so it is the computer's link, not one chat's.
+ * @param s the local Mobile Remote settings, known to be offered
+ */
+export function relayRemoteControlRow(s: Extract<RemoteSettingsState, { visible: true }>): RemoteControlRow {
+  if (!s.signedIn) return { on: false, disabled: true, note: 'Sign in to MoPilot to use Remote Control', url: null };
+  if (s.locked) return { on: false, disabled: true, note: "Unlock this Mac's keychain to use Remote Control", url: null };
+  if (s.refusal) return { on: s.enabled, disabled: false, note: REFUSAL_TEXT[s.refusal], url: null };
+  if (s.enabled && s.devices.some((d) => !d.retired))
+    return { on: true, disabled: false, note: 'Your phone can reach this chat · this computer', url: null };
+  if (s.enabled) return { on: true, disabled: false, note: 'Pair a phone in Settings › Connections', url: null };
+  return { on: false, disabled: false, note: 'Reach this chat from your phone', url: null };
 }

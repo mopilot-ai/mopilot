@@ -8,7 +8,8 @@ import { signinAgents } from '../../../lib/machineAgents';
 import type { MachineAction } from '../../../lib/machineStatus';
 import { RUNNING, cancelSignin, sendSigninCode, signinKey, startSignin, wantsCode, type HostSigninView } from '../../../lib/hostSignin';
 import { userError } from '../../../../shared/userError.mjs';
-import { SIGNIN_WORDS } from '../../../../shared/host/signinWords.mjs';
+import { SigninAddress } from '../../host/SigninAddress';
+import { SIGNIN_WORDS, wantsAddress } from '../../../../shared/host/signinWords.mjs';
 import { INSTALL_WORDS } from '../../../../shared/host/installWords.mjs';
 
 /**
@@ -76,6 +77,7 @@ export function SigninRunning({
 }) {
   return (
     <>
+      {wantsAddress(view) && <SigninAddress machineId={machine.id} machineName={machine.name} harness={agent.id} />}
       {wantsCode(view) && <SigninCode id={machine.id} harness={agent.id} />}
       {view.url && (
         <button className="btn-pill soft small" onClick={() => void native.shell.openExternal(view.url as string).catch(fail)}>

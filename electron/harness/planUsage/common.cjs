@@ -20,6 +20,7 @@ const MAX_RESET_MS = 45 * 86_400_000;
  *   success: its windows; unavailable: nothing to meter (signed out, no plan, a CLI too old), and asking again soon
  *   won't change that; error: the read failed, so it backs off and the last good windows stay
  * @typedef {{ env: Record<string, string | undefined>, home: string, now: () => number,
+ *   platform?: NodeJS.Platform,
  *   fetch: (url: string, init: { headers: Record<string, string>, signal: AbortSignal }) => Promise<{ ok: boolean, status: number, text: () => Promise<string>, headers: { get: (k: string) => string | null } }>,
  *   bin: string | null,
  *   run: (argv: string[], o: { env: Record<string, string | undefined>, timeoutMs: number }) => Promise<{ code: number | null, output: string, timedOut: boolean }> }} ReadContext

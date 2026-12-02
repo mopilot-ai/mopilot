@@ -440,9 +440,12 @@ class AcpHost extends EventEmitter {
   onAgentNotification(agent, method, params) {
     if (this.titleSessions.take(agent, method, params)) return;
     if (method !== 'session/update') {
-      // a harness's own extension notification its quirks map onto the thread
-      const chat = this.chatOf(agent, params?.sessionId);
-      if (chat?.agent === agent) this.extension(chat, method, params);
+      // a harness's own extension notification its quirks map onto the thread (a vendor may name the session another way);
+      // each field is tried, so a payload that names a child in `sessionId` still reaches the chat in `rootSessionId`
+      const chat = [params?.sessionId, params?.rootSessionId, params?.parentSessionId]
+        .map((id) => this.chatOf(agent, id))
+        .find((held) => held?.agent === agent);
+      if (chat) this.extension(chat, method, params);
       return;
     }
     const chat = this.chatOf(agent, params?.sessionId);

@@ -1,4 +1,4 @@
-// A chat's last activity, which orders the sidebar's chats and projects on every harness as Claude Code's "Last activity" does.
+// A chat's last activity and creation time, which order the sidebar's chats and projects on every harness.
 
 export interface Active {
   updatedAt: number;
@@ -14,6 +14,21 @@ export const activityAt = (t: Active) => Math.max(t.updatedAt, t.recencyAt ?? 0)
 
 /** Newest activity first. */
 export const byActivity = (a: Active, b: Active) => activityAt(b) - activityAt(a);
+
+export interface Created {
+  id: string;
+  createdAt: number;
+}
+
+/**
+ * Newest created first, as Claude Code's "Date created": a chat keeps its place while its agent works. A
+ * same-second tie goes to the greater id: Codex ids are time-ordered and every id is stable, so activity or a
+ * reload cannot flip the pair; a chat made this second still leads.
+ */
+export const byCreated = (a: Created, b: Created) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+
+/** How the sidebar orders chats: by last activity, by date created, or by the user's drag order. */
+export type ChatSort = 'updated' | 'created' | 'manual';
 
 // Activity advances at message and tool-result boundaries without rebuilding the sidebar for each text delta.
 const OUTPUT = new Set(['item/started', 'item/completed']);

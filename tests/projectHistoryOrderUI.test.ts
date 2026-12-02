@@ -11,6 +11,7 @@ test('unsaved folder headings stay put while a rewind reorders their chats and r
   const older = 'claude:older';
   const updated = 'claude:updated';
   reset({
+    prefs: { chatSort: 'updated' },
     threadOrder: [older, updated, 'other-folder'],
     threads: {
       [older]: thread(older, { cwd: '/private/tmp/b', updatedAt: 1 }),
@@ -64,7 +65,7 @@ test('explicit project sorts retain an existing folder order on ties', async () 
 
 test('a reopened window also uses shared rewind activity in the ungrouped list', async () => {
   reset({
-    prefs: { sidebarOrganize: 'list' },
+    prefs: { sidebarOrganize: 'list', chatSort: 'updated' },
     threadOrder: ['old', 'recent'],
     threads: { old: thread('old', { cwd: '/p', updatedAt: 1 }), recent: thread('recent', { cwd: '/p', updatedAt: 2 }) },
     chatRewoundAt: { old: 3 },

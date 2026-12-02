@@ -57,6 +57,15 @@ const click = async (el: Element, text: string) =>
   act(async () => {
     (Array.from(el.querySelectorAll('button')).find((b) => b.textContent === text) as HTMLButtonElement).click();
   });
+const radio = (el: Element, label: string) =>
+  Array.from(el.querySelectorAll<HTMLButtonElement>('[role=radio]')).find(
+    (b) => b.querySelector('.question-option-label')?.textContent === label,
+  )!;
+const pickRadio = async (el: Element, label: string) =>
+  act(async () => {
+    radio(el, label).click();
+  });
+const disabledFooterButtons = (el: Element) => el.querySelectorAll('.acp-form-foot button:disabled').length;
 async function input(el: any, value: string) {
   await act(async () => {
     const prototype = el instanceof window.HTMLSelectElement ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
@@ -91,14 +100,26 @@ test('opaque titled choice is reviewed before explicit submit, including an empt
   );
   const { el } = await render(q);
   assert.equal(sent.length, 0);
-  assert.equal((el.querySelector('select') as HTMLSelectElement).value, 'v:opaque');
-  await input(el.querySelector('select'), 'v:');
+  assert.equal(radio(el, 'Friendly').getAttribute('aria-checked'), 'true');
+  assert.equal(radio(el, 'Empty').getAttribute('aria-checked'), 'false');
+  assert.match(radio(el, 'Friendly').textContent!, /Keep it/);
+  assert.equal(el.querySelector('[role=radiogroup]')?.getAttribute('aria-required'), 'true');
+  assert.match(el.querySelector('.acp-form-tool')?.textContent ?? '', /^Tool: tool$/, 'the tool id keeps its label, not just a title');
+  // Only the selected radio is in the tab order, so Tab enters the group once.
+  assert.equal(radio(el, 'Friendly').tabIndex, 0);
+  assert.equal(radio(el, 'Empty').tabIndex, -1);
+  // Re-clicking an already-selected required choice keeps it selected rather than unsetting.
+  await pickRadio(el, 'Friendly');
+  assert.equal(radio(el, 'Friendly').getAttribute('aria-checked'), 'true');
+  await pickRadio(el, 'Empty');
+  assert.equal(radio(el, 'Empty').getAttribute('aria-checked'), 'true');
   assert.equal(sent.length, 0);
   await click(el, 'Submit');
   assert.deepEqual(sent[0].slice(0, 2), ['chat', q.id]);
   assert.equal(sent[0][2].content.choice, '');
   assert.match(el.textContent!, /Response written/);
-  assert.equal(el.querySelectorAll('button:disabled').length, 3);
+  assert.equal(disabledFooterButtons(el), 3);
+  assert.equal(el.querySelectorAll('[role=radio]:disabled').length, 2);
 });
 
 test('free text, numeric zero, optional empty number, explicit false and multi-select remain typed', async () => {
@@ -127,7 +148,7 @@ test('free text, numeric zero, optional empty number, explicit false and multi-s
   await input(inputs[0], ' literal ');
   await input(inputs[1], '0');
   await input(inputs[2], '');
-  await input(el.querySelector('select'), 'false');
+  await pickRadio(el, 'No');
   await act(async () => {
     (el.querySelectorAll('input[type=checkbox]')[0] as HTMLInputElement).click();
   });
@@ -147,18 +168,21 @@ test('validation preserves input, required boolean remains unset until selected,
     'number',
   ]);
   const { el } = await render(q);
+  assert.equal(radio(el, 'Yes').getAttribute('aria-checked'), 'false');
+  assert.equal(radio(el, 'No').getAttribute('aria-checked'), 'false');
   await click(el, 'Submit');
   assert.equal(sent.length, 0);
   assert.match(el.textContent!, /Check the required/);
-  await input(el.querySelector('select'), 'true');
+  await pickRadio(el, 'Yes');
   await input(el.querySelectorAll('input')[1], 'NaN');
   await click(el, 'Submit');
   assert.equal(sent.length, 0);
   await input(el.querySelectorAll('input')[1], '3');
-  await input(el.querySelector('select'), '');
+  await pickRadio(el, 'Yes');
+  assert.equal(radio(el, 'Yes').getAttribute('aria-checked'), 'false');
   await click(el, 'Submit');
   assert.equal(sent.length, 0);
-  await input(el.querySelector('select'), 'true');
+  await pickRadio(el, 'Yes');
   await click(el, 'Submit');
   assert.equal(sent[0][2].content.flag, true);
   assert.equal(sent[0][2].content.number, 3);
@@ -272,8 +296,8 @@ test('numeric drafts reject precision loss, preserve decimal values, and optiona
   await click(el, 'Submit');
   assert.equal(sent.length, 0);
   await input(inputs[0], '0.125');
-  await input(el.querySelector('select'), 'v:a');
-  await input(el.querySelector('select'), '');
+  await pickRadio(el, 'a');
+  await pickRadio(el, 'a');
   await click(el, 'Submit');
   assert.deepEqual({ ...sent[0][2].content }, { n: 0.125 });
   const def = await render(question({ n: { type: 'number', default: 0.5 } }));
@@ -347,4 +371,174 @@ test('supported numeric defaults can be submitted unchanged without a narrower r
   await click(el, 'Submit');
   assert.equal(sent.length, 1);
   assert.equal(sent[0][2].content.n, expected);
+});
+
+test('single-field raw key promotes its description cleanly, omits duplicate heading copy and hides draft-cache boilerplate', async () => {
+  const prompt = 'Allow OpenCode to search the web for up-to-date information?';
+  const q = question(
+    {
+      choice: {
+        type: 'string',
+        description: prompt,
+        oneOf: [
+          { const: 'allow', title: 'Allow search via Exa, Firecrawl, Parallel, Tavily, TinyFish' },
+          { const: 'deny', title: 'Do not allow' },
+        ],
+        default: 'allow',
+      },
+    },
+    ['choice'],
+    { harness: 'opencode', message: 'Web Search', toolCallId: null },
+  );
+  const { el } = await render(q);
+  assert.equal(el.querySelector('.approval-message')?.textContent, 'Web Search');
+  assert.equal(el.querySelector('.acp-field-label'), null, 'raw key "choice *" is not shown when description carries the prompt');
+  assert.equal(el.querySelector('.acp-field-prompt')?.textContent, `${prompt}*`);
+  assert.equal(el.querySelector('.acp-field-req')?.getAttribute('aria-hidden'), 'true');
+  assert.doesNotMatch(el.textContent!, /Drafts stay in this window/);
+  assert.equal(el.querySelector('select'), null, 'small choice list renders direct radio tiles instead of a native select');
+
+  // When the single field description repeats the card heading verbatim, it is not duplicated while keeping an accessible name.
+  const dup = await render(
+    question({ choice: { type: 'string', description: 'Same prompt', enum: ['one', 'two'] } }, ['choice'], { message: 'Same prompt' }),
+  );
+  assert.equal(dup.el.querySelector('.acp-field-prompt'), null);
+  const headingId = dup.el.querySelector('.approval-message')?.id;
+  assert.ok(headingId);
+  assert.equal(dup.el.querySelector('.approval-message')?.textContent, 'Same prompt *');
+  assert.equal(dup.el.querySelectorAll('.acp-field-req').length, 1, 'requiredness shows once, on the heading');
+  assert.equal(dup.el.querySelector('[role=radiogroup]')?.getAttribute('aria-labelledby'), headingId);
+
+  // Duplicate heading on a text input keeps aria-label, and an empty message omits the heading element.
+  const dupText = await render(question({ note: { type: 'string', description: 'Explain why' } }, [], { message: 'Explain why' }));
+  assert.equal(dupText.el.querySelector('input')?.getAttribute('aria-label'), 'Explain why');
+  assert.equal(dupText.el.querySelector('.approval-message')?.textContent, 'Explain why', 'an optional duplicate heading has no marker');
+  // A named (non-raw-key) field keeps its own header, so the heading gets no marker either.
+  const titled = await render(question({ note: { type: 'string', title: 'Note!', description: 'Why?' } }, ['note'], { message: 'Why?' }));
+  assert.equal(titled.el.querySelector('.approval-message')?.textContent, 'Why?');
+  const emptyHeading = await render(question({ note: { type: 'string', description: 'Add a note' } }, [], { message: '   ' }));
+  assert.equal(emptyHeading.el.querySelector('.approval-message'), null);
+  assert.equal(emptyHeading.el.querySelector('.acp-field-prompt')?.textContent, 'Add a note');
+  // A remote Host view is not shape-checked here: a missing message must not throw.
+  const noMessage = await render(question({ note: { type: 'string' } }, [], { message: undefined as unknown as string }));
+  assert.equal(noMessage.el.querySelector('.approval-message'), null);
+
+  // Single-field multi-select array with raw key promotes its description as the fieldset legend,
+  // or binds aria-labelledby to the card heading when the description duplicates the heading.
+  const singleArray = await render(
+    question({ scopes: { type: 'array', description: 'Pick scopes', items: { enum: ['read', 'write'] } } }, ['scopes']),
+  );
+  assert.equal(singleArray.el.querySelector('legend.acp-field-prompt')?.textContent, 'Pick scopes*');
+  assert.equal(
+    singleArray.el.querySelector('fieldset')?.getAttribute('aria-required'),
+    null,
+    'requiredness belongs on the checkboxes, not the group role',
+  );
+  assert.equal(singleArray.el.querySelector('input[type=checkbox]')?.getAttribute('aria-required'), 'true');
+  const optionalArray = await render(question({ notes: { type: 'array', description: 'Pick notes', items: { enum: ['a', 'b'] } } }, []));
+  assert.equal(optionalArray.el.querySelector('fieldset')?.getAttribute('aria-required'), null);
+  assert.equal(optionalArray.el.querySelector('input[type=checkbox]')?.getAttribute('aria-required'), null);
+  assert.equal(optionalArray.el.querySelector('legend.acp-field-prompt')?.textContent, 'Pick notes');
+  const dupArray = await render(
+    question({ scopes: { type: 'array', description: 'Pick scopes', items: { enum: ['read', 'write'] } } }, ['scopes'], {
+      message: 'Pick scopes',
+    }),
+  );
+  assert.equal(dupArray.el.querySelector('legend'), null);
+  assert.equal(dupArray.el.querySelector('.approval-message')?.textContent, 'Pick scopes *');
+  assert.equal(dupArray.el.querySelector('fieldset')?.getAttribute('aria-labelledby'), dupArray.el.querySelector('.approval-message')?.id);
+});
+
+test('radio groups support arrow-key selection and focus movement while honoring disabled state', async () => {
+  const key = async (el: Element, k: string) =>
+    act(async () => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    });
+  const q = question({ pick: { type: 'string', enum: ['one', 'two', 'three'] } }, ['pick']);
+  const { el } = await render(q);
+  const group = el.querySelector('[role=radiogroup]')!;
+  // Ignored keys do nothing.
+  await key(group, 'Tab');
+  assert.equal(radio(el, 'one').getAttribute('aria-checked'), 'false');
+  // ArrowDown from unselected selects the first choice and moves focus there.
+  await key(group, 'ArrowDown');
+  assert.equal(radio(el, 'one').getAttribute('aria-checked'), 'true');
+  assert.equal(document.activeElement, radio(el, 'one'));
+  // ArrowRight advances, ArrowLeft steps back, ArrowUp wraps to the last choice.
+  await key(group, 'ArrowRight');
+  assert.equal(radio(el, 'two').getAttribute('aria-checked'), 'true');
+  await key(group, 'ArrowLeft');
+  assert.equal(radio(el, 'one').getAttribute('aria-checked'), 'true');
+  await key(group, 'ArrowUp');
+  assert.equal(radio(el, 'three').getAttribute('aria-checked'), 'true');
+
+  // ArrowUp from unselected selects the last choice.
+  const unselected = await render(question({ flag: { type: 'boolean' } }, ['flag']));
+  await key(unselected.el.querySelector('[role=radiogroup]')!, 'ArrowUp');
+  assert.equal(radio(unselected.el, 'No').getAttribute('aria-checked'), 'true');
+
+  // Focus, not the current selection, decides where a step starts: with "two" selected
+  // but "three" focused, ArrowDown wraps to "one" instead of re-selecting "two".
+  const strayed = await render(question({ pick: { type: 'string', enum: ['one', 'two', 'three'] } }, ['pick']));
+  await pickRadio(strayed.el, 'two');
+  radio(strayed.el, 'three').focus();
+  await key(strayed.el.querySelector('[role=radiogroup]')!, 'ArrowDown');
+  assert.equal(radio(strayed.el, 'one').getAttribute('aria-checked'), 'true');
+  assert.equal(radio(strayed.el, 'two').getAttribute('aria-checked'), 'false');
+  assert.equal(document.activeElement, radio(strayed.el, 'one'));
+
+  // Read-only (disabled) radio groups ignore arrow keys.
+  const locked = await render(question({ flag: { type: 'boolean' } }, ['flag']), true);
+  await key(locked.el.querySelector('[role=radiogroup]')!, 'ArrowDown');
+  assert.equal(radio(locked.el, 'Yes').getAttribute('aria-checked'), 'false');
+
+  // A visible field instruction is the group's description, not part of its name.
+  const helped = await render(question({ pick: { type: 'string', title: 'Pick', description: 'Choose one', enum: ['a', 'b'] } }, ['pick']));
+  assert.equal(
+    helped.el.querySelector('[role=radiogroup]')?.getAttribute('aria-describedby'),
+    helped.el.querySelector('.acp-field-desc')?.id,
+  );
+});
+
+test('long choice lists stay compact in a styled select and show the selected option description', async () => {
+  const many = Array.from({ length: 7 }, (_, i) => ({
+    const: `opt-${i}`,
+    title: `Option ${i}`,
+    description: i === 2 ? 'Detailed explanation for two' : undefined,
+  }));
+  const q = question({ pick: { type: 'string', description: 'Pick one', oneOf: many } }, [], { message: 'Pick one' });
+  const { el } = await render(q);
+  const select = el.querySelector<HTMLSelectElement>('select.text-input.acp-form-select')!;
+  assert.ok(select);
+  assert.equal(select.getAttribute('aria-label'), null);
+  assert.equal(select.getAttribute('aria-labelledby'), el.querySelector('.approval-message')?.id, 'the heading names the select');
+  assert.equal(select.getAttribute('aria-describedby'), null);
+  assert.equal(select.closest('label'), null, 'the changing description stays out of the accessible name');
+  await input(select, 'v:opt-2');
+  assert.match(el.textContent!, /Detailed explanation for two/);
+  const descId = select.getAttribute('aria-describedby');
+  assert.ok(descId);
+  assert.equal(el.querySelector(`[id="${descId}"]`)?.textContent, 'Detailed explanation for two');
+  await input(select, '');
+  assert.doesNotMatch(el.textContent!, /Detailed explanation for two/);
+  assert.equal(select.getAttribute('aria-describedby'), null);
+  await input(select, 'v:opt-4');
+  await click(el, 'Submit');
+  assert.equal(sent.at(-1)[2].content.pick, 'opt-4');
+
+  // A titled field keeps its visible instruction, and the select describes itself with it plus any option note.
+  const helped = await render(
+    question({ pick: { type: 'string', title: 'Pick', description: 'Pick one', oneOf: many } }, [], { message: 'Choose a resource' }),
+  );
+  const helpedSelect = helped.el.querySelector<HTMLSelectElement>('select.acp-form-select')!;
+  const helpId = helped.el.querySelector('.acp-field-desc')?.id;
+  assert.ok(helpId);
+  assert.equal(helpedSelect.getAttribute('aria-describedby'), helpId);
+  await input(helpedSelect, 'v:opt-2');
+  assert.equal(helpedSelect.getAttribute('aria-describedby'), `${helpId} ${helpId.replace(/-help$/, '-desc')}`);
+  // An array's instruction likewise describes its group.
+  const multi = await render(
+    question({ text: { type: 'string' }, scopes: { type: 'array', description: 'Choose scopes', items: { enum: ['a'] } } }, ['text']),
+  );
+  assert.equal(multi.el.querySelector('fieldset')?.getAttribute('aria-describedby'), multi.el.querySelector('.acp-field-desc')?.id);
 });

@@ -1,7 +1,7 @@
 // The renderer's core state types: routes, turns, thread runtime, attachments and pending requests. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
 
 import { shareUsageDataEnabled } from '../../shared/usageData.mjs';
-import { branchPrefixOf, DEFAULT_BRANCH_PREFIX, BRANCH_PREFIX_PREFS_VERSION } from '../../shared/branchPrefix.mjs';
+import { branchPrefixOf, DEFAULT_BRANCH_PREFIX } from '../../shared/branchPrefix.mjs';
 import { isHarnessKind, RETIRED_DEFAULT_HARNESS_PREFS } from '../../shared/defaultHarness.mjs';
 import { SYSTEM_LANGUAGE } from '../../shared/i18n/languages.mjs';
 import type { Thread } from '../protocol/v2/Thread';
@@ -39,8 +39,11 @@ export type { Route } from './route';
 /**
  * 2: MoPilot's own worktree and projectless defaults (#63).
  * 3: worktrees leave the Codex app's folder, whose cleanup deletes them under running chats.
+ * 5: a saved old default Last updated chat order moves to Date created (see defaultsPatch).
  */
-export const PREFS_VERSION = BRANCH_PREFIX_PREFS_VERSION;
+export const PREFS_VERSION = 5;
+/** Version 5 makes Date created the chat order for profiles that never reordered a chat. */
+const CHAT_SORT_CREATED_VERSION = 5;
 
 export const DEFAULT_PREFS: Prefs = {
   model: null,
@@ -119,7 +122,7 @@ export const DEFAULT_PREFS: Prefs = {
   sidebarOrganize: 'project',
   projectSort: 'custom',
   sidebarFolders: [],
-  chatSort: 'updated',
+  chatSort: 'created',
   showChatHarness: false,
   chatOrder: {},
   sidebarSections: [],
@@ -173,6 +176,7 @@ export function loadPrefs(saved: unknown): Prefs {
   if (p.limitFallback === true && !('limitAsk' in p)) p.limitAsk = { codex: true, claude: true };
   for (const k of RETIRED_PREFS) delete p[k];
   if (!isHarnessKind(p.defaultHarness)) delete p.defaultHarness;
+  if (p.chatSort !== 'updated' && p.chatSort !== 'created' && p.chatSort !== 'manual') delete p.chatSort;
   if (p.newChatStart !== 'last' && p.newChatStart !== 'default') delete p.newChatStart;
   if (!isHarnessKind(p.lastHarness)) delete p.lastHarness;
   p.newChatDefault = newChatDefaultOf(p.newChatDefault);
@@ -231,7 +235,8 @@ export { worktreeRootOf, projectlessFolderOf, inCodexWorktrees };
  * What to write into saved prefs older than PREFS_VERSION, or null when they are current. Builds
  * before version 2 didn't save every pref, so a saved branchPrefix without a version marks an
  * existing profile: it keeps its custom prefix and ~/Documents/Codex. Version 4 replaces the old
- * codex/ default with mopilot/ for every harness. A worktree folder in the Codex
+ * codex/ default with mopilot/ for every harness. Version 5 moves a saved old default Last updated
+ * (no manual chat order) to Date created. A worktree folder in the Codex
  * app's own folder (where those profiles kept them) goes back to the default: the app deletes
  * worktrees there. A new profile only gets the version stamped and uses the new defaults.
  */
@@ -243,5 +248,13 @@ export function defaultsPatch(saved: unknown, legacy: { home: string; codexHome:
   if (typeof p.prefsVersion !== 'number' && 'branchPrefix' in p && !p.projectlessFolder)
     patch.projectlessFolder = `${legacy.home}/Documents/Codex`;
   if (inCodexWorktrees(p.worktreeRoot, legacy.home, legacy.codexHome)) patch.worktreeRoot = null;
+  // Older builds saved every default: a saved Last updated with no manual order is the old default, not a choice.
+  const version = typeof p.prefsVersion === 'number' ? p.prefsVersion : 0;
+  if (version < CHAT_SORT_CREATED_VERSION && p.chatSort === 'updated' && !hasChatOrder(p.chatOrder)) patch.chatSort = 'created';
   return patch;
+}
+
+/** Whether a saved chat order holds at least one list; malformed values read as none. */
+function hasChatOrder(saved: unknown): boolean {
+  return !!saved && typeof saved === 'object' && !Array.isArray(saved) && Object.keys(saved).length > 0;
 }

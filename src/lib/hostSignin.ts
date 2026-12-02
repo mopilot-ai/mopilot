@@ -45,6 +45,7 @@ export function parseSigninView(v: unknown): HostSigninView | null {
     url: typeof o.url === 'string' && /^https:\/\//.test(o.url) ? o.url : null,
     error: typeof o.error === 'string' ? o.error : null,
     reason: o.reason === 'no_page' || o.reason === 'host_update' ? o.reason : null,
+    ...(o.callback === true ? { callback: true } : {}),
     ...(typeof o.attemptId === 'string' ? { attemptId: o.attemptId } : {}),
     ...(Array.isArray(o.recoveryKeys) ? { recoveryKeys: o.recoveryKeys.filter((key): key is string => typeof key === 'string') } : {}),
   };

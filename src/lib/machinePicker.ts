@@ -118,7 +118,7 @@ export function agentLine(agent: MachineAgent, machine: string): string {
   if (agent.using === 'org') return "Using your organization's access";
   const login = namedLogin(agent);
   // the CLI's own record of the account (a name and a plan, as the CLI wrote them) names it where the login has no email of its own
-  const account = [agent.loginAccount?.name, agent.loginAccount?.plan].filter(Boolean).join(' · ');
+  const account = [agent.loginAccount?.email ?? agent.loginAccount?.name, agent.loginAccount?.plan].filter(Boolean).join(' · ');
   if (login)
     return [account && !login.label.includes('@') ? account : login.label, standing(login) ?? left(login)].filter(Boolean).join(' · ');
   return account || `Signed in on ${machine}`;
@@ -170,4 +170,10 @@ export function loginRows(agent: MachineAgent) {
 /** The chip's effort word: the level the selection resolves to (never "Default": a model with levels always resolves to one, shared/host/models.mjs hostModelSelection); null for a model without levels. */
 export function effortWord(effort: string | null, label: (e: string) => string): string | null {
   return effort ? label(effort) : null;
+}
+
+/** The account row of an agent with no login list of its own (opencode, Antigravity): the account's email, else its name, else its plan, with the plan beside an email or a name; none when the Host named nothing. */
+export function accountLine(account: { name?: string; email?: string; plan?: string } | undefined) {
+  const name = account?.email ?? account?.name ?? account?.plan;
+  return name ? { name, email: account?.email ?? null, note: account?.email || account?.name ? (account.plan ?? null) : null } : null;
 }

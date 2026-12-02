@@ -13,11 +13,12 @@ export const WAIT_MS = 3_000;
 export const STEP_MS = 10_000;
 
 /**
+ * @typedef {'claude' | 'codex' | `acp:${string}`} NativeFamily an agent family: the app harness id of an ACP agent (`acp:opencode`) is its own
  * @typedef {{ app: 'desktop' | 'terminal' | 'sdk' | null, busy: boolean | null }} Live `busy` null: the adapter cannot tell whether it works; `live()` answering null cannot say for any session
- * @typedef {{ family: 'claude' | 'codex', list: (o?: { limit?: number, budgetMs?: number, shares?: (folder: string) => Promise<boolean>, roots?: () => Promise<string[]> }) => Promise<{ sessions: { id: string, createdAt: number, updatedAt: number, mayBeIn?: boolean, dir?: string }[], truncated: boolean, unplaced?: number, unreached?: number }>, titles: (ids: string[], dirs?: Map<string, string>) => Promise<Map<string, { title?: string, folder?: string, folderMissing?: boolean, format?: 'unknown', app?: 'desktop' | 'terminal' | 'sdk' }>>, live: () => Promise<Map<string, Live> | null>, read?: (id: string, o: { cursor?: string, limit: number, maxBytes: number, signal?: AbortSignal }) => Promise<{ items: any[], next?: string, end?: string, cut?: number }> }} NativeCapability what an agent's adapter offers the Host to find its sessions, and to read one's transcript a page at a time (host.native.read; the discoverer never calls it)
+ * @typedef {{ family: NativeFamily, label?: string, list: (o?: { limit?: number, budgetMs?: number, shares?: (folder: string) => Promise<boolean>, roots?: () => Promise<string[]> }) => Promise<{ sessions: { id: string, createdAt: number, updatedAt: number, mayBeIn?: boolean, dir?: string }[], truncated: boolean, unplaced?: number, unreached?: number }>, titles: (ids: string[], dirs?: Map<string, string>) => Promise<Map<string, { title?: string, folder?: string, folderMissing?: boolean, format?: 'unknown', app?: 'desktop' | 'terminal' | 'sdk' }>>, live: () => Promise<Map<string, Live> | null>, read?: (id: string, o: { cursor?: string, limit: number, maxBytes: number, signal?: AbortSignal }) => Promise<{ items: any[], next?: string, end?: string, cut?: number }> }} NativeCapability what an agent's adapter offers the Host to find its sessions, and to read one's transcript a page at a time (host.native.read; the discoverer never calls it)
  * @param {object} o
  * @param {NativeCapability} o.cap
- * @param {{ replace: (family: 'claude' | 'codex', sessions: any[], o?: { partial?: boolean }) => void }} o.index the Host's native index
+ * @param {{ replace: (family: NativeFamily, sessions: any[], o?: { partial?: boolean }) => void }} o.index the Host's native index
  * @param {(folder: string) => Promise<boolean>} [o.inRoots] whether a session's folder is one this Host shares: a session whose folder is not (or not yet known) is not listed, so a restriction hides what it cannot place
  * @param {() => Promise<string[]>} [o.roots] the folders this Host shares, as real paths: the adapter looks for a session's working folder only below them
  * @param {number} [o.deadlineMs] the most one scan may take in all, whatever its calls do (default 30 s): what it has by then is applied as a partial scan
@@ -98,7 +99,7 @@ export function createNativeDiscoverer({
     return {
       family,
       reason: typeof e.reason === 'string' ? e.reason : 'failed',
-      words: typeof e.words === 'string' ? e.words : `${familyName(family)} sessions on this machine could not be read.`,
+      words: typeof e.words === 'string' ? e.words : `${familyName(family, cap.label)} sessions on this machine could not be read.`,
       // what a client can offer to do about it (the adapter names it: an id the app maps to a button), when there is one
       ...(typeof e.action === 'string' ? { action: e.action } : {}),
     };
@@ -216,7 +217,7 @@ export function createNativeDiscoverer({
       noted.push({
         family: cap.family,
         reason: 'no_folder',
-        words: `${hidden} ${familyName(cap.family)} session${hidden === 1 ? ' has' : 's have'} no known folder, so ${hidden === 1 ? 'it is' : 'they are'} not listed.`,
+        words: `${hidden} ${familyName(cap.family, cap.label)} session${hidden === 1 ? ' has' : 's have'} no known folder, so ${hidden === 1 ? 'it is' : 'they are'} not listed.`,
       });
       if (!hiddenSaid) {
         hiddenSaid = true;
@@ -229,14 +230,14 @@ export function createNativeDiscoverer({
       noted.push({
         family: cap.family,
         reason: 'not_reached',
-        words: `${unreached} ${familyName(cap.family)} session${unreached === 1 ? ' was' : 's were'} not reached in this scan, so ${unreached === 1 ? 'it is' : 'they are'} not listed yet.`,
+        words: `${unreached} ${familyName(cap.family, cap.label)} session${unreached === 1 ? ' was' : 's were'} not reached in this scan, so ${unreached === 1 ? 'it is' : 'they are'} not listed yet.`,
       });
     // a list its time budget cut short (or that ran out of folder listings) counted nothing it skipped: say that some may not be reached, as for a counted cut
     else if (inRoots && scan.truncated)
       noted.push({
         family: cap.family,
         reason: 'not_reached',
-        words: `Some ${familyName(cap.family)} sessions may not have been reached in this scan, so they may not be listed yet.`,
+        words: `Some ${familyName(cap.family, cap.label)} sessions may not have been reached in this scan, so they may not be listed yet.`,
       });
     problems = noted;
     // a scan cut short (by its budget or its deadline) adds and updates, and removes nothing: what it did not reach is not gone
@@ -287,5 +288,6 @@ export function createNativeDiscoverer({
   return api;
 }
 
-/** How a family is named to a person. @param {string} family */
-const familyName = (family) => (family === 'claude' ? 'Claude Code' : 'Codex');
+/** How a family is named to a person: an ACP agent by the label its adapter gives (`cap.label`, from the harness registry), never a fixed table. @param {string} family @param {string} [label] */
+const familyName = (family, label) =>
+  family === 'claude' ? 'Claude Code' : family === 'codex' ? 'Codex' : label || family.slice('acp:'.length);

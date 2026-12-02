@@ -28,7 +28,7 @@ function fixture(seed: any[] = []) {
   return { o, monitor, sent, saved: () => saved };
 }
 
-test('merged PR wakes a read-only monitor once and consumes the durable follow-up after acceptance', async () => {
+test('merged PR wakes a read-only monitor once and keeps the follow-up owed until its turn answers', async () => {
   const f = fixture();
   f.monitor.configure('chat', { url, continuation });
   assert.deepEqual(f.monitor.snapshot('chat').continuation, continuation);
@@ -47,7 +47,16 @@ test('merged PR wakes a read-only monitor once and consumes the durable follow-u
   assert.match(restored.sent[0].text, /Verify the merge/);
   assert.match(restored.sent[0].text, /update_task_list/);
   assert.equal(restored.sent[0].opts.human, false);
+  // delivery alone does not pay the follow-up: its turn answers first, and a second read does not send it twice
+  assert.deepEqual(restored.monitor.snapshot('chat').continuation, continuation);
+  assert.equal(restored.monitor.snapshot('chat').wakePending, true);
+  assert.equal(restored.monitor.snapshot('chat').message, 'Continuation started');
+  await restored.monitor.tick();
+  assert.equal(restored.sent.length, 1);
+  assert.match(restored.monitor.snapshot('chat').message, /follow-up turn is running/);
+  restored.monitor.afterTurn('chat', true);
   assert.equal(restored.monitor.snapshot('chat').continuation, null);
+  assert.equal(restored.monitor.snapshot('chat').wakePending, false);
   const final = fixture(restored.saved());
   final.o.read = restored.o.read;
   await final.monitor.tick();
@@ -181,7 +190,10 @@ test('an explicitly armed one-shot follow-up works after Auto-fix exhausted its 
   f.o.read = async () => ({ state: 'MERGED', events: [] });
   await f.monitor.tick();
   assert.equal(f.sent.length, 6);
+  assert.equal(f.monitor.snapshot('chat').wakePending, true);
+  f.monitor.afterTurn('chat', true);
   assert.equal(f.monitor.snapshot('chat').continuation, null);
+  assert.equal(f.monitor.snapshot('chat').attempts, 5);
 });
 
 test('a continuation does not spend the remaining Auto-fix attempt needed for simultaneous feedback', async () => {
@@ -260,6 +272,131 @@ test('queued fresh reads stop on disposal and follow account ownership changes',
     await Promise.all([first, latest]);
     assert.equal(reads, dispose ? 1 : 2);
     assert.equal(f.sent.length, dispose ? 0 : 1);
+  }
+});
+
+test('a wake whose turn failed keeps the follow-up, retries it, then waits for Retry', async () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, continuation });
+  f.o.read = async () => ({ state: 'MERGED', events: [] });
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  for (let tries = 1; tries <= 3; tries++) {
+    assert.equal(f.monitor.snapshot('chat').wakeTries, tries);
+    assert.ok(f.monitor.snapshot('chat').continuation);
+    // the turn died on a provider error: the follow-up is still owed, not consumed by the wake that never ran
+    f.monitor.afterTurn('chat', false);
+    assert.equal(f.monitor.snapshot('chat').wakePending, false);
+    assert.deepEqual(f.monitor.snapshot('chat').continuation, continuation);
+    if (tries < 3) assert.match(f.monitor.snapshot('chat').message, /follow-up turn failed; retrying/);
+    await f.monitor.tick();
+    assert.equal(f.sent.length, tries < 3 ? tries + 1 : tries);
+  }
+  assert.equal(f.monitor.snapshot('chat').limited, true);
+  assert.match(f.monitor.snapshot('chat').message, /Needs attention: the follow-up turn kept failing/);
+  // the budget is spent: it waits for the user, who can retry the same follow-up
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 3);
+  f.monitor.configure('chat', { retry: true });
+  assert.equal(f.monitor.snapshot('chat').wakeTries, 0);
+  assert.equal(f.monitor.snapshot('chat').limited, false);
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 4);
+  assert.match(f.sent[3].text, /Verify the merge/);
+});
+
+test('a pending follow-up reports its own turn instead of a generic busy chat', async () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, autoFix: true, continuation: { ...continuation, when: 'checks_pass' } });
+  f.o.read = async () => ({ state: 'OPEN', checksPassed: true, events: [{ key: 'review', text: 'New review feedback' }] });
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  // an unrelated setting keeps the wake it waits on
+  f.monitor.configure('chat', { addressComments: true });
+  assert.equal(f.monitor.snapshot('chat').wakePending, true);
+  assert.equal(f.monitor.snapshot('chat').wakeTries, 1);
+  // the same read has feedback to fix, but the follow-up's own turn is running, so the monitor says which wait it is
+  f.o.blocked = async () => 'chat busy';
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  assert.match(f.monitor.snapshot('chat').message, /follow-up turn is running/);
+});
+
+test('a follow-up whose turn the user stopped waits for Retry instead of running again', async () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, continuation });
+  f.o.read = async () => ({ state: 'MERGED', events: [] });
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  f.monitor.wakeStopped('chat');
+  assert.equal(f.monitor.snapshot('chat').wakePending, false);
+  assert.equal(f.monitor.snapshot('chat').limited, true);
+  assert.match(f.monitor.snapshot('chat').message, /was stopped\. Use Retry/);
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  // later reads keep the reason it stopped instead of calling it a failing turn
+  assert.match(f.monitor.snapshot('chat').message, /was stopped\. Use Retry/);
+  f.monitor.configure('chat', { retry: true });
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 2);
+  // a Stop of a turn that carries no follow-up changes nothing
+  f.monitor.wakeStopped('other');
+  assert.equal(f.monitor.snapshot('other'), null);
+  f.monitor.configure('chat', { retry: true });
+  f.monitor.wakeStopped('chat');
+  assert.equal(f.monitor.snapshot('chat').wakeTries, 0);
+  const gone = fixture();
+  gone.monitor.configure('chat', { url, continuation });
+  gone.monitor.dispose();
+  gone.monitor.wakeStopped('chat');
+  const corrupt = fixture([null]);
+  corrupt.monitor.wakeStopped('chat');
+  assert.throws(() => corrupt.monitor.snapshot('chat'), /Invalid PR monitor store/);
+});
+
+test('an owed follow-up survives a restart: no turn of the old process is still pending', async () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, continuation });
+  f.o.read = async () => ({ state: 'MERGED', events: [] });
+  await f.monitor.tick();
+  assert.equal(f.sent.length, 1);
+  assert.equal(f.saved()[0].wakePending, true);
+  // the app closed before that turn ended; the follow-up is re-read rather than waiting for a notice that cannot come
+  const restored = fixture(f.saved());
+  assert.equal(restored.monitor.snapshot('chat').wakePending, false);
+  restored.o.read = f.o.read;
+  await restored.monitor.tick();
+  assert.equal(restored.sent.length, 1);
+  assert.equal(restored.monitor.snapshot('chat').wakeTries, 2);
+});
+
+test('a successful turn end consumes the follow-up and resets its turn budget', async () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, continuation });
+  f.o.read = async () => ({ state: 'MERGED', events: [] });
+  await f.monitor.tick();
+  f.monitor.afterTurn('chat', false);
+  await f.monitor.tick();
+  assert.equal(f.monitor.snapshot('chat').wakeTries, 2);
+  f.monitor.afterTurn('chat', true);
+  const saved = f.saved()[0];
+  assert.equal(saved.continuation, null);
+  assert.equal(saved.wakePending, false);
+  assert.equal(saved.wakeTries, 0);
+  assert.equal(f.monitor.snapshot('chat').message, 'Continuation completed');
+});
+
+test('a corrupt wake budget or pending marker refuses the store instead of guessing', () => {
+  const f = fixture();
+  f.monitor.configure('chat', { url, continuation });
+  const base = f.saved()[0];
+  for (const value of [-1, 1.5, 'two', null]) {
+    const corrupt = fixture([{ ...base, wakeTries: value }]);
+    assert.throws(() => corrupt.monitor.snapshot('chat'), /Invalid PR monitor store/);
+  }
+  for (const value of ['yes', 1]) {
+    const corrupt = fixture([{ ...base, wakePending: value }]);
+    assert.throws(() => corrupt.monitor.snapshot('chat'), /Invalid PR monitor store/);
   }
 });
 

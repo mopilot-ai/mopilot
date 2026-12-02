@@ -326,7 +326,8 @@ export interface Prefs {
   projectSort: 'custom' | 'updated' | 'name';
   /** Discovered folder groups remain visible after their last chat is archived. */
   sidebarFolders: string[];
-  chatSort: 'updated' | 'manual';
+  /** chats keep the order they were created in by default (`created`), as Claude Code's Date created; `updated` follows activity, `manual` follows drags */
+  chatSort: 'updated' | 'created' | 'manual';
   sidebarWidth?: number;
   /** the width of MoMo's own rail in its shell (`momo.shell`), saved as the sidebar's is */
   momoRailWidth?: number;

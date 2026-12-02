@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "shared/momoHomeReal.mjs": {
+      "maxLines": 512,
+      "reason": "One composition closes over the Hosts' answers, the rows cursor, the outbox, the move runner and the view cache, and its parts share that lexical state. Following every page of the home's rows (a fresh client needs the newest turn, not only the oldest page) keeps the bounded loop beside the cursor it advances; extracting it would export the cached state it reads."
+    }
+  }
+}

@@ -11,7 +11,7 @@ import { stripDirectives } from '../../lib/codexDirectives';
 import { heartbeatMessage } from '../../../shared/heartbeatMessage.mjs';
 import { Tooltip } from '../ui/Popover';
 import { SquarePen, Check } from '../ui/icons';
-import { type Thread, type ThreadItem } from '../../store/types';
+import { DEFAULT_PREFS, type Thread, type ThreadItem } from '../../store/types';
 import {
   EMPTY_IDS,
   LIST_ORDER,
@@ -246,10 +246,13 @@ export function OneList({
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
-  const roots = familiesOf(v, listed, threads, momoChats, true, rewoundAt).roots;
+  const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
+  const manual = chatSort === 'manual';
+  // Manual order keeps the stored list; the other modes sort it here, as the project lists do.
+  const orderBy = manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity';
+  const roots = familiesOf(v, listed, threads, momoChats, orderBy, rewoundAt).roots;
   const rank = new Map(roots.map((id, i) => [id, i]));
   const all = groups.flatMap((g) => g.threads.map((t) => ({ t, project: g.name }))).sort((a, b) => rank.get(a.t.id)! - rank.get(b.t.id)!);
-  const manual = useStore((s) => s.prefs.chatSort === 'manual');
   const order = useStore((s) => s.prefs.chatOrder[LIST_ORDER] ?? EMPTY_IDS);
   if (manual) sortManual(all, order, (x) => x.t.id);
   const required = useRequiredChats(
@@ -261,7 +264,7 @@ export function OneList({
     all.map((entry) => entry.t),
     tasks,
   );
-  const mixed = manual ? sortProjectRows(rows, order) : mergeProjectRows(rows);
+  const mixed = manual ? sortProjectRows(rows, order) : mergeProjectRows(rows, chatSort === 'created' ? 'created' : 'activity');
   const selected = useStore(activeCloudTask);
   const { visible: shown, foot } = useFoldedList(
     mixed,

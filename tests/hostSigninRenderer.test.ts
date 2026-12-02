@@ -224,3 +224,27 @@ test('wantsCode: a running sign-in with a page opened and no relayed code', () =
   // Codex's device-code sign-in only polls: a paste field would take a code nothing reads
   assert.equal(wantsCode(v({ link: true, harness: 'codex' })), false);
 });
+
+test('a sign-in that finishes on the machine shows the address field on the machine row instead of the code field; Continue hands the address back and the reason shows inline', async (t) => {
+  responses['host.signin'] = () => Promise.resolve(view({ state: 'starting' }));
+  const sent: unknown[][] = [];
+  responses['host.signinAddress'] = (...a: unknown[]) => (sent.push(a), Promise.resolve({ accepted: false, reason: 'Not this sign-in.' }));
+  const root = await render(h(HostMachines));
+  t.after(() => root.unmount());
+  await flush();
+  await click(button(root.host, 'Sign in to Gemini on a'));
+  await flush();
+  await act(() => pushSignin(view({ link: true, callback: true })));
+  const field = () => root.host.querySelector('input[aria-label="Paste the address your browser ended on"]') as HTMLInputElement | null;
+  assert.ok(field());
+  assert.equal(root.host.querySelector('input[aria-label="Code from the page"]'), null, 'the code field gives way');
+  assert.match(root.host.textContent ?? '', /Sign-in finishes on a\./);
+  await setValue(field()!, ' http://localhost:1/cb ');
+  await click(button(root.host, 'Continue'));
+  await flush();
+  assert.deepEqual(sent, [['ssh:a', 'gemini', 'http://localhost:1/cb']]);
+  assert.match(root.host.textContent ?? '', /Not this sign-in\./);
+  assert.equal(parseSigninView(view({ callback: true }))!.callback, true);
+  assert.equal(parseSigninView(view({ callback: 'yes' }))!.callback, undefined);
+  assert.equal(wantsCode(view({ link: true, callback: true }) as any), false);
+});

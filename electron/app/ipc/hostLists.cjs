@@ -36,6 +36,8 @@ function registerHostLists({ ipcMain, handle, allowed, service, chats, folders, 
   // the Host IPC's own handler: the gate, and an error in the one shape the bridge's `call` reads
   handle('host:openChat', (machineId, chatId) => adopt.open(machineId, chatId));
   handle('host:releaseChat', (machineId, chatId) => adopt.release(machineId, chatId));
+  // the sessions people started outside MoPilot, listed only for the machines a window shows (flag `hosts.nativeSessions`)
+  require('./hostNative.cjs').registerHostNative({ ipcMain, handle, allowed, service: /** @type {any} */ (service), deps });
   // what taking a chat in leaves in this app's records: the live services hand it to the send path
   return { adoption };
 }

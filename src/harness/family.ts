@@ -136,7 +136,8 @@ export const HARNESS_TRAITS: Record<HarnessFamily, HarnessTraits> = {
     backgroundTerminals: false,
     editNeedsCheckpoint: false,
     skills: 'commands',
-    remoteControl: 'chat',
+    // MoPilot's own relay (Mobile Remote) is the computer's link, as Codex's devices are: an ACP harness has no session URL
+    remoteControl: 'computer',
     realtimeVoice: false,
     nativeChrome: false,
     temporaryForBasic: false,
@@ -169,10 +170,12 @@ export const HARNESS_TRAITS: Record<HarnessFamily, HarnessTraits> = {
   },
 };
 
-/** What the harness's Remote Control links, by a chat's harness kind: a basic harness has none, and its row is greyed whatever this says. */
+/** What the harness's Remote Control links, by a chat's harness kind: a session (Claude Code), the computer (Codex), or MoPilot's relay (a basic harness). */
 export const remoteControlScope = (kind: HarnessKind): 'chat' | 'computer' => {
   const tier = firstTierKind(kind);
-  return tier ? HARNESS_TRAITS[tier].remoteControl : 'chat';
+  if (tier) return HARNESS_TRAITS[tier].remoteControl;
+  // a basic harness has no session URL: MoPilot's relay is the computer's link
+  return kind.startsWith('acp:') ? HARNESS_TRAITS.acp.remoteControl : 'chat';
 };
 
 /** The first-tier harness realtime voice runs on. */

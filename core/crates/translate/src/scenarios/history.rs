@@ -56,6 +56,9 @@ fn a_page_is_cut_as_a_turn_page_is() {
         page["turns"].as_array().expect("turns").iter().map(|t| t["id"].as_str().expect("an id").to_string()).collect::<Vec<_>>()
     };
     assert_eq!((ids(&page), page["olderCursor"].as_str()), (vec!["c".to_string(), "d".to_string()], Some("2")));
+    // a chat with a live translator keeps its open child; only a stored transcript settles one
+    let live = settle(id, json!({ "live": "d", "stream": 1 }));
+    assert_eq!(live["turns"].as_array().expect("turns").len(), 4);
     let ask = |before: &str, limit: u32| {
         let input = json!({ "id": id, "limit": limit, "before": before }).to_string();
         page_of(&dispatch("translate.page", input.as_bytes()).expect("a page"))

@@ -8,6 +8,7 @@ import { acpKeyed } from '../../shared/host/credentials.mjs';
 
 const require = createRequire(import.meta.url);
 const { parseClaudeStatus } = require('../../electron/harness/claude/status.cjs');
+const harnessQuirks = require('../../electron/harness/quirks/index.cjs');
 
 /** How long a vendor CLI may take to say whether it is signed in. */
 const PROBE_MS = 5000;
@@ -169,6 +170,21 @@ export function claudeLoginRecord({ env, home = os.homedir(), readFile = (file) 
 }
 
 /**
+ * The login an ACP agent holds on this machine, as its quirk can read it (`accountEmail`: agy's own log names the account): `{ email }`, or null when the agent has no such hook or it
+ * names nobody. Best effort and never thrown: a status must not fail for a log it could not read.
+ * @param {string} id @param {NodeJS.ProcessEnv} env @param {(id: string) => { accountEmail?: (o: { home?: string }) => string | null | undefined } | undefined} [quirksOf]
+ * @returns {{ email: string } | null}
+ */
+export function acpAccountRecord(id, env, quirksOf = (x) => harnessQuirks.quirks(x)) {
+  try {
+    const email = lineOf(quirksOf(id)?.accountEmail?.({ home: env.HOME || os.homedir() }));
+    return email ? { email } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A harness as `status` reports it: a Codex or Claude Code that can run gets the models it offers, so the app can offer them for a chat here, and
  * Claude Code, Codex and the ACP agents that sign in with an env key say they take a key and an organization lease the app lends (`takesKey`, `takesOrg`); with a key lent they can run signed out here too (./credentialLease.mjs).
  * @template {{ id: string, detected: boolean, signedIn: boolean }} H
@@ -187,9 +203,12 @@ export async function reportedHarness(h, { codex, sessions, leases, credentials,
   const settling = h.id === 'claude' && h.detected && sessions.settlingOf?.('claude') === true;
   // which login that is, as the CLI records it, so the app can say it before a message is sent
   const loginAccount = h.id === 'claude' && h.detected ? claudeLoginRecord({ env }) : null;
+  // the one shape every family reports its login in (`account`); `loginAccount` stays for apps from before it
+  const account = loginAccount ?? (h.id !== 'claude' && h.id !== 'codex' && h.detected && h.signedIn ? acpAccountRecord(h.id, env) : null);
   return {
     ...reported,
     ...(loginAccount ? { loginAccount } : {}),
+    ...(account ? { account } : {}),
     ...(refused ? { signedIn: false, reason: /** @type {const} */ ('login-refused') } : {}),
     ...(settling ? { checking: /** @type {const} */ (true) } : {}),
     ...(logins?.length && !settling ? { logins, loginsSupported: true } : {}),

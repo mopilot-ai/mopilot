@@ -56,11 +56,20 @@ async function menus(panel: Page) {
   await expect(menu.getByRole('menuitemradio').first()).toBeVisible();
   const efforts = menu.locator('#model-rows').locator('xpath=./h4[normalize-space()="Effort"]/following-sibling::*[@role="menuitemradio"]');
   if (await efforts.count()) {
-    const last = efforts.last();
+    // the Automatic row follows the levels; a level pins the effort and shows on the chip
+    const last = efforts.filter({ hasNotText: 'Automatic' }).last();
     const label = (await last.locator('span').first().textContent())!.trim();
     await last.click();
     await expect(menu).toBeHidden();
     await expect(model).toContainText(label);
+    // Automatic (as in the app's chip) keeps showing the level it resolves to, and is the checked row afterwards
+    await model.click();
+    await efforts.filter({ hasText: 'Automatic' }).click();
+    await expect(menu).toBeHidden();
+    await expect(model).not.toHaveText(/Automatic/);
+    await model.click();
+    await expect(efforts.filter({ hasText: 'Automatic' })).toHaveAttribute('aria-checked', 'true');
+    await model.click();
   } else await model.click();
   const perm = panel.locator('#perm');
   if (await perm.isVisible()) {

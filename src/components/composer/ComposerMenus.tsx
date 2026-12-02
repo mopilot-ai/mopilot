@@ -20,6 +20,7 @@ import { ModePicker } from '../harnessPicker/ModePicker';
 import type { PluginSummary } from '../../protocol/v2/PluginSummary';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow } from '../ui/MenuList';
+import { useFittedMenuWidth } from './menuFit';
 import { WebLink } from '../ui/WebLink';
 import { isEnter, listKey } from '../../lib/focus';
 import { errorText } from '../../lib/ignored';
@@ -341,6 +342,7 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
   }, [a]);
   const menu = permissionMenu(harness);
   const cur = menu.rows.find((p) => p.id === mode) ?? menu.rows[1];
+  const { width, narrow } = useFittedMenuWidth(a.anchor, a.open);
   return (
     <>
       <Tooltip label="Change permissions">
@@ -350,7 +352,7 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
         </button>
       </Tooltip>
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="top-start">
-        <div className="menu perm-menu" style={{ width: 460 }}>
+        <div className="menu perm-menu" style={{ width }} data-narrow={narrow || undefined}>
           <div className="perm-menu-head">
             <span>{menu.title}</span>
             <WebLink href={menu.learnMore}>Learn more</WebLink>

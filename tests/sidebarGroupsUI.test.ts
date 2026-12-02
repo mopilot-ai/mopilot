@@ -13,6 +13,7 @@ import {
   update,
   click,
   drag,
+  flush,
   thread,
   project,
   named,
@@ -21,6 +22,10 @@ import {
   label,
   probe,
 } from './support/shell-sidebar-kit.ts';
+
+const { markWindowReady } = await import('../src/lib/windowReady.ts');
+const { resetSideSessions } = await import('../src/lib/sideSessions.ts');
+markWindowReady();
 
 test('chats group into saved projects, worktrees, folders and Recents, and new folders are remembered', async () => {
   reset({
@@ -51,6 +56,7 @@ test('chats group into saved projects, worktrees, folders and Recents, and new f
       m: thread('m', { cwd: '/b/same/dup', updatedAt: 4 }),
     },
     prefs: {
+      chatSort: 'updated',
       sidebarFolders: ['/work/hidden', '/work/p1', '/work/kept'],
       hiddenFolders: ['/work/hidden', '/work/gone'],
       folderNames: { '/work/kept': 'Kept folder' },
@@ -259,6 +265,74 @@ test('dragging chats reorders them manually, snapshotting the current order firs
   await drag(rows()[0], 'drop', { data: { 'text/x-codex-thread': 'nope' } });
   assert.deepEqual(prefsCalls(), []);
   await view.unmount();
+});
+
+test('dragging chats from Last updated snapshots the activity order, not the created one', async () => {
+  reset({
+    savedProjects: [project('p1')],
+    threadOrder: ['a', 'b'],
+    // a was created first but worked in last: activity and Date created disagree
+    threads: {
+      a: thread('a', { projectId: 'p1', updatedAt: 3, createdAt: 1 }),
+      b: thread('b', { projectId: 'p1', updatedAt: 1, createdAt: 2 }),
+    },
+    prefs: { chatSort: 'updated', sidebarFolders: [], sidebarProjectOrder: ['p1'] },
+  });
+  const view = await mountSidebar();
+  try {
+    const rows = () => view.$('.project-group').querySelectorAll('.sidebar-chat-drag');
+    assert.deepEqual(
+      [...rows()].map((row) => row.querySelector('.side-row-label')?.textContent),
+      ['Chat a', 'Chat b'],
+      'Last updated shows the recently worked chat first',
+    );
+    await drag(rows()[1], 'drop', { data: { 'text/x-codex-thread': 'a' }, clientY: 5 });
+    const [first] = prefsCalls();
+    assert.equal(first.chatSort, 'manual');
+    // the dropped list is the new order; the other lists keep the activity order they showed before the drag
+    assert.deepEqual(first.chatOrder.p1, ['b', 'a']);
+    assert.deepEqual(first.chatOrder['@list'], ['a', 'b']);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a drag snapshots the family order, where a newer child lifts its head above another project', async () => {
+  resetSideSessions();
+  reset({
+    savedProjects: [project('p1'), project('p2')],
+    threadOrder: ['parent', 'kid', 'sibling', 'q'],
+    threads: {
+      parent: thread('parent', { projectId: 'p1', createdAt: 1, updatedAt: 1 }),
+      // the newer child lifts parent above q, though parent itself was created first
+      kid: thread('kid', { projectId: 'p1', parentThreadId: 'parent', createdAt: 100, updatedAt: 100 }),
+      sibling: thread('sibling', { projectId: 'p1', createdAt: 2, updatedAt: 2 }),
+      q: thread('q', { projectId: 'p2', createdAt: 50, updatedAt: 50 }),
+    },
+    prefs: { chatSort: 'created', sidebarFolders: [], sidebarProjectOrder: ['p1', 'p2'] },
+  });
+  fx.orchestration = {
+    children: {
+      kid: { parentId: 'parent', name: 'kid', title: 'Kid', createdAt: 100, useWorktree: false, harness: 'claude', lastReport: null },
+    },
+    queue: [],
+    deliveries: {},
+    proposals: {},
+  };
+  const view = await mountSidebar();
+  await flush();
+  try {
+    const rows = view.$('.project-group').querySelectorAll('.sidebar-chat-drag');
+    assert.deepEqual(
+      [...rows].map((row) => row.querySelector('.side-row-label')?.textContent),
+      ['Chat sibling', 'Chat parent'],
+    );
+    await drag(rows[0], 'drop', { data: { 'text/x-codex-thread': 'parent' }, clientY: 5 });
+    const patch = prefsCalls().find((p) => p.chatSort === 'manual');
+    assert.deepEqual(patch?.chatOrder?.['@list'], ['parent', 'q', 'sibling']);
+  } finally {
+    await view.unmount();
+  }
 });
 
 test('dragging projects sets a custom order and moves saved projects', async () => {

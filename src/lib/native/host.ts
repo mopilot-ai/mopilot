@@ -62,21 +62,9 @@ export type HostPictureReply =
   | { gone: true; machine?: string };
 /** What a folder call answers: its value, or the refusal with its `code` (an Error's own code does not survive the bridge). */
 export type HostReply<T> = { value: T; error?: undefined } | { value?: undefined; error: { message: string; code?: string } };
-export type HostSigninView = {
-  hostId: string;
-  harness: string;
-  state: 'starting' | 'waiting' | 'signed-in' | 'failed' | 'cancelled' | 'expired' | 'unreachable';
-  codes: string[];
-  link: boolean;
-  /** the vendor page this sign-in opened on this Mac, to open again from the row; null until one was */
-  url: string | null;
-  error: string | null;
-  /** Why a failure has a specific recovery action. */
-  reason?: 'no_page' | 'host_update' | null;
-  /** One main-owned Git sign-in and the interrupted operations explicitly joined to it. */
-  attemptId?: string;
-  recoveryKeys?: string[];
-};
+import type { HostSigninView } from '../hostSigninView';
+
+export type { HostSigninView };
 
 /** How Sign out everywhere went on one machine (electron/host/signOut.cjs). */
 export type HostSignOutResult = {
@@ -370,6 +358,8 @@ declare module '../native' {
       signinViews(): Promise<HostSigninView[]>;
       /** one line typed for the sign-in under way (the code its page asks for); false when none is, rejects with an older Host's refusal */
       signinInput(id: string, harness: string, text: string): Promise<boolean>;
+      /** the address the browser ended on, for a sign-in that finishes on the machine; `reason` says why it was not taken */
+      signinAddress(id: string, harness: string, text: string): Promise<{ accepted: boolean; reason?: string }>;
       /** stop the sign-in; false when none was under way */
       cancelSignin(id: string, harness: string): Promise<boolean>;
       onSignin(cb: (view: HostSigninView) => void): () => void;

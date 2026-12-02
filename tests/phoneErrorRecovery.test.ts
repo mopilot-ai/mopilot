@@ -211,3 +211,61 @@ test('every signed-in failure has a way forward: Retry when it can help, and Sig
   assert.equal(has(many.host, 'Sign out to sign in again'), true);
   await many.done();
 });
+
+// #5858: a full server disk made every refresh fail; the phone must say the server had a problem and retry, never read it as a lost sign-in
+test('a server failure (5xx, an unreadable answer) says the server had a problem and Retry tries the refresh again with the account kept', async () => {
+  const { ACCOUNT_SERVER_PROBLEM } = await import('../mobile/src/accountRecovery');
+  for (const error of [
+    'Account service returned HTTP 500',
+    'Account service returned HTTP 503',
+    'Account service returned HTTP 507',
+    'invalid token response',
+    'invalid relay token response',
+    'JSON Parse error: Unexpected character: <',
+    'Unexpected token < in JSON at position 0',
+  ]) {
+    const v = await mount({ ...base, phase: 'error', user: { id: 'u' }, error });
+    assert.ok(v.host.textContent!.includes(ACCOUNT_SERVER_PROBLEM), `${error}: server copy`);
+    assert.doesNotMatch(v.host.textContent!, /cannot be restored|pair your computers again/, `${error}: not a lost sign-in`);
+    assert.equal(v.host.textContent!.includes(error), false, `${error}: no protocol words`);
+    await click('Retry');
+    assert.deepEqual(v.calls, ['start', 'connect:p'], `${error}: Retry reconnects, which refreshes the token; no sign-out`);
+    await v.done();
+  }
+});
+
+test('a network failure or timeout says MoPilot cannot be reached and Retry keeps the account', async () => {
+  const { ACCOUNT_UNREACHABLE } = await import('../mobile/src/accountRecovery');
+  for (const error of [
+    'Network request failed',
+    'Aborted',
+    'The operation was aborted.',
+    'Fetch request has been canceled',
+    'fetch failed: The request timed out.',
+  ]) {
+    const v = await mount({ ...base, phase: 'error', user: { id: 'u' }, error });
+    assert.ok(v.host.textContent!.includes(ACCOUNT_UNREACHABLE), `${error}: unreachable copy`);
+    assert.doesNotMatch(v.host.textContent!, /cannot be restored/, error);
+    await click('Retry');
+    assert.deepEqual(v.calls, ['start', 'connect:p'], error);
+    await v.done();
+  }
+});
+
+test('the recovery line: only an explicit refusal is a lost sign-in; other words pass through unchanged', async () => {
+  const { accountRecoveryMessage, accountRequiresSignIn, REFRESH_SIGN_IN, ACCOUNT_SERVER_PROBLEM } = await import(
+    '../mobile/src/accountRecovery'
+  );
+  for (const refused of ['Account service returned HTTP 401', 'refresh interrupted; sign in again', REFRESH_SIGN_IN]) {
+    assert.equal(accountRecoveryMessage(refused), REFRESH_SIGN_IN, refused);
+    assert.equal(accountRequiresSignIn(refused), true, refused);
+  }
+  for (const status of [500, 502, 503, 504, 507, 599]) {
+    const error = `Account service returned HTTP ${status}`;
+    assert.equal(accountRequiresSignIn(error), false, error);
+    assert.equal(accountRecoveryMessage(error), ACCOUNT_SERVER_PROBLEM, error);
+  }
+  assert.equal(accountRecoveryMessage('Account service returned HTTP 403'), 'Account service returned HTTP 403');
+  assert.equal(accountRecoveryMessage('Account service returned HTTP 5000'), 'Account service returned HTTP 5000');
+  assert.equal(accountRecoveryMessage(null), null);
+});

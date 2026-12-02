@@ -18,6 +18,7 @@ export const BASIC_CONTRACT = {
     'Stop, and Esc, send session/cancel.',
     'Reopening a chat after a restart shows the full history and can carry on.',
     'Computer use and browser control, with the same tools, approval card, no-go list, takeover rules and Esc stop as the first-class harnesses.',
+    "Remote Control through MoPilot's relay: with Mobile Remote on and a phone paired, the chat is reached from the MoPilot app, with the same switch as the first-class harnesses.",
     "MoPilot's plugins: their MCP servers in session/new (local ones unless its quirks refuse them, remote ones when the harness advertises http or sse), and their skills and commands in the / menu and over plugin_skills. Their hooks, agents and app connectors don't run.",
     'Title, rename, archive, pin, unread, project, search, export and copy session ID; terminal panel, @ files, Files panel, instruction file editor, notifications.',
     "The harness's default uploads and telemetry are switched off at launch and checked first.",

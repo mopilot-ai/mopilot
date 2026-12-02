@@ -10,6 +10,7 @@ export type FlagKey =
   | 'host.unattended'
   | 'host.machinePage'
   | 'host.codePair'
+  | 'hosts.nativeSessions'
   | `harness.acp.${string}.enabled`
   | 'shared.computerUse.enabled'
   | 'shared.computerUse.unattended'

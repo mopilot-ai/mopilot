@@ -39,8 +39,8 @@ const signInLine = (methods, machine) => {
 
 /**
  * Each reported agent as 'ready' (installed and signed in), 'signin' (installed, signed out) or 'missing', with the line that says why it is not ready.
- * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string } }[]} harnesses @param {string} machine the machine's name
- * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, planMode?: true, models?: import('./models.mjs').MachineModel[] }[]}
+ * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, account?: { name?: string, email?: string, plan?: string }, acp?: unknown }[]} harnesses @param {string} machine the machine's name
+ * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, models?: import('./models.mjs').MachineModel[] }[]}
  */
 export function agentsOf(harnesses, machine) {
   return harnesses.map((h) => {
@@ -72,9 +72,44 @@ export function agentsOf(harnesses, machine) {
       ...(h.sources ? { sources: h.sources } : {}),
       ...(typeof h.loginsSupported === 'boolean' ? { loginsSupported: h.loginsSupported } : {}),
       // the Host takes `plan` for this agent through `chat.permit` (a Host without it says nothing, and Plan stays off for the chat)
-      ...(h.planMode === true ? { planMode: true } : {}),
+      ...(h.planMode === true || modesOf(h.acp).plan ? { planMode: true } : {}),
       // which login the agent runs on there, as its CLI records it (a name and a plan, never a token); an older Host says none
-      ...(h.loginAccount && typeof h.loginAccount === 'object' ? { loginAccount: h.loginAccount } : {}),
+      ...accountOf(h.account ?? h.loginAccount),
     };
   });
+}
+
+/**
+ * The login line an agent's row carries, from the one shape every family reports it in (`account`: a name, an email, a plan) or the older `loginAccount`: each kept only when text, else nothing.
+ * @param {unknown} v
+ * @returns {{ loginAccount?: { name?: string, email?: string, plan?: string } }}
+ */
+function accountOf(v) {
+  const a = /** @type {{ name?: unknown, email?: unknown, plan?: unknown }} */ (v && typeof v === 'object' ? v : {});
+  /** @param {unknown} x */
+  const text = (x) => (typeof x === 'string' && x.trim() ? x.trim() : undefined);
+  const name = text(a.name);
+  const email = text(a.email);
+  const plan = text(a.plan);
+  return name || email || plan
+    ? { loginAccount: { ...(name ? { name } : {}), ...(email ? { email } : {}), ...(plan ? { plan } : {}) } }
+    : {};
+}
+
+/**
+ * What an agent's raw ACP advertisement (`acp`: `{ modes?: { currentModeId, availableModes: { id }[] }, configOptions?: [...] }`, a chat's own state or the harness row's) lets a client offer: Plan where a mode or a config option's value is `plan` (opencode may carry it either way). Nothing advertised, nothing offered.
+ * @param {unknown} acp
+ * @returns {{ plan: boolean }}
+ */
+export function modesOf(acp) {
+  const a = /** @type {{ modes?: { availableModes?: unknown }, configOptions?: unknown }} */ (acp && typeof acp === 'object' ? acp : {});
+  /** @param {unknown} v */
+  const isPlan = (v) => typeof v === 'string' && v.toLowerCase() === 'plan';
+  const modes = Array.isArray(a.modes?.availableModes) ? a.modes.availableModes : [];
+  if (modes.some((m) => isPlan(/** @type {{ id?: unknown }} */ (m)?.id))) return { plan: true };
+  const options = Array.isArray(a.configOptions) ? a.configOptions : [];
+  // a select option's values are flat `{ value }` rows or groups of them (`{ options: [...] }`)
+  /** @param {any} v */
+  const hasPlan = (v) => (Array.isArray(v) ? v.some(hasPlan) : !!v && typeof v === 'object' && (isPlan(v.value) || hasPlan(v.options)));
+  return { plan: options.some((o) => hasPlan(/** @type {{ options?: unknown }} */ (o)?.options)) };
 }

@@ -17,7 +17,7 @@ import { machineOfChat, useHostChats } from '../../lib/hostChats';
 import { useHostMachines } from '../../lib/hostMachines';
 import { useFamilyLineage } from '../../session/harness/claude/desktopLineage';
 import { useProjectPaths } from '../../lib/useProjectPaths';
-import { byActivity, withChatRewinds } from '../../lib/chatActivity';
+import { byActivity, byCreated, withChatRewinds } from '../../lib/chatActivity';
 import { sidebarFamilies } from '../../lib/sidebarFamilies';
 import { isMomoChat, momoOwned } from '../../lib/momoChats';
 import { useChatStarts, type ChatStart } from '../../lib/chatStarts';
@@ -102,7 +102,7 @@ export function useProjectGroups(withRepositories = false) {
   const pinnedP = useStore((s) => s.prefs.pinnedProjects ?? EMPTY_IDS);
   const projectSort = useStore((s) => s.prefs.projectSort ?? DEFAULT_PREFS.projectSort);
   const sidebarFolders = useStore((s) => s.prefs.sidebarFolders ?? EMPTY_IDS);
-  const chatSort = useStore((s) => s.prefs.chatSort ?? 'updated');
+  const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const chatOrder = useStore((s) => s.prefs.chatOrder ?? EMPTY_ORDER);
   const projectOrder = useStore((s) => s.prefs.sidebarProjectOrder ?? EMPTY_IDS);
   const segments = useStore((s) => s.segments);
@@ -175,12 +175,12 @@ export function useProjectGroups(withRepositories = false) {
     const shown = order
       .map((id) => threads[id])
       .filter((t): t is Thread => !!t && !t.parentThreadId && !t.ephemeral && !hidden.has(t.id) && !isMomoChat(momoChats, t.id));
-    // Recency places a whole family where its newest listed member would appear, with the head first.
+    // The chat order places a whole family where its first listed member would appear, with the head first.
     return sidebarFamilies(
       linked,
-      shown.sort(byActivity).map((t) => t.id),
+      (chatSort === 'created' ? shown.sort(byCreated) : shown.sort(byActivity)).map((t) => t.id),
     );
-  }, [threads, order, segments, momoChats, linked]);
+  }, [threads, order, segments, momoChats, linked, chatSort]);
   const machinePathOf = useMachineCheckouts(
     [
       ...sidebarFolders,

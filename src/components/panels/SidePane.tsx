@@ -1,6 +1,15 @@
 // The right-hand side pane: its tabs for changes, files, skills, browser, terminal, side chats and background tasks.
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { dragPaneWidth, fitPaneWidth, openingPaneWidth, paneLane, paneWidthGroup, rememberPaneWidth } from '../../lib/paneLayout';
 import { get as getState, setPrefs, set as setState, useStore } from '../../store/core';
 import { DiffPanel } from './DiffPanel';
@@ -31,6 +40,9 @@ import { ToolPaneGrid, toolCell } from './ToolPaneGrid';
 const MachineChanges = lazy(() => import('./MachineChanges').then((m) => ({ default: m.MachineChanges })));
 const RemoteFilesPanel = lazy(() => import('./files/RemoteFiles').then((m) => ({ default: m.RemoteFilesPanel })));
 const RemoteFilePreview = lazy(() => import('./files/RemoteFiles').then((m) => ({ default: m.RemoteFilePreview })));
+
+/** While the pane's width spring runs, its edge moves tens of pixels between frames: a press this far inside still means the edge. */
+const SPRING_GRAB_PX = 64;
 
 /** Right-hand pane hosting changes, files, skills, browser, terminal and side chat tabs. */
 export function SidePane({
@@ -75,6 +87,7 @@ export function SidePane({
   }, [shown, leaving, hidden]);
   const full = useStore((s) => s.paneFull);
   const ref = useRef<HTMLDivElement>(null);
+  const edgeRef = useRef<HTMLDivElement>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   // the width springs open and shut, and reverses mid-way from where the edge is (Codex's right panel)
   const settleSpring = usePaneSpring(ref, leaving, width, full);
@@ -103,43 +116,71 @@ export function SidePane({
       setState({ paneWidth: 0, paneFull: false });
     };
   }, []);
+  const beginDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = ref.current!;
+    const sx = e.clientX;
+    // the width on screen, not the one the spring is heading for: a press that starts mid-spring must not jump
+    const sw = el.offsetWidth || width;
+    stopDrag.current?.();
+    settleSpring();
+    // the pane and the title bar's tab strip follow each frame straight from here, so what the pane holds (a diff of
+    // thousands of lines) is not rendered again on every move (#2049); its width state changes on release
+    stopDrag.current = startEdgeDrag(
+      { currentTarget: edgeRef.current!, pointerId: e.pointerId },
+      {
+        axis: 'column',
+        // the lane the pane shares with the chat, not the window (the sidebar is part of the window too), read each
+        // frame: a window resized mid-drag must not leave the pane wider than the room
+        size: (ev) => dragPaneWidth(sw, sx - ev.clientX, paneLane(el)),
+        apply: (w) => {
+          el.style.width = `${w}px`;
+          el.style.setProperty('--pane-w', `${w}px`);
+          setState({ paneWidth: w });
+        },
+        ended: () => {
+          stopDrag.current = null;
+        },
+        commit: (w) => {
+          setWidth(w);
+          // the next pane of this kind opens at this share of its lane, as Claude Desktop keeps each pane's size
+          setPrefs({ paneWidths: rememberPaneWidth(getState().prefs?.paneWidths, group.current, w, paneLane(el)) });
+        },
+      },
+    );
+  };
+  // The edge moves left under the pointer while the pane springs open: a press a frame or two after reaching for it
+  // lands inside the pane, on the side chat's selectable transcript. While the width animation runs, that strip grabs
+  // the edge instead, so the press resizes the pane and selects nothing.
+  const grabSpringEdge = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || full) return;
+    // the edge, the dividers inside the pane, and controls keep their presses
+    const target = e.target as Element;
+    if (target.closest('.pane-resize, .tool-tile-divider, .term-divider')) return;
+    if (target.closest('button, a, input, textarea, select, [role="button"], [contenteditable="true"]')) return;
+    const el = ref.current!;
+    if (typeof el.getAnimations !== 'function') return;
+    const springing = el.getAnimations().some((a) => a.playState === 'running');
+    if (!springing || e.clientX - el.getBoundingClientRect().left > SPRING_GRAB_PX) return;
+    // this press is for the edge that just moved past it, not for what lies under the pointer; cancelling it keeps
+    // the press from starting a text selection on the content (the handle's own press is already unselectable)
+    e.preventDefault();
+    e.stopPropagation();
+    beginDrag(e);
+  };
   return (
     <div
       ref={ref}
       hidden={hidden}
       className={`side-pane ${full ? 'full' : ''} ${leaving ? 'leaving' : ''}`}
       style={full ? undefined : ({ width, '--pane-w': `${width}px` } as CSSProperties)}
+      onPointerDownCapture={grabSpringEdge}
     >
       <div
+        ref={edgeRef}
         className="pane-resize"
         onPointerDown={(e) => {
           if (e.button !== 0) return;
-          const sx = e.clientX;
-          const sw = width;
-          const el = ref.current!;
-          stopDrag.current?.();
-          settleSpring();
-          // the pane and the title bar's tab strip follow each frame straight from here, so what the pane holds (a
-          // diff of thousands of lines) is not rendered again on every move (#2049); its width state changes on release
-          stopDrag.current = startEdgeDrag(e, {
-            axis: 'column',
-            // the lane the pane shares with the chat, not the window (the sidebar is part of the window too), read each
-            // frame: a window resized mid-drag must not leave the pane wider than the room
-            size: (ev) => dragPaneWidth(sw, sx - ev.clientX, paneLane(el)),
-            apply: (w) => {
-              el.style.width = `${w}px`;
-              el.style.setProperty('--pane-w', `${w}px`);
-              setState({ paneWidth: w });
-            },
-            ended: () => {
-              stopDrag.current = null;
-            },
-            commit: (w) => {
-              setWidth(w);
-              // the next pane of this kind opens at this share of its lane, as Claude Desktop keeps each pane's size
-              setPrefs({ paneWidths: rememberPaneWidth(getState().prefs?.paneWidths, group.current, w, paneLane(el)) });
-            },
-          });
+          beginDrag(e);
         }}
         // a double-click puts the pane back at its default width, as Claude Desktop's panel edges do, and forgets the one chosen
         onDoubleClick={() => {

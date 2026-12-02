@@ -56,6 +56,8 @@ test('the labels, the running states and what waits for a pasted code', () => {
     cancel: 'Cancel',
     send: 'Send',
     codeField: 'Code from the page',
+    addressField: 'Paste the address your browser ended on',
+    continue: 'Continue',
     ended: 'That sign-in has ended. Start it again.',
     openFailed: "Couldn't open the page.",
   });

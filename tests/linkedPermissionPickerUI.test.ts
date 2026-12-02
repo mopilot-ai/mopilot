@@ -2,11 +2,32 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { $, $$, click, fire } from './support/composer-kit.ts';
+import { $, $$, click, fire, setRect } from './support/composer-kit.ts';
 import { all, fx, last, mountComposer, reset, store } from './support/composer-setup.ts';
 
 beforeEach(() => reset());
 const W = window as any;
+
+test('the permission menu narrows inside a narrow chat column so a side pane page stays visible', async () => {
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    m.host.className = 'thread-composer-area';
+    setRect(m.host, { left: 0, width: 486, height: 400 });
+    const btn = $('[aria-label="Change permissions"]');
+    setRect(btn, { left: 56, top: 300, width: 90, height: 28 });
+    await click(btn);
+    const menu = $('.perm-menu');
+    assert.equal(menu.style.width, '422px');
+    assert.equal(menu.getAttribute('data-narrow'), 'true');
+    // a wide column keeps the designed width and one-line descriptions
+    setRect(m.host, { left: 0, width: 1000, height: 400 });
+    await fire(window, new W.Event('resize'));
+    assert.equal($('.perm-menu').style.width, '460px');
+    assert.equal($('.perm-menu').getAttribute('data-narrow'), null);
+  } finally {
+    await m.unmount();
+  }
+});
 
 test('permission picker: current mode, the list with details, Learn more, and choosing', async () => {
   const m = await mountComposer({ threadId: 't1' });

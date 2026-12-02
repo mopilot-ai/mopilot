@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/harness/acp.cjs": {
-      "maxLines": 670,
-      "reason": "Owns ACP process and session lifecycle. Checks the launched executable identity at catalog publication, where the live session and its process are both available. Prompt preparation, provider errors and title sessions remain in separate modules."
+      "maxLines": 675,
+      "reason": "Owns ACP process and session lifecycle. Checks the launched executable identity at catalog publication, where the live session and its process are both available. Prompt preparation, provider errors and title sessions remain in separate modules. Routes a vendor's extension notification by each session field it may name (sessionId, rootSessionId, parentSessionId), so a child session id never shadows the chat."
     },
     "electron/session/controller.cjs": {
       "maxLines": 607,
