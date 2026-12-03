@@ -24,9 +24,11 @@ import { chooseHostAgent, wantedHostAgent } from '../harness/hostAgent';
 import { readMachineAgents, readMachineRow } from '../lib/hostMachines';
 import { chooseRepositoryLocation, repositoryDraftProblem, verifyRepositoryMachine } from './repositoryDraft';
 import { consumeDraftHarness } from './draftHarness';
+import { sshTargetOf } from '../lib/machineShell';
 import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
-import { hostPermissionFamily, startingHostMode } from '../../shared/host/permissions.mjs';
+import { hostPermissionFamily, hostPermissionOf, startingHostMode } from '../../shared/host/permissions.mjs';
+import { hostAcpPermissionRows } from '../lib/hostAcpPermission';
 
 /**
  * A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness, `terminal`
@@ -61,6 +63,30 @@ async function noFolderToast(host: NonNullable<AppState['newChatHost']>) {
   toast(`${host.name} is offline. Check again, or pick another machine.`, 'error', {
     action: { label: 'Check again', run: () => void native.host?.check().catch((e) => toast(errorText(e), 'error')) },
   });
+}
+
+/** A terminal chat whose agent runs on another machine, in the folder picked there: this computer's terminal runs ssh to it (shared/terminalAgents.mjs machineLaunch), so only a machine added over ssh can have one. */
+async function createMachineTerminalThread(host: NonNullable<AppState['newChatHost']>, agent: string): Promise<string | null> {
+  const s = get();
+  const target = sshTargetOf(host.id);
+  if (!target) return toast(`A terminal chat needs ssh to ${host.name}, which was not added over ssh.`, 'error'), null;
+  if (!host.path) {
+    await noFolderToast(host);
+    return null;
+  }
+  try {
+    const id = await runtime().startTerminalThread({
+      cwd: s.home ?? '/',
+      agent,
+      machine: { name: host.name, target, folder: host.path },
+    });
+    set((st) => consumeDraftHarness(st, s));
+    navigate({ name: 'thread', id });
+    return id;
+  } catch (e) {
+    toast(`Failed to start chat: ${errorText(e)}`, 'error');
+    return null;
+  }
 }
 
 /** A new chat in a folder on another machine, on the agent picked for new chats; a temporary chat can't be kept off the machine's disk, so it is told so, the draft kept. */
@@ -107,6 +133,12 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
         value: startingHostMode({ pick: host.permission, hostId: host.id, harness, macDefault: s.prefs.permission }),
       },
     });
+  // another agent's chat (opencode, …) starts in the row picked on the draft, when it is a row the agent's own modes map onto (lib/hostAcpPermission.ts); with none it is sent no mode and starts in the agent's own
+  else {
+    const picked = hostPermissionOf(host.permission, host.id, harness);
+    const rows = hostAcpPermissionRows(s.basicHarnesses.find((h) => h.id === harness)?.permissionModes);
+    if (picked && rows.some((r) => r.id === picked)) setChatConfig(id, { hostPermission: { hostId: host.id, harness, value: picked } });
+  }
   const selection = host.selection?.hostId === host.id && host.selection.harness === harness ? host.selection : null;
   if (selection) setChatConfig(id, { hostSelection: selection });
   // picking this machine for a new chat starts in this folder again, on the same agent, model and effort, also while the machine is away
@@ -138,9 +170,10 @@ export async function createChatThread(
   { typed = true, terminal = null }: { typed?: boolean; terminal?: string | null } = {},
 ): Promise<string | null> {
   const s = get();
-  // a terminal chat runs its agent on this Mac, where its terminal is, and keeps its scrollback
-  if (terminal && (s.newChatHost || s.newChatTemporary))
-    return toast('A terminal chat runs on this Mac and is kept: pick a folder here and turn off Temporary.', 'error'), null;
+  // a terminal chat keeps its scrollback, so it is never a temporary one
+  if (terminal && s.newChatTemporary) return toast('A terminal chat is kept: turn off Temporary.', 'error'), null;
+  // with a machine picked, the agent runs there: the terminal stays on this computer and reaches the machine over ssh
+  if (terminal && s.newChatHost) return createMachineTerminalThread(s.newChatHost, terminal);
   const locationProblem = repositoryDraftProblem(s, null);
   if (locationProblem) return toast(locationProblem, 'error'), null;
   // a temporary chat set up while the harness it runs on could run, and can't now: refused with why, the text kept

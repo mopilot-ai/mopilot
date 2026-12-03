@@ -19,7 +19,8 @@ export const f: any = {
   notices: [],
   refs: [],
   blocked: null,
-  useStore: Object.assign((select: any) => select(f.state), { getState: () => f.state }),
+  // the harness list is always there in the real store; a test's own state may leave it out
+  useStore: Object.assign((select: any) => select({ basicHarnesses: [], ...f.state }), { getState: () => f.state }),
   getState: () => f.state,
   // the store slice's own name for the barrel's getState (a component importing core gets it as get)
   get: () => f.state,

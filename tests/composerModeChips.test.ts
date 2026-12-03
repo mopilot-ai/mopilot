@@ -372,3 +372,55 @@ test('a basic harness in its own plan mode shows Plan once (the mode picker); th
   assert.equal(await chip(null, inPlan), true, 'Claude Code keeps its Plan chip');
   await sessions({});
 });
+
+test('an ACP agent whose modes map onto permission rows has its own menu on a machine, on a chat and on a new one; one that maps no more than one row keeps the locked chip', async () => {
+  const { useStore } = await import('../src/store/core.ts');
+  hostAllowed = true;
+  resetHostChats();
+  ownerHost = 'ssh:me@box';
+  liveMachines = [{ id: 'ssh:me@box', name: 'box', status: 'online', note: '', agents: [] }];
+  useStore.setState({
+    basicHarnesses: [
+      {
+        id: 'opencode',
+        state: 'unsupported',
+        permissionModes: { plan: 'read-only', 'mopilot-ask': 'default', 'mopilot-full': 'full-access' },
+      },
+      { id: 'one', state: 'missing', permissionModes: { yolo: 'full-access' } },
+      { id: 'kimi', state: 'missing' },
+    ] as any,
+  });
+  const props = { harness: null, goalMode: false, planMode: false, onClearGoal: () => {}, onClearPlan: () => {} };
+  const drawn = async (p: { threadId: string | null; basic: string | null }, menu: number, why: string) => {
+    const m = await mount(createElement(ComposerModeChips, { ...props, ...p }));
+    try {
+      assert.equal(m.host.querySelectorAll('[aria-label="Change permissions"]').length, menu, why);
+      assert.equal(m.host.querySelectorAll('.host-mode-chip').length, 1 - menu, why);
+      if (menu) assert.match(m.host.textContent!, /Ask for approval/, why);
+    } finally {
+      await m.unmount();
+    }
+  };
+  try {
+    await drawn({ threadId: 't1', basic: 'opencode' }, 1, 'a chat on opencode');
+    await drawn({ threadId: 't1', basic: 'one' }, 0, 'one row is no choice');
+    await drawn({ threadId: 't1', basic: 'kimi' }, 0, 'no rows');
+    await drawn({ threadId: 't1', basic: 'unlisted' }, 0, 'an agent this app does not list');
+    // a new chat: the agent the draft will start on
+    useStore.setState({ newChatProjectId: null, newChatCwd: null, newChatHost: { id: 'ssh:me@box', name: 'box', path: '/srv/app' } });
+    agentChoice = { want: 'kimi', choice: { harness: 'opencode' } };
+    await drawn({ threadId: null, basic: null }, 1, 'the ready agent');
+    agentChoice = { want: 'opencode', choice: null };
+    await drawn({ threadId: null, basic: null }, 1, 'the agent asked for');
+    agentChoice = { want: 'kimi', choice: null };
+    await drawn({ threadId: null, basic: null }, 0, 'an agent with no rows');
+    agentChoice = null;
+    await drawn({ threadId: null, basic: null }, 0, 'no agent yet');
+  } finally {
+    agentChoice = null;
+    hostAllowed = false;
+    ownerHost = null;
+    liveMachines = [];
+    useStore.setState({ newChatHost: null, basicHarnesses: [] });
+  }
+});

@@ -189,6 +189,8 @@ export function createChatEffects({
     p.checkImages?.();
     if (p.harness.startsWith('acp:')) {
       if (!p.chatId.startsWith(`${p.harness}:`)) throw new SchemaError('That chat id does not belong to the harness it starts on.');
+      // the permission row the chat starts in rides with its first prompt, since the agent has no session before it (./sessions.mjs startMode); `plan` is not a row
+      if (p.permission && p.permission !== 'plan') runtime.startMode?.(p.chatId, p.permission);
     } else {
       // a harness that names its own sessions (Codex) is given the chat id the client chose; an id that names another family's session is not one
       if (!runtime.prepare) throw new UnsupportedError('This host cannot run that harness yet.');
