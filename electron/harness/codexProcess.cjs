@@ -14,6 +14,8 @@ class AppServer {
   /**
    * @param {object} [o]
    * @param [o.findBin] () => path, or a promise of it while it is looked up
+   * @param [o.off] () => whether Codex is switched off: then nothing is started, and a start fails as one whose binary is
+   *   not installed does ("spawn codex ENOENT"), which nobody restarts (codexConnection.cjs)
    * @param [o.copies] the installed copies (electron/app/codexServer.cjs): copyOf(bin) => { copy, pinned } names one,
    *   and fallBack(bin) => the copy the next start runs instead of a default `bin` that keeps quitting, or null
    * @param [o.env] () => env
@@ -25,6 +27,7 @@ class AppServer {
   constructor(o = {}) {
     this.spawn = o.spawn ?? spawnOwned;
     this.findBin = o.findBin ?? (() => 'codex');
+    this.off = o.off ?? (() => false);
     this.copies = o.copies ?? null;
     this.env = o.env ?? (() => process.env);
     this.args = o.args ?? (() => []);
@@ -84,7 +87,7 @@ class AppServer {
   }
   start() {
     if (this.proc || this.pending) return;
-    const bin = this.findBin();
+    const bin = this.off() ? Promise.reject(new Error('spawn codex ENOENT')) : this.findBin();
     this.status = 'starting';
     this.reader?.close();
     this.reader = null;
