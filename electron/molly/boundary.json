@@ -1,0 +1,6 @@
+{
+  "layer": "L5",
+  "public": ["service.cjs", "store/index.cjs", "tools.cjs", "view.cjs", "home.cjs", "memory.cjs", "chats.cjs"],
+  "mayImport": ["L0", "L1", "L2", "L3", "L4"],
+  "allow": []
+}

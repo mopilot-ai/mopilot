@@ -34,6 +34,8 @@ export interface AcpQuestion extends AcpDelivery {
   asked?: import('../hostAsked.mjs').AskedQuestion[];
   /** how many times a machine could not take an answer and the question came back to be answered again */
   retried?: number;
+  /** `asked` was read from this chat's own agent's choice-only form: its written reply is the answer (no machine receipt follows) */
+  fromForm?: boolean;
   action?: AcpAnswer['action'];
 }
 export function parseAcpForm(schema: unknown, message?: string): AcpForm;

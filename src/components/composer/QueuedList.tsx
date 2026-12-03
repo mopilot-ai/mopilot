@@ -1,4 +1,5 @@
-// The queue tray behind the composer: one row per waiting message, to steer now, remove, edit or copy.
+// The queue tray behind the composer: one row per waiting message, to steer now, remove, edit, copy or move; the whole
+// queue pauses and resumes.
 
 import { useSessionField } from '../../store/session/useSession';
 import type { QueuedMessage } from '../../store/session/sessionState';
@@ -21,7 +22,8 @@ import { copyText } from '../../session/clipboard';
 import { Menu, MenuItem, Tooltip, useAnchor } from '../ui/Popover';
 import { QueuedPreview } from './QueuedPreview';
 import { HostFolderPicker } from './HostFolderPicker';
-import { Copy, CornerDownRight, Ellipsis, ListEnd, PenLine, Trash2 } from '../ui/icons';
+import { ArrowDown, ArrowUp, Copy, CornerDownRight, Ellipsis, GripVertical, ListEnd, Pause, PenLine, Play, Trash2 } from '../ui/icons';
+import { setQueuePause, useQueueIsLocal, useQueueMove, useQueueSteers } from './queueControls';
 
 /** How long a queued row takes to leave (sent or removed): Claude Desktop's queued cards, --dur-base. */
 export const QUEUE_LEAVE_MS = 200;
@@ -36,11 +38,15 @@ const REPLACES_INPUT = new Set<string | null>(['newChat', 'chooseFolder', 'useMo
  * glyph, a one-line prompt that opens a full preview, Steer, Remove and a ⋯ menu (Edit message, Copy), which a right-click, Shift-F10
  * or the Context Menu key on the row also opens. As Claude Desktop's queued cards do, a row queued while the tray
  * shows rises in, and a row sent or removed drops away (queue-enter, queue-leaving); rows already queued when the chat
- * opens are simply there. There is no drag handle: the queue has no reorder operation.
+ * opens are simply there. Steer shows only where the chat's agent takes a mid-turn message. A queue of this Mac's reorders
+ * (drag, Alt+arrows, the menu) and pauses from the menu; while paused a line above the rows offers Resume.
  */
 export function QueuedList({ threadId, onEdit }: { threadId: string; onEdit?: (q: QueuedMessage) => void }) {
-  const session = useSessionField(threadId, (s) => ({ queue: s.queue, turn: s.turn }));
+  const session = useSessionField(threadId, (s) => ({ queue: s.queue, turn: s.turn, paused: s.queuePaused }));
   const queued = session.queue;
+  const steers = useQueueSteers(threadId);
+  const local = useQueueIsLocal(threadId);
+  const ids = queued.map((q) => q.id);
   const keyOf = useCallback((q: QueuedMessage) => JSON.stringify([threadId, q.id]), [threadId]);
   const rows = usePresentList(queued, keyOf, prefersReducedMotion() ? 0 : QUEUE_LEAVE_MS);
   // the rows there when this chat's tray first rendered: they don't play an entrance
@@ -49,6 +55,16 @@ export function QueuedList({ threadId, onEdit }: { threadId: string; onEdit?: (q
   if (!rows.length) return null;
   return (
     <div className="queue-tray" data-queue-chat={threadId}>
+      {session.paused && (
+        <div className="queue-paused" role="status">
+          <Pause size={13} aria-hidden />
+          <span>Queue paused</span>
+          <button type="button" className="queue-steer" onClick={() => setQueuePause(threadId, false)}>
+            <Play size={13} aria-hidden />
+            Resume
+          </button>
+        </div>
+      )}
       <div className="queue-list" role="list" aria-label="Queued messages">
         {rows.map((r) => (
           <QueuedRow
@@ -56,6 +72,10 @@ export function QueuedList({ threadId, onEdit }: { threadId: string; onEdit?: (q
             threadId={threadId}
             q={r.item}
             idle={session.turn === 'idle' || session.turn === 'crashed'}
+            steers={steers}
+            local={local}
+            paused={session.paused}
+            ids={ids}
             onEdit={onEdit}
             enter={!first.current!.has(r.key)}
             leaving={r.leaving}
@@ -81,6 +101,10 @@ function QueuedRow({
   threadId,
   q,
   idle,
+  steers,
+  local,
+  paused,
+  ids,
   onEdit,
   enter,
   leaving,
@@ -89,11 +113,19 @@ function QueuedRow({
   q: QueuedMessage;
   /** no turn is running: the message is sent, not steered into one */
   idle: boolean;
+  /** the chat's agent takes a message into its running turn */
+  steers: boolean;
+  /** this Mac's queue, which reorders and pauses */
+  local: boolean;
+  paused: boolean;
+  /** every queued message, in order */
+  ids: string[];
   onEdit?: (q: QueuedMessage) => void;
   enter: boolean;
   leaving: boolean;
 }) {
   const more = useAnchor();
+  const moves = useQueueMove(threadId, q.id, ids, local && !leaving);
   // one no human wrote (MoMo's routine result) shows as its author's, and isn't the user's to edit
   const shown = useStore((st) => (q.authored ? authoredFor(st.authoredInputs, threadId, { clientId: q.authored.id }) : null));
   // one another session sent shows as who sent it (Claude Desktop's "Received message from"), with its body to preview
@@ -229,13 +261,15 @@ function QueuedRow({
     more.setOpen(true);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.currentTarget.contains(e.target as Node) && moves?.onKey(e)) return;
     if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
     const box = e.currentTarget.getBoundingClientRect();
     openAt(e, { x: box.left, y: box.bottom });
   };
   return (
     <div
-      className={`queue-row${more.open ? ' menu-open' : ''}${sending ? ' queue-sending' : ''}${enter ? ' queue-enter' : ''}${leaving ? ' queue-leaving' : ''}`}
+      className={`queue-row${more.open ? ' menu-open' : ''}${sending ? ' queue-sending' : ''}${enter ? ' queue-enter' : ''}${leaving ? ' queue-leaving' : ''}${moves ? ' queue-movable' : ''}${moves?.drop ? ` queue-drop-${moves.drop}` : ''}`}
+      {...moves?.row}
       role="listitem"
       aria-hidden={leaving || undefined}
       inert={leaving || undefined}
@@ -243,13 +277,14 @@ function QueuedRow({
       onKeyDown={onKeyDown}
     >
       <ListEnd size={15} strokeWidth={1.6} className="queue-icon" aria-hidden />
+      {moves && <GripVertical size={15} strokeWidth={1.6} className="queue-grip" aria-hidden />}
       <QueuedPreview threadId={threadId} label={label} body={body} leaving={leaving}>
         <QueuedText q={q} label={label} />
         {updateNote && <span className="host-update-note"> · {updateNote}</span>}
       </QueuedPreview>
       <div className="queue-actions">
         {/* a message held after a failed compaction is retried, as Codex retries a paused one */}
-        {!stuck && (
+        {!stuck && !(sendLabel === 'Steer' && !steers) && (
           <Tooltip
             label={
               afterTurn
@@ -331,6 +366,24 @@ function QueuedRow({
         <MenuItem icon={<Copy size={14} strokeWidth={1.7} />} onSelect={() => copyText(body, 'Copied message')}>
           Copy
         </MenuItem>
+        {moves?.up && (
+          <MenuItem icon={<ArrowUp size={14} strokeWidth={1.7} />} onSelect={moves.up}>
+            Move up
+          </MenuItem>
+        )}
+        {moves?.down && (
+          <MenuItem icon={<ArrowDown size={14} strokeWidth={1.7} />} onSelect={moves.down}>
+            Move down
+          </MenuItem>
+        )}
+        {local && (
+          <MenuItem
+            icon={paused ? <Play size={14} strokeWidth={1.7} /> : <Pause size={14} strokeWidth={1.7} />}
+            onSelect={() => setQueuePause(threadId, !paused)}
+          >
+            {paused ? 'Resume queue' : 'Pause queue'}
+          </MenuItem>
+        )}
       </Menu>
       {picking && refusal && (
         <HostFolderPicker

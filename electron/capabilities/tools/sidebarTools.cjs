@@ -5,7 +5,7 @@
 // (a row's dot follows the chat's own state) and no per-chat project move (a chat stays in the project of its folder),
 // so those tools are not offered. Renaming or deleting a section is the user's call: it asks first.
 const { ToolError } = require('../contract/registry.cjs');
-const { isMomoMeta } = require('../../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
 
 const MAX_NAME = 80;
 const MAX_SECTIONS = 50;
@@ -50,7 +50,7 @@ function registerSidebarTools(
     const wanted = String(id).trim();
     if (!wanted || wanted.toLowerCase() === 'self') return caller;
     const rec = records().get(wanted);
-    if (!rec || isMomoMeta(rec.meta)) throw new ToolError('No such chat. Use list_sidebar for the chat ids.', 'not_found');
+    if (!rec || isOwnChatMeta(rec.meta)) throw new ToolError('No such chat. Use list_sidebar for the chat ids.', 'not_found');
     return wanted;
   };
   const add = (name, description, properties, required, policy, handler) =>

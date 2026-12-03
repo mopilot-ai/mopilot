@@ -1,3 +1,4 @@
+// e2e-covers: src/components/thread/ClaudeActivity.tsx
 // A running turn's status line at every app zoom: the clock and chevron never sit on the counts after them, and nothing
 // runs past the chat's pane. A zoomed window has fewer CSS pixels, so this is the line's narrow case too. The shell
 // gives way as well (#4065): the summary hides, then the sidebar, the chat keeps following its end, and the user's own

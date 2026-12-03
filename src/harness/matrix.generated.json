@@ -829,13 +829,14 @@
     ],
     "ifDeclared": [
       "The harness's own slash commands pass through as typed (goal, review, init, compact, skills and so on) once it lists them.",
+      "A message into the running turn when its ACP server offers steering of its own (opencode's `_session/steering`).",
       "Plan chip: only when its quirks mark which mode or option is plan.",
       "Modes and permissions under the harness's own names; model and thinking-level options as generic controls.",
       "Fork from a message when the harness can fork; context readings when the harness reports usage; Copy resume command when its quirks provide it."
     ],
     "notProvided": [
-      "MoPilot does not fill in goal, plan, review, init, compact, ! shell, one-turn deeper thinking or speed tiers.",
-      "No goal bar, task panel, temporary chats, hand-over between harnesses (new chat with a summary only), rewind or message editing.",
+      "MoPilot runs a managed goal loop when the harness does not declare a native /goal command, and does not fill in plan, review, init, compact, ! shell, one-turn deeper thinking or speed tiers.",
+      "No task panel, temporary chats, hand-over between harnesses (new chat with a summary only), rewind or message editing.",
       "No managed providers, keys, MoPilot credits, multiple accounts, account switching or usage bars.",
       "No Extensions, MCP or Skills pages of their own: plugins come from the shared Plugins page, and scheduled tasks run on it through MoPilot.",
       "MoPilot does not ship or pin the harness: you install it, and its own terminal chats show in the sidebar."

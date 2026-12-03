@@ -152,15 +152,15 @@ export function createAudit({ dir, settings = () => ({}), generation = () => '',
         failed(error);
       }
     },
-    /** The lines after sequence `after`, oldest first, at most `limit`; a line that does not parse is left out. @param {{ after?: number, limit?: number }} [q] @returns {{ lines: any[], next: number }} */
-    read({ after = 0, limit = 100 } = {}) {
+    /** The lines after sequence `after`, oldest first, at most `limit`; a line that does not parse is left out. With `by`, only the lines that client did (its fingerprint), so paging counts those alone. @param {{ after?: number, limit?: number, by?: string }} [q] @returns {{ lines: any[], next: number }} */
+    read({ after = 0, limit = 100, by } = {}) {
       /** @type {any[]} */
       const lines = [];
       for (const name of days()) {
         for (const t of textsOf(name)) {
           try {
             const l = JSON.parse(t);
-            if (l.seq > after) lines.push(l);
+            if (l.seq > after && (by === undefined || l.by?.fingerprint === by)) lines.push(l);
           } catch {
             // a corrupt line is not served
           }

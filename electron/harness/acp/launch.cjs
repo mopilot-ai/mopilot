@@ -9,6 +9,7 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { nativeCompatibility } = require('./nativeCompatibility.cjs');
 const { initialModels } = require('./initialModels.cjs');
 const { signInWithLentKey } = require('./lentKeyAuth.cjs');
+const { startNative } = require('./native.cjs');
 
 /**
  * @param {any} host the AcpHost
@@ -37,6 +38,10 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
     if (!gate?.ok) throw new Error(gate?.reason ?? `${q.label} failed its privacy check`);
   }
   assertCurrent(isCurrent);
+  // a harness's own server in place of its ACP process, where its quirks have one and it starts
+  const native = isolated ? null : await startNative(host, harness, q, { bin, env });
+  if (native?.agent) return native.agent;
+  assertCurrent(isCurrent);
   const agent = new AcpAgent({
     harness,
     command: bin,
@@ -47,6 +52,7 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
     forms: true,
     isolated,
     clientMeta: q.clientMeta,
+    clientSession: q.clientSession,
     onRequest: (method, params, context) => host.onAgentRequest(agent, method, params, context),
     onNotification: (method, params) => host.onAgentNotification(agent, method, params),
   });
@@ -65,6 +71,7 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
     const tail = agent.exited?.stderr?.trim().split('\n').pop();
     throw new Error(`${q.label} didn't start: ${e?.message ?? e}${tail ? ` · ${tail}` : ''}`);
   }
+  if (native?.degraded) Object.assign(agent, { degraded: native.degraded });
   return agent;
 }
 

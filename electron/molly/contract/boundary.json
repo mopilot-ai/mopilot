@@ -1,0 +1,11 @@
+{
+  "layer": "L2",
+  "public": [
+    "context.cjs",
+    "phone.cjs"
+  ],
+  "mayImport": [
+    "L0"
+  ],
+  "allow": []
+}

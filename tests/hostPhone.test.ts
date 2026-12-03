@@ -277,7 +277,7 @@ test('Switch host from a phone: the changes only when asked, never new files or 
   assert.deepEqual([f.phone.hostOf('c1'), f.phone.hostOf('c2')], ['m', 'local']);
   f.gate.open = false;
   assert.equal(f.phone.hostOf('c1'), 'local', 'without Host every chat is this Mac’s');
-  assert.equal(f.phone.allowed(), false);
+  assert.deepEqual([f.phone.runsElsewhere('c1'), f.phone.runsElsewhere('c2'), f.phone.allowed()], [true, false, false]);
   f.watcher()(true);
   assert.equal(f.changed(), 1, 'a gate change tells the phones');
 });

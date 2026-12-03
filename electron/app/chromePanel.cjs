@@ -16,9 +16,8 @@ const { ChatSignals } = require('./chromePanelSignals.cjs');
 const { createPhoneLists } = require('./chromePanelPhoneLists.cjs');
 const { withChatNotes } = require('../../shared/chatNotes.mjs');
 const { PanelQuestions } = require('../capabilities/browser/chromePanelQuestions.cjs');
-const { cardOf, answerOf } = require('../capabilities/browser/chromePanelCards.cjs');
-const { versionOf, currentApproval } = require('../capabilities/browser/chromePanelEpoch.cjs');
-const { browserUseApproval, allowsAllSites } = require('../../shared/elicitation.mjs');
+const { answerOf } = require('../capabilities/browser/chromePanelCards.cjs');
+const { currentApproval } = require('../capabilities/browser/chromePanelEpoch.cjs');
 const { claudeAnswer } = require('../../shared/claudeAnswer.mjs');
 const { approvalRequest } = require('../../shared/approvalRequest.mjs');
 const { approvalHarness } = require('../../shared/approvalOrigin.mjs');
@@ -26,7 +25,6 @@ const { chatModel } = require('../capabilities/computerUse.cjs');
 const { readable } = require('../momo/contract/toolIsolation.cjs');
 const { ChatStarter } = require('../platform/chatStart.cjs');
 const { ProjectsStore, phoneProjects } = require('../platform/projects.cjs');
-const { makeProjectlessFolder, projectlessRoot, slugOf } = require('../platform/projectlessFolder.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { answerLiveAcpCard } = require('../harness/acp/cardAnswer.cjs');
 const { HARNESS_LABEL } = require('../../shared/handoff.mjs');
@@ -36,12 +34,13 @@ const { momoAllowed } = require('../momo/access.cjs');
 const { openPhoneItems } = require('./chromePanelPhones.cjs');
 const { createPanelOptions } = require('./chromePanelOptions.cjs');
 const { createPanelMachine } = require('./chromePanelMachine.cjs');
+const { createPanelApprovals } = require('./chromePanelApprovals.cjs');
 const { PanelFiles } = require('./chromePanelFiles.cjs');
 const { createPanelCommands } = require('./chromePanelCommands.cjs');
 const { createPanelMentions } = require('./chromePanelMentions.cjs');
 const { browserSettings } = require('./chromeBrowserSettings.cjs');
 const { createPanelDictation } = require('./chromePanelDictate.cjs');
-const { shapeStart, startChat } = require('./chromePanelShape.cjs');
+const { shapeStart, startChat, chatFolder } = require('./chromePanelShape.cjs');
 const { typed } = require('./chromePanelInput.cjs');
 const { carryInputGuard } = require('../session/contract/inputGuard.cjs');
 const { panelIdentity } = require('./chromePanelIdentity.cjs');
@@ -156,33 +155,11 @@ function createChromePanel({
     return true;
   }
   const questions = new PanelQuestions(live, { reachable, agent: agentOf });
-  /** A native all-sites grant is offered only when Codex's current managed requirements permit it. */
-  async function cardOptions(a) {
-    const req = approvalRequest(a, null, null);
-    if (req.method !== 'mcpServer/elicitation/request' || !browserUseApproval(req.params)?.choices.some((c) => c.value === 'allSites'))
-      return {};
-    try {
-      return { allowAllSites: allowsAllSites(await live.codex.request('configRequirements/read', {})) };
-    } catch (error) {
-      noteIgnored('read managed browser approval requirements for the side panel', error);
-      return { allowAllSites: false };
-    }
-  }
   const historyOf = createHistoryReader(live);
   /** The turns of a side chat a phone made (nothing saves them, so the phone feed keeps them); null for any other chat. */
   const forkTurns = (/** @type {string} */ chatId, /** @type {{ exceptLive?: boolean }} */ o = {}) =>
     lists.sideChatIds().has(chatId) ? phones.turnsOf(chatId, o) : null;
   const opened = createOpenReads({ live, reachable, historyOf, forkTurns });
-  /** The approvals main holds for a chat as cards, each with the version an answer must name. */
-  async function approvalsAt(/** @type {string} */ chatId) {
-    const offered = live.controller.state.get(chatId).approvals.map((a) => ({ a, version: versionOf(live.controller.state, chatId, a) }));
-    return Promise.all(
-      offered.map(async ({ a, version }) => ({
-        ...cardOf(a, agentOf(chatId, a), await cardOptions(a)),
-        version,
-      })),
-    );
-  }
   /** The cards a paired phone sees for a chat: the same ones the panel reads (read below), without the rest of the chat. */
   async function cardsOf(/** @type {string} */ chatId) {
     const record = live.chats.records.get(chatId);
@@ -266,6 +243,7 @@ function createChromePanel({
     projectCwd: (id) => projectPath(id),
   });
   const machine = createPanelMachine({ live, labelOf });
+  const { approvalsAt, cardOptions } = createPanelApprovals({ live, agentOf, machineName: (chatId) => machine.nameOf(chatId), cwdOf });
   const menus = createPanelOptions({
     live,
     claude,
@@ -358,19 +336,17 @@ function createChromePanel({
       account,
       worktree,
       nativeMessageId,
+      folder,
     }) => {
       // an attachment or a skill that isn't there refuses the message before a chat is made for it
       files.take(attachments);
       const project = projectId === null ? null : projectsOf().find((p) => p.id === projectId);
       if (project === undefined) throw new Error("That project isn't in MoPilot.");
       // the skills the menu listed for that folder (home for a chat with none), before anything is made
-      const skills = await slash.skills(names, { harness, cwd: project ? String(project.path) : null });
+      const skills = await slash.skills(names, { harness, cwd: project ? String(project.path) : (folder ?? null) });
       const references = await mentions.references(text);
       const shaped = await shapeStart({ live, starts, harness, project: project ?? null, account, worktree });
-      // a project's chat runs in its folder (or its worktree); any other in a folder of its own
-      const made = shaped.cwd
-        ? /** @type {const} */ ({ ok: true, path: shaped.cwd })
-        : makeProjectlessFolder(projectlessRoot(prefs(), home), now().toISOString().slice(0, 10), slugOf(text.split('\n')[0]));
+      const made = chatFolder(shaped, { folder, prefs, home, now, text });
       if (!made.ok) throw new Error(`Couldn't create the chat folder: ${made.error}`);
       const chatId = await startChat(starts, shaped, made.path);
       // Set the chat's mode before its first message can run.

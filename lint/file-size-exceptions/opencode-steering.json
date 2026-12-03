@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/fixtures/fake-acp-agent.mjs": {
+      "maxLines": 507,
+      "reason": "The fake ACP agent is one JSON-RPC dispatch table. opencode's _session/steering case must sit beside session/prompt so the E2E queue journey exercises the same fake session state."
+    }
+  }
+}

@@ -184,6 +184,20 @@ export function registerBadges() {
     await m.unmount();
   });
 
+  test('a pending restart reads as one, and Cancel restart drops it', async () => {
+    store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '', restart: { keep: 1 } } } } });
+    const m = await mount(createElement(SwitchChip, { threadId: 't' }));
+    assert.match($('.switch-chip').textContent!, /^.*Restarts from here: opencode opens a new session/);
+    await click($('[aria-label="Cancel restart"]'));
+    assert.deepEqual(last('session'), ['session', 't', { pendingSwitch: null }]);
+    assert.equal(m.host.innerHTML, '');
+    // a harness the registry has no name for is named by its id
+    store.set({ sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:other', modelLabel: '', restart: { keep: 1 } } } } });
+    await m.render(createElement(SwitchChip, { threadId: 't' }));
+    assert.match($('.switch-chip').textContent!, /Restarts from here: acp:other/);
+    await m.unmount();
+  });
+
   test('the switch chip says when the target has a lower row than the chat’s permission', async () => {
     const rows = { plan: 'read-only', 'mopilot-ask': 'default' };
     store.set({

@@ -225,6 +225,8 @@ test('the states are tried in order and the last one matches every machine', () 
     MACHINE_STATES.map((s) => s.id),
     [
       'peer-removed',
+      'connect-step',
+      'connect-failed',
       'deleted-at-provider',
       'creating',
       'waking',
@@ -236,6 +238,7 @@ test('the states are tried in order and the last one matches every machine', () 
       'reconnecting',
       'installing',
       'signing-in',
+      'update-required',
       'host-update',
       'local-network',
       'limit-reached',
@@ -310,4 +313,56 @@ test('a machine whose Host removed this Mac (#5747): its note as the line, a war
       remove: { label: 'Remove' },
     });
   assert.equal(machineStatus(machine({ note }), ctx()).remove, undefined);
+});
+
+test('a machine this Mac is asking says the step reached, unless it is known to wait for a sign-in', () => {
+  const step = (o: object) => machineStatus(machine({ status: 'offline', ...o }), ctx());
+  assert.deepEqual(step({ connecting: 'connecting' }), { dot: 'warn', text: 'Connecting' });
+  assert.equal(step({ connecting: 'waiting' }).text, 'Waiting for device');
+  assert.equal(step({ connecting: 'confirming' }).text, 'Confirming connection');
+  assert.equal(step({ connecting: 'confirming', waitingForLogin: 'restarted' }).text, 'Restarted · waiting for sign-in');
+  assert.equal(
+    step({ connecting: 'connecting', hostStopped: true, note: 'The machine answers over ssh, but its Host does not.' }).text,
+    'Offline · Its Host isn’t running',
+    'what is wrong is known: its line and Start Host stay',
+  );
+  assert.match(machineStatus(machine({ connecting: 'connecting', agents: [claude('ready')] }), ctx()).text, /^Online/);
+});
+
+test('an ask that reached the machine and failed is a failed connection, with its cause when ssh named one', () => {
+  const failed = (note: string, o: object = {}) => machineStatus(machine({ status: 'offline', connectFailed: true, note, ...o }), ctx());
+  assert.deepEqual(failed('The machine sent a status this app cannot read.'), {
+    dot: 'off',
+    text: 'Connection failed',
+    title: 'The machine sent a status this app cannot read.',
+    check: { label: 'Check again' },
+  });
+  assert.equal(failed('Unreachable: Permission denied (publickey).').text, 'Connection failed · It didn’t accept this Mac’s key');
+  assert.equal(failed('').title, undefined);
+  assert.equal(
+    failed('', { hostStopped: true, note: 'The machine answers over ssh, but its Host does not.' }).text,
+    'Offline · Its Host isn’t running',
+  );
+});
+
+test('a stale Host that cannot list its chats needs its update, and both lines name the two versions', () => {
+  const stale = { hostStale: true, hostVersion: '0.4.90' };
+  assert.deepEqual(machineStatus(machine(stale), ctx({ cannotList: true, appVersion: '0.4.108' })), {
+    dot: 'warn',
+    text: 'Update required',
+    title: 'Host 0.4.90 · this app 0.4.108',
+    update: { label: 'Update' },
+  });
+  assert.equal(machineStatus(machine(stale), ctx({ appVersion: '0.4.108' })).title, 'Host 0.4.90 · this app 0.4.108');
+  assert.equal(machineStatus(machine({ hostStale: true }), ctx({ cannotList: true })).title, undefined);
+  const byCommand = machineStatus(machine({ ...stale, id: 'relay:h' }), ctx({ cannotList: true }));
+  assert.equal(byCommand.text, 'Update required · Update it on the machine');
+  assert.equal(byCommand.title, 'Host 0.4.90. No ssh from here. Run the update command on the machine.');
+  assert.equal(byCommand.update, undefined);
+  assert.equal(machineStatus(machine({ ...stale, update: 'running' }), ctx({ cannotList: true })).text, 'Updating Host…');
+  assert.equal(machineStatus(machine({ ...stale, hostDiffers: true }), ctx({ cannotList: true })).text, 'Host differs from this app');
+  assert.deepEqual(machineStatus(machine({ hostNewer: true, hostVersion: '9.0.0' }), ctx({ cannotList: true, appVersion: '0.4.108' })), {
+    dot: 'warn',
+    text: 'Host is newer · Update MoPilot',
+  });
 });

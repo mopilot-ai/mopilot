@@ -69,6 +69,7 @@ class CodexAdapter extends CodexTurns {
    * @param [o.onExit] (reason) => void: the app-server went away
    * @param [o.now] () => ms
    * @param [o.tools] MoPilot's tools for each thread (capabilities/channels/codexConfig.cjs)
+   * @param [o.parents] the thread that spawned each sub-agent thread (codexParents.cjs); the Host passes its own without tools
    * @param [o.stopLog] (line) => void: the steps of a Stop, with no words of the chat in them
    * @param [o.log] (line) => void: the native stop timings
    * @param [o.onStopped] (chatId, turnId) => void: the app-server accepted a stop of a native turn
@@ -135,6 +136,11 @@ class CodexAdapter extends CodexTurns {
      */
     this.tools = o.tools ?? null;
     /**
+     * The thread that spawned each sub-agent thread (codexParents.cjs): the app's tool injection carries it, and a
+     * Host without tools passes its own. A sub-agent running after its parent's turn is the parent's work.
+     */
+    this.parents = o.parents ?? o.tools?.parents ?? null;
+    /**
      * Cleanup after a native thread (the vendor's computer-use plugin) used Browser or Computer use:
      * the plugin's turn_ended hook on the same connection, and the next turn waits for it.
      */
@@ -145,7 +151,7 @@ class CodexAdapter extends CodexTurns {
       isNativeThread: (id) => this.isNative(id),
       isLoadedThread: (id) => this.tools?.isLoadedThread?.(id) === true,
       // one map of sub-agents for the injection, this lifecycle and the controller (codexParents.cjs)
-      ...(o.tools?.parents ? { parents: o.tools.parents } : {}),
+      ...(this.parents ? { parents: this.parents } : {}),
       // a stopped turn whose end was not confirmed in time: the app-server says whether it still runs
       // (by its status alone, newest first asked for explicitly; a turn not listed counts as ended)
       turnRunning: (threadId, turnId) =>
@@ -253,7 +259,7 @@ class CodexAdapter extends CodexTurns {
     this.backgroundWork = new CodexBackgroundWork({
       list: (threadId, ms) => this.call('thread/backgroundTerminals/list', { threadId }, ms, { background: true }),
       turning: () => this.running,
-      rootOf: (id) => this.tools?.parents?.rootOf(id) ?? id,
+      rootOf: (id) => this.parents?.rootOf(id) ?? id,
       ownCommand: (id, item) => !!this.turnCommands.running.get(id)?.has(item) || this.turnCommands.stopping.has(identityKey(id, item)),
       shown: (threadId) => this.showsWork(threadId),
       publish: (threadId, work) => this.publishWork(threadId, work),

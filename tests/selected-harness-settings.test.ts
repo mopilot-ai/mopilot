@@ -188,3 +188,16 @@ test("a basic harness's page says what it needs: signed out, checking, can't run
   store.setState({ basicSignIns: {}, basicHarnesses: [], prefs: {} });
   ctl.loginFor = {};
 });
+
+test("an admitted harness whose terminal chats can be added has them on its page; one that isn't ready has not", async () => {
+  for (const [id, state, shown] of [
+    ['opencode', 'admitted', true],
+    ['opencode', 'signin', false],
+    ['one', 'admitted', false],
+  ] as const) {
+    store.setState({ prefs: {}, basicHarnesses: [harness({ id, label: id, state })] });
+    const v = await render(h(OtherHarnesses, { harnessId: id }));
+    assert.equal(!!v.host.querySelector(`[data-terminal-chats=${id}]`), shown, `${id} ${state}`);
+    await v.unmount();
+  }
+});

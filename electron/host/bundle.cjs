@@ -10,6 +10,8 @@ const { checkoutCore, inPackagedApp, sha256Of } = require('../platform/core.cjs'
 const { HOST_CORE_ADDON, HOST_CORE_DIR, HOST_CORE_RECORD, coreBuildHere } = require('../../shared/host/coreBuild.mjs');
 
 const ENTRY = 'host/bin/mopilot-host.mjs';
+/** The licenses of what the archive carries (npm run third-party writes it): every archive takes it along. */
+const NOTICES_FILE = 'host/THIRD_PARTY_NOTICES.md';
 /** Where an archive records its build id (host/src/status.mjs reads it). */
 const BUILD_ID_FILE = 'host/BUILD_ID';
 /** The version of the app that built the archive, which the Host reports so an app can tell an older Host from a newer one (a build id is a hash and has no order). */
@@ -134,6 +136,7 @@ function hostFiles(root) {
     }
   };
   walk(path.join(root, ENTRY));
+  if (fs.existsSync(path.join(root, NOTICES_FILE))) files.add(path.join(root, NOTICES_FILE));
   return [...files].map((f) => path.relative(root, f).split(path.sep).join('/')).sort();
 }
 

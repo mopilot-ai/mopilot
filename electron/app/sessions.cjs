@@ -59,6 +59,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { openHarnessTaps } = require('./harnessTaps.cjs');
 const { observeSession } = require('../../shared/observations.cjs');
 const { carryName } = require('./chatTitles.cjs');
+const { acpSteering } = require('./acpSteering.cjs');
 
 /**
  * @param {import('../main.cjs').ChatSessionsDeps} deps what main.cjs passes in; `live` reads main's late-bound services
@@ -144,8 +145,8 @@ function createChatSessions({
       ...common,
       mcpEnv: (id, env) => live.acpOwnMcp.envFor(id, env),
       remoteRename: (key, name) => remoteRoutes(live).rename(key, name),
-      // MoPilot's plugins: their MCP servers join each session's mcpServers
-      plugins: pluginDelivery(),
+      flags: isFlagEnabled,
+      plugins: pluginDelivery(), // MoPilot's plugins: their MCP servers join each session's mcpServers
       items: new ItemsLog(path.join(app.getPath('userData'), 'threads'), { writer: live.transcripts }),
       pty,
       cwd: os.homedir(),
@@ -337,6 +338,11 @@ function createChatSessions({
       },
     });
     acpTurns = new AcpTurns({
+      state: sessions,
+      setGoal: writeGoal,
+      ref: (chatId) => controller.ref(chatId),
+      enqueue: (chatId, item) => controller.send(chatId, item, null),
+      cancel: (chatId) => controller.acpCancel(controller.ref(chatId).key),
       savedSettings: saved.acpSettings,
       send: (chatId, key, payload, meta) => controller.acpSend(chatId, key, payload, meta),
       rename: (key, name, auto) => acpHost.rename(key, name, auto),
@@ -351,6 +357,8 @@ function createChatSessions({
       // a Stop while the images are read: the prompt is not sent
       turnCheck: (chatId) => controller.turnCheck(chatId),
       toolsNote: () => registryNote(live.capabilities, live.browserControl),
+      // a harness with its own steering extension (opencode's _session/steering) takes a message into its running prompt
+      ...acpSteering(acpQuirks, acpHost),
     });
     // Claude in Chrome's link per chat (electron/harness/claude/chromeLink.cjs), kept to the chat's current segment: the
     // status strip and the credential route read it; a switch's segment end below hands the chat the new segment's

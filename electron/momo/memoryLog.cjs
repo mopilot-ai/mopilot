@@ -1,5 +1,6 @@
 // The change log of MoMo's facts (#2139 P3, electron/momo/memory.cjs): one encrypted entry per change (changes.jsonl beside facts.jsonl, the newest MAX_CHANGES kept), naming who made it (the user, a MoMo chat or the background pass) and each fact's before and after, so the Memory tab can show what changed and the store can undo it; and the rules a background pass's changes must keep (never a fact the user wrote, at most a fifth of the facts changed at once, a replaced fact kept as past instead of deleted). Pure: the store reads, seals and writes the files.
 const { MemoryError, isFact, isSource, sameText, factText, confidenceOf, sourceOf } = require('./memoryFacts.cjs');
+const { memoryRefusal, REASONS } = require('./memoryCheck.cjs');
 
 const CHANGES_FILE = 'changes.jsonl';
 /** The most changes kept; older ones go, and can no longer be undone. */
@@ -90,6 +91,13 @@ function applyPass(lines, ops, { source, isMomoChat, now, newId }) {
   for (const op of Array.isArray(ops) ? ops : []) {
     const kind = String(/** @type {any} */ (op)?.op);
     if (kind === 'noop') continue;
+    // every text a pass writes passes the one check (memoryCheck.cjs)
+    const written = /** @type {any} */ (op)?.text;
+    const refused = typeof written === 'string' ? memoryRefusal(written) : null;
+    if (refused) {
+      skipped.push({ op: kind, reason: REASONS[refused] });
+      continue;
+    }
     if (kind === 'add') {
       const text = factText(/** @type {any} */ (op).text);
       if (kept(text, '')) skipped.push({ op: kind, reason: 'duplicate' });

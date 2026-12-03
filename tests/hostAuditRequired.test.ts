@@ -1,4 +1,5 @@
 // `audit.required` (host/src/audit.mjs, policy.mjs, approvals.mjs, plan W3 and scenario S6): a governed action runs only after its line was written; a failed write refuses it with `audit_unavailable` and the next action tries again; without it, one report and the action goes on.
+import { auditParsers } from '../shared/host/audit.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -226,6 +227,46 @@ test('host.auditRead serves desktop and cli clients, refuses a phone, and says w
   assert.equal(read({ after: 0, limit: 10 }, 'cli').lines.length, 1);
   assert.throws(() => read({ after: 0, limit: 10 }, 'phone'), { code: 'forbidden' });
   assert.throws(() => (methodFile as any)({}).handlers['host.auditRead']({}, 'desktop'), /no audit record/);
+});
+
+test('host.auditRead gives a Mac paired by code only the lines it did itself, filtered before paging (#5743)', (t) => {
+  const w = world(t);
+  const mine = { fingerprint: 'a'.repeat(64), name: 'Other Mac', kind: 'controller' };
+  const owner = { fingerprint: 'b'.repeat(64), name: 'Studio', kind: 'desktop' };
+  for (const by of [owner, mine, undefined, owner, mine, mine, owner]) w.audit.note({ kind: 'chat.message', ...(by && { by }) });
+  const read = (methodFile as any)({ audit: w.audit }).handlers['host.auditRead'];
+  const who = { principal: () => ({ fingerprint: mine.fingerprint, kind: 'controller' }) };
+  const first = read({ after: 0, limit: 2 }, 'controller', who);
+  assert.deepEqual(
+    first.lines.map((l: any) => [l.seq, l.by.name]),
+    [
+      [2, 'Other Mac'],
+      [5, 'Other Mac'],
+    ],
+  );
+  const rest = read({ after: first.next, limit: 2 }, 'controller', who);
+  assert.deepEqual(
+    rest.lines.map((l: any) => l.seq),
+    [6],
+  );
+  assert.deepEqual(read({ after: rest.next, limit: 2 }, 'controller', who), { lines: [], next: 6 });
+  // nothing of another client rides along: no chain hash, policy generation or name of who added this one
+  w.audit.note({ kind: 'client.added', by: mine, what: { addedBy: owner.fingerprint, succeeds: owner.fingerprint, count: 1 } });
+  const added = read({ after: rest.next, limit: 10 }, 'controller', who).lines[0];
+  assert.deepEqual(
+    Object.keys(added)
+      .filter((k) => added[k] !== undefined)
+      .sort(),
+    ['at', 'by', 'kind', 'seq', 'what'],
+  );
+  assert.deepEqual(added.what, { count: 1 });
+  assert.doesNotMatch(JSON.stringify(added), new RegExp(owner.fingerprint));
+  // a controller that cannot be named reads nothing; a client cannot choose whose lines it reads
+  for (const nobody of [undefined, {}, { principal: () => null }, { principal: () => ({}) }])
+    assert.throws(() => read({ after: 0, limit: 10 }, 'controller', nobody), { code: 'forbidden' });
+  assert.deepEqual(auditParsers(Error as any)['host.auditRead']({ by: owner.fingerprint }), { after: 0, limit: 100 });
+  assert.equal(read({ after: 0, limit: 20 }, 'desktop').lines.length, 8);
+  assert.ok('prev' in read({ after: 0, limit: 1 }, 'desktop').lines[0], 'the owner still gets the lines as written');
 });
 
 test('auditFor builds the writer from the policy, its settings and its generation', (t) => {

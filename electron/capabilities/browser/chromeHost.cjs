@@ -31,6 +31,7 @@ const { CONNECT_PAGE, staleTurn } = require('./chromeRelay.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { addTab, tabOf } = require('./hostTabState.cjs');
 const { reportChromeDownload } = require('./agentDownloads.cjs');
+const { abandonSaves } = require('./chromeDownloadSave.cjs');
 const crypto = require('node:crypto');
 
 /** Whether the agent's reply names the tab: its address (without scheme, query or a trailing slash) or its title. */
@@ -187,11 +188,13 @@ class ChromeTabs extends BrowserTabs {
  *           images: { fromBuffer: (buf: Buffer) => any },
  *           modelOf?: (chatId: string) => string | null | Promise<string | null>,
  *           onChange?: (chatId: string) => void, idleMs?: number, busy?: (chatId: string) => boolean,
- *           cursor?: InstanceType<typeof import('./agentCursor.cjs').AgentCursor> }} o
+ *           cursor?: InstanceType<typeof import('./agentCursor.cjs').AgentCursor>,
+ *           downloadsDir?: (chatId: string) => string | null }} o
  *   idleMs, busy: when a chat that ran no turn for a while lets go of its tabs (ChromeTabs); cursor: the agent cursor
- *   with its control frame, drawn on the chat's tabs
+ *   with its control frame, drawn on the chat's tabs; downloadsDir: the chat's folder MoPilot writes the agent's
+ *   downloads into, from what the extension reads in its tab (chromeDownloadSave.cjs)
  */
-function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cursor }) {
+function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cursor, downloadsDir }) {
   /** Chrome tab id -> its contents, per chat */
   const byChat = new Map();
   /** @type {Map<string, Map<number, string | null>>} Chrome tab ids per chat, closed while its connection was down: they close once it is back */
@@ -371,7 +374,12 @@ function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cur
     link.on('download', (d) => {
       const wc = current(chatId, link) ? byChat.get(chatId)?.get(d.tabId) : null;
       const tab = wc && tabOf(tabs, wc);
-      if (tab) reportChromeDownload(tabs, tab, d);
+      const written = tab ? reportChromeDownload(tabs, tab, d, downloadsDir?.(chatId) ?? null) : false;
+      // the extension drops Chrome's copy only when told the file is here; otherwise Chrome's download goes on
+      if (d.state === 'saved')
+        relay
+          .command(relay.token(chatId), 'chrome.downloads.saved', [{ id: d.id, ok: written === true }])
+          .catch((error) => noteIgnored('tell the extension whether a Chrome download was saved', error));
     });
     link.once('closed', () => {
       if (!current(chatId, link)) return;
@@ -379,6 +387,9 @@ function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cur
       const kept = link.resumable;
       // a connection that only dropped (the extension's service worker restarted) keeps the chat's tabs for the next one
       for (const wc of [...(byChat.get(chatId)?.values() ?? [])]) {
+        // a download being saved gets no more slices over a connection that went
+        const tab = tabOf(tabs, wc);
+        if (tab) abandonSaves(tab);
         if (kept) wc.suspend();
         else wc.gone();
       }

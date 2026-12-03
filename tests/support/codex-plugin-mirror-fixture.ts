@@ -83,7 +83,14 @@ function fakeCodex() {
   return { markets, calls, fail, request, native, extra };
 }
 
-function setup(o: { enabled?: () => boolean } = {}) {
+/** An answer kept in memory; the mirror tests start from a yes unless they are about asking. */
+function answered(first: 'granted' | 'declined' | null = 'granted') {
+  let value = first;
+  const sets: unknown[] = [];
+  return { sets, get: () => value, set: (d: any) => void (sets.push(d), (value = d)) };
+}
+
+function setup(o: { enabled?: () => boolean; consent?: ReturnType<typeof answered>; changed?: () => void } = {}) {
   const dir = tmp();
   const store = new PluginStore({ dir: () => dir });
   const codex = fakeCodex();
@@ -93,10 +100,28 @@ function setup(o: { enabled?: () => boolean } = {}) {
     request: codex.request,
     connected: () => true,
     enabled: o.enabled,
+    consent: o.consent ?? answered(),
+    changed: o.changed,
     log: (l: string) => logs.push(l),
   });
   const methods = () => codex.calls.map(([m]) => m);
   return { dir, store, codex, mirror, logs, methods };
 }
 
-export { test, assert, fs, path, tmp, write, plugin, install, setup, fakeCodex, CodexPluginMirror, PluginStore, codexId, codexMarketplace };
+export {
+  test,
+  assert,
+  fs,
+  path,
+  tmp,
+  write,
+  plugin,
+  install,
+  setup,
+  answered,
+  fakeCodex,
+  CodexPluginMirror,
+  PluginStore,
+  codexId,
+  codexMarketplace,
+};

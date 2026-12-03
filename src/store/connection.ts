@@ -27,7 +27,7 @@ import { syncCodexProjects } from './projects';
 import { loadCloudTasks, syncImports } from './send';
 import { refreshAccountsUsage } from './accounts';
 import { visibleChats } from './split';
-import { momoOwned } from '../lib/momoChats';
+import { ownOwned } from '../lib/botChats';
 import { runtime } from './runtime';
 import { launchMark } from '../lib/launchMarks';
 import { confirmList, settleList } from './sidebarSnapshot';
@@ -479,9 +479,9 @@ export async function loadArchived(): Promise<ArchivedFailure[]> {
   // the copy Sage keeps (a Claude chat's own file, the last known Thread with its project) wins over Codex's and main's
   const byId = new Map<string, Thread>();
   // MoMo's chats are in no list, the archive included (lib/momoChats.ts)
-  const { momoChats, segments } = get();
+  const { momoChats, botChats, segments } = get();
   for (const t of [...codex, ...acp, ...terminal, ...runtime().archivedClaudeThreads()])
-    if (!momoOwned(momoChats, segments, t.id)) byId.set(t.id, t);
+    if (!ownOwned(momoChats, botChats, segments, t.id)) byId.set(t.id, t);
   set({
     archived: [...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt),
   });

@@ -32,6 +32,7 @@ import { useCredentialPick } from '../remote/useCredentialPick';
 import { FolderSheet, MachineSheet, ToneDot } from '../components/MachineSheets';
 import { folderChip } from '../remote/folders';
 import { useMachinePick } from '../remote/useMachinePick';
+import { newChatStatus } from '../presentation/newChatStatus';
 import { useMacLink } from '../macLink';
 import { explain, loadOptions, loadStart, startChat, type Capabilities, type Harness, type Options, type Project } from '../remote/client';
 import { useAttachments } from '../remote/useAttachments';
@@ -175,7 +176,7 @@ export function NewChat({
   }, [request, start, harness, memory]);
   async function submit() {
     // the Start button is off while busy, so a start in flight is never asked for again
-    if (!startReady(text, files.items, where.remote)) return;
+    if (!startReady(text, files.items, where.remote) || where.loading) return;
     const pictures = messagePictures(files.items);
     if (where.remote && !where.folder) {
       setAfterFolder(true);
@@ -250,6 +251,7 @@ export function NewChat({
     !!options &&
     (options.permissions.length === 0 || !!permission) &&
     startReady(text, files.items, where.remote) &&
+    !where.loading &&
     !files.sending &&
     !busy;
   // the folder picked after Start was pressed starts the chat (with what this render holds); closing the sheet with none gives it up
@@ -264,26 +266,7 @@ export function NewChat({
   }, [afterFolder, where.folder, sheet]);
   const picked = options?.models.find((m) => m.id === model);
   const effortLabel = picked?.efforts.find((e) => e.id === effort)?.label;
-  const status = !start
-    ? error
-      ? 'Could not load your computer’s options.'
-      : 'Loading options from your computer…'
-    : !start.harnesses.length
-      ? 'No agent is ready on your computer. Set one up there, then try again.'
-      : where.machine && where.remote && !where.harnesses.some((h) => !h.unavailable)
-        ? // an offline machine has no agent to list because it cannot answer, not because none is set up
-          where.machine.status === 'offline'
-          ? `${where.machine.name} is offline.`
-          : `No agent is ready on ${where.machine.name}.`
-        : busy
-          ? 'Starting…'
-          : files.sending
-            ? 'Wait for uploads to finish, or cancel them.'
-            : harness && !options && !optionsError
-              ? 'Loading models…'
-              : options && options.permissions.length > 0 && !permission
-                ? 'No permission is open to the phone for this chat. Change it on your Mac.'
-                : null;
+  const status = newChatStatus({ start, error, where, busy, uploading: files.sending, harness, options, optionsError, permission });
   // the agent picked, from the Mac's list (none until the Mac lists one)
   const agent = where.harnesses.find((h) => h.id === harness);
   // the chips wrap onto a second line when they are wider than the screen: a long machine name must not push the folder off it

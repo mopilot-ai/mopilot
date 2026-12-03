@@ -245,6 +245,7 @@ test('Home’s drawer lists the chats you started (not sub-sessions), caps Recen
     leave: () => seen.push('close'),
     openChat: (id: string) => seen.push(`open:${id}`),
     momo: () => seen.push('momo'),
+    bots: () => seen.push('bots'),
     scheduled: () => seen.push('scheduled'),
     settings: () => seen.push('settings'),
     newChat: () => seen.push('new'),
@@ -254,10 +255,13 @@ test('Home’s drawer lists the chats you started (not sub-sessions), caps Recen
   assert.ok(button(r.host, 'Untitled chat'));
   assert.ok(button(r.host, `Chat ${DRAWER_RECENTS - 3}`));
   assert.equal(button(r.host, `Chat ${DRAWER_RECENTS - 2}`), null, 'recents stop at the cap');
-  for (const label of ['MoMo', 'Scheduled', 'Settings', 'New chat', 'Fix login', 'Pinned one', 'Chats']) await press(button(r.host, label));
+  for (const label of ['MoMo', 'Bots', 'Scheduled', 'Settings', 'New chat', 'Fix login', 'Pinned one', 'Chats'])
+    await press(button(r.host, label));
   assert.deepEqual(seen, [
     'close',
     'momo',
+    'close',
+    'bots',
     'close',
     'scheduled',
     'close',

@@ -4,7 +4,9 @@ import { toastFailure } from '../../../store/core';
 import { forkThread } from '../../../store/actions';
 import { rateReply } from '../../../session/chatActions';
 import { Tooltip } from '../../ui/Popover';
-import { Copy, ThumbsUp, ThumbsDown, Split, Check } from '../../ui/icons';
+import { Copy, ThumbsUp, ThumbsDown, Split, Check, Reply } from '../../ui/icons';
+import { useFlag } from '../../../lib/flags';
+import { replyToMessage } from '../../../session/replyToMessage';
 import { useCopyConfirm } from '../../../session/copyConfirm';
 import { TurnReplay } from './TurnReplay';
 import { heartbeatMessage } from '../../../../shared/heartbeatMessage.mjs';
@@ -30,6 +32,7 @@ export function MessageActions({
   copyOnly?: boolean;
 }) {
   const { copied, copy } = useCopyConfirm();
+  const replies = useFlag('chat.replyToMessage');
   const [rating, setRating] = useState<null | 'good' | 'bad'>(null);
   const latest = useRef<object | null>(null);
   // A different response retires both the selection and pending UI completions.
@@ -57,6 +60,17 @@ export function MessageActions({
       </Tooltip>
       {!copyOnly && (
         <>
+          {replies && (
+            <Tooltip label="Reply">
+              <button
+                className="icon-btn xs"
+                aria-label="Reply"
+                onClick={() => replyToMessage(threadId, heartbeatMessage(text), { role: 'agent', turnId })}
+              >
+                <Reply size={15} />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip label="Good response">
             <button
               className={`icon-btn xs ${rating === 'good' ? 'on' : ''}`}

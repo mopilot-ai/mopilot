@@ -9,6 +9,7 @@
     "acp.cjs",
     "acp/cardAnswer.cjs",
     "acp/inheritedPermission.cjs",
+    "acp/nativeFork.cjs",
     "bindings.cjs",
     "claude/accounts.cjs",
     "claude/desktopLineage.cjs",
@@ -36,5 +37,11 @@
     "L1",
     "L2"
   ],
-  "allow": []
+  "allow": [
+    {
+      "path": "electron/harness/acp/adopt.cjs",
+      "to": "host/src/native/acpSqlite.mjs",
+      "reason": "Which sessions opencode and Antigravity keep is read by the Host's read-only SQLite adapters; the Mac app lists terminal chats through the same ones, so the two never disagree on what a session is."
+    }
+  ]
 }

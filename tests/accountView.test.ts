@@ -153,9 +153,9 @@ test('a basic harness says signed in, with its plan, or its state in a word; MoP
   // it signs in itself (a method, or a terminal login): signed in, and its plan once its sign-in named one
   const agy = { id: 'agy', label: 'Antigravity', state: 'admitted' } as const;
   assert.equal(basicAccountView({ ...agy, authMethods: [{}] }).line, 'Ready');
-  assert.equal(basicAccountView({ ...agy, login: ['agy'], plan: 'Antigravity Starter Quota' }).line, 'Starter');
+  assert.equal(basicAccountView({ ...agy, login: ['agy'], plan: 'Antigravity Starter Quota' }).line, 'Antigravity Starter');
   const named = basicAccountView({ ...agy, login: ['agy'], plan: 'Antigravity Starter Quota', email: 'a@b.co' });
-  assert.deepEqual([named.email, named.plan, named.line], ['a@b.co', 'Starter', 'a@b.co']);
+  assert.deepEqual([named.email, named.plan, named.line], ['a@b.co', 'Antigravity Starter', 'a@b.co']);
   assert.equal(basicAccountView({ ...agy, plan: 'Pro' }).signedIn, false, 'nothing to sign in with: ready');
   assert.equal(basicAccountView({ ...agy, state: 'signin', authMethods: [{}], plan: 'Pro' }).line, 'Not signed in');
   const out = basicAccountView({ id: 'k', label: 'Kimi', state: 'signin' });

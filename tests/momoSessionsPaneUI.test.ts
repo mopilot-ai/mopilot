@@ -55,7 +55,15 @@ mockSource('src/store/session/useSession.ts', {
 mockSource('src/session/harness/claude/desktopLineage.ts', { useSidebarLineage: () => ({}), useFamilyLineage: () => ({}) });
 mockSource('src/lib/sidebarFamilyIndex.ts', {
   // a root the threads no longer hold (removed between the list and this read) is left out
-  familiesOf: (_v: unknown, order: string[], _threads: unknown, _momo: unknown, _sorted: boolean, rewoundAt?: Record<string, number>) => {
+  familiesOf: (
+    _v: unknown,
+    order: string[],
+    _threads: unknown,
+    _momo: unknown,
+    _bots: unknown,
+    _orderBy: string,
+    rewoundAt?: Record<string, number>,
+  ) => {
     reads.family++;
     reads.rewoundAt = rewoundAt;
     return { roots: [...order.filter((id) => id !== 'child'), 'ghost'] };

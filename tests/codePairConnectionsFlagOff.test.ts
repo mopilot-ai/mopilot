@@ -29,6 +29,7 @@ async function host(t: any, env: Record<string, string>, leftover?: object) {
       forget: () => undefined,
       retire: () => undefined,
       retireLive: () => undefined,
+      retireTogether: (_links: string[], commit: () => any) => commit(),
       onTombstone: () => undefined,
       close: () => undefined,
     },

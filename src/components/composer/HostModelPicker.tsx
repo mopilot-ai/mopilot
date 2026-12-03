@@ -12,11 +12,14 @@ import { chatBasicHarness } from '../../store/chats';
 import { setChatConfig } from '../../store/projects';
 import { navigate } from '../../store/panes';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
+import { machineChatAgent } from '../../../shared/host/permissions.mjs';
+import { currentFamily, firstTierOf } from '../../harness/family';
 import { agentLabel } from '../../../shared/host/agentReadiness.mjs';
-import { basicMachineModel, effortOnChip, levelName } from '../../../shared/host/basicEffort.mjs';
+import { basicMachineModel, DEFAULT_NAME, effortOnChip, isBasicDefault, levelName } from '../../../shared/host/basicEffort.mjs';
 import { hostModelSelection, modelDefaultEffort, type HostModelPick } from '../../../shared/host/models.mjs';
 import { newChatEffortOf } from '../../harness/newChatEffort';
 import { effortLabel } from '../../lib/format';
+import { effortLevels, ultraZone } from '../../harness/effortBar';
 import { needsSignin, shownWithWanted } from '../../lib/machineAgents';
 import {
   accountLine,
@@ -28,7 +31,7 @@ import {
   machineChoices,
   type MachineChoice,
 } from '../../lib/machinePicker';
-import { agentOfKind, dropMachineSwitch, switchMachineChat } from '../../store/machineChatSwitch';
+import { dropMachineSwitch, switchMachineChat } from '../../store/machineChatSwitch';
 import { setSession, useSessionField } from '../../store/session/useSession';
 import { Popover, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
@@ -50,7 +53,7 @@ function AgentIcon({ id, size }: { id: string; size: number }) {
   return own ? <HarnessIcon h={own} size={size} /> : <BasicHarnessIcon id={id} size={size} />;
 }
 
-/** An agent the app runs itself (Claude Code, Codex) names its efforts as it always has; any other agent's levels read as the local picker's do (Thinking off, Auto, the model's own). */
+/** An agent the app runs itself (Claude Code, Codex) names its efforts as it always has; any other agent's levels read as the local picker's do (Thinking off, the model's own, with Default its own stop before them). */
 const isBasic = (id: string) => !!id && !hostFamilyOfHarness(`host-${id}`);
 const modelsOf = (id: string, models: MachineModel[] | undefined) => (isBasic(id) ? (models ?? []).map(basicMachineModel) : (models ?? []));
 
@@ -65,11 +68,18 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
   const { machines } = useHostMachines();
   const machine = machines.find((m) => m.id === hostId);
   const renewal = useHostPickerSignin(hostId, machine);
-  const basic = useStore((s) => (threadId ? chatBasicHarness(threadId, s) : null));
   const saved = useStore((s) => (threadId ? s.chatConfig[threadId]?.hostSelection : s.newChatHost?.selection));
   // a chat the Host moved to another agent: the one it said, else the one the chat's id names
-  const moved = useStore((s) => (threadId ? agentOfKind(s.chatConfig[threadId]?.hostAgent) : null));
-  const harness = threadId ? (moved ?? hostFamilyOfHarness(basic ?? '') ?? basic ?? '') : (draft?.choice?.harness ?? draft?.want ?? '');
+  const harness =
+    useStore((s) =>
+      threadId
+        ? machineChatAgent({
+            hostAgent: s.chatConfig[threadId]?.hostAgent,
+            ownBasic: chatBasicHarness(threadId, s),
+            harness: s.segments?.[threadId]?.length ? firstTierOf(currentFamily(s.segments[threadId], threadId)) : null,
+          })
+        : null,
+    ) ?? (threadId ? '' : (draft?.choice?.harness ?? draft?.want ?? ''));
   const pending = useSessionField(threadId, (x) => x.pendingSwitch);
   const [refused, setRefused] = useState<string | null>(null);
   const name = machine?.name ?? draft?.pick.name ?? hostId;
@@ -79,12 +89,11 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
   // the harnesses This Mac's picker lists (its added agents) are listed here too, with their fix when the machine lacks them
   const basics = useStore((s) => s.basicHarnesses);
   const own = (basics ?? []).filter((b) => b.state === 'admitted').map((b) => ({ id: b.id, label: b.label }));
-  // an agent the machine lacks and its Host installs itself (Antigravity) is listed too, with its Install, so no machine is without the way to add it
-  const offered = (machine?.installable ?? []).map((id) => ({ id, label: agentLabel(id) }));
-  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, [
-    ...own,
-    ...offered,
-  ]).sort((x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'));
+  // a missing agent is listed only when the chat wants it or the person runs it on This Mac, each with its Install when the Host can
+  // install it; every other agent the Host could install is offered in Settings > My machines > Install an agent, not in this menu
+  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, own).sort(
+    (x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'),
+  );
   const agent = machine?.agents.find((a) => a.id === harness);
   const models = modelsOf(harness, agent?.models);
   const acp = isBasic(harness);
@@ -132,6 +141,9 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
     if (threadId) setChatConfig(threadId, { hostSelection: pick });
     else set((s) => (s.newChatHost?.id === hostId ? { newChatHost: { ...s.newChatHost, agent: pick.harness, selection: pick } } : {}));
   };
+  const pickEffort = (effort: string) => selected.model && save({ hostId, harness, model: selected.model.id, effort });
+  // a basic harness that offers its own default: the bar's first stop, kept apart from the levels (its model's own effort)
+  const ownDefault = acp && selected.model?.defaultEffort != null && isBasicDefault(selected.model.defaultEffort);
   // A new chat whose model or effort is not the Host's own default (the machine's last one, the remembered effort, or the shared rule for a Host that reports none): keep it as the pick, so the Host runs what the chip says.
   const hostDefault = models.find((m) => m.default) ?? models[0];
   const fallback =
@@ -211,7 +223,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
       >
         <EffortPanel
           open={a.open && !list}
-          efforts={selected.model?.efforts ?? []}
+          efforts={effortLevels(selected.model?.efforts ?? [])}
           effort={selected.effort}
           labelOf={levelLabel}
           model={
@@ -221,8 +233,14 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           }
           modelTitle={head}
           onBack={() => setList(true)}
-          onEffort={(e) => selected.model && save({ hostId, harness, model: selected.model.id, effort: e })}
-          onReset={() => selected.model && save({ hostId, harness, model: selected.model.id, effort: modelDefaultEffort(selected.model) })}
+          onEffort={pickEffort}
+          before={
+            // the agent's own value (not a constant): the turn's config must carry what it listed
+            ownDefault
+              ? { label: DEFAULT_NAME, on: isBasicDefault(selected.effort), onPick: () => pickEffort(selected.model!.defaultEffort!) }
+              : undefined
+          }
+          after={ultraZone(selected.model?.efforts ?? [], selected.effort, pickEffort)}
         >
           {threadId && <div className="menu-desc hp-note">Applies from the next message</div>}
           {!login && account && (

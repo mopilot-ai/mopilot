@@ -44,4 +44,11 @@ function reserveDownloadPath(dir, name, item) {
   return file;
 }
 
-module.exports = { uniqueDownloadPath, freeDownloadPath, reserveDownloadPath };
+/** A free path for a download starting now, held until `release` is called (a download MoPilot writes itself). */
+function holdDownloadPath(dir, name) {
+  const file = uniqueDownloadPath(dir, name, inUse);
+  saving.add(file);
+  return { file, release: () => void saving.delete(file) };
+}
+
+module.exports = { uniqueDownloadPath, freeDownloadPath, reserveDownloadPath, holdDownloadPath };

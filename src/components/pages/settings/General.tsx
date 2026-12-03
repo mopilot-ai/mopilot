@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useStore, setPrefs, toast, toastFailure } from '../../../store/core';
 import { projectlessFolderOf } from '../../../store/types';
 import { AutoArchiveRow } from './AutoArchiveRow';
+import { FallbackOrder } from './FallbackOrder';
 import { LanguageRow } from './LanguageRow';
 import { CommandLineRow } from './CommandLineRow';
 import { TimeInput } from '../../momo/settings/Proactivity';
@@ -222,6 +223,7 @@ export function General() {
         >
           <Toggle on={switchHarnessAtLimit(prefs)} onChange={(v) => setPrefs({ autoSwitchHarnessOnLimit: v })} />
         </Row>
+        <FallbackOrder />
         <Row title="Automatic switching may use" desc="For usage-limit switches and sessions MoPilot starts on any harness.">
           <Select
             value={autoSwitchBilling(prefs)}

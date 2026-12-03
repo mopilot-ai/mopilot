@@ -49,6 +49,8 @@ stubStore({
     events.push(['unqueue', id, q]), q.startsWith('bad') ? Promise.reject(new Error(`no ${q}`)) : Promise.resolve(q !== 'sent')
   ),
   giveBackToComposer: rec('draft'),
+  // Claude Code's ultracode is switched on the chat's session (src/store/send.ts): recorded as the call it makes
+  setUltracode: rec('ultracode'),
 });
 mock.module('../../../src/store/session/useSession.ts', {
   namedExports: {

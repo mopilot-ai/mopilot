@@ -43,14 +43,15 @@ const {
 const PROTOCOL_VERSION = 2;
 const CONNECT_MS = 30_000;
 const COMMAND_MS = 20_000;
-/** Commands that only let go: never refused for a stale turn. */
-const RELEASES = new Set(['chrome.debugger.detach', 'chrome.tabs.remove']);
+/** Commands that only let go, or answer the extension (a saved download), never refused for a stale turn. */
+const RELEASES = new Set(['chrome.debugger.detach', 'chrome.tabs.remove', 'chrome.downloads.saved']);
 const COMMANDS = new Set([
   'chrome.debugger.attach',
   'chrome.debugger.detach',
   'chrome.debugger.sendCommand',
   'chrome.tabs.create',
   'chrome.tabs.remove',
+  'chrome.downloads.saved',
 ]);
 
 const notConnected = (ms) =>

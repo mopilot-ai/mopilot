@@ -17,6 +17,16 @@ const validPublicKey = (line) => /^ssh-ed25519 [A-Za-z0-9+/=]+( [^\n\r]*)?$/.tes
 /** A key file a machine record may name: an absolute path, one line. @param {unknown} p @returns {p is string} */
 const validIdentity = (p) => typeof p === 'string' && p.length <= 1024 && path.isAbsolute(p) && !/[\u0000-\u001f]/.test(p);
 
+/** Whether `identity` is MoPilot's own key, the only one it ever takes off a machine or replaces on a record. @param {string} identity @param {string} [home] */
+const isOwnKey = (identity, home = os.homedir()) => identity === path.join(home, '.ssh', KEY_NAME);
+
+/** The public half beside a key file, as the line to authorize on a machine; throws when there is none. @param {string} identity */
+async function publicHalf(identity) {
+  const line = fs.readFileSync(`${identity}.pub`, 'utf8').trim();
+  if (!/^(ssh|ecdsa|sk)-[^\n\r]+$/.test(line)) throw new Error(`${identity}.pub is not a public key.`);
+  return line;
+}
+
 /** The ssh options for a machine that signs in with `identity` (a private key file), or none when its own ssh setup works. @param {string | null | undefined} identity */
 const identityArgs = (identity) => (identity ? ['-i', identity, '-o', 'IdentitiesOnly=yes'] : []);
 
@@ -74,12 +84,23 @@ function runKeygen(bin, args) {
  * @param {(command: string) => Promise<Ran>} o.run one command on the machine, over the connection already signed in
  * @param {(args: string[]) => Promise<Ran>} o.probe a fresh connection that may not prompt, with these extra ssh options
  * @param {() => Promise<{ file: string, pub: string }>} o.ensure this Mac's MoPilot key
+ * @param {string} [o.chosen] the identity file the person chose for this machine: it alone is tried, and nothing is added to the machine
  * @param {(file: string) => Promise<boolean>} o.consent asked, before the key is made or added, whether it may be: where it lives; false (declined, cancelled, no one there) leaves the machine and this Mac as they were
  * @returns {Promise<{ ok: boolean, output: string, identity: string }>} `identity` the key file the machine signs in with ('' for its own setup)
  */
-async function keySignIn({ run, probe, ensure, consent }) {
+async function keySignIn({ run, probe, ensure, consent, chosen = '' }) {
   /** @param {Ran} r */
   const said = (r) => [r.stdout.trim(), r.stderr.trim()].filter(Boolean).join('\n');
+  if (chosen) {
+    const tried = await probe(identityArgs(chosen));
+    if (tried.code === 0) return { ok: true, identity: chosen, output: 'Signs in with the identity file you chose.' };
+    return {
+      ok: false,
+      identity: '',
+      output:
+        `MoPilot can't sign in with ${chosen} on its own. If it has a passphrase, add it to your ssh agent (ssh-add), or leave Identity file empty.\n${said(tried)}`.trim(),
+    };
+  }
   if ((await probe([])).code === 0) return { ok: true, identity: '', output: 'Signs in with your own ssh key; nothing to add.' };
   /** @type {{ file: string, pub: string }} */
   let key;
@@ -123,10 +144,12 @@ function deauthorizeCommand(pub) {
 
 /**
  * Take MoPilot's key off a machine that is removed: its public half (beside `identity`) is deleted from the machine's authorized_keys, over a connection signed in with that key.
- * @param {{ identity: string, run: (command: string) => Promise<Ran> }} o
+ * @param {{ identity: string, run: (command: string) => Promise<Ran>, home?: string }} o
  * @returns {Promise<boolean>} whether the machine said it is gone
  */
-async function revokeKey({ identity, run }) {
+async function revokeKey({ identity, run, home }) {
+  // only MoPilot's own key is taken off: an identity file the person chose is theirs, and so is its line on the machine
+  if (!isOwnKey(identity, home)) return true;
   const pub = fs.readFileSync(`${identity}.pub`, 'utf8').trim();
   const r = await run(deauthorizeCommand(pub));
   return r.code === 0 && /^removed$/m.test(r.stdout);
@@ -138,6 +161,8 @@ module.exports = {
   deauthorizeCommand,
   revokeKey,
   identityArgs,
+  isOwnKey,
+  publicHalf,
   keySignIn,
   validPublicKey,
   validIdentity,

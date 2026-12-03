@@ -22,11 +22,13 @@ test('nothing left says it could not sign in; a long one is cut', () => {
 });
 
 test('a plan loses the harness name and a trailing Quota or Plan', () => {
-  assert.equal(shortPlan('Antigravity Starter Quota', 'Antigravity'), 'Starter');
-  assert.equal(shortPlan('Pro plan', 'Kimi'), 'Pro');
-  assert.equal(shortPlan('Free', 'Kimi'), 'Free');
-  assert.equal(shortPlan('Quota', 'Kimi'), 'Quota');
-  assert.equal(shortPlan('Kimi Quota', 'Kimi'), 'Quota');
+  assert.equal(shortPlan('Antigravity Starter Quota', 'Antigravity'), 'Antigravity Starter');
+  assert.equal(shortPlan('Pro plan', 'Kimi'), 'Kimi Pro');
+  assert.equal(shortPlan('Free', 'Kimi'), 'Kimi Free');
+  assert.equal(shortPlan('Quota', 'Kimi'), 'Kimi Quota');
+  assert.equal(shortPlan('Kimi Quota', 'Kimi'), 'Kimi Quota');
+  // a plan that already leads with the product's first word is not prefixed again
+  assert.equal(shortPlan('Opencode Starter Quota', 'OpenCode CLI'), 'Opencode Starter');
   // a name that is only spaces keeps what it was given
   assert.equal(shortPlan('  ', 'Kimi'), '');
 });

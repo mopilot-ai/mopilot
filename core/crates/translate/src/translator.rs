@@ -211,7 +211,7 @@ impl Translator {
     }
 
     /// The id of a turn nobody named, in place of the JS's `crypto.randomUUID()`: `auto` is one per translator, from JS.
-    fn next_auto(&mut self) -> Value {
+    pub(crate) fn next_auto(&mut self) -> Value {
         self.autos += 1;
         let mut id = Text::from("auto-");
         id.push_text(&self.auto);
@@ -265,7 +265,7 @@ impl Translator {
         let (call, call_update) = (is(kind, "tool_call"), is(kind, "tool_call_update"));
         // state updates (modes, commands, config, usage) belong to the session, not a turn
         if !message && !thought && !plan && !call && !call_update {
-            return Ok(());
+            return self.state_update(&u, turn);
         }
         if !plan {
             let child = child_session_of(Some(&u));

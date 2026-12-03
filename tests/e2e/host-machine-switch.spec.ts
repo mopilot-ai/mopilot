@@ -1,12 +1,21 @@
 // e2e-runner: bench
 // J8 / D13 of the Remote Run plan (#4278): moving a chat that runs on a machine to another agent there, in the real Mac app against a real Host process over real ssh (this runner's sshd and the app's ssh tunnel) that has the repo's fake Claude Code, fake Codex and fake ACP agent. For every direction the machine offers: the machine's other agents are listed, picking one asks the Host and shows "Next message continues on", Undo takes it back at the Host (the next message stays), and the next message settles it (same chat, history kept, a divider in the transcript, the reply comes from the new agent, the picker shows it); then the Host's refusals for an agent that is absent or signed out.
 // It turns on sshd and writes the user's ssh config, so it runs only on a CI runner. Named on the command line only: `node scripts/ci-cuj.mjs --spec tests/e2e/host-machine-switch.spec.ts`.
+// e2e-covers: src/components/composer/ComposerModeChips.tsx src/components/composer/HostPermissionPicker.tsx src/components/composer/HostModeChip.tsx
 import fs from 'node:fs';
 import os from 'node:os';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { send } from './fixtures/mm3Journey';
-import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
+import {
+  REMOTE_FOLDER,
+  type RemoteHost,
+  connectRemote,
+  machineName,
+  sshToSelf,
+  startRemoteChat,
+  startRemoteHost,
+} from './fixtures/remoteHost';
 
 test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
@@ -295,6 +304,49 @@ test('a machine whose agents are signed out and run only on keys the app lends: 
   } finally {
     await page.evaluate(() => window.native.host.removeApiKey('anthropic')).catch(() => undefined);
     await page.evaluate(() => window.native.host.removeApiKey('openai')).catch(() => undefined);
+    await remote.restart({ agents: ALL });
+  }
+});
+
+test('a chat the machine moved from its ACP agent to Claude Code keeps its permission menu, never the locked chip', async ({ harness }) => {
+  const page = harness.page;
+  try {
+    // start the chat on the machine's ACP agent: with only that agent installed, the local Kimi Code row picks it
+    await remote.restart({ agents: { acp: 'in', acpModels: true } });
+    await connectRemote(page, remote, 'fake');
+    await startRemoteChat(page, AGENT.fake.row, 'first-acp');
+    await expect(main(page)).toContainText(`${AGENT.fake.says}first-acp`, { timeout: 120_000 });
+    await idle(page);
+    const chat = (await chats(page).first().getAttribute('data-sidebar-chat'))!;
+    expect(chat).toMatch(/^acp:fake:/);
+    // the test ACP agent is never offered a Host permission menu: the locked chip
+    await expect(page.locator('.host-mode-chip')).toHaveText(`Set on ${await machineName(page)}`);
+
+    // Claude Code appears on the machine. A message re-opens the chat on the restarted Host (its transcript is on disk,
+    // the Host loads the chat when it next runs it), as a person would continue it
+    await remote.restart({ agents: ALL });
+    await expect
+      .poll(async () => JSON.stringify(await page.evaluate(() => window.native.host.machines())), { timeout: 90_000 })
+      .toMatch(/"id":"claude"[^}]*"state":"ready"/);
+    await send(page, 'still-on-acp');
+    await expect(main(page)).toContainText(`${AGENT.fake.says}still-on-acp`, { timeout: 120_000 });
+    await idle(page);
+    await openList(page);
+    await pickModel(page, 'claude');
+    await expect(chip(page)).toContainText(/Next message continues on\s*Claude Code/i, { timeout: 30_000 });
+    await send(page, 'moved-to-claude');
+    await idleAllowing(page, 'the first turn on Claude Code after the ACP agent');
+    await expect
+      .poll(() => asked('claude', 'moved-to-claude'), { timeout: 30_000, message: 'the next turn did not reach Claude Code' })
+      .toBe(true);
+    // the same chat runs Claude Code now (its id still names the ACP agent): Claude's permission menu replaced the locked chip
+    expect(await chats(page).first().getAttribute('data-sidebar-chat')).toBe(chat);
+    await expect(page.locator('.host-mode-chip')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Change permissions', exact: true }).click();
+    await expect(page.locator('.perm-menu-head')).toContainText('Claude Code');
+    await expect(page.locator('.perm-list [role=menuitemradio]')).toHaveCount(4);
+    await page.keyboard.press('Escape');
+  } finally {
     await remote.restart({ agents: ALL });
   }
 });

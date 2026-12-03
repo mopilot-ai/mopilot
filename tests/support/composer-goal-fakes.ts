@@ -103,6 +103,8 @@ export const f: any = {
   listsCodexPlugins: () => false,
   // the @ menu: its "Browser tabs" section (src/components/composer/BrowserTabMentions.tsx) as a test sets it
   useBrowserTabMentions: (...a: any[]) => f.tabs?.(...a) ?? [],
+  // the + menu's terminal agents (a new chat's): none here
+  useTerminalOffers: () => [],
   BrowserTabRows: (p: any) => f.tabRows?.(p) ?? null,
   tabToken: (t: any) => `<${t.key}>`,
   threadTitle: (t: any) => t.title,

@@ -33,11 +33,13 @@ const CLIENT_CAPABILITIES = { fs: { readTextFile: true, writeTextFile: true }, t
 
 /**
  * initialize's clientCapabilities: what this client offers, and the meta this vendor reads (never in a confined chat).
- * @param {{ isolated?: boolean, forms?: boolean, clientMeta?: object | null }} [o]
+ * @param {{ isolated?: boolean, forms?: boolean, clientMeta?: object | null, clientSession?: object | null }} [o]
  */
-function clientCapabilities({ isolated = false, forms = false, clientMeta = null } = {}) {
+function clientCapabilities({ isolated = false, forms = false, clientMeta = null, clientSession = null } = {}) {
   return {
     ...(isolated ? ISOLATED_CAPABILITIES : CLIENT_CAPABILITIES),
+    // the session features its vendor asks for by name (opencode 2.x: `compaction`), never in a confined chat
+    ...(clientSession && !isolated ? { session: { ...CLIENT_CAPABILITIES.session, ...clientSession } } : {}),
     ...(forms ? { elicitation: { form: {} } } : {}),
     ...(clientMeta && !isolated ? { _meta: clientMeta } : {}),
   };
@@ -78,6 +80,7 @@ class AcpAgent extends EventEmitter {
    * @param {boolean} [o.forms] the host can own session-scoped form elicitation
    * @param {boolean} [o.isolated] it runs only chats kept apart from the coding side: told the client has no files or terminal
    * @param {object | null} [o.clientMeta] what its vendor reads from initialize's clientCapabilities._meta
+   * @param {object | null} [o.clientSession] the session features it adds to initialize's clientCapabilities.session
    */
   constructor({
     harness,
@@ -91,6 +94,7 @@ class AcpAgent extends EventEmitter {
     forms = false,
     isolated = false,
     clientMeta = null,
+    clientSession = null,
   }) {
     super();
     this.harness = harness;
@@ -103,6 +107,7 @@ class AcpAgent extends EventEmitter {
     this.forms = forms;
     this.isolated = isolated;
     this.clientMeta = clientMeta;
+    this.clientSession = clientSession;
     this.onNotification = onNotification;
     this.stderr = new StderrTail(2000);
     /** @type {Promise<AcpAgent> | null} the host's entry for this agent once it started (AcpHost.agent) */
@@ -162,7 +167,12 @@ class AcpAgent extends EventEmitter {
       'initialize',
       {
         protocolVersion: PROTOCOL_VERSION,
-        clientCapabilities: clientCapabilities({ isolated: this.isolated, forms: this.forms, clientMeta: this.clientMeta }),
+        clientCapabilities: clientCapabilities({
+          isolated: this.isolated,
+          forms: this.forms,
+          clientMeta: this.clientMeta,
+          clientSession: this.clientSession,
+        }),
         clientInfo: CLIENT_INFO,
       },
       { timeoutMs: INIT_TIMEOUT_MS },

@@ -20,7 +20,9 @@ import { parseDelegation, parseUserText } from '../../../lib/format';
 import { FoldedText } from '../../ui/FoldedText';
 import { Mic } from '../../ui/icons';
 import { Tooltip } from '../../ui/Popover';
-import { Copy, Check, Pencil, Globe } from '../../ui/icons';
+import { Copy, Check, Pencil, Globe, Reply, CornerLeftUp } from '../../ui/icons';
+import { useFlag } from '../../../lib/flags';
+import { jumpToQuoted, replyToMessage } from '../../../session/replyToMessage';
 import { useCopyConfirm } from '../../../session/copyConfirm';
 import { errorText } from '../../../lib/ignored';
 import { navigationId } from '../../../session/threadNavigation';
@@ -36,7 +38,7 @@ import { withKeys } from '../../../lib/listKeys';
 import { linesLabel } from '../../diff/DiffComments';
 import { selectionAttachment } from '../../../lib/annotations';
 import { splitLinks } from '../../../../shared/proseLinks.mjs';
-import { splitQuote } from '../../../../shared/quotedReply.mjs';
+import { quotedWords, splitQuote } from '../../../../shared/quotedReply.mjs';
 import { fileMentions } from '../../../lib/fileMentions';
 import { FileMentionLink } from '../../markdown/MessagePathLink';
 import { RemoteFolderContext, remoteCwd } from '../../../lib/remoteFolder';
@@ -80,9 +82,12 @@ export function UserMessage({
   const mentions = item.content.filter((c) => c.type === 'mention' || c.type === 'skill');
   const files = parsed.files.filter((f) => !images.some((im) => im.path === f.path));
   const delegation = parseDelegation(text);
+  // what a Reply quotes is what the bubble shows: a voice message's words, none for the line that says a voice session ended
+  const said = delegation ? (delegation.flush ? '' : delegation.input) : text;
   // a skill the message starts ("/fix-bug tidy up") reads as the skill and what it was asked, as Claude Code shows it
   const skill = useSentSkill(threadId, text);
   const { copied, copy } = useCopyConfirm();
+  const replies = useFlag('chat.replyToMessage');
   // Claude chats rewind to a file checkpoint; messages from before checkpoints can't (D-68)
   const blocked = useStore((st) => editBlockedFor(st, threadId, turnId));
   // a brief, wake-up or family message main delivered is shown as that, never as the user's words
@@ -209,7 +214,11 @@ export function UserMessage({
                   {linkify(skill.rest, cwd)}
                 </>
               ) : (
-                quoted(text, cwd)
+                quoted(
+                  text,
+                  cwd,
+                  replies ? (quote) => jumpToQuoted({ threadId, from: navigationId(turnId, item.id, userIndex), quote }) : undefined,
+                )
               )}
             </FoldedText>
           </div>
@@ -222,6 +231,17 @@ export function UserMessage({
             {copied === MESSAGE ? <Check size={14} className="copy-check" /> : <Copy size={14} />}
           </button>
         </Tooltip>
+        {replies && !!said.trim() && (
+          <Tooltip label="Reply">
+            <button
+              className="icon-btn xs"
+              aria-label="Reply"
+              onClick={() => replyToMessage(threadId, said, { role: 'you', entry: navigationId(turnId, item.id, userIndex) })}
+            >
+              <Reply size={14} />
+            </button>
+          </Tooltip>
+        )}
         {canEdit && !turnId.startsWith('pending-') && (
           <Tooltip label={blocked ?? 'Edit message'}>
             <button
@@ -240,14 +260,36 @@ export function UserMessage({
 }
 
 /** A phone's Reply on a selection sends the quote ("> " lines, a blank line) ahead of its words: the quote is drawn as a quote block. */
-function quoted(text: string, cwd?: string | null): React.ReactNode {
+function quoted(text: string, cwd?: string | null, jump?: (quote: string) => void): React.ReactNode {
   const split = splitQuote(text);
   if (!split) return linkify(text, cwd);
+  const block = (quote: string) => <blockquote className="user-quote">{linkify(quote, cwd)}</blockquote>;
   return (
     <>
-      <blockquote className="user-quote">{linkify(split.quote, cwd)}</blockquote>
+      {jump
+        ? // each quote of a stack goes to its own source
+          withKeys(quotedWords(text), (q) => q).map(({ key, item: quote }) => (
+            <QuoteJump key={key} jump={() => jump(quote)}>
+              {block(quote)}
+            </QuoteJump>
+          ))
+        : block(split.quote)}
       {linkify(split.rest, cwd)}
     </>
+  );
+}
+
+/** A quote and, beside it, the button that goes to what it quotes: the quote's own links and text selection are untouched. */
+function QuoteJump({ jump, children }: { jump: () => void; children: React.ReactNode }) {
+  return (
+    <div className="user-quote-row">
+      {children}
+      <Tooltip label="Show quoted message">
+        <button type="button" className="icon-btn xs user-quote-jump" aria-label="Show quoted message" onClick={jump}>
+          <CornerLeftUp size={13} />
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 

@@ -52,9 +52,9 @@ test('a machine that does not answer: its rows look so, opening one says why and
     assert.equal(told.length, 2);
     assert.match(told[0][1], /Build box is offline\. Reconnect it to open this chat/);
     assert.match(told[1][1], /Build box is offline\. Reconnect it to start a chat there/);
-    assert.equal(told[0][3].action.label, 'Edit machine');
+    assert.equal(told[0][3].action.label, 'Manage connection');
     told[1][3].action.run();
-    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other' }]);
+    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other', machine: 'ssh:box' }]);
     assert.deepEqual(r.opened, [], 'main was not asked');
   } finally {
     await view.unmount();

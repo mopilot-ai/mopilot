@@ -76,4 +76,4 @@ Each platform has its own archive, with its Rust core in `host-core/` (`mopilot_
 
 - A root-owned `managed-policy.json` (`/etc/mopilot-host/` on Linux, `/Library/Application Support/MoPilot Host/` on macOS) constrains this Host: allowed harnesses, a permission ceiling, no phone clients, organization sign-in only, folder roots, spend and approval limits. A file the Host's user can write is ignored and reported.
 - The audit record is one metadata-only, hash-chained line per decision in `<data dir>/audit/<day>.jsonl` (0600, 90 days by default, `audit.retentionDays` from the managed policy). With `audit.required` an action runs only after its line is written, otherwise it is refused with `audit_unavailable`.
-- `mopilot-host audit export [--since <date>] [--verify]` prints the lines, or checks the chain. The app reads the record with `host.auditRead` (desktop and CLI clients only).
+- `mopilot-host audit export [--since <date>] [--verify]` prints the lines, or checks the chain. The app reads the record with `host.auditRead`: a desktop and the CLI the whole of it, a Mac paired by code only the lines it did itself.

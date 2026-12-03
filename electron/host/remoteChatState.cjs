@@ -1,7 +1,9 @@
 // The chat's title, goal and tasks as a Host tells them on its stream's state lane (host/src/chatState.mjs), in the app: the title in the chat's transcript, the goal and the tasks in the session store the windows draw them from.
 const { provisionalTitle } = require('../../shared/title.mjs');
 const { isHostPermission } = require('../../shared/host/permissions.mjs');
+const { isHostFamily } = require('../../shared/host/chatIds.mjs');
 const { askedQuestions } = require('../../shared/hostAsked.mjs');
+const { chatAcpOf } = require('../../shared/host/chatAcpView.mjs');
 
 const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -13,24 +15,43 @@ const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== nu
 const cardId = (chatId, requestId) => `${chatId}|${requestId}`;
 
 /**
+ * @typedef {object} LaneCallbacks what a machine chat's state lane keeps beside the session store (wiring.cjs `laneOf`)
+ * @property {(chatId: string, value: unknown) => void} [attention] told the chat's `attention` whenever the state lane carries one (attentionLane.cjs)
+ * @property {(chatId: string, harness: string) => void} [agent] told the agent a chat runs on whenever the lane says it (after a switch settled): kept with the chat, so the picker and the labels follow it
+ * @property {(chatId: string, note: object) => void} [note] told a note the chat keeps beside its turns (the divider of a switch the Host journaled), by an id that tells the same note twice
+ * @property {(chatId: string, hostId: string | null) => void} [ownMode] told the machine on which (null: no longer) the agent is in a mode of its own the permission menu has no entry for (the lane's `permission: null`), kept with the chat so no message sends an older pick over it
+ */
+
+/**
  * @param {object} o
  * @param {{ append: (id: string, ...records: object[]) => void, readAsync: (id: string) => Promise<any[]>, readKindsAsync?: (id: string, kinds: string[]) => Promise<any[]> }} o.items the app's transcript store
  * @param {(event: object) => void} o.emit the ACP host's event bus
  * @param {() => { has?: (chatId: string) => boolean, get: (chatId: string) => any, patch: (chatId: string, partial: object) => unknown } | null | undefined} o.state main's SessionStore
  * @param {() => { openRemote: (o: any) => void, closeRemote: (id: string) => void } | null | undefined} o.questions the app's form cards
  * @param {() => number} o.now
- * @param {(chatId: string, value: unknown) => void} [o.attention] told the chat's `attention` whenever the state lane carries one (attentionLane.cjs)
- * @param {(chatId: string, note: object) => void} o.note told a note the chat keeps beside its turns (the divider of a switch the Host journaled), by an id that tells the same note twice (wiring.cjs `laneOf`); given by remoteChats.cjs, which defaults it to nothing
- * @param {(chatId: string, harness: string) => void} [o.agent] told the agent a chat runs on whenever the lane says it (after a switch settled): kept with the chat, so the picker and the labels follow it
+ * @param {LaneCallbacks['attention']} [o.attention]
+ * @param {LaneCallbacks['agent']} [o.agent]
+ * @param {LaneCallbacks['note']} [o.note]
+ * @param {LaneCallbacks['ownMode']} [o.ownMode]
  */
-function createChatState({ items, emit, state, questions, now, attention = () => undefined, agent = () => undefined, note }) {
+function createChatState({
+  items,
+  emit,
+  state,
+  questions,
+  now,
+  attention = () => undefined,
+  agent = () => undefined,
+  note = () => undefined,
+  ownMode = () => undefined,
+}) {
   /** chat -> the Plan the Host last said it holds. @type {Map<string, boolean>} */
   const lanePlan = new Map();
   // The store's get creates the session. A withdrawal only affects sessions that already hold an offer.
   const holdsSuggestion = (store, chatId) => store?.has?.(chatId) && store.get(chatId)?.promptSuggestion;
   /**
    * The chat's title, goal and tasks as the Host tells them (host/src/chatState.mjs): the title is kept in the transcript unless the person named the chat themselves, goal and tasks are shown from the session store. Newest wins, so telling it twice changes nothing.
-   * @param {{ chatId: string, gone: boolean }} f @param {unknown} patch
+   * @param {{ chatId: string, hostId: string, gone: boolean }} f @param {unknown} patch
    * @param {() => boolean} [suggestionCurrent] whether the suggestion still comes from the active subscription
    */
   async function apply(f, patch, suggestionCurrent) {
@@ -69,7 +90,15 @@ function createChatState({ items, emit, state, questions, now, attention = () =>
       lanePlan.set(f.chatId, p.plan);
       shown.plan = p.plan;
     }
-    if (isHostPermission(p.permission)) shown.permission = p.permission;
+    // null: the agent is in a mode of its own; what the Mac had picked before is not sent over it
+    // Claude Code and Codex always have a menu mode: a null beside one of them is left over from the agent before the switch, which the Host's merged lane still replays
+    const own = p.permission === null && !isHostFamily(p.harness);
+    if (own || isHostPermission(p.permission)) {
+      shown.permission = p.permission;
+      if (!f.gone) ownMode(f.chatId, own ? f.hostId : null);
+    }
+    // the agent's own modes and settings as it advertises them now (feature `acpModes`); null clears them
+    if (Object.hasOwn(p, 'acp')) shown.hostAcp = chatAcpOf(p.acp);
     const store = state();
     if (
       suggestionCurrent?.() &&
@@ -125,6 +154,8 @@ function createChatState({ items, emit, state, questions, now, attention = () =>
   function withdrawSuggestion(chatId) {
     const store = state();
     if (holdsSuggestion(store, chatId)) store?.patch(chatId, { promptSuggestion: null });
+    // the next subscription says the agent's modes anew; a chat that moved must not keep the old machine's
+    if (store?.has?.(chatId) && store.get(chatId)?.hostAcp) store.patch(chatId, { hostAcp: null });
   }
   return { apply, question, closeQuestion, switched, withdrawSuggestion };
 }

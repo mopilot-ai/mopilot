@@ -85,7 +85,7 @@ export function connectionsOf(configDir) {
 /**
  * @param {object} o
  * @param {NodeJS.ProcessEnv} o.env @param {{ dataDir: string, configDir: string }} o.paths
- * @param {{ enroll: (p: any, o?: { createOnly?: boolean }) => object, forget: (p: { hostId: string }) => unknown, retire: (p: { hostId: string }) => unknown, retireLive: (p: { hostId: string }) => unknown, onTombstone: (fn: (e: { kind: string, outcome: string }) => void) => void, close: () => void }} o.relayLinks
+ * @param {{ enroll: (p: any, o?: { createOnly?: boolean }) => object, forget: (p: { hostId: string }) => unknown, retire: (p: { hostId: string }) => unknown, retireTogether: <T>(links: string[], commit: () => T, stillNamed: () => string[]) => T, retireLive: (p: { hostId: string }) => unknown, onTombstone: (fn: (e: { kind: string, outcome: string, of?: 'phone' }) => void) => void, close: () => void }} o.relayLinks
  * @param {Parameters<typeof createCodePairService>[0]['pairing'] & { onForgotten: (fn: (fingerprint: string, kind: string, link: string | undefined) => void) => void, onRelinked?: (fn: (fingerprint: string, old: string) => void) => void, hostId: () => string, controllerRecords: () => number, believeControllers: (fn: (record: any) => boolean) => void, admitClients: (fn: (who: { fingerprint: string, kind: string }) => boolean) => void, admitChanged: () => void }} o.pairing @param {Parameters<typeof createCodePairService>[0]['policy']} o.policy
  * @param {{ note: (e: any) => void }} o.audit @param {(m: string) => void} o.report @param {NodeJS.Platform} [o.platform]
  */
@@ -115,6 +115,7 @@ export function codePairFor({ env, paths, relayLinks, pairing, policy, audit, re
     enroll: enrollOnly(relayLinks),
     forget: relayLinks.forget.bind(relayLinks),
     retire: relayLinks.retire.bind(relayLinks),
+    retireTogether: relayLinks.retireTogether.bind(relayLinks),
     open: connections.open,
     setOpen: (on, app) => {
       try {
@@ -147,7 +148,7 @@ export function codePairFor({ env, paths, relayLinks, pairing, policy, audit, re
   // a Mac that paired by code again brought a new link: the one it had is retired, never left open
   pairing.onRelinked?.((_fingerprint, old) => retireLink(old));
   // a tombstone made, and one forgotten (its pair removed by the other Mac, past its time, or the oldest past the most kept), are on the record
-  relayLinks.onTombstone((e) => audit.note({ kind: e.kind, by: { kind: 'controller' }, what: { outcome: e.outcome } }));
+  relayLinks.onTombstone((e) => audit.note({ kind: e.kind, by: { kind: e.of ?? 'controller' }, what: { outcome: e.outcome } }));
   const closeLinks = relayLinks.close.bind(relayLinks);
   relayLinks.close = () => {
     service.close();

@@ -118,6 +118,13 @@ class ClaudeDriver {
   get poolPolicy() {
     return { pool: 'single', autoSwitch: !!(this.o.accounts()?.state.autoSwitch ?? true) };
   }
+  /** When what is left of a login's plan was last measured (ms), or null: the oldest of it and the logins folded into it. */
+  readAt(account) {
+    const marks = this.o.marks?.();
+    const folded = Object.entries(this.o.accounts?.()?.view().same ?? {}).flatMap(([id, shown]) => (shown === account ? [id] : []));
+    const times = [account, ...folded].flatMap((id) => marks?.readAt?.(id) ?? []);
+    return times.length ? Math.min(...times) : null;
+  }
   /** The CLI's /usage text for one login; rejects with the reason when it can't be read, so a caller can show it. */
   usage(account) {
     return this.o.readUsage(account);

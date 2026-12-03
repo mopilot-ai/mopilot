@@ -26,13 +26,14 @@ const { codexRollouts } = require('../harness/codexRollout.cjs');
 const { performContinue } = require('./switchContinue.cjs');
 const { configuredSwitchModel } = require('../../shared/switchModel.mjs');
 const { carried } = require('./switchPermission.cjs');
+const { NOT_IN_PLACE, perform, startNative } = require('./switchStarted.cjs');
+const { performRestart } = require('./switchRestart.cjs');
 
 /** The most pages of a Codex thread's turns read for a handoff (50 turns a page). */
 const MAX_PAGES = 40;
 
 /** Whether a native kind can participate in a stable-chat switch. */
 const switchesInPlace = (kind) => !!inPlace(kind);
-const NOT_IN_PLACE = 'This harness cannot take over this chat';
 /** What a switch that could not settle tells the user to do: the message waits in the queue, and the switch is still chosen. */
 const KEPT = 'Your message is kept in the queue: fix that and send it again, or cancel the switch to send it here.';
 /** The reason a switch did not settle, then what to do (a reason that ends in a full stop doesn't get a second one). */
@@ -47,7 +48,7 @@ class SwitchRunner {
    * @param o.claim (key, chatId) => void: the native session `key` (renderer form) is the chat's from now, before its segment is committed
    * @param o.unclaim (key, chatId) => void: drop that claim (the segment is committed, or the switch gave up)
    * @param o.changed (chatId) => void: tell every window the chat's segments changed (chats:changed)
-   * @param o.prefs () => the app's prefs (permission, serviceTier, claudeBin)
+   * @param o.prefs () => the app's prefs (permission, serviceTier, claudeBin; a Host's also `permissionMax`, the ceiling a switch never puts a session above)
    * @param o.home the folder a chat without one runs in
    * @param o.emit (event, target) => void: to windows ('codex:item' events: a toast, `switched`)
    * @param o.git - { info(cwd), status(cwd) } as the window's Git panel reads them
@@ -271,9 +272,9 @@ class SwitchRunner {
    * adding to the conversation, so its chat is handed over as its transcript instead (`targetLabel` names the new
    * chat's harness, which may be any harness).
    */
-  async summaryNote(chatId, targetLabel) {
+  async summaryNote(chatId, targetLabel, keep) {
     const ref = this.ref(chatId);
-    if (!inPlace(ref.kind)?.summarize) return this.basicRecord(ref);
+    if (!inPlace(ref.kind)?.summarize) return this.basicRecord(ref, keep);
     const from = ref.kind;
     const cwd = await this.folderOf(chatId, ref);
     const rec = this.chats.record(chatId);
@@ -293,8 +294,8 @@ class SwitchRunner {
     });
   }
 
-  /** A basic-harness chat's handoff record: its conversation from its transcript, in the folder its session ran in. */
-  async basicRecord(ref) {
+  /** A basic-harness chat's handoff record: its conversation from its transcript (its first `keep` turns, when given), in the folder its session ran in. */
+  async basicRecord(ref, keep) {
     const key = ref.key ?? `${ref.kind}:${ref.id}`;
     // a turn still running there is handed over as far as it got, not as cut off
     const { turns, cwd } = this.acpHost
@@ -305,7 +306,7 @@ class SwitchRunner {
       fromLabel: this.acpQuirks.describe(parseKind(ref.kind)?.basic)?.label ?? ref.kind,
       fromModel: null,
       mode: 'auto',
-      turns,
+      turns: keep === undefined ? turns : turns.slice(0, Math.max(0, keep)),
       since: 0,
       targetModel: '',
       note: null,
@@ -315,16 +316,9 @@ class SwitchRunner {
   }
 
   /* -- switching ------------------------------------------------------ */
-  /**
-   * A new native session for the target; the first message starts it. It is claimed for the chat before it
-   * can send anything (a Codex thread: as thread/start answers, before its lease and notifications), and
-   * `claimed` lists the keys so perform() drops the claims once the segment is committed or the switch fails; `config`: a basic harness's model picked with it.
-   */
-  async startNative(chatId, harness, cwd, model, claimed, config) {
-    const claim = (key) => (claimed.push(key), this.claim(key, chatId));
-    const own = inPlace(harness);
-    if (!own) throw new Error(NOT_IN_PLACE);
-    return own.start(this, cwd, configuredSwitchModel(harness, model), claim, chatId, harness, config);
+  /** A new native session for the target (./switchStarted.cjs); `claimed` lists its claimed keys; `carrying`: the switch holds it to the ceiling itself. */
+  startNative(chatId, harness, cwd, model, claimed, config, carrying = false) {
+    return startNative(this, chatId, harness, cwd, model, claimed, config, carrying);
   }
 
   /**
@@ -332,19 +326,12 @@ class SwitchRunner {
    * @returns {Promise<{ ready: boolean, error?: string, prefix?: string, note?: object, after?: { text: string, opts: object }[] }>} `ready` false: no
    *   switch, and `error` says why and what to do
    */
-  async perform(chatId, ps, origin = null, check = () => undefined) {
-    /** @type {string[]} native sessions claimed for the chat while it switches */
-    const claimed = [];
-    try {
-      return await this.settle(chatId, ps, origin, claimed, check);
-    } finally {
-      // committed: the chat's segments name them now; failed: they are no chat's
-      for (const key of claimed) this.unclaim(key, chatId);
-    }
+  perform(chatId, ps, origin = null, check = () => undefined) {
+    return perform(this, chatId, ps, origin, check);
   }
 
   /** perform(), with the native sessions it claims added to `claimed`. */
-  async settle(chatId, ps, origin, claimed, check) {
+  async settle(chatId, ps, origin, claimed, check, started) {
     check();
     const ref = this.ref(chatId);
     if (!ps) return { ready: true };
@@ -354,6 +341,8 @@ class SwitchRunner {
       return out;
     }
     const from = ref.kind;
+    // restart from here: the same harness again, from an earlier turn (switchRestart.cjs)
+    if (ps.restart) return performRestart(this, chatId, ps, origin, claimed, check);
     if (ps.harness === from) return { ready: true };
     const own = inPlace(ps.harness);
     // Unknown sources or targets keep the user's message queued.
@@ -398,7 +387,8 @@ class SwitchRunner {
           if (ps.mode === 'auto') mode = 'delta';
         }
       } else {
-        prepared = await this.startNative(chatId, ps.harness, cwd, ps.model, claimed, ps.config);
+        prepared = await this.startNative(chatId, ps.harness, cwd, ps.model, claimed, ps.config, true);
+        started.push(prepared);
         ({ nativeId, fresh } = prepared);
       }
     } catch (e) {
@@ -409,7 +399,8 @@ class SwitchRunner {
     }
 
     check();
-    await carry.into(prepared);
+    const over = await carry.into(prepared, origin);
+    if (over) return { ready: false, error: unsettled(over) };
     if (mode === 'summary') this.toast('info', `${this.label(from)} is writing a handoff note…`, origin);
     const input = { chatId, since, from, ref, target: ps, cwd, turns, fromModel: cur.model };
     let text;
@@ -437,7 +428,7 @@ class SwitchRunner {
     // Preserve edits made during the handoff; the old segment keeps its effort and tier for a switch back.
     const now = this.chats.record(chatId);
     cur.kept = keptOf(now.meta?.config);
-    const config = { ...switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort), ...carry.config };
+    const config = { ...switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort), ...carry.config() };
     // An adapter prepares its account choice before the commit and undoes it if the write fails: a retry still has the previous segment.
     let automatic;
     if (ps.automaticAccount === true) {
@@ -465,6 +456,7 @@ class SwitchRunner {
       return rollback(`The chat could not save its new session (${messageOf(e)})`);
     }
     if (!saved) return rollback('The chat could not save its new session');
+    started.length = 0; // committed: the chat names these sessions now, whatever a later step throws
     this.invalidate();
     // the chat goes on the account picked with the switch, or its own pin there, before its first turn starts
     try {
@@ -496,8 +488,8 @@ class SwitchRunner {
       fresh,
       start: n,
     });
-    // an automatic usage-limit switch names the target's billing, a return to a harness used before says so
-    const label = switchDivider(this.label(from), this.label(ps.harness), ps.modelLabel, ps.billing, !!prev);
+    // an automatic switch names why and the target's billing, a return to a harness used before says so
+    const label = switchDivider(this.label(from), this.label(ps.harness), ps.modelLabel, ps.billing, !!prev, ps.cause);
     const note = { kind: 'switch', text: label, handoff: text };
     // a goal the user chose to continue is set again on the new segment once the message's turn is over
     const after = ps.goal && inPlace(ps.harness)?.summarize ? [goalAgain(ps.harness, ps.goal)] : undefined;

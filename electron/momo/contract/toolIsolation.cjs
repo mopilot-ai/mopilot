@@ -116,7 +116,14 @@ const NOT_MOMO = Object.freeze([
  * Families MoMo never gets: design, simulator/emulator, action memory routines (G4), and the MCP gateway's servers'
  * tools (electron/gateway/offer.cjs, mcp_<server>_<tag>_<tool>: the coding side's; MoMo reaches MCP servers through its own proxy).
  */
-const NOT_MOMO_FAMILIES = Object.freeze([/^design_/, /^(?:ios_simulator|android_emulator)_/, /^routine_/, /^mcp_/]);
+const NOT_MOMO_FAMILIES = Object.freeze([
+  /^design_/,
+  /^(?:ios_simulator|android_emulator)_/,
+  /^routine_/,
+  /^mcp_/,
+  /^bot_/,
+  /^group_post$/,
+]);
 
 const own = new Set(MOMO_TOOLS);
 /** Whether a MoMo chat may see and call tool `name` (default deny). */

@@ -18,8 +18,8 @@ export const MESSAGE_PATH_MAX = 500;
 const LOCATION = /(?::(\d+)(?::\d+)?(?:-(\d+))?|#L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?)$/;
 /** "~", "/" or a drive: a path that doesn't depend on the chat's folder. */
 const ROOTED = /^(?:~(?=$|[\\/])|\/|[A-Za-z]:[\\/])/;
-/** A bare file name with an extension (`notes.md`, `MoPilot_film_9x16.mp4`). */
-const BARE_FILE = /^[\w@][\w.@+-]*\.[A-Za-z0-9]{1,12}$/;
+/** A bare file name with an extension, in any script (`notes.md`, `MoPilot_film_9x16.mp4`, `九州行程方案汇总.html`). */
+const BARE_FILE = /^[\p{L}\p{N}_@][\p{L}\p{M}\p{N}_.@+-]*\.[A-Za-z0-9]{1,12}$/u;
 
 /**
  * The path (and line) inline code may name, or null for code that can't be one: a URL, a flag, shell syntax, prose

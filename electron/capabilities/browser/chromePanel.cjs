@@ -72,7 +72,7 @@ class ChromePanel {
    *   message (a screenshot of the tab, a file the user picked)
    * @param {(ids: string[]) => any[]} [o.attachmentsForHost] resolve explicitly uploaded images for remote delivery
    * @param {(ids: string[]) => void} [o.attachmentsSent] release uploaded images after durable enqueue
-   * @param {(o: { harness: string, text: string, projectId: string | null, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, deadline?: number, retainOnError?: boolean, permission?: string, account?: string, worktree?: boolean, nativeMessageId?: string }) => Promise<string | { chatId: string, warning?: string | null }>} o.start
+   * @param {(o: { harness: string, text: string, projectId: string | null, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, deadline?: number, retainOnError?: boolean, permission?: string, account?: string, worktree?: boolean, nativeMessageId?: string, folder?: string }) => Promise<string | { chatId: string, warning?: string | null }>} o.start
    *   a new chat with its first message, in a saved project when one is named, on the model and effort picked; its id
    * @param {(chatId: string | null, page?: string) => unknown} o.open shows MoPilot, at the chat or the page named
    * @param {(chatId: string) => Promise<object>} o.read the chat's rows and what it runs on (it is watched from now)
@@ -92,7 +92,7 @@ class ChromePanel {
    * @param {(p: { harness: string, projectId: string | null, query: string }) => Promise<{ chats: object[], files: object[] }>} [o.mentionsStart] the same for a chat about to start in a saved project
    * @param {(chatId: string, n: number) => Promise<{ itemsShape: string, items: unknown[] }>} [o.items] the chat's last `n` items
    * @param {object} [o.mirror] what the phones' terminal and frame mirrors read (app/chromePanelMirror.cjs)
-   * @param {{ folderOf: (chatId: string) => Promise<string | null>, files: (q: any) => Promise<any>, turnDiff: (chatId: string, turnId: string | null) => Promise<{ turnId: string, diff: string, live: boolean } | undefined> }} [o.review] the review methods' reads (electron/remote/review/ops.cjs)
+   * @param {{ folderOf: (chatId: string) => Promise<string | null>, files: (q: any) => Promise<any>, turnDiff: (chatId: string, turnId: string | null) => Promise<{ turnId?: string, diff: string, live: boolean } | undefined> }} [o.review] the review methods' reads (electron/remote/review/ops.cjs)
    */
   constructor(o) {
     this.o = o;

@@ -4,7 +4,8 @@
     "server.cjs",
     "policy.cjs",
     "admission.cjs",
-    "install.cjs"
+    "install.cjs",
+    "wait.cjs"
   ],
   "mayImport": [
     "L0",

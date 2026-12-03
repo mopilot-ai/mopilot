@@ -91,9 +91,10 @@
   --tooltip-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   --palette-shadow: 0 0 0 0.5px rgba(var(--ink), 0.1), 0 16px 48px rgba(0, 0, 0, 0.45);
   --annotation: #3981f7;
-  /* a slider's knob: white in both modes, lifted off its track */
+  /* a slider's knob: white in both modes, lifted off its track; what is written on it is dark in both */
   --knob: #ffffff;
   --knob-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  --knob-ink: #181e2a;
   /* the channels shadows, white overlays and neutral grays mix from, so a stylesheet tints with an alpha
      (rgba(var(--shadow-ink), 0.4)) instead of writing a color */
   --shadow-ink: 0, 0, 0;

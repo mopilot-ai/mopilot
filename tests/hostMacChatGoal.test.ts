@@ -195,18 +195,18 @@ test('W: a queued message that sets the goal is sent as one, and the others are 
   assert.equal('goal' in (await deliver({}, { harness: 'codex', projectId: null }))[0][2], false);
 });
 
-test('I: Claude Code and Codex on a machine have the goal run by the machine’s agent; a basic agent keeps what it lists, and a chat here is untouched', () => {
+test('I: Claude Code and Codex on a machine have the goal run by the machine’s agent; a basic agent keeps native /goal or uses MoPilot’s goal loop', () => {
   const goal = (kind: string, acp: any = null) => acpBindings(acp, kind).goal;
   assert.deepEqual(goal('acp:host-claude'), { via: 'rpc', method: 'chat.goal' });
   assert.deepEqual(goal('acp:host-codex'), { via: 'rpc', method: 'chat.goal' });
-  assert.equal(goal('acp:kimi').via, 'none');
+  assert.deepEqual(goal('acp:kimi'), { via: 'polyfill', engine: 'goal' });
   assert.equal(goal('acp:kimi', { commands: ['goal'] }).via, 'passthrough');
-  assert.equal(goal('acp:host-claude-lookalike').via, 'none');
-  assert.equal(acpBindings(null).goal.via, 'none');
+  assert.deepEqual(goal('acp:host-claude-lookalike'), { via: 'polyfill', engine: 'goal' });
+  assert.deepEqual(acpBindings(null).goal, { via: 'polyfill', engine: 'goal' });
   assert.equal(acpBindings({ commands: ['goal'] }).goal.via, 'passthrough');
-  // the chat's capabilities say it is its own: native on a machine's Claude Code, absent for another basic agent with the words a chat here has
+  // the chat's capabilities say it is its own: native on a machine's Claude Code, sage-provided for a basic agent without native /goal
   const bare = { negotiated: null, provider: null, model: null, account: null, flags: {}, session: null };
   assert.equal(computeCaps({ kind: 'acp:host-claude', ...bare }).goal.state, 'native');
   assert.equal(computeCaps({ kind: 'acp:host-codex', ...bare }).goal.state, 'native');
-  assert.equal(computeCaps({ kind: 'acp:kimi', ...bare }).goal.state, 'absent');
+  assert.equal(computeCaps({ kind: 'acp:kimi', ...bare }).goal.state, 'sage');
 });

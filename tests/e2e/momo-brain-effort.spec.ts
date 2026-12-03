@@ -27,8 +27,12 @@ const codexEfforts = (log: any[], text: string) =>
 
 function journey(harnesses: 'claude' | 'codex') {
   const fake = harnesses === 'claude' ? 'fake-claude' : 'fake-codex';
-  // the fakes' models: Claude Code's Opus offers low, medium and high (default high); Codex's model one low and medium (default medium)
-  const [from, to] = harnesses === 'claude' ? ['High', 'Medium'] : ['Medium', 'Low'];
+  // the fakes' models: Claude Code's Opus offers low, medium and high and names no default, so MoMo starts with no level
+  // chosen and the right arrow starts on the first one; Codex's model one offers low and medium (default medium), and the
+  // left arrow goes down to Low. From Low, Medium is one arrow to the right on both.
+  const start = harnesses === 'claude' ? null : 'Medium';
+  const [to, back] = ['Low', 'Medium'];
+  const toKey = harnesses === 'claude' ? 'ArrowRight' : 'ArrowLeft';
   test.describe(`on ${harnesses === 'claude' ? 'Claude Code' : 'Codex'}`, () => {
     test.use({ harnesses, env: { MOPILOT_MOMO_DEV: '1' }, seed: { files: (d) => codexCliLogin(d) } });
 
@@ -45,19 +49,24 @@ function journey(harnesses: 'claude' | 'codex') {
       await expect(chat.getByText(new RegExp(`${fake}: `)).first()).toBeVisible({ timeout: 30_000 });
       await expect(chat.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 30_000 });
       const chip = chat.getByRole('button', { name: "MoMo's brain" });
-      await expect(chip).toContainText(from);
+      // the chip names the effort; none while no level is chosen
+      if (start) await expect(chip).toContainText(start);
+      else await expect(chip.locator('.model-effort')).toHaveCount(0);
       await chip.click();
-      // the harness list ends with More, which names the effort now
+      // the harness list ends with More, which names the effort now (Automatic while no level is chosen)
       const more = page.locator('.hp-more-row');
-      await expect(more).toContainText(from);
+      await expect(more.locator('.menu-desc')).toHaveText(start ?? 'Automatic');
       await more.click();
       const panel = page.locator('.effort-pop');
-      await expect(panel.locator('.effort-name')).toHaveText(from);
+      // the bar's thumb names the level in effect; no level chosen: no thumb on any
+      await expect(panel.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', start ?? 'Automatic');
+      if (start) await expect(panel.locator('.effort-thumb')).toHaveText(start);
+      else await expect(panel.locator('.effort-thumb')).toHaveCount(0);
       await expect(panel).toContainText("For MoMo's replies. Background work stays on Low.");
-      // from the keyboard: an arrow on the panel moves one level down
+      // from the keyboard: an arrow on the panel moves one level
       await panel.focus();
-      await page.keyboard.press('ArrowLeft');
-      await expect(panel.locator('.effort-name')).toHaveText(to);
+      await page.keyboard.press(toKey);
+      await expect(panel.locator('.effort-thumb')).toHaveText(to);
       await expect(chip).toContainText(to);
       await page.keyboard.press('Escape');
       await say('effort before the reload');
@@ -86,12 +95,13 @@ function journey(harnesses: 'claude' | 'codex') {
       const picked: [string, string][] = [];
       for (let i = 0; i < 6; i++) {
         // alternate between the two levels; the chip moves at once, and the message goes the moment it does
-        const level = i % 2 === 0 ? to : from;
+        const level = i % 2 === 0 ? to : back;
         await chip.click();
         await page.locator('.hp-more-row').click();
         const panel = page.locator('.effort-pop');
         await panel.focus();
-        await page.keyboard.press(i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight');
+        // the first pick goes from where the chip starts; from then on the two levels are one arrow apart
+        await page.keyboard.press(i === 0 ? toKey : i % 2 === 0 ? 'ArrowLeft' : 'ArrowRight');
         await expect(chip).toContainText(level);
         await page.keyboard.press('Escape');
         const text = `rapid pick ${i}`;

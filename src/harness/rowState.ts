@@ -107,7 +107,7 @@ export function basicRowState(b: BasicRowInput): RowState {
 const SOURCES_SHOWN = 3;
 
 /**
- * A ready basic harness's account line, the shape a first-class row's has: its email and plan ("me@x.com · Starter")
+ * A ready basic harness's account line, the shape a first-class row's has: its email and plan ("me@x.com · Antigravity Starter")
  * when it names them, else the sources its models run on ("Free · Anthropic"), else nothing. Never "Signed in".
  */
 export function basicWho(

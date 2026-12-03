@@ -419,7 +419,7 @@ export const thread = (id: string, over: Record<string, any> = {}) => ({
   cwd: '/work/a',
   updatedAt: 10,
   ...over,
-  // Date created is the default chat order; a fixture that only says when a chat worked created it then.
+  // a fixture that only says when a chat worked created it then, so Date created and Last updated agree on it.
   createdAt: over.createdAt ?? over.updatedAt ?? 10,
 });
 export const project = (id: string, path = `/work/${id}`, name = id) => ({ id, name, roots: [{ path }] });

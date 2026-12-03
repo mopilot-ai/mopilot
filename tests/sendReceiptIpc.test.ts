@@ -145,6 +145,7 @@ test('real session registration keeps every direct fixture consumer in the contr
     'tests/controlMatrixChromeGroups.test.ts',
     'tests/harnessNamedCopy.test.ts',
     'tests/moduleBoundaries.test.ts',
+    'tests/opencodeNativeRewind.test.ts',
     'tests/planAcceptanceIpc.test.ts',
     'tests/sendReceiptIpc.test.ts',
   ]);

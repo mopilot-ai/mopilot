@@ -119,11 +119,14 @@ test('the start confirms a Windows or Linux update before any window, and the up
   assert.equal(opts.rolledBack(), '3.0.0');
 });
 
-test('the exit gate asks the live keeps-running handle, and has none until the app wires one', () => {
+test('the exit gate asks the live keeps-running handle and ACP goals, and has none until the app wires one', () => {
   const { live } = load();
   assert.equal(gateOpts.keepsRunning(), null);
+  assert.equal(gateOpts.acpTurns(), undefined);
   live.keepsRunning = { owns: () => true };
+  live.acpTurns = { goalAction: () => true };
   assert.equal(gateOpts.keepsRunning(), live.keepsRunning);
+  assert.equal(gateOpts.acpTurns(), live.acpTurns);
 });
 
 test('update outcomes reach usage data on the channel in use: a new version, then a failure', () => {

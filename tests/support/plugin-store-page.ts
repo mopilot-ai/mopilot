@@ -11,7 +11,21 @@ import { stubStore } from './stubs.ts';
 export const calls: unknown[][] = [];
 export const toasts: unknown[][] = [];
 export let changed: (() => void) | null = null;
+const listeners = new Set<() => void>();
+/** Registers a plugins:changed listener; `changed` announces to every one still registered. */
+function listen(cb: () => void) {
+  listeners.add(cb);
+  changed = () => listeners.forEach((l) => l());
+  return () => {
+    listeners.delete(cb);
+    if (!listeners.size) changed = null;
+  };
+}
 export let fake: Record<string, (...a: any[]) => any> = {};
+/** What main says about adding plugins to Codex; a test about the card sets it. Its reads aren't listed in `calls`. */
+export let consent: Record<string, unknown> = {};
+export const setConsent = (next: Record<string, unknown>) => (consent = next);
+const unasked = () => ({ decision: 'granted', plugins: [], servers: false, file: '~/.codex/config.toml' });
 
 // what each switch's change returned: the real Toggle stays pending until it settles
 export const toggleRuns: unknown[] = [];
@@ -33,7 +47,11 @@ mock.module('../../src/components/ui/icons.tsx', {
   },
 });
 export const routes: unknown[] = [];
-stubStore({ toast: (...a: unknown[]) => void toasts.push(a), navigate: (r: unknown) => void routes.push(r) });
+stubStore({
+  toast: (...a: unknown[]) => void toasts.push(a),
+  toastFailure: (what: string) => (e: Error) => void toasts.push([`${what}: ${e.message}`, 'error']),
+  navigate: (r: unknown) => void routes.push(r),
+});
 let codexOn = true;
 export const setCodexOn = (on: boolean) => (codexOn = on);
 mock.module('../../src/lib/flags.ts', { namedExports: { useFlag: () => codexOn } });
@@ -43,8 +61,10 @@ installNativeStub({
     {
       get: (_t, name: string) =>
         name === 'onChanged'
-          ? (cb: () => void) => ((changed = cb), () => (changed = null))
-          : (...a: unknown[]) => (calls.push([name, ...a]), fake[name](...a)),
+          ? listen
+          : name === 'codexConsent'
+            ? async () => consent
+            : (...a: unknown[]) => (calls.push([name, ...a]), fake[name](...a)),
     },
   ),
 });
@@ -88,6 +108,7 @@ export const plugin = (id: string, o: Record<string, unknown> = {}) => ({
 export const ready = (name: string, runs: string[] = []) => ({ ok: true, spec: spec(name), runs, trust: `trust-${name}` });
 
 beforeEach(() => {
+  consent = unasked();
   calls.length = 0;
   toasts.length = 0;
   routes.length = 0;

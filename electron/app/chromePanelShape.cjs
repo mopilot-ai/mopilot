@@ -1,5 +1,7 @@
-// What a client picks for a new chat beyond its harness and folder: the login it runs on and a worktree of its project, checked before a chat is made, and the chat started on its harness family (app/chromePanel.cjs start).
+// What a client picks for a new chat beyond its harness: the login it runs on and a worktree of its project, checked before a chat is made, the folder it runs in, and the chat started on its harness family (app/chromePanel.cjs start).
+const fs = require('node:fs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
+const { makeProjectlessFolder, projectlessRoot, slugOf } = require('../platform/projectlessFolder.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
 /** A new chat on each harness family, in `cwd` (ChatStarter); `basic` names the basic harness. */
@@ -112,4 +114,27 @@ async function startChat(
   }
 }
 
-module.exports = { shapeStart, startChat, loginsOf };
+/** The folder as the file system spells it now, links followed; null when it is gone. @param {string} folder */
+const realPathOf = (folder) => {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The folder a new chat runs in: its project's (or that project's new worktree), a folder the client picked and the caller
+ * checked (remote/folders.cjs), else one of its own made now.
+ * @param {{ cwd: string | null }} shaped
+ * @param {{ folder?: string, prefs: () => any, home: string, now: () => Date, text: string }} o
+ */
+function chatFolder(shaped, { folder, prefs, home, now, text }) {
+  // a picked folder was checked before the awaits that led here: one that now leads elsewhere starts nothing
+  if (folder && realPathOf(folder) !== folder) return /** @type {const} */ ({ ok: false, error: 'That folder changed. Pick it again.' });
+  const cwd = shaped.cwd ?? folder;
+  if (cwd) return /** @type {const} */ ({ ok: true, path: cwd });
+  return makeProjectlessFolder(projectlessRoot(prefs(), home), now().toISOString().slice(0, 10), slugOf(text.split('\n')[0]));
+}
+
+module.exports = { shapeStart, startChat, loginsOf, chatFolder };

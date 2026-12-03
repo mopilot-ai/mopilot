@@ -1,12 +1,12 @@
 {
   "exceptions": {
     "tests/harnessSelect.test.ts": {
-      "maxLines": 515,
-      "reason": "The existing harness-selection fixture owns the renderer selection contract. The added scenario checks a refreshed recommendation, saved Automatic, pending Automatic and pending explicit picks against the same mutable chat/default state; keeping the sequence together exposes accidental inheritance. Review this change at exactly 515 lines."
+      "maxLines": 538,
+      "reason": "The existing harness-selection fixture owns the renderer selection contract. The Automatic scenarios and the bar's visible-stops rule are read against the same mutable chat/default state; keeping the sequence together exposes accidental inheritance. Review this change at exactly 538 lines."
     },
     "tests/sessionCaps.test.ts": {
-      "maxLines": 525,
-      "reason": "The existing CapsService fixture owns native model/account capability negotiation. The added Automatic and explicit brain/legacy cases compare recommendation and pin ownership against its real provider gates, alongside the existing explicit-model tests. No new fixture owner is introduced. Review this change at exactly 525 lines."
+      "maxLines": 526,
+      "reason": "The existing CapsService fixture owns native model/account capability negotiation. The added Automatic, explicit brain/legacy and ACP managed-goal capability cases compare recommendation, pin ownership and Sage-provided goals against its real provider gates, alongside the existing explicit-model tests. No new fixture owner is introduced. Review this change at exactly 526 lines."
     },
     "tests/store-events.test.ts": {
       "maxLines": 527,

@@ -26,9 +26,7 @@ const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== nu
  * @param {() => number} [o.now]
  * @param {(error: Error) => void} [o.report]
  * @param {() => string | null} [o.selfKey] this app's client key: an answer it gave is not "on another device"
- * @param {(chatId: string, value: unknown) => void} [o.attention] told a chat's `attention` from its state lane (attentionLane.cjs)
- * @param {(chatId: string, harness: string) => void} [o.agent] told the agent a chat runs on from its state lane, once a switch settled (wiring.cjs `laneOf`)
- * @param {(chatId: string, note: object) => void} [o.note] told a note the chat keeps beside its turns (the divider of a switch the Host journaled), by an id that tells the same note twice (wiring.cjs `laneOf`)
+ * @param {import('./remoteChatState.cjs').LaneCallbacks['attention']} [o.attention] this and the other `LaneCallbacks` are told from a chat's state lane
  */
 function createRemoteChats({
   items,
@@ -40,12 +38,10 @@ function createRemoteChats({
   sent = { take: () => undefined, seen: () => undefined, attached: () => undefined, settleSteered: () => undefined },
   now = () => Date.now(),
   report = (e) => noteIgnored('follow a chat on another machine', e),
-  attention,
-  agent,
-  note = () => undefined,
   selfKey = () => null,
+  ...lane
 }) {
-  const chatState = createChatState({ items, emit, state, questions, now, attention, agent, note });
+  const chatState = createChatState({ items, emit, state, questions, now, ...lane });
   const journalStatus = createRemoteJournalFaults({ emit, state, report });
   const { textEvent, showText, applyInflight } = createLiveText(emit);
 

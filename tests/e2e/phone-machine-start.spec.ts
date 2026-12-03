@@ -73,7 +73,11 @@ for (const family of ['claude', 'codex', 'acp']) {
           outbox: createOutbox({ dir }),
           ownerOf: owner,
           hostFor: () => host,
-          rowOf: () => ({ status: 'online' }),
+          // the machine's row says which permission anchors its agent takes; a basic agent gets none without them
+          rowOf: () => ({
+            status: 'online',
+            harnesses: [{ id: agent, permissions: ['default', 'read-only', 'auto-review', 'full-access'] }],
+          }),
           state: () => state,
           tray: queueItem,
           subscribed: (id: string) => chats.subscribed(id),

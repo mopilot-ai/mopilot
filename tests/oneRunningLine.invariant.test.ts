@@ -53,6 +53,8 @@ for (const family of ['codex', 'claude', 'acp'] as const) {
         ),
       );
     const v = await render(view());
+    // the status line's clock joins this stretch after two seconds; one slot then holds one clock
+    await v.rerender(view(undefined, true, 14_000));
     const oneBelow = () => {
       assert.equal(slot.querySelectorAll('.claude-activity').length, 1, 'exactly one status below the task list');
       assert.equal(v.$('.claude-activity, .agent-group-head.running, .step-row.active'), null, 'no transcript copy');

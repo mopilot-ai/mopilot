@@ -106,9 +106,10 @@ export function registerHarnessAdapters() {
     assert.deepEqual(calls(chats.patchMeta), [['c', { goalHeld: { held: { g: 1 } } }]]);
     ctl.ref = () => ({ kind: 'codex' });
     o.setGoal('c', null);
+    assert.equal(chats.patchMeta.mock.callCount(), 1, 'Codex keeps its own goals');
     ctl.ref = () => ({ kind: 'acp:kimi' });
     o.setGoal('c', null);
-    assert.equal(chats.patchMeta.mock.callCount(), 1, 'only Claude goals are held');
+    assert.equal(chats.patchMeta.mock.callCount(), 2, 'Claude and ACP goals are held');
     ctl.ref = () => {
       throw new Error('unknown chat');
     };
@@ -154,7 +155,13 @@ export function registerHarnessAdapters() {
   test('ACP turns: sends, titles, and images read as data URLs', async () => {
     const h = await ready();
     const o = h.one('AcpTurns').opts;
-    delegates(o.send, h.one('ChatController').acpSend, ['c', 'k', { p: 1 }, { m: 1 }]);
+    const ctl = h.one('ChatController');
+    assert.equal(o.state, h.one('SessionStore'));
+    delegates(o.ref, ctl.ref, ['c']);
+    delegates(o.enqueue, ctl.send, ['c', { i: 1 }], ['c', { i: 1 }, null]);
+    ctl.ref = () => ({ kind: 'acp:opencode', key: 'acp:opencode:k1' });
+    delegates(o.cancel, ctl.acpCancel, ['c'], ['acp:opencode:k1']);
+    delegates(o.send, ctl.acpSend, ['c', 'k', { p: 1 }, { m: 1 }]);
     // `auto`: a title MoPilot wrote, which a later generated title may replace (#2150)
     delegates(o.rename, h.one('AcpHost').rename, ['k', 'n', true]);
     delegates(o.writeTitle, h.one('AcpHost').titleFor, ['k', 'fix it'], ['k', 'fix it', 30_000]);

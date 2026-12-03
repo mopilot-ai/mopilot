@@ -11,10 +11,19 @@ const { AcpTurns, acpBlocks } = require('../electron/harness/acpTurns.cjs');
 const KEY = 'acp:kimi:k1';
 const ref = { kind: 'acp:kimi', id: 'k1', instance: null, key: KEY };
 
-function setup(o: { named?: boolean; fail?: string } = {}) {
+function setup(
+  o: {
+    named?: boolean;
+    fail?: string;
+    steers?: boolean;
+    steer?: (key: string, blocks: any[]) => any;
+    turnCheck?: (chatId: string) => () => void;
+  } = {},
+) {
   const events: [any, any][] = [];
   const sent: any[] = [];
   const renamed: any[] = [];
+  const steered: { key: string; blocks: any[] }[] = [];
   const turns = new AcpTurns({
     send: async (chatId: string, key: string, payload: any, meta: any) => {
       if (o.fail) throw new Error(o.fail);
@@ -26,8 +35,14 @@ function setup(o: { named?: boolean; fail?: string } = {}) {
     readImage: async (p: string) => (p === '/pic.png' ? 'data:image/png;base64,QUJD' : null),
     emit: (e: any, t?: any) => (events.push([e, t]), true),
     home: '/home/me',
+    turnCheck: o.turnCheck,
+    steers: () => o.steers ?? false,
+    steerTo: async (key: string, blocks: any[]) => {
+      steered.push({ key, blocks });
+      return o.steer ? o.steer(key, blocks) : { outcome: 'injected' };
+    },
   });
-  return { turns, events, sent, renamed };
+  return { turns, events, sent, renamed, steered };
 }
 
 test('the prompt is the text, then images, then files as resource links', async () => {
@@ -50,6 +65,90 @@ test('the prompt is the text, then images, then files as resource links', async 
     { type: 'image', mimeType: 'image/png', data: 'QUJD' },
     { type: 'resource_link', uri: 'file:///a/b.txt', name: 'b.txt' },
   ]);
+});
+
+test("a message steers into the prompt that is running, with its own blocks and the user's item", async () => {
+  const t = setup({ steers: true });
+  const r = await t.turns.steer(
+    KEY,
+    ref,
+    { id: 's1', text: 'and check the flash', attachments: [{ kind: 'file', path: '/a/b.txt', name: 'b.txt' }], opts: { human: true } },
+    4,
+  );
+  assert.deepEqual(r, { started: true });
+  assert.deepEqual(t.steered, [
+    {
+      key: KEY,
+      blocks: [
+        { type: 'text', text: 'and check the flash' },
+        { type: 'resource_link', uri: 'file:///a/b.txt', name: 'b.txt' },
+      ],
+    },
+  ]);
+  const [event, target] = t.events.at(-1)!;
+  assert.equal(event.kind, 'steered');
+  assert.equal(event.key, KEY);
+  assert.equal(event.chatId, KEY);
+  assert.equal(target, 4);
+  assert.deepEqual(event.user.content, [
+    { type: 'text', text: 'and check the flash', text_elements: [] },
+    { type: 'mention', name: 'b.txt', path: '/a/b.txt' },
+  ]);
+  assert.equal(event.user.id, `u-${event.user.clientId}`);
+  assert.equal(t.sent.length, 0, 'no prompt is started for a steer');
+  // a window that cannot be told does not turn a delivered steer into one to send again
+  const throwing = setup({ steers: true });
+  throwing.turns.emit = () => {
+    throw new Error('window gone');
+  };
+  assert.deepEqual(await throwing.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [] }, null), { started: true });
+});
+
+test('without its steering extension, or once the turn ended, a message is left for the queue', async () => {
+  const off = setup();
+  assert.equal((await off.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [], opts: {} }, null)).started, false);
+  assert.deepEqual([off.steered.length, off.events.length], [0, 0], 'nothing is sent or shown as steered');
+  const ended = setup({ steers: true, steer: () => ({ outcome: 'promptRequired', reason: 'noRunningTurn' }) });
+  const r = await ended.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [], opts: {} }, null);
+  assert.equal(r.started, false);
+  assert.match(r.error!, /turn ended/);
+  assert.deepEqual([ended.steered.length, ended.events.length], [1, 0]);
+  const unsupported = setup({ steers: true, steer: () => ({ outcome: 'promptRequired' }) });
+  assert.deepEqual(await unsupported.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [], opts: {} }, null), {
+    started: false,
+  });
+  assert.equal((await new AcpTurns({ steers: () => true }).steer(KEY, ref, { id: 's1', text: 'x', attachments: [] })).started, false);
+  // an item with no text or attachment list still steers as its empty message
+  const bare = setup({ steers: true });
+  assert.deepEqual(await bare.turns.steer(KEY, ref, { id: 's1', opts: {} }, null), { started: true });
+  assert.deepEqual(bare.steered, [{ key: KEY, blocks: [] }]);
+  // a Stop while the steer's images are read keeps the message from going
+  const stopped = setup({
+    steers: true,
+    turnCheck: () => () => {
+      throw new Error('stopped');
+    },
+  });
+  assert.deepEqual(await stopped.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [] }, null), {
+    started: false,
+    error: 'stopped',
+  });
+  const failed = setup({
+    steers: true,
+    steer: () => {
+      throw new Error('nope');
+    },
+  });
+  assert.deepEqual(await failed.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [], opts: {} }, null), {
+    started: false,
+    error: 'nope',
+  });
+});
+
+test('the peer steer capability is the chat harness’s, not every ACP harness’s', () => {
+  assert.equal(new AcpTurns({ ref: () => ({ kind: 'acp:opencode' }), steers: () => true }).peerCapabilities('c').steer, true);
+  assert.equal(new AcpTurns({ ref: () => ({ kind: 'acp:kimi' }), steers: () => false }).peerCapabilities('c').steer, false);
+  assert.equal(new AcpTurns({}).peerCapabilities('c').steer, false);
 });
 
 test('a file link is a well-formed file URL even when the path has spaces, # or %', async () => {

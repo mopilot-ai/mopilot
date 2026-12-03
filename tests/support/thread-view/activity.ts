@@ -64,8 +64,10 @@ export function registerActivity() {
     await settle(() => chat([withReply], { activeTurnId: 't1' }));
     // after a reply the turn is waiting on the model again
     assert.equal(v.$('.turn-status-slot .claude-activity .working-mark')?.getAttribute('data-activity'), 'think');
-    assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), '· Thinking…');
+    assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), 'Thinking…');
     assert.equal(v.$('.turn-status-slot .claude-activity .claude-activity-label'), null);
+    // the clock is this thinking stretch, which began with the reply: the turn's own seconds are not shown beside "Thinking…"
+    assert.equal(v.$('.turn-status-slot .claude-activity-time'), null);
     // nothing at all yet: the thinking mark, and no clock before two seconds
     await settle(() => chat([turn('t1', [user('u1', 'Hi')], { status: 'inProgress' })], { activeTurnId: 't1' }));
     const thinking = v.$('.turn-status-slot .claude-activity')!;

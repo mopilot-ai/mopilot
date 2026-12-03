@@ -66,7 +66,7 @@ test('Enter on a machine row opens it as a click does, and a second press while 
   }
 });
 
-test('the machine heading: Edit machine… opens Settings › Connections › Control other devices; the new chat button starts a chat on it', async (t) => {
+test('the machine heading: Manage connection opens Settings › Connections at that machine; the new chat button starts a chat on it', async (t) => {
   rig(t, { rows: [] });
   reset({ prefs: { sidebarOrganize: 'machine' } });
   const view = await mountSidebar();
@@ -75,8 +75,8 @@ test('the machine heading: Edit machine… opens Settings › Connections › Co
     const box = () => group(view, 'ssh:box');
     assert.equal(box().querySelector('.empty-note')?.textContent, 'No chats');
     await click(box().querySelector('[aria-label="Actions for Build box"]')!);
-    await click(byText(box(), 'button[data-item]', 'Edit machine…'));
-    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other' }]);
+    await click(byText(box(), 'button[data-item]', 'Manage connection'));
+    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other', machine: 'ssh:box' }]);
     await click(box().querySelector('[aria-label="New chat on Build box"]')!);
     assert.deepEqual(named('pickNewChatHost').at(-1), [{ id: 'ssh:box', name: 'Build box' }]);
     assert.deepEqual(named('navigate').at(-1), [{ name: 'home' }]);

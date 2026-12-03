@@ -17,6 +17,7 @@ export type FailureCause =
   | 'declined'
   | 'other';
 export type Failure = { title: string; reason: string; action: FailureAction; cause: FailureCause; fingerprint?: string };
+export const NO_IDENTITY_FILE: string;
 export function explainFailure(o: {
   step: string;
   output: string;

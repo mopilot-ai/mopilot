@@ -36,7 +36,7 @@ const ASK_WHY = {
 class GatewayOffer {
   /**
    * @param {{ upstreams: InstanceType<typeof import('./upstream.cjs').Upstreams>, registry: { register(tool: any): () => void },
-   *   ask: Ask, owner: (ctx: any) => string | null, visible: (chatId: string) => boolean, askMs?: number,
+   *   ask: Ask, owner: (ctx: any) => string | null, visible: (chatId: string, server: string) => boolean, askMs?: number,
    *   policy?: Pick<InstanceType<typeof import('./policy.cjs').GatewayPolicy>, 'hides' | 'decide'> & { alwaysAllow: InstanceType<typeof import('./policy.cjs').GatewayPolicy>['alwaysAllow'] | null } }} o
    *   visible: the chats offered gateway tools (not MoMo's, which keeps to its own); policy: the user's rules (C2's stances without one)
    */
@@ -76,7 +76,7 @@ class GatewayOffer {
             needs: 'thisMac',
             // a tool the chat's rules surely block is left out of its list; the call decides again in any case (B6)
             visibleTo: (/** @type {string} */ chatId) =>
-              this.visible(chatId) && !this.policy.hides(chatId, { connector: key, tool: t.name, readOnly: t.readOnly }),
+              this.visible(chatId, key) && !this.policy.hides(chatId, { connector: key, tool: t.name, readOnly: t.readOnly }),
             description: toolDescription(server, t),
             schema: t.schema,
             handler: (/** @type {any} */ args, /** @type {any} */ ctx) => this.#call(key, epoch, t, args, ctx),
@@ -97,7 +97,7 @@ class GatewayOffer {
    */
   async #call(key, epoch, t, args, ctx) {
     const chatId = this.owner(ctx);
-    if (!chatId || !this.visible(chatId)) throw new ToolError('This tool is not offered in this chat', 'unavailable');
+    if (!chatId || !this.visible(chatId, key)) throw new ToolError('This tool is not offered in this chat', 'unavailable');
     const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     const shown = quoted(t.name, 64);
     const gate = () => {

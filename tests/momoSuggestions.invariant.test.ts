@@ -29,7 +29,12 @@ test('only the act IPC, the preload and the phone’s remote operation name the 
 });
 
 test('only the store’s own wiring and the tool import the store module', () => {
-  const importing = files('electron').filter((f) => /require\([^)]*\/suggestions\.cjs['"]\)/.test(read(f)));
+  // MoMo's own module, whether reached as ../momo/suggestions.cjs or ./suggestions.cjs inside electron/momo
+  const importing = files('electron').filter(
+    (f) =>
+      /require\([^)]*\/momo\/suggestions\.cjs['"]\)/.test(read(f)) ||
+      (f.startsWith('electron/momo/') && /require\(['"]\.\/suggestions\.cjs['"]\)/.test(read(f))),
+  );
   assert.deepEqual(
     importing.filter((f) => f !== 'electron/momo/suggestions.cjs'),
     MAY_IMPORT_THE_STORE.sort(),

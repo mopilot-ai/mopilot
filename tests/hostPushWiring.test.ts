@@ -200,11 +200,15 @@ test('a card during quiet hours is held, not sent', async () => {
 });
 
 test('the relay links and the push are made together, and closing stops the notifier', () => {
+  const forgotten: ((fingerprint: string) => void)[] = [];
   const made = relayWithPush({
     configDir: fs.mkdtempSync(path.join(os.tmpdir(), 'host-push-links-')),
     socketPath: '/nowhere.sock',
     policy: createPolicy({}),
+    pairing: { knows: () => true, onForgotten: (fn) => void forgotten.push(fn) },
   });
+  assert.equal(forgotten.length, 1, 'a removed client takes its relay link with it');
+  forgotten[0]('nobody');
   assert.deepEqual(made.relayLinks.pushTargets(), []);
   assert.equal(typeof made.approvalPush.options.notify, 'function');
   made.approvalPush.close();
@@ -276,4 +280,27 @@ test('MoMo’s own push rides the same relay links: the fixed kind with opaque h
   );
   wiring.close();
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('at start the pairing judges each phone link; a Host with no pairing record at all leaves them for the phones to repair (#5750)', () => {
+  const enrolment = { relayUrl: 'ws://127.0.0.1:1/v1/ws', hostId: 'h_judged000000000001', secret: 'S'.repeat(43), pairId: 'p_judged0001' };
+  const keys = { appPub: Buffer.alloc(32, 9).toString('base64'), appEphPub: Buffer.alloc(32, 5).toString('base64') };
+  for (const recorded of [false, true]) {
+    const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-push-judge-'));
+    const asked: string[] = [];
+    if (recorded) fs.writeFileSync(path.join(configDir, 'pairing.json'), '{}');
+    const made = relayWithPush({
+      configDir,
+      socketPath: '/nowhere.sock',
+      policy: createPolicy({}),
+      pairing: { knows: (f: string) => (asked.push(f), false), onForgotten: () => undefined },
+      createSocket: () => ({ send() {}, close() {} }),
+    });
+    const enrol = () => made.relayLinks.enroll({ ...enrolment, ...keys, client: 'b'.repeat(64) });
+    if (recorded) assert.throws(enrol, /not paired with this Host/);
+    else enrol();
+    assert.equal(asked.length, recorded ? 1 : 0);
+    made.approvalPush.close();
+    made.relayLinks.close();
+  }
 });

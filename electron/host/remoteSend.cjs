@@ -36,7 +36,7 @@ const STOP_AWAY = "Can't reach the machine, so Stop did not arrive. The run goes
  * @param {ReturnType<typeof import('./outbox.cjs').createOutbox>} o.outbox
  * @param {(chatId: string) => { hostId: string, ownerHostId?: string, epoch: number, folder?: string | null }} o.ownerOf the ownership side map's record for the chat (a chat nobody claimed is local); its folder is where the Host runs the chat
  * @param {(hostId: string) => RemoteHost | null} o.hostFor the connection to a machine; null when there is none to make
- * @param {(hostId: string) => { status?: string, name?: string, hostKey?: string, harnesses?: { id: string, planMode?: boolean }[] } | undefined} o.rowOf the registry's row for a machine (its name, and its agents with what its Host said of each)
+ * @param {(hostId: string) => { status?: string, name?: string, hostKey?: string, harnesses?: { id: string, planMode?: boolean, permissions?: string[] }[] } | undefined} o.rowOf the registry's row for a machine (its name, and its agents with what its Host said of each)
  * @param {() => QueueState} o.state the sessions' state, where a chat's queue is shown
  * @param {(item: any, origin: number | null) => any} o.tray a message as the chat's queue stores it
  * @param {(chatId: string) => void} [o.paused] tells the user a run was paused for unanswered approvals

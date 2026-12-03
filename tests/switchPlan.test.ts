@@ -17,6 +17,18 @@ test('effort: the same level when the target has it, else the nearest, the light
   assert.equal(mapEffort('ultra', ['low', 'medium', 'ultra'], 'medium'), 'medium');
 });
 
+test('effort: no level to carry over is the target’s own default, and none where it names none', () => {
+  // a level no harness ranks
+  assert.equal(mapEffort('quick', ['low', 'high'], 'high'), 'high');
+  // the target names no default (Claude Code): nothing is chosen for it, never its lightest level
+  assert.equal(mapEffort(null, ['low', 'high'], null), null);
+  assert.equal(mapEffort('ultra', ['low', 'medium', 'ultra'], null), null);
+  assert.equal(mapEffort('quick', ['low', 'high'], null), null);
+  // a default that is not one of its levels is no default
+  assert.equal(mapEffort(null, ['low', 'ultra'], 'ultra'), null);
+  assert.equal(mapEffort(null, [], 'high'), null);
+});
+
 test('permissions stay or get stricter, never looser', () => {
   assert.deepEqual(permissionChange('auto-review', false), {
     to: 'default',

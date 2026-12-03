@@ -16,13 +16,16 @@ import { busyField, isEnter } from '../../../lib/focus';
 import { ignoring } from '../../../lib/ignored';
 import { userError } from '../../../../shared/userError.mjs';
 import { normalDestination as normal } from '../../../lib/hostAddress';
-import { takeStartOn } from '../../../lib/addMachine';
+import { takeLinkedAdd, takeStartOn, useHoldAdd, useLinkedAdd, type LinkedAdd } from '../../../lib/addMachine';
+import { openLinkedFolder } from './linkFolder';
+import { LinkNotice } from './LinkNotice';
+import { SshOptionsFields } from './SshOptionsFields';
+import { addressWith, NO_SSH_OPTIONS, saveSshOptions, withSaved, type SshOptions } from './sshOptions';
+import { TYPED_DESTINATION } from '../../../../shared/connectionLink.mjs';
 
 type Added = Awaited<ReturnType<typeof native.host.add>>;
 type Mode = 'list' | 'any';
 const SOURCES = ['network', 'tailscale', 'config'] as const;
-/** user@host, host:port or a name from the ssh config; ssh:// is the same thing spelled as a URL */
-const DESTINATION = /^(ssh:\/\/)?[\w.@:-]+\/?$/;
 const NO_HOSTS: string[] = [];
 
 /** The steps of one install, as they start and end; a step seen again replaces its line. */
@@ -64,6 +67,10 @@ export function AddMachineSheet({
   const [mode, setMode] = useState<Mode>('list');
   const [browsing, setBrowsing] = useState(false);
   const [destination, setDestination] = useState('');
+  const [options, setOptions] = useState<SshOptions>(NO_SSH_OPTIONS);
+  // the last add as it ran, which Try again repeats; `edited`: the options were changed by hand since
+  const [last, setLast] = useState<{ typed: string; options: SshOptions } | null>(null);
+  const [edited, setEdited] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
   const [target, setTarget] = useState('');
   const [targetDestination, setTargetDestination] = useState('');
@@ -81,10 +88,36 @@ export function AddMachineSheet({
     machineField.current?.focus();
     machineField.current?.setSelectionRange(0, 0);
   }, [askUser]);
+  // what a connections link filled in: shown with the field, and its folder opened once that very machine is added
+  const [fromLink, setFromLink] = useState<LinkedAdd | null>(null);
+  const offered = useLinkedAdd();
+  // ConnectionLinks hands one over only when no add is open or under way (addHeld)
+  useEffect(() => {
+    if (!offered) return;
+    takeLinkedAdd();
+    setFromLink(offered);
+    setDestination(offered.destination);
+    // what was typed for another machine never goes with the link's
+    setOptions(NO_SSH_OPTIONS);
+    setResult(null);
+    setAskingPassword(false);
+    setBrowsing(false);
+    setMode('list');
+  }, [offered]);
   // each time the sheet opens it starts on the field, never inside a command a closed sheet left behind
   useEffect(() => {
     if (open) setMode(takeStartOn());
   }, [open]);
+  // a link's fields end with the sheet; an install under way keeps them (it opens the folder when done)
+  const closedIdle = !open && running === null;
+  useEffect(() => {
+    if (!closedIdle) return;
+    setFromLink(null);
+    setOptions(NO_SSH_OPTIONS);
+    setEdited(false);
+    // reopened, it must not start on a command card for one render (that would begin a new Add by command)
+    setMode('list');
+  }, [closedIdle]);
   const steps = useInstallSteps(running);
   const prompt = useConnectPrompt(running);
   useEffect(() => {
@@ -92,10 +125,18 @@ export function AddMachineSheet({
   }, [prompt, onOpen]);
 
   /** Add `typed` (the SSH field, or a machine picked from a list, shown by its own name); with `daemonPassword`, a Mac's Host starts at boot. */
-  const install = async (typed = destination, name = '', daemonPassword = '') => {
-    const d = typed.trim();
-    if (!DESTINATION.test(d) || d.startsWith('@')) return toast('Enter a machine like user@example.com', 'error');
-    setDestination(d);
+  const install = async (typed = destination, name = '', daemonPassword = '', using = options) => {
+    const plain = typed.trim();
+    if (!TYPED_DESTINATION.test(plain) || plain.startsWith('@')) return toast('Enter a machine like user@example.com', 'error');
+    const d = addressWith(plain, using.port);
+    if (d === null) return toast('Enter a port from 1 to 65535, in one place', 'error');
+    const kept = withSaved(d, using);
+    const identity = kept.identity.trim();
+    // the fields show what this add uses, what was saved for the machine included
+    setOptions(kept);
+    setLast({ typed: plain, options: kept });
+    setEdited(false);
+    setDestination(plain);
     setResult(null);
     setTarget(name || normal(d));
     setTargetDestination(d);
@@ -104,15 +145,19 @@ export function AddMachineSheet({
     setPairError('');
     setCode('');
     try {
-      const out = await (daemonPassword ? native.host.add(d, { daemonPassword }) : native.host.add(d));
+      // an Identity file emptied by hand is said too, so a machine added before does not fall back to its old one
+      const file = identity || kept.forgetIdentity ? { identity } : null;
+      const asked = { ...(daemonPassword && { daemonPassword }), ...file };
+      const out = await (daemonPassword || file ? native.host.add(d, asked) : native.host.add(d));
       setResult(out);
       if (out.ok) {
         setPrefs({ sshHosts: [...new Set([...known, d])] });
+        saveSshOptions(d, kept);
         if (out.paired) {
+          setOptions(NO_SSH_OPTIONS);
           setDestination('');
           toast(`Added ${d}`);
-          // ready: straight into a folder on it, then the composer on that machine
-          setBrowsing(true);
+          await ready({ id: out.id, name: name || normal(d) }, d);
         }
       }
     } catch (e) {
@@ -120,6 +165,34 @@ export function AddMachineSheet({
     } finally {
       setRunning(null);
     }
+  };
+  /** The last add again: with the fields as changed by hand while its address stands, else exactly as it ran. */
+  const retry = (daemonPassword = '') => {
+    const run = last as NonNullable<typeof last>;
+    void install(run.typed, target, daemonPassword, edited && destination.trim() === run.typed ? options : run.options);
+  };
+  /** Options an add showed belong to its address: another one typed starts without them. */
+  const retype = (next: string) => {
+    setDestination(next);
+    if (last && !edited && next.trim() !== last.typed) setOptions(NO_SSH_OPTIONS);
+  };
+  const choose = (next: SshOptions) => {
+    setOptions(next);
+    setEdited(true);
+  };
+  // checking the linked folder on the machine, after the add itself ended
+  const [settling, setSettling] = useState(false);
+  useHoldAdd(running !== null || pairing || settling);
+  /** A machine just added: the folder its link named, else the picker. */
+  const ready = async (machine: { id: string; name: string }, d: string) => {
+    const link = fromLink && fromLink.folder && normal(fromLink.destination) === normal(d) ? fromLink : null;
+    if (!link) return setBrowsing(true);
+    setSettling(true);
+    const there = await openLinkedFolder(machine, link.folder, link.activate);
+    setSettling(false);
+    if (!there) return setBrowsing(true);
+    setFromLink(null);
+    if (link.activate) onClose();
   };
   /** Pair the machine a finished install left unpaired. */
   const pair = async (done: Added) => {
@@ -131,7 +204,7 @@ export function AddMachineSheet({
       setCode('');
       setDestination('');
       toast(`Paired ${done.id.replace(/^ssh:/, '')}`);
-      setBrowsing(true);
+      await ready({ id: done.id, name: target }, targetDestination);
     } catch (e) {
       setPairError(userError(e));
     } finally {
@@ -167,13 +240,17 @@ export function AddMachineSheet({
           publicKey: result.publicKey,
         })
       : null;
-  const pick = (m: { destination: string; name: string }) => void install(m.destination, m.name);
+  const pick = (m: { destination: string; name: string }) => {
+    const typed = destination.trim();
+    void install(m.destination, m.name, '', typed && typed !== m.destination ? NO_SSH_OPTIONS : options);
+  };
 
   return (
     <Modal title="Add a machine" onClose={() => leave(null)}>
       <div className="machine-sheet add-machine-sheet">
         {mode === 'list' && (
           <>
+            {fromLink && running === null && <LinkNotice ask="Check the address, then click Add." folder={fromLink.folder} />}
             <div className="machine-sheet-field">
               <input
                 className="text-input"
@@ -182,7 +259,7 @@ export function AddMachineSheet({
                 ref={machineField}
                 value={destination}
                 {...busyField(running !== null)}
-                onChange={(e) => setDestination(e.target.value)}
+                onChange={(e) => retype(e.target.value)}
                 onKeyDown={(e) => isEnter(e) && running === null && void install()}
                 aria-label="Machine"
               />
@@ -199,6 +276,7 @@ export function AddMachineSheet({
                 {running ? 'Adding…' : 'Add'}
               </button>
             </div>
+            <SshOptionsFields value={options} onChange={choose} disabled={running !== null} onEnter={() => void install()} />
             <AddMachinePicker open={running === null} filter={destination} sources={SOURCES} onPick={pick} />
             <div className="machine-sheet-links">
               <button className="link-btn" onClick={() => leave('any')}>
@@ -244,7 +322,7 @@ export function AddMachineSheet({
                           () => toast('Copied'),
                           () => toast('Couldn’t copy', 'error'),
                         )
-                      : void install(targetDestination, target)
+                      : retry()
               }
               check={() => native.host.reachable(targetDestination)}
               // while ssh asks a question its own row has the Cancel: one button, not two
@@ -260,17 +338,13 @@ export function AddMachineSheet({
               }
             />
             {askingPassword && failure?.action.kind === 'daemon' && (
-              <DaemonPasswordRow
-                target={target}
-                onCancel={() => setAskingPassword(false)}
-                onSubmit={(pw) => void install(targetDestination, target, pw)}
-              />
+              <DaemonPasswordRow target={target} onCancel={() => setAskingPassword(false)} onSubmit={(pw) => retry(pw)} />
             )}
             {result?.ok && !result.paired && (
               <>
                 <div className="host-install-reason" role="status">
                   {result.error || `Couldn’t connect to ${target} yet.`}
-                  <button type="button" className="btn-pill soft" onClick={() => void install(targetDestination, target)}>
+                  <button type="button" className="btn-pill soft" onClick={() => retry()}>
                     Try again
                   </button>
                 </div>

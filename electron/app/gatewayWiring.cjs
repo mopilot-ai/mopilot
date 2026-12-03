@@ -4,7 +4,7 @@ const { GatewayOffer } = require('../gateway/offer.cjs');
 const { GatewayPolicy } = require('../gateway/policy.cjs');
 const { createSessionSettings } = require('./sessionSettings.cjs');
 const { ownerOf } = require('../platform/segmentOwner.cjs');
-const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { isOwnChatMeta, isBotMeta, botOfMeta } = require('../../shared/molly/chat.mjs');
 const { pluginDelivery } = require('../plugins/service.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
@@ -51,8 +51,11 @@ function openGateway({ live, userData, safeStorage, broadcastAll, quitSignal, pr
       upstreams: gateway.upstreams,
       registry: live.capabilities,
       owner: (ctx) => ownerOf(live.chats?.records, ctx),
-      // MoMo's chats keep to MoMo's own tools (electron/momo/contract/toolIsolation.cjs)
-      visible: (chatId) => !isMomoMeta(live.chats?.records.get(chatId)?.meta),
+      // MoMo's chats keep to MoMo's own tools (electron/momo/contract/toolIsolation.cjs); a bot's chats get only the servers its owner chose for it
+      visible: (chatId, server) => {
+        const meta = live.chats?.records.get(chatId)?.meta;
+        return isBotMeta(meta) ? live.molly?.botUsesServer?.(botOfMeta(meta), server) === true : !isOwnChatMeta(meta);
+      },
       policy,
       ask: async (chatId, signal, card) => {
         const broker = live.computerUse?.broker;

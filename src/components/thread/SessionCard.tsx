@@ -7,6 +7,7 @@ import { chatOf } from '../../store/chats';
 import { chatAgentTabs } from '../../lib/agentTabs';
 import { outsideLine } from './SessionUsage';
 import { openChatFrom } from '../../session/openChat';
+import { StartNow } from './StartNow';
 import { useOrchestrationSelect, waitingCaption } from '../../lib/sideSessions';
 import { useChatRowState, useChatTurn } from '../../session/useChatRowState';
 import type { ChatRowState } from '../../session/chatRowState';
@@ -199,6 +200,7 @@ export function SessionCard({
   const linked = useOrchestrationSelect((v) => v.children[chatId]);
   const parentTurn = useChatTurn(linked?.parentId);
   const foreign = !!linked && !!parentId && linked.parentId !== parentId;
+  const forUsage = useOrchestrationSelect((v) => !!v.waiting?.[chatId]?.usage) && !readOnly && !foreign;
   const state = useSessionCardState(chatId, !!notStarted);
   useEffect(() => onState?.(chatId, state), [onState, chatId, state]);
   const drawn = useOrchestrationSelect((v) => sessionCaption(v, chatId, state, fallback));
@@ -264,7 +266,7 @@ export function SessionCard({
     </button>
   );
   // what it did in its own worktree goes under the card, with its own buttons apart from the card's open
-  if (!linked?.facts && !foreign) return card;
+  if (!linked?.facts && !foreign && !forUsage) return card;
   return (
     <div className="session-card-group">
       {foreign && (
@@ -277,6 +279,7 @@ export function SessionCard({
         </button>
       )}
       {card}
+      {forUsage && <StartNow chatId={chatId} />}
       {linked?.facts && (
         <SessionWork
           chatId={chatId}

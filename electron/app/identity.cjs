@@ -200,7 +200,13 @@ function createIdentity({
     identity.register(new CodexDriver(accounts));
     // the marks belong to the Claude sessions, which open after this registry
     identity.register(new ClaudeDriver({ ...claude.identity, marks: () => live.claudeTurns?.marks }));
-    identity.register(new AcpDriver({ list: () => live.acpAdmission?.list() ?? [], usage: (id) => live.basicUsage?.instanceFields(id) }));
+    identity.register(
+      new AcpDriver({
+        list: () => live.acpAdmission?.list() ?? [],
+        usage: (id) => live.basicUsage?.instanceFields(id),
+        readAt: (id) => live.basicUsage?.readAt(id),
+      }),
+    );
   }
 
   return {

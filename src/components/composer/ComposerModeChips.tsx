@@ -6,7 +6,7 @@
 import { useCallback, useEffect } from 'react';
 import { hostPermissionFamily } from '../../../shared/host/permissions.mjs';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
-import { hostAgentOf } from '../../store/machineChatSwitch';
+import { acpModeControl } from '../../../shared/acpMode.mjs';
 import type { HarnessId } from '../../harness/types';
 import { hostContinue } from '../../lib/hostContinue';
 import { useChatOwner } from '../../lib/hostOwner';
@@ -14,6 +14,8 @@ import { useChatMachine } from '../../lib/chatMachine';
 import { useHostAccess, useHostAnswered } from '../../lib/host';
 import { useHostMachines } from '../../lib/hostMachines';
 import { HostPermissionPicker } from './HostPermissionPicker';
+import { HostAcpPermissionPicker } from './HostAcpPermissionPicker';
+import { useMachineChatAgent } from './useHostPermission';
 import { useHostAgentChoice } from '../../session/useHostAgentChoice';
 import { HostModeChip } from './HostModeChip';
 import { useMomoChat } from '../momo/useMomoChat';
@@ -45,6 +47,8 @@ export function GoalChip({ onClear }: { onClear: () => void }) {
   );
 }
 
+const NO_PERMISSIONS: never[] = [];
+
 /** Every machine this window has seen in main's resolved list. */
 const seen = new Set<string>();
 
@@ -75,12 +79,15 @@ export function ComposerModeChips({
     const current = s.acp?.modes?.currentModeId;
     return !s.pendingSwitch && !!current && s.acp?.anchors?.[current] === 'readOnly';
   });
+  // a chat on a machine: the agent's own modes and settings as its Host last said them
+  const hostModes = useSessionField(threadId, (s) => !!acpModeControl(s.hostAcp));
   const project = useStore((s) => (threadId ? s.threads[threadId]?.cwd : undefined)) ?? '';
   const { ownerId, known, refresh } = useChatOwner(threadId);
   const { machine, pending: machinePending } = useChatMachine(threadId);
   const choice = useHostAgentChoice();
   const draftAgent = choice?.choice?.harness ?? choice?.want;
-  const remoteFamily = threadId ? (basic ? hostFamilyOfHarness(basic) : harness) : hostPermissionFamily(draftAgent ?? '');
+  const activeAgent = useMachineChatAgent(threadId, { basic, harness });
+  const remoteFamily = threadId ? hostPermissionFamily(activeAgent ?? '') : hostPermissionFamily(draftAgent ?? '');
   // a machine removed elsewhere (another window, the phone, an agent) takes a new chat's pick of it along
   const hostAllowed = useHostAccess();
   const hostAnswered = useHostAnswered();
@@ -99,6 +106,10 @@ export function ComposerModeChips({
   }, [hostAllowed, listed, restoredId]);
   // a new chat runs where the Run on chip picked it (newChatHostPick), this Mac when nothing was
   const host = threadId ? machine : draftHost;
+  // the agent a machine chat runs there (a settled switch may have moved it), or the one a new chat asked for
+  const agentId = threadId ? (activeAgent ?? undefined) : (draftAgent ?? undefined);
+  // the anchors its machine's Host says it can set on that agent; a Host that cannot translate them says nothing
+  const machineAgent = agentId ? listed.machines.find((m) => m.id === host?.id)?.agents.find((a) => a.id === agentId) : undefined;
   // whatever the outcome, the chat's owner is read again: an unsettled continue may have moved it
   const onContinue = useCallback(
     async (req: ContinueRequest) => {
@@ -135,7 +146,7 @@ export function ComposerModeChips({
             project={project}
             ownerId={ownerId}
             ownerKnown={known}
-            agent={hostAgentOf(threadId) || (harness ?? undefined)}
+            agent={(machine ? activeAgent : (basic ?? harness)) || undefined}
             onContinue={onContinue}
             onPlan={onPlan}
             onAddMachine={openAddMachine}
@@ -146,6 +157,14 @@ export function ComposerModeChips({
       {momo || machinePending ? null : host ? (
         remoteFamily ? (
           <HostPermissionPicker threadId={threadId} family={remoteFamily} hostId={host.id} />
+        ) : machineAgent && (machineAgent.permissions?.length || hostModes) ? (
+          <HostAcpPermissionPicker
+            threadId={threadId}
+            hostId={host.id}
+            agent={machineAgent.id}
+            label={machineAgent.label}
+            permissions={machineAgent.permissions ?? NO_PERMISSIONS}
+          />
         ) : (
           <HostModeChip machine={host.name} />
         )

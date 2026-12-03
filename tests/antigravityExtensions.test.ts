@@ -122,7 +122,7 @@ test('a session agy lost is reopened once, in a new session with one note, and t
   let creates = 0;
   const r = agy({
     'session/new': () => ({ sessionId: `s${++creates}`, _meta: { antigravity: { tier: TIER } } }),
-    'session/load': () => {
+    'session/resume': () => {
       throw new Error('Session not found: s1');
     },
     'session/prompt': (p: any) => {
@@ -146,7 +146,7 @@ test('a second lost session fails the turn instead of looping; a Stop while it r
   const lost = (p: any) => {
     throw new Error(`Session not found: ${p.sessionId}`);
   };
-  const r = agy({ 'session/load': lost, 'session/prompt': lost });
+  const r = agy({ 'session/resume': lost, 'session/prompt': lost });
   await r.host.send(KEY, { cwd: CWD, blocks: text('go') }, { chatId: 'c1' });
   const end = (await until(() => ended(r.events)[0])) as any;
   assert.equal(end.stopReason, 'error');
@@ -156,7 +156,7 @@ test('a second lost session fails the turn instead of looping; a Stop while it r
   let prompts = 0;
   const gate = new Promise((res) => (release = res));
   const s = agy({
-    'session/load': async () => (await gate, lost({ sessionId: 's1' })),
+    'session/resume': async () => (await gate, lost({ sessionId: 's1' })),
     'session/prompt': (p: any) => (++prompts === 1 ? lost(p) : { stopReason: 'end_turn' }),
   });
   await s.host.send(KEY, { cwd: CWD, blocks: text('go') }, { chatId: 'c1' });

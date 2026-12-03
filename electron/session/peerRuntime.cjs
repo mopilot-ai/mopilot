@@ -6,6 +6,7 @@ const { registerPeerTools } = require('../capabilities/contract/peerMessages.cjs
 const { ownerOf } = require('../platform/segmentOwner.cjs');
 const { addHook, addGuard } = require('./hookChain.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { botRoleOf } = require('../../shared/molly/chat.mjs');
 const { readable } = require('../momo/contract/toolIsolation.cjs');
 const { clock } = require('../platform/ports/clock.cjs');
 const { approveHeld, declineHeld, sweepHeld } = require('./peerHold.cjs');
@@ -81,6 +82,12 @@ class PeerRuntime {
       // Like Claude Code's SendMessage: any chat the caller can list may be messaged; the user's wording grants nothing.
       // The receiving chat's gate (above) and the user's pause still decide delivery; a self-send fails before this.
       authorize: (source) => ({ sourceTurnId: this.turnToken(source) ?? null }),
+      // One exception: nothing that passed through a bot's chat answering someone outside, directly, relayed or as a
+      // reply, reaches a chat that is not itself such a chat, whatever that chat's permission mode
+      bars: (through, target) => {
+        const outside = (id) => botRoleOf(this.chats.records.get(id)?.meta) === 'ask';
+        return !outside(target) && through.some(outside);
+      },
       // a send never waits long on a harness's list: with no titles yet, the windows name the chats they know
       titles: () =>
         Promise.race([

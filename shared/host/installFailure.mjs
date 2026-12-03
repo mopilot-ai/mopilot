@@ -8,6 +8,8 @@ import { knownHostsName } from './sshDestination.mjs';
  * @typedef {{ title: string, reason: string, action: FailureAction, cause: FailureCause, fingerprint?: string }} Failure `fingerprint`: the host key the machine presented, for a changed key
  */
 
+/** What a chosen identity file that is not a file on this Mac is refused with. */
+export const NO_IDENTITY_FILE = 'That identity file isn’t on this Mac.';
 /** @param {string} s */
 const quote = (s) => (/^[\w.@:%+-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
 
@@ -43,6 +45,9 @@ function explain({ step, output, target, destination, rolledBack = false, public
   const text = String(output || '');
   const retry = /** @type {FailureAction} */ ({ kind: 'retry' });
   const first = text.split('\n').find((l) => l.trim()) ?? '';
+  // refused on this Mac before any ssh ran (electron/host/chosenIdentity.cjs)
+  if (text.includes(NO_IDENTITY_FILE))
+    return { title: 'Identity file not found', reason: 'Check the path, or leave Identity file empty.', action: retry };
   if (/host key changed since you last connected/.test(text)) {
     const fingerprint = /Fingerprint now: (SHA256:[A-Za-z0-9+/=]+)/.exec(text)?.[1];
     return {

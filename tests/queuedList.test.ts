@@ -2,12 +2,10 @@
 import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { mockSource, stubStore } from './support/stubs.ts';
+import { stubStore } from './support/stubs.ts';
+import './support/queue-tray-stubs.ts';
 
 const calls: unknown[][] = [];
-mockSource('src/components/pages/settings/Connections.tsx', {
-  openSshTerminal: () => assert.fail('The queue renderer must not open a terminal.'),
-});
 let queue: any[] = [];
 // the chat's turn phase: a turn is running unless a test says otherwise
 let turn = 'running';

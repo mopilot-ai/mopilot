@@ -61,11 +61,31 @@ test('A: a machine lists its agents by id; the Host is asked by the harness kind
   assert.equal(lib.hostAgentOf('c'), 'kimi');
   config = { c: { hostAgent: 'codex' } };
   assert.equal(lib.hostAgentOf('c'), 'codex');
+  config = { c: { hostAgent: 'acp:host-claude' } };
+  assert.equal(lib.hostAgentOf('c'), 'claude');
   config = {};
   assert.deepEqual(
     [lib.agentOfKind('acp:kimi'), lib.agentOfKind('claude'), lib.agentOfKind(''), lib.agentOfKind(null)],
     ['kimi', 'claude', null, null],
   );
+});
+
+test('B1/B3/I4: machineChatAgent and machinePermissionFamily normalize every agent shape and fall back safely', async () => {
+  const { machineChatAgent, machinePermissionFamily } = await import('../shared/host/permissions.mjs');
+  assert.equal(machineChatAgent({ hostAgent: 'claude', ownBasic: 'opencode', basic: 'kimi', harness: 'codex' }), 'claude');
+  assert.equal(machineChatAgent({ hostAgent: 'acp:host-codex', ownBasic: 'opencode' }), 'codex');
+  assert.equal(machineChatAgent({ hostAgent: 'acp:opencode', ownBasic: 'host-claude' }), 'opencode');
+  assert.equal(machineChatAgent({ hostAgent: null, ownBasic: 'host-claude', basic: 'opencode', pending: true }), 'claude');
+  assert.equal(machineChatAgent({ hostAgent: '', ownBasic: 'opencode', harness: 'claude', pending: true }), 'opencode');
+  assert.equal(machineChatAgent({ hostAgent: 42, pending: true, currentFirstTier: 'claude', basic: 'opencode' }), 'claude');
+  assert.equal(machineChatAgent({ pending: true, currentFirstTier: null, harness: 'claude' }), null);
+  assert.equal(machineChatAgent({ basic: 'host-codex' }), 'codex');
+  assert.equal(machineChatAgent({ basic: 'kimi' }), 'kimi');
+  assert.equal(machineChatAgent({ harness: 'claude' }), 'claude');
+  assert.equal(machineChatAgent({}), null);
+  assert.equal(machinePermissionFamily({ hostAgent: 'claude', ownBasic: 'opencode' }), 'claude');
+  assert.equal(machinePermissionFamily({ hostAgent: 'acp:opencode', ownBasic: 'host-claude' }), null);
+  assert.equal(machinePermissionFamily({}), null);
 });
 
 test('A: the pick goes to the Host with its model and effort, and the chip follows only once the Host holds it', async (t) => {

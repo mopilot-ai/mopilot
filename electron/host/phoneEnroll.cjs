@@ -88,13 +88,17 @@ function createPhoneEnroll({ file, paired, allowed }) {
         if (!REQUIRED.every((f) => features.includes(f))) throw refusal(`Update ${machineName}.`, 'update_host');
         const { hostId: hostKey } = await s.call('host.challenge');
         const publicKey = Buffer.concat([ED_SPKI, Buffer.from(p.edPub, 'base64')]).toString('base64');
+        const before = await s.call('host.clients');
         const { fingerprint } = await s.call('host.clientAdd', { publicKey, name: p.name, kind: 'phone' });
+        // a phone the Host already had (it enrols again) is not this attempt's to remove: removing it would retire the link it uses (#5750)
+        const added = !before?.clients?.some((/** @type {any} */ c) => c.fingerprint === fingerprint);
         /** @type {any} */
         let answer;
         try {
           answer = await s.call('host.relayEnroll', { ...p.relay, appPub: p.appPub, appEphPub: p.appEphPub, client: fingerprint });
         } catch (error) {
-          await s.call('host.clientRemove', { fingerprint }).catch((e) => noteIgnored('remove a phone the Host could not enrol', e));
+          if (added)
+            await s.call('host.clientRemove', { fingerprint }).catch((e) => noteIgnored('remove a phone the Host could not enrol', e));
           throw error;
         }
         const mine = { hostId: p.relay.hostId, fingerprint };

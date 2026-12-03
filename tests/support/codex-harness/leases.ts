@@ -1,7 +1,11 @@
 // Codex harness leases unit cases with shared server and session fixtures.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
 import { settle, NO_REPLY, thread, setup } from './fixture';
+
+const require = createRequire(import.meta.url);
+const { CodexThreadParents } = require('../../../electron/capabilities/contract/codexParents.cjs');
 
 export function registerLeasesCases() {
   test('codexThread: no ref, or a Claude one, is not a Codex thread', () => {
@@ -135,6 +139,51 @@ export function registerLeasesCases() {
     failing.a.drop('t', 'x');
     await failing.a.release('t');
     assert.equal(failing.server.params('thread/unsubscribe').length, 0);
+
+    // a running sub-agent or a locally tracked active goal (when thread/goal/get errors) also keeps the lease
+    // a Host without a tool injection passes its own parents map (electron/harness/codex.cjs o.parents)
+    const subParents = new CodexThreadParents();
+    subParents.observe({ method: 'thread/started', params: { thread: { id: 'child', parentThreadId: 't' } } });
+    const sub = setup(
+      {
+        'thread/backgroundTerminals/list': () => ({}),
+        'thread/queue/list': () => ({}),
+        'thread/goal/get': () => ({}),
+      },
+      { parents: subParents },
+    );
+    sub.a.hold('t', thread('t'));
+    sub.a.running.add('child');
+    await sub.a.release('t');
+    assert.equal(sub.a.leases.get('t').at, sub.clock.t + 25_000);
+    assert.equal(sub.server.params('thread/unsubscribe').length, 0);
+
+    const activeGoalErr = setup({
+      'thread/backgroundTerminals/list': () => ({}),
+      'thread/queue/list': () => ({}),
+      'thread/goal/get': () => {
+        throw new Error('transient');
+      },
+    });
+    activeGoalErr.a.hold('t', thread('t'));
+    activeGoalErr.a.noteGoal('t', { status: 'active', objective: 'ship it' });
+    await activeGoalErr.a.release('t');
+    assert.equal(activeGoalErr.a.leases.get('t').at, activeGoalErr.clock.t + 25_000);
+    assert.equal(activeGoalErr.server.params('thread/unsubscribe').length, 0);
+
+    // a transient backgroundTerminals/list error still keeps the lease when shells were already tracked
+    const shellsErr = setup({
+      'thread/backgroundTerminals/list': () => {
+        throw new Error('transient');
+      },
+      'thread/queue/list': () => ({}),
+      'thread/goal/get': () => ({}),
+    });
+    shellsErr.a.hold('t', thread('t'));
+    shellsErr.a.backgroundWork.shells.set('t', { count: 1, reading: false, again: false });
+    await shellsErr.a.release('t');
+    assert.equal(shellsErr.a.leases.get('t').at, shellsErr.clock.t + 25_000);
+    assert.equal(shellsErr.server.params('thread/unsubscribe').length, 0);
   });
 
   test('a turn that starts while an idle release asks Codex keeps the thread loaded', async () => {

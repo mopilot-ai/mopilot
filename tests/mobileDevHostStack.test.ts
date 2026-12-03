@@ -157,8 +157,8 @@ test('a phone pairs with the host, runs a scripted turn with an approval, review
   assert.equal((await fetch(`${host.accountUrl}/desktop/authorize`)).status, 400);
   assert.match(lines.join('\n'), /account: GET \/desktop\/authorize/);
 
-  // a Turn-scope review has no saved turn to show
-  await assert.rejects(phoneReview.listChanges(request, chatId, 'turn', caps), /aren't available/);
+  // a Turn-scope review has no saved turn to show: an empty list, not a failure
+  assert.deepEqual((await phoneReview.listChanges(request, chatId, 'turn', caps)).files, []);
   await host.stop();
   await host.stop();
   assert.equal(await host.stop(), undefined);

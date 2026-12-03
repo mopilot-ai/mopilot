@@ -11,6 +11,7 @@ import { startReview } from '../../store/actions';
 import { currentCwdForNewChat } from '../../store/projects';
 import { newChatHarness, newChatWorktreeOn, setNewChatWorktree } from '../../store/chats';
 import { setUltracode } from '../../store/send';
+import { ultracodeBlocked } from '../../harness/effortBar';
 import { whyText } from '../../harness/caps';
 import { PARTS } from '../harness/parts';
 import { fastBillingNote } from '../../harness/accounts';
@@ -337,22 +338,13 @@ export function useSlashItems(
           {
             id: 'ultracode',
             title: 'Ultracode',
-            desc:
-              ultracode.probe !== 'ok'
-                ? 'This Claude Code version changed how ultracode works · Update MoPilot'
-                : !ultracode.available
-                  ? "This model can't run ultracode"
-                  : 'Multi-agent workflows for big tasks',
+            desc: ultracodeBlocked(ultracode) ?? 'Multi-agent workflows for big tasks',
             icon: <Network {...I} />,
             checked: ultracode.on,
-            run: () =>
-              ultracode.probe !== 'ok' || !ultracode.available
-                ? toast(
-                    ultracode.probe !== 'ok'
-                      ? 'This Claude Code version changed how ultracode works · Update MoPilot'
-                      : "This model can't run ultracode",
-                  )
-                : setUltracode(threadId, !ultracode.on),
+            run: () => {
+              const blocked = ultracodeBlocked(ultracode);
+              return blocked ? toast(blocked) : setUltracode(threadId, !ultracode.on);
+            },
           },
         ]
       : []),

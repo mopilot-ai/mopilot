@@ -12,6 +12,8 @@ import { createHostWrite } from '../host/src/hostWrite.mjs';
 // @ts-ignore: plain ESM without declarations
 import gitWriteMethods from '../host/src/methods/gitWrite.mjs';
 // @ts-ignore: plain ESM without declarations
+import gitBranchMethods from '../host/src/methods/gitBranch.mjs';
+// @ts-ignore: plain ESM without declarations
 import { parseParams } from '../shared/host/schema.mjs';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-write-')));
@@ -276,4 +278,24 @@ test('a commit of every change refuses while files are in conflict, with the mar
   assert.deepEqual([r.ok, r.refused, r.stderr], [false, true, 'Resolve conflicts in 2 files first.']);
   assert.equal(g(dir, 'rev-parse', 'HEAD'), head);
   assert.match(g(dir, 'status', '--porcelain'), /^UU a\.txt\nUU b\.txt/);
+});
+
+test('a write is audited under the client that proved its key, so a Mac paired by code finds its own commits (#5743)', async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(base, 'by-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  spawnSync('git', ['init', '-q'], { cwd: dir });
+  const lines: any[] = [];
+  const deps = { hostFs: { requireDirectory: async () => dir }, audit: { governed: (e: any) => lines.push(e) } };
+  const writes = (gitWriteMethods as any)(deps).handlers;
+  const branches = (gitBranchMethods as any)(deps).handlers;
+  const me = { fingerprint: 'a'.repeat(64), name: 'Other Mac', kind: 'controller' };
+  await writes['host.gitDiscard']({ path: dir, file: null }, 'controller', { principal: () => me });
+  await writes['host.gitDiscard']({ path: dir, file: null }, 'desktop', { principal: () => null });
+  await branches['host.gitSwitch']({ path: dir, branch: 'nope' }, 'controller', { principal: () => me });
+  await writes['host.gitCommit']({ path: dir, message: 'm', files: null }, 'cli');
+  await writes['host.gitCommit']({ path: dir, message: 'm', files: null }, 'controller', { principal: () => me });
+  assert.deepEqual(
+    lines.map((l) => l.by),
+    [me, { kind: 'desktop' }, me, { kind: 'cli' }, me],
+  );
 });

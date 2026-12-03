@@ -16,10 +16,13 @@ async function send(page: Page, text: string) {
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(transcript(page).getByText(`fake-claude: ${text}`, { exact: true })).toBeVisible();
 }
+const effortBar = (page: Page) => page.getByRole('slider', { name: 'Effort' });
+/** What the chat's effort bar says is in effect: the level its thumb names, or "Not set" while no level is chosen. */
 async function effortName(page: Page) {
   if (!(await page.locator('.effort-pop').isVisible())) await modelButton(page).click();
   await expect(page.locator('.effort-pop')).toBeVisible();
-  return page.locator('.effort-name').innerText();
+  await expect(effortBar(page)).toHaveAttribute('aria-valuetext', /\S/);
+  return (await effortBar(page).getAttribute('aria-valuetext')) ?? '';
 }
 
 /** Every effort the CLI process that ran `text` was given: at its start (--effort) or changed live (apply_flag_settings). */
@@ -53,12 +56,15 @@ test('an effort picked in one Claude Code chat leaves another chat on its own', 
   // chat A picks another effort (the newest chat is listed first)
   await sidebar(page).getByText('Fake chat title', { exact: true }).nth(1).click();
   await expect(transcript(page).getByText('fake-claude: chat A one', { exact: true })).toBeVisible();
-  // a level other than B's, whichever end of the slider the model's default is at
+  // a level other than what B shows, wherever A's bar starts: from a level's end, or from no level chosen (the left arrow
+  // then has nowhere to go and the right arrow starts on the first level)
   expect(await effortName(page)).toBe(before);
   await page.locator('.effort-pop').press('ArrowLeft');
-  if ((await page.locator('.effort-name').innerText()) === before) await page.locator('.effort-pop').press('ArrowRight');
-  const picked = await page.locator('.effort-name').innerText();
+  if ((await effortName(page)) === before) await page.locator('.effort-pop').press('ArrowRight');
+  // the pick is a level: the thumb names it, as the bar says
+  const picked = await page.locator('.effort-levels .effort-thumb').innerText();
   expect(picked).not.toBe(before);
+  await expect(effortBar(page)).toHaveAttribute('aria-valuetext', picked);
   await page.keyboard.press('Escape');
   await send(page, 'chat A two');
   await expect.poll(() => effortsFor(harness, 'chat A two')).toContain(picked.toLowerCase());

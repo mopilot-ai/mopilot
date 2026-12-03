@@ -18,7 +18,7 @@ const { createEditorLauncher, EDITOR_IDS } = require('../platform/editorLauncher
 const { createWorktreeStorage, mapLimit } = require('../platform/worktreeStorage.cjs');
 const { git } = require('../platform/gitRun.cjs');
 const { addHook, addGuard } = require('../session/hookChain.cjs');
-const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { liveChatFolders } = require('./liveChatFolders.cjs');
 const worktreeArchive = require('../platform/worktreeArchive.cjs');
 
@@ -76,7 +76,7 @@ function registerHostTools({ live, owner, projectOf, prefs, hostApi, gitPlatform
     // every chat's folder, read a few at a time: a worktree is in use while a chat that is not archived works in it
     chatFolders: async () => {
       // MoMo's chats never work in a managed worktree
-      const ids = [...live.chats.records].filter(([, record]) => !isMomoMeta(record.meta)).map(([chatId]) => chatId);
+      const ids = [...live.chats.records].filter(([, record]) => !isOwnChatMeta(record.meta)).map(([chatId]) => chatId);
       return mapLimit(ids, 8, async (chatId) => ({
         chatId,
         cwd: await projectOf(chatId),

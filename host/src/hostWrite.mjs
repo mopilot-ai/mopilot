@@ -18,6 +18,8 @@ const TOO_LONG = ['write_timed_out', 'The machine took too long to change that f
 /** The last write queued for each repository, whichever writer made it: a commit, a discard and a branch switch share one index, so they take turns. @type {Map<string, Promise<unknown>>} */
 const tails = new Map();
 
+/** Who writes, as the audit record names them: the client that proved its key, or only its kind. @typedef {string | { fingerprint?: string, name?: string, kind?: string }} Writer */
+
 /**
  * @param {{ hostFs: ReturnType<typeof import('./hostFs.mjs').createHostFs>, audit?: { governed: (e: any) => boolean }, run?: typeof runGit, totalMs?: number, now?: () => number }} o
  */
@@ -57,17 +59,17 @@ export function createHostWrite({ hostFs, audit, run = runGit, totalMs = TOTAL_M
 
   /**
    * The audited, serialized frame of one write: the folder checked against the roots and as a work tree, one write at a time per repository (a folder and its repository's root share one index), the audit line written first. A stale `index.lock` is never removed: it may be another process's.
-   * @param {'commit' | 'discard' | 'switch'} what @param {string} kind the client's kind @param {string} folder
+   * @param {'commit' | 'discard' | 'switch'} what @param {Writer} by who writes @param {string} folder
    * @param {(dir: string, prefix: string, git: ReturnType<typeof gitUntil>) => Promise<{ ok: boolean, stdout: string, stderr: string, refused?: true, warning?: string }>} work `prefix`: the folder's place inside its repository, '' at its root
    */
-  async function write(what, kind, folder, work) {
+  async function write(what, by, folder, work) {
     const git = gitUntil(now() + totalMs);
     const dir = await hostFs.requireDirectory(folder);
     const place = await git(['rev-parse', '--show-toplevel', '--show-prefix'], dir);
     if (!place.ok) throw new HostRefusal('not_a_repository', 'This folder is not a git repository.');
     const [top, prefix = ''] = place.stdout.replace(/\r?\n$/, '').split(/\r?\n/);
     return serial(top, async () => {
-      audit?.governed({ kind: 'git.write', by: { kind }, what: { kind: what } });
+      audit?.governed({ kind: 'git.write', by: typeof by === 'string' ? { kind: by } : by, what: { kind: what } });
       const result = await work(dir, prefix, git);
       return {
         ok: result.ok === true,
@@ -82,30 +84,30 @@ export function createHostWrite({ hostFs, audit, run = runGit, totalMs = TOTAL_M
   return {
     /**
      * Commit every change in the folder (`files` null), or only the named files (paths relative to the folder), as this Mac's Changes pane does.
-     * @param {{ path: string, message: string, files: { path: string, oldPath?: string, isCopy?: boolean, isDeleted?: boolean }[] | null }} q @param {string} kind
+     * @param {{ path: string, message: string, files: { path: string, oldPath?: string, isCopy?: boolean, isDeleted?: boolean }[] | null }} q @param {Writer} by
      */
-    commit: (q, kind) =>
-      write('commit', kind, q.path, (dir, prefix, git) =>
+    commit: (q, by) =>
+      write('commit', by, q.path, (dir, prefix, git) =>
         // a folder inside its repository commits that folder's own paths: what is staged outside it stays staged
         commitWith(dir, q.message, q.files, { git, baseEnv: () => ({}), folderOnly: prefix !== '' }),
       ),
 
     /**
      * Discard the changes of one file (a path relative to the folder), or of everything in the folder (`file` null), as this Mac's Changes pane does.
-     * @param {{ path: string, file: string | null }} q @param {string} kind
+     * @param {{ path: string, file: string | null }} q @param {Writer} by
      */
-    discard: (q, kind) =>
-      write('discard', kind, q.path, (dir, prefix, git) => {
+    discard: (q, by) =>
+      write('discard', by, q.path, (dir, prefix, git) => {
         const runner = { run: (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(args, cwd) };
         return q.file === null ? discardGitChanges(runner, dir, prefix || '.') : discardGitFile(runner, dir, `${prefix}${q.file}`);
       }),
 
     /**
      * Check out `branch` in the folder where a new chat runs without a worktree, as this Mac does (shared/gitBranchOps.mjs): nothing to do when it is checked out, and a change the branch would collide with is refused in a sentence (`refused`).
-     * @param {{ path: string, branch: string }} q @param {string} kind
+     * @param {{ path: string, branch: string }} q @param {Writer} by
      */
-    switchBranch: (q, kind) =>
-      write('switch', kind, q.path, async (dir, _prefix, git) => {
+    switchBranch: (q, by) =>
+      write('switch', by, q.path, async (dir, _prefix, git) => {
         const r = await switchBranch((args, cwd) => git(args, cwd), dir, q.branch);
         return r.ok
           ? { ok: true, stdout: '', stderr: '' }

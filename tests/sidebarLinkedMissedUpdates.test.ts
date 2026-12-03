@@ -9,6 +9,7 @@ const { resetNestedHidden } = await import('../src/lib/nestedHidden.ts');
 const { markWindowReady } = await import('../src/lib/windowReady.ts');
 const { familyLineageNow, resetDesktopLineage } = await import('../src/session/harness/claude/desktopLineage.ts');
 const { familiesOf } = await import('../src/lib/sidebarFamilyIndex.ts');
+const NO_BOTS = {};
 markWindowReady();
 
 const child = (parentId: string, createdAt: number, extra: Record<string, unknown> = {}) => ({
@@ -95,7 +96,7 @@ test('what the families read of the view is who started whom and detached; a clo
     await flush();
     const before = familyLineageNow();
     const store = (await import('./support/shell-sidebar-kit.ts')).getState();
-    const families = familiesOf(before, store.threadOrder, store.threads, store.momoChats, 'listed');
+    const families = familiesOf(before, store.threadOrder, store.threads, store.momoChats, NO_BOTS, 'listed');
 
     const moved = clone(orchestrationNow() as any);
     moved.children.k1.worked.ms = 999;
@@ -105,7 +106,7 @@ test('what the families read of the view is who started whom and detached; a clo
     assert.notEqual(orchestrationNow(), before as any, 'the view itself changed');
     assert.equal(familyLineageNow(), before, 'the family view is the same object: its readers do not render');
     assert.equal(
-      familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, 'listed'),
+      familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, NO_BOTS, 'listed'),
       families,
       'and the index was not rebuilt',
     );
@@ -122,14 +123,16 @@ test('what the families read of the view is who started whom and detached; a clo
     reparented.children.k1.parentId = 'other';
     await broadcast(reparented);
     assert.notEqual(familyLineageNow(), before);
-    assert.deepEqual(familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, 'listed').descendants.get('other'), [
-      'k1',
-    ]);
+    assert.deepEqual(
+      familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, NO_BOTS, 'listed').descendants.get('other'),
+      ['k1'],
+    );
     const detached = clone(reparented);
     detached.children.k1.detached = true;
     await broadcast(detached);
     assert.equal(
-      familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, 'listed').descendants.get('other')?.length ?? 0,
+      familiesOf(familyLineageNow(), store.threadOrder, store.threads, store.momoChats, NO_BOTS, 'listed').descendants.get('other')
+        ?.length ?? 0,
       0,
     );
   } finally {

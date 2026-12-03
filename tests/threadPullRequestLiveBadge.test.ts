@@ -53,6 +53,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { noteOwner } = await import('../src/harness/ownership.ts');
 const { ThreadPullRequestBadge } = await import('../src/components/sidebar/ThreadPullRequestBadge.tsx');
+const { lastAnswers } = await import('../src/lib/prLastAnswer.ts');
 noteOwner('claude-chat', 'claude');
 noteOwner('claude-checks', 'claude');
 
@@ -141,9 +142,18 @@ for (const id of ['codex-checks', 'claude-checks', 'acp:gemini:checks']) {
       metadata = { statusCheckRollup: [{ __typename: 'Unknown' }] };
       await refresh();
       assertStatus('open', 'unknown', 'open · checks unavailable');
+      // a read GitHub refuses (a rate limit) keeps the last full answer, colour and dot, as the PR inbox does
+      metadata = {
+        mergeable: 'MERGEABLE',
+        mergeStateStatus: 'BLOCKED',
+        statusCheckRollup: [{ __typename: 'StatusContext', state: 'FAILURE' }],
+      };
+      await refresh();
+      assertStatus('failing', 'failing', 'open · checks failing');
       available = false;
       await refresh();
-      assertStatus('unknown', null, 'status unavailable');
+      assertStatus('failing', 'failing', 'open · checks failing');
+      assert.equal(badge().className, 'thread-pr-badge open');
       available = true;
       metadata = { mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', statusCheckRollup: [] };
       await refresh();
@@ -161,6 +171,8 @@ for (const id of ['codex-chat', 'claude-chat', 'acp:gemini:chat']) {
   test(`${id}: stored response text supplies a badge without a worktree and a later live response refreshes it`, async () => {
     const url = 'https://github.com/org/repo/pull/42';
     const turn = (text: string) => ({ id: text, status: 'completed', items: [{ type: 'agentMessage', text }] });
+    // a window that never read the PR from GitHub: the reply's words are all there is
+    lastAnswers.clear();
     available = false;
     history = [turn(`Opened [PR #42](${url}). The PR is labeled merge-on-green, not merged yet.`)];
     runtime = {};
@@ -193,6 +205,39 @@ for (const id of ['codex-chat', 'claude-chat', 'acp:gemini:chat']) {
       available = true;
       history = [];
       runtime = {};
+    }
+  });
+}
+
+for (const id of ['codex-limited', 'claude-limited', 'acp:gemini:limited']) {
+  test(`${id}: a rate-limited read of a PR the chat's reply names keeps GitHub's last answer and CI dot, not the reply's words`, async () => {
+    const url = 'https://github.com/org/repo/pull/42';
+    lastAnswers.clear();
+    state = 'OPEN';
+    history = [{ id: 'opened', status: 'completed', items: [{ type: 'agentMessage', text: `Opened [PR #42](${url}).` }] }];
+    metadata = {
+      mergeable: 'MERGEABLE',
+      mergeStateStatus: 'BLOCKED',
+      statusCheckRollup: [{ __typename: 'StatusContext', state: 'FAILURE' }],
+    };
+    const host = document.createElement('div');
+    const root = createRoot(host as any);
+    const badge = () => host.querySelector('button')!;
+    try {
+      await act(async () => root.render(createElement(ThreadPullRequestBadge, { threadId: id, updatedAt: 4 })));
+      assert.equal(badge().getAttribute('aria-label'), 'PR #42 · open · checks failing');
+      available = false;
+      await act(async () => window.dispatchEvent(new window.Event('focus')));
+      assert.equal(badge().getAttribute('aria-label'), 'PR #42 · open · checks failing');
+      assert.equal(badge().querySelector('.thread-pr-dot')?.className, 'thread-pr-dot failing');
+      // the reply's words never become the window's answer, which the PR inbox and message chips share
+      assert.equal(lastAnswers.get(url)!.source, undefined);
+      assert.equal(lastAnswers.get(url)!.details!.checks, 'failing');
+    } finally {
+      await act(async () => root.unmount());
+      available = true;
+      history = [];
+      metadata = {};
     }
   });
 }

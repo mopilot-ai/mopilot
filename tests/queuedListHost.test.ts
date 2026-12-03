@@ -3,6 +3,7 @@ import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { stubStore } from './support/stubs.ts';
+import './support/queue-tray-stubs.ts';
 import { useFakeNative } from './support/ports/native.ts';
 
 let queue: any[] = [];

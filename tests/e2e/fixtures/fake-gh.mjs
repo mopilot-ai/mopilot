@@ -1,4 +1,4 @@
-// A scripted GitHub CLI for e2e: one open pull request (FAKE_GH_PR_URL) with a failing unit-tests check, as `gh pr view`, `gh search prs`, `gh pr diff|checks` and `gh api` return it (a head's commit statuses as FAKE_GH_GATE_STATUS), `pr view` after FAKE_GH_DELAY_MS when set; every argv is logged to FAKE_GH_LOG.
+// A scripted GitHub CLI for e2e: one open pull request (FAKE_GH_PR_URL) with a failing unit-tests check, as `gh pr view`, `gh search prs`, `gh pr diff|checks` and `gh api` return it (a head's commit statuses as FAKE_GH_GATE_STATUS), `pr view` after FAKE_GH_DELAY_MS when set, refused as rate limited while FAKE_GH_RATE_LIMITED names a file that exists; every argv is logged to FAKE_GH_LOG.
 // Run through the `gh` that fixtures/fakeGh.ts fakeGhBin writes (which sets those variables).
 import fs from 'node:fs';
 
@@ -65,6 +65,11 @@ function answer(argv) {
   // a slow GitHub, as on a poor connection: `pr view` answers after FAKE_GH_DELAY_MS
   const delay = Number(process.env.FAKE_GH_DELAY_MS) || 0;
   if (delay && argv[0] === 'pr' && argv[1] === 'view') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+  // GitHub's hourly GraphQL budget spent: every `pr` command is refused, as gh says it, until the test removes the file
+  if (argv[0] === 'pr' && process.env.FAKE_GH_RATE_LIMITED && fs.existsSync(process.env.FAKE_GH_RATE_LIMITED)) {
+    process.stderr.write('GraphQL: API rate limit already exceeded for user ID 1.\n');
+    process.exit(1);
+  }
   const out = answer(argv);
   if (out === null) {
     process.stderr.write('no pull requests found for branch "main"\n');

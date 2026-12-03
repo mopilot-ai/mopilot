@@ -45,7 +45,7 @@ const MAX_CONTROL_PATH = 103 - 17;
  * @param {{ env: (context: import('./sshAskpass.cjs').AskContext) => Promise<{ env: Record<string, string>, release: () => void }> } | null} [o.askpass] lets ssh ask in the app (sshAskpass.cjs); without it ssh never prompts
  * @param {string} [o.controlDir] where the shared connections live, with an askpass (short enough for a unix socket path)
  * @param {(destination: string) => string[]} [o.argsFor] ssh options a machine needs (the key it signs in with, sshKey.cjs identityArgs)
- * @returns {(destination: string, command: string, input?: Buffer, control?: { signal?: AbortSignal, onBytes?: (done: number, total: number) => void }) => Promise<{ code: number, stdout: string, stderr: string }>} `input` is written to the command's standard input; `control.onBytes` hears how much of it went, and `control.signal` ends the command (code -1, "Cancelled.")
+ * @returns {(destination: string, command: string, input?: Buffer, control?: { signal?: AbortSignal, onBytes?: (done: number, total: number) => void, sshArgs?: string[] }) => Promise<{ code: number, stdout: string, stderr: string }>} `input` is written to the command's standard input; `control.onBytes` hears how much of it went, `control.sshArgs` adds options to this command alone, and `control.signal` ends the command (code -1, "Cancelled.")
  */
 function createSshChannel({
   sshBin = 'ssh',
@@ -113,7 +113,18 @@ function createSshChannel({
         child = started.track(
           proc.spawn(
             sshBin,
-            [...SSH_SAFE, ...mode, '-o', 'ConnectTimeout=15', ...portArgs, ...sshArgs, ...argsFor(destination), '--', target, command],
+            [
+              ...SSH_SAFE,
+              ...mode,
+              '-o',
+              'ConnectTimeout=15',
+              ...portArgs,
+              ...sshArgs,
+              ...(control.sshArgs ?? argsFor(destination)),
+              '--',
+              target,
+              command,
+            ],
             {
               stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'],
               env: asking ? { ...env(), ...asking.env } : env(),

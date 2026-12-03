@@ -85,7 +85,7 @@ test('hovering a basic row swaps the open flyout for its own: its account, Auto 
     ['Account', 'Models'],
   );
   // one line: signed in, with the plan its sign-in named; nothing under it
-  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Starter');
+  assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Opencode Starter');
   assert.equal(fly.querySelector('[data-account="acp:opencode"] .acct-status'), null);
   assert.ok(row('Opencode').className.includes('open'));
   assert.deepEqual(
@@ -152,7 +152,7 @@ test('a harness whose plan MoPilot reads says what is left on its row and in its
   await mouse(row('Opencode'), 'mousemove');
   const status = flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-status')!;
   assert.equal(status.textContent, '62% left');
-  assert.equal(flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Starter');
+  assert.equal(flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Opencode Starter');
   assert.ok(!status.className.includes('warn'));
   await mouse(row('Kimi'), 'mousemove');
   const kimi = flyout('Kimi')!.querySelector('[data-account="acp:kimi"] .acct-status')!;

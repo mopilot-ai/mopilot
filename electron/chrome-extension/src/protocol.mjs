@@ -25,6 +25,14 @@ export const hasPanelTabCapability = (value) =>
   Array.isArray(value) &&
   value.every((entry) => typeof entry === 'string') &&
   value.filter((entry) => entry === PANEL_TAB_CAPABILITY).length === 1;
+/** Main writes an agent's download the extension reads from its tab into the chat's folder (downloads.mjs). */
+export const DOWNLOAD_SAVE_CAPABILITY = 'agent-download-save-v1';
+/** MoPilot's word that it wrote a download the extension sent in full, or couldn't: [{ id, ok }] (downloads.mjs). */
+export const DOWNLOAD_SAVED = 'chrome.downloads.saved';
+export const hasDownloadSaveCapability = (value) =>
+  Array.isArray(value) &&
+  value.every((entry) => typeof entry === 'string') &&
+  value.filter((entry) => entry === DOWNLOAD_SAVE_CAPABILITY).length === 1;
 /** Malformed or repeated acknowledgements cannot enable exact-membership authority. */
 export const hasMembershipCapability = (value) =>
   Array.isArray(value) &&

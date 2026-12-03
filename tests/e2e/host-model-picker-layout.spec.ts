@@ -218,21 +218,20 @@ function describeMachine(name: string, state: { agents: object[] }, seed: { user
       }
       if (name === 'several') await chooseClaude(page);
       await expect(button.locator('.model-name')).toHaveText('Opus 5.5');
-      // the Host reports no default effort: the chip reads the level This Mac's picker would (High), never the word Default
+      // the Host reports no default effort: the chip reads a level by the shared rule for such a Host (High), never the word Default
       await expect(button.locator('.model-effort')).toHaveText('High');
       expect(thisMacChip).not.toBe('');
       await button.click();
       await expectOneLine(page);
-      await expect(page.locator('.effort-name')).toHaveText('High');
-      await expect(page.locator('.effort-knob')).toHaveCount(1);
+      // the bar's thumb is on that level and names it
+      await expect(page.locator('.effort-thumb')).toHaveText('High');
       await expect(page.getByText(/Runs on box/)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Account: dev@mopilot.ai' })).toBeVisible();
       await shootBoth(page, harness.app, `host-model-picker-${name}-effort`);
       await page.locator('.effort-pop').focus();
       await page.keyboard.press('ArrowRight');
-      await expect(page.locator('.effort-name')).toHaveText('Extra high');
+      await expect(page.locator('.effort-thumb')).toHaveText('Extra high');
       await expect(button.locator('.model-effort')).toHaveText('Extra high');
-      await expect(page.locator('.effort-knob')).toHaveCount(1);
 
       // the first level: each agent with its mark and line, and the models of the agent beside it
       await page.getByRole('button', { name: 'Select harness and model' }).click();

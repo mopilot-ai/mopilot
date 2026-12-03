@@ -129,7 +129,7 @@ export type OrchestrationView = {
    * the sessions made with their brief waiting for others (start_session `after`): the chat ids they wait for, and
    * which one holds them and how it ended when one failed, was stopped, was lost or is gone
    */
-  waiting?: Record<string, { after: string[]; held: { by: string; how: SideSessionHeldHow } | null }>;
+  waiting?: Record<string, { after: string[]; held: { by: string; how: SideSessionHeldHow } | null; usage?: { left: number } }>;
 };
 
 /** How the session that holds a waiting one ended (electron/session/orchestration/dependants.cjs HELD_HOW). */

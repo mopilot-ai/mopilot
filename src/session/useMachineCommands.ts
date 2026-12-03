@@ -1,8 +1,9 @@
 // The `/` menu's source for a chat on a machine (#4915): the machine, the agent the chat runs there and its folder, and what that agent lists on the machine (the Host's `host.commands`). The same for a chat that exists and for the new chat a machine is picked for, so both ask the machine, never this Mac's own commands and skills. Null for a chat on this Mac.
 import { useStore } from '../store/core';
 import { chatBasicHarness } from '../store/chats';
-import { agentOfKind } from '../store/machineChatSwitch';
-import { hostFamilyOfHarness, isHostFamily } from '../../shared/host/chatIds.mjs';
+import { currentFamily, firstTierOf } from '../harness/family';
+import { isHostFamily } from '../../shared/host/chatIds.mjs';
+import { machineChatAgent } from '../../shared/host/permissions.mjs';
 import { useChatMachine } from '../lib/chatMachine';
 import { useHostCommands, type CatalogRequest, type CommandsAnswer } from '../lib/hostCommands';
 import { useHostAgentChoice } from './useHostAgentChoice';
@@ -21,11 +22,15 @@ export function useMachineCommands(threadId: string | null, want: CatalogRequest
   const { machine } = useChatMachine(threadId);
   const draft = useHostAgentChoice();
   // the agent a chat on a machine runs on there: the one the Host moved it to, else the one its id names
-  const chatAgent = useStore((s) => {
-    if (!threadId) return '';
-    const basic = chatBasicHarness(threadId, s) ?? '';
-    return agentOfKind(s.chatConfig?.[threadId]?.hostAgent) ?? hostFamilyOfHarness(basic) ?? basic;
-  });
+  const chatAgent = useStore((s) =>
+    threadId
+      ? (machineChatAgent({
+          hostAgent: s.chatConfig?.[threadId]?.hostAgent,
+          ownBasic: chatBasicHarness(threadId, s),
+          harness: s.segments?.[threadId]?.length ? firstTierOf(currentFamily(s.segments[threadId], threadId)) : null,
+        }) ?? '')
+      : '',
+  );
   const folder = useStore((s) => (threadId ? (s.threads[threadId]?.cwd ?? '') : (s.newChatHost?.path ?? '')));
   const target = threadId
     ? machine && chatAgent

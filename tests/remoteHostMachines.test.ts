@@ -219,7 +219,9 @@ test('machines.folders: a bounded list on a machine, a path checked first, this 
 test('the schema: a machine and its folder for a new chat, this Mac by default', () => {
   const parsed = (p: object) => parseParams('chat.start', p) as any;
   assert.equal(parsed({ harness: 'codex', text: 'x' }).hostId, undefined);
-  assert.equal(parsed({ harness: 'codex', text: 'x', hostId: 'local', folder: 'ignored' }).folder, undefined);
+  assert.equal(parsed({ harness: 'codex', text: 'x', hostId: 'local' }).folder, undefined);
+  assert.equal(parsed({ harness: 'codex', text: 'x', hostId: 'local', folder: '~/code' }).folder, '~/code', 'a picked folder');
+  assert.throws(() => parsed({ harness: 'codex', text: 'x', hostId: 'local', folder: 'code' }), /folder on your Mac/);
   const { hostId, folder } = parsed({ harness: 'codex', text: 'x', hostId: 'ssh:a@b', folder: '/x' });
   assert.deepEqual({ hostId, folder }, { hostId: 'ssh:a@b', folder: '/x' });
   assert.throws(() => parseParams('chat.start', { harness: 'codex', text: 'x', hostId: 'ssh:a', folder: '/'.repeat(4097) }), /folder/);

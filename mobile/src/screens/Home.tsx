@@ -1,4 +1,4 @@
-// The home screen at the bottom of the stack: Claude's Chats page, with the drawer behind it, the header's drawer circle, the list (which starts with + New session, as Claude's Sessions does), and the search circle at the bottom left.
+// The home screen at the bottom of the stack: Claude's Chats page, with the drawer behind it, the header's drawer circle, the list (which scrolls under the floating New session pill, as Claude's Code tab does), and the search circle at the bottom left.
 import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { type ChatSearch, ChatSearchProvider } from '../components/ChatSearch';
@@ -6,6 +6,7 @@ import { GlassCircle } from '../components/Glass';
 import { DrawerFrame } from '../components/Drawer';
 import { HomeOverlayContext } from '../components/HomeOverlay';
 import { Icon } from '../components/Icon';
+import { NewSessionPill } from '../components/HomeSections';
 import { PageHeader } from '../components/PageHeader';
 import { useScreenInsets } from '../components/ui';
 import { useTheme } from '../theme';
@@ -17,10 +18,13 @@ export type HomeDrawer = (leave: () => void) => ReactNode;
 export function Home({
   drawer,
   refresh,
+  newSession,
   children,
 }: {
   drawer?: HomeDrawer;
   refresh?: { pulling: boolean; run: () => void };
+  /** The floating New session pill's tap; absent only where no account is signed in. */
+  newSession?: () => void;
   children: ReactNode;
 }) {
   usePerfRender('Home');
@@ -47,12 +51,12 @@ export function Home({
       )}
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: drawer ? 96 : 24 }}
+        contentContainerStyle={{ paddingBottom: drawer || newSession ? 96 : 24 }}
         refreshControl={refresh ? <RefreshControl refreshing={refresh.pulling} onRefresh={refresh.run} /> : undefined}
       >
         {children}
       </ScrollView>
-      {/* search at the bottom left; New session is the list's first row */}
+      {/* search at the bottom left, the New session pill at the bottom right, as Claude's Code tab floats it: both over the list, which scrolls under them */}
       <View
         pointerEvents="box-none"
         style={{ position: 'absolute', left: 24, right: 24, bottom: 16, flexDirection: 'row', justifyContent: 'space-between' }}
@@ -64,6 +68,7 @@ export function Home({
         ) : (
           <View />
         )}
+        {newSession && <NewSessionPill onPress={newSession} />}
       </View>
       {overlay}
     </View>

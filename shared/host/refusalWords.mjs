@@ -229,6 +229,11 @@ const TABLE = {
     action: null,
     retry: false,
   }),
+  no_session: (c) => ({
+    line: `${agentName(c)} on ${c.machine} has no open session for this chat yet. Send a message first.`,
+    action: null,
+    retry: false,
+  }),
   unavailable: (c) => ({ line: said(c, `${c.machine} can't do that.`), action: null, retry: false }),
   image_fault: (c) => ({ line: said(c, `${c.machine} couldn't read the picture. Try again.`), action: null, retry: true }),
   image_unavailable: (c) => ({ line: said(c, `${c.machine} couldn't take the picture.`), action: null, retry: false }),

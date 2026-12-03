@@ -6,6 +6,7 @@ const { PluginStore } = require('./store.cjs');
 const { Marketplaces } = require('./marketplaces.cjs');
 const { PluginDelivery } = require('./delivery.cjs');
 const { CodexPluginMirror } = require('./codexMirror.cjs');
+const { createAgentConsent } = require('./agentConsent.cjs');
 const { createBuiltinConnectors } = require('../platform/builtinConnectors.cjs');
 const { seedBuiltin } = require('./builtin.cjs');
 const { noteIgnored } = require('../ignored.cjs');
@@ -20,7 +21,7 @@ const { isEnabled } = require('../platform/flags.cjs');
 function createPluginService(o = {}) {
   const home = o.home ?? os.homedir();
   const dir = o.dir ?? (() => path.join(home, '.mopilot', 'plugins'));
-  /** @type {Set<(e: {ids?: string[], marketplaces?: boolean}) => void>} */
+  /** @type {Set<(e: {ids?: string[], marketplaces?: boolean, codex?: boolean}) => void>} */
   const listeners = new Set();
   const onChange = (e) => {
     for (const l of listeners) l(e);
@@ -43,6 +44,8 @@ function createPluginService(o = {}) {
   return {
     store,
     marketplaces,
+    /** Tell the listeners that something shown about the store changed. */
+    announce: (/** @type {{codex?: boolean}} */ e) => onChange(e),
     /** The optional built-in connectors (GitHub) over this store. */
     builtinConnectors: () => (builtin ??= createBuiltinConnectors({ store })),
     /** Hear every change to installs and marketplaces; returns the unsubscribe. */
@@ -84,6 +87,12 @@ function builtinReady() {
 const pluginDelivery = () =>
   (delivery ??= new PluginDelivery({ store: pluginService().store, enabled: (f) => isEnabled(`plugins.${f}`), ready: builtinReady }));
 
+/** The user's answer to adding plugins to Codex, as the mirror reads and saves it. @param {() => string} dir */
+function createCodexConsent(dir) {
+  const consent = createAgentConsent({ dir });
+  return { get: () => consent.get('codex'), set: (/** @type {unknown} */ decision) => consent.set('codex', decision) };
+}
+
 /** @type {InstanceType<typeof CodexPluginMirror> | null} */
 let mirror = null;
 /**
@@ -92,13 +101,16 @@ let mirror = null;
  */
 function codexPluginMirror() {
   if (mirror) return mirror;
+  const refused = () => m.consent.get() === 'declined';
   // a plugin Codex failed to install keeps its skills through plugin_skills there
   pluginDelivery().reportFailures(
     'codex',
     () =>
       new Set(
         Object.entries(m.states)
-          .filter(([, st]) => st.state === 'failed')
+          // not installed for lack of a yes counts the same: its skills reach Codex chats through plugin_skills. So
+          // does one a no couldn't take out again, which threads switch off
+          .filter(([, st]) => ['failed', 'waiting', 'off'].includes(st.state) || (st.state === 'removeFailed' && refused()))
           .map(([id]) => id),
       ),
   );
@@ -106,6 +118,8 @@ function codexPluginMirror() {
     store: pluginService().store,
     enabled: () => isEnabled('plugins.codex'),
     log: (line) => console.warn(line),
+    consent: createCodexConsent(pluginService().store.o.dir),
+    changed: () => pluginService().announce({ codex: true }),
   });
   pluginService().subscribe((e) => {
     // a sync that fails leaves Codex as it was; the next change or Codex start tries again

@@ -204,12 +204,14 @@ export function nestedSummary(count: number, counts: NestedCounts, more: boolean
 
 /**
  * What a session made to wait for others shows instead of a state word: "Waits for api-schema, docs", or "Held:
- * api-schema failed" once one of them failed, was stopped, was lost or is gone. Null for a session that doesn't wait.
+ * api-schema failed" once one of them failed, was stopped, was lost or is gone; one held for its harness's usage says
+ * what is left. Null for a session that doesn't wait.
  */
 export function waitingCaption(v: OrchestrationView, chatId: string): string | null {
   const w = v.waiting?.[chatId];
   if (!w) return null;
   const name = (id: string) => v.children[id]?.name ?? id;
+  if (w.usage) return w.usage.left > 0 ? `Waits for usage: ${w.usage.left}% left` : 'Waits for usage to reset';
   if (!w.held) return `Waits for ${w.after.map(name).join(', ')}`;
   const how = { failed: 'failed', stopped: 'was stopped', lost: 'was lost', gone: 'is gone', cycle: 'waits in a loop' }[w.held.how];
   return `Held: ${name(w.held.by)} ${how}`;

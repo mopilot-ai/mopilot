@@ -5,12 +5,14 @@ import type { CapView } from '../../shared/model/session';
 import type { QueuedOptions } from '../../shared/model/session';
 import { whyText } from './caps';
 
-/** Use the current adapter's binding, including native goal commands advertised by ACP. */
+/** Use the current adapter's binding, including native ACP commands and MoPilot-managed ACP goals. */
 export function composerGoalReason(cap: CapView, off: string | null): string | null {
   if (off) return off;
   if (
     (cap.state === 'native' || cap.state === 'sage') &&
-    (cap.via === 'rpc' || (cap.via === 'passthrough' && cap.template?.includes('{args}')))
+    (cap.via === 'rpc' ||
+      (cap.via === 'polyfill' && cap.engine === 'goal') ||
+      (cap.via === 'passthrough' && cap.template?.includes('{args}')))
   )
     return null;
   return cap.why ? whyText(cap.why, { semantic: 'goal' }) : 'Goals are unavailable in this chat';

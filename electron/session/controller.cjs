@@ -254,7 +254,14 @@ class ChatController extends ControllerApprovals {
   /* -- sending ------------------------------------------------------ */
   /** Protocol support belongs to the current adapter; callers do not inspect chat ids. */
   peerCapabilities(chatId) {
-    return this.adapterOf(chatId).peerCapabilities?.() ?? { messaging: false, read: false, steer: false };
+    return this.adapterOf(chatId).peerCapabilities?.(chatId) ?? { messaging: false, read: false, steer: false };
+  }
+  /**
+   * Whether the chat's harness takes a message into its running turn. Codex and Claude Code do; a basic harness only
+   * when its adapter declares its own steering extension (opencode's `_session/steering`).
+   */
+  steersInto(chatId) {
+    return traitsOf(this.ref(chatId).kind).steers || !!this.peerCapabilities(chatId).steer;
   }
   /**
    * Whether the chat's harness holds no session for it any more (a restart forgot one no message ever started, #2502), so
@@ -280,10 +287,9 @@ class ChatController extends ControllerApprovals {
    * (electron/session/peerMessages.cjs), which says when it failed.
    */
   obsoleteGoalCommand(chatId, item) {
-    return (
-      !!item.opts.goalRestart &&
-      (!!this.state.get(chatId).pendingSwitch || !this.claudeTurns?.goalRestartCurrent?.(chatId, item.opts.goalRestart))
-    );
+    const switching = !!this.state.get(chatId).pendingSwitch;
+    if (item.opts.goalRestart && (switching || !this.claudeTurns?.goalRestartCurrent?.(chatId, item.opts.goalRestart))) return true;
+    return !!item.opts.acpGoalRun && (switching || !this.acpTurns?.goalRunCurrent?.(chatId, item.opts.acpGoalRun));
   }
 
   async start(chatId, item) {
@@ -308,7 +314,7 @@ class ChatController extends ControllerApprovals {
     if (off) {
       // refused before anything runs: the chat shows why, and the message waits in the queue like after a crash
       clock.clearTimeout(r.grace);
-      Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null });
+      Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
       this.state.patch(chatId, {
         turn: 'crashed',
         activeTurn: null,
@@ -544,7 +550,7 @@ class ChatController extends ControllerApprovals {
       : [];
     if (!needsCrashCleanup({ ...s, approvals: s.approvals.filter((a) => !approvals.includes(a)) })) return false;
     clock.clearTimeout(r.grace);
-    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null });
+    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
     this.setApprovals(chatId, approvals, ['crash', { reason }]);
     try {
       this.onCrash(chatId);

@@ -90,6 +90,7 @@ export function rig(
     machineName?: () => string;
     host?: () => any;
     phoneAbsent?: (pair: string) => boolean;
+    folders?: { on: () => boolean; home: () => string; own?: () => string[] };
   } = {},
 ) {
   const fake = fakeOps(o.ops);
@@ -107,6 +108,7 @@ export function rig(
     ...(o.machineName ? { machineName: o.machineName } : {}),
     ...(o.host ? { host: o.host } : {}),
     ...(o.phoneAbsent ? { phoneAbsent: o.phoneAbsent } : {}),
+    ...(o.folders ? { folders: o.folders } : {}),
   });
   fake.holder.service = service;
   service.attach(link.mac);

@@ -20,6 +20,7 @@ import { sessionOf, useSessionField } from '../../store/session/useSession';
 import { configuredSwitchModel } from '../../../shared/switchModel.mjs';
 import { chatEffortChoice, chatModelChoice, effectiveEffort, effectiveModel } from '../../../shared/modelChoice.mjs';
 import { useChatCaps } from '../../store/session/useCaps';
+import { barEfforts } from '../../harness/effortBar';
 import { whyText } from '../../harness/caps';
 import { accountRowTab } from '../../lib/settingsNav';
 import type { ChatConfig } from '../../lib/chatMeta';
@@ -464,15 +465,17 @@ export function useEffectiveSelection(h: HarnessId, threadId: string | null) {
   const model =
     models.find((m) => m.id === modelId) ??
     (h === 'claude' && modelId ? (models.find((m) => m.id === modelId.replace(/\[.*\]$/, '')) ?? null) : null);
-  const visible = prefs.visibleEfforts;
-  const efforts = (model?.efforts ?? []).filter((e) => h !== 'codex' || !visible || visible.includes(e));
-  const choice = { automatic: selectionModel == null, effortAutomatic: !sel.effort }; // none chosen: the model's own default
-  const effort =
+  // the level the chat runs at, before the visible-stops setting is applied: Claude takes a listed pick, else its default
+  const chosen =
     h === 'codex'
       ? effectiveEffort(sel.effort, model?.defaultEffort, config?.model_reasoning_effort)
-      : sel.effort && efforts.includes(sel.effort)
+      : sel.effort && (model?.efforts ?? []).includes(sel.effort)
         ? sel.effort
         : (model?.defaultEffort ?? null);
+  const visible = prefs.visibleEfforts;
+  const efforts = barEfforts(h, model?.efforts ?? [], chosen, visible);
+  const choice = { automatic: selectionModel == null, effortAutomatic: !sel.effort }; // none chosen: the model's own default
+  const effort = chosen;
   // whether Fast can be used comes from main: harness, provider, model and account layers (electron/session/caps.cjs)
   const speed = useChatCaps(threadId && chatFamily(threadId) === h ? threadId : null, { kind: h, model: modelId ?? undefined });
   const speedCap = speed.caps.speed;

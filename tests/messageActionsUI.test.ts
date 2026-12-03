@@ -112,3 +112,24 @@ test('the thumbs stay on with usage data sharing off: the click is the consent t
   assert.equal(good.getAttribute('aria-pressed'), 'true');
   await v.unmount();
 });
+
+test('with Reply on, a reply of MoPilot’s own offers Reply, which quotes it; a session started outside offers none', async () => {
+  const { native } = await import('../src/lib/native.ts');
+  const was = native.flags.isEnabled;
+  native.flags.isEnabled = (key: string) => key === 'chat.replyToMessage';
+  const inserted: any[] = [];
+  const insert = (e: Event) => inserted.push((e as CustomEvent).detail);
+  window.addEventListener('composer-insert', insert);
+  try {
+    const v = await render(actions());
+    await settle(() => v.$('[aria-label="Reply"]')!.click());
+    assert.deepEqual([inserted[0].threadId, inserted[0].text], ['chat', 'Codex:\nAnswer']);
+    await v.unmount();
+    const outside = await render(h(MessageActions, { text: 'Answer', threadId: 'chat', turnId: 'turn', copyOnly: true }));
+    assert.equal(outside.$('[aria-label="Reply"]'), null);
+    await outside.unmount();
+  } finally {
+    native.flags.isEnabled = was;
+    window.removeEventListener('composer-insert', insert);
+  }
+});

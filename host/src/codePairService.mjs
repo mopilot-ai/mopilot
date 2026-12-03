@@ -45,6 +45,7 @@ const spkiOf = (raw) => Buffer.concat([Buffer.from('302a300506032b6570032100', '
  * @param {(params: object) => object} o.enroll the Host's relay links: takes the credential the other Mac minted, answers this Host's half of the pair
  * @param {(p: { hostId: string }) => unknown} o.forget takes a relay link back (a pairing that failed after it was enrolled)
  * @param {(p: { hostId: string }) => unknown} [o.retire] keeps a removed controller's relay link as a tombstone (relayTombstone.mjs); `forget` by default
+ * @param {<T>(links: string[], commit: () => T, stillNamed: () => string[]) => T} [o.retireTogether] retires a reset's links and runs `commit`, all or nothing (relayLink.mjs); one by one by default
  * @param {() => boolean} o.open whether this Host accepts connections at all ("Allow connections"), read at each offer: a Host that does not makes no code
  * @param {(open: boolean, app?: string) => void} o.setOpen keeps what the app on this Mac says of "Allow connections" (and its own key's fingerprint); throws when it could not be kept (off is then still off in this process)
  * @param {{ status: () => { available: boolean, reason?: string, weak?: boolean }, hostId: () => string, verify?: (text: string, approval: unknown) => Promise<boolean> | boolean, enrol?: (p: { key: string, weak: boolean, signature: string }) => object, reset?: () => void }} o.approvals the person's own proof (./codePairApproval.mjs): whether a pairing can be accepted here at all, this Host's name, and whether a signature is the person's proof of exactly the text the Host made (a signature only the app's native helper makes, after Touch ID or the password); without `verify` no pairing is ever accepted
@@ -61,6 +62,10 @@ export function createCodePairService({
   enroll,
   forget,
   retire = forget,
+  retireTogether = (links, commit) => {
+    for (const hostId of links) retire({ hostId });
+    return commit();
+  },
   open,
   setOpen,
   approvals,
@@ -422,9 +427,9 @@ export function createCodePairService({
         throw refuse('unsupported', 'This Host cannot reset pairing approval.');
       let controllers;
       try {
-        // the relay links go first, as the command does: a link that cannot be retired stops the reset with its record still there, so resetting again finds it
-        for (const link of pairing.controllerLinks()) retire({ hostId: link });
-        controllers = pairing.dropControllers();
+        // the relay links go first, as the command does, and together: a reset that cannot retire them all or remove the records leaves every link as it was
+        const { controllerLinks, dropControllers } = pairing;
+        controllers = retireTogether(controllerLinks(), () => dropControllers(), controllerLinks);
         // a live connection of a controller that went is closed now, not at its next request (also when the key reset below fails)
         pairing.admitChanged?.();
         approvals.reset();

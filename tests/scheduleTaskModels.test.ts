@@ -28,14 +28,15 @@ test('codex models start at the user default, else the first, else the configure
 });
 
 test('claude models start at the default model and its effort, else the first, else nothing', () => {
+  // a model that names no default reports none: the dialog then offers Not set and the run sends no effort
   const claudeModels = [
     { id: 'opus', label: 'Opus', efforts: ['high'] },
     { id: 'sonnet', label: 'Sonnet', efforts: [], isDefault: true, defaultEffort: 'medium' },
   ];
   assert.deepEqual(modelsFor('claude', { codexModels: [], claudeModels }, label), {
     picks: [
-      { id: 'opus', label: 'Opus', efforts: ['high'] },
-      { id: 'sonnet', label: 'Sonnet', efforts: [] },
+      { id: 'opus', label: 'Opus', efforts: ['high'], defaultEffort: null },
+      { id: 'sonnet', label: 'Sonnet', efforts: [], defaultEffort: 'medium' },
     ],
     model: 'sonnet',
     effort: 'medium',

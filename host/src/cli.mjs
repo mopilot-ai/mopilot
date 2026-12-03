@@ -210,7 +210,7 @@ export async function main(
         ownRuns,
         report: err,
         log: err,
-        ceiling: policy.ceiling,
+        ...policy.chatHooks,
       });
       attach({ sessions, leases });
       const gitSignInCheck = createGitSignInCheck();
@@ -252,7 +252,7 @@ export async function main(
       });
       const browser = createHostBrowser({ dataDir: paths.dataDir, env, epochs, intents: recovery.intents, hostFs });
       const desktop = makeDesktop({ dataDir: paths.dataDir, env, epochs, platform, intents: recovery.intents });
-      const { relayLinks, approvalPush } = relayWithPush({ configDir: paths.configDir, socketPath: paths.socketPath, policy, report: err });
+      const { relayLinks, approvalPush } = relayWithPush({ ...paths, policy, pairing, report: err });
       managedFile.onChange((s) => audit.note({ kind: 'policy.changed', what: { generation: s.generation ?? 'none' } }));
       const { momo, momoReady, ...served } = momoPartsFor(
         { paths, report: err, sessions, epochs, env, hidden: momoHidden, tools, harnesses, pairing, policy, audit, relayLinks },

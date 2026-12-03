@@ -1,7 +1,5 @@
 // Claude Code's model list (the CLI's probe) as the app's model menu lists it (src/harness/claude/accounts.ts), and the Chrome side panel's (electron/app/chromePanelOptions.cjs).
 
-import { defaultEffort } from './host/agentOptions.mjs';
-
 const ALIASES = new Set(['default', 'opus', 'fable', 'sonnet', 'haiku', 'best', 'opusplan']);
 const FAMILIES = ['opus', 'fable', 'sonnet', 'haiku'];
 
@@ -44,7 +42,9 @@ export function claudeModels(info) {
     id: m.value,
     ...windowSuffixed(m.value, versionedName(m.displayName, m.description)),
     efforts: m.supportedEffortLevels ?? [],
-    defaultEffort: defaultEffort(m.supportedEffortLevels),
+    // the CLI lists a model's levels and names no default among them: with none chosen, nothing is sent and Claude Code
+    // runs the model at its own default, so the menu marks no level rather than guess one
+    defaultEffort: null,
     fast: !!m.supportsFastMode,
     autoMode: !!m.supportsAutoMode,
     isDefault: m.value === recommended,

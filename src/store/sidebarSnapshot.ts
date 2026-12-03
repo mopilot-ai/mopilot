@@ -7,7 +7,7 @@ import { visibleChats } from './split';
 import { native } from '../lib/native';
 import { noteIgnored } from '../lib/ignored';
 import { noteOwner, ownerOf } from '../harness/ownership';
-import { isMomoChat } from '../lib/momoChats';
+import { isOwnChat } from '../lib/botChats';
 
 /** A snapshot written by a build that kept it in another shape is not read (the lists fill the sidebar as before). */
 export const SNAPSHOT_VERSION = 1;
@@ -25,10 +25,14 @@ export interface SidebarSnapshot {
 }
 
 /** The chats the sidebar lists as a snapshot: the newest first, each as the lists return it (nothing running, no turns). */
-export function snapshotOf(threads: Record<string, Thread>, momoChats: Parameters<typeof isMomoChat>[0] = {}): SidebarSnapshot {
+export function snapshotOf(
+  threads: Record<string, Thread>,
+  momoChats: Readonly<Record<string, string>> = {},
+  botChats: Readonly<Record<string, string>> = {},
+): SidebarSnapshot {
   // MoMo's chats are in no list of chats, so in no snapshot
   const rows = Object.values(threads)
-    .filter((t) => !t.ephemeral && !isMomoChat(momoChats, t.id))
+    .filter((t) => !t.ephemeral && !isOwnChat(momoChats, botChats, t.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_SNAPSHOT_ROWS)
     .map((t) => ({
@@ -102,8 +106,8 @@ export function confirmList({ listed, owns, complete }: { listed: Iterable<strin
 /* ------------------------------------------------------------------ */
 /* what is still loading                                               */
 /* ------------------------------------------------------------------ */
-/** The lists the window waits for at launch, and whether a snapshot told what the projects hold. */
-type Lists = { pending: string[]; known: boolean };
+/** The lists the window waits for at launch, whether it has started waiting, and whether a snapshot told what the projects hold. */
+type Lists = { pending: string[]; known: boolean; expected?: true };
 let listsNow: Lists = { pending: [], known: false };
 const listeners = new Set<(s: Lists, prev: Lists) => void>();
 /** A small store of its own: this module is reached from the harness loaders, which load without the window's UI libraries. */
@@ -120,10 +124,14 @@ export const lists = {
   },
 };
 /** Launch starts waiting for these lists. */
-export const expectLists = (names: string[]) => lists.setState((s) => ({ pending: [...new Set([...s.pending, ...names])] }));
+export const expectLists = (names: string[]) =>
+  lists.setState((s) => ({ pending: [...new Set([...s.pending, ...names])], expected: true }));
 /** A list answered or failed: the window stops waiting for it (once all have, an empty project is empty). */
 export const settleList = (name: string) =>
   lists.setState((s) => (s.pending.includes(name) ? { pending: s.pending.filter((n) => n !== name) } : s));
+/** Whether every list this launch waits for has answered or failed; false before the window starts waiting, a saved snapshot or not. */
+export const listsSettled = () => !!listsNow.expected && listsNow.pending.length === 0;
+export const useListsSettled = () => useSyncExternalStore((notify) => lists.subscribe(() => notify()), listsSettled);
 /** Whether a project with no chat yet is still being read: nothing is known of it, and the lists have not all answered. */
 export const useLoadingEmpty = () =>
   useSyncExternalStore(
@@ -142,7 +150,7 @@ export function flushSnapshot() {
   clearTimeout(timer);
   timer = undefined;
   if (lists.getState().pending.length) return;
-  const snapshot = snapshotOf(get().threads, get().momoChats);
+  const snapshot = snapshotOf(get().threads, get().momoChats, get().botChats);
   const text = JSON.stringify(snapshot);
   if (text === lastWritten) return;
   lastWritten = text;

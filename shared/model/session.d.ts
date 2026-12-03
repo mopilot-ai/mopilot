@@ -133,6 +133,8 @@ export interface SessionState {
   permission: string | null;
   goal: ChatGoal | null;
   queue: QueuedMessage[];
+  /** the user paused the queue: nothing in it goes on its own until they resume */
+  queuePaused: boolean;
   compaction: 'active' | 'failed' | null;
   questions: import('../acpForm.mjs').AcpQuestion[];
   approvals: SessionApproval[];
@@ -148,6 +150,8 @@ export interface SessionState {
    * from, absent in state written before it was recorded (shared/acpSessionState.mjs)
    */
   acp: (AcpSessionState & { key?: string }) | null;
+  /** a chat on a machine: the agent's own modes and settings as its Host's lane last said (`state.acp`, feature `acpModes`) */
+  hostAcp?: import('../host/chatAcpView.mjs').ChatAcp | null;
   /** what the chat's model takes in; null: unknown (computer use then sends a screenshot and the element list) */
   modality: 'image' | 'text' | null;
   /** computer use in this chat (main only): controlling an app, paused because the user took over, or waiting for the desktop */

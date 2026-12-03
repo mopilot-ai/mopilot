@@ -12,6 +12,10 @@ module.exports = {
   cancelSignIn: invoke('acp:cancelSignIn', 1),
   onSignIns: on('acp:signIns'),
   onHarnesses: on('acp:harnesses'),
+  /** the agent's own terminal chats no MoPilot chat holds: newest first (electron/harness/acp/adopt.cjs) */
+  nativeList: invoke('acp:nativeList', 1),
+  /** adds one to the sidebar with its messages: its chat key, or an error to read */
+  adopt: invoke('acp:adopt', 2),
   usage: invoke('acp:usage', 2),
   onUsage: on('acp:usage'),
   permission: invoke('acp:permission', 2),

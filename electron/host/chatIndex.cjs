@@ -79,7 +79,7 @@ const refusal = (message, code) => Object.assign(new Error(message), { code });
 /**
  * @param {object} o
  * @param {(record: any, onEvent: (event: Record<string, any>) => void) => Promise<{ call: (method: string, params?: object) => Promise<any>, close: () => void }>} o.open one authenticated connection to a machine's Host; the `connection.closed` event tells that it ended
- * @param {() => { id: string, online: boolean, off?: boolean, pin?: string, record: any }[]} o.machines what the registry knows now (`pin`: what the machine's Host is known by, which changes when the machine is paired again)
+ * @param {() => { id: string, online: boolean, off?: boolean, pin?: string, build?: string, record: any }[]} o.machines what the registry knows now (`pin`: what the machine's Host is known by, which changes when the machine is paired again; `build`: the Host build it runs)
  * @param {(machineId: string, kind: 'turnEnded' | 'attention', row: NonNullable<ReturnType<typeof rowOf>>) => void} [o.notify]
  * @param {() => void} [o.onChange]
  * @param {(error: unknown) => void} [o.report]
@@ -103,7 +103,7 @@ function createChatIndex({
   needs = [],
   keep = () => true,
 }) {
-  /** @typedef {{ state: 'loading' | 'ready' | 'partial' | 'failed' | 'stale' | 'unsupported', rows: Map<string, NonNullable<ReturnType<typeof rowOf>>>, truncated: boolean, run: number, session: { close: () => void } | null, tries: number, timer: any, generation: string, baseline: number, pin: string, okAt: number, notices: number[], notes: ReturnType<typeof notesOf> }} Entry */
+  /** @typedef {{ state: 'loading' | 'ready' | 'partial' | 'failed' | 'stale' | 'unsupported', rows: Map<string, NonNullable<ReturnType<typeof rowOf>>>, truncated: boolean, run: number, session: { close: () => void } | null, tries: number, timer: any, generation: string, baseline: number, pin: string, build: string, okAt: number, notices: number[], notes: ReturnType<typeof notesOf> }} Entry */
   /** @type {Map<string, Entry>} */
   const entries = new Map();
   let disposed = false;
@@ -229,6 +229,7 @@ function createChatIndex({
     const run = (e.run = ++runs);
     const live = () => e.run === run && !disposed;
     e.pin = m.pin ?? '';
+    e.build = m.build ?? '';
     e.generation = '';
     e.baseline = 0;
     /** @type {any[] | null} events while the pages are read, then null: live. */
@@ -308,7 +309,7 @@ function createChatIndex({
     } catch (error) {
       if (!live()) return;
       // a Host that does not offer the list (an older build) is not tried again until the machine has been away and is back
-      if (/** @type {any} */ (error)?.code === 'feature_missing' || /** @type {any} */ (error)?.code === 'unknown_method') {
+      if (['feature_missing', 'unknown_method', 'version_refused'].includes(/** @type {any} */ (error)?.code)) {
         stop(e);
         e.state = 'unsupported';
         return changed();
@@ -350,13 +351,15 @@ function createChatIndex({
           generation: '',
           baseline: 0,
           pin: m.pin ?? '',
+          build: m.build ?? '',
           okAt: 0,
           notices: [],
           notes: [],
         };
         entries.set(m.id, e);
-      } else if (e.state === 'unsupported') continue;
-      else if (e.run || e.timer) {
+      } else if (e.state === 'unsupported') {
+        if ((m.build ?? '') === e.build) continue; // another Host build (it was updated) may list
+      } else if (e.run || e.timer) {
         if ((m.pin ?? '') === e.pin) continue; // already followed
         // the machine was paired again: its old connection belongs to the old key
       }

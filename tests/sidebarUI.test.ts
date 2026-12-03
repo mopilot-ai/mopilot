@@ -372,7 +372,7 @@ test('the projects list collapses, switches to one list, and shows sections', as
       sidebarProjectOrder: ['p1', 'p2', 'p3'],
       // p3 has no chat: pinned, it is listed (and leads its block)
       pinnedProjects: ['p3'],
-      // this test walks the one-list order by activity; the default Date created is covered in projectOrder.test.ts
+      // this test walks the one-list order by activity (the default); Date created is covered in projectOrder.test.ts
       chatSort: 'updated',
     },
   });

@@ -10,6 +10,8 @@ const RULES = [
   [/<sage-computer-history>[\s\S]*?(?:<\/sage-computer-history>|$)/g, R('computer-history')],
   // and so does MoMo's memory of the user (shared/momoContext.mjs, #2139)
   [/<momo-context>[\s\S]*?(?:<\/momo-context>|$)/g, R('momo-context')],
+  // and a bot's context of its owner's work (shared/molly/context.mjs)
+  [/<bot-context>[\s\S]*?(?:<\/bot-context>|$)/g, R('bot-context')],
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, R('private-key')],
   [/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, R('jwt')],
   [/\bsk-ant-[A-Za-z0-9_-]{16,}/g, R('anthropic-key')],

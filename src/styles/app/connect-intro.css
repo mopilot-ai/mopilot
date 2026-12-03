@@ -1,0 +1,60 @@
+/* Settings › Connections › Control this Mac: the first-run card while no device is paired, and the pairing QR's actions and full view */
+.connect-intro {
+  margin-bottom: 20px;
+  padding: 16px;
+  border: 0.5px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: var(--card-bg);
+}
+.connect-intro .btn-pill.primary {
+  color: var(--main);
+  background: var(--text);
+  border-color: transparent;
+}
+.connect-intro .btn-pill.primary:hover:not(:disabled) {
+  background: var(--text-2);
+}
+.connect-intro h3 {
+  margin: 0 0 4px;
+  font-size: var(--fs-body);
+}
+.connect-intro p,
+.connect-intro ul {
+  margin: 0 0 12px;
+  color: var(--text-2);
+}
+.connect-intro ul {
+  padding-left: 18px;
+}
+.connect-intro-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.qr-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* --paper is white in every theme (tokens.css): a camera reads the code best on it */
+.qr-full {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  cursor: zoom-out;
+}
+.qr-full img {
+  width: min(80vmin, 720px);
+  height: auto;
+  image-rendering: pixelated;
+}
+.qr-full-close {
+  position: absolute;
+  top: 40px;
+  right: 24px;
+  color: rgb(var(--shadow-ink));
+}

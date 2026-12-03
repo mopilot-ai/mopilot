@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { native, type MomoBrain } from '../../lib/native';
 import { toast, toastFailure, useStore } from '../../store/core';
 import { effortLabel } from '../../lib/format';
+import { effortLevels, ultraZone } from '../../harness/effortBar';
 import { HARNESS_LABEL, type HarnessId, type HarnessModel } from '../../harness/types';
 import { HARNESS_TRAITS } from '../../harness/family';
 import { isFirstTier, type HarnessKind } from '../../harness/adapter';
@@ -107,7 +108,7 @@ export function BrainChip() {
   const busy = useStore((s) => (chatId ? !!s.runtime[chatId]?.activeTurnId : false));
   const current = brain ? firstTier(brain.harness) : null;
   // an effort picked stays on the brain's harness, account and model; the slider moves before main answers
-  const setEffort = (b: MomoBrain, effort: string) => {
+  const setEffort = (b: MomoBrain, effort: string | null) => {
     setBrain({ ...b, effort });
     apply({ harness: b.harness, account: b.account, model: b.model, modelLabel: b.modelLabel, effort }, false);
   };
@@ -156,7 +157,7 @@ export function BrainChip() {
       },
     );
   }
-  const effortName = effort?.effort ? (effort.labelOf ?? effortLabel)(effort.effort) : '';
+  const effortName = effort?.effort && !effort.before?.on ? (effort.labelOf ?? effortLabel)(effort.effort) : '';
   const harnessLine = current ? (
     <>
       <HarnessIcon h={current} size={12} /> <FirstTierName h={current} brain={brain} />
@@ -194,12 +195,16 @@ export function BrainChip() {
         {effort && (
           <EffortPanel
             open={a.open && more}
-            efforts={effort.efforts}
+            efforts={effortLevels(effort.efforts)}
             effort={effort.effort}
             labelOf={effort.labelOf}
             noEffort=""
             onEffort={effort.pick}
-            onReset={effort.defaultEffort ? () => effort.pick(effort.defaultEffort!) : undefined}
+            // the agent's own default is its zone; without one, Automatic is the way back to no effort set
+            before={effort.before}
+            after={ultraZone(effort.efforts, effort.effort, effort.pick)}
+            automatic={effort.automatic}
+            onAutomatic={effort.before ? undefined : effort.clear}
             onBack={() => setMore(false)}
             model={harnessLine}
           >
@@ -229,7 +234,10 @@ export function BrainChip() {
           {effort && (
             <>
               <div className="menu-sep" role="separator" />
-              <MoreRow desc={effortName || 'Effort'} onClick={() => setMore(true)} />
+              <MoreRow
+                desc={effortName || (effort.before?.on ? effort.before.label : effort.automatic ? 'Automatic' : 'Effort')}
+                onClick={() => setMore(true)}
+              />
             </>
           )}
         </MenuList>

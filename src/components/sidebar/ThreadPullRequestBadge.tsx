@@ -10,6 +10,7 @@ import { useOnScreen } from '../../lib/onScreen';
 import { readPullRequest } from '../../session/pullRequestReader';
 import { historyVersion, type ThreadPullRequest } from '../../lib/threadPullRequest';
 import { pullRequestPresentation } from '../../lib/pullRequestIndicator';
+import { lastGoodChat } from '../../lib/prLastAnswer';
 import { useStore } from '../../store/core';
 import { nativeOf } from '../../store/chats';
 import { openLink } from '../../session/open';
@@ -72,7 +73,8 @@ export function ThreadPullRequestBadge({
       busy = true;
       noteBadgeRead(trigger);
       try {
-        const pr = await readPullRequest(threadId, cwd, true, historyVersion(updatedAt, nativeId));
+        // a read GitHub couldn't answer (a rate limit, no connection) keeps the last full answer, as the PR inbox does
+        const pr = lastGoodChat(await readPullRequest(threadId, cwd, true, historyVersion(updatedAt, nativeId)));
         if (live && !again) setResult({ id: threadId, cwd, nativeId, pr });
       } finally {
         busy = false;
@@ -96,11 +98,12 @@ export function ThreadPullRequestBadge({
       stop();
     };
   });
-  // a remounted row (a scroll, a switched project) shows the chat's last settled PR while its own read runs
+  // a remounted row (a scroll, a switched project) shows the chat's last settled PR while its own read runs; only looking
+  // at the window's answers, since that PR may be one an earlier window remembered
   const pr =
     result?.id === threadId && result.cwd === cwd && result.nativeId === nativeId
       ? result.pr
-      : (readPullRequest.known(threadId, cwd, historyVersion(updatedAt, nativeId)) ?? null);
+      : lastGoodChat(readPullRequest.known(threadId, cwd, historyVersion(updatedAt, nativeId)) ?? null, undefined, false);
   if (!pr) return null;
   const { indicator, dot } = pullRequestPresentation(pr);
   const count = pr.entries && pr.entries.length > 1 ? pr.entries.length : 0;

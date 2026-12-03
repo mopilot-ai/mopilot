@@ -34,7 +34,7 @@ const NO_PROGRESS = 'Earlier messages did not load. Try again.';
 const snapshotRows = (thread: Thread) => (thread.shape === 'rows' ? thread.items : thread.history);
 type Scrolled = { nativeEvent?: { contentOffset?: { y?: number }; layoutMeasurement?: { height?: number } } };
 /** Rows already on the phone that are not mounted yet: how many, and the way to mount a page of them; `holds` false: the list cannot keep the reader's place while rows join above (a sent message is pinned), so none are added. */
-type Local = { hidden: number; reveal: () => void; holds?: boolean };
+type Local = { hidden: number; reveal: () => void; holds?: boolean; opening?: () => boolean };
 
 /**
  * `pageCache`, `pageKey`: where the rows above the snapshot are kept sealed between opens (null: nowhere, and the hook is what it was). Saved rows are a
@@ -164,7 +164,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   };
   const scrolled = (thread: Thread, event: Scrolled, local?: Local) => {
     // rows joining above would move the reader: none are added while the list cannot hold the place
-    if (local?.holds === false) return;
+    if (local?.holds === false || local?.opening?.()) return;
     const y = event.nativeEvent?.contentOffset?.y ?? Infinity;
     const view = event.nativeEvent?.layoutMeasurement?.height ?? 0;
     const atTop = armed.current && y <= NEAR_TOP;

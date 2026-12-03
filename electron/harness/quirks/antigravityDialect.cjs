@@ -80,6 +80,41 @@ const TERMINAL_ONLY = new Map([
   ['diff', 'The changes of a turn are shown under its reply.'],
 ]);
 
+/** The spellings agy's command tools give their command line, first found wins; ACP clients read it as `command`. */
+const COMMAND_KEYS = ['CommandLine', 'command_line', 'commandLine'];
+/** agy's own line when its model's answer was unusable and it asks again: a retry, not a failure or a reply. */
+const RETRY_NOTICE = /^⚠️? ?Model produced invalid output\b/;
+
+/** A tool call whose input names its command under one of agy's spellings, with it under `command` too. */
+function withCommand(/** @type {any} */ update) {
+  const input = update?.rawInput;
+  if ((update?.sessionUpdate !== 'tool_call' && update?.sessionUpdate !== 'tool_call_update') || !input || typeof input !== 'object')
+    return update;
+  if (typeof input.command === 'string' || Array.isArray(input.command)) return update;
+  const key = COMMAND_KEYS.find((k) => typeof input[k] === 'string' && input[k].trim());
+  return key ? { ...update, rawInput: { ...input, command: input[key] } } : update;
+}
+
+/** Whether a message chunk is agy's retry notice (short, alone on its line). */
+function isRetryNotice(/** @type {any} */ update) {
+  if (update?.sessionUpdate !== 'agent_message_chunk' || update.content?.type !== 'text') return false;
+  const text = String(update.content.text ?? '').trim();
+  return text.length <= MAX_NOTICE && !text.includes('\n') && RETRY_NOTICE.test(text);
+}
+
+/** What a chat shows of agy's updates: only its ACP commands, its command lines under one key, and no retry notice. */
+function normalizeUpdate(/** @type {any} */ update) {
+  if (isRetryNotice(update)) return null;
+  return withCommand(onlyAcpCommands(update));
+}
+
+/**
+ * Whether a permission request is agy asking the user a question (a formless client gets its choices, and plan approvals,
+ * as a tool call named `interaction_*`): the user's answer, never a safety check any mode may answer for them.
+ * @param {any} params
+ */
+const isQuestion = (params) => typeof params?.toolCall?.toolCallId === 'string' && params.toolCall.toolCallId.startsWith('interaction_');
+
 /** The command list a chat offers: only what agy's ACP server handles. */
 function onlyAcpCommands(/** @type {any} */ update) {
   if (update?.sessionUpdate !== 'available_commands_update' || !Array.isArray(update.availableCommands)) return update;
@@ -141,6 +176,10 @@ module.exports = {
   failureWords,
   sessionLost,
   onlyAcpCommands,
+  normalizeUpdate,
+  isQuestion,
+  withCommand,
+  isRetryNotice,
   refusedCommand,
   securityWarning,
   tierOf,

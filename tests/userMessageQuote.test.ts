@@ -58,3 +58,81 @@ test('a message that is not a quote followed by words is plain text as before', 
   assert.equal(v.$('.user-bubble')!.textContent, 'words > not a quote\n\n> later');
   await v.unmount();
 });
+
+test('with Reply on, a message offers it and a button beside its quote jumps to the source; the quote and its links are not that button', async () => {
+  native.flags = { isEnabled: (key: string) => key === 'chat.replyToMessage', onChanged: () => () => {} };
+  const asked: any[] = [];
+  const heard = (e: Event) => asked.push((e as CustomEvent).detail);
+  window.addEventListener('transcript-quote-jump', heard);
+  const inserted: any[] = [];
+  const insert = (e: Event) => inserted.push((e as CustomEvent).detail);
+  window.addEventListener('composer-insert', insert);
+  try {
+    const v = await render(message('> see https://example.org now\n\nmy answer'));
+    await settle();
+    const button = v.$('button.user-quote-jump')!;
+    assert.equal(button.getAttribute('aria-label'), 'Show quoted message');
+    assert.equal(v.$('[role="button"] a'), null, 'no link sits inside something that acts as a button');
+    await settle(() => v.$('blockquote.user-quote a')!.click());
+    await settle(() => v.$('blockquote.user-quote')!.click());
+    assert.deepEqual(asked, []);
+    // text selected elsewhere on the page takes nothing from the button
+    const selection = window.getSelection;
+    window.getSelection = (() => ({ toString: () => 'elsewhere' })) as never;
+    try {
+      await settle(() => button.click());
+    } finally {
+      window.getSelection = selection;
+    }
+    const from = JSON.stringify(['t1', 'u1']);
+    assert.deepEqual(asked, [{ threadId: 'c1', from, quote: 'see https://example.org now' }]);
+    await settle(() => v.$('[aria-label="Reply"]')!.click());
+    assert.equal(inserted[0].text, 'You:\nmy answer');
+    assert.equal(inserted[0].quote, true);
+    await v.unmount();
+  } finally {
+    delete (native as any).flags;
+    window.removeEventListener('transcript-quote-jump', heard);
+    window.removeEventListener('composer-insert', insert);
+  }
+});
+
+test('each quote of a stack has its own jump; a voice message quotes its spoken words', async () => {
+  native.flags = { isEnabled: (key: string) => key === 'chat.replyToMessage', onChanged: () => () => {} };
+  const stack = await render(message('> alpha one\n\n> beta two\n\nboth'));
+  await settle();
+  assert.deepEqual(
+    stack.$$('.user-quote-row').map((el) => el.textContent),
+    ['alpha one', 'beta two'],
+  );
+  assert.equal(stack.$$('.user-quote-jump').length, 2);
+  await stack.unmount();
+  const inserted: any[] = [];
+  const insert = (e: Event) => inserted.push((e as CustomEvent).detail);
+  window.addEventListener('composer-insert', insert);
+  try {
+    const voice = await render(message('<realtime_delegation><input>spoken words</input></realtime_delegation>'));
+    await settle();
+    await settle(() => voice.$('[aria-label="Reply"]')!.click());
+    assert.equal(inserted[0].text, 'You:\nspoken words');
+    await voice.unmount();
+    // the line that says a voice session ended has no words of its own to quote
+    const ended = await render(
+      message('<realtime_delegation><source>transcript_tail_flush</source><input>tail</input></realtime_delegation>'),
+    );
+    await settle();
+    assert.equal(ended.$('[aria-label="Reply"]'), null);
+    await ended.unmount();
+  } finally {
+    window.removeEventListener('composer-insert', insert);
+  }
+});
+
+test('with Reply off, a quote is only a quote', async () => {
+  native.flags = { isEnabled: () => false, onChanged: () => () => {} };
+  const v = await render(message('> a quote\n\nwords'));
+  await settle();
+  assert.equal(v.$('.user-quote-jump'), null);
+  assert.equal(v.$('[aria-label="Reply"]'), null);
+  await v.unmount();
+});

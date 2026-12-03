@@ -9,6 +9,7 @@
 @import './app/main.css';
 @import './app/home.css';
 @import './app/composer.css';
+@import './app/usage-ring.css';
 @import './app/composer-controls.css';
 @import './app/host-picker.css';
 @import './app/composer-content.css';
@@ -49,6 +50,8 @@
 @import './app/plan-pane.css';
 @import './app/page-sidebars.css';
 @import './app/settings-extended.css';
+@import './app/connect-intro.css';
+@import './app/connection-colors.css';
 @import './app/settings-code.css';
 @import './app/my-machines.css';
 @import './app/scheduled-empty.css';

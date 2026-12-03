@@ -98,15 +98,20 @@ test('where the machine does not list the agent only the label changes: its row 
 
 test('the chat’s agent there: the kind it asked for, else its harness’s family, else the harness itself, else none; the saved choice only on a machine', async () => {
   const agent = async () => (await render(h(AgentProbe)), seen);
-  kind = 'codex';
+  resetStore({ chatConfig: { c1: { hostAgent: 'codex' } } });
   assert.equal((await agent()).agentId, 'codex');
-  kind = undefined;
+  resetStore({ chatConfig: { c1: { hostAgent: 'acp:host-claude' } } });
+  assert.equal((await agent()).agentId, 'claude');
+  resetStore({ chatConfig: {} });
   basic = 'host-claude';
   assert.equal((await agent()).agentId, 'claude');
   basic = 'kimi';
   assert.equal((await agent()).agentId, 'kimi');
   basic = undefined;
   assert.equal((await agent()).agentId, '');
+  resetStore({ chatConfig: {}, segments: { c1: [{ nativeId: 'claude:1', harness: 'claude' }] } });
+  assert.equal((await agent()).agentId, 'claude');
+  resetStore({ chatConfig: {}, segments: {} });
   assert.equal((await agent()).saved, undefined);
   const hostSelection = { hostId: 'ssh:box', harness: 'claude', model: 'opus', effort: null };
   resetStore({ chatConfig: { c1: { hostSelection } } });

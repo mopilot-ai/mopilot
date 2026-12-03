@@ -58,10 +58,10 @@ for (const automatic of [true, false]) {
         await expect(row.locator('.machine-status')).toHaveText('Update failed', { timeout: 90_000 });
         await expect(row.getByRole('button', { name: 'Try again the Host on me@old' })).toBeVisible();
       } else {
-        await expect(row.locator('.machine-status')).toHaveText('Host is out of date', { timeout: 45_000 });
+        await expect(row.locator('.machine-status')).toHaveText('Update required', { timeout: 45_000 });
         // a heartbeat or two later it is still waiting for the person
         await page.waitForTimeout(8_000);
-        await expect(row.locator('.machine-status')).toHaveText('Host is out of date');
+        await expect(row.locator('.machine-status')).toHaveText('Update required');
         await expect(row.getByRole('button', { name: 'Update the Host on me@old' })).toBeVisible();
       }
     });

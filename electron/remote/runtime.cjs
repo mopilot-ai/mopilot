@@ -90,9 +90,23 @@ function openRemote({
     activity.reset();
   };
 
+  const dirOf = (/** @type {string} */ key) =>
+    key === 'legacy' ? path.join(userData, 'remote') : path.join(userData, 'remote', createHash('sha256').update(key).digest('hex'));
+  /** Whether this account has a saved phone list on this Mac: told while Mobile Remote is off from the file's presence alone, the list is not opened. */
+  let everPaired = false;
+  const hasList = async () => {
+    const key = scope();
+    if (!key) return false;
+    try {
+      await /** @type {any} */ (fs).stat(path.join(dirOf(key), 'devices.key'));
+      return true;
+    } catch {
+      return false; // no list, or none can be seen
+    }
+  };
+
   async function start(key) {
-    const dir =
-      key === 'legacy' ? path.join(userData, 'remote') : path.join(userData, 'remote', createHash('sha256').update(key).digest('hex'));
+    const dir = dirOf(key);
     if (!safeStorage || !fs) throw new Error('Mobile Remote needs main to pass safeStorage and fs');
     const safe = safeStorage;
     const prim = createSodiumPrimitives();
@@ -185,6 +199,10 @@ function openRemote({
     get running() {
       return running !== null;
     },
+    /** While off: whether this account ever saved a phone list here (a first run is over then). */
+    get everPaired() {
+      return running === null && everPaired;
+    },
     /** Why the relay is turning this Mac away, while it is (at capacity, the account's device limit, or switched off for the account); null otherwise and while off. */
     get refusal() {
       return running?.relay.refusal ?? null;
@@ -195,6 +213,7 @@ function openRemote({
       try {
         const key = flagOn() && optedIn() ? scope() : null;
         if (owner !== key) retire();
+        if (!key) everPaired = await hasList();
         if (!key || running || starting) return;
         starting = true;
         owner = key;

@@ -42,13 +42,21 @@ function createLinkOpener({ readyMainWindow, enabled, kind }) {
     if (!enabled()) return false;
     const chat = await newChatFor(url, kind);
     if (!chat) return false;
-    const w = await readyMainWindow();
-    w.webContents.send('app:command', 'new-chat-link', chat);
-    if (w.isMinimized()) w.restore();
-    w.show();
-    w.focus();
+    bringForward(await readyMainWindow(), 'new-chat-link', chat);
     return true;
   };
 }
 
-module.exports = { newChatFor, createLinkOpener };
+/**
+ * Tells the app window what a link asks for and brings it to the front.
+ * @param {{ webContents: { send(...a: unknown[]): void }, isMinimized(): boolean, restore(): void, show(): void, focus(): void }} w
+ * @param {string} command @param {unknown} arg
+ */
+function bringForward(w, command, arg) {
+  w.webContents.send('app:command', command, arg);
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+}
+
+module.exports = { newChatFor, createLinkOpener, bringForward };

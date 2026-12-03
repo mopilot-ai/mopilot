@@ -51,10 +51,10 @@ the [harness matrix](harness-matrix.md#terminal-tier).
 
 ## Lifecycle
 
-- **New chat.** The harness picker's "In a terminal" section lists the presets whose binary is on the login shell's
-  PATH, plus the user's own commands (Settings → Harnesses → Terminal agents). Picking one makes the chat in the
-  draft's folder, project or worktree and starts its agent at once. A terminal chat needs no first message, and it
-  refuses a machine or a temporary draft, saying why.
+- **New chat.** A new chat's + menu has a "Start in a terminal" section. It lists the presets whose binary is on the
+  login shell's PATH, plus the user's own commands (Settings → Harnesses → Terminal agents). The harness picker lists
+  no terminal agents. Picking one makes the chat in the draft's folder, project or worktree and starts its agent at
+  once. A terminal chat needs no first message, and it refuses a machine or a temporary draft, saying why.
 - **Restart.** After MoPilot restarts, a terminal chat shows its saved scrollback and reads Not running. Nothing starts
   by itself. Start again runs the same launch, signed in as a new run is.
 - **Resume.** Resume leads the choices only when the agent still has the conversation (`resumable`): Claude Code's

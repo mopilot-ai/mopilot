@@ -9,7 +9,7 @@ const { clock } = require('../../platform/ports/clock.cjs');
 const { addHook } = require('../../session/hookChain.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { userError } = require('../../../shared/userError.mjs');
-const { isMomoMeta } = require('../../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
 function register(_ipcMain, { app, live, broadcastAll }, injected = {}) {
   const store = injected.store ?? new MainRepairStore({ file: path.join(app.getPath('userData'), 'main-repairs.json') });
   const github = injected.github ?? createRepairGithub();
@@ -24,7 +24,7 @@ function register(_ipcMain, { app, live, broadcastAll }, injected = {}) {
   });
   live.mainRepair = service;
   const own = (id, ctx) => {
-    if (isMomoMeta(live.chats.records.get(id)?.meta)) throw new Error('Repository repair is unavailable in this chat');
+    if (isOwnChatMeta(live.chats.records.get(id)?.meta)) throw new Error('Repository repair is unavailable in this chat');
     if (ownerOf(live.chats.records, ctx, { current: true }) !== id) throw new Error('The repair caller’s current segment changed');
   };
   const tick = () => {

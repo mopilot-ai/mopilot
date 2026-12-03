@@ -13,10 +13,12 @@ const { excerptOf } = require('../../shared/sideSessions.mjs');
 const { proposalStatus, queuedOverOffers, releaseOffers } = require('../session/orchestration/proposals.cjs');
 const { boxed } = require('../session/orchestration/turnBox.cjs');
 const { actOnChild } = require('../session/orchestration/childWork.cjs');
+const { startNow } = require('../session/orchestration/dependants.cjs');
 const { RUNNERS } = require('../session/orchestration/bringBack.cjs');
 const { userWordsOf } = require('../session/userWords.cjs');
 const { attachLimitContinue } = require('./limitContinue.cjs');
-const { quotaOf } = require('../session/orchestration/autoHarness.cjs');
+const { quotaOf, quotaResetOf } = require('../session/orchestration/autoHarness.cjs');
+const { othersOf, headroomDeps } = require('../session/orchestration/headroom.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { channelKey } = require('../../shared/killSwitch.cjs');
 const { EditedPaths } = require('../session/editedPaths.cjs');
@@ -81,7 +83,11 @@ function orchestrationView(data, now = Date.now(), defaultWorktree = (_parentId)
   // sessions made with their brief waiting for others (start_session `after`): which, and whether one failed
   const waiting = {};
   for (const [id, w] of Object.entries(data.dependants ?? {}))
-    waiting[id] = { after: w.after, held: w.held ? { by: w.held.by, how: w.held.how } : null };
+    waiting[id] = {
+      after: othersOf(w.after, id),
+      held: w.held ? { by: w.held.by, how: w.held.how } : null,
+      ...(w.usage ? { usage: { left: w.usage.left } } : {}),
+    };
   return {
     children,
     deliveries: data.deliveries,
@@ -175,6 +181,8 @@ function createOrchestration({
     // registry last saw it (identity/contract/registry.cjs, measured by shared/remainingCapacity.mjs); what each can't do now
     kinds: () => ['codex', 'claude', ...(live.acpAdmission?.list() ?? []).filter((h) => h.state === 'admitted').map((h) => `acp:${h.id}`)],
     quota: (kind) => quotaOf(live.identity?.instances(parseKind(kind)?.family), kind),
+    // new sessions wait while their harness is nearly out of usage (session/orchestration/headroom.cjs)
+    ...headroomDeps(live, isFlagEnabled, quotaResetOf),
     lacks: harnessLacks(isFlagEnabled),
     childOptions: createChildOptions({ live, prefs }),
     prepareNotes: notes.prepare,
@@ -362,11 +370,19 @@ function createOrchestration({
     return orchestrator.act(String(id), String(action), options ?? null);
   });
   // a chat whose turn ended on its harness's usage limit goes on by itself, with or without a window (Settings → General)
-  attachLimitContinue({ live, orchestrator, prefs, broadcastAll });
-  // a click on a started session's card: merge its branch here, or open a pull request for it; the click is the authority
+  attachLimitContinue({
+    live,
+    orchestrator,
+    prefs,
+    broadcastAll,
+    fallback: { ipcMain, appWindow, userData: path.dirname(file), projectOf },
+  });
+  // a click on a started session's card: merge its branch here, open a pull request for it, or start one that waits for
+  // usage; the click is the authority
   ipcMain.handle('orchestration:child', (event, id, action) => {
     appWindow(event);
     if (action === 'detach') return orchestrator.detach(String(id));
+    if (action === 'startNow') return startNow(orchestrator, String(id));
     return actOnChild(orchestrator, String(id), /** @type {'merge' | 'pr'} */ (String(action)));
   });
   ipcMain.handle('orchestration:archiveFamily', (event, id, mode, expectedIds) => {

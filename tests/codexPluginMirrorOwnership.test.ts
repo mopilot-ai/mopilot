@@ -1,7 +1,7 @@
 // Native marketplace responses cannot authorize unrelated plugin removal or escape the owned cache.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-import { test, assert, fs, path, write, setup, plugin, install } from './support/codex-plugin-mirror-fixture.ts';
+import { test, assert, fs, path, write, setup, plugin, install, answered } from './support/codex-plugin-mirror-fixture.ts';
 
 for (const issue of ['traversal', 'unrelated-id', 'wrong-location', 'linked-location']) {
   test(`mirror refuses ${issue} ownership before any native or disk cleanup`, async (t) => {
@@ -181,7 +181,7 @@ test('an unregistered owned plugin can fail removal without a logging subscriber
   write(manifest, '{}');
   world.codex.extra.push({ name: 'mopilot-acme', path: manifest, plugins: [{ id: 'tidy@mopilot-acme', name: 'tidy', installed: true }] });
   world.codex.fail['plugin/uninstall'] = 'busy';
-  const mirror = new CodexPluginMirror({ store: world.store, request: world.codex.request, connected: () => true });
+  const mirror = new CodexPluginMirror({ store: world.store, request: world.codex.request, connected: () => true, consent: answered() });
   await mirror.sync();
   assert.equal(mirror.states['tidy@acme'].state, 'removeFailed');
 });

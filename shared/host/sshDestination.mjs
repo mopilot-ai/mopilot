@@ -51,3 +51,17 @@ export function knownHostsName(destination) {
   if (!p) return destination.slice(destination.lastIndexOf('@') + 1);
   return p.port === 22 ? p.host : `[${p.host}]:${p.port}`;
 }
+
+/**
+ * `destination` with the port typed in its own field: the same address when none is typed; null when the field is no port, or the address already names another.
+ * @param {string} destination @param {string} typed
+ */
+export function withPort(destination, typed) {
+  const text = typed.trim();
+  if (!text) return destination;
+  const p = parseSshAddress(destination);
+  const port = /^\d{1,5}$/.test(text) ? Number(text) : 0;
+  if (!p || port < 1 || port > 65535 || (p.port !== 22 && p.port !== port)) return null;
+  const host = p.host.includes(':') ? `[${p.host}]` : p.host;
+  return /** @type {{ destination: string }} */ (parseSshAddress(`${p.user ? `${p.user}@` : ''}${host}:${port}`)).destination;
+}

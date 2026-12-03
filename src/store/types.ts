@@ -39,10 +39,11 @@ export type { Route } from './route';
 /**
  * 2: MoPilot's own worktree and projectless defaults (#63).
  * 3: worktrees leave the Codex app's folder, whose cleanup deletes them under running chats.
- * 5: a saved old default Last updated chat order moves to Date created (see defaultsPatch).
+ * 5: a saved old default Last updated chat order moved to Date created (see defaultsPatch).
+ * 6: version 5's Date created chat order goes back to Last updated, Claude Code's default (see defaultsPatch).
  */
-export const PREFS_VERSION = 5;
-/** Version 5 makes Date created the chat order for profiles that never reordered a chat. */
+export const PREFS_VERSION = 6;
+/** Version 5 moved profiles that never reordered a chat to Date created; version 6 moves them back. */
 const CHAT_SORT_CREATED_VERSION = 5;
 
 export const DEFAULT_PREFS: Prefs = {
@@ -69,6 +70,8 @@ export const DEFAULT_PREFS: Prefs = {
   autoContinueOnLimit: true,
   autoSwitchHarnessOnLimit: false,
   autoSwitchBilling: 'subscription',
+  fallbackOn: false,
+  fallbackChain: [],
   projectlessFolder: null,
   openDestination: 'finder',
   showInMenuBar: false,
@@ -93,6 +96,8 @@ export const DEFAULT_PREFS: Prefs = {
   hiddenFolders: [],
   folderNames: {},
   hostFolders: {},
+  connectionColors: {},
+  sshIdentities: {},
   hostPicks: {},
   lastNewChatHost: null,
   voice: 'cove',
@@ -122,7 +127,7 @@ export const DEFAULT_PREFS: Prefs = {
   sidebarOrganize: 'project',
   projectSort: 'custom',
   sidebarFolders: [],
-  chatSort: 'created',
+  chatSort: 'updated',
   showChatHarness: false,
   chatOrder: {},
   sidebarSections: [],
@@ -235,8 +240,9 @@ export { worktreeRootOf, projectlessFolderOf, inCodexWorktrees };
  * What to write into saved prefs older than PREFS_VERSION, or null when they are current. Builds
  * before version 2 didn't save every pref, so a saved branchPrefix without a version marks an
  * existing profile: it keeps its custom prefix and ~/Documents/Codex. Version 4 replaces the old
- * codex/ default with mopilot/ for every harness. Version 5 moves a saved old default Last updated
- * (no manual chat order) to Date created. A worktree folder in the Codex
+ * codex/ default with mopilot/ for every harness. Version 5 moved a saved Last updated (no manual
+ * chat order) to Date created; Claude Code's sessions default to Last activity, so version 6 returns
+ * a version-5 Date created without a manual chat order to Last updated. A worktree folder in the Codex
  * app's own folder (where those profiles kept them) goes back to the default: the app deletes
  * worktrees there. A new profile only gets the version stamped and uses the new defaults.
  */
@@ -248,9 +254,9 @@ export function defaultsPatch(saved: unknown, legacy: { home: string; codexHome:
   if (typeof p.prefsVersion !== 'number' && 'branchPrefix' in p && !p.projectlessFolder)
     patch.projectlessFolder = `${legacy.home}/Documents/Codex`;
   if (inCodexWorktrees(p.worktreeRoot, legacy.home, legacy.codexHome)) patch.worktreeRoot = null;
-  // Older builds saved every default: a saved Last updated with no manual order is the old default, not a choice.
-  const version = typeof p.prefsVersion === 'number' ? p.prefsVersion : 0;
-  if (version < CHAT_SORT_CREATED_VERSION && p.chatSort === 'updated' && !hasChatOrder(p.chatOrder)) patch.chatSort = 'created';
+  // Version 5 wrote Date created over the saved default; Last updated is the default again, so a
+  // profile from that version without a manual order goes back. Older profiles keep what they saved.
+  if (p.prefsVersion === CHAT_SORT_CREATED_VERSION && p.chatSort === 'created' && !hasChatOrder(p.chatOrder)) patch.chatSort = 'updated';
   return patch;
 }
 

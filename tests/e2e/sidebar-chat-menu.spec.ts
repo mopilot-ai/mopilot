@@ -6,6 +6,8 @@ for (const fontSize of [14, 24]) {
   test.describe(`sidebar chat menu at font ${fontSize}`, () => {
     test.use({
       harnesses: 'codex',
+      // the menu as shipped: bots are a feature in development, which adds Hand to bot while it is on
+      env: { MOPILOT_FLAGS: 'molly=0' },
       seed: {
         codexThreads: [{ id: ID, name: 'Menu keyboard check', turns: ['A saved chat'] }],
         uiState: { summaryOpen: true, prefs: { fontSize, zoomLevel: 0 } },

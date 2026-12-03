@@ -5,3 +5,5 @@ export function turnErrorCode(signal: unknown, message?: unknown): TurnErrorCode
 export function typedTurnEnd<T>(event: T): T;
 export function codeOfText(text: unknown): TurnErrorCode | undefined;
 export function ledAs(text: string, code: TurnErrorCode | undefined): string;
+export const AUTH_FAILURE_TEXT: RegExp;
+export const CONTEXT_FAILURE_TEXT: RegExp;

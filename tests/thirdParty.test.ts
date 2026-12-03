@@ -31,7 +31,7 @@ test('the shipped notices file is what the generator produces (run npm run third
 });
 
 test('the notices carry the full Apache-2.0 text and NOTICE of playwright, plus ripgrep and node-pty', () => {
-  const text = gen.buildNotices({ featureNotices: [] });
+  const text = gen.buildNotices({ featureNotices: [], inventory: null });
   for (const name of ['@playwright/mcp', 'playwright', 'playwright-core']) assert.ok(text.includes(`### ${name} `), name);
   // one full Apache text per package, and the NOTICE of the two that have one
   assert.equal(text.split('TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION').length - 1, 3);

@@ -14,6 +14,8 @@ const { TurnTokens, callTurnThread } = require('./turnTokens.cjs');
 const { CallSurfaces } = require('./callSurfaces.cjs');
 const { OperationLog } = require('./operationLog.cjs');
 const { TaintLedger } = require('./taintLedger.cjs');
+const { ClosedTools } = require('./closedTools.cjs');
+const { checkArgs } = require('./checkArgs.cjs');
 const { untrustedScreen, sourceOf } = require('./untrustedScreen.cjs');
 
 /** The surface a tool needs from its chat's Host: its own `needs` (null: none), else by its name. */
@@ -36,22 +38,6 @@ class ToolError extends Error {
     super(message);
     this.code = code;
   }
-}
-
-const typeOf = (v) => (Array.isArray(v) ? 'array' : v === null ? 'null' : Number.isInteger(v) ? 'integer' : typeof v);
-
-/** Checks args against the top level of a JSON schema (required keys and property types); returns an error or null. */
-function checkArgs(schema, args) {
-  if (!schema) return null;
-  if (typeOf(args) !== 'object') return 'arguments must be an object';
-  for (const k of schema.required || []) if (args[k] === undefined) return `missing argument: ${k}`;
-  for (const [k, p] of Object.entries(schema.properties || {})) {
-    if (args[k] === undefined || !p || !p.type) continue;
-    const t = typeOf(args[k]);
-    const want = [].concat(p.type);
-    if (!want.includes(t) && !(t === 'integer' && want.includes('number'))) return `argument ${k} must be ${want.join(' or ')}`;
-  }
-  return null;
 }
 
 /** A handler may return a string, a content item, a list of them, or {content}. */
@@ -96,6 +82,8 @@ class Registry {
     this.apartAllows = (/** @type {string} */ _name, /** @type {string} */ _chatId) => true;
     /** @type {ChatGate | null} what runs each call of a chat kept apart (setChatGate); until main sets it, such a call is refused */
     this.chatGate = null;
+    /** the tools closed to some chats (closeTo) */
+    this.closed = new ClosedTools();
     // chat -> the calls running for it, so they stop when its harness quits
     this.running = new Map();
     /** @type {WeakMap<AbortController, string>} each running call's segment, for abortSegment */
@@ -176,6 +164,11 @@ class Registry {
     this.apart = apart;
   }
 
+  /** Closes tools to some chats (./closedTools.cjs); returns a function that takes the rule away. */
+  closeTo(/** @type {(name: string, chatId: string) => boolean} */ rule) {
+    return this.closed.add(rule);
+  }
+
   /**
    * What runs each call of a chat kept apart (MoMo's trust gate, electron/momo/toolTrust.cjs), on every harness's channel:
    * it decides the call and runs the handler through `run`, or throws a ToolError to refuse it. Without one, those chats'
@@ -215,6 +208,7 @@ class Registry {
   servesChat(tool, chatId) {
     if (typeof chatId === 'string' && chatId && this.isApart(chatId) && !this.apartAllows(tool.name, chatId)) return false;
     if (typeof chatId === 'string' && chatId && this.hostScope?.lacks(chatId, toolNeedsOf(tool), tool.name)) return false;
+    if (typeof chatId === 'string' && chatId && this.closed.has(tool.name, chatId)) return false;
     if (typeof tool.visibleTo !== 'function') return true;
     if (typeof chatId !== 'string' || !chatId) return false;
     try {

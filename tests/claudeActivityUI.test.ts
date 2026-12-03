@@ -191,22 +191,21 @@ test('the thinking line: the dots line in the status slot, or the shimmering row
   const slot = document.createElement('div');
   document.body.append(slot);
   t.after(() => slot.remove());
-  const line = (ux: string) =>
-    h(StatusSlot.Provider, { value: slot as any }, h(ThinkingLine, { ux: ux as any, elapsedMs: 2_000, chatId: 'c1', activity: 'think' }));
-  const { host, render } = await mount(t, line('dots'));
-  // no words of its own: the thinking mark and the clock
+  const line = (ux: string, elapsedMs = 2_000) =>
+    h(StatusSlot.Provider, { value: slot as any }, h(ThinkingLine, { ux: ux as any, elapsedMs, chatId: 'c1', activity: 'think' }));
+  const { host, render } = await mount(t, line('dots', 500));
+  // no words of its own: the thinking mark; the clock joins after two seconds of this stretch, not of the turn
   assert.equal(slot.querySelector('.placeholder-reveal .claude-activity-label'), null);
   assert.equal(slot.querySelector('.placeholder-reveal .working-mark')!.getAttribute('data-activity'), 'think');
-  assert.equal(slot.querySelector('.placeholder-reveal .claude-activity-time')!.textContent, '2s');
-  assert.equal(slot.querySelector('.claude-activity-thinking')!.textContent, '· Thinking…');
+  assert.equal(slot.querySelector('.placeholder-reveal .claude-activity-time'), null);
+  assert.equal(slot.querySelector('.claude-activity-thinking')!.textContent, 'Thinking…');
   assert.equal(slot.querySelector('.claude-activity [data-count]')!.getAttribute('data-count'), 'c1');
   assert.equal(host.querySelector('.claude-activity'), null);
+  await render(line('dots', 2_500));
+  assert.equal(slot.querySelector('.placeholder-reveal .claude-activity-time')!.textContent, '2s');
+  assert.equal(slot.querySelector('.claude-activity-thinking')!.textContent, '· Thinking…');
   await render(
-    h(StatusSlot.Provider, { value: slot as any }, h(ThinkingLine, { ux: 'dots', elapsedMs: 500, chatId: 'c1', activity: 'think' })),
-  );
-  assert.equal(slot.querySelector('.claude-activity-thinking')!.textContent, 'Thinking…');
-  await render(
-    h(StatusSlot.Provider, { value: slot as any }, h(ThinkingLine, { ux: 'dots', elapsedMs: 2_000, chatId: 'c1', activity: 'default' })),
+    h(StatusSlot.Provider, { value: slot as any }, h(ThinkingLine, { ux: 'dots', elapsedMs: 2_500, chatId: 'c1', activity: 'default' })),
   );
   assert.equal(slot.querySelector('.claude-activity-thinking'), null, 'ordinary work does not claim an explicit thinking phase');
   await render(line('shimmer'));
@@ -243,16 +242,83 @@ test('the thinking word grows with this stretch of thinking, as in Claude Deskto
   assert.equal(word(host), 'Thinking…');
   assert.equal(host.querySelector('.claude-activity-thinking')!.className, 'claude-activity-thinking shimmer-text');
   await render(think(70_000));
-  assert.equal(word(host), '· Thinking…');
+  assert.equal(word(host), 'Thinking…');
+  assert.equal(host.querySelector('.claude-activity-time'), null, 'a chat reopened mid-turn starts the stretch, not the turn');
   await render(think(90_000));
   assert.equal(word(host), '· Still thinking…');
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '20s');
   // a step with words of its own ends the stretch; thinking after it starts the word over from that moment
   await render(think(40_000, 'Running npm test'));
   assert.equal(word(host), null);
   await render(think(41_000));
-  assert.equal(word(host), '· Thinking…');
+  assert.equal(word(host), 'Thinking…');
   await render(think(71_000));
   assert.equal(word(host), '· Thinking more…');
   await render(think(101_000));
   assert.equal(word(host), '· Almost done thinking…');
+});
+
+test("the status line's clock is this thinking stretch, never the turn's hours; a step's line and a row keep the turn's clock", async (t) => {
+  const turn = 3 * 60 * 60_000 + 7 * 60_000; // the turn has run 3 h 7 m, as after hours of waiting between steps
+  const think = (elapsedMs: number | null, label?: string, row = false) =>
+    h(ClaudeActivity, { label, row, activity: 'think', thinking: true, elapsedMs });
+  const { host, render } = await mount(t, think(turn));
+  // opened mid-turn: the line says "Thinking…" with no 3 h number beside it
+  assert.equal(host.querySelector('.claude-activity-thinking')!.textContent, 'Thinking…');
+  assert.equal(host.querySelector('.claude-activity-time'), null);
+  await render(think(turn + 2_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
+  assert.equal(host.querySelector('.claude-activity-thinking')!.textContent, '· Thinking…');
+  await render(think(turn + 17_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '17s');
+  assert.equal(host.querySelector('.claude-activity-thinking')!.textContent, '· Still thinking…');
+  // a labeled status line (a step in progress) and a running group's row keep the turn's clock
+  await render(think(turn + 17_000, 'Running npm test'));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '3h 7m');
+  const running = await mount(t, think(turn, undefined, true));
+  assert.equal(running.host.querySelector('.claude-activity-time')!.textContent, '3h 7m');
+  assert.equal(running.host.querySelector('.claude-activity-thinking')!.textContent, THINKING_WORD);
+});
+
+test("a clock rebased onto the turn's real start, or read backwards, starts the stretch over instead of counting the whole turn", async (t) => {
+  const view = (elapsedMs: number) => h(ClaudeActivity, { activity: 'think', thinking: true, elapsedMs });
+  const { host, render } = await mount(t, view(1_000));
+  await render(view(3_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
+  // the read that fills in the turn's real startedAt after the observer's clock: hours appear in one reading while the wall barely moves
+  await render(view(3 * 60 * 60_000));
+  assert.equal(host.querySelector('.claude-activity-time'), null);
+  assert.equal(host.querySelector('.claude-activity-thinking')!.textContent, 'Thinking…');
+  await render(view(3 * 60 * 60_000 + 2_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
+  // a backwards reading starts it over too, rather than suppressing the clock with a negative stretch
+  await render(view(1_000));
+  assert.equal(host.querySelector('.claude-activity-time'), null);
+  await render(view(3_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
+});
+
+test('a quiet window that hid for more than five minutes keeps its stretch: the clock moved with the wall', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const view = (elapsedMs: number) => h(ClaudeActivity, { activity: 'think', thinking: true, elapsedMs, trailing: h('i') });
+  const { host, render } = await mount(t, view(1_000));
+  await render(view(3_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
+  // a hidden window parks its ticker but a store update still re-renders the line with the same clock: that must not move the anchor
+  t.mock.timers.tick(5 * 60_000 + 30_000);
+  await render(view(3_000));
+  t.mock.timers.tick(30_000);
+  await render(view(3_000 + 6 * 60_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '6m 2s');
+});
+
+test('a small backwards correction re-anchors instead of hiding the clock until it climbs back', async (t) => {
+  const view = (elapsedMs: number) => h(ClaudeActivity, { activity: 'think', thinking: true, elapsedMs });
+  const { host, render } = await mount(t, view(10_000));
+  await render(view(10_000));
+  assert.equal(host.querySelector('.claude-activity-time'), null, 'nothing yet: 0 s into the turn');
+  await render(view(8_000));
+  assert.equal(host.querySelector('.claude-activity-time'), null, 'the corrected reading is the new start');
+  await render(view(10_000));
+  assert.equal(host.querySelector('.claude-activity-time')!.textContent, '2s');
 });

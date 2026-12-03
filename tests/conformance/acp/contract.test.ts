@@ -160,7 +160,7 @@ for (const id of quirks.ids()) {
       .agentLog()
       .filter((l) => l.kind === 'in')
       .map((l) => l.msg.method);
-    if (profile.loadSession) {
+    if (profile.loadSession && !(profile.resume && q.preferResume)) {
       assert.ok(methods.includes('session/load'));
       assert.match(t4.reply, /\[history: 3\]/);
     } else if (profile.resume) {

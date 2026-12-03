@@ -55,7 +55,7 @@ import { children, connectHttpMcp, connectMcp, lines, mcpWords } from './fake-ac
 import { dumpConfig, providerOptions, turnError } from './fake-acp-dsh.mjs';
 import { withoutMomoContext } from '../e2e/fixtures/fake-control-text.mjs';
 import { heldNext, released } from '../e2e/fixtures/fake-turn-details.mjs';
-import { savedSession } from './fake-acp-state.mjs';
+import { savedSession, sessionAnswers } from './fake-acp-state.mjs';
 import { cardSteps } from './fake-acp-cards.mjs';
 
 const VERSION = '0.0.0-fake';
@@ -375,12 +375,7 @@ async function late(sessionId) {
   log({ kind: 'latePermit', outcome: res?.outcome ?? null });
 }
 
-/** What session/load and session/resume answer: the session's modes and config, as session/new does. */
-const reopened = (s) => ({
-  ...(PROFILE.modes ? { modes: { ...PROFILE.modes, currentModeId: s.mode } } : {}),
-  ...(PROFILE.configOptions ? { configOptions: configOptions(s) } : {}),
-});
-const configOptions = (s) => (PROFILE.configOptions ?? []).map((o) => ({ ...o, currentValue: s.config[o.id] }));
+const { configOptions, reopened } = sessionAnswers(PROFILE);
 const authed = () => isAuthed(PROFILE, STATE);
 
 const handlers = {
@@ -401,6 +396,8 @@ const handlers = {
   authenticate: () => authenticate(PROFILE, STATE),
   'session/new': async (p) => {
     if (!authed()) throw new RpcError(-32000, 'Authentication required');
+    // "<log>.hold-new" holds this session/new until "<log>.release": a test acts while it is in flight
+    if (heldNext(LOG, 'hold-new')) await released(LOG);
     const sessionId = `fake-acp-session-${randomUUID()}`;
     await openSession(sessionId, p);
     if (PROFILE.commands)
@@ -456,6 +453,13 @@ const handlers = {
     return reopened(await openSession(p.sessionId, p, old.history));
   },
   'session/prompt': (p) => prompt(p),
+  // opencode's own ACP extension: a message into the prompt that is running, never a second prompt
+  '_session/steering': ({ sessionId, prompt: blocks }) => {
+    const s = session(sessionId);
+    if (!s.running) return { outcome: 'promptRequired', reason: 'noRunningTurn' };
+    s.steers = [...(s.steers ?? []), textOf(blocks)];
+    return { outcome: 'injected' };
+  },
   'session/close': ({ sessionId }) => (sessions.delete(sessionId), {}),
 };
 

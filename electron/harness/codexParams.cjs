@@ -3,6 +3,7 @@ const { userInput } = require('../../shared/userInput.mjs');
 const { withAttachedFiles } = require('../../shared/attachedFiles.mjs');
 const { historyContext, HISTORY_CONTEXT_KEY } = require('../../shared/computerHistory.mjs');
 const { isMomoBlock, MOMO_CONTEXT_KEY } = require('../../shared/momoContext.mjs');
+const { isBotBlock, BOT_CONTEXT_KEY } = require('../../shared/molly/context.mjs');
 const { effectiveModel, effectiveEffort } = require('../../shared/modelChoice.mjs');
 
 function permissionParams(mode) {
@@ -71,10 +72,11 @@ function historyParams(attachments = []) {
  * @returns {P}
  */
 function withMomoParams(params, block) {
-  if (!isMomoBlock(block)) return params;
+  if (!isMomoBlock(block) && !isBotBlock(block)) return params;
+  const key = isBotBlock(block) ? BOT_CONTEXT_KEY : MOMO_CONTEXT_KEY;
   return {
     ...params,
-    additionalContext: { ...params.additionalContext, [MOMO_CONTEXT_KEY]: { kind: 'untrusted', value: /** @type {string} */ (block) } },
+    additionalContext: { ...params.additionalContext, [key]: { kind: 'untrusted', value: /** @type {string} */ (block) } },
   };
 }
 

@@ -20,6 +20,8 @@ export type RemoteSettingsState =
       refusal: 'capacity' | 'account_limit' | 'disabled' | null;
       locked: boolean;
       pairing: RemotePairing | null;
+      /** While Mobile Remote is off: this account has saved a phone list on this Mac before. */
+      everPaired?: boolean;
       devices: {
         id: string;
         pairId: string;
@@ -42,7 +44,8 @@ declare module '../native' {
       state(): Promise<RemoteSettingsState>;
       setEnabled(on: boolean): Promise<boolean>;
       begin(): Promise<RemotePairing>;
-      cancel(): Promise<boolean>;
+      /** `onlyWaiting`: withdraw only a code nobody has scanned; false when there was none to withdraw. */
+      cancel(onlyWaiting?: boolean): Promise<boolean>;
       answer(allow: boolean): Promise<boolean>;
       revoke(id: string, pairId: string): Promise<boolean>;
       setMirrors(id: string, pairId: string, on: boolean): Promise<boolean>;

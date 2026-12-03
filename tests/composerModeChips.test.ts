@@ -44,15 +44,19 @@ mockTsx(new URL('../src/components/composer/ComposerMenus.tsx', import.meta.url)
 });
 
 mockTsx(new URL('../src/components/composer/HostPermissionPicker.tsx', import.meta.url), {
-  HostPermissionPicker: () => el('i', { className: 'host-permission-picker' }),
+  HostPermissionPicker: ({ family }: { family: string }) => el('i', { className: 'host-permission-picker', 'data-family': family }),
+});
+mockTsx(new URL('../src/components/composer/HostAcpPermissionPicker.tsx', import.meta.url), {
+  HostAcpPermissionPicker: () => el('i', { className: 'host-acp-permission-picker' }),
 });
 
 let ownerHost: string | null = null;
+let remoteChatIds = ['t1'];
 installNative(
   fakeNative({
     host: {
       owner: async () => (ownerHost ? { hostId: ownerHost } : null),
-      remoteChats: async () => (ownerHost ? [{ chatId: 't1', hostId: ownerHost }] : []),
+      remoteChats: async () => (ownerHost ? remoteChatIds.map((chatId) => ({ chatId, hostId: ownerHost })) : []),
     },
   }),
 );
@@ -170,7 +174,7 @@ test('a new chat draws no host chip (the context bar’s Run on chip is its one 
   }
 });
 
-test('a machine first-tier chat has its Host permission picker; ACP keeps a locked chip', async () => {
+test('a machine first-tier chat has its Host permission picker; an ACP agent with no advertised modes keeps a locked chip', async () => {
   hostAllowed = true;
   resetHostChats();
   ownerHost = 'ssh:me@box';
@@ -201,6 +205,183 @@ test('a machine first-tier chat has its Host permission picker; ACP keeps a lock
     hostAllowed = false;
     ownerHost = null;
     liveMachines = [];
+  }
+});
+
+test('a machine chat follows its Host-reported agent after a switch and keeps its current agent while a switch is held', async () => {
+  const { useStore } = await import('../src/store/core.ts');
+  const { useSessions } = await import('../src/store/session/useSession.ts');
+  const { EMPTY_SESSION } = await import('../src/store/session/sessionState.ts');
+  hostAllowed = true;
+  ownerHost = 'ssh:me@box';
+  remoteChatIds = ['acp:opencode:1', 'acp:host-claude:1', 'claude:1'];
+  resetHostChats();
+  liveMachines = [{ id: 'ssh:me@box', name: 'box', status: 'online', note: '', agents: [] }];
+  const base = { goalMode: false, planMode: false, onClearGoal: () => {}, onClearPlan: () => {} };
+  try {
+    // started as ACP opencode, settled switch to Claude Code on the machine: must show Claude's permission picker, never "Set on box"
+    useStore.setState({ chatConfig: { 'acp:opencode:1': { hostAgent: 'claude' } } } as any);
+    let m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'acp:opencode:1', basic: 'opencode', harness: null }));
+    try {
+      assert.equal(m.host.querySelector('.host-mode-chip'), null);
+      assert.equal(m.host.querySelector('.host-permission-picker')?.getAttribute('data-family'), 'claude');
+    } finally {
+      await m.unmount();
+    }
+
+    // started as Claude Code on the machine, settled switch to ACP opencode: must show the locked chip
+    useStore.setState({ chatConfig: { 'acp:host-claude:1': { hostAgent: 'acp:opencode' } } } as any);
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'acp:host-claude:1', basic: 'host-claude', harness: null }));
+    try {
+      assert.equal(m.host.querySelector('.host-permission-picker'), null);
+      assert.equal($('.host-mode-chip', m.host).textContent, 'Set on box');
+    } finally {
+      await m.unmount();
+    }
+
+    // started as Claude Code on the machine, settled switch to Codex: picker targets Codex so saved picks match remotePicks
+    useStore.setState({ chatConfig: { 'acp:host-claude:1': { hostAgent: 'codex' } } } as any);
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'acp:host-claude:1', basic: 'host-claude', harness: null }));
+    try {
+      assert.equal(m.host.querySelector('.host-permission-picker')?.getAttribute('data-family'), 'codex');
+    } finally {
+      await m.unmount();
+    }
+
+    // held switch from host-claude to ACP opencode (useComposerHarness passes basic='opencode'): current agent is still Claude until send settles
+    useStore.setState({ chatConfig: {}, segments: { 'claude:1': [{ nativeId: 'claude:1', harness: 'claude' }] } } as any);
+    await act(async () =>
+      useSessions.setState({
+        sessions: {
+          'acp:host-claude:1': { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode' } } as any,
+          'acp:opencode:1': { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude' } } as any,
+          'claude:1': { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode' } } as any,
+        },
+        loaded: { 'acp:host-claude:1': true, 'acp:opencode:1': true, 'claude:1': true },
+      }),
+    );
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'acp:host-claude:1', basic: 'opencode', harness: null }));
+    try {
+      assert.equal(m.host.querySelector('.host-permission-picker')?.getAttribute('data-family'), 'claude');
+    } finally {
+      await m.unmount();
+    }
+
+    // held switch from ACP opencode to Claude: current agent is still opencode until the switch settles
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'acp:opencode:1', basic: null, harness: 'claude' }));
+    try {
+      assert.equal(m.host.querySelector('.host-permission-picker'), null);
+      assert.equal($('.host-mode-chip', m.host).textContent, 'Set on box');
+    } finally {
+      await m.unmount();
+    }
+
+    // continued local claude chat with a held switch to ACP opencode keeps Claude's picker until settled
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 'claude:1', basic: 'opencode', harness: null }));
+    try {
+      assert.equal(m.host.querySelector('.host-permission-picker')?.getAttribute('data-family'), 'claude');
+    } finally {
+      await m.unmount();
+    }
+
+    // a chat continued back to This Mac keeps its local agent on HostChip, ignoring stale hostAgent
+    ownerHost = null;
+    resetHostChats();
+    liveMachines = [
+      {
+        id: 'ssh:me@box',
+        name: 'box',
+        status: 'online',
+        note: '',
+        agents: [
+          { id: 'codex', state: 'ready' },
+          { id: 'gemini', state: 'missing' },
+        ],
+      },
+    ];
+    useStore.setState({ chatConfig: { t1: { hostAgent: 'acp:gemini' } }, segments: {} } as any);
+    m = await mount(createElement(ComposerModeChips, { ...base, threadId: 't1', basic: null, harness: 'codex' }));
+    try {
+      await click($('button.host-chip', m.host));
+      const boxRow = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((r) => r.textContent?.includes('box'))!;
+      assert.notEqual(boxRow.getAttribute('aria-disabled'), 'true', 'stale hostAgent (gemini) must not disable box where codex is ready');
+    } finally {
+      await m.unmount();
+    }
+  } finally {
+    hostAllowed = false;
+    ownerHost = null;
+    remoteChatIds = ['t1'];
+    resetHostChats();
+    liveMachines = [];
+    useStore.setState({ chatConfig: {}, segments: {} } as any);
+    await act(async () => useSessions.setState({ sessions: {}, loaded: {} }));
+  }
+});
+
+test('a machine ACP chat whose Host advertises permission anchors gets their menu; an agent it names no modes for keeps the chip', async () => {
+  hostAllowed = true;
+  resetHostChats();
+  ownerHost = 'ssh:me@box';
+  liveMachines = [
+    {
+      id: 'ssh:me@box',
+      name: 'box',
+      status: 'online',
+      note: '',
+      agents: [
+        { id: 'opencode', label: 'opencode', state: 'ready', reason: '', permissions: ['default', 'read-only', 'full-access'] },
+        { id: 'kimi', label: 'Kimi Code', state: 'ready', reason: '' },
+      ],
+    },
+  ];
+  const props = {
+    threadId: 't1',
+    harness: null,
+    goalMode: false,
+    planMode: false,
+    onClearGoal: () => {},
+    onClearPlan: () => {},
+  };
+  const { useStore } = await import('../src/store/core.ts');
+  try {
+    for (const [basic, acp] of [
+      ['opencode', 1],
+      ['kimi', 0],
+    ] as const) {
+      const m = await mount(createElement(ComposerModeChips, { ...props, basic }));
+      try {
+        assert.equal(m.host.querySelectorAll('.host-acp-permission-picker').length, acp, basic);
+        assert.equal(m.host.querySelectorAll('.host-mode-chip').length, 1 - acp, basic);
+      } finally {
+        await m.unmount();
+      }
+    }
+    // a chat the Host moved to another agent follows the current agent's row, not the one its id names
+    useStore.setState({ chatConfig: { t1: { hostAgent: 'opencode' } } } as any);
+    const switched = await mount(createElement(ComposerModeChips, { ...props, basic: 'kimi' }));
+    try {
+      assert.equal(switched.host.querySelectorAll('.host-acp-permission-picker').length, 1);
+    } finally {
+      await switched.unmount();
+      useStore.setState({ chatConfig: {} });
+    }
+    // a new chat on the machine, on the agent the machine's readiness picks, offers the same anchors
+    useStore.setState({ newChatProjectId: null, newChatCwd: null, newChatHost: { id: 'ssh:me@box', name: 'box', path: '/srv/app' } });
+    agentChoice = { want: 'opencode', choice: { harness: 'opencode' } };
+    const draft = await mount(createElement(ComposerModeChips, { ...props, threadId: null, basic: null, harness: null }));
+    try {
+      assert.equal(draft.host.querySelectorAll('.host-acp-permission-picker').length, 1);
+      assert.equal(draft.host.querySelectorAll('.host-mode-chip').length, 0);
+    } finally {
+      await draft.unmount();
+    }
+  } finally {
+    hostAllowed = false;
+    ownerHost = null;
+    liveMachines = [];
+    agentChoice = null;
+    useStore.setState({ newChatHost: null });
   }
 });
 

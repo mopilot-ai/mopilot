@@ -61,6 +61,9 @@ test('local opt-in, owner confirmation and revoke use the real settings handlers
   const savedRemote = live.remote;
   live.remote = undefined;
   assert.deepEqual(call('state', a).devices, []);
+  assert.equal(call('state', a).everPaired, false);
+  live.remote = { everPaired: true };
+  assert.equal(call('state', a).everPaired, true, 'what main knows of saved phones while off');
   live.remote = savedRemote;
   flag = false;
   await assert.rejects(call('setEnabled', a, true), /unavailable/);
@@ -125,4 +128,26 @@ test('local opt-in, owner confirmation and revoke use the real settings handlers
   assert.throws(() => call('state', a), /earlier page/);
   await call('setEnabled', b, false);
   assert.equal(await call('revoke', b, 'p', 'pair'), false);
+});
+
+test('cancel only while waiting: a code nobody scanned is withdrawn; a scan that has landed, or no code, is left alone', async () => {
+  const { createSettingsPairing } = require('../electron/remote/settingsPairing.cjs');
+  let cancelled = 0;
+  const pairing = { confirming: null as object | null, begin: async () => ({ qr: 'q', expiresAt: 1 }), cancel: () => void cancelled++ };
+  const settings = createSettingsPairing(() => pairing);
+  assert.equal(settings.cancel('a', true), false, 'nothing to withdraw');
+  await settings.begin('a');
+  // the hello is being read: the phone has scanned although the prompt is not up yet
+  pairing.confirming = {};
+  assert.equal(settings.cancel('a', true), false);
+  pairing.confirming = null;
+  assert.equal(settings.cancel('b', true), false, 'another window’s code');
+  const asked = settings.confirm({ device: { name: 'iPhone' }, safetyNumber: '1', signal: new AbortController().signal });
+  assert.equal(settings.cancel('a', true), false);
+  assert.equal(cancelled, 0);
+  settings.answer('a', false);
+  await asked;
+  settings.cancel('a');
+  await settings.begin('a');
+  assert.equal(settings.cancel('a', true), true);
 });

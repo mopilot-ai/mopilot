@@ -29,7 +29,7 @@ const codexList = async () => ({
     { model: 'gpt-flat' },
   ],
 });
-/** Claude Code's probe: opus offers low..max (default high), haiku none. */
+/** Claude Code's probe: opus offers low..max (and names no default among them), haiku none. */
 const claudeProbe = () => ({
   models: [
     { value: 'opus', displayName: 'Opus', supportedEffortLevels: ['low', 'medium', 'high', 'max'] },
@@ -81,7 +81,9 @@ test('a brain’s effort is checked against its harness’s live list', async ()
   const claude = (model: string, effort: string | null, account: string | null = null) =>
     brainEffort({ harness: 'claude', account, model, effort }, src);
   assert.equal(await claude('opus', 'max'), 'max');
-  assert.equal(await claude('opus', 'xhigh'), 'high');
+  // one opus doesn't offer: Claude Code names no default to fall back to, so none (it runs the model at its own)
+  assert.equal(await claude('opus', 'xhigh'), null);
+  assert.equal(await claude('opus', null), null);
   assert.equal(await claude('haiku', 'high'), null);
   // the login's own probe, and none yet
   const asked: unknown[] = [];
@@ -136,9 +138,10 @@ test('setBrain keeps the effort asked for where the model offers it, else the mo
   // applied now: the pin over a window's push, and the chat's own pick
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, 'max');
   assert.equal(w.brains.at(-1).effort, 'max');
-  // one opus doesn't offer: its default
+  // one opus doesn't offer: the model's default, and Claude Code names none, so no effort and no pin
   r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'xhigh' });
-  assert.equal(r.brain.effort, 'high');
+  assert.equal(r.brain.effort, null);
+  assert.equal(w.chats.records.get(chatId).meta.momoEffort, null);
   // a model change that names no effort keeps it where the new model offers it
   await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' });
   r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus' });

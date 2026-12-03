@@ -57,7 +57,7 @@ import { fetchRipgrep } from './fetch-vendor.mjs';
 import { autoRoutePackaging } from './auto-route/packaging.mjs';
 import { stripChromiumLocales } from './chromium-locales.mjs';
 import { notarizeApp, sleepSync } from './notary.mjs';
-import { SHIPPED, checkRuntimeDependencies, missingFromBuild } from './runtime-deps.mjs';
+import { LEFT_OUT, SHIPPED, checkRuntimeDependencies, missingFromBuild } from './runtime-deps.mjs';
 import {
   DESKTOP_IDENTITY as desktop,
   ENTITLEMENTS,
@@ -406,8 +406,8 @@ export async function packageApp(
       // type declarations and zod's TypeScript sources (its @zod/source export) are never loaded
       /\.d\.[cm]?ts$/,
       /^\/node_modules\/zod\/src(\/|$)/,
-      // The Agent SDK's bundled Claude Code binaries (~230 MB): MoPilot always runs the user's own `claude`.
-      /^\/node_modules\/@anthropic-ai\/claude-agent-sdk-(darwin|linux|win32)/,
+      // the Agent SDK's Claude Code binaries and ripgrep's platform packages (ripgrep ships from Resources, above)
+      ...LEFT_OUT,
       // each platform's tray icon stays on its own platform
       win ? /^\/electron\/trayTemplate(@2x)?\.png$/ : /^\/electron\/tray\.ico$/,
       // node-pty: only this platform and arch's prebuild is needed (no sources to rebuild from); Windows
@@ -427,8 +427,6 @@ export async function packageApp(
       // xlsx (MoMo's spreadsheets, electron/momo/xlsx.cjs) is loaded through require, which reads xlsx.js and its dist/cpexcel.js
       // only: the prebuilt browser bundles, the ES module copy, the worker and the CLI (~6.5 MB) stay out
       /^\/node_modules\/xlsx\/(dist\/(?!cpexcel\.js$)|bin(\/|$)|xlsx\.mjs$|xlsxworker\.js$|bower\.json$)/,
-      // ripgrep ships from Resources (above), not from these packages
-      /^\/node_modules\/@vscode\/ripgrep-/,
     ],
     ...(win
       ? {

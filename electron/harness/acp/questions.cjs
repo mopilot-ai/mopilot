@@ -3,6 +3,7 @@ const { noteIgnored } = require('../../ignored.cjs');
 const { randomUUID } = require('node:crypto');
 const { parseAcpForm, validateAcpAnswer } = require('../../../shared/acpForm.mjs');
 const { askedAnswers } = require('../../../shared/hostAsked.mjs');
+const { formAsked, formAskedAnswer } = require('../../../shared/acpAsked.mjs');
 const { RpcError } = require('./rpc.cjs');
 const { validId } = require('./incoming.cjs');
 const CANCELLED = { code: -32800, message: 'Question cancelled' };
@@ -13,6 +14,14 @@ function askedEncoding(asked, answer) {
   const answers = answer?.action === 'accept' ? askedAnswers(asked, answer.content) : null;
   if (!answers) throw new Error('Not an answer to these questions');
   return { action: 'accept', content: { answers } };
+}
+
+/** The answer to a choice-only form drawn as the question card: the card's answers by question, read back as the form's values, or the form's own typed answer. @param {any} form @param {any} answer */
+function formEncoding(form, answer) {
+  // the card's answers are an object by question; a choice form's own values are strings or lists, even a field named `answers`
+  const given = answer?.action === 'accept' ? answer.content?.answers : null;
+  const card = typeof given === 'object' && given !== null && !Array.isArray(given);
+  return validateAcpAnswer(form, card ? formAskedAnswer(form, answer) : answer);
 }
 
 class AcpQuestions {
@@ -47,10 +56,13 @@ class AcpQuestions {
     for (const entry of owned.filter((e) => e.view.status !== 'pending')) this.entries.delete(entry.view.id);
     if (owned.filter((e) => e.view.status === 'pending').length >= 24 || this.entries.size >= 128)
       throw new RpcError(-32800, 'Too many pending questions');
+    // a form that only asks choices (opencode's question tool) is drawn as the app's own question card
+    const asked = formAsked(form);
     const entry = {
       chat,
       context,
       view: {
+        ...(asked ? { asked, fromForm: true } : {}),
         id: randomUUID(),
         kind: 'question',
         status: 'pending',
@@ -99,7 +111,8 @@ class AcpQuestions {
           return { status: 'written' };
         },
       },
-      view: { ...view, harness: label, status: 'pending', error: null },
+      // a machine's question is settled by the machine's receipt (answered), never by this app's written
+      view: { ...view, harness: label, status: 'pending', error: null, fromForm: undefined },
     };
     this.entries.set(view.id, entry);
     if (!this.publish(entry)) this.entries.delete(view.id);
@@ -137,7 +150,11 @@ class AcpQuestions {
     }
     let encoded;
     try {
-      encoded = entry.view.asked?.length ? askedEncoding(entry.view.asked, answer) : validateAcpAnswer(entry.view.form, answer);
+      encoded = entry.view.fromForm
+        ? formEncoding(entry.view.form, answer)
+        : entry.view.asked?.length
+          ? askedEncoding(entry.view.asked, answer)
+          : validateAcpAnswer(entry.view.form, answer);
     } catch {
       return { status: 'pending', error: 'Check the required fields and allowed values.' };
     }

@@ -25,6 +25,8 @@ export type MobileSnapshot = {
   presence: PresenceMap;
   /** Set while the phone is bringing a computer back by itself: which one, how many tries failed, when the next starts. */
   reconnect: ReconnectState;
+  /** The phone is about to connect the last computer by itself (the app just opened or a pairing just finished): not yet a failure. */
+  resuming?: boolean;
   /** Messages typed for a chat that have not been accepted by the computer yet, oldest first. */
   outbox: QueuedSend[];
 };

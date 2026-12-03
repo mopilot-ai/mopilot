@@ -2,7 +2,7 @@
 
 # Third-party components
 
-The third-party components added with the multi-harness work and feature-owned notices, with the license each one carries. Versions and licenses of npm packages are read from `package-lock.json`; license texts come from the installed packages or the indicated upstream source. Earlier components such as React, Vite and Electron are not repeated here.
+The third-party components added with the multi-harness work and feature-owned notices, with the license each one carries. Versions and licenses of npm packages are read from `package-lock.json`; license texts come from the installed packages or the indicated upstream source. The shipped notices (build/THIRD_PARTY_NOTICES.md and, for the Host archive, host/THIRD_PARTY_NOTICES.md) list every npm package and Rust crate that ships, with their license texts; they are not repeated here.
 
 ## Added components
 
@@ -15,6 +15,7 @@ The third-party components added with the multi-harness work and feature-owned n
 | `@vscode/ripgrep` | 1.18.0 | MIT, Copyright (c) Microsoft Corporation (LICENSE in the package). The ripgrep program inside is BurntSushi/ripgrep, dual-licensed Unlicense or MIT at your option (COPYING in its repository) | File search in the app (bundled `rg`). | Only the platform package for the build (`@vscode/ripgrep-darwin-arm64`, `-darwin-x64`, `-win32-x64`), unpacked from the asar. The bundled binary reports ripgrep 15.0.0. | https://github.com/microsoft/vscode-ripgrep |
 | `node-pty` | 1.1.0 | MIT (LICENSE in the package holds the notices for pty.js and node-pty: Christopher Jeffrey, Daniel Imms, Microsoft Corporation) | The terminal panel runs on a local pty. | The prebuild for the build's platform and architecture, unpacked from the asar. The Windows build also carries the winpty files (MIT, Ryan Prichard, deps/winpty/LICENSE) and the ConPTY files node-pty bundles (conpty.dll, OpenConsole.exe); node-pty ships no separate license file for the ConPTY files, and Windows Terminal, where they come from, is MIT. | https://github.com/microsoft/node-pty |
 | `zod` | 4.6.7 | MIT (LICENSE in the package) | Schemas for MoPilot's tools in Claude sessions, and a peer dependency of the Agent SDK. | In the app (JavaScript). | https://github.com/colinhacks/zod |
+| `electron` | 44.7.0 | MIT (LICENSE in the package) | The app runtime. | The Electron runtime (with Chromium and Node.js, under their own licenses) that the app runs in. | https://github.com/electron/electron |
 | `@electron/fuses` | 2.1.3 | MIT (LICENSE in the package) | Turns Electron fuses off or on when the app is packaged (scripts/package.mjs, scripts/check-fuses.mjs). | Not shipped: a build-time dependency only. | https://github.com/electron/fuses |
 | `onnxruntime-node` | 1.24.3 | MIT, Copyright (c) Microsoft Corporation (the package declares MIT and ships no license file; the text is ONNX Runtime's, in docs/licenses/onnxruntime-LICENSE.txt) | Runs the Auto router's local BGE encoder and BERT intent head (electron/autoRoute/squilla). | The N-API binding and ONNX Runtime library for the build's platform and architecture only, unpacked from the asar; macOS x64 has no build, so Auto routing is unavailable there. | https://github.com/microsoft/onnxruntime |
 | `sucrase` | 3.35.1 | MIT | Parse standalone canvas TSX into JavaScript without executing it in MoPilot's renderer. | Lazy browser parser; authored JavaScript executes only in an opaque iframe. | https://github.com/alangpierce/sucrase |
@@ -158,8 +159,6 @@ Runtime dependencies of the core components and the feature-owned roots, from th
 | [`commander`](https://www.npmjs.com/package/commander) | 4.1.1 | MIT |
 | [`content-disposition`](https://www.npmjs.com/package/content-disposition) | 1.1.0 | MIT |
 | [`content-type`](https://www.npmjs.com/package/content-type) | 1.0.5 | MIT |
-| [`content-type`](https://www.npmjs.com/package/content-type) | 2.1.0 | MIT |
-| [`content-type`](https://www.npmjs.com/package/content-type) | 2.1.0 | MIT |
 | [`content-type`](https://www.npmjs.com/package/content-type) | 2.1.0 | MIT |
 | [`cookie`](https://www.npmjs.com/package/cookie) | 0.7.2 | MIT |
 | [`cookie-signature`](https://www.npmjs.com/package/cookie-signature) | 1.2.2 | MIT |

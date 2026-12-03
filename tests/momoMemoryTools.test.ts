@@ -15,7 +15,7 @@ const { injectSdkMcpServers } = require('../electron/capabilities/mcp/sdkMcp.cjs
 const { harnessOfSegment } = require('../electron/platform/segmentOwner.cjs');
 const { MemoryStore } = require('../electron/momo/memory.cjs');
 const { registerMemoryTools, DATA_NOTE } = require('../electron/momo/memoryTools.cjs');
-import { fakeSafe } from './support/momo-memory.ts';
+import { fakeSafe, untainted } from './support/momo-memory.ts';
 const dayKey = (ms: number) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -43,6 +43,7 @@ function setup(o: { store?: any; owner?: (ctx: any) => string | null } = {}) {
   registry.register({ name: 'other_tool', policy: 'observe', handler: () => 'other' });
   const gate = { allowed: true, momo: new Set(['momo-main', 'momo-pass']), pass: new Set(['momo-pass']) };
   const off = registerMemoryTools(registry, {
+    ...untainted,
     store,
     allowed: () => gate.allowed,
     isMomoChat: (id: string) => gate.momo.has(id),
@@ -253,7 +254,7 @@ test('without an owner rule no call runs: the default fails closed', async () =>
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'momo-tools-'));
   made.push(d);
   const store = new MemoryStore({ dir: d, safeStorage: fakeSafe(), isMomoChat: () => true });
-  registerMemoryTools(registry, { store, allowed: () => true, isMomoChat: () => true });
+  registerMemoryTools(registry, { store, allowed: () => true, isMomoChat: () => true, ...untainted });
   const r = await registry.invoke('momo-main', 'claude:s1', 'momo_memory_save', { text: 'x' });
   assert.deepEqual(r.error, { code: 'unavailable', message: "MoMo's memory is unavailable in this chat" });
   assert.deepEqual(store.list().facts, []);
@@ -271,9 +272,11 @@ test('a save that looks like a password, key or token is refused, whatever the m
     assert.deepEqual(r.error, { code: 'bad_args', message: "That looks like a password, key or token: MoMo doesn't keep secrets." }, text);
   }
   assert.deepEqual(store.list().facts, []);
-  // ordinary facts, an email address and a fact about a memory tag go in
-  for (const text of ['Prefers short replies', 'Email is du@example.com', 'Uses <momo-context> blocks in tests'])
+  // ordinary facts and a fact about a memory tag go in; an address needs a card, which this world cannot show
+  for (const text of ['Prefers short replies', 'Uses <momo-context> blocks in tests'])
     assert.equal((await call('momo_memory_save', { text })).ok, true, text);
+  assert.equal((await call('momo_memory_save', { text: 'Email is du@example.com' })).ok, false);
+  assert.equal(store.list().facts.length, 2);
 });
 
 test('the harness a segment key names', () => {

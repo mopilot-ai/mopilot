@@ -65,7 +65,6 @@ const NAMED: Record<string, { lines: number; why: string }> = {
     lines: 16,
     why: 'fixture data standing in for the home’s own words about its agents (dev switch and unit tests only; a real view brings its own names)',
   },
-  'src/components/composer/ComposerSlash.tsx': { lines: 2, why: 'ultracode is a Claude Code feature' },
   'src/components/composer/RunOnChip.tsx': {
     lines: 1,
     why: 'the Run on menu’s cloud environments are Codex Cloud’s, offered only when the new chat’s agent has them (cap `cloud`)',
@@ -110,6 +109,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
   },
   'src/components/pages/settings/Git.tsx': { lines: 1, why: "the Codex app's worktree folder, which its cleanup deletes worktrees from" },
   'src/components/panels/FindingAnnotation.tsx': { lines: 1, why: 'the name of the harness that wrote the review' },
+  'src/components/plugins/ReachStrip.tsx': { lines: 1, why: 'a plugin not added to Codex for lack of the answer about Codex' },
   'src/components/plugins/StorePage.tsx': { lines: 1, why: 'Codex installing for its own app' },
   'src/components/plugins/TrustDialog.tsx': { lines: 1, why: 'LSP configuration only reaches Claude Code' },
   'src/components/plugins/usePluginStore.ts': { lines: 1, why: "Codex's own installs" },
@@ -119,6 +119,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
   'src/harness/accountView.ts': { lines: 1, why: "each harness's own CLI login" },
   'shared/chromeApproval.mjs': { lines: 2, why: "Claude Code's own Claude in Chrome permission and how long it keeps it" },
   'src/harness/commands.ts': { lines: 6, why: "each harness's own slash commands and their labels" },
+  'src/harness/effortBar.ts': { lines: 1, why: "ultracode is Claude Code's session feature, named where the bar's blocked reason lives" },
   'src/harness/copy.ts': {
     lines: 12,
     why: 'copy keyed by harness: Codex init, the Codex config.toml note, voice, Remote Control and Cloud, Claude Code feedback and sandbox, the login a native dictation needs',
@@ -149,6 +150,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
   'src/lib/scheduleTask.ts': { lines: 10, why: 'the harness a task runs on, and the Codex app and Claude Desktop schedulers' },
   'src/lib/settingsNav.ts': { lines: 7, why: "each harness's settings page and the Codex config.toml note" },
   'src/lib/settingsSearch.ts': { lines: 3, why: "the titles of rows on a harness's own settings page, which search must find" },
+  'src/components/bots/BotAsks.tsx': { lines: 1, why: "which harness can keep a request chat apart, so a bot on another can't answer" },
   'electron/app/codexServer.cjs': { lines: 3, why: "paths of Codex's own binary, and the ChatGPT app that ships one" },
   'electron/app/identity.cjs': { lines: 1, why: "a Codex chat's usage-limit notification" },
   'electron/app/sessions.cjs': { lines: 2, why: "a Claude Code chat's usage-limit and goal notifications" },

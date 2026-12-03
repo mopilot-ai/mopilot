@@ -34,12 +34,14 @@ export function dividerText(from, to, modelLabel, mode, tokens, fromLabel = HARN
 }
 
 /**
- * The divider a settled switch leaves: an automatic usage-limit switch's names where the chat went on and how that
- * login is billed (`billing`), a return to a harness used before says so (`back`), else the ordinary one.
+ * The divider a settled switch leaves: an automatic switch's names why (`cause`, a usage limit when the fallback order
+ * names none), where the chat went on and how that login is billed (`billing`), a return to a harness used before says so
+ * (`back`), else the ordinary one.
  */
-export function switchDivider(fromLabel, toLabel, modelLabel, billing, back) {
-  if (typeof billing === 'string' && billing)
-    return `Usage limit reached. Continued on ${toLabel} (${billing})${modelLabel ? ` · ${modelLabel}` : ''}`;
+export function switchDivider(fromLabel, toLabel, modelLabel, billing, back, cause) {
+  const paid = typeof billing === 'string' && billing ? ` (${billing})` : '';
+  const why = typeof cause === 'string' && cause ? cause : paid && 'Usage limit reached';
+  if (why) return `${why}. Continued on ${toLabel}${paid}${modelLabel ? ` · ${modelLabel}` : ''}`;
   return back ? backDivider(toLabel) : dividerText(null, null, modelLabel, null, 0, fromLabel, toLabel);
 }
 
@@ -186,13 +188,15 @@ const indent = (text) => text.replace(/^/gm, '    ');
  */
 function compactionLine(t, user, fin) {
   const compacted = t.items.some((i) => i.type === 'contextCompaction');
-  if (fin || (user ? !COMPACT_COMMAND.test(user) : !compacted)) return null;
+  // an ACP harness that couldn't compact says why in a note of its own
+  const failure = t.items.find((i) => i.type === 'statusNote' && i.kind === 'compaction')?.text;
+  if (fin || (user ? !COMPACT_COMMAND.test(user) : !compacted && !failure)) return null;
   // a message sent while it ran is a request of its own, not the command's instructions
   if (t.items.filter((i) => i.type === 'userMessage').length > 1) return null;
   if (stepLines(t, false).some((l) => l !== COMPACTED_STEP)) return null;
   const ran = user ? `user ran ${prefixUnits(user.replace(/\s+/g, ' '), 160)}` : '';
   // a transcript that keeps no compaction record (Claude Code's, read back) only shows that the command ran
-  if (!compacted) return `(${ran} to compact the context)`;
+  if (!compacted) return failure ? `(${[ran, failure].filter(Boolean).join('; ')})` : `(${ran} to compact the context)`;
   const done =
     t.status === 'inProgress'
       ? 'context compaction still running'

@@ -236,6 +236,7 @@ test('the store touches only its own four files under its folder, and loads noth
     '../platform/encryptedStore.cjs',
     '../platform/fsutil.cjs',
     '../platform/ports/fs.cjs',
+    './memoryCheck.cjs',
     './memoryFacts.cjs',
     './memoryLog.cjs',
     'node:crypto',
@@ -243,5 +244,5 @@ test('the store touches only its own four files under its folder, and loads noth
     'node:path',
   ]);
   assert.deepEqual(requires('electron/momo/memoryFacts.cjs'), ['../../shared/textPrefix.mjs']);
-  assert.deepEqual(requires('electron/momo/memoryLog.cjs'), ['./memoryFacts.cjs']);
+  assert.deepEqual(requires('electron/momo/memoryLog.cjs'), ['./memoryCheck.cjs', './memoryFacts.cjs']);
 });

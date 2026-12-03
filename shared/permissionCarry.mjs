@@ -4,7 +4,7 @@
 /** The permission rows from safest to riskiest. */
 const LADDER = ['read-only', 'default', 'auto-review', 'full-access'];
 /** The short name the switch bar uses for each row. */
-const SHORT = { 'read-only': 'Read-only', default: 'Ask', 'auto-review': 'Approve for me', 'full-access': 'Full access' };
+export const SHORT = { 'read-only': 'Read-only', default: 'Ask', 'auto-review': 'Approve for me', 'full-access': 'Full access' };
 
 /**
  * The target's row for a chat that is at `permission`: the highest of `rows` that is not riskier, or null when none is that safe.
@@ -28,3 +28,9 @@ export function carryRow(permission, rows) {
  * @param {string} permission the chat's row @param {string} used the row it lands on @param {string} label the target's name
  */
 export const loweredNote = (permission, used, label) => `${SHORT[permission]} isn't on ${label}; using ${SHORT[used]}`;
+
+/**
+ * The line said when the chat's row is above what this machine allows.
+ * @param {string} permission the chat's row @param {string} max the machine's ceiling
+ */
+export const cappedNote = (permission, max) => `${SHORT[permission]} is above this machine's limit; using ${SHORT[max]}`;

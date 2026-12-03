@@ -1,5 +1,5 @@
 // A machine chat's Harness menu in the real renderer (#5072), against the fake `ssh` that serves the Host protocol (an unpackaged build's dev invite, MOPILOT_HOST_DEV=1): every row says its state once (badge, then a cause or a hint, then the action) and none is a dead end.
-// One app launch per machine state (the fake Host serves one state to every machine): a missing agent the Host installs (badge, hint, Install on box), one a Host too old to install (Update), one that cannot and is current (the vendor's command, Copy, Check again, Open terminal);
+// One app launch per machine state (the fake Host serves one state to every machine): a missing agent the Host installs (badge, hint, Install on box), only the missing agents a person runs among many the Host could install, one a Host too old to install (Update), one that cannot and is current (the vendor's command, Copy, Check again, Open terminal);
 // signed-out agents with and without a cause (the second line only with a cause); and the effort of a new chat on a Host that reports no default effort, a level and never the word Default. Each surface is shot in light and dark, and its visible text asserted.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -47,6 +47,14 @@ const AGENTS = {
     { id: 'gemini', detected: true, signedIn: false },
   ],
   effort: [claude],
+  // a Host that could install many agents the person does not run on This Mac: only Codex (a core agent) is listed, the rest are Settings' Install an agent (#6078)
+  many: [
+    claude,
+    missing('codex', { installable: true }),
+    missing('kilo', { installable: true }),
+    missing('cline', { installable: true }),
+    missing('grok', { installable: true }),
+  ],
 };
 
 const record = (agents: object[]) => ({
@@ -138,6 +146,15 @@ describeMachine(
   },
 );
 
+describeMachine('many', { userData: { 'host-registry.json': { version: 1, hosts: [record(AGENTS.many)] } } }, async (page, shoot) => {
+  await openHarnessList(page);
+  await expect(row(page, 'Codex').getByRole('menuitem', { name: 'Install on box' })).toBeVisible();
+  // the agents the Host could install that this Mac does not run are not rows of the menu
+  for (const label of ['Kilo Code', 'Cline', 'Grok']) await expect(row(page, label), `${label} is not listed`).toHaveCount(0);
+  await expect(page.locator('.hp-row')).toHaveCount(2);
+  await shoot('list');
+});
+
 describeMachine(
   'older',
   { userData: { 'host-registry.json': { version: 1, hosts: [record(AGENTS.older)] } } },
@@ -223,10 +240,11 @@ describeMachine(
 describeMachine('effort', { userData: { 'host-registry.json': { version: 1, hosts: [record(AGENTS.effort)] } } }, async (page, shoot) => {
   const button = modelButton(page);
   await expect(button.locator('.model-name')).toHaveText('Opus 5.5', { timeout: 45_000 });
-  // the Host reports no default effort: a level, the one This Mac's picker would show, never the word Default
+  // the Host reports no default effort: a level, by the shared rule for such a Host, never the word Default
   await expect(button.locator('.model-effort')).toHaveText('High');
   await button.click();
-  await expect(page.locator('.effort-name')).toHaveText('High');
-  await expect(page.locator('.effort-knob')).toHaveCount(1);
+  // the bar's thumb is on that level and names it
+  await expect(page.locator('.effort-thumb')).toHaveText('High');
+  await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'High');
   await shoot('effort');
 });

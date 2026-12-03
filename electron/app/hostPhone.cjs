@@ -233,6 +233,8 @@ function createHostPhone({
       return move({ ...req, lostHostConfirmed: false, carry: carried });
     },
     hostOf: (/** @type {string} */ chatId) => (allowed() ? ownership.get(chatId).hostId : LOCAL_HOST_ID),
+    /** Whether a chat runs on a machine, whatever the gate says. It names no machine: only so such a chat is never called this computer's. */
+    runsElsewhere: (/** @type {string} */ chatId) => ownership.get(chatId).hostId !== LOCAL_HOST_ID,
     /**
      * What a machine's row offers for an agent that is missing, signed out, or a Host that is old, for a phone: the same operations as the row's
      * buttons (install on the machine, sign in on the machine, update the Host), each refused first for a machine that is not listed or away.

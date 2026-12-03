@@ -298,3 +298,87 @@ test('an unread stack keeps the last one read while the base is unchanged; a new
   reads.push({ state: 'OPEN', events: [], baseRefName: 'b', parents: null });
   assert.deepEqual(await parents(), []);
 });
+
+test("the minute's poll stops reading a PR once it read it merged with nothing owed; a bind, Refresh or restart reads it", async () => {
+  const reads: string[] = [];
+  let state = 'OPEN';
+  const f = fixture({
+    load: () => [row('done'), { ...row('owed'), continuation: { when: 'merged', message: 'Release it.' } }, row('closed')],
+    read: async (_url: string, _comments: boolean, id: string) => (reads.push(id), pr(id === 'closed' ? 'CLOSED' : state, [])),
+  });
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['done', 'owed', 'closed'], 'an open PR is read each minute');
+  state = 'MERGED';
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['done', 'owed', 'closed']);
+  assert.equal(f.monitor.snapshot('done')!.message, 'PR merged');
+  // the owed follow-up started its turn: the row waits on that turn, and a closed PR may be reopened
+  assert.equal(f.delivered.length, 1);
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['owed', 'closed'], 'a merged PR with nothing owed is not read again');
+  assert.equal(f.monitor.snapshot('done')!.message, 'PR merged', 'it keeps what it showed');
+  // the follow-up's turn answered: nothing is owed on that merged PR any more
+  f.monitor.afterTurn('owed', true);
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['closed']);
+  // an explicit Refresh, and a bind that changes the row, read it
+  await f.monitor.refresh('done');
+  assert.deepEqual(reads, ['closed', 'done']);
+  f.monitor.configure('owed', { autoFix: false });
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['owed', 'closed']);
+  // a new process has read nothing yet: its first sweep reads every row once, and then each reads merged
+  const restarted = fixture({
+    load: () => f.saved(),
+    read: async (_u: string, _c: boolean, id: string) => (reads.push(id), pr('MERGED', [])),
+  });
+  reads.length = 0;
+  await restarted.monitor.tick();
+  await restarted.monitor.tick();
+  assert.deepEqual(reads, ['done', 'owed', 'closed']);
+});
+
+test('a merged PR with a delivery in flight or Merge when green set is still read', async () => {
+  const reads: string[] = [];
+  const f = fixture({
+    load: () => [row('claimed'), { ...row('pinned'), mergeWhenGreen: 'abc1234' }],
+    read: async (_url: string, _comments: boolean, id: string) => (reads.push(id), pr('MERGED', [])),
+  });
+  await f.monitor.tick();
+  // Merge when green turns off on a merged PR, after which the row has nothing owed
+  assert.equal(f.monitor.snapshot('pinned')!.mergeWhenGreen, null);
+  f.monitor.commit({ ...f.monitor.rows.get('claimed'), claim: 'uncertain' });
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['claimed']);
+  f.monitor.commit({ ...f.monitor.rows.get('claimed'), claim: null, wakePending: true });
+  reads.length = 0;
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['claimed']);
+});
+
+test('a merged PR whose last read failed is read again by the sweep, so the error clears itself', async () => {
+  let fail = false;
+  const reads: string[] = [];
+  const f = fixture({
+    load: () => [row('done')],
+    read: async (_url: string, _comments: boolean, id: string) => {
+      reads.push(id);
+      if (fail) throw new Error('offline');
+      return pr('MERGED', []);
+    },
+  });
+  await f.monitor.tick();
+  fail = true;
+  await f.monitor.refresh('done');
+  assert.equal(f.monitor.snapshot('done')!.error, 'offline');
+  fail = false;
+  await f.monitor.tick();
+  assert.equal(f.monitor.snapshot('done')!.error, null);
+  await f.monitor.tick();
+  assert.deepEqual(reads, ['done', 'done', 'done'], 'settled again once a read succeeded');
+});

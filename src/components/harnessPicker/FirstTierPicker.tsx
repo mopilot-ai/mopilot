@@ -4,12 +4,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useStore, toast } from '../../store/core';
 import { defaultHarness, pickNewChatHarness, chatFamily, newChatHarness } from '../../store/chats';
 import { navigate } from '../../store/panes';
-import { useSession } from '../../store/session/useSession';
+import { useSession, useSessionField } from '../../store/session/useSession';
+import { setUltracode } from '../../store/send';
 import { useChatCaps } from '../../store/session/useCaps';
 import { modelHeader } from '../../harness/modelHeader';
 import { COPY } from '../../harness/copy';
 import { effortLabel } from '../../lib/format';
 import { effortOnChip } from '../../harness/basicEffort';
+import { chatUltracode, firstTierBar, ULTRACODE_NAME, ultracodeOnChip } from '../../harness/effortBar';
 import { useEnabledHarnesses } from '../../lib/flags';
 import { HARNESS_LABEL, type HarnessId, type HarnessModel, type PendingSwitch } from '../../harness/types';
 import { firstTierOf } from '../../harness/family';
@@ -28,14 +30,13 @@ import { fastBillingNote, type Account } from '../../harness/accounts';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
 import { Check, ChevronDown, Sparkles, Zap } from '../ui/icons';
-import { EffortPanel } from './EffortPanel';
+import { AUTO_GLOBAL_HEAD, AUTO_GLOBAL_NOTE, AUTO_GLOBAL_ROW, AUTO_HARNESS_NOTE, EffortPanel } from './EffortPanel';
 import { PARTS } from '../harness/parts';
 import { BasicHarnessIcon, HarnessIcon } from './badges';
 import { BasicEffortPanel, BasicSwitch, useBasicView } from './BasicPanel';
 import { BasicFlyout, BasicHarnessRows, onIt, type BasicKind, type BasicModelPick } from './BasicHarnessRows';
 import { chooseBasicAutomatic, chooseBasicConfig } from '../../session/acpControls';
 import { isFirstTier, type HarnessKind } from '../../harness/adapter';
-import { TerminalRows } from '../terminalChat/TerminalRows';
 import { HarnessRow, AccountList, ModelList } from './rows';
 import { clearPendingSwitch } from './SwitchChip';
 import { applySwitch, switchModel } from './applySwitch';
@@ -73,6 +74,16 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   );
   // a new chat's draft keeps what is picked here over Settings' fixed default (session/newChatStart.ts)
   const select = (patch: Parameters<typeof composerSelect>[1]) => composerSelect(h, patch, threadId);
+  // Claude Code's ultracode is its session's: it has a place on the bar once the chat's own session says it has one
+  const ultracode = useSessionField(threadId, (s) => s.ultracode);
+  const bar = firstTierBar({
+    h,
+    efforts,
+    effort,
+    ultracode: chatUltracode(h, onHarness, threadId, ultracode),
+    select: (e) => select({ effort: e }),
+    setUltracode: (on) => void setUltracode(threadId!, on),
+  });
   const allowAutomatic = useStore((s) => !threadId || !s.momoModels?.[threadId]);
   // Auto (src/harness/autoRoute.ts): main picks each message's model and effort, or also its harness ('global')
   const autoMode = useAutoMode(threadId);
@@ -237,6 +248,8 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
         ) : (
           shownEffort && <span className="model-effort">{basic ? shownEffort : effortLabel(shownEffort)}</span>
         )}
+        {/* Claude Code's ultracode runs on top of the level, so the button names both */}
+        {ultracodeOnChip(h, !!autoMode, basic, !!bar.after?.on) && <span className="model-effort">{ULTRACODE_NAME}</span>}
         <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!basic || (!!caps.provider && !caps.provider.firstParty)} />
         <ChevronDown size={13} strokeWidth={2} className="model-chevron" />
       </button>
@@ -258,6 +271,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             id={basic}
             view={bv}
             auto={!!autoMode}
+            global={global}
             onBack={l1.toggle}
             titleRef={l1.ref}
             titleExpanded={l1.open}
@@ -266,23 +280,28 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
           <EffortPanel
             open={a.open && !l1.open}
             auto={!!autoMode}
-            efforts={autoMode ? [] : efforts}
+            efforts={autoMode ? [] : bar.levels}
             effort={autoMode ? null : effort}
-            noEffort={autoMode ? 'Auto picks the effort for each message' : ''}
-            onEffort={(e) => select({ effort: e })}
-            // only the effort, to the model's own default: the model and speed stay as chosen. Where Automatic is offered the
-            // reset is Automatic, which keeps following the model's default; MoMo's brain names a level
-            onReset={() => select({ effort: allowAutomatic ? null : (model?.defaultEffort ?? null) })}
+            noEffort={autoMode ? (global ? AUTO_GLOBAL_NOTE : AUTO_HARNESS_NOTE) : ''}
+            onEffort={bar.onEffort}
+            after={autoMode ? undefined : bar.after}
             automatic={!autoMode && allowAutomatic && effortAutomatic}
             onAutomatic={autoMode || !allowAutomatic ? undefined : () => select({ effort: null })}
             // the title row leads to the harness list, with each harness's models beside it
             onBack={l1.toggle}
             titleRef={l1.ref}
             titleExpanded={l1.open}
+            // in Auto the head names where it runs, not "Auto" again under a button that already says it
             model={
-              <>
-                <HarnessIcon h={h} size={12} /> {header}
-              </>
+              global ? (
+                <>
+                  <Sparkles size={12} /> {AUTO_GLOBAL_HEAD}
+                </>
+              ) : (
+                <>
+                  <HarnessIcon h={h} size={12} /> {autoMode ? HARNESS_LABEL[h] : header}
+                </>
+              )
             }
             lead={
               fastHidden ? undefined : (
@@ -340,8 +359,13 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
                 setAutoMode(threadId, 'global');
               }}
             >
+              {/* an icon and a line like the harness rows below, so it reads as Auto across harnesses, not a harness's own Auto */}
+              <span className="menu-icon hp-icon">
+                <Sparkles size={18} />
+              </span>
               <span className="menu-label">
                 <span className="menu-title">Auto</span>
+                <span className="menu-desc">{AUTO_GLOBAL_ROW}</span>
               </span>
               <span className="menu-check">{autoMode === 'global' ? <Check size={15} strokeWidth={2} /> : null}</span>
             </MenuRow>
@@ -365,8 +389,6 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             onPick={(b) => pickBasic(b, null)}
             rowRef={(kind, el) => (rows.current[kind] = el)}
           />
-          {/* a new chat only: an existing chat moves to its agent's terminal through the switch, not a new row */}
-          {!threadId && <TerminalRows onPicked={a.close} />}
           <div className="menu-sep" role="separator" />
           <MenuRow
             onClick={() => {

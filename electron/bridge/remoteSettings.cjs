@@ -4,7 +4,7 @@ module.exports = {
   state: invoke('remoteSettings:state'),
   setEnabled: invoke('remoteSettings:setEnabled', 1),
   begin: invoke('remoteSettings:begin'),
-  cancel: invoke('remoteSettings:cancel'),
+  cancel: invoke('remoteSettings:cancel', 1),
   answer: invoke('remoteSettings:answer', 1),
   revoke: invoke('remoteSettings:revoke', 2),
   setMirrors: invoke('remoteSettings:setMirrors', 3),

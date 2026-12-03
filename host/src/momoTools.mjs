@@ -92,7 +92,7 @@ export function registerMomoTools({ registry, home, sessions }) {
     return gate.run({ chatId, tool, args, origin }, run);
   });
   const offs = [
-    registerMemoryTools(registry, { store: lazy('memory'), allowed, isMomoChat: chats.isMomoChat, owner }),
+    registerMemoryTools(registry, { store: lazy('memory'), allowed, isMomoChat: chats.isMomoChat, owner, askedByGate: true }),
     registerNotesTool({ registry, home: /** @type {any} */ (home), owner }),
     registerAskTool({ registry, home: /** @type {any} */ (home), owner }),
     registerLoopTools(registry, {

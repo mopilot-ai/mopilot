@@ -12,8 +12,10 @@ export default ({ hostFs, audit }) => {
   };
   return {
     handlers: {
-      [GIT_COMMIT_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind) => need().commit(p, kind),
-      [GIT_DISCARD_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind) => need().discard(p, kind),
+      [GIT_COMMIT_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind, /** @type {any} */ who = undefined) =>
+        need().commit(p, who?.principal?.() ?? kind),
+      [GIT_DISCARD_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind, /** @type {any} */ who = undefined) =>
+        need().discard(p, who?.principal?.() ?? kind),
     },
   };
 };

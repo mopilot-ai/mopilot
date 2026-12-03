@@ -10,8 +10,7 @@ import { useHostMachines } from '../../lib/hostMachines';
 import { cloudSidebarAccount } from '../../lib/cloudSidebarAccount';
 import { repositoryCloudMatches, selectRepositoryDestination, type RepositoryDraft } from '../../store/repositoryDraft';
 import { machineFolderOf } from '../../lib/machineFolder';
-import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
-import { useHostPermission } from './useHostPermission';
+import { useHostPermission, useMachinePermissionFamily } from './useHostPermission';
 import { ProjectMenu } from './ProjectMenu';
 import { WorktreeChip } from './BranchPicker';
 import { WorkspaceChip, pickedWorkspace } from './WorkspaceChip';
@@ -237,20 +236,20 @@ export function FullAccessBanner({
   basic: string | null;
   threadId: string | null;
 }) {
+  const { machine, pending } = useChatMachine(threadId);
+  if (threadId && (machine || pending)) return <HostFullAccessBanner threadId={threadId} basic={basic} harness={harness} />;
   if (harness) return <FullAccessWarning harness={harness} threadId={threadId} />;
   return threadId && basic ? <BasicFullAccessBanner threadId={threadId} basic={basic} /> : null;
 }
 
 /** A basic harness's chat here warns while its session's mode is the one its quirks map onto Full access, as a first-tier chat does. */
 function BasicFullAccessBanner({ threadId, basic }: { threadId: string; basic: string }) {
-  const { machine, pending } = useChatMachine(threadId);
   // a switch to it (waiting or settling) runs on the row it carries; else the mode its own session reports, never state
   // the harness being left still holds (acp.key)
   const switching = useSessionField(threadId, (s) => !!switchTargetOf(s));
   const carried = usePendingPermission(threadId, basic)?.row ?? null;
   const own = useSessionField(threadId, (s) => (s.acp?.key && s.acp.key !== nativeOf(threadId) ? null : reportedPermission(s, true)));
   const mode = switching ? carried : own;
-  if (machine || pending) return <HostFullAccessBanner threadId={threadId} basic={basic} />;
   return (
     <FullAccessWarning
       threadId={threadId}
@@ -261,9 +260,9 @@ function BasicFullAccessBanner({ threadId, basic }: { threadId: string; basic: s
   );
 }
 
-function HostFullAccessBanner({ threadId, basic }: { threadId: string; basic: string }) {
+function HostFullAccessBanner({ threadId, basic, harness }: { threadId: string; basic: string | null; harness: HarnessId | null }) {
   const { machine } = useChatMachine(threadId);
-  const family = hostFamilyOfHarness(basic);
+  const family = useMachinePermissionFamily(threadId, { basic, harness });
   const mode = useHostPermission(threadId, family ?? 'claude', machine?.id ?? '');
   return machine && family ? (
     <FullAccessWarning threadId={threadId} hostMode={mode} text={fullAccessBannerText(family)} learnMore={permissionLearnMore(family)} />

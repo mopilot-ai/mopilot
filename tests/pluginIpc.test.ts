@@ -96,6 +96,8 @@ test('every plugins channel is handled', () => {
     'plugins:builtinList',
     'plugins:builtinSet',
     'plugins:catalog',
+    'plugins:codexConsent',
+    'plugins:codexConsentSet',
     'plugins:codexStates',
     'plugins:importNative',
     'plugins:install',
@@ -192,7 +194,7 @@ test('the registered default is the shared service, over the harnesses’ own fo
   const handlers = new Map<string, (...a: unknown[]) => unknown>();
   const deps = { handle: (ch: string, fn: (...a: unknown[]) => unknown) => handlers.set(ch, fn), broadcastAll: () => undefined };
   register({} as never, deps as never);
-  assert.equal(handlers.size, 16);
+  assert.equal(handlers.size, 18);
   // read-only: what the user's own Claude Code and Codex installed, and the mirror's states
   assert.ok(Array.isArray(await handlers.get('plugins:native')!()));
   assert.equal(typeof (await handlers.get('plugins:codexStates')!()), 'object');
@@ -255,8 +257,17 @@ test('the shared Codex mirror syncs when installs change, and a failed sync is r
   m.states = {
     'a@m': { codexId: 'a@mopilot-m', path: '/a', state: 'failed' },
     'b@m': { codexId: 'b@mopilot-m', path: '/b', state: 'installed' },
+    'c@m': { codexId: 'c@mopilot-m', path: '/c', state: 'waiting' },
+    'd@m': { codexId: 'd@mopilot-m', path: '/d', state: 'off' },
+    'e@m': { codexId: 'e@mopilot-m', path: '/e', state: 'removeFailed' },
   };
-  assert.deepEqual([...pluginDelivery().failedBy.get('codex')()], ['a@m']);
+  const saved = m.consent;
+  m.consent = { get: () => 'granted', set: () => undefined };
+  assert.deepEqual([...pluginDelivery().failedBy.get('codex')()], ['a@m', 'c@m', 'd@m']);
+  // after a no, one that couldn't be taken out is switched off per thread, so plugin_skills serves it too
+  m.consent = { get: () => 'declined', set: () => undefined };
+  assert.deepEqual([...pluginDelivery().failedBy.get('codex')()], ['a@m', 'c@m', 'd@m', 'e@m']);
+  m.consent = saved;
   m.states = states;
   assert.equal(m.enabled(), true, 'plugins.codex is on by default');
   clearIgnored();

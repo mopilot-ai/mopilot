@@ -1,5 +1,5 @@
 // Empty chat composers keep aligned heights across unequal pane widths, font sizes and harness families.
-// e2e-covers: src/components/composer/ContextRing.tsx src/styles/app/composer.css
+// e2e-covers: src/components/composer/ContextRing.tsx src/styles/app/composer.css src/styles/app/usage-ring.css
 import { test, expect } from './fixtures/app';
 import { sizeViewport } from './fixtures/window';
 import { controlsAreSeparate } from '../support/layoutBounds';
@@ -89,7 +89,19 @@ for (const fontSize of [14, 24]) {
       test.use({
         harnesses: family.harnesses,
         acp: family.acp,
-        seed: { uiState: { summaryOpen: false, prefs: { defaultHarness: family.defaultHarness, fontSize, zoomLevel: 0 } } },
+        seed: {
+          uiState: {
+            summaryOpen: false,
+            prefs: {
+              defaultHarness: family.defaultHarness,
+              fontSize,
+              zoomLevel: 0,
+              // Claude Code names no default effort, and its button names a level only once one is chosen: a chosen one, so the
+              // button carries the effort label this measures (Codex's shows its model's default)
+              ...(family.label === 'Claude Code' ? { claudeSelection: { model: null, effort: 'high', fast: false } } : {}),
+            },
+          },
+        },
       });
 
       test('narrowing and widening preserve height and reachable controls', async ({ page }, testInfo) => {

@@ -75,6 +75,7 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       codex: () => live.codex,
       claude: () => claude,
       claudeTurns: () => live.claudeTurns,
+      acpTurns: () => live.acpTurns,
       prefs: () => readState().prefs,
       keepsRunning: () => live.keepsRunning ?? null,
     });

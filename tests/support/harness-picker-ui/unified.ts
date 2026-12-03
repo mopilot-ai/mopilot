@@ -65,17 +65,18 @@ export function registerUnified() {
     assert.equal(btn.querySelector('.model-name')!.textContent, 'Big Pickle');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     await openPicker();
-    assert.equal($('.effort-name').textContent, 'Low');
+    assert.equal($('.effort-thumb').textContent, 'Low');
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.equal(sessionOf('c').pendingSwitch.config.effort, 'high');
     assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
-    // Automatic on the waiting switch: the panel says so, and the switch carries the harness's own level to the session
+    assert.equal($('.effort-thumb').textContent, 'High');
+    // Automatic on the waiting switch: the switch carries no effort, and the bar names the level it follows meanwhile
     await click($('.hp-effort-auto'));
     assert.equal(sessionOf('c').pendingSwitch.config.effort, null);
     assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
     assert.equal($('.hp-effort-auto').getAttribute('aria-pressed'), 'true');
-    assert.equal($('.effort-name').textContent, 'Automatic · Low');
+    assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     // the target's models are in its flyout, none checked: nothing is this chat's choice there yet
     await openHarnesses();
@@ -141,6 +142,10 @@ export function registerUnified() {
       assert.equal(btn.querySelector('.model-name')!.textContent, 'Auto');
       assert.ok(!btn.querySelector('.harness-icon'), 'no harness mark on the button');
       assert.ok(btn.querySelector('svg.lucide'), 'its own mark instead');
+      // its effort panel names no harness either, and says Auto picks the harness too
+      await openPicker();
+      assert.equal($('.effort-title')!.textContent!.trim(), 'All harnesses');
+      assert.equal($('.hp-no-effort')!.textContent, 'Auto picks the harness, model and effort for each message');
       await openHarnesses();
       // an account row is checked in its own right: it is not the harness or the model
       assert.equal($$('.menu-check svg').filter((x) => !x.closest('[data-account]')).length, 1);

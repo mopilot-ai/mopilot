@@ -67,16 +67,29 @@ export const awayFromMac = (state: MobileSnapshot) =>
 const CONNECTED: MacLink = { pairId: null, name: 'Computer', state: 'connected', online: true, chip: 'Computer', word: 'Connected' };
 const MacLinkContext = createContext<MacLink>(CONNECTED);
 
-type Machines = { machines: Machine[] | null; want: () => () => void };
-const NONE: Machines = { machines: null, want: () => () => undefined };
+type Machines = {
+  machines: Machine[] | null;
+  /** The connected Mac was asked and has not answered yet, within `MACHINES_WAIT_MS`: `machines` says nothing about Hosts then. */
+  pending: boolean;
+  /** The Mac has answered for this connection (an answer of no Hosts counts). */
+  answered: boolean;
+  want: () => () => void;
+};
+const NONE: Machines = { machines: null, pending: false, answered: false, want: () => () => undefined };
 const MachinesContext = createContext<Machines>(NONE);
+
+/** How long a screen waits for the Mac's machines before it goes on without them (a slow Mac must not hold up a chat on itself). */
+export const MACHINES_WAIT_MS = 4000;
 
 /**
  * The Mac's machines while it is connected and some screen shows them; null otherwise, and on a Mac without Host access.
  * Nothing is asked of the Mac until a screen calls useMachines(), and a new connection reads them again.
  */
 function useFollowedMachines(runtime: MobileRuntime | undefined, state: MobileSnapshot): Machines {
-  const [machines, setMachines] = useState<Machine[] | null>(null);
+  // the Mac's answer for one connection; null is an answer too (nothing to show), no answer yet is `answer === null`
+  const [answer, setAnswer] = useState<{ for: string; list: Machine[] | null } | null>(null);
+  // the connection whose wait ran out
+  const [gaveUp, setGaveUp] = useState<string | null>(null);
   const [wanted, setWanted] = useState(0);
   const want = useCallback(() => {
     setWanted((n) => n + 1);
@@ -85,16 +98,24 @@ function useFollowedMachines(runtime: MobileRuntime | undefined, state: MobileSn
   const connected = state.phase === 'online' ? `${state.generation}:${state.selectedPair}` : null;
   const shown = wanted > 0;
   useEffect(() => {
-    setMachines(null);
+    setAnswer(null);
     if (!runtime || !connected || !shown) return;
-    return followMachines(runtime, setMachines);
+    const timer = setTimeout(() => setGaveUp(connected), MACHINES_WAIT_MS);
+    const stop = followMachines(runtime, (list) => (clearTimeout(timer), setAnswer({ for: connected, list })));
+    return () => (clearTimeout(timer), stop());
   }, [runtime, connected, shown]);
+  const answered = !!connected && answer?.for === connected;
+  const pending = !!runtime && !!connected && !answered && gaveUp !== connected;
+  const machines = answer?.list ?? null;
   // the phone's own paths join the Mac's list: they stay when the Mac is away (X3)
   const direct = useDirect(runtime);
   // the one fact the phone cannot read from its own path: which machines the Mac reaches now, so a Host that does not answer while the Mac reaches it is enrolled again (#4721)
   const macSays = direct?.macSays;
   useEffect(() => macSays?.((machines ?? []).filter((m) => m.status === 'online').map((m) => m.id)), [macSays, machines]);
-  return useMemo(() => ({ machines: direct ? withDirect(machines, direct.facts) : machines, want }), [machines, want, direct]);
+  return useMemo(
+    () => ({ machines: direct ? withDirect(machines, direct.facts) : machines, pending, answered, want }),
+    [machines, pending, answered, want, direct],
+  );
 }
 
 /** Set once by the app from its snapshot; every row, header, transcript note and approval card below reads the same link and machines. */
@@ -119,4 +140,10 @@ export function useMachines() {
   const { machines, want } = useContext(MachinesContext);
   useEffect(() => want(), [want]);
   return machines;
+}
+
+/** Whether the connected Mac's machines are still awaited (within the wait) and whether it has answered; a screen waits quietly, never says "none" or "offline" for what it was not told. */
+export function useMachinesState() {
+  const { pending, answered } = useContext(MachinesContext);
+  return { pending, answered };
 }

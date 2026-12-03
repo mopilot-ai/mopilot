@@ -83,6 +83,7 @@ mockTsx(new URL('../src/components/ui/icons.tsx', import.meta.url), { AlertTrian
 for (const [file, name] of [
   ['composer/Composer', 'Composer'],
   ['thread/PrMonitorAlerts', 'PrMonitorAlerts'],
+  ['thread/FallbackBanner', 'FallbackBanner'],
   ['thread/NeedsYouStrip', 'NeedsYouStrip'],
   ['thread/AcpQuestions', 'AcpQuestions'],
   ['thread/Approvals', 'Approvals'],
@@ -91,6 +92,7 @@ for (const [file, name] of [
   ['tasks/TaskPolling', 'TaskPolling'],
   ['thread/WorkingIn', 'WorkingInStack'],
   ['browser/ClaudeInChromeNote', 'ClaudeInChromeNote'],
+  ['harness/codex/PluginConsent', 'CodexConsentNotice'],
   ['thread/DockedQuestions', 'DockedQuestions'],
 ])
   mockTsx(new URL(`../src/components/${file}.tsx`, import.meta.url), {

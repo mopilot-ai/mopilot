@@ -404,11 +404,15 @@ test('gate: failed goal pauses are recorded with what was being paused', async (
   const { clearIgnored, recentIgnored } = require('../electron/ignored.cjs');
   clearIgnored();
   const g = new ExitGate({
-    collect: async () => sum(),
+    collect: async () => ({
+      ...sum(),
+      goals: [...sum().goals, { chatId: 'a1', kind: 'acp:opencode' }, { chatId: 'u1' }],
+    }),
     confirmClose: () => 'never',
     confirm: async () => true,
     pauseCodex: () => Promise.reject(new Error('app-server gone')),
     pauseClaude: () => Promise.reject(new Error('CLI gone')),
+    pauseAcp: () => Promise.reject(new Error('ACP gone')),
   });
   assert.equal(await g.request('quit'), true);
   assert.deepEqual(
@@ -416,6 +420,47 @@ test('gate: failed goal pauses are recorded with what was being paused', async (
     [
       ['pause the Codex goals before quitting', 'app-server gone'],
       ['pause the Claude goals before quitting', 'CLI gone'],
+      ['pause the ACP goals before quitting', 'ACP gone'],
     ],
   );
+});
+
+test('createExitGate: pauses ACP goals via acpTurns.goalAction and isolates per-chat failures or missing adapter', async () => {
+  const { clearIgnored, recentIgnored } = require('../electron/ignored.cjs');
+  clearIgnored();
+  const paused: string[] = [];
+  const makeSessions = (ids: string[]) => ({
+    all: () => ids,
+    get: () => ({ turn: 'idle', goal: { status: 'active', objective: 'x' } }),
+  });
+  const gate = createExitGate({
+    sessions: () => makeSessions(['a1', 'a2']),
+    controller: () => ({ ref: () => ({ kind: 'acp:opencode' }) }),
+    codex: () => null,
+    claude: () => null,
+    acpTurns: () => ({
+      goalAction: (chatId: string, action: string) => {
+        if (chatId === 'a1') throw new Error('acp chat gone');
+        paused.push(`${chatId}:${action}`);
+        return Promise.resolve();
+      },
+    }),
+    prefs: () => ({ confirmClose: 'never' }),
+  });
+  assert.equal(await gate.request('quit'), true);
+  assert.deepEqual(paused, ['a2:pause']);
+  assert.deepEqual(
+    recentIgnored().map((e: any) => [e.context, e.message]),
+    [['pause an ACP goal before quitting', 'acp chat gone']],
+  );
+
+  // Missing acpTurns adapter still lets exit through cleanly
+  const noAdapter = createExitGate({
+    sessions: () => makeSessions(['a1']),
+    controller: () => ({ ref: () => ({ kind: 'acp:opencode' }) }),
+    codex: () => null,
+    claude: () => null,
+    prefs: () => ({ confirmClose: 'never' }),
+  });
+  assert.equal(await noAdapter.request('quit'), true);
 });

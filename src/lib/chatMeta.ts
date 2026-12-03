@@ -4,9 +4,17 @@
 import { recordValue, setRecordValue } from '../../shared/recordProperties.mjs';
 import { isJsonRecord } from '../../shared/jsonRecord.mjs';
 import { isMomoMeta, momoModelOf } from '../../shared/momoChat.mjs';
+import { isBotMeta, botOfMeta } from '../../shared/molly/chat.mjs';
+import type { FallbackRecord } from '../../shared/fallbackChain.mjs';
 import type { Segment } from '../../shared/model/harness';
 import type { AuthoredInput } from './authoredInput';
 
+declare module '../../shared/model/window' {
+  interface AppState {
+    /** chat id -> where its fallback order moved it (chat meta fallback, main-owned) */
+    chatFallback: Record<string, FallbackRecord>;
+  }
+}
 export interface ChatMeta {
   /** A linked session's initial task title, written by main before announcement; native titles take precedence. */
   initialTitle?: string | null;
@@ -32,8 +40,16 @@ export interface ChatMeta {
   activeAt?: number | null;
   /** MoMo's own chat ('main' or 'previous'): main sets it, and no list of chats shows it (shared/momoChat.mjs) */
   momo?: string | null;
+  /** the bot whose chat this is: main sets it, and no list of chats shows it (shared/molly/chat.mjs) */
+  bot?: string | null;
+  /** the chat's place under that bot: 'home', 'side' or 'worker' */
+  botRole?: string | null;
+  /** the item number a worker chat is for */
+  botItem?: number | null;
   /** the Claude Code model a MoMo chat's brain names: main sets it, and every Claude turn of the chat runs on it (#2304) */
   momoModel?: string | null;
+  /** where the chat's fallback order moved it, and why: main sets it (electron/session/fallbackMoves.cjs) */
+  fallback?: FallbackRecord | null;
   /** how each input main sent that no human wrote is shown, by its client id (electron/session/authoredInput.cjs) */
   authored?: Record<string, AuthoredInput> | null;
 }
@@ -54,6 +70,8 @@ export interface ChatMaps {
   /** Initial task titles from main, never sent back by a window. */
   chatInitialTitles?: Record<string, string>;
   chatRewoundAt?: Record<string, number>;
+  /** Moves along the fallback order from main, never sent back by a window. */
+  chatFallback?: Record<string, FallbackRecord>;
   pinned: Record<string, boolean>;
   unread: Record<string, boolean>;
   worktreeOf: Record<string, string>;
@@ -67,6 +85,8 @@ export interface ChatMaps {
   chatForkOf?: Record<string, string>;
   /** MoMo's chats (meta.momo, lib/momoChats.ts): main writes it, so it is never sent back as a change */
   momoChats?: Record<string, string>;
+  /** the bots' chats (meta.bot, lib/botChats.ts): main writes it, so it is never sent back as a change */
+  botChats?: Record<string, string>;
   /** the Claude Code model each MoMo chat's brain names (meta.momoModel): main writes it, never sent back */
   momoModels?: Record<string, string>;
   /** inputs no human wrote (meta.authored, lib/authoredInput.ts): main writes it, so it is never sent back as a change */
@@ -102,6 +122,7 @@ const META_OF = {
 const empty = (): ChatMaps => ({
   chatInitialTitles: {},
   chatRewoundAt: {},
+  chatFallback: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
@@ -113,6 +134,7 @@ const empty = (): ChatMaps => ({
   navigationBookmarks: {},
   chatForkOf: {},
   momoChats: {},
+  botChats: {},
   momoModels: {},
   authoredInputs: {},
   segments: {},
@@ -142,6 +164,7 @@ function updateChatMaps(maps: ChatMaps, id: string, chat: ChatView | null, copy:
   const m = chat?.meta;
   put('chatInitialTitles', typeof m?.initialTitle === 'string' ? m.initialTitle.trim() || null : null);
   put('chatRewoundAt', typeof m?.rewoundAt === 'number' && Number.isFinite(m.rewoundAt) && m.rewoundAt > 0 ? m.rewoundAt : null);
+  put('chatFallback', m?.fallback);
   put('pinned', m?.pinned);
   put('unread', m?.unread);
   put('worktreeOf', m?.worktreeOf);
@@ -153,6 +176,7 @@ function updateChatMaps(maps: ChatMaps, id: string, chat: ChatView | null, copy:
   put('navigationBookmarks', Array.isArray(m?.navigationBookmarks) && m.navigationBookmarks.length ? m.navigationBookmarks : null);
   put('chatForkOf', typeof m?.forkOf === 'string' ? m.forkOf : null);
   put('momoChats', isMomoMeta(m) ? m!.momo : null);
+  put('botChats', isBotMeta(m) ? botOfMeta(m) : null);
   put('momoModels', momoModelOf(m));
   put('authoredInputs', m?.authored && typeof m.authored === 'object' && Object.keys(m.authored).length ? m.authored : null);
   put('segments', chat?.segments);

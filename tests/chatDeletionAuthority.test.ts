@@ -13,7 +13,6 @@ import { deferred } from './support/async-scenarios.ts';
 import { inertClockPort } from './support/ports/clock.ts';
 const seg = (kind = 'codex', nativeId = 'root') => ({ kind, nativeId });
 const rec = (id = 'root', segments = [seg()]) => ({ id, segments, meta: { archived: 1 }, schemaVersion: 2 });
-
 test('new chat stores admit ordinary writes before a deletion authority attaches', (t) => {
   // Constructor defaults are the subject; loading is replaced before construction, so no file is read.
   let loads = 0;
@@ -48,6 +47,7 @@ test('ChatDeletion gets the real Claude delete helper with inert dependencies; n
   };
   const factories: Record<string, unknown> = {
     './delete.cjs': { createDeleteSession },
+    './isolation.cjs': { apartSetters: () => ({}) },
     './linkedFork.cjs': { createLinkedClaudeFork: () => async () => ({}) },
     './forks.cjs': { createForks: () => ({ register: () => {}, claim: () => {} }) },
     './rename.cjs': { createRename: () => async () => {} },

@@ -448,6 +448,13 @@
   font-size: var(--fs-small);
   background: var(--surface-2);
 }
+.machine-busy {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  font-weight: 400;
+  color: var(--text-2);
+}
 .machine-badge.ok::before {
   content: '';
   display: inline-block;

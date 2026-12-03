@@ -40,7 +40,7 @@ import { environmentRepository } from '../../shared/sidebarRepository.mjs';
 import { TEXT_METHODS } from '../../shared/streamDelta.mjs';
 
 /**
- * A new terminal chat running `agent` (a terminal agent's row in the harness picker), in the draft's folder, project and
+ * A new terminal chat running `agent` (a terminal agent's row in the composer's + menu), in the draft's folder, project and
  * worktree: its agent starts now, and the user types to it in its terminal, so it takes no first message.
  */
 export function startTerminalChat(agent: string, label: string): Promise<string | null> {
@@ -124,8 +124,8 @@ export async function loadCloudTasks() {
 }
 
 /** Who hears of a message main took, with the harness it runs on (src/session/newChatStart.ts remembers it for new chats). */
-const sentListeners = new Set<(chatId: string, kind: HarnessKind) => void>();
-export function onMessageSent(listener: (chatId: string, kind: HarnessKind) => void): () => void {
+const sentListeners = new Set<(chatId: string, kind: HarnessKind, switchedConfig?: Record<string, unknown>) => void>();
+export function onMessageSent(listener: (chatId: string, kind: HarnessKind, switchedConfig?: Record<string, unknown>) => void): () => void {
   sentListeners.add(listener);
   return () => void sentListeners.delete(listener);
 }
@@ -192,6 +192,7 @@ export async function sendMessage(
   const early = idle && (ss.pendingSwitch || onMachine) ? crypto.randomUUID() : null;
   // the harness this message runs on, read before main takes the switch it carries
   const kind = ss.pendingSwitch?.harness ?? chatKind(chatId);
+  const switchedConfig = ss.pendingSwitch && ss.pendingSwitch.harness === kind ? ss.pendingSwitch.config : undefined;
   if (early) showEarlyTurn(chatId, early, buildInput(text, attachments));
   return chatProxy
     .send(
@@ -213,7 +214,7 @@ export async function sendMessage(
       // a Host's refusal is said by the queue row (with its fix), so it is not said again in a toast
       if (error && (!early || onMachine) && (receipt as { waitingFor?: string }).waitingFor !== 'hostRefused')
         toast(`Couldn't send: ${error}${error.includes('kept in the queue') ? '' : ' Your message is kept in the queue.'}`, 'error');
-      if (usedReceipt(receipt)) for (const listener of sentListeners) listener(chatId, kind);
+      if (usedReceipt(receipt)) for (const listener of sentListeners) listener(chatId, kind, switchedConfig);
       return true;
     })
     .catch((e) => {
@@ -379,7 +380,12 @@ function onGoalFailed(e: Extract<CodexItem, { kind: 'goalFailed' }>) {
 /** main settled a harness switch: the chat now runs on the target's model, with none of the previous harness's per-chat settings */
 function onSwitched(e: Extract<CodexItem, { kind: 'switched' }>) {
   if (e.fresh) runtime().markNewClaudeSession(e.key);
-  patchRuntime(e.chatId, (r) => ({ settings: { model: e.model, effort: null }, ...turnsAboveAfterSwitch(r, e.start) }));
+  patchRuntime(e.chatId, (r) => ({
+    settings: { model: e.model, effort: null },
+    ...turnsAboveAfterSwitch(r, e.start),
+    // a restart from an earlier message: the turns after the cut leave the chat
+    ...(e.restart !== undefined ? { turns: r.turns.slice(0, Math.max(0, e.restart - (r.turnsAbove ?? 0))) } : {}),
+  }));
   setLastModel(e.chatId, e.model);
 }
 
@@ -460,6 +466,8 @@ export function removeQueued(threadId: string, qid: string) {
 export function sendQueuedNow(threadId: string, qid: string) {
   return chatProxy.sendNow(threadId, qid);
 }
+export const moveQueued = (threadId: string, qid: string, beforeId: string | null) => chatProxy.moveQueued(threadId, qid, beforeId);
+export const pauseQueue = (threadId: string, paused: boolean) => chatProxy.pauseQueue(threadId, paused);
 
 /** Background tasks the chat's harness runs (only Claude reports them for now). */
 export const stopAllTasks = (threadId: string) =>

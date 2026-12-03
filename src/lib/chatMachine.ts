@@ -2,7 +2,8 @@
 import { useMemo } from 'react';
 import { machineOfChat, useHostChats } from './hostChats';
 import { useHostMachines, type HostMachineRow } from './hostMachines';
-import { agentOfKind, hostFamilyOfHarness } from '../../shared/host/chatIds.mjs';
+import { machineChatAgent } from '../../shared/host/permissions.mjs';
+import { hostFamilyOfHarness } from '../../shared/host/chatIds.mjs';
 import { machineFolderKey } from './machineFolder';
 
 /** The machine a chat runs on; `away` while it is offline; `row` is its entry in the registry (what the machine's own row in Settings says), absent for a machine that is not listed any more. */
@@ -57,8 +58,9 @@ export function usePullRequestFolder(threadId: string | null, cwd: string): stri
  * @param chatId the chat's id on this Mac (`acp:host-claude:<uuid>`) @param hostAgent the wire's harness id kept in the chat's config
  */
 export function movedOnMachine(chatId: string, hostAgent: string | null | undefined): boolean {
-  const agent = agentOfKind(hostAgent);
   const named = /^acp:([^:]+):/.exec(chatId)?.[1];
   // a chat that is no ACP chat names no agent a machine could have moved it from
-  return agent !== null && named !== undefined && agent !== (hostFamilyOfHarness(named) ?? named);
+  if (named === undefined) return false;
+  const agent = machineChatAgent({ hostAgent, ownBasic: named });
+  return agent !== null && agent !== (hostFamilyOfHarness(named) ?? named);
 }

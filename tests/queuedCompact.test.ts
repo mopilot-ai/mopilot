@@ -2,18 +2,14 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { mockSource, stubStore } from './support/stubs.ts';
+import { stubStore } from './support/stubs.ts';
+import './support/queue-tray-stubs.ts';
 import { render, one } from './support/shell-panels-kit.ts';
 import { createElement as h, act } from 'react';
 
 let turn = 'running';
 const queue = [{ id: 'compact', text: '/compact', attachments: [], opts: { compact: { args: '' } }, origin: null, queuedAt: 0 }];
 const calls: unknown[][] = [];
-mockSource('src/components/pages/settings/Connections.tsx', {
-  openSshTerminal: () => {
-    throw new Error('The compaction queue must not open a terminal.');
-  },
-});
 mock.module('../src/store/session/useSession.ts', {
   namedExports: { useSessionField: (_id: string, pick: any) => pick({ queue, turn }) },
 });

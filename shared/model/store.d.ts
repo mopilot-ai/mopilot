@@ -239,6 +239,10 @@ export interface Prefs {
   autoSwitchHarnessOnLimit: boolean;
   /** what an automatic harness choice may be billed on: subscriptions only (the default), or pay per use after them (shared/limitPolicy.mjs) */
   autoSwitchBilling: 'subscription' | 'subscriptionThenPaid';
+  /** a chat whose agent can't answer goes on along fallbackChain; off until switched on (Settings → General, flag shared.fallback.chain) */
+  fallbackOn: boolean;
+  /** the user's fallback order: up to three agents or logins (shared/fallbackChain.mjs) */
+  fallbackChain: { harness: string; account: string | null }[];
   projectlessFolder: string | null;
   openDestination: OpenApp;
   showInMenuBar: boolean;
@@ -281,6 +285,10 @@ export interface Prefs {
   folderNames: Record<string, string>;
   /** the folder the last chat started on each machine ran in, by machine id: picking the machine for a new chat starts there again */
   hostFolders: Record<string, string>;
+  /** the colour given to a connection, by Host machine id (`ssh:<destination>` for a saved ssh target): a token of shared/connectionColors.mjs */
+  connectionColors: Record<string, string>;
+  /** the identity file chosen for an ssh target, by its saved destination (Settings › Connections › SSH and Add a machine) */
+  sshIdentities: Record<string, string>;
   /** the agent, model and effort the last chat started on each machine used, by machine id: a new chat there starts on them while the machine still offers them */
   hostPicks: Record<string, { agent: string; model?: string; effort?: string | null }>;
   /** the last machine chosen in Run on for a new chat, or null for this computer */
@@ -326,7 +334,7 @@ export interface Prefs {
   projectSort: 'custom' | 'updated' | 'name';
   /** Discovered folder groups remain visible after their last chat is archived. */
   sidebarFolders: string[];
-  /** chats keep the order they were created in by default (`created`), as Claude Code's Date created; `updated` follows activity, `manual` follows drags */
+  /** chats follow their last activity by default (`updated`), as Claude Code's Last activity; `created` keeps creation order, `manual` follows drags */
   chatSort: 'updated' | 'created' | 'manual';
   sidebarWidth?: number;
   /** the width of MoMo's own rail in its shell (`momo.shell`), saved as the sidebar's is */

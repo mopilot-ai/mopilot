@@ -13,7 +13,7 @@ import { requestsOf } from '../../harness/approvalRequests';
 import { browserUseApproval, nativeAppApproval } from '../../harness/elicitation';
 import { chromeTool } from '../../harness/chromeApproval';
 import { QuestionCard } from './QuestionCard';
-import { agentOfKind, hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
+import { machinePermissionFamily } from '../../../shared/host/permissions.mjs';
 
 import { useSourceLabel, Card, NO_SOURCE } from './approvals/shared';
 import { HARNESS_LABEL } from '../../harness/types';
@@ -24,6 +24,7 @@ import { BrowserUseCard, ChromeToolApproval } from './approvals/browserCards';
 import { AcpPermission, ClaudeToolApproval } from './approvals/toolCards';
 import { MomoActionCard } from '../momo/MomoActionCard';
 import { MomoConnectCard } from '../momo/MomoConnectCard';
+import { ApprovalFolder } from './approvals/RunsOn';
 import { SessionStartApproval } from './approvals/SessionStartApproval';
 import { ConsentApproval } from './approvals/ConsentApproval';
 import { HostAskCard } from './approvals/HostAskCard';
@@ -60,7 +61,9 @@ export function Approvals({ threadId, cwd }: { threadId: string; cwd: string }) 
         </div>
       )}
       {req ? (
-        <ApprovalCard key={JSON.stringify([threadId, req.id])} req={req} cwd={cwd} threadId={threadId} more={total - 1} />
+        <ApprovalFolder.Provider value={cwd}>
+          <ApprovalCard key={JSON.stringify([threadId, req.id])} req={req} cwd={cwd} threadId={threadId} more={total - 1} />
+        </ApprovalFolder.Provider>
       ) : desktopCard ? (
         <DesktopAccessCard key={String(sage[0].id)} threadId={threadId} id={String(sage[0].id)} params={sageParams!} />
       ) : sageParams?.kind === 'devServer' || sageParams?.kind === 'terminalTab' ? (
@@ -99,10 +102,8 @@ export function Approvals({ threadId, cwd }: { threadId: string; cwd: string }) 
 }
 
 /** The agent a chat on a machine runs, when it is Claude Code or Codex: the one its Host said after a switch, else the one its id names (`acp:host-claude:<uuid>`). Its approvals are drawn like This Mac's; a basic agent's keep their own. */
-const hostCardFamily = (threadId: string, said: unknown): 'claude' | 'codex' | null => {
-  const family = agentOfKind(said) ?? hostFamilyOfHarness(/^acp:([^:]+):/.exec(threadId)?.[1] ?? '');
-  return family && ['claude', 'codex'].includes(family) ? (family as 'claude' | 'codex') : null;
-};
+const hostCardFamily = (threadId: string, said: unknown): 'claude' | 'codex' | null =>
+  machinePermissionFamily({ hostAgent: said, ownBasic: /^acp:([^:]+):/.exec(threadId)?.[1] ?? null });
 
 export function ApprovalCard({ req, cwd, threadId, more }: { req: PendingRequest; cwd: string; threadId: string; more: number }) {
   const sourced = useSourceLabel(threadId, req.params, req.sourceHarness);

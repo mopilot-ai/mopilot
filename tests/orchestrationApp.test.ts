@@ -136,6 +136,9 @@ test('trusted archive and detach IPC use the main lifecycle; arbitrary windows c
   f.orch.journal.change(
     (d: any) => (d.children.child = { parentId: 'top', name: 'child', title: 'Child', createdAt: 1, driven: [], lastReport: null }),
   );
+  // "Start now" is the app window's to ask, for a session that waits for usage
+  assert.throws(() => f.handlers.get('orchestration:child')({ sender: 'guest' }, 'child', 'startNow'), /Unknown app window/);
+  assert.throws(() => f.handlers.get('orchestration:child')({ sender: 'app' }, 'child', 'startNow'), /isn’t waiting for usage/);
   assert.equal((await f.handlers.get('orchestration:child')({ sender: 'app' }, 'child', 'detach')).detached, true);
   assert.throws(() => f.handlers.get('orchestration:archiveFamily')({ sender: 'guest' }, 'top', 'parent'), /Unknown app window/);
   f.live.archiveChat = (id: string) => {

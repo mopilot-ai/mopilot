@@ -96,10 +96,12 @@ export function reduceClaudeGoal(goal, e, ctx) {
       return fresh(ctx.chatId, e.condition, resumed ? goal.claude.limit : ctx.limit, ctx.now);
     }
     case 'check': {
-      if (goal && goal.status !== 'active') return undefined; // a round that ran while Sage was pausing it
+      // a goal stopped without a terminal reason is still armed in the CLI; a round that lands while paused/budgetLimited is ignored
+      const revive = goal?.status === 'stopped' && !goal.stopReason && goal.objective === e.condition;
+      if (goal && goal.status !== 'active' && !revive) return undefined;
       const g = goal ?? fresh(ctx.chatId, e.condition, ctx.limit, ctx.now);
       const c = g.claude ?? { iterations: 0, lastReason: null, limit: ctx.limit };
-      return { ...g, updatedAt: ctx.now, claude: { ...c, iterations: c.iterations + 1, lastReason: e.reason } };
+      return { ...g, status: 'active', updatedAt: ctx.now, claude: { ...c, iterations: c.iterations + 1, lastReason: e.reason } };
     }
     case 'active':
       if (goal && goal.objective === e.condition && goal.status === 'active') return undefined;
@@ -194,7 +196,7 @@ export function claudeGoalPausePlan(goal, running) {
   return [...(running ? [{ kind: 'interrupt' }] : []), { kind: 'send', text: '/goal clear' }];
 }
 
-const RESUMABLE = ['paused', 'budgetLimited', 'usageLimited', 'stopped'];
+const RESUMABLE = ['paused', 'budgetLimited', 'usageLimited', 'stopped', 'blocked'];
 export function canResumeClaudeGoal(goal) {
   return !!goal && RESUMABLE.includes(goal.status);
 }

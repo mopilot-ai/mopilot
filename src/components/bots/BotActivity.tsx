@@ -1,0 +1,62 @@
+// One bot's Activity: the waits it has promised (reminders, schedules, pull requests), requests from outside, its background runs (look around, tidy-up), and what happened on its items lately.
+import type { MollyBot, MollyRun, MollyWait } from '../../../shared/model/molly';
+import { whenText } from '../../../shared/molly/waits.mjs';
+import { Card, eventText, when } from './parts';
+import s from './bots.module.css';
+import { AskList } from './BotAsks';
+import { HeldRequests } from './BotHeld';
+
+const RUN_NAMES: Record<MollyRun['kind'], string> = { look: 'Look around', tidy: 'Memory tidy-up' };
+const RUN_STATUS: Record<MollyRun['status'], string> = { running: 'running', done: 'done', skipped: 'skipped', failed: 'failed' };
+
+/** What a wait is waiting for, in a few words. */
+function waitLabel(wait: MollyWait) {
+  if (wait.kind === 'pr') return `Pull request, until ${wait.dueAt ? whenText(wait.dueAt) : 'it changes'}`;
+  if (wait.kind === 'repeat') return `${wait.ref ?? 'Repeats'}, next ${wait.dueAt ? whenText(wait.dueAt) : 'soon'}`;
+  return wait.dueAt ? whenText(wait.dueAt) : 'A wait';
+}
+
+export function BotActivity({ bot }: { bot: MollyBot }) {
+  return (
+    <div className={s.column}>
+      {bot.waits.length ? (
+        <Card title="Upcoming" meta="What the bot promised to bring back">
+          {bot.waits.map((wait) => (
+            <p key={wait.id} className={s.meta}>
+              <strong>{waitLabel(wait)}</strong> · {wait.prompt}
+            </p>
+          ))}
+        </Card>
+      ) : null}
+      <HeldRequests held={bot.held} />
+      <AskList bot={bot} />
+      {bot.runs.length ? (
+        <Card title="Background runs" meta="Look around and memory tidy-up">
+          {bot.runs.map((run) => (
+            <p key={run.id} className={s.meta}>
+              <strong>{RUN_NAMES[run.kind]}</strong> · {RUN_STATUS[run.status]} · {when(run.startedAt)}
+              {run.note ? ` · ${run.note}` : ''}
+            </p>
+          ))}
+        </Card>
+      ) : null}
+      <Card title="Activity" meta={`${bot.activity.length} recent events`}>
+        {bot.activity.length === 0 ? (
+          <p className={s.empty}>Nothing yet. Work on its items appears here.</p>
+        ) : (
+          <ul className={s.events}>
+            {bot.activity.map((event) => (
+              <li key={`${event.number}:${event.id}`} className={s.event}>
+                <span className={`${s.cardTitle} ${s.eventTitle}`}>
+                  #{event.number} {event.title}
+                </span>
+                <span className={s.when}>{when(event.at)}</span>
+                <p className={s.meta}>{eventText(event)}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

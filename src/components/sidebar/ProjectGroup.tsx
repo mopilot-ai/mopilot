@@ -13,6 +13,7 @@ import { abbreviateHome } from '../../lib/paths';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor, Popover } from '../ui/Popover';
 import { ChevronRight, Circle, Settings2, SquarePen, Folder, Ellipsis, Archive, Pencil, FolderSearch, Monitor, Pin, X } from '../ui/icons';
 import { LocationMark } from '../ui/HostMark';
+import { connectionColorOf } from '../../../shared/connectionColors.mjs';
 import type { HostLocationKind } from '../../lib/hostLocation';
 import { cancelOnEscape, isEnter, onActivate } from '../../lib/focus';
 import { type ProjectGroupData, type ReorderChat, groupKey } from './projectGroups';
@@ -108,6 +109,9 @@ export function ProjectGroup({
   const location = group.machine && onMachineHint(group.machine.name);
   const headingLocation = sharedHostName ? onMachineHint(sharedHostName) : empty ? location : undefined;
   const kinds = group.locationKinds ?? [];
+  // a heading whose one mark stands for one machine takes that connection's colour; a mark of several places has none
+  const markedHost = headingLocation && kinds.length === 1 ? sharedHost || group.machine?.id : undefined;
+  const markColor = useStore((s) => (markedHost ? connectionColorOf(s.prefs, markedHost) : null));
   const marks = kinds.map((kind) => ({ kind, label: kinds.length === 1 && headingLocation ? headingLocation : LOCATION_LABELS[kind] }));
   const located = marks.length > 0;
   const rowName = located && group.hint ? `${group.name} · ${group.hint}` : group.name;
@@ -207,7 +211,7 @@ export function ProjectGroup({
           <span className="side-row-name project-row-name">
             {label}
             {headingMarks.map(({ kind, label }) => (
-              <LocationMark key={kind} kind={kind} label={label} size={16} />
+              <LocationMark key={kind} kind={kind} label={label} size={16} color={markColor} />
             ))}
             <ChevronRight className="project-disclosure" size={14} aria-hidden="true" />
           </span>
@@ -241,7 +245,11 @@ export function ProjectGroup({
       >
         <div className="project-card" onMouseEnter={enter} onMouseLeave={leave}>
           <div className="project-card-head">
-            {located ? headingMarks.map(({ kind }) => <LocationMark key={kind} kind={kind} />) : <Folder size={14} strokeWidth={1.7} />}
+            {located ? (
+              headingMarks.map(({ kind }) => <LocationMark key={kind} kind={kind} color={markColor} />)
+            ) : (
+              <Folder size={14} strokeWidth={1.7} />
+            )}
             <span className="project-card-name" title={located ? rowName : undefined}>
               {rowName}
             </span>

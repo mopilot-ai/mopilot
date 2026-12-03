@@ -231,11 +231,12 @@ export function registerContracts() {
 
   test('switch sheet: effort mapping, multiple agents, counts and missing choices', () => {
     assert.equal(plan.mapEffort(null, ['low', 'high'], 'high'), 'high');
-    assert.equal(plan.mapEffort('ultra', ['low', 'high'], null), 'low');
-    assert.equal(plan.mapEffort(null, ['low'], 'max'), 'low');
+    // a target that names no default leaves the effort unset: the harness decides
+    assert.equal(plan.mapEffort('ultra', ['low', 'high'], null), null);
+    assert.equal(plan.mapEffort(null, ['low'], 'max'), null);
     assert.equal(plan.mapEffort('weird', ['low', 'high'], 'high'), 'high');
-    assert.equal(plan.mapEffort('weird', ['low', 'high'], null), 'low');
-    assert.equal(plan.mapEffort('weird', ['low', 'high'], 'max'), 'low');
+    assert.equal(plan.mapEffort('weird', ['low', 'high'], null), null);
+    assert.equal(plan.mapEffort('weird', ['low', 'high'], 'max'), null);
     assert.equal(plan.mapEffort('max', ['low', 'high'], null), 'high');
     assert.equal(plan.mapEffort('low', ['ultra'], null), null);
     assert.equal(plan.multiAgentIsOn('codex', 'ultra', false), true);

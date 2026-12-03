@@ -131,10 +131,22 @@ test('a saved ssh target that is a Host machine is listed once; Open terminal mo
   assert.doesNotMatch(text(conns.host), /me@box/);
   assert.match(text(conns.host), /plain/);
   await click(button(conns.host, 'Connect'));
-  assert.equal(calls.filter((c) => c[0] === 'openPaneTab').at(-1)![2].command[1], 'plain');
+  assert.deepEqual(
+    calls
+      .filter((c) => c[0] === 'openPaneTab')
+      .at(-1)![2]
+      .command.slice(1),
+    ['--', 'plain'],
+  );
   await click(button(mine.host, 'More for me@box'));
   await click(button(mine.host, 'Open terminal'));
-  assert.equal(calls.filter((c) => c[0] === 'openPaneTab').at(-1)![2].command[1], 'me@box');
+  assert.deepEqual(
+    calls
+      .filter((c) => c[0] === 'openPaneTab')
+      .at(-1)![2]
+      .command.slice(1),
+    ['--', 'me@box'],
+  );
 });
 
 test('a Host machine row for a non-ssh id has no Open terminal', async (t) => {

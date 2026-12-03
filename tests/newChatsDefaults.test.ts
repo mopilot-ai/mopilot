@@ -243,18 +243,81 @@ test('Start new chats with: the last used, or always the default above with its 
   calls.length = 0;
   await change(selectOf('New chats use'), 'codex::mini');
   assert.deepEqual(calls, [['setNewChatDefault', 'codex', 'mini', 'high']]);
-  // a model with no default effort of its own: its first level
+  // a model with no default effort of its own: none is chosen for it, and the select says so rather than guess a level
   models.codex = [m('gpt', { isDefault: true, efforts: ['low', 'high'], defaultEffort: null })];
   await act(async () =>
     store.set((s: any) => ({ prefs: { ...s.prefs, newChatDefault: { harness: 'codex', model: 'gpt', effort: null } } })),
   );
-  assert.equal(selectOf('Thinking effort').value, 'low');
+  assert.equal(selectOf('Thinking effort').value, '');
+  assert.equal(text(selectOf('Thinking effort').selectedOptions[0]), 'Not set');
   // a model with no effort levels: no effort row
   models.codex = [m('gpt', { isDefault: true })];
   await act(async () =>
     store.set((s: any) => ({ prefs: { ...s.prefs, newChatDefault: { harness: 'codex', model: 'gpt', effort: null } } })),
   );
   assert.deepEqual(rows(), ['New chats use', 'Start new chats with']);
+  await r.unmount();
+  store.set({ prefs: {}, basicHarnesses: [] });
+});
+
+test('Thinking effort on a model that names no default (Claude Code): Not set until a level is fixed, and Not set again stores none; a model with a default offers only its levels', async () => {
+  const m = (id: string, p: any = {}) => ({ id, label: id.toUpperCase(), fast: false, ...p });
+  models = {
+    codex: [m('gpt', { isDefault: true, efforts: ['low', 'medium', 'high'], defaultEffort: 'medium' })],
+    claude: [m('opus', { isDefault: true, efforts: ['low', 'high', 'max'], defaultEffort: null })],
+  };
+  const fix = (harness: string, model: string, effort: string | null) =>
+    act(async () =>
+      store.set((s: any) => ({ prefs: { ...s.prefs, defaultHarness: harness, newChatDefault: { harness, model, effort } } })),
+    );
+  store.set({
+    prefs: { defaultHarness: 'claude', newChatStart: 'default', newChatDefault: { harness: 'claude', model: 'opus', effort: null } },
+    basicHarnesses: [],
+  });
+  const r = await mount(h(NewChatsGroup));
+  const effort = () =>
+    [...r.host.querySelectorAll('.row')].find((row) => text(row.querySelector('b')) === 'Thinking effort')!.querySelector('select')!;
+  const options = () => [...effort().querySelectorAll('option')].map((o) => `${o.value}=${o.textContent}`);
+  const change = (value: string) =>
+    act(async () => {
+      const el = effort();
+      el.value = value;
+      el.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+  // nothing fixed on a model that names no default: Not set is first, and it is the value
+  assert.deepEqual(options(), ['=Not set', 'low=Low', 'high=High', 'max=Max']);
+  assert.equal(effort().value, '');
+  // a level chosen is stored as that effort, and is then the value
+  calls.length = 0;
+  await change('max');
+  assert.deepEqual(calls, [['setNewChatDefault', 'claude', 'opus', 'max']]);
+  assert.equal(effort().value, 'max');
+  assert.equal(options()[0], '=Not set', 'Not set stays offered: it is the way back to no effort');
+  // Not set again stores no effort (null, not an empty string)
+  calls.length = 0;
+  await change('');
+  assert.deepEqual(calls, [['setNewChatDefault', 'claude', 'opus', null]]);
+  assert.equal(store.get().prefs.newChatDefault.effort, null);
+  assert.equal(effort().value, '');
+  // a fixed effort the model no longer lists reads as none chosen too
+  await fix('claude', 'opus', 'xhigh');
+  assert.equal(effort().value, '');
+  // a model with a default of its own (Codex): only its levels, on that default until one is fixed
+  await fix('codex', 'gpt', null);
+  assert.deepEqual(options(), ['low=Low', 'medium=Medium', 'high=High']);
+  assert.equal(effort().value, 'medium');
+  calls.length = 0;
+  await change('high');
+  assert.deepEqual(calls, [['setNewChatDefault', 'codex', 'gpt', 'high']]);
+  assert.equal(effort().value, 'high');
+  // a model whose reported default is not among its listed levels treats it as none chosen
+  models = {
+    codex: [m('gpt', { efforts: ['low', 'high'], defaultEffort: 'medium', isDefault: true })],
+    claude: models.claude,
+  };
+  await fix('codex', 'gpt', null);
+  assert.deepEqual(options(), ['=Not set', 'low=Low', 'high=High']);
+  assert.equal(effort().value, '');
   await r.unmount();
   store.set({ prefs: {}, basicHarnesses: [] });
 });

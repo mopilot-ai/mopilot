@@ -22,6 +22,7 @@ const { CodexAdapter, permissionParams } = require('../../electron/harness/codex
 const { AppServer } = require('../../electron/harness/codexProcess.cjs');
 const { IsolatedServer } = require('../../electron/harness/codexIsolatedServer.cjs');
 const { CodexLanes } = require('../../electron/harness/codexLanes.cjs');
+const { CodexThreadParents } = require('../../electron/capabilities/contract/codexParents.cjs');
 
 /** How long a positive `codex login status` is trusted: a send does not spawn the CLI each time. */
 const SIGNED_IN_TTL_MS = 60_000;
@@ -210,6 +211,8 @@ export function createCodexFamily({
     // where sage-mcp connects, known once the Host's tool socket is listening (check() opens it before any chat's first request)
     /** @type {string | null} */
     let toolSocket = null;
+    /** The thread that spawned each sub-agent thread: a sub-agent still running is its parent's work (codexParents.cjs). */
+    const parents = new CodexThreadParents();
     const codexTools = tools?.available
       ? createCodexTools({
           sessions: tools.sessions,
@@ -224,6 +227,7 @@ export function createCodexFamily({
     const adapter = new CodexAdapter({
       server: appServer,
       tools: codexTools,
+      parents,
       nativeOf: (/** @type {string} */ chatId) => controller().ref(chatId),
       chatOf: (/** @type {string} */ id) => controller().chatOf(id),
       state: ctx.state,
@@ -262,6 +266,7 @@ export function createCodexFamily({
         else if (e.kind === 'goal' && ctx.state.has(e.chatId)) ctx.state.patch(e.chatId, { goal: e.goal ?? null });
       },
       observe: (/** @type {any} */ msg) => {
+        parents.observe(msg);
         if (msg.id != null && msg.method) {
           const thread = msg.params?.threadId ?? msg.params?.conversationId;
           // a sub-agent's thread asks in the chat of the thread that spawned it (the controller's own rule for the app's cards)

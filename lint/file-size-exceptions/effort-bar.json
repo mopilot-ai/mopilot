@@ -1,0 +1,28 @@
+{
+  "exceptions": {
+    "tests/hostModelPicker.test.ts": {
+      "maxLines": 591,
+      "reason": "The machine picker's effort-bar and agent-resolution cases share its Host catalog fixture, fake native bridge, saved new-chat selection and mutable chat/segment state. The Ultra zone, the level and zone picks, the missing reset, and the switched and continued chats' chip agent are read from one fixture; a second mount would duplicate it and could stop exposing the picker's agent disagreeing with the chat's."
+    },
+    "tests/hostModelPickerLayout.test.ts": {
+      "maxLines": 501,
+      "reason": "The Host picker's one-line head and chip layout cases share one seeded machine and mount. The bar's thumb, the head's model line and the missing reset are asserted in the same layout sequence."
+    },
+    "tests/momoBrainChipUI.test.ts": {
+      "maxLines": 584,
+      "reason": "MoMo's brain chip cases share the chip's menu, brain fixture and native reply bridge. The effort bar's Automatic row, what the More row names with and without it, and its controls are read from that same menu sequence. Review this change at exactly 584 lines."
+    },
+    "tests/page-scheduled.test.ts": {
+      "maxLines": 839,
+      "reason": "The scheduled task dialog's model, effort and reasoning cases share one saved-task fixture and dialog walk. 'Not set' is read, changed and returned to in the same edit-and-save sequence as the effort it replaces."
+    },
+    "tests/composerSlash.test.ts": {
+      "maxLines": 644,
+      "reason": "The composer's / menu cases share one typed-menu fixture. Ultracode's row is toggled in the same sequence as the reasons that block it, which keeps the blocked and working rows one story."
+    },
+    "src/session/harness/select.ts": {
+      "maxLines": 505,
+      "reason": "The selection resolver keeps one precedence chain (pending switch, the chat's own pick, the harness defaults, the visible stops). Splitting it would scatter the order a chat's model, effort and Fast are decided in."
+    }
+  }
+}

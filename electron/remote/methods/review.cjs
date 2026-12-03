@@ -37,7 +37,7 @@ async function changedFiles(/** @type {any} */ svc, /** @type {string} */ cwd, /
     scope: p.scope,
     turn: async () => {
       const found = await review.turnDiff(p.chatId, p.turnId ?? null);
-      turn = found && { turnId: found.turnId, live: found.live };
+      turn = found?.turnId ? { turnId: found.turnId, live: found.live } : undefined;
       return found?.diff;
     },
   });

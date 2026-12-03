@@ -1,4 +1,5 @@
 // What a MoMo open loop is (#2139 P4, L4): a promise, date or to-do the user said in a MoMo main chat, kept with the user's own words as its quote and a confidence; how a memory pass's loop ops are checked (the quote must be in the user's own messages and in nothing else the chat holds: tool results, MoMo's replies, MoMo's own messages), and how a date the model read from those words becomes an absolute time in the user's time zone.
+const { hasHiddenText } = require('../../shared/momoCore/textChecks.mjs');
 
 /** What a loop is about. */
 const KINDS = Object.freeze(['promise', 'date', 'todo']);
@@ -176,8 +177,14 @@ function checkLoops(ops, { said, tz, open, looksSecret }) {
       dropped.push({ op, reason: 'not a loop' });
       continue;
     }
-    if (looksSecret(text) || looksSecret(quote)) {
+    const named = typeof o.event === 'string' ? o.event : '';
+    if (looksSecret(text) || looksSecret(quote) || looksSecret(named)) {
       dropped.push({ op, reason: 'looks like a secret' });
+      continue;
+    }
+    // a to-do reads like an order by nature, so only hidden characters are refused here besides secrets
+    if (hasHiddenText(text) || hasHiddenText(quote) || hasHiddenText(named)) {
+      dropped.push({ op, reason: 'holds hidden characters' });
       continue;
     }
     const line = quotedByUser(quote, said);

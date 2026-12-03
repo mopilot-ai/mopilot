@@ -12,7 +12,8 @@ function inFullAccess(host, chat) {
   return !!mode && anchorOf(host.quirksOf?.(chat.harness), mode) === 'full';
 }
 
-function requestPermission(host, chat, params) {
+/** @param {any} host @param {any} chat @param {any} params @param {{ withdrawn?: Promise<void> }} [context] */
+function requestPermission(host, chat, params, context) {
   const options = Array.isArray(params.options) ? params.options : [];
   // another chat's MoPilot tools are never reachable from this one: refused without a card (#2311, #2302)
   if (isForeignSageCall(params.toolCall, chat.serverName)) return refusal(options);
@@ -30,8 +31,8 @@ function requestPermission(host, chat, params) {
     return { outcome: { outcome: 'cancelled' } };
   }
   // Full access asks no one: an agent that still asks in its full mode (a safety check) is allowed once without a card. A mode
-  // switch (an agent's plan to accept, as claude-acp's ExitPlanMode) is the user's choice, never an approval Full access stands in for
-  if (params.toolCall?.kind !== 'switch_mode' && inFullAccess(host, chat)) {
+  // switch (an agent's plan to accept, as claude-acp's ExitPlanMode) or a question the agent asks (quirks.isQuestion) is the user's choice, never an approval Full access stands in for
+  if (params.toolCall?.kind !== 'switch_mode' && !host.quirksOf?.(chat.harness)?.isQuestion?.(params) && inFullAccess(host, chat)) {
     const o = allowOnce(options);
     if (o) return { outcome: { outcome: 'selected', optionId: o.optionId } };
   }
@@ -40,6 +41,12 @@ function requestPermission(host, chat, params) {
   void host.items.flush?.(chat.key); // the turn may wait here long: what it did so far goes to disk now
   return new Promise((resolve) => {
     host.perms.set(requestId, { key: chat.key, resolve });
+    // an agent that settled the ask itself takes its card back (opencode's own server, harness/opencode/native)
+    context?.withdrawn?.then(() => {
+      if (!host.perms.delete(requestId)) return;
+      resolve({ outcome: { outcome: 'cancelled' } });
+      host.emitEvent({ key: chat.key, kind: 'permissionCancelled', requestId });
+    });
     host.emitEvent({
       key: chat.key,
       kind: 'permission',
