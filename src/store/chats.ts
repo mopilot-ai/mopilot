@@ -18,6 +18,7 @@ import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, type HarnessFamily
 import { harnessKindOf } from '../harness/registry';
 import { terminalLabelOf } from '../harness/terminalLabels';
 import { segmentAliases } from '../../shared/segmentAlias.mjs';
+import { userAgents } from '../../shared/terminalAgents.mjs';
 import { get, set, setPrefs, toast, toastFailure, patchTurn } from './core';
 import { openMachines, openSettings } from './settingsLink';
 import { isMomoChat } from '../lib/momoChats';
@@ -201,8 +202,13 @@ export const newChatKind = (s: AppState = get()): HarnessKind => {
 };
 /** What the harness itself has turned off for a semantic (Codex's failed probes), for a harness picked by the caller. */
 export const harnessBlocked = (family: HarnessFamily, s: Semantic): string | null => HARNESS_BLOCKED[family](s);
-/** Something can run a chat: Codex, Claude Code or an admitted basic harness. */
-export const anyHarnessUsable = (s: AppState = get()) => codexUsable(s) || claudeUsable(s) || admittedBasics(s.basicHarnesses).length > 0;
+/**
+ * Something can run a chat: Codex, Claude Code, an admitted basic harness, or one of the user's own terminal agents
+ * (Settings → Harnesses → Terminal agents): a computer whose only agents run in a terminal is not held on the welcome
+ * page, where no terminal chat can be started.
+ */
+export const anyHarnessUsable = (s: AppState = get()) =>
+  codexUsable(s) || claudeUsable(s) || admittedBasics(s.basicHarnesses).length > 0 || userAgents(s.prefs.terminalAgents).length > 0;
 /** A harness that could still turn out usable is being looked for: Codex connecting, Claude detecting, a basic harness listed or probed. */
 export const harnessesChecking = (s: AppState = get()) =>
   s.conn === 'connecting' ||
