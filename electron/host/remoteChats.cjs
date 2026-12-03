@@ -153,8 +153,8 @@ function createRemoteChats({
     }
     // only a record that was applied is passed: a write that failed above leaves the cursor behind it, so the next read starts there (#5404)
     cursor.rev = rev;
-    // A recorded input settles its key even when the turn start was already drawn or the input has no text.
-    if (item?.t === 'user' && typeof item.messageKey === 'string') sent.seen(f.chatId, undefined, item.messageKey);
+    // A recorded input settles its key even when the turn start was already drawn or the input has no text; one recorded ahead of its turn stays in the chat's queue until that turn starts (turnStartPairs.mjs settles).
+    if (f.pairs.settles(item)) sent.seen(f.chatId, undefined, item.messageKey);
   }
 
   /** One event of the Host's stream at `rev`. @param {Follow} f @param {number} rev @param {any} ev @param {string | undefined} promotes @param {Set<number>} [quiet] @param {string | null} [openTurn] */
