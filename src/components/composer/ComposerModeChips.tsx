@@ -16,6 +16,8 @@ import { useHostMachines } from '../../lib/hostMachines';
 import { HostPermissionPicker } from './HostPermissionPicker';
 import { useHostAgentChoice } from '../../session/useHostAgentChoice';
 import { HostModeChip } from './HostModeChip';
+import { HostAcpPermissionPicker } from './HostAcpPermissionPicker';
+import { hostAcpPermissionRows } from '../../lib/hostAcpPermission';
 import { useMomoChat } from '../momo/useMomoChat';
 import { ModePicker, PermissionPicker } from './ComposerMenus';
 import { CircleX, Lightbulb, Target, X } from '../ui/icons';
@@ -81,6 +83,10 @@ export function ComposerModeChips({
   const choice = useHostAgentChoice();
   const draftAgent = choice?.choice?.harness ?? choice?.want;
   const remoteFamily = threadId ? (basic ? hostFamilyOfHarness(basic) : harness) : hostPermissionFamily(draftAgent ?? '');
+  // another agent's chat on a machine (opencode, …) gets the permission rows its own modes map onto (its quirks' permissionModes); an agent with none keeps the locked chip
+  const acpBasic = threadId ? basic : draftAgent && !hostPermissionFamily(draftAgent) ? draftAgent : null;
+  const acpPermissionModes = useStore((s) => (acpBasic ? s.basicHarnesses.find((h) => h.id === acpBasic)?.permissionModes : undefined));
+  const acpRows = acpBasic && !remoteFamily ? hostAcpPermissionRows(acpPermissionModes) : [];
   // a machine removed elsewhere (another window, the phone, an agent) takes a new chat's pick of it along
   const hostAllowed = useHostAccess();
   const hostAnswered = useHostAnswered();
@@ -146,6 +152,8 @@ export function ComposerModeChips({
       {momo || machinePending ? null : host ? (
         remoteFamily ? (
           <HostPermissionPicker threadId={threadId} family={remoteFamily} hostId={host.id} />
+        ) : acpBasic && acpRows.length > 1 ? (
+          <HostAcpPermissionPicker threadId={threadId} basic={acpBasic} hostId={host.id} rows={acpRows} />
         ) : (
           <HostModeChip machine={host.name} />
         )

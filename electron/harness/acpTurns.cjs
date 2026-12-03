@@ -42,6 +42,7 @@ class AcpTurns {
    * @param [o.toolsNote] (chatId) => string | null: what MoPilot's computer and browser tools reach
    *   (capabilities/contract/surfaceNote.cjs), sent ahead of a chat's first prompt in this app run (ACP has no system prompt)
    * @param [o.savedSettings] (chatId) => saved linked-chat configuration; ordinary chats keep their native settings
+   * @param [o.startPermission] (chatId) => the permission row a machine chat was started with, or null (a Host gives it, host/src/sessions.mjs)
    */
   constructor(o) {
     this.sendTo = o.send;
@@ -60,6 +61,8 @@ class AcpTurns {
     this.turnCheck = o.turnCheck ?? (() => () => undefined);
     this.toolsNote = o.toolsNote ?? (() => null);
     this.savedSettings = o.savedSettings ?? (() => null);
+    /** the permission row a machine chat was started with, for its first prompt */
+    this.startPermission = o.startPermission ?? (() => null);
     /** chats whose session was sent the tools note in this app run (a reloaded session has it in its history) */
     this.noted = new Set();
     /** an ACP harness can call tools with no prompt running: nobody is there to answer a card then (#1319 G11) */
@@ -112,6 +115,7 @@ class AcpTurns {
       assertInputCurrent(item);
       current();
       const permission = this.savedSettings(chatId)?.permission;
+      const startPermission = this.startPermission(chatId);
       const receipt = await this.sendTo(
         chatId,
         key,
@@ -122,6 +126,7 @@ class AcpTurns {
           ...(note ? { note } : {}),
           display: buildInput(text, attachments),
           ...(permission ? { initialPermission: permission } : {}),
+          ...(startPermission ? { startPermission } : {}),
           // a message sent with a model or effort (a scheduled task's run, Auto's pick) runs on them, and what an earlier
           // Auto turn left on the session goes back to the chat's own (acp/initialConfig.cjs)
           ...(opts.model || opts.effort || opts.autoRestore

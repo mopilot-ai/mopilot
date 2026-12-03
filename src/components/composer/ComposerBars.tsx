@@ -12,6 +12,8 @@ import { repositoryCloudMatches, selectRepositoryDestination, type RepositoryDra
 import { machineFolderOf } from '../../lib/machineFolder';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
 import { useHostPermission } from './useHostPermission';
+import { useHostAcpPermission } from './HostAcpPermissionPicker';
+import { hostAcpPermissionRows } from '../../lib/hostAcpPermission';
 import { ProjectMenu } from './ProjectMenu';
 import { WorktreeChip } from './BranchPicker';
 import { WorkspaceChip, pickedWorkspace } from './WorkspaceChip';
@@ -265,6 +267,18 @@ function HostFullAccessBanner({ threadId, basic }: { threadId: string; basic: st
   const { machine } = useChatMachine(threadId);
   const family = hostFamilyOfHarness(basic);
   const mode = useHostPermission(threadId, family ?? 'claude', machine?.id ?? '');
+  // another agent's chat on a machine warns while its pick is Full access (HostAcpPermissionPicker.tsx)
+  const acpModes = useStore((s) => s.basicHarnesses.find((h) => h.id === basic)?.permissionModes);
+  const acpMode = useHostAcpPermission(threadId, machine?.id ?? '', basic, hostAcpPermissionRows(acpModes));
+  if (machine && !family)
+    return (
+      <FullAccessWarning
+        threadId={threadId}
+        hostMode={acpMode}
+        text={fullAccessBannerText(null, basicLabel(basic))}
+        learnMore={harnessInfo(`acp:${basic}`)?.docsUrl}
+      />
+    );
   return machine && family ? (
     <FullAccessWarning threadId={threadId} hostMode={mode} text={fullAccessBannerText(family)} learnMore={permissionLearnMore(family)} />
   ) : null;

@@ -25,6 +25,7 @@ import { createChatRename, dropsTitle } from './chatRename.mjs';
 import { createChatRetire } from './chatRetire.mjs';
 import { createChatPreparation } from './chatPreparation.mjs';
 import { sideChatParentOf } from './nativeSideChat.mjs';
+import { createStartModes, setAcpRow } from './acpPermissionRows.mjs';
 
 const require = createRequire(import.meta.url);
 const { ChatsStore } = require('../../electron/platform/chats.cjs');
@@ -195,14 +196,16 @@ export function createHostSessions({
   const codexFamily = families.codex?.(ctx);
   const codex = codexFamily ?? { codex: unavailableFamily('Codex') };
 
+  const startModes = createStartModes((/** @type {object} */ event) => emit(event));
   const acpTurns = new AcpTurns({
+    startPermission: startModes.of,
     send: (/** @type {string} */ chatId, /** @type {string} */ key, /** @type {object} */ payload, /** @type {object} */ meta) =>
       controller.acpSend(chatId, key, payload, meta),
     rename: () => undefined,
     // the types the model APIs take; a BMP is decoded here, and an image nothing can read is said not to be attached
     readImage: (/** @type {string} */ file) => imageDataUrl(file, convertImage),
     home: paths.dataDir,
-    emit: (/** @type {object} */ event) => (emit(event), false),
+    emit: (/** @type {object} */ event) => (emit(event), startModes.started(event), false),
     turnCheck: (/** @type {string} */ chatId) => controller.turnCheck(chatId),
   });
   // a chat's move to another agent settles with its next message, on this Host's own families (./hostSwitch.mjs)
@@ -399,12 +402,13 @@ export function createHostSessions({
        * The permission mode the chat's later turns run under, where the family can set one (Claude Code, Codex); otherwise the request is refused, not pretended.
        * @param {{ chatId: string, value: string }} p
        */
+      startMode: startModes.set,
       async setMode({ chatId, value }) {
         const family = familyOf(controller.ref(chatId).kind);
         if (family === 'acp') {
           // an ACP agent's modes are its own: one it refuses (or that cannot be reached), is a coded refusal the composer can show
           try {
-            await acpHost.setMode(chatId, value);
+            await setAcpRow(acpHost, controller.ref(chatId).kind, chatId, value, emit);
           } catch (error) {
             throw new HostRefusal('mode_unavailable', error instanceof Error ? error.message : 'This agent could not change its mode.');
           }

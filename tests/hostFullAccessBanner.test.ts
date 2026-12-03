@@ -16,7 +16,8 @@ mockSource('src/store/session/useSession.ts', {
   useSessionField: (_: any, f: any) => f({ permission: told, acp, pendingSwitch: null, switching }),
 });
 mockSource('src/session/pendingPermission.ts', { usePendingPermission: () => carried });
-mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending: false }) });
+let pending = false;
+mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending }) });
 const { createElement: h } = await import('react');
 const { set } = await import('../src/store/core.ts');
 const { FullAccessBanner } = await import('../src/components/composer/ComposerBars.tsx');
@@ -161,6 +162,47 @@ test('while a switch settles the banner speaks for the destination, never for th
     acp = null;
     switching = null;
     carried = null;
+    await m.unmount();
+  }
+});
+
+test("another agent's chat on a machine warns while its own pick, or the row its Host said, is Full access", async () => {
+  reset();
+  const modes = { plan: 'read-only', 'mopilot-ask': 'default', 'mopilot-full': 'full-access' };
+  set({
+    basicHarnesses: [{ id: 'opencode', state: 'unsupported', permissionModes: modes }] as any,
+    chatConfig: { c: pick('full-access', 'opencode') },
+  });
+  const banner = () => h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' });
+  const m = await mount(banner());
+  try {
+    assert.match($('.fa-banner')!.textContent!, /opencode can edit any file/);
+    // any other row, and a pick for another agent of the machine, show none
+    set({ chatConfig: { c: pick('default', 'opencode') } });
+    await m.render(banner());
+    assert.equal($('.fa-banner'), null);
+    set({ chatConfig: { c: pick('full-access', 'claude') } });
+    await m.render(banner());
+    assert.equal($('.fa-banner'), null);
+    // nothing picked in this window: the row the Host says the chat is in
+    set({ chatConfig: {} });
+    told = 'full-access';
+    await m.render(banner());
+    assert.ok($('.fa-banner'));
+    // while the app has not read which machine the chat is on, there is no machine to read a pick for
+    machine = null;
+    pending = true;
+    await m.render(banner());
+    assert.equal($('.fa-banner'), null);
+    machine = { id: 'box', name: 'Box', away: false };
+    pending = false;
+    // an agent whose modes map onto no rows never has Full access to warn of
+    set({ basicHarnesses: [] });
+    await m.render(banner());
+    assert.equal($('.fa-banner'), null);
+  } finally {
+    pending = false;
+    set({ basicHarnesses: [] });
     await m.unmount();
   }
 });

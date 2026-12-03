@@ -26,7 +26,8 @@ import { chooseRepositoryLocation, repositoryDraftProblem, verifyRepositoryMachi
 import { consumeDraftHarness } from './draftHarness';
 import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
-import { hostPermissionFamily, startingHostMode } from '../../shared/host/permissions.mjs';
+import { hostPermissionFamily, hostPermissionOf, startingHostMode } from '../../shared/host/permissions.mjs';
+import { hostAcpPermissionRows } from '../lib/hostAcpPermission';
 
 /**
  * A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness, `terminal`
@@ -107,6 +108,12 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
         value: startingHostMode({ pick: host.permission, hostId: host.id, harness, macDefault: s.prefs.permission }),
       },
     });
+  // another agent's chat (opencode, …) starts in the row picked on the draft, when it is a row the agent's own modes map onto (lib/hostAcpPermission.ts); with none it is sent no mode and starts in the agent's own
+  else {
+    const picked = hostPermissionOf(host.permission, host.id, harness);
+    const rows = hostAcpPermissionRows(s.basicHarnesses.find((h) => h.id === harness)?.permissionModes);
+    if (picked && rows.some((r) => r.id === picked)) setChatConfig(id, { hostPermission: { hostId: host.id, harness, value: picked } });
+  }
   const selection = host.selection?.hostId === host.id && host.selection.harness === harness ? host.selection : null;
   if (selection) setChatConfig(id, { hostSelection: selection });
   // picking this machine for a new chat starts in this folder again, on the same agent, model and effort, also while the machine is away
