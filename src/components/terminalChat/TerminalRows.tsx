@@ -1,5 +1,6 @@
 // The harness picker's terminal agents, for a new chat: each preset whose program is installed, and the user's own
-// commands. Picking one starts a terminal chat in the draft's folder at once (it takes no first message).
+// commands. Picking one starts a terminal chat in the draft's folder at once (it takes no first message). With a machine
+// picked for the chat the agent runs there, so a preset is offered when that machine has its program.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import { useEffect } from 'react';
 import { MenuRow } from '../ui/MenuList';
@@ -14,13 +15,25 @@ export function terminalRowLabel(a: Pick<TerminalAgentOffer, 'id' | 'label' | 'p
   return basics.find((h) => h.id === a.id)?.label ?? a.label;
 }
 
-/** `onPicked`: the menu closes; the chat then starts in the draft's folder (it says itself why one didn't). */
-export function TerminalRows({ onPicked }: { onPicked: () => void }) {
+/** A preset's program is there: on this computer by main's own look, on a machine by the agents its Host lists as installed (the user's own commands are theirs to know). */
+export function terminalAgentThere(
+  a: Pick<TerminalAgentOffer, 'id' | 'preset' | 'found'>,
+  machine?: readonly { id: string; state: string | null }[],
+) {
+  if (!machine) return a.found;
+  return !a.preset || machine.some((x) => x.id === a.id && x.state !== 'missing');
+}
+
+/**
+ * `onPicked`: the menu closes; the chat then starts in the draft's folder (it says itself why one didn't).
+ * `machine`: the agents of the machine picked for the chat, where the agent will run.
+ */
+export function TerminalRows({ onPicked, machine }: { onPicked: () => void; machine?: readonly { id: string; state: string | null }[] }) {
   // asked each time the menu opens: an agent installed since shows up
   useEffect(() => void refreshTerminalAgents(), []);
   const agents = useTerminalChats((s) => s.agents);
   const basics = useStore((s) => s.basicHarnesses);
-  const list = (agents ?? []).filter((a) => a.found);
+  const list = (agents ?? []).filter((a) => terminalAgentThere(a, machine));
   if (!list.length) return null;
   return (
     <>

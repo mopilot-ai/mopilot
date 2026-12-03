@@ -140,3 +140,48 @@ test('the account row of a plan-only agent shows its mark, and opens the harness
     await m.unmount();
   }
 });
+
+test('a new chat on a machine reached over ssh draws the terminal agents it is given under the machine’s own; a chat, or a machine reached another way, draws none', async () => {
+  const asked: string[][] = [];
+  const terminalRows = (o: { close: () => void; agents: readonly { id: string }[] }) => {
+    asked.push(o.agents.map((x) => x.id));
+    return h('button', { className: 'terminal-rows', onClick: o.close });
+  };
+  const list = async (hostId: string, threadId: string | null, rows?: typeof terminalRows) => {
+    reset({ id: 'opencode', models: [model(['default'])], loginAccount: { plan: 'Pro' } });
+    machines = machines.map((x) => ({ ...x, id: hostId }));
+    state = { newChatHost: { ...pick, id: hostId }, chatConfig: {} };
+    const m = await mount(
+      h(
+        'div',
+        { 'data-composer-chat': 'a', 'data-composer-main': 'true' },
+        h(HostModelPicker, { threadId, hostId, ...(rows ? { terminalRows: rows } : {}) }),
+      ),
+    );
+    await click($('button[aria-label="Select model"]'));
+    // a chat whose agent this window does not know opens on the list itself
+    if (!$('.hp-harnesses')) await click($('.hp-account')!);
+    assert.ok($('.hp-harnesses'));
+    return m;
+  };
+  for (const [hostId, threadId, rows, drawn] of [
+    ['ssh:me@box', null, terminalRows, 1],
+    ['ssh:me@box', null, undefined, 0],
+    ['relay:box', null, terminalRows, 0],
+    ['ssh:me@box', 'a', terminalRows, 0],
+  ] as const) {
+    asked.length = 0;
+    const m = await list(hostId, threadId, rows);
+    try {
+      assert.equal($$('.hp-harnesses .terminal-rows').length, drawn, JSON.stringify([hostId, threadId, !!rows]));
+      if (drawn) {
+        // the rows read the machine's own agents, and a pick closes the whole picker
+        assert.deepEqual(asked.at(-1), ['opencode']);
+        await click($('.terminal-rows')!);
+        assert.equal($('.hp-harnesses'), null);
+      } else assert.deepEqual(asked, []);
+    } finally {
+      await m.unmount();
+    }
+  }
+});

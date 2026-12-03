@@ -173,6 +173,37 @@ test('the picker lists installed terminal agents and the user’s own, and picki
   await r.unmount();
 });
 
+test('with a machine picked, a preset is offered when that machine has its program, and the user’s own commands always', async () => {
+  const { terminalAgentThere } = await import('../src/components/terminalChat/TerminalRows.tsx');
+  const preset = (id: string, found: boolean) => ({ id, label: id, preset: true, command: id, found, hooks: null, resume: false });
+  const mine = { id: 'u-1', label: 'Mine', preset: false, command: 'mine', found: true, hooks: null, resume: false };
+  const machine = [
+    { id: 'claude', state: 'ready' },
+    { id: 'codex', state: 'signin' },
+    { id: 'aider', state: 'missing' },
+    { id: 'goose', state: null },
+  ];
+  // on this computer: what main found here
+  assert.equal(terminalAgentThere(preset('aider', true)), true);
+  assert.equal(terminalAgentThere(preset('claude', false)), false);
+  // on a machine: installed there (signed in or not), whatever this computer has
+  assert.equal(terminalAgentThere(preset('claude', false), machine), true);
+  assert.equal(terminalAgentThere(preset('codex', false), machine), true);
+  assert.equal(terminalAgentThere(preset('goose', false), machine), true);
+  assert.equal(terminalAgentThere(preset('aider', true), machine), false, 'not installed there');
+  assert.equal(terminalAgentThere(preset('amp', true), machine), false, 'an agent the machine does not list');
+  assert.equal(terminalAgentThere(mine, machine), true);
+  assert.equal(terminalAgentThere(mine, []), true);
+  resetStore({ basicHarnesses: [] });
+  agents = [preset('claude', false), preset('aider', true), mine];
+  const r = await render(h(TerminalRows, { onPicked: () => undefined, machine }));
+  assert.deepEqual(
+    r.$$('[data-terminal-agent]').map((el: Element) => el.getAttribute('data-terminal-agent')),
+    ['claude', 'u-1'],
+  );
+  await r.unmount();
+});
+
 test('a terminal row is named by the user for their own command, and by the harness list for a preset', () => {
   assert.equal(terminalRowLabel({ id: 'u-1', label: 'Mine', preset: false }, []), 'Mine');
   assert.equal(terminalRowLabel({ id: 'aider', label: 'Aider', preset: true }, [{ id: 'aider', label: 'aider-chat' }]), 'aider-chat');

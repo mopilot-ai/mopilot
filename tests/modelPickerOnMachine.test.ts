@@ -16,7 +16,14 @@ mockSource('src/store/projects.ts', { newChatHostPick: () => pick });
 mockSource('src/session/useComposerHarness.ts', { useComposerHarness: () => harness });
 const { createElement } = await import('react');
 const stub = (name: string) => () => createElement('i', { 'data-picker': name });
-mockTsx(new URL('../src/components/composer/HostModelPicker.tsx', import.meta.url), { HostModelPicker: stub('machine') });
+let machineProps: any = null;
+mockTsx(new URL('../src/components/composer/HostModelPicker.tsx', import.meta.url), {
+  HostModelPicker: (p: unknown) => ((machineProps = p), stub('machine')()),
+});
+mockTsx(new URL('../src/components/terminalChat/TerminalRows.tsx', import.meta.url), {
+  TerminalRows: (p: { onPicked: () => void; machine?: { id: string }[] }) =>
+    createElement('button', { 'data-terminal-rows': (p.machine ?? []).map((x) => x.id).join(','), onClick: p.onPicked }),
+});
 mockTsx(new URL('../src/components/harnessPicker/FirstTierPicker.tsx', import.meta.url), { FirstTierPicker: stub('first') });
 mockTsx(new URL('../src/components/harnessPicker/badges.tsx', import.meta.url), {
   HarnessIcon: () => null,
@@ -60,6 +67,34 @@ test("a new chat on a machine folder shows the machine's agents; a chat or a loc
     await m.render(createElement(ModelPicker, { threadId: null }));
     assert.equal(shown(m), null);
   } finally {
+    await m.unmount();
+  }
+});
+
+test("the machine's picker is given the terminal agents to draw under its own: they read the machine's agents, and a pick closes the menu", async () => {
+  pick = { id: 'ssh:me@box', name: 'box', path: '/p' };
+  owner = '';
+  harness = { basic: null, harness: 'claude' };
+  const m = await mount(createElement(ModelPicker, { threadId: null }));
+  let closed = 0;
+  const rows = await mount(
+    machineProps.terminalRows({
+      close: () => closed++,
+      agents: [
+        { id: 'claude', state: 'ready' },
+        { id: 'kimi', state: 'missing' },
+      ],
+    }),
+  );
+  try {
+    assert.equal(machineProps.hostId, 'ssh:me@box');
+    const drawn = rows.host.querySelector('[data-terminal-rows]') as HTMLElement;
+    assert.equal(drawn.getAttribute('data-terminal-rows'), 'claude,kimi');
+    drawn.click();
+    assert.equal(closed, 1);
+  } finally {
+    pick = null;
+    await rows.unmount();
     await m.unmount();
   }
 });

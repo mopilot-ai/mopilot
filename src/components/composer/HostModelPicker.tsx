@@ -42,6 +42,7 @@ import { AccountLine } from '../harnessPicker/AccountLine';
 import { AccountAvatar } from '../accounts/presentation';
 import type { MachineModel } from '../../../shared/host/models.mjs';
 import { HostPickerSignin, useHostPickerSignin } from './HostPickerSignin';
+import { sshTargetOf } from '../../lib/machineShell';
 
 /** An agent's mark: Claude Code's and Codex's own, any other agent's logo or initial. */
 function AgentIcon({ id, size }: { id: string; size: number }) {
@@ -54,13 +55,18 @@ function AgentIcon({ id, size }: { id: string; size: number }) {
 const isBasic = (id: string) => !!id && !hostFamilyOfHarness(`host-${id}`);
 const modelsOf = (id: string, models: MachineModel[] | undefined) => (isBasic(id) ? (models ?? []).map(basicMachineModel) : (models ?? []));
 
-type PickerOwner = { threadId: string | null; hostId: string };
+/** `terminalRows` draws the terminal agents of a new chat under the machine's own agents (HarnessPicker.tsx gives it): one picked there runs on the machine. */
+type PickerOwner = {
+  threadId: string | null;
+  hostId: string;
+  terminalRows?: (o: { close: () => void; agents: readonly { id: string; state: string | null }[] }) => React.ReactNode;
+};
 
 export function HostModelPicker(props: PickerOwner) {
   return <MachinePicker key={JSON.stringify([props.threadId, props.hostId])} {...props} />;
 }
 
-function MachinePicker({ threadId, hostId }: PickerOwner) {
+function MachinePicker({ threadId, hostId, terminalRows }: PickerOwner) {
   const draft = useHostAgentChoice();
   const { machines } = useHostMachines();
   const machine = machines.find((m) => m.id === hostId);
@@ -335,6 +341,8 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
             );
           })}
           {!agents.length && <NoModelsNote machine={machine} hostId={hostId} name={name} />}
+          {/* a new chat on a machine this computer reaches over ssh: a terminal agent runs there (store/chatCreation.ts) */}
+          {!threadId && sshTargetOf(hostId) && terminalRows?.({ close: a.close, agents })}
           <div className="menu-sep" role="separator" />
           <MenuRow
             onClick={() => {

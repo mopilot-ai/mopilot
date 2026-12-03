@@ -60,6 +60,8 @@ the [harness matrix](harness-matrix.md#terminal-tier).
   agent's command (`shared/terminalAgents.mjs` `machineLaunch`). The launch is fixed in the chat's record like any
   other, with no hooks and no resume, since neither reaches a machine. Only a machine added over ssh can have one; the
   chat's row and scrollback are this computer's.
+  The machine's own harness list has the "In a terminal" section for such a machine: the user's own commands, and each
+  preset whose agent the machine lists as installed (`TerminalRows.tsx` `terminalAgentThere`).
 - **Restart.** After MoPilot restarts, a terminal chat shows its saved scrollback and reads Not running. Nothing starts
   by itself. Start again runs the same launch, signed in as a new run is.
 - **Resume.** Resume leads the choices only when the agent still has the conversation (`resumable`): Claude Code's
