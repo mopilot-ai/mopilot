@@ -37,6 +37,8 @@ export function validAgentId(id: unknown): boolean;
 export function userAgents(rows: unknown): TerminalUserAgent[];
 export function newUserAgentId(hex: string): string;
 export function launchFor(agent: string, users: TerminalUserAgent[], resumeId?: string | null): TerminalLaunch | null;
+/** The launch for an agent that runs on a machine over ssh, in a folder there, while its terminal stays here. */
+export function machineLaunch(launch: TerminalLaunch, machine: { name: string; target: string; folder: string }): TerminalLaunch;
 export function launchOf(raw: unknown): TerminalLaunch | null;
 export function sessionIdOf(v: unknown): string | null;
 export function hookStatus(event: unknown): { status: TerminalAgentStatus | null; session: string | null; message: string | null } | null;

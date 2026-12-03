@@ -1,6 +1,8 @@
 // Terminal-mode agents (docs/terminal-chats.md): the presets MoPilot ships, the user's own commands, the spelling of a
 // terminal chat's kind and key, what each launch runs, and what an agent's hook event says about its status.
 
+import { sshTarget } from './host/sshDestination.mjs';
+
 /** A terminal chat's kind is `terminal:<agent>`; its segment key (and the chat id of one started in terminal mode) adds the session: `terminal:<agent>:<uuid>`. */
 export const TERMINAL_PREFIX = 'terminal:';
 
@@ -109,6 +111,31 @@ export function launchFor(agent, users, resumeId = null) {
   }
   const user = users.find((u) => u.id === agent);
   return user ? { agent, label: user.label, argv: null, command: user.command, hooks: null, resumes: null } : null;
+}
+
+/** One word for a POSIX shell: single quotes, a quote itself closed and escaped. @param {string} s */
+const quoted = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+/**
+ * A launch whose agent runs on a machine reached over ssh, in a folder there: this computer's terminal runs `ssh -t`, and the
+ * machine's login shell runs the agent (a preset's binary and arguments, or the user's command as typed), so it gets that
+ * machine's PATH. Hooks do not reach a machine and the agent keeps its sessions there, so the launch has neither.
+ * @param {import('./terminalAgents.d.mts').TerminalLaunch} launch what the agent runs here (launchFor)
+ * @param {{ name: string, target: string, folder: string }} machine its name, its ssh destination (`user@host`, `host:2222`, an ssh config name) and the folder there ('' for the login folder)
+ * @returns {import('./terminalAgents.d.mts').TerminalLaunch}
+ */
+export function machineLaunch(launch, machine) {
+  const agent = launch.command ?? /** @type {string[]} */ (launch.argv).map(quoted).join(' ');
+  const there = `${machine.folder ? `cd ${quoted(machine.folder)} && ` : ''}exec "$SHELL" -lc ${quoted(agent)}`;
+  const { target, args } = sshTarget(machine.target);
+  return {
+    agent: launch.agent,
+    label: `${launch.label} · ${machine.name}`,
+    argv: null,
+    command: ['ssh', '-t', ...args, target, there].map(quoted).join(' '),
+    hooks: null,
+    resumes: null,
+  };
 }
 
 /**

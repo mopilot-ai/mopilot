@@ -120,6 +120,14 @@ function register(ipcMain, deps, o = {}) {
   });
   live.terminalChats = chats;
   ipcMain.handle('terminalChats:agents', () => agentsOffered((b) => shellEnv.which(b), readState()?.prefs?.terminalAgents));
+  /** A machine a window names for a terminal chat: an ssh destination with no spaces or option-like start (as Settings takes one), and an absolute folder there or none. @param {any} m */
+  const machineOk = (m) =>
+    typeof m?.name === 'string' &&
+    typeof m.target === 'string' &&
+    /^[\w.@:-]+$/.test(m.target) &&
+    !m.target.startsWith('-') &&
+    typeof m.folder === 'string' &&
+    (m.folder === '' || m.folder.startsWith('/'));
   ipcMain.handle('terminalChats:list', () => chats.list());
   // a window names only the folder: which chat a terminal belongs to and what it resumes are main's to decide
   ipcMain.handle('terminalChats:create', (_e, key, opts) => {
@@ -127,7 +135,13 @@ function register(ipcMain, deps, o = {}) {
       const cwd = typeof opts?.cwd === 'string' ? opts.cwd : '';
       if (!path.isAbsolute(cwd) || !fs.statSync(cwd, { throwIfNoEntry: false })?.isDirectory())
         return { ok: false, error: 'That folder is not there any more.' };
-      return { ok: true, view: chats.create(String(key), { cwd }) };
+      // a machine picked for the chat: its ssh destination and the folder there, as the window read them from the machine's row
+      const m = opts?.machine;
+      if (m != null && !machineOk(m)) return { ok: false, error: 'That machine cannot run a terminal chat.' };
+      return {
+        ok: true,
+        view: chats.create(String(key), { cwd, ...(m ? { machine: { name: m.name, target: m.target, folder: m.folder } } : {}) }),
+      };
     } catch (error) {
       return { ok: false, error: userError(error) };
     }

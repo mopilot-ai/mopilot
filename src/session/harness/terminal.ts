@@ -126,11 +126,16 @@ export async function startTerminalAgent(key: string, { resume = false } = {}): 
   }
 }
 
-/** A new chat running `agent` in a terminal in `cwd`; its agent starts now. Throws when main can't make it. */
-export async function startTerminalThread(o: { cwd: string; projectId?: string | null; agent: string }): Promise<string> {
+/** A new chat running `agent` in a terminal in `cwd`; its agent starts now. With `machine` the agent runs on that machine over ssh, in its folder there. Throws when main can't make it. */
+export async function startTerminalThread(o: {
+  cwd: string;
+  projectId?: string | null;
+  agent: string;
+  machine?: { name: string; target: string; folder: string };
+}): Promise<string> {
   unhideFolder(o.cwd);
   const key = `terminal:${o.agent}:${crypto.randomUUID()}`;
-  const made = await native.terminalChats.create(key, { cwd: o.cwd });
+  const made = await native.terminalChats.create(key, { cwd: o.cwd, ...(o.machine ? { machine: o.machine } : {}) });
   if (!made.ok) throw new Error(made.error);
   upsertThread({ ...rowOf(made.view), projectId: o.projectId ?? null } as Thread, true);
   adoptTerminal(made.view);

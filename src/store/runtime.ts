@@ -52,7 +52,12 @@ export interface HarnessRuntime {
   startTerminal(): void;
   loadTerminalThreads(): Promise<void>;
   archivedTerminalThreads(): Promise<Thread[]>;
-  startTerminalThread(o: { cwd: string; projectId?: string | null; agent: string }): Promise<string>;
+  startTerminalThread(o: {
+    cwd: string;
+    projectId?: string | null;
+    agent: string;
+    machine?: { name: string; target: string; folder: string };
+  }): Promise<string>;
   stopTerminal(chatId: string): Promise<boolean>;
   renameTerminal(key: string, name: string): Promise<boolean>;
   // Codex, and a chat that switched harnesses
