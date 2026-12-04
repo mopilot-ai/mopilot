@@ -17,6 +17,7 @@ import type { HarnessId } from '../harness/types';
 import type { AppState } from '../store/state';
 import type { Prefs } from '../store/types';
 import { clearDraftPick, draftPicked, rememberChatSelection, selectionFor, setSelection } from './harness/select';
+import { rememberAcpSelection } from './acpRemember';
 
 export type NewChatStart = Prefs['newChatStart'];
 
@@ -28,11 +29,14 @@ export const newChatStartMode = (s: AppState = get()): NewChatStart => (s.prefs.
  * Claude chat's own model and effort that harness's (with a fixed default they would only change an open draft under
  * the user). A chat on another machine (its machine remembers its own picks) and MoMo's chats don't count.
  */
-export function rememberUsedChat(chatId: string, kind: HarnessKind) {
+export function rememberUsedChat(chatId: string, kind: HarnessKind, switchedConfig?: Record<string, unknown>) {
   const s = get();
   if (!isHarnessKind(kind) || onMachineNow(chatId) || isMomoChat(s.momoChats, chatId)) return;
   if (s.prefs.lastHarness !== kind) setPrefs({ lastHarness: kind });
-  if (newChatStartMode(s) === 'last') rememberChatSelection(chatId);
+  if (newChatStartMode(s) === 'last') {
+    if (isFirstTier(kind)) rememberChatSelection(chatId);
+    else rememberAcpSelection(chatId, kind, switchedConfig);
+  }
 }
 onMessageSent(rememberUsedChat);
 

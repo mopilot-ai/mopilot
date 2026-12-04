@@ -38,7 +38,7 @@ import { useSidebarOrganize } from './useSidebarOrganize';
 import { SidebarFooter } from './SidebarFooter';
 import { mergeProjectRows, projectRows } from './projectRows';
 import { focusedChat } from '../../store/split';
-import { isMomoChat } from '../../lib/momoChats';
+import { isOwnChat } from '../../lib/botChats';
 export { useProjectGroups, type ProjectGroupData } from './projectGroups';
 export { ThreadRow, ThreadMenu } from './ThreadRow';
 
@@ -59,7 +59,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
     if (prefs.chatSort === 'manual') return { chatOrder: prefs.chatOrder };
     const orderBy = (prefs.chatSort ?? DEFAULT_PREFS.chatSort) === 'created' ? 'created' : 'activity';
     // The same family roots the one-list view draws: a newer child lifts its head.
-    const roots = familiesOf(lineage, threadOrder, threads, momoChats, orderBy, rewoundAt).roots;
+    const roots = familiesOf(lineage, threadOrder, threads, momoChats, botChats, orderBy, rewoundAt).roots;
     const rank = new Map(roots.map((id, i) => [id, i]));
     const rows = groups.flatMap((g) => projectRows(g.threads, g.cloudTasks));
     // Every project row is one of the family roots computed above.
@@ -113,6 +113,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   const threadOrder = useStore((s) => s.threadOrder);
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const lineage = useFamilyLineage();
   const manual = useStore((s) => s.prefs.chatSort === 'manual');
   const pinnedOrder = useStore((s) => s.prefs.chatOrder[PINNED_ORDER] ?? EMPTY_IDS);
@@ -123,7 +124,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
   // the focused pane's chat is the selected row
   const activeThread = useStore(focusedChat);
   const pinnedThreads = Object.keys(pinned)
-    .filter((id) => pinned[id] && threads[id] && !isMomoChat(momoChats, id))
+    .filter((id) => pinned[id] && threads[id] && !isOwnChat(momoChats, botChats, id))
     .map((id) => threads[id]);
   if (manual) sortManual(pinnedThreads, pinnedOrder, (t) => t.id);
 
@@ -253,7 +254,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
 
 function ActivityDot() {
   // MoMo's chats have their own dot on MoMo's row
-  const pending = useStore((s) => s.pending.some((p) => !isMomoChat(s.momoChats, p.threadId)));
-  const unread = useStore((s) => Object.keys(s.unread).some((id) => s.unread[id] && !isMomoChat(s.momoChats, id)));
+  const pending = useStore((s) => s.pending.some((p) => !isOwnChat(s.momoChats, s.botChats, p.threadId)));
+  const unread = useStore((s) => Object.keys(s.unread).some((id) => s.unread[id] && !isOwnChat(s.momoChats, s.botChats, id)));
   return pending || unread ? <span className="bell-dot" /> : null;
 }

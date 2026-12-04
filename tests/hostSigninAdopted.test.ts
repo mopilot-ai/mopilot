@@ -12,7 +12,9 @@ const owner = 'box';
 mockSource('src/lib/host.ts', { useHostAccess: () => true });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines, resolved: true }) });
 mockSource('src/lib/hostOwner.ts', { useChatOwner: () => ({ ownerId: owner, known: true, refresh: () => undefined }) });
-mockSource('src/store/core.ts', { toast: () => undefined, useStore: (sel: (s: object) => unknown) => sel({}) });
+let chatConfig: Record<string, any> = {};
+let segments: Record<string, any> = {};
+mockSource('src/store/core.ts', { toast: () => undefined, useStore: (sel: (s: object) => unknown) => sel({ chatConfig, segments }) });
 mockSource('src/store/projects.ts', { newChatHostPick: () => null });
 mockSource('src/store/panes.ts', { navigate: () => undefined });
 mockSource('src/session/useHostAgentChoice.ts', { useHostAgentChoice: () => null });
@@ -48,6 +50,30 @@ test('an opened Claude Code or Codex chat waits for its sign-in on the machine, 
   assert.equal(await probe('acp:host-codex:abc', 'host-codex'), 'Sign in first', 'Codex signed out there');
 
   machines = [box('signin', 'ready')];
+  chatConfig = { 'acp:opencode:abc': { hostAgent: 'claude' } };
+  assert.equal(await probe('acp:opencode:abc', 'opencode'), 'Sign in first', 'switched to signed-out Claude Code');
+  chatConfig = { 'acp:opencode:abc': { hostAgent: 'codex' } };
+  assert.equal(await probe('acp:opencode:abc', 'opencode'), null, 'switched to ready Codex');
+  // an unswitched machine chat with a held pendingSwitch still checks its current active agent, not the pending target
+  const { act } = await import('react');
+  const { useSessions } = await import('../src/store/session/useSession.ts');
+  const { EMPTY_SESSION } = await import('../src/store/session/sessionState.ts');
+  chatConfig = {};
+  segments = { 'claude:1': [{ nativeId: 'claude:1', harness: 'claude' }] };
+  await act(async () =>
+    useSessions.setState({
+      sessions: {
+        'acp:host-claude:abc': { ...EMPTY_SESSION, pendingSwitch: { harness: 'codex' } } as any,
+        'claude:1': { ...EMPTY_SESSION, pendingSwitch: { harness: 'codex' } } as any,
+      },
+      loaded: { 'acp:host-claude:abc': true, 'claude:1': true },
+    }),
+  );
+  assert.equal(await probe('acp:host-claude:abc', 'codex'), 'Sign in first', 'held switch keeps current Claude sign-in check');
+  assert.equal(await probe('claude:1', 'codex'), 'Sign in first', 'continued local Claude with held switch keeps Claude sign-in check');
+  await act(async () => useSessions.setState({ sessions: {}, loaded: {} }));
+  segments = {};
+  chatConfig = {};
   const m = await mount(createElement(HostSigninCard, { threadId: 'acp:host-claude:abc', agent: 'host-claude' }));
   try {
     assert.match($('.host-signin-card').textContent ?? '', /Claude Code/);

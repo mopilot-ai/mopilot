@@ -12,6 +12,7 @@ import {
   PluginStore,
   codexId,
   codexMarketplace,
+  answered,
 } from './support/codex-plugin-mirror-fixture.ts';
 
 test('ids and marketplace names Codex sees', () => {
@@ -172,7 +173,7 @@ test('a plugin found installed with no record of where from is adopted, not rein
   await install(t.store, plugin('tidy'));
   await t.mirror.sync();
   fs.rmSync(t.mirror.stateFile());
-  const fresh = new CodexPluginMirror({ store: t.store, request: t.codex.request, connected: () => true });
+  const fresh = new CodexPluginMirror({ store: t.store, request: t.codex.request, connected: () => true, consent: answered() });
   assert.deepEqual(fresh.states, {});
   t.codex.calls.length = 0;
   await fresh.sync();

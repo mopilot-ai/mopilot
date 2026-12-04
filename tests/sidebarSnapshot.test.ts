@@ -323,3 +323,13 @@ test("Claude Code's list prunes nothing when a later page failed, or when it is 
   await loadClaudeThreads();
   assert.equal(st().threads['claude:m1'], undefined);
 });
+
+test('the lists are settled only once the window waited for them and every one answered or failed, a saved snapshot or not', () => {
+  snap.lists.setState({ pending: [], known: true, expected: undefined });
+  assert.equal(snap.listsSettled(), false, 'not before the window starts waiting');
+  snap.expectLists(['claude', 'codex']);
+  snap.settleList('codex');
+  assert.equal(snap.listsSettled(), false);
+  snap.settleList('claude');
+  assert.equal(snap.listsSettled(), true);
+});

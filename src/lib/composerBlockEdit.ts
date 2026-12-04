@@ -1,8 +1,21 @@
 // Native block replacement escapes Chromium's retained list context and removes temporary history boundaries.
+import { isEnabled } from './flags';
 
 /** History can restore temporary boundaries or native chip placeholders; neither belongs to the draft. */
 export function clearComposerBoundaries(editor: HTMLElement) {
   for (const node of editor.querySelectorAll('[data-composer-boundary], br[data-composer-placeholder]')) node.remove();
+}
+
+/**
+ * A draft that ends in a newline (a quote waiting for the words under it) needs a node after it: without one the browser keeps
+ * the caret before that newline, and the next key typed joins the line above. It goes after the caret, which does not move.
+ * Behind `chat.replyToMessage` with the quotes that need it: off, the editor is drawn as before.
+ */
+export function holdTrailingNewline(editor: HTMLElement, text: string) {
+  if (!text.endsWith('\n') || editor.lastChild?.nodeType !== Node.TEXT_NODE || !isEnabled('chat.replyToMessage')) return;
+  const after = editor.ownerDocument.createElement('br');
+  after.dataset.composerPlaceholder = '';
+  editor.append(after);
 }
 
 export function hasComposerContent(range: Range) {

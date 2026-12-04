@@ -26,6 +26,8 @@ function register(ipcMain, { live, allowed = phoneAccess }) {
     locked: !!live.remote?.devices?.locked,
     pairing: settings.snapshot(token),
     devices: phoneDevices(live.remote),
+    // while off the saved phones are not listed: this says whether there ever were any
+    everPaired: live.remote?.everPaired === true,
   });
   const handle = (channel, fn) => ipcMain.handle(channel, (event, token, ...args) => fn(owner(event, token), ...args));
   handle('remoteSettings:state', (token) => (visible() ? state(token) : { visible: false }));
@@ -44,7 +46,7 @@ function register(ipcMain, { live, allowed = phoneAccess }) {
     if (!visible() || !enabled() || live.remote?.devices?.locked) throw new Error('Mobile Remote is unavailable');
     return settings.begin(token);
   });
-  handle('remoteSettings:cancel', (token) => settings.cancel(token));
+  handle('remoteSettings:cancel', (token, onlyWaiting) => settings.cancel(token, onlyWaiting === true));
   handle(
     'remoteSettings:answer',
     (token, allow) => visible() && enabled() && !live.remote?.devices?.locked && settings.answer(token, allow),

@@ -86,6 +86,19 @@ test('#4923: the list parser keeps which side of the app a Host is on, and nothi
   assert.deepEqual([current.hostStale, current.hostNewer, current.hostDiffers], [undefined, undefined, undefined]);
 });
 
+test('the list parser keeps only the permission anchors a Host advertises for an agent, in the composer’s order', () => {
+  const only = (agents: unknown[]) => parseMachineList({ machines: [{ ...ROW, agents }], resolved: true })!.machines[0];
+  const agents = only([
+    { id: 'opencode', label: 'opencode', state: 'ready', reason: '', permissions: ['full-access', 7, 'bogus', 'default'] },
+    { id: 'kimi', label: 'Kimi', state: 'ready', reason: '', permissions: 'none' },
+    { id: 'cursor', label: 'Cursor', state: 'ready', reason: '', permissions: ['bogus'] },
+  ]).agents;
+  assert.deepEqual(
+    agents.map((a) => a.permissions),
+    [['default', 'full-access'], undefined, undefined],
+  );
+});
+
 test('the list parser keeps only a list of well-formed rows (B1)', () => {
   assert.deepEqual(parseMachineList({ machines: [ROW], resolved: true }), { machines: [ROW], resolved: true });
   assert.deepEqual(parseMachineList({ machines: [], resolved: 'yes' }), { machines: [], resolved: false });

@@ -7,6 +7,7 @@ import { beginThreadVisibilityRead } from '../../store/archiveOwnership';
 import { acpThread, noteAcpSession } from '../../harness/acpSessions';
 import { native, type AcpConfigOption, type AcpEvent, type AcpSessionState } from '../../lib/native';
 import { acpCommands, composeCommands, machineCommands, resolveTyped } from '../../harness/commands';
+import type { CommandInfo } from '../../harness/adapter';
 import { hostFamilyOfHarness } from '../../../shared/host/chatIds.mjs';
 import type { PendingRequest, Thread, ThreadItem, TurnState } from '../../store/types';
 import type { AppState } from '../../store/state';
@@ -423,11 +424,22 @@ export function startAcp() {
 /* ------------------------------------------------------------------ */
 /* modes, config options, commands                                     */
 /* ------------------------------------------------------------------ */
+const ACP_MANAGED_GOAL: CommandInfo = {
+  name: 'goal',
+  description: 'Set a goal to keep pursuing · by MoPilot',
+  hint: '<objective> | clear',
+  semantic: 'goal',
+  source: 'app',
+  dispatch: 'rpc',
+};
+
 /** The / menu and typed commands for a basic harness (commandLayer: an unlisted harness gets /xxx verbatim). */
 export function acpRegistry(id: string, commands: AcpSessionState['commands']) {
   // a machine's Claude Code or Codex keeps /goal and /init as this app's own, as a chat on this Mac does
   const agent = hostFamilyOfHarness(id);
-  return composeCommands(acpCommands(basicLabel(id), commands ?? null, agent ? machineCommands(agent) : []));
+  const hasNativeGoal = (commands ?? []).some((c) => c.name.replace(/^\//, '') === 'goal');
+  const own = agent ? machineCommands(agent) : hasNativeGoal ? [] : [ACP_MANAGED_GOAL];
+  return composeCommands(acpCommands(basicLabel(id), commands ?? null, own));
 }
 export const acpTyped = (text: string, id: string, commands: AcpSessionState['commands']) => resolveTyped(text, acpRegistry(id, commands));
 

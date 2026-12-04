@@ -12,6 +12,7 @@ const { toolVersion } = require('../../platform/toolVersion.cjs');
 const { opencodeStreamError } = require('../acp/providerErrors.cjs');
 const { opencodeServers, opencodeLayer } = require('./opencodeMcp.cjs');
 const { opencodeIsolation } = require('./opencodeIsolation.cjs');
+const { opencodeNative } = require('../opencode/native/index.cjs');
 
 // opencode (1.19.6) decodes a percent escape in its folder's path (`%2f` as `/`), so it looks in a folder that isn't
 // there: its session opens, but it starts no MCP server and runs no prompt
@@ -74,6 +75,9 @@ module.exports = {
   popularProviders: ['openai', 'anthropic', 'google', 'openrouter', 'github-copilot', 'deepseek', 'xai', 'mistral', 'groq'],
   // `opencode --session <id>` continues a session (checked against `opencode --help`, 1.18.35)
   resumeCommand: (id) => `opencode --session ${id}`,
+  // 2.4+ takes a message into the prompt that is running through its own `_session/steering` ACP extension; an older
+  // one answers method-not-found, and the message is kept in the chat's queue as before
+  steering: true,
   // AGENTS.md, with CLAUDE.md as the project fallback; the user-level file is ~/.config/opencode/AGENTS.md
   instructionsFiles: ['AGENTS.md', '~/.config/opencode/AGENTS.md'],
   // the MCP servers in the user's own opencode settings, and the layer over them that turns some off for MoPilot's process only (#1575; electron/harness/acp/ownMcp.cjs)
@@ -82,6 +86,9 @@ module.exports = {
   // initialize's clientCapabilities asks (its service reads the meta there); each names the child and carries its
   // status or the child's own update (electron/harness/acp.cjs, core/crates/translate/src/agents.rs)
   clientMeta: { 'opencode/child-session-updates': true },
+  // 2.x reports its compaction as `compaction_update` (running, then done with its summary) when the client names `compaction`;
+  // without it, a marker in session_info_update meta that nothing here reads (core/crates/translate/src/translator.rs)
+  clientSession: { compaction: {} },
   extensions: {
     'opencode/session/child_update': (/** @type {any} */ params) => {
       const child = {
@@ -101,6 +108,8 @@ module.exports = {
       };
     },
   },
+  // 2.x on MoPilot's own server instead of `opencode acp`, behind its flag (harness/opencode/native)
+  native: opencodeNative,
   // MoMo's chats: a process of their own with opencode's own tools, instructions and settings off (#2278)
   isolation: opencodeIsolation,
 };

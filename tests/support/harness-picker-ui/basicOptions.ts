@@ -165,7 +165,7 @@ export function registerBasicOptions() {
     // the effort is the slider's, as Claude's and Codex's; the mode is in the permission slot, not here
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     await click(btn);
-    assert.equal($('.effort-name').textContent, 'Low');
+    assert.equal($('.effort-thumb').textContent, 'Low');
     assert.equal($('.effort-track').getAttribute('aria-valuenow'), '0');
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await flush();
@@ -226,7 +226,8 @@ export function registerBasicOptions() {
     assert.equal(configEvents().length, 0);
     assert.deepEqual(store.get().prefs.basicDefaults, { kimi: { config: { model: 'p/m3', effort: null } } });
     assert.equal(automaticEffort().getAttribute('aria-pressed'), 'true');
-    assert.equal($('.effort-name')!.textContent, 'Automatic · Low');
+    // the bar names the level the harness's own choice gives it while the effort is Automatic
+    assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
     // the model's Automatic is in its flyout; its row says what it runs now, and no value row is checked
     await openHarnesses();
     await mouse(row('Kimi'), 'mousemove');
@@ -279,7 +280,7 @@ export function registerBasicOptions() {
     // the session says the effort is Automatic: the slider says so, and names the model's own level
     await click($('[aria-label="Select model"]'));
     assert.equal($('.hp-effort-auto')!.getAttribute('aria-pressed'), 'true');
-    assert.equal($('.effort-name')!.textContent, 'Automatic · Low');
+    assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
     // a level picked on the slider pins it
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await flush();
@@ -320,14 +321,16 @@ export function registerBasicOptions() {
     // email and plan: initials avatar, the email, the plan beside it, ›; the head's model line is one truncating line
     let m = await view({
       email: 'dana@x.co',
-      plan: 'Antigravity Starter Quota',
+      plan: 'Opencode Starter Quota',
       authMethods: [{}],
     });
-    assert.ok($('.effort-model > .effort-model-text'));
+    assert.ok($('.effort-title > .effort-model-text'));
+    assert.equal($('.effort-model-text').getAttribute('title'), 'Opencode · Model 0');
+    assert.equal($('.effort-name'), null);
     assert.ok($('.effort-pop .menu-sep + .hp-account'));
     assert.equal($('.hp-account .profile-avatar').textContent, 'DA');
     assert.equal($('.hp-account-name').textContent, 'dana@x.co');
-    assert.equal($('.hp-account-note').textContent, 'Antigravity Starter');
+    assert.equal($('.hp-account-note').textContent, 'Opencode Starter');
     assert.ok($('.hp-account .hp-account-chevron'));
     assert.ok(!$('.effort-pop').textContent!.includes('Signed in'));
     // the row opens the harness list, as Claude's does
@@ -335,8 +338,8 @@ export function registerBasicOptions() {
     assert.ok($('.hp-row'));
     await m.unmount();
     // plan only: the harness's icon as its avatar, the plan as its name
-    m = await view({ plan: 'Antigravity Starter Quota', authMethods: [{}] });
-    assert.equal($('.hp-account-name').textContent, 'Antigravity Starter');
+    m = await view({ plan: 'Opencode Starter Quota', authMethods: [{}] });
+    assert.equal($('.hp-account-name').textContent, 'Opencode Starter');
     assert.ok(!$('.hp-account-note'));
     assert.ok($('.hp-account svg, .hp-account img'));
     assert.ok(!$('.hp-account .profile-avatar'));
@@ -356,7 +359,9 @@ export function registerBasicOptions() {
     });
     const m = await mount(createElement(ModelPicker, { threadId: null }));
     await click($('[aria-label="Select model"]'));
-    assert.ok($('.effort-head.bare'));
+    // the head is the model line alone: no Fast slot, no level's name
+    assert.equal($('.effort-head').children.length, 1);
+    assert.match($('.effort-head .effort-model-text').textContent!, /Opencode · Model 0$/);
     assert.ok(!$('.effort-name'));
     assert.ok(!$('.effort-track'));
     assert.ok(!$('.hp-no-effort'));

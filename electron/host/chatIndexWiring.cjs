@@ -4,7 +4,7 @@ const { noteIgnored } = require('../ignored.cjs');
 
 /**
  * @param {object} o
- * @param {{ list: () => { id: string, status: string, hostKey?: string }[] }} o.registry
+ * @param {{ list: () => { id: string, status: string, hostKey?: string, hostBuild?: string }[] }} o.registry
  * @param {(record: any, onEvent: (event: Record<string, any>) => void) => Promise<{ call: (method: string, params?: object) => Promise<any>, close: () => void }>} o.openPaired
  * @param {() => boolean} [o.allowed] whether Host access is open
  * @param {(id: string) => boolean} [o.isOff] a machine this Mac is told not to connect to
@@ -21,6 +21,7 @@ function createMachineChatIndex({ registry, openPaired, allowed = () => true, is
         online: r.status === 'online',
         off: isOff(r.id),
         pin: r.hostKey ?? '',
+        build: r.hostBuild ?? '',
         record: r,
       })),
     notify,

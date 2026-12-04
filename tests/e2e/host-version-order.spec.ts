@@ -1,4 +1,4 @@
-// Settings › My machines, a Host that is not the app's build says which side is older (#4923): a newer Host reads "Host is newer · Update MoPilot" with no Update (it would replace the Host with this app's older build, and the call is refused), an older one "Host is out of date" with Update, and one of the app's version and another build "Host differs from this app" with a tooltip that names what Update does. Rotating the key stops on the newer Host and names it.
+// Settings › My machines, a Host that is not the app's build says which side is older (#4923): a newer Host reads "Host is newer · Update MoPilot" with no Update (it would replace the Host with this app's older build, and the call is refused), an older one that lists no chats "Update required" with Update, and one of the app's version and another build "Host differs from this app" with a tooltip that names what Update does. Rotating the key stops on the newer Host and names it.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,12 +63,17 @@ test('a Host newer than the app offers no Update, an older one does, and one tha
   await expect(newer.getByRole('button', { name: 'Update the Host on me@newer' })).toHaveCount(0);
 
   const older = row('me@older');
-  await expect(older.locator('.machine-status')).toHaveText('Host is out of date', { timeout: 45_000 });
+  // these fake Hosts list no chats, so the strictly older one needs its update
+  await expect(older.locator('.machine-status')).toHaveText('Update required', { timeout: 45_000 });
   await expect(older.getByRole('button', { name: 'Update the Host on me@older' })).toBeVisible();
 
   const differs = row('me@differs');
   await expect(differs.locator('.machine-status')).toHaveText('Host differs from this app', { timeout: 45_000 });
-  await expect(differs.locator('.machine-sub')).toHaveAttribute('aria-description', 'Update replaces the Host with this app’s build.');
+  // the two versions come first, then what Update does
+  await expect(differs.locator('.machine-sub')).toHaveAttribute(
+    'aria-description',
+    /this app .+\. Update replaces the Host with this app’s build\.$/,
+  );
   await expect(differs.getByRole('button', { name: 'Update the Host on me@differs' })).toBeVisible();
   await shoot(page, 'version-order');
 

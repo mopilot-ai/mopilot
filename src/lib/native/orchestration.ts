@@ -13,11 +13,11 @@ declare module '../native' {
         /** for start: the harness and worktree the user picked on the card */
         options?: { harness?: string | null; useWorktree?: boolean; model?: string; effort?: string; permission?: string } | null,
       ): Promise<unknown>;
-      /** a click on a started session's card: merge its worktree branch into this chat's folder, or open a pull request for it */
-      child<A extends 'merge' | 'pr' | 'detach'>(
+      /** a click on a started session's card: merge its worktree branch into this chat's folder, open a pull request for it, or start one waiting for usage */
+      child<A extends 'merge' | 'pr' | 'detach' | 'startNow'>(
         id: string,
         action: A,
-      ): Promise<A extends 'detach' ? { detached: true } : SessionWorkResult>;
+      ): Promise<A extends 'detach' ? { detached: true } : A extends 'startNow' ? void : SessionWorkResult>;
       archiveFamily(
         id: string,
         mode?: 'quiet' | 'all' | 'parent',
@@ -29,6 +29,10 @@ declare module '../native' {
         working: number;
       }>;
       onChanged(cb: (view: OrchestrationView) => void): () => void;
+      /** what Settings offers as a step of the fallback order (electron/app/fallbackMoves.cjs) */
+      fallbackOptions(): Promise<{ harness: string; account: string | null; label: string }[] | undefined>;
+      /** a chat its fallback order moved goes back to its first choice; the click is the authority */
+      fallbackSwitchBack(chatId: string): Promise<boolean | undefined>;
     };
   }
 }

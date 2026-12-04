@@ -49,11 +49,16 @@ function Counts({ change }: { change: Change }) {
   );
 }
 
-function List({ changes, open }: { changes: Changes; open: (target: Target) => void }) {
+function List({ changes, scope, open }: { changes: Changes; scope: Scope; open: (target: Target) => void }) {
   const styles = useStyles();
   const theme = useTheme();
-  if (!changes.files.length)
-    return <Text style={styles.muted}>No changes here yet. Files this chat edits on your computer appear here.</Text>;
+  // files that are all hidden or outside the folder are still changes: the line under the list counts them
+  if (!changes.files.length && !changes.omitted)
+    return (
+      <Text style={styles.muted}>
+        {scope === 'turn' ? 'No changes in this turn' : 'No changes here yet. Files this chat edits on your computer appear here.'}
+      </Text>
+    );
   return (
     <>
       <View>
@@ -203,7 +208,7 @@ export function Review({
             <>
               <Segmented items={SCOPES.map((s) => ({ key: s.id, label: s.label, onPress: () => setScope(s.id) }))} selected={scope} />
               <Loadable key={`${scope}:${version}`} what="changes" load={async () => listChanges(request, chatId, scope, await caps)}>
-                {(changes) => <List changes={changes} open={(target) => setPage({ ...target, at: version })} />}
+                {(changes) => <List changes={changes} scope={scope} open={(target) => setPage({ ...target, at: version })} />}
               </Loadable>
             </>
           )}

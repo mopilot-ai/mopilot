@@ -1,4 +1,4 @@
-// The Chats home: + New session, then the chats in white grouped cards (Needs input first, then every other chat in one list under no header, in the order the computer listed them; by project, one card per project of its first ten chats with the rest behind "Show more"), each chat's sub-sessions folded under it, and a card per computer at the bottom; the search field when it is open.
+// The Chats home: the chats in white grouped cards (Needs input first, then every other chat in one list under no header, in the order the computer listed them; by project, one card per project of its first ten chats with the rest behind "Show more"), each chat's sub-sessions folded under it, and a card per computer at the bottom; the search field when it is open.
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { ChatRow, type ChatListItem } from '../components/ChatRow';
@@ -7,7 +7,7 @@ import { useHomeOverlay } from '../components/HomeOverlay';
 import { useSearchableList } from '../components/ChatSearch';
 import { LoadMoreChats } from '../components/LoadMoreChats';
 import { FoldCapsule, NestedGuide, SectionHeader } from '../components/SessionRow';
-import { GroupCard, LayoutSwitch, NewSessionRow, ProjectFoot } from '../components/HomeSections';
+import { GroupCard, LayoutSwitch, ProjectFoot } from '../components/HomeSections';
 import { Field, useStyles } from '../components/ui';
 import { useMachines } from '../macLink';
 import { useKnownMachines } from '../remote/knownMachines';
@@ -32,7 +32,6 @@ export function ChatList({
   review,
   computers,
   machine,
-  newChat,
   folds,
   rowMenu,
 }: {
@@ -57,8 +56,6 @@ export function ChatList({
   computers?: () => void;
   /** A Host's own page, from its card on the home. */
   machine?: (id: string) => void;
-  /** + New session; absent while a chat cannot be started. */
-  newChat?: () => void;
 }) {
   const styles = useStyles();
   const theme = useTheme();
@@ -159,7 +156,6 @@ export function ChatList({
       : [];
   return (
     <View>
-      {newChat && <NewSessionRow onPress={newChat} disabled={busy} />}
       {(groups || projects) && !!chats?.length && <LayoutSwitch layout={layout} choose={setLayout} />}
       {search.open && (
         <View style={{ paddingHorizontal: 24, paddingTop: 14 }}>

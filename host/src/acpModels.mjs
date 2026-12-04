@@ -34,6 +34,8 @@ export function acpModels(session) {
  */
 export function createAcpModels({ host, envFor, report, spawnFn, probeMs = 8_000 }) {
   const caches = new Map();
+  /** The modes and config options each agent last advertised on a discovery session, as it gave them. @type {Map<string, { modes: unknown, configOptions: unknown }>} */
+  const advertised = new Map();
   const active = new Set();
   let closed = false;
   let generation = 0;
@@ -82,6 +84,8 @@ export function createAcpModels({ host, envFor, report, spawnFn, probeMs = 8_000
           current();
           const session = await agent.request('session/new', { cwd: host.cwd, mcpServers: [] });
           current();
+          const catalog = catalogOf(session);
+          if (catalog) advertised.set(id, { modes: catalog.modes, configOptions: catalog.configOptions });
           return acpModels({ ...session, models: session?.models ?? agent.initialModels });
         })(),
         new Promise((_, reject) => {
@@ -108,6 +112,8 @@ export function createAcpModels({ host, envFor, report, spawnFn, probeMs = 8_000
       if (!caches.has(key)) caches.set(key, createModelCache({ ask: () => ask(id, bin), report }));
       return caches.get(key).get();
     },
+    /** What the agent last advertised: its modes and config options, raw, or null before a discovery has seen them. @param {string} id */
+    advertised: (id) => advertised.get(id) ?? null,
     clear() {
       generation++;
       caches.clear();

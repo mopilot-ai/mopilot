@@ -1,5 +1,6 @@
 // A chat's family of linked chats (the chat it was started by, the ones it started, and theirs): who belongs, what
 // each is doing in a word, and how a `to` (an id, a name or "parent") names one of them.
+const { othersOf, shortageWords } = require('./headroom.cjs');
 const { rosterLine } = require('../../../shared/sideSessions.mjs');
 
 /** How far links are followed: deeper chains are cut, so a damaged record can't loop. */
@@ -173,6 +174,17 @@ function notesPathFor(journal, id, notesDirectory) {
   return stored ?? notesDirectory?.(root) ?? null;
 }
 
+/** What list_sessions says a session that hasn't started waits for. */
+function waitingFacts(waits, id, label) {
+  if (!waits) return {};
+  const others = othersOf(waits.after, id);
+  return {
+    ...(others.length ? { waits_for: others.map(label) } : {}),
+    ...(waits.held ? { held_by: label(waits.held.by) } : {}),
+    ...(waits.usage ? { waits_for_usage: shortageWords(waits.usage) } : {}),
+  };
+}
+
 /**
  * list_sessions: the other chats of `source`'s family, with names, ids, what each is doing, what a waiting one waits
  * for, and each one's latest report.
@@ -197,7 +209,7 @@ function familyList(orch, source) {
         harness: c?.harness ?? null,
         folder: c?.cwd ?? null,
         ...(c?.useWorktree ? { branch: o.worktreeInfo(c.cwd)?.branch ?? null } : {}),
-        ...(waits ? { waits_for: waits.after.map(label), ...(waits.held ? { held_by: label(waits.held.by) } : {}) } : {}),
+        ...waitingFacts(waits, id, label),
         latest_report: c?.lastReport ? { how: c.lastReport.how, text: c.lastReport.report } : null,
       };
     });

@@ -2,7 +2,6 @@
 // the current turn, and every other case keeps it in the chat's queue with the reason, so the sender's receipt is accurate.
 const { busy } = require('./controllerEvents.cjs');
 const { queueItem } = require('./queueItem.cjs');
-const { traitsOf } = require('../harness/family.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
 /** @typedef {'awaiting_user' | 'switch_pending' | 'no_steer' | 'earlier_queued' | 'compaction' | 'voiceConversation'} FamilyWait */
@@ -19,7 +18,7 @@ function whyWaits(ctl, chatId) {
   const admitted =
     ctl.state.sendNowRoute(chatId, 'admit', { peer: true, peerSteers: () => ctl.peerCapabilities(chatId).steer }) === 'admit';
   if (!admitted) return s.turn === 'awaitingUser' ? 'awaiting_user' : s.pendingSwitch ? 'switch_pending' : 'no_steer';
-  if (!traitsOf(ctl.ref(chatId).kind).steers) return 'no_steer';
+  if (!ctl.steersInto(chatId)) return 'no_steer';
   // it never steers past an older message another session sent that still waits here
   return s.queue.some((q) => q.sideSession) ? 'earlier_queued' : null;
 }

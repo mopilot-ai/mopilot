@@ -1,6 +1,7 @@
 // Owns what a machine's row says while its Host refuses this app's proof (#5744: Allow connections off, a pairing removed there, a key this app cannot read), heard on the live connection or a one-off session: the row is attention with the cause and its fix, the live connection asks again on a timer, and an accepted proof puts the row back. A machine paired by code whose Host removed this Mac (its relay link answers `linkRemoved`, #5747) has its relay pair revoked and stays attention until it is removed here. It follows each connection beside linkWatch.cjs, which keeps the drop time.
 const { clock } = require('../platform/ports/clock.cjs');
 const { createLinkWatch } = require('./linkWatch.cjs');
+const { createConnectPhases } = require('./connectPhases.cjs');
 const { ignoring, noteIgnored } = require('../ignored.cjs');
 
 /** While a proof is refused it is asked again this often, so the row does not wait for the next message to come back (the Host writes one audit line a minute for it). */
@@ -31,6 +32,7 @@ const SESSION_PROOF_CODES = new Set(['connections_off', 'unknown_client', 'bad_p
  */
 function createConnectionWatch(o) {
   const links = createLinkWatch(o);
+  const phases = createConnectPhases(o); // what a row says while this Mac asks its machine
   /** A refusal that says the Host removed this Mac, on a machine paired by code: its relay pair goes (this app's to revoke), and the row says so; true when it was one. @param {string} id @param {any} e */
   const removedBy = (id, e) => {
     if (!o.relay || !id.startsWith('relay:') || e?.details?.linkRemoved !== true) return false;
@@ -51,6 +53,7 @@ function createConnectionWatch(o) {
   };
   return {
     droppedAt: links.droppedAt,
+    phases,
     /** Follow a machine's connection: its drops (linkWatch.cjs) and its proof answers; returns what ends the following. @param {string} id @param {WatchedHost} host */
     watch(id, host) {
       const unlink = links.watch(id, host);
@@ -85,11 +88,11 @@ function createConnectionWatch(o) {
       },
     ],
     /**
-     * The list's rows with each refused machine as attention, saying why; an offline machine stays offline (its connection is not what it is waiting on).
+     * The list's rows with each refused machine as attention, saying why; an offline machine stays offline (its connection is not what it is waiting on), and says the step of an ask under way.
      * @template {{ id: string, name: string, status: string, note: string }} R @param {R[]} rows @returns {R[]}
      */
     rows: (rows) =>
-      rows.map((r) => {
+      phases.rows(rows).map((r) => {
         if (o.relay?.removedByPeer(r.id)) return { ...r, status: 'attention', note: REMOVED_WORDS(r.name), peerRemoved: true };
         const code = codes.get(r.id);
         return code && r.status !== 'offline' ? { ...r, status: 'attention', note: proofLine(code, r.name) } : r;

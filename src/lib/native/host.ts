@@ -199,7 +199,7 @@ declare module '../native' {
       /** install the Host on `user@host`, pair and check it; a machine that installed but did not pair is listed with `paired: false` and its reason in `error`; `daemonPassword`: a Mac's administrator password, to start its Host at boot (a Mac nobody is signed in on), sent to its sudo and never kept */
       add(
         destination: string,
-        opts?: { daemonPassword?: string },
+        opts?: { daemonPassword?: string; identity?: string },
       ): Promise<{
         ok: boolean;
         paired: boolean;
@@ -409,6 +409,8 @@ declare module '../native' {
         chatId: string,
         what: { action: string; human?: boolean; tokens?: number | null; objective?: string },
       ): Promise<{ goal: ChatGoal | null }>;
+      /** set a mode or setting of the agent's own on a chat on a machine (feature `acpModes`); it reaches the machine now or says why not */
+      chatMode(chatId: string, what: import('../hostChatMode').HostChatModeSet): Promise<import('../hostChatMode').HostChatModeResult>;
       /** install a missing agent on a machine, on the machine itself; resolves how the install stands (a second call joins the one under way), and each change arrives through onAgentInstall */
       installAgent(id: string, harness: string): Promise<HostInstallView>;
       /** stop the install; false when none was under way */

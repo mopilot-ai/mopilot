@@ -338,7 +338,12 @@ export function ScheduleDialog({
                       label="Model"
                       value={model}
                       options={choices.map((x) => [x.id, x.label] as [string, string])}
-                      onChange={setModel}
+                      onChange={(id) => {
+                        setModel(id);
+                        // another model must not inherit an effort it does not offer: it starts at its own default, or unset
+                        const next = choices.find((c) => c.id === id);
+                        if (effort && !next?.efforts.includes(effort)) setEffort(next?.defaultEffort ?? '');
+                      }}
                     />
                   </div>
                 </div>
@@ -350,7 +355,11 @@ export function ScheduleDialog({
                       <SchedSelect
                         label="Reasoning"
                         value={effort}
-                        options={efforts.map((e) => [e, effortNames[e] ?? effortLabel(e)] as [string, string])}
+                        options={[
+                          // a model that names no default (Claude Code) starts unset, so the user can leave or return to it
+                          ...(picked?.defaultEffort === null || !effort ? ([['', 'Not set']] as [string, string][]) : []),
+                          ...efforts.map((e) => [e, effortNames[e] ?? effortLabel(e)] as [string, string]),
+                        ]}
                         onChange={setEffort}
                       />
                     </div>

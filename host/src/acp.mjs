@@ -15,8 +15,12 @@ const harnessQuirks = require('../../electron/harness/quirks/index.cjs');
 
 /** A turn that shows no progress for this long is stopped. */
 const DEFAULT_PROGRESS_MS = 120_000;
+/** While a tool call is pending, a harness is working even when it says nothing: the same rule waits this long for it. */
+const DEFAULT_TOOL_PROGRESS_MS = 30 * 60_000;
 /** Ended turns kept, by default, for a client that reconnects to read what happened. */
 const KEEP_ENDED = 200;
+/** A tool call that will send nothing more. */
+const TOOL_DONE = new Set(['completed', 'failed', 'cancelled']);
 
 /** The first executable called `name` on PATH, or null. @param {string} name @param {NodeJS.ProcessEnv} env */
 export function which(name, env) {
@@ -71,13 +75,14 @@ export const ACP_IDENTITY_BUSY =
   "This machine's agent is running another person's organization chat. This message sends when that turn ends.";
 
 /**
- * @param {{ paths: { dataDir: string }, env?: NodeJS.ProcessEnv, progressMs?: number, keepEnded?: number, hostOptions?: object, signedIn?: ReturnType<typeof import('./signedIn.mjs').createSignedIn>, leases?: { envFor: (harness: string) => Record<string, string>, has: (harness: string) => boolean, hasOrg: (harness: string) => boolean, orgLease: (harness: string) => { identity: string } | null, onChange: (fn: (harness: string) => void) => unknown } | null }} o
+ * @param {{ paths: { dataDir: string }, env?: NodeJS.ProcessEnv, progressMs?: number, toolProgressMs?: number, keepEnded?: number, hostOptions?: object, signedIn?: ReturnType<typeof import('./signedIn.mjs').createSignedIn>, leases?: { envFor: (harness: string) => Record<string, string>, has: (harness: string) => boolean, hasOrg: (harness: string) => boolean, orgLease: (harness: string) => { identity: string } | null, onChange: (fn: (harness: string) => void) => unknown } | null }} o
  */
 export function createAcpRuntime({
   leases = null,
   paths,
   env = process.env,
   progressMs = DEFAULT_PROGRESS_MS,
+  toolProgressMs = DEFAULT_TOOL_PROGRESS_MS,
   keepEnded = KEEP_ENDED,
   hostOptions = {},
   signedIn,
@@ -121,6 +126,10 @@ export function createAcpRuntime({
 
   /** @type {Map<string, { key: string, state: 'running' | 'ended', text: string, stopReason: string | null, error: string | null, noProgress: boolean, permission: { requestId: string, options: unknown[] } | null }>} */
   const turns = new Map();
+  /** @type {Map<string, Set<string>>} a running turn's calls still in flight, by turn id */
+  const toolCalls = new Map();
+  /** @type {Map<string, Set<string>>} a running turn's permission cards still open, by turn id */
+  const permissionWaits = new Map();
   /** @type {Map<string, ReturnType<typeof setTimeout>>} */
   const watchdogs = new Map();
   /** @type {Map<string, number>} */
@@ -128,14 +137,31 @@ export function createAcpRuntime({
   /** @type {Map<string, number>} the limit a send asked for, until its turn starts */
   const pendingLimit = new Map();
 
+  /** A pending tool call is progress a silent harness cannot name: it keeps the turn until it answers or the tool limit passes. */
+  const noteTool = (/** @type {{ state: 'running' | 'ended' }} */ turn, /** @type {string} */ turnId, /** @type {any} */ update) => {
+    // a late update for a turn already ended here changes nothing: its timer is gone for good
+    if (turn.state === 'ended') return;
+    if (update?.sessionUpdate !== 'tool_call' && update?.sessionUpdate !== 'tool_call_update') return;
+    const id = update.toolCallId;
+    if (typeof id !== 'string' || !id) return;
+    // an agent may start a tool with tool_call or only with its first tool_call_update
+    if (TOOL_DONE.has(update.status)) return void toolCalls.get(turnId)?.delete(id);
+    const calls = toolCalls.get(turnId) ?? new Set();
+    calls.add(id);
+    toolCalls.set(turnId, calls);
+  };
+
   const arm = (/** @type {string} */ turnId) => {
     clearTimeout(watchdogs.get(turnId));
     const turn = turns.get(turnId);
     if (!turn || turn.state === 'ended') return;
+    const base = /** @type {number} */ (limits.get(turnId));
+    // a tool call that runs silently is work, not a hung harness; its own, larger limit still bounds it
+    const limit = toolCalls.get(turnId)?.size ? Math.max(base, toolProgressMs) : base;
     const timer = setTimeout(() => {
       turn.noProgress = true;
       host.cancel(turn.key);
-    }, limits.get(turnId));
+    }, limit);
     timer.unref();
     watchdogs.set(turnId, timer);
   };
@@ -151,7 +177,18 @@ export function createAcpRuntime({
   host.on('event', (/** @type {any} */ e) => {
     // the turn exists from the moment its prompt goes out, so no update can arrive before it is tracked
     if (e.kind === 'turnStart') {
-      turns.set(e.turnId, { key: e.key, state: 'running', text: '', stopReason: null, error: null, noProgress: false, permission: null });
+      // a repeated start of one turn begins its work over: no call or card of the earlier run still holds it
+      toolCalls.delete(e.turnId);
+      permissionWaits.delete(e.turnId);
+      turns.set(e.turnId, {
+        key: e.key,
+        state: 'running',
+        text: '',
+        stopReason: null,
+        error: null,
+        noProgress: false,
+        permission: null,
+      });
       limits.set(e.turnId, pendingLimit.get(e.key) ?? progressMs);
       arm(e.turnId);
       return;
@@ -162,18 +199,27 @@ export function createAcpRuntime({
       // a person answers over the socket (permit); while a card waits the no-progress rule is off (the approval clock owns that wait, D6)
       clearTimeout(watchdogs.get(e.turnId));
       turn.permission = { requestId: e.requestId, options: e.options };
+      const waits = permissionWaits.get(e.turnId) ?? new Set();
+      waits.add(e.requestId);
+      permissionWaits.set(e.turnId, waits);
     } else if (e.kind === 'permissionCancelled') {
-      if (turn.permission?.requestId === e.requestId) {
-        turn.permission = null;
+      if (turn.permission?.requestId === e.requestId) turn.permission = null;
+      // only the last open card lets the rule back in: parallel tools can ask at once
+      const waits = permissionWaits.get(e.turnId);
+      if (waits?.delete(e.requestId) && waits.size === 0) {
+        permissionWaits.delete(e.turnId);
         arm(e.turnId);
       }
     } else if (e.kind === 'update') {
+      noteTool(turn, e.turnId, e.update);
       arm(e.turnId);
       if (e.update?.sessionUpdate === 'agent_message_chunk') turn.text += e.update.content?.text ?? '';
     } else if (e.kind === 'turnEnd') {
       clearTimeout(watchdogs.get(e.turnId));
       watchdogs.delete(e.turnId);
       limits.delete(e.turnId);
+      toolCalls.delete(e.turnId);
+      permissionWaits.delete(e.turnId);
       Object.assign(turn, { state: 'ended', stopReason: e.stopReason ?? null, error: e.error ? String(e.error.message ?? e.error) : null });
       noteSignedIn(turn);
       // only the newest ended turns are kept
@@ -206,6 +252,8 @@ export function createAcpRuntime({
   return {
     host,
     models: modelCatalog.get,
+    /** What an agent last advertised (its modes and config options, raw): the harness row's `acp`. */
+    advertised: modelCatalog.advertised,
     /** Send a message; the turn runs in the Host whether or not a client stays connected. @param {{ key: string, text: string, cwd?: string, progressMs?: number, human?: boolean }} p */
     async send({ key, text, cwd, progressMs: limit, human }) {
       restartIfIdle({ refuse: true });
@@ -229,13 +277,29 @@ export function createAcpRuntime({
     /** Whether no turn is running and no send is still starting one. */
     idle,
     /** Answer a permission card a turn is waiting on; false when it is gone. @param {{ requestId: string, optionId?: string }} p */
-    permit: ({ requestId, optionId }) => host.permission(requestId, optionId),
+    permit: ({ requestId, optionId }) => {
+      const answered = host.permission(requestId, optionId);
+      if (!answered) return false;
+      // an answered card ends the wait it held, but the rule waits for the turn's other open cards too
+      for (const [turnId, waits] of permissionWaits) {
+        if (!waits.delete(requestId)) continue;
+        const turn = turns.get(turnId);
+        if (turn?.permission?.requestId === requestId) turn.permission = null;
+        if (waits.size === 0) {
+          permissionWaits.delete(turnId);
+          arm(turnId);
+        }
+      }
+      return true;
+    },
     /** What a turn has said and how it ended; null for a turn this Host does not know. @param {string} turnId */
     turn: (turnId) => turns.get(turnId) ?? null,
     close() {
       modelCatalog.close();
       for (const t of watchdogs.values()) clearTimeout(t);
       watchdogs.clear();
+      toolCalls.clear();
+      permissionWaits.clear();
       host.closeAll();
     },
     /** Every record still queued, on disk; the Host is stopping and nothing writes them later. */

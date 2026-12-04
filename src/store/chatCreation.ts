@@ -27,8 +27,7 @@ import { consumeDraftHarness } from './draftHarness';
 import { sshTargetOf } from '../lib/machineShell';
 import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
-import { hostPermissionFamily, hostPermissionOf, startingHostMode } from '../../shared/host/permissions.mjs';
-import { hostAcpPermissionRows } from '../lib/hostAcpPermission';
+import { hostPermissionFamily, startingHostMode } from '../../shared/host/permissions.mjs';
 
 /**
  * A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness, `terminal`
@@ -111,6 +110,8 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
   const choice = chooseHostAgent(want, agents, host.name);
   if (choice && !choice.harness) return toast(choice.note!, 'error'), null;
   const harness = choice?.harness ?? want;
+  // a Host that translates the anchors onto this agent's own modes says which ones it takes; one that does not says none, and keeps the locked chip
+  const permissions = agents.find((a) => a.id === harness)?.permissions ?? [];
   let id: string;
   try {
     const selected = s.newChatRepositoryGroup;
@@ -124,20 +125,13 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
     toast(`Failed to start chat: ${errorText(e)}`, 'error');
     return null;
   }
-  // a family the Host's permission modes apply to (Claude Code, Codex) starts in the mode the composer showed: the machine's own pick, else this Mac's default, as a chat here would
-  if (hostPermissionFamily(harness))
-    setChatConfig(id, {
-      hostPermission: {
-        hostId: host.id,
-        harness,
-        value: startingHostMode({ pick: host.permission, hostId: host.id, harness, macDefault: s.prefs.permission }),
-      },
-    });
-  // another agent's chat (opencode, …) starts in the row picked on the draft, when it is a row the agent's own modes map onto (lib/hostAcpPermission.ts); with none it is sent no mode and starts in the agent's own
-  else {
-    const picked = hostPermissionOf(host.permission, host.id, harness);
-    const rows = hostAcpPermissionRows(s.basicHarnesses.find((h) => h.id === harness)?.permissionModes);
-    if (picked && rows.some((r) => r.id === picked)) setChatConfig(id, { hostPermission: { hostId: host.id, harness, value: picked } });
+  // a family the Host's permission modes apply to (Claude Code, Codex), or an agent whose Host translates them, starts in the mode the composer showed: the machine's own pick, else this Mac's default, as a chat here would
+  if (hostPermissionFamily(harness) || permissions.length) {
+    const start = startingHostMode({ pick: host.permission, hostId: host.id, harness, macDefault: s.prefs.permission });
+    // a basic agent takes the start only in a mode it maps; never fall back to one its Host did not offer
+    const value =
+      permissions.length && !permissions.includes(start) ? (permissions.includes('default') ? 'default' : permissions[0]) : start;
+    setChatConfig(id, { hostPermission: { hostId: host.id, harness, value } });
   }
   const selection = host.selection?.hostId === host.id && host.selection.harness === harness ? host.selection : null;
   if (selection) setChatConfig(id, { hostSelection: selection });

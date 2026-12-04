@@ -297,3 +297,26 @@ test('structured session briefs expose distinct Task and Context steps, their ow
   assert.match(unknown.host.querySelector('.side-session-brief-head')?.textContent ?? '', /Started by Assistant from/);
   await unknown.unmount();
 });
+
+test('a card waiting for usage offers Start now to the conversation that started it, never to a read-only copy', async () => {
+  await import('../src/lib/native/orchestration.ts');
+  const { SessionCard } = await import('../src/components/thread/SessionCard.tsx');
+  const waiting = { ...view, queue: [], plans: {}, wrapUps: {}, waiting: { kid: { after: [], held: null, usage: { left: 4 } } } };
+  impl['orchestration.snapshot'] = () => Promise.resolve(waiting);
+  const asked: unknown[][] = [];
+  impl['orchestration.child'] = (...a: unknown[]) => (asked.push(a), Promise.resolve());
+  const card = (extra: object) => h(SessionCard, { chatId: 'kid', title: 'Fix login', fallback: '', ...extra } as any);
+  const own = await mount(card({ parentId: 'top' }));
+  await settle();
+  const start = [...own.host.querySelectorAll('button')].find((b) => b.textContent === 'Start now');
+  await click(start!);
+  await settle();
+  assert.deepEqual(asked, [['kid', 'startNow']]);
+  await own.unmount();
+  for (const extra of [{ readOnly: true, parentId: 'top' }, { parentId: 'another' }]) {
+    const copy = await mount(card(extra));
+    await settle();
+    assert.ok(!copy.host.textContent!.includes('Start now'));
+    await copy.unmount();
+  }
+});

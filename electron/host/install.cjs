@@ -8,7 +8,7 @@ const { validSocketPath } = require('./hostReported.cjs');
 const { computerNameOf, addressName } = require('../../shared/host/computerName.mjs');
 const { createSshChannel } = require('./sshChannel.cjs');
 const { changedHostKey } = require('./sshPrompt.cjs');
-const { keySignIn } = require('./sshKey.cjs');
+const { keySignIn, identityArgs, isOwnKey, publicHalf } = require('./sshKey.cjs');
 const { createSteps } = require('./installSteps.cjs');
 const { setUpNode } = require('./installRuntime.cjs');
 const {
@@ -59,8 +59,8 @@ function keyOnly(text) {
 
 /**
  * @param {object} o
- * @param {(destination: string, command: string, input?: Buffer, control?: { signal?: AbortSignal, onBytes?: (done: number, total: number) => void }) => Promise<{ code: number, stdout: string, stderr: string }>} o.channel one command on a machine, with bytes for its standard input, a signal that ends it and a listener for the bytes sent (createSshChannel, or a fake)
- * @param {{ add: (h: any) => unknown } | null} [o.registry] where a machine that is up is recorded
+ * @param {(destination: string, command: string, input?: Buffer, control?: { signal?: AbortSignal, onBytes?: (done: number, total: number) => void, sshArgs?: string[] }) => Promise<{ code: number, stdout: string, stderr: string }>} o.channel one command on a machine, with bytes for its standard input, a signal that ends it and a listener for the bytes sent (createSshChannel, or a fake)
+ * @param {{ add: (h: any) => unknown, list?: () => { id: string, identity?: string }[] } | null} [o.registry] where a machine that is up is recorded
  * @param {((build: string) => { file: string, sha256: string, version: string, core?: string | null } | Promise<{ file: string, sha256: string, version: string, core?: string | null }>) | null} [o.bundle] the Host tarball to upload for a machine's core build (electron/host/bundle.cjs builds it)
  * @param {string} [o.packageSpec] an npm package to install on the machine instead of uploading the tarball (for a Host published somewhere)
  * @param {(() => string) | null} [o.updateKey] this app's public key (base64 SPKI): the machine keeps it as the key its updates are signed by, so it takes an update from this app only
@@ -81,11 +81,16 @@ function createInstaller({
 
   /**
    * @param {string} destination @param {{ steps: Step[], listeners: Set<(s: Step) => void>, abort: AbortController, cancelled: boolean, timer: any }} entry
-   * @param {{ daemonPassword?: string }} opts `daemonPassword`: a Mac's administrator password, to start the Host as the system daemon (Keep running after restart) instead of the user's agent, which a Mac nobody is signed in on refuses
+   * @param {{ daemonPassword?: string, identity?: string }} opts `identity`: the key file the person chose for this machine, used for every command of the add and kept on its record; `daemonPassword`: a Mac's administrator password, to start the Host as the system daemon (Keep running after restart) instead of the user's agent, which a Mac nobody is signed in on refuses
    * @returns {Promise<InstallResult>}
    */
-  async function run(destination, entry, { daemonPassword } = {}) {
+  async function run(destination, entry, { daemonPassword, identity: asked } = {}) {
     const { steps } = entry;
+    // a machine added again (Reinstall, pairing again) with nothing named keeps the identity file chosen for it before
+    const recorded = registry?.list?.().find((r) => r.id === `ssh:${destination}`)?.identity ?? '';
+    const chosen = asked ?? (recorded && !isOwnKey(recorded) && fs.existsSync(recorded) ? recorded : '');
+    /** The channel for this add: with a chosen identity file, every command signs in with it. @type {typeof channel} */
+    const reach = chosen || asked === '' ? (d, c, input, ctl) => channel(d, c, input, { ...ctl, sshArgs: identityArgs(chosen) }) : channel;
     const id = isLocal(destination) ? LOCAL_ID : `ssh:${destination}`;
     const { begin, end, active, control, cancelled, rollback } = createSteps(entry);
     /** Run one command as one step; returns its result, or null when it failed. @param {string} stepId @param {string} label @param {string} command @param {(r: any) => string} [check] a reason this output still fails the step @param {(r: any) => string} [display] what the card shows when it passes @param {Buffer} [input] bytes for the command's standard input */
@@ -93,9 +98,7 @@ function createInstaller({
       const step = begin(stepId, label);
       let r;
       try {
-        r = cancelled()
-          ? { code: -1, stdout: '', stderr: 'Cancelled.' }
-          : await channel(destination, command, input, control(input && step));
+        r = cancelled() ? { code: -1, stdout: '', stderr: 'Cancelled.' } : await reach(destination, command, input, control(input && step));
       } catch (e) {
         r = { code: -1, stdout: '', stderr: /** @type {Error} */ (e).message };
       }
@@ -143,7 +146,7 @@ function createInstaller({
     const tryRun = async (command, input) => {
       if (cancelled()) return { code: -1, stdout: '', stderr: 'Cancelled.' };
       try {
-        return await channel(destination, command, input, control(input ? active() : undefined));
+        return await reach(destination, command, input, control(input ? active() : undefined));
       } catch (e) {
         return { code: -1, stdout: '', stderr: /** @type {Error} */ (e).message };
       }
@@ -164,22 +167,23 @@ function createInstaller({
     if (!reached) {
       const refused = failure('connect', /** @type {Step} */ (steps[0]).output, false);
       // a machine that only takes keys: the card shows this Mac's public key to authorize on it. The key is made on this Mac only (nothing is added to any machine), and the card says where it is; adding it to a machine is the person's own paste
+      // with a chosen identity file, it is that file's public key the machine has to learn
       if (keyOnly(refused.error) && keyAccess)
-        refused.publicKey = await keyAccess.ensure().then(
-          (k) => k.pub,
-          () => undefined,
+        refused.publicKey = await (chosen ? publicHalf(chosen) : keyAccess.ensure().then((k) => k.pub)).catch(
+          (error) => void noteIgnored('read the public key a keys-only machine has to learn', error),
         );
       return refused;
     }
     const os = reached.stdout.trim().split(/\s/)[0];
     // the tunnel and heartbeat reconnect with nobody there to type a password: a machine that took one gets MoPilot's key now, before anything is installed
-    let identity = '';
+    let identity = chosen;
     if (keyAccess && !isLocal(destination)) {
       const step = begin('key', 'Set up key sign-in');
       const out = await keySignIn({
         run: tryRun,
         probe: (args) => keyAccess.probe(destination, args),
         ensure: keyAccess.ensure,
+        chosen,
         // nothing is made or added until the person says yes, in the card
         consent: (file) => keyAccess.consent(destination, file),
       });
@@ -244,7 +248,7 @@ function createInstaller({
     /** A command whose result is not shown. @param {string} command */
     const quiet = async (command) => {
       try {
-        await channel(destination, command);
+        await reach(destination, command);
       } catch (e) {
         // the install already failed; this only tidies
         noteIgnored('tidy a failed install', e);
@@ -409,7 +413,7 @@ function createInstaller({
      * Install and start the Host on `destination`; resolves with the whole outcome and never rejects for a failed step.
      * @param {string} destination
      * @param {(step: Step) => void} [onStep] called as each step starts and ends (the steps so far are replayed to a request that joins a run)
-     * @param {{ daemonPassword?: string }} [opts] see `run`; a request that joins a run in flight runs it as that one was asked
+     * @param {{ daemonPassword?: string, identity?: string }} [opts] see `run`; a request that joins a run in flight runs it as that one was asked
      * @returns {Promise<InstallResult>}
      */
     install(destination, onStep = () => undefined, opts = {}) {

@@ -1,6 +1,6 @@
 // MoMo's chats are in no list of chats (#2139): list_sidebar and the Chrome side panel (listChats), the store maps every
 // window builds its lists from, Cmd+K and the @ picker (chatSearch), and a whole-repository guard: every source that
-// enumerates chats either skips MoMo's (isMomoMeta in main, isMomoChat in a window) or is listed here with why it may not.
+// enumerates chats either skips an assistant's chats (isMomoMeta or isOwnChatMeta in main, isMomoChat or isOwnChat in a window) or is listed here with why it may not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -110,7 +110,8 @@ const HARNESS_LISTS = /\b(?:threadList|listSessions)\(|\bacpHost\??\.list\(/;
 /** Window code that walks the chats it knows, its archive, or searches them. */
 const WINDOW_LISTS =
   /\bthreadOrder\b|Object\.(?:values|keys|entries)\((?:[^()]|\(\))*\b(?:threads|unread|pinned|archived|claudeArchived)\b|\b(?:s|st|get\(\))\.archived\b|\.archived\.(?:filter|map|find|some|forEach)\(|\barchived: \[|\bmergeChatSearch\(|\bcanSelectChatSearch\(/;
-const SKIPS_MOMO = /\bisMomoMeta\b|\bisMomoChat\b|\bmomoOwned\b|\bmomoChats\b/;
+const SKIPS_MOMO =
+  /\bisMomoMeta\b|\bisMomoChat\b|\bmomoOwned\b|\bmomoChats\b|\bisOwnChatMeta\b|\bisOwnChat\b|\bownOwned\b|\bbotChats\b|\bbotOwned\b/;
 /** How far from an occurrence the predicate may be: the expression or the function around it. */
 const NEAR = 12;
 
@@ -139,6 +140,11 @@ const ARCHIVE_WRITE = "writes the window's archive; Archived chats filters it wh
  */
 const ALLOWED: [string, string, string][] = [
   [
+    'electron/app/ipc/harnesses.cjs',
+    'createAdopter(',
+    'the sessions every chat holds, MoMo’s included, so none of them is offered as a terminal chat to add',
+  ],
+  [
     'src/store/sidebarSnapshot.ts',
     'threadOrder',
     "seeds the order the saved snapshot had (it never holds MoMo's chats: snapshotOf skips them) and drops rows after their list answered",
@@ -158,6 +164,9 @@ const ALLOWED: [string, string, string][] = [
   ],
   ['electron/app/ipc/chatList.cjs', 'nativeIdsOf(live.chats.records)', 'segment ids for listChats to find owners'],
   ['electron/app/ipc/chatList.cjs', 'ownerOf(live.chats?.records', OWNER],
+  ['electron/app/ipc/molly.cjs', 'ownerOf(live.chats?.records', OWNER],
+  ['electron/molly/chats.cjs', 'return [...chats.records]', "the Bots page lists one bot's own chats under that bot"],
+  ['electron/molly/service.cjs', 'chats.records?.get(chatId)', "reads one chat's meta to tell whose chat it is, and lists nothing"],
   ['electron/capabilities/tools/agentUiWiring.cjs', 'ownerOf(live.chats?.records', OWNER],
   [
     'electron/capabilities/tools/agentUiWiring.cjs',

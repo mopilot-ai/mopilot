@@ -42,7 +42,7 @@ async function effortOf(
   brain: any,
   hh: string | null,
   chatId: string | null = 'momo-chat',
-  set: (b: any, e: string) => unknown = () => undefined,
+  set: (b: any, e: string | null) => unknown = () => undefined,
 ) {
   let out: any;
   const Probe = () => {
@@ -67,8 +67,14 @@ test('first-tier: the model’s levels with the brain’s effort, else its defau
   const sets: string[] = [];
   const e = await effortOf(brain('claude', 'opus', 'max'), 'claude', 'momo-chat', (b, x) => sets.push(`${b.model}:${x}`));
   assert.deepEqual([e.efforts, e.effort, e.defaultEffort], [['low', 'high', 'max'], 'max', 'high']);
+  assert.equal(e.automatic, false);
   e.pick('low');
   assert.deepEqual(sets, ['opus:low']);
+  // no effort on the brain: Automatic is checked, and clearing it keeps the brain with no effort
+  const auto = await effortOf(brain('claude', 'opus', null), 'claude', 'momo-chat', (b, x) => sets.push(`${b.model}:${x}`));
+  assert.equal(auto.automatic, true);
+  auto.clear();
+  assert.deepEqual(sets.at(-1), 'opus:null');
   assert.equal((await effortOf(brain('claude', 'opus', 'xhigh'), 'claude')).effort, 'high');
   assert.equal((await effortOf(brain('claude', 'opus', null), 'claude')).effort, 'high');
   // no model named: the harness's default one
@@ -107,12 +113,41 @@ test('a basic harness: its session’s thought level, by its own names, set on t
   assert.equal(await effortOf(brain('acp:kimi', null, null), null), null);
   live = true;
   assert.equal(await effortOf(brain('acp:kimi', null, null), null, null), null);
-  // none picked yet
+  // none picked yet: the Automatic row is checked, and choosing it sets no value on the session
   options[1] = { ...options[1], currentValue: null };
-  assert.equal((await effortOf(brain('acp:kimi', null, null), null)).effort, null);
+  const unset = await effortOf(brain('acp:kimi', null, null), null);
+  assert.equal(unset.effort, null);
+  assert.equal(unset.automatic, true);
+  unset.clear();
+  assert.deepEqual(chosen.at(-1), ['momo-chat', 'think', null]);
   // one level, or none: nothing to show
   options[1] = { ...options[1], options: [{ value: 1, name: 'Quick' }] };
   assert.equal(await effortOf(brain('acp:kimi', null, null), null), null);
+  // a basic harness's own default is kept apart as the before zone, not a level; only default means no levels to show
+  options[1] = {
+    id: 'effort',
+    category: 'thought_level',
+    type: 'select',
+    currentValue: 'default',
+    options: [
+      { value: 'low', name: 'Low' },
+      { value: 'default', name: 'Default' },
+    ],
+  };
+  const def = await effortOf(brain('acp:opencode', null, null), null);
+  assert.deepEqual(def.efforts, ['low']);
+  assert.equal(def.before.label, 'Default');
+  assert.equal(def.before.on, true);
+  def.before.onPick();
+  assert.deepEqual(chosen.at(-1), ['momo-chat', 'effort', 'default']);
+  options[1] = { ...options[1], currentValue: 'low' };
+  assert.equal((await effortOf(brain('acp:opencode', null, null), null)).before.on, false);
+  // nothing set on the session: the agent runs at its own default, so the zone is on and there is no Automatic row
+  options[1] = { ...options[1], currentValue: null };
+  const own = await effortOf(brain('acp:opencode', null, null), null);
+  assert.deepEqual([own.effort, own.before.on, own.automatic], ['default', true, false]);
+  options[1] = { ...options[1], options: [{ value: 'default', name: 'Default' }] };
+  assert.equal(await effortOf(brain('acp:opencode', null, null), null), null);
   options = [options[0]];
   assert.equal(await effortOf(brain('acp:kimi', null, null), null), null);
 });

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { dir, tick, settle, until, KEY, CWD, setup, INIT, NO_REPLY } from './fixture';
+import { dir, tick, settle, until, KEY, CWD, NOW, setup, INIT, NO_REPLY } from './fixture';
 
 export function registerTurnsCases() {
   test('send: one prompt at a time; images only to agents that take them; blocks and display default to nothing; a failed prompt ends the turn', async () => {
@@ -42,6 +42,58 @@ export function registerTurnsCases() {
     // finishing a run that is no longer the chat's does nothing
     img.host.finish(img.host.chats.get(KEY), 'end_turn', null, { turnId: 'old' });
     img.host.finish(img.host.chats.get(KEY), 'end_turn', null);
+  });
+
+  test('steer: a message joins the prompt through the agent’s own _session/steering; without one it stays queued', async () => {
+    let release!: (v: any) => void;
+    const t = setup({
+      quirks: () => ({ label: 'Fake', args: ['acp'], steering: true }),
+      handlers: {
+        'session/prompt': () => new Promise((r) => (release = r)),
+        '_session/steering': (p: any) => ({ outcome: 'injected', prompt: p.prompt }),
+      },
+    });
+    // nothing is running yet: the message is left for the queue
+    assert.deepEqual(await t.host.steer(KEY, [{ type: 'text', text: 'early' }]), {
+      outcome: 'promptRequired',
+      reason: 'noRunningTurn',
+    });
+    await t.host.ensure(KEY, { cwd: CWD });
+    await t.host.send(KEY, { blocks: [{ type: 'text', text: 'start' }] });
+    const blocks = [{ type: 'text', text: 'also' }];
+    // a chat whose session or agent is no longer held has no prompt to join either
+    const chat = t.host.chats.get(KEY);
+    const { sessionId, agent } = chat;
+    chat.sessionId = null;
+    assert.deepEqual(await t.host.steer(KEY, blocks), { outcome: 'promptRequired', reason: 'noRunningTurn' });
+    chat.sessionId = sessionId;
+    chat.agent = null;
+    assert.deepEqual(await t.host.steer(KEY, blocks), { outcome: 'promptRequired', reason: 'noRunningTurn' });
+    chat.agent = agent;
+    const user = { id: 'u-9', clientId: '9', content: [{ type: 'text', text: 'also' }] };
+    assert.deepEqual(await t.host.steer(KEY, blocks, user), { outcome: 'injected', prompt: blocks });
+    const request = t.sp.procs[0].received.find((m: any) => m.method === '_session/steering');
+    assert.deepEqual(request.params, { sessionId: t.host.chats.get(KEY).sessionId, prompt: blocks });
+    // the message is in the running turn's transcript, so a reload still shows it there
+    const kept = (await t.items.readAsync(KEY)).filter((r: any) => r.t === 'user').at(-1);
+    assert.deepEqual(kept, { t: 'user', turnId: chat.prompting.turnId, user, at: NOW });
+    // a transcript that cannot take the record must not turn a delivered steer into one to send again
+    const append = t.items.append;
+    t.items.append = () => {
+      throw new Error('disk full');
+    };
+    assert.deepEqual(await t.host.steer(KEY, blocks, user), { outcome: 'injected', prompt: blocks });
+    t.items.append = append;
+    // a harness that does not declare steering never sends its private method
+    const off = setup({ handlers: { 'session/prompt': () => NO_REPLY } });
+    await off.host.send(KEY, { cwd: CWD, blocks: [] });
+    assert.deepEqual(await off.host.steer(KEY, blocks), { outcome: 'promptRequired', reason: 'unsupported' });
+    assert.equal(
+      off.sp.procs[0].received.some((m: any) => m.method === '_session/steering'),
+      false,
+    );
+    release({ stopReason: 'end_turn' });
+    await until(() => t.kinds().includes('turnEnd'));
   });
 
   test('Stop while the agent is still starting: the prompt never goes', async () => {

@@ -16,6 +16,32 @@ import {
 } from './fixture.ts';
 
 export function registerClient() {
+  test('the client hands MoPilot’s word on a saved download to the downloads and answers it, past the sessions', async () => {
+    const words: any[] = [];
+    const { c, handled } = client({ downloadSaved: (chat: string, word: any) => words.push([chat, word]) });
+    await c.connect();
+    const ws = FakeWs.all[0];
+    await handshake(ws);
+    await ws.from({ chat: 'a', id: 4, method: protocol.DOWNLOAD_SAVED, params: [{ id: 9, ok: true }], turn: 1 });
+    await ws.from({ chat: 'a', id: 5, method: protocol.DOWNLOAD_SAVED });
+    assert.deepEqual(words, [
+      ['a', { id: 9, ok: true }],
+      ['a', undefined],
+    ]);
+    assert.deepEqual(ws.sent.slice(-2), [
+      { chat: 'a', id: 4, result: {} },
+      { chat: 'a', id: 5, result: {} },
+    ]);
+    assert.deepEqual(handled, [], 'no session or turn decides it');
+    // a client given no hook still answers (an extension without the downloads wiring)
+    const bare = client();
+    await bare.c.connect();
+    const ws2 = FakeWs.all[0];
+    await handshake(ws2);
+    await ws2.from({ chat: 'b', id: 1, method: protocol.DOWNLOAD_SAVED, params: [{ id: 1, ok: false }] });
+    assert.deepEqual(ws2.sent.at(-1), { chat: 'b', id: 1, result: {} });
+  });
+
   test('the client connects to the paired port, proves the secret, checks MoPilot’s proof, then passes chat messages on and pings', async () => {
     const { c, timers, handled, statuses } = client();
     await c.connect();

@@ -25,7 +25,7 @@ export function machineModels(value) {
   });
 }
 
-/** The effort a model runs at when none is chosen: the level its Host reports, else the one This Mac's own picker resolves (shared defaultEffort: `high` when offered, else the first). Null for a model without levels. @param {MachineModel} model */
+/** The effort a Host model runs at when none is chosen: the level its Host reports, else the shared Host fallback (defaultEffort: `high` when offered, else the first). Null for a model without levels. @param {MachineModel} model */
 export const modelDefaultEffort = (model) => model.defaultEffort ?? defaultEffort(model.efforts);
 
 /**
@@ -39,7 +39,8 @@ export function hostModelSelection(models, pick, hostId, harness, remembered = n
   const model = (own ? models.find((m) => m.id === own.model) : (lastModel ?? models.find((m) => m.default) ?? models[0])) ?? null;
   const lastEffort = lastModel && last?.effort && lastModel.efforts.includes(last.effort) ? last.effort : null;
   const kept = own ? null : (lastEffort ?? (remembered && model?.efforts.includes(remembered) ? remembered : null));
-  const effort =
-    model && own?.effort && model.efforts.includes(own.effort) ? own.effort : (kept ?? (model ? modelDefaultEffort(model) : null));
-  return { model, effort, unavailable: !!own && (!model || (!!own.effort && !model.efforts.includes(own.effort))) };
+  // a model's own default choice (a basic agent's no-variant level) stands beside its levels: a pick of it is valid
+  const ownEffort = !!own?.effort && !!model && (model.efforts.includes(own.effort) || own.effort === model.defaultEffort);
+  const effort = ownEffort ? own.effort : (kept ?? (model ? modelDefaultEffort(model) : null));
+  return { model, effort, unavailable: !!own && (!model || (!!own.effort && !ownEffort)) };
 }

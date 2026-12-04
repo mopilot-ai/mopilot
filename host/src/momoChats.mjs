@@ -19,6 +19,8 @@ const { isMomoMeta, isMomoDataMeta, MOMO_META_KEY } = require('../../shared/momo
 const FIXED = new Set([
   'chat.start',
   'chat.permit',
+  'chat.setMode',
+  'chat.setConfigOption',
   'chat.switch',
   'chat.login',
   'chat.prepareContinue',

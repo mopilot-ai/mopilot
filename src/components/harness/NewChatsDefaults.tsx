@@ -94,6 +94,9 @@ function NewChatStartRow() {
   );
 }
 
+/** The effort select's value for no level chosen. */
+const NOT_SET = '';
+
 /** The fixed default's thinking effort, offered while new chats always start from the default on Codex or Claude Code. */
 function DefaultEffortRow() {
   const saved = useStore((s) => savedDefaultHarness(s));
@@ -102,14 +105,17 @@ function DefaultEffortRow() {
   const models = useHarnessModels(h ?? 'codex');
   const model = models.find((m) => m.id === fixed?.model) ?? models.find((m) => m.isDefault);
   if (!h || !fixed || !model?.efforts.length) return null;
-  const value = fixed.effort && model.efforts.includes(fixed.effort) ? fixed.effort : (model.defaultEffort ?? model.efforts[0]);
+  const own = model.defaultEffort && model.efforts.includes(model.defaultEffort) ? model.defaultEffort : null;
+  const chosen = fixed.effort && model.efforts.includes(fixed.effort) ? fixed.effort : own;
+  const levels = model.efforts.map((e) => ({ value: e, label: effortLabel(e) }));
   return (
     <Row title="Thinking effort">
       <Select
-        value={value}
+        value={chosen ?? NOT_SET}
         width={220}
-        options={model.efforts.map((e) => ({ value: e, label: effortLabel(e) }))}
-        onChange={(e) => setNewChatDefault(h, fixed.model ?? model.id, e)}
+        // a model that names no default has none chosen until the user picks one: the harness then runs it at its own
+        options={own ? levels : [{ value: NOT_SET, label: 'Not set' }, ...levels]}
+        onChange={(e) => setNewChatDefault(h, fixed.model ?? model.id, e || null)}
       />
     </Row>
   );

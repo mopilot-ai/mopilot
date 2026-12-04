@@ -28,6 +28,8 @@ function emptySession() {
     goal: null,
     /** messages waiting for the running turn to end, each with its full SendOptions */
     queue: [],
+    /** the user paused the queue: nothing in it goes on its own until they resume (Send now still sends one) */
+    queuePaused: false,
     /** native compaction gate; held queue rows retain their own waiting/retry reason */
     compaction: null,
     /** approvals and questions waiting for the user: {id, method, params} */
@@ -47,6 +49,8 @@ function emptySession() {
      * availableModes}, configOptions, its command catalog (null until it pushes one), context usage
      */
     acp: null,
+    /** a chat on a machine: its agent's own modes and settings as the Host's lane said them (electron/host/remoteChatState.cjs) */
+    hostAcp: null,
     /** what the chat's model takes in: 'image', 'text', or null when unknown (computer use sends both then) */
     modality: null,
     /** computer use in this chat: {app, state: 'active' | 'takeover' | 'waiting' | 'reading', read?}, or null */

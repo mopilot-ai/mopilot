@@ -100,6 +100,10 @@ test('initialize capabilities carry a vendor’s meta on the coding side only', 
   assert.deepEqual(clientCapabilities({ clientMeta: { 'fake/child-session-updates': true } })._meta, {
     'fake/child-session-updates': true,
   });
+  // a vendor's session features join the client's own, on the coding side only
+  assert.deepEqual(clientCapabilities({ clientSession: { compaction: {} } }).session, { promptSuggestions: {}, compaction: {} });
+  assert.deepEqual(clientCapabilities({ isolated: true, clientSession: { compaction: {} } }).session, undefined);
+  assert.deepEqual(clientCapabilities().session, { promptSuggestions: {} });
   // a confined chat keeps the reduced capabilities and no vendor meta
   const isolated = clientCapabilities({ isolated: true, clientMeta: { 'fake/child-session-updates': true } });
   assert.equal(isolated._meta, undefined);

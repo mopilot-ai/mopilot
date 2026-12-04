@@ -1,12 +1,18 @@
-// The main controller's editable input queue, including serialized release of steers held during native compaction.
+// The main controller's editable input queue: reorder, pause and "send now", and serialized release of steers held during native compaction.
 const { ControllerEvents, busy } = require('./controllerEvents.cjs');
 const { voiceWriter } = require('./voice.cjs');
 const { folderMutation } = require('./folderMutation.cjs');
-const { traitsOf } = require('../harness/family.cjs');
 const { ignoring } = require('../ignored.cjs');
 const { guardSend, carryInputGuard } = require('./contract/inputGuard.cjs');
 const { deliverFamily, whyWaits } = require('./familyDelivery.cjs');
-const { sameTurn, activeCompaction, holdCompaction, restoreCompaction, guardCompaction } = require('./compactionQueue.cjs');
+const {
+  sameTurn,
+  activeCompaction,
+  holdCompaction,
+  restoreCompaction,
+  guardCompaction,
+  resumeCompaction,
+} = require('./compactionQueue.cjs');
 const { promoteReady } = require('./queueJournal.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
@@ -14,14 +20,64 @@ const { promoteReady } = require('./queueJournal.cjs');
 class ControllerQueue extends ControllerEvents {
   /** @this {ChatController} */
   removeQueued(chatId, qid, releaseOwnership = true) {
-    const { queue } = this.state.get(chatId);
+    const { queue, queuePaused } = this.state.get(chatId);
     const item = queue.find((x) => x.id === qid);
     if (!item) return null;
     if (releaseOwnership) this.audioPending?.remove(qid);
-    this.state.patch(chatId, { queue: queue.filter((x) => x !== item) });
+    const rest = queue.filter((x) => x !== item);
+    // a pause is about the rows that were there: an emptied queue starts the next one unpaused
+    this.state.patch(chatId, { queue: rest, ...(queuePaused && !rest.length ? { queuePaused: false } : {}) });
     this.rts.get(chatId)?.compactionInputs?.delete(qid);
     const { waitingFor: _waiting, ...ready } = item;
     return carryInputGuard(item, ready);
+  }
+
+  /**
+   * Queued message `qid` goes before `beforeId` (null: last). False when either is gone, or the chat's queue is a
+   * machine's. @this {ChatController}
+   * @param {string} chatId @param {string} qid @param {string | null} beforeId
+   */
+  moveQueued(chatId, qid, beforeId) {
+    if (this.remote.owns?.(chatId) || qid === beforeId) return false;
+    const { queue } = this.state.get(chatId);
+    const item = queue.find((x) => x.id === qid);
+    if (!item) return false;
+    const rest = queue.filter((x) => x !== item);
+    const at = beforeId === null ? rest.length : rest.findIndex((x) => x.id === beforeId);
+    if (at < 0) return false;
+    this.state.patch(chatId, { queue: [...rest.slice(0, at), item, ...rest.slice(at)] });
+    return true;
+  }
+
+  /**
+   * Pause holds every queued message; resume sends the next one when the chat can take it. False for an empty queue to
+   * pause, or a machine's queue. @this {ChatController}
+   */
+  setQueuePaused(chatId, paused) {
+    if (this.remote.owns?.(chatId)) return false;
+    if (paused && !this.state.get(chatId).queue.length) return false;
+    // pausing holds everything, a message let past an earlier pause too
+    if (paused) this.rts.get(chatId)?.released?.clear();
+    this.state.patch(chatId, { queuePaused: paused });
+    if (!paused && !resumeCompaction(this, chatId)) this.drain(chatId)?.catch(ignoring('send the next message of a resumed queue'));
+    return true;
+  }
+
+  /**
+   * Lets queued message `qid` past a pause: it goes next, and the rest stay held. For what the user asked to send now,
+   * or sent from somewhere that doesn't show the pause. @this {ChatController}
+   */
+  releaseQueued(chatId, qid) {
+    const { queue, queuePaused } = this.state.get(chatId);
+    const item = queuePaused && queue.find((x) => x.id === qid);
+    if (!item) return;
+    (this.rt(chatId).released ??= new Set()).add(qid);
+    if (queue[0] !== item) this.state.patch(chatId, { queue: [item, ...queue.filter((x) => x !== item)] });
+  }
+
+  /** Whether a pause holds queued message `qid`. @this {ChatController} */
+  pauseHolds(chatId, qid) {
+    return this.state.get(chatId).queuePaused && !this.rts.get(chatId)?.released?.has(qid);
   }
 
   /** "Send now" on a queued message: into the running turn, or as the next turn. @this {ChatController} */
@@ -36,11 +92,12 @@ class ControllerQueue extends ControllerEvents {
     const admit = this.state.sendNowRoute(chatId, 'admit', { peer: !!queued.peer, peerSteers: () => this.peerCapabilities(chatId).steer });
     if (admit === 'refuse')
       return waitForDelivery ? { status: 'queued', error: 'This message cannot be delivered during the current turn.' } : false;
+    this.releaseQueued(chatId, qid);
     if (folderMutation(this, chatId)) return waitForDelivery ? { status: 'queued' } : true;
     if (queued && holdCompaction(this, chatId, queued)) return waitForDelivery ? { status: 'queued', waitingFor: 'compaction' } : true;
     const q = this.removeQueued(chatId, qid, false);
     if (!q) return waitForDelivery ? { status: 'missing' } : false;
-    const route = this.state.sendNowRoute(chatId, 'route', { steers: () => traitsOf(this.ref(chatId).kind).steers });
+    const route = this.state.sendNowRoute(chatId, 'route', { steers: () => this.steersInto(chatId) });
     if (route === 'queueFirst') {
       // nothing to steer into: it goes first in the queue
       this.audioPending?.admit(chatId, q);
@@ -133,7 +190,13 @@ class ControllerQueue extends ControllerEvents {
     if (this.remote.owns?.(chatId)) return;
     // a chat a Switch host is moving keeps its queue for the move (electron/host/remoteSendRebase.cjs)
     const held = () =>
-      !!(this.remote.moving?.(chatId) || folderMutation(this, chatId) || voiceWriter(this, chatId) || activeCompaction(this, chatId));
+      !!(
+        this.pauseHolds(chatId, this.state.get(chatId).queue[0]?.id) ||
+        this.remote.moving?.(chatId) ||
+        folderMutation(this, chatId) ||
+        voiceWriter(this, chatId) ||
+        activeCompaction(this, chatId)
+      );
     // a message kept from before a restart waits for the user's review, never in front of what was queued since (queueJournal.cjs)
     const promoted = promoteReady(this.state.get(chatId).queue);
     if (promoted) this.state.patch(chatId, { queue: promoted });

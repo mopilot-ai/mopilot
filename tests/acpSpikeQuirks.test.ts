@@ -47,6 +47,9 @@ test('each spike quirks file loads and passes the quirks contract', () => {
   assert.deepEqual(Q.describe('codex-acp').plan, { configOption: 'collaboration_mode', value: 'plan' });
   // main's permissions capability reads the agent's own modes through describe (#1875): opencode's build
   assert.deepEqual(Q.describe('opencode').agentModes, ['build']);
+  // and its own steering extension reaches the composer and the controller through describe
+  assert.equal(Q.describe('opencode').steering, true);
+  assert.equal(Q.describe('kimi').steering, false);
 });
 
 test('claude-acp runs the environment’s claude, else the one on PATH, else the SDK’s own', () => {

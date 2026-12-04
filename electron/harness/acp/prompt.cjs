@@ -2,7 +2,7 @@
 const { RpcError } = require('./rpc.cjs');
 const crypto = require('node:crypto');
 const { assertInputCurrent, assertInputReady, hasInputReadiness } = require('../../session/contract/inputGuard.cjs');
-const { applyLinkedPermission, applyStartPermission } = require('./linkedSettings.cjs');
+const { applyLinkedPermission } = require('./linkedSettings.cjs');
 const { applyInitialConfig } = require('./initialConfig.cjs');
 const { takeAfterPlan } = require('./afterPlan.cjs');
 const { momoLiteralText } = require('../../../shared/momoCommands.mjs');
@@ -77,9 +77,6 @@ async function sendPrompt(host, key, p, meta = {}) {
     chat = await host.ensure(key, { cwd: p.cwd, chatId: meta.chatId, note: p.note });
     current();
     await applyLinkedPermission(host, chat, p.initialPermission, current);
-    current();
-    // the permission row a machine chat was started with, set before its first prompt (linkedSettings.cjs)
-    await applyStartPermission(host, chat, p.startPermission, current);
     current();
     // p.config: the message's model and effort (a scheduled task's run), set on the session before it goes
     await applyInitialConfig(host, chat, p.config, current);

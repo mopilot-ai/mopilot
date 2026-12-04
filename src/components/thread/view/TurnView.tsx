@@ -193,7 +193,13 @@ export const TurnView = memo(function TurnView({
   const stopped = turn.status === 'interrupted' ? (youStopped ? 'You stopped' : 'Stopped') : null;
   // MoMo's chats say "Stopped", and only of a turn its person stopped, with no duration: an interrupted turn nobody stopped (the app quit) is no news
   const momoStopped = momo && turn.status === 'interrupted';
-  const hasWork = work.some((w) => w.type !== 'hookPrompt' && (w.type !== 'reasoning' || (showReasoning && !!reasoningText(w).trim())));
+  // a compaction that is all a turn did (the user's /compact) is its outcome: the divider stays in view, with nothing to fold
+  const compactOnly =
+    !final &&
+    work.some((w) => w.type === 'contextCompaction') &&
+    work.every((w) => w.type === 'contextCompaction' || w.type === 'reasoning');
+  const hasWork =
+    !compactOnly && work.some((w) => w.type !== 'hookPrompt' && (w.type !== 'reasoning' || (showReasoning && !!reasoningText(w).trim())));
   // a message the user sent while the turn ran splits its work as Claude Desktop shows it: the work before it, the
   // message, the work after it, all in view; folding would leave the message under a header that names all of it
   const sentMidTurn = chunks.some((c) => c.kind === 'head' && c.item.type === 'userMessage');
@@ -204,7 +210,7 @@ export const TurnView = memo(function TurnView({
     [turn.items],
   );
   const editedFiles = useMemo(() => turnDiffFiles({ diff: turn.diff, items: edits }, cwd), [turn.diff, edits, cwd]);
-  const showBlocks = running || expanded || sentMidTurn;
+  const showBlocks = running || expanded || sentMidTurn || compactOnly;
   // a background agent or command still running outlives its turn: it stays in view when the work folds into "Worked for"
   const runsAgent = (b: TurnBlock) => runsOn(b, calls);
   const pinned = !showBlocks && chunks.some((c) => c.kind === 'work' && c.blocks.some(runsAgent));

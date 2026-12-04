@@ -243,6 +243,15 @@ test('Ultracode: shown once the session says, explains why it is off, toggles ot
     assert.equal(desc('Ultracode'), 'Multi-agent workflows for big tasks');
     await pick(m, 'ultra', 'Ultracode');
     assert.deepEqual(last('ultracode'), ['ultracode', 't1', true]);
+    // on, and nothing blocks it: the row is checked with its own line, and running it turns it off
+    setSessionState('t1', { ultracode: { probe: 'ok', available: true, on: true } });
+    await m.rerender();
+    await m.type('/ultra');
+    assert.equal(desc('Ultracode'), 'Multi-agent workflows for big tasks');
+    assert.ok(row('Ultracode').querySelector('.add-panel-check'));
+    await pick(m, 'ultra', 'Ultracode');
+    assert.deepEqual(last('ultracode'), ['ultracode', 't1', false]);
+    assert.deepEqual(all('toast'), [], 'a toggle that works says nothing');
     setSessionState('t1', { ultracode: { probe: 'ok', available: false, on: true } });
     await m.rerender();
     await m.type('/ultra');
@@ -258,7 +267,7 @@ test('Ultracode: shown once the session says, explains why it is off, toggles ot
       all('toast').map((e) => e[1]),
       ["This model can't run ultracode", 'This Claude Code version changed how ultracode works · Update MoPilot'],
     );
-    assert.equal(all('ultracode').length, 1);
+    assert.equal(all('ultracode').length, 2, 'a blocked row never switches it');
   } finally {
     await m.unmount();
   }

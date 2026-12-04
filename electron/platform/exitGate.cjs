@@ -98,6 +98,7 @@ class ExitGate {
    * @param o.confirmClose () => 'shortcut' | 'always' | 'never'
    * @param o.pauseCodex (goals) => Promise (set each active Codex goal paused)
    * @param o.pauseClaude (goals) => Promise (MoPilot's pause for each active Claude goal)
+   * @param [o.pauseAcp] (goals) => Promise (MoPilot's pause for each active ACP goal)
    * @param [o.confirmFailed] (error, reason) => void: tells the user the confirmation could not be asked
    * @param [o.pauseMs] how long pausing may hold up the exit
    * @param [o.noticed] () => void: the one-line notice about background chats was shown
@@ -178,6 +179,7 @@ class ExitGate {
   async pauseGoals(sum) {
     const codex = sum.goals.filter((g) => g.kind === 'codex');
     const claude = sum.goals.filter((g) => g.kind === 'claude');
+    const acp = sum.goals.filter((g) => String(g.kind ?? '').startsWith('acp:'));
     const work = [];
     // not knowing the goals: Codex can still pause all of its active goals itself (pauseAllActiveGoals)
     if (codex.length || sum.unknown)
@@ -196,6 +198,15 @@ class ExitGate {
           .catch((error) => {
             // best effort on quit: a failed pause must not block quitting
             noteIgnored('pause the Claude goals before quitting', error);
+          }),
+      );
+    if (acp.length)
+      work.push(
+        Promise.resolve()
+          .then(() => this.o.pauseAcp?.(acp))
+          .catch((error) => {
+            // best effort on quit: a failed pause must not block quitting
+            noteIgnored('pause the ACP goals before quitting', error);
           }),
       );
     if (!work.length) return;
@@ -347,6 +358,7 @@ function askWindow(ipcMain, wc, channel, payload, ms) {
  * @param o.codex () => CodexAdapter
  * @param o.claude () => electron/harness/claude/index.cjs
  * @param o.claudeTurns () => ClaudeAdapter (electron/harness/claude/adapter.cjs): goalAction(chatId, 'pause')
+ * @param [o.acpTurns] () => AcpTurns (electron/harness/acpTurns.cjs): goalAction(chatId, 'pause')
  * @param o.prefs () => prefs (confirmClose)
  * @param [o.keepsRunning] () => the background Host's chats (electron/host/keepsRunning.cjs), or null
  */
@@ -449,6 +461,19 @@ function createExitGate(o) {
             .catch((error) => {
               // best effort on quit: one chat failing to pause must not block the others
               noteIgnored('pause a Claude goal before quitting', error);
+            }),
+        ),
+      );
+    },
+    pauseAcp: async (goals) => {
+      const turns = o.acpTurns?.();
+      await Promise.all(
+        goals.map((g) =>
+          Promise.resolve()
+            .then(() => turns?.goalAction(g.chatId, 'pause'))
+            .catch((error) => {
+              // best effort on quit: one chat failing to pause must not block the others
+              noteIgnored('pause an ACP goal before quitting', error);
             }),
         ),
       );

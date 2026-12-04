@@ -65,6 +65,8 @@ const boundary: Record<string, unknown> = {
   codexIncompatible: () => !!f().state.compatBad,
   incompatibleText: () => 'Incompatible',
   endpointLabel: () => 'OpenAI',
+  // the effort bar's names for a level, as lib/format gives them
+  effortLabel: (e: string) => (e ? e[0].toUpperCase() + e.slice(1) : ''),
   HarnessIcon: nul,
   toast: (...args: any[]) => f().calls.push(['toast', ...args]),
   toastFailure: (what: string) => (e: unknown) => f().calls.push(['toast', what, e]),

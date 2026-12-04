@@ -59,6 +59,16 @@ function carryInputGuard(item, target) {
   return target;
 }
 
+/**
+ * Convert a queued Codex-style goal item (`opts.goal`) into a `/goal <objective>` command while preserving its
+ * main-only input guards and provenance (`human`).
+ */
+function asGoalCommand(item) {
+  if (!item.opts?.goal) return item;
+  const { goal, ...opts } = item.opts;
+  return carryInputGuard(item, { ...item, text: `/goal ${goal}`, opts });
+}
+
 function inputIsGuarded(item) {
   return guards.has(item[OWNER] ?? item);
 }
@@ -88,6 +98,7 @@ module.exports = {
   assertInputReady,
   assertInputCurrent,
   carryInputGuard,
+  asGoalCommand,
   inputIsGuarded,
   clientIdOf,
 };

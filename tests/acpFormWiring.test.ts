@@ -17,9 +17,11 @@ const components: any = {
   '../src/components/thread/StatusStrip.tsx': { StatusStrip: () => null },
   '../src/components/tasks/TaskPolling.tsx': { TaskPolling: () => null },
   '../src/components/thread/PrMonitorAlerts.tsx': { PrMonitorAlerts: () => null },
+  '../src/components/thread/FallbackBanner.tsx': { FallbackBanner: () => null },
   '../src/components/thread/NeedsYouStrip.tsx': { NeedsYouStrip: () => null },
   '../src/components/thread/WorkingIn.tsx': { WorkingInStack: () => null },
   '../src/components/browser/ClaudeInChromeNote.tsx': { ClaudeInChromeNote: () => null },
+  '../src/components/harness/codex/PluginConsent.tsx': { CodexConsentNotice: () => null },
   '../src/components/thread/HarnessDownNotice.tsx': { HarnessDownNotice: () => null, useDownHarness: () => null },
   '../src/components/ui/icons.tsx': { Lock: () => null },
   '../src/components/thread/AcpQuestions.tsx': {

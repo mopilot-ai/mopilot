@@ -1,6 +1,7 @@
 // What a chat page says of its own read: a first read that failed only because the connection is down waits quietly while the page reconnects and reads again by itself; any other failure, or one that went on a few reads in a row, is said (with Retry).
 import { useCallback, useRef, useState } from 'react';
 import { explain, OFFLINE, UNREACHED } from './client';
+import { isGone } from './useChatRows';
 
 /** First reads in a row that may fail quietly: the feed tries again after 2, 4 and 8 s, so about 14 s of reconnecting before the page says why. */
 export const QUIET_TRIES = 3;
@@ -30,7 +31,9 @@ export function useReconnecting() {
     setReconnecting(still);
     if (still) return;
     if (!quiet) forget();
-    setLost(explain(message));
+    const said = explain(message);
+    // a read the connection lost says nothing of the chat: a page that said it is gone keeps saying so
+    setLost((was) => (isGone(was) && (said === UNREACHED || said === OFFLINE) ? was : said));
   }, []);
   return { lost, reconnecting, connected, failed };
 }

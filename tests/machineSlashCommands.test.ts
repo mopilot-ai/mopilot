@@ -31,7 +31,8 @@ test('a machine chat’s /goal and /init are this app’s own, typed or listed: 
   assert.match(acp.acpRegistry('host-claude', null).menu.find((c) => c.name === 'init')!.description, /CLAUDE\.md/);
   assert.match(acp.acpRegistry('host-codex', null).menu.find((c) => c.name === 'init')!.description, /AGENTS\.md/);
   assert.equal(acp.acpTyped('/review now', 'host-codex', [{ name: 'review' }] as any).kind, 'passthrough');
-  // a basic agent of this Mac has neither as its own: /goal and /init go to it as text, and its own list says what it has
-  assert.equal(acp.acpTyped('/goal x', 'kimi', null).kind, 'passthrough');
+  // a basic agent of this Mac gets MoPilot's /goal when it does not list its own, while native /goal and /init pass through
+  assert.equal(acp.acpTyped('/goal x', 'kimi', null).kind, 'rpc');
+  assert.equal(acp.acpTyped('/goal x', 'kimi', [{ name: 'goal', description: 'Native' }] as any).kind, 'passthrough');
   assert.equal(acp.acpTyped('/init', 'kimi', [{ name: 'init' }] as any).kind, 'passthrough');
 });

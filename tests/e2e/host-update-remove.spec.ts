@@ -1,4 +1,4 @@
-// Settings › My machines, a Host that is not the app's build and Remove (#4047, #4048), and a Host that is not where the app installed it (#5840: Update says so in words, never a stack line, and Reinstall Host runs the Add install there): the row says "Host is out of date" with Update, a failed update names its cause and offers Try again, Rotate this Mac's key asks first and names the machines that stop it (#4142), and Remove asks first: it names a running turn, uninstalls the Host on a machine that answers (the fake ssh logs `uninstall` and the deletion of its files) and says the Host stays on one that does not. Both themes.
+// Settings › My machines, a Host that is not the app's build and Remove (#4047, #4048), and a Host that is not where the app installed it (#5840: Update says so in words, never a stack line, and Reinstall Host runs the Add install there): the row says "Update required" (these fake Hosts list no chats) with Update, a failed update names its cause and offers Try again, Rotate this Mac's key asks first and names the machines that stop it (#4142), and Remove asks first: it names a running turn, uninstalls the Host on a machine that answers (the fake ssh logs `uninstall` and the deletion of its files) and says the Host stays on one that does not. Both themes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -72,7 +72,7 @@ for (const theme of THEMES) {
       const old = row('me@old');
 
       // the Host reports 0.0.1, older than this app's: Update, and a failure on a paired machine (the fake machine has no build for this app) names its cause
-      await expect(old.locator('.machine-status')).toHaveText('Host is out of date', { timeout: 45_000 });
+      await expect(old.locator('.machine-status')).toHaveText('Update required', { timeout: 45_000 });
       await shoot(page, 'update-offered');
       await old.getByRole('button', { name: 'Update the Host on me@old' }).click();
       await expect(old.locator('.machine-status')).toHaveText('Update failed', { timeout: 60_000 });
@@ -168,7 +168,7 @@ test.describe('host missing', () => {
     const old = page
       .getByRole('region', { name: 'Machines' })
       .locator('.machine-item', { has: page.locator('.machine-name', { hasText: 'me@old' }) });
-    await expect(old.locator('.machine-status')).toHaveText('Host is out of date', { timeout: 45_000 });
+    await expect(old.locator('.machine-status')).toHaveText('Update required', { timeout: 45_000 });
     await old.getByRole('button', { name: 'Update the Host on me@old' }).click();
     await expect(old.locator('.machine-status')).toHaveText('Host missing', { timeout: 60_000 });
     // the cause is the tooltip's sentence, never a stack line

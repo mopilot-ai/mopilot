@@ -312,6 +312,19 @@ test('a Codex compaction turn is one line in the handoff, in full and condensed,
   assert.match(record, /### Turn 7\n\(context compacted\)\n\nW/);
 });
 
+test('a compaction that failed is handed over with its reason, asked for or not', () => {
+  const note = { type: 'statusNote', id: 'n', kind: 'compaction', text: 'Couldn’t compact: Nothing to compact yet' };
+  const asked = {
+    id: 't1',
+    status: 'completed',
+    items: [{ type: 'userMessage', id: 'u', content: [{ type: 'text', text: '/compact' }] }, note],
+  };
+  const own = { id: 't2', status: 'completed', items: [note] };
+  const { text } = renderConversation([asked, own] as any, 1_000_000);
+  assert.match(text, /### Turn 1\n\(user ran \/compact; Couldn’t compact: Nothing to compact yet\)/);
+  assert.match(text, /### Turn 2\n\(Couldn’t compact: Nothing to compact yet\)/);
+});
+
 test('a Claude Code /compact turn, as its transcript reads back, is one line in the handoff', () => {
   // getSessionMessages starts at the summary after the last boundary and drops system and meta lines
   const messages = [

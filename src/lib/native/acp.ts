@@ -53,6 +53,10 @@ declare module '../native' {
       onSignIns(cb: (list: Record<string, string>) => void): () => void;
       onHarnesses(cb: (list: BasicHarnessStatus[]) => void): () => void;
       /** read one basic harness's plan usage (or every readable one's) when due for `reason`; then all of it */
+      /** a terminal agent's own chats no MoPilot chat holds (opencode, Antigravity), newest first */
+      nativeList(harness: string): Promise<{ id: string; title: string | null; cwd: string | null; updatedAt: number }[]>;
+      /** adds one to the sidebar with its messages */
+      adopt(harness: string, id: string): Promise<{ key: string } | { error: string }>;
       usage(id?: string | null, reason?: UsageReason): Promise<BasicUsagePayload>;
       onUsage(cb: (payload: BasicUsagePayload) => void): () => void;
       /** the user's answer to a permission card: an optionId, or null to cancel */

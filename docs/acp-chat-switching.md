@@ -99,6 +99,32 @@ own provider key, and the other agents' sign-ins can be provider keys too. The a
 names the destination and its billing, for example "Usage limit reached. Continued on Claude Code (API key,
 billed per use) · Opus".
 
+## Fallback order
+
+Behind `shared.fallback.chain` (off by default), Settings → General → **Fallback order** lets the user switch on a list of
+up to three agents or logins. Nothing moves without that list. It applies to chats on this Mac, not MoMo's chats or chats
+on another machine; a Host composes its own from the same pure parts (`shared/failureReason.mjs`,
+`shared/fallbackChain.mjs`).
+
+- **Reasons** (`shared/failureReason.mjs`): usage limit, overloaded, signed out, will not start, model gone. Anything else
+  (a refusal, a full context, a Codex session budget, a Stop) ends the turn as before.
+- **Rests** (`electron/session/harnessRests.cjs`, saved per login): 1, 5, 25 then 60 minutes for repeated failures; a usage
+  limit until its reset, or an hour, and never more than seven days. A lost model rests nothing. A resting step is
+  skipped by every chat. A message that did not start counts against an agent only when its error is the agent's: its
+  binary would not spawn or its handshake never finished. A missing file or folder of the user's rests nothing.
+- **Moves** (`electron/session/fallbackMoves.cjs`): a failed turn sends `Continue` on the next step; a message that never
+  started is sent there as it was. Each step is tried once until the chat gets an answer. **Automatic switching may use**
+  applies to every step. A used-up quota moves only after an account pool that moves by itself has no login left, and waits
+  for the reset when no step can take it. A login step needs a harness that routes by chat and a login billed as the chat's
+  lane allows; a chat that had no login of its own gets none back. A switch the user chose is never replaced, and a Stop
+  during a move sends nothing.
+- **Going back**: the first message after the first choice's rest is over goes back to it; a lost model keeps the chat on
+  the fallback. A return that does not start sends the message where the chat is.
+- **Ahead of a limit**: with less than 5% of the usage left (where the plan's usage is read), the next message is readied
+  for a step with more left, as a pending switch the user can cancel; it goes back once 10% is available again.
+- The chat shows each move: the switch divider, a line above the composer with **Switch back**, which is the user's own
+  choice of the first harness.
+
 ## Failure scenarios and prevention
 
 The root-cause class is `cross-harness-gaps`: the switch table, picker and history stitcher implemented

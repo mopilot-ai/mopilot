@@ -1,9 +1,11 @@
 // A switch keeps the chat's permission: the target's row at the same level, else the nearest lower one (never a riskier one), and a lowered row is said.
+// The row is held to the machine's ceiling when it has one (a Host's `permissionMax`).
 // The level comes from the chat's live session (what its composer shows), else its saved choice; a basic harness's from the anchor of its current mode.
 const { acpModeControl, isAgentMode } = require('../../shared/acpMode.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { appPermission } = require('../../shared/permissionMenu.mjs');
-const { carryRow, loweredNote } = require('../../shared/permissionCarry.mjs');
+const { carryRow, loweredNote, cappedNote, SHORT } = require('../../shared/permissionCarry.mjs');
+const { withinCeiling } = require('../../shared/host/policy.mjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
@@ -58,18 +60,53 @@ async function enterRow(r, basic, row, prepared) {
   }
 }
 
+/** The machine's ceiling now (a Host's `permissionMax`), read live: the owner may lower it at any moment of a switch. @param {any} r the SwitchRunner */
+const ceilingOf = (r) => r.prefs().permissionMax;
+
 /**
- * What a switch of the chat from its current segment `seg` to `harness` carries: `into(prepared)` puts a basic target's prepared session on the
- * chat's row (or the nearest lower one), and `config` is the saved permission a first-tier target's chat gets; both are nothing for a chat on no row.
+ * Why a basic harness's session cannot stand within the ceiling, or null when it does. A mode the agent has not anchored to a row, and a session with no mode control, are as risky as Full access.
+ * @param {any} r the SwitchRunner
+ * @param {string} basic the target's harness id
+ * @param {{ chat?: any }} prepared
+ */
+function overCeiling(r, basic, prepared) {
+  const max = ceilingOf(r);
+  if (!max || withinCeiling('full-access', max)) return null;
+  const current = acpModeControl(prepared.chat?.state)?.current;
+  const q = r.acpQuirks.describe(basic);
+  const landed = current && Object.hasOwn(q?.anchors ?? {}, current) ? ROW_OF_ANCHOR[r.acpQuirks.anchorOf(q, current)] : null;
+  if (landed && withinCeiling(landed, max)) return null;
+  return `${q?.label ?? basic} has no mode within this machine's limit (${SHORT[max]})`;
+}
+
+/**
+ * What a switch of the chat from its current segment `seg` to `harness` carries, each held to the ceiling as it is read at that moment: `into(prepared)` puts a basic target's prepared session on the
+ * chat's row (or the nearest lower one) and answers why it cannot stand within the ceiling, or null; `config()` is the saved permission a first-tier target's chat gets. Both are nothing for a chat on no row.
  * @param {any} r the SwitchRunner
  */
 function carried(r, chatId, seg, harness) {
-  const row = currentRow(r, chatId, seg);
+  const saved = currentRow(r, chatId, seg);
   const basic = parseKind(harness)?.basic;
+  // a Host's owner may have lowered the ceiling since the chat's row was set (a held switch settles with a later send)
+  const rowNow = () => {
+    const max = ceilingOf(r);
+    if (!saved || !max || withinCeiling(saved, max)) return saved;
+    r.toast('info', cappedNote(saved, max), null);
+    return max;
+  };
   return {
-    config: row && !basic ? { permission: row } : {},
-    into: async (/** @type {any} */ prepared) => row && basic && enterRow(r, basic, row, prepared),
+    config: () => {
+      const row = basic ? null : rowNow();
+      return row ? { permission: row } : {};
+    },
+    into: async (/** @type {any} */ prepared, /** @type {unknown} */ origin) => {
+      const row = basic && rowNow();
+      if (row) await enterRow(r, /** @type {string} */ (basic), row, prepared);
+      const over = basic ? overCeiling(r, basic, prepared) : null;
+      if (over) r.toast('error', over, origin);
+      return over;
+    },
   };
 }
 
-module.exports = { currentRow, enterRow, carried };
+module.exports = { currentRow, enterRow, carried, overCeiling };

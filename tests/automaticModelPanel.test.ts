@@ -259,13 +259,14 @@ test('the panel transport admits explicit Automatic and still refuses a missing 
 });
 
 for (const harness of ['codex', 'claude'])
-  test(`${harness}: the side panel names Automatic effort with its level and offers it beside the levels`, async () => {
+  test(`${harness}: the side panel names Automatic effort with its level, where the agent names one, and offers it beside the levels`, async () => {
     const w = world(harness);
     await w.panel.load({ chatId: 'chat' });
     assert.equal(w.panel.now?.automaticEffort, true);
-    assert.equal(w.panel.now?.effort, 'high');
+    // Claude Code names no default among a model's levels: the panel says Automatic alone, while Codex names its level
+    assert.equal(w.panel.now?.effort, harness === 'codex' ? 'high' : null);
     const name = () => w.els['model-rows'].children[0].children[0].textContent;
-    assert.equal(name(), 'Automatic · High');
+    assert.equal(name(), harness === 'codex' ? 'Automatic · High' : 'Automatic');
     const checked = (label: string) =>
       w.els['model-rows'].children.find((r: any) => r.attrs.role === 'menuitemradio' && r.children[0]?.textContent === label)?.attrs[
         'aria-checked'

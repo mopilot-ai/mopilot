@@ -8,7 +8,7 @@ const { ChatController } = require('../../../electron/session/controller.cjs');
 /** Chats by id: 'cx…' Codex, 'cl…' Claude, 'acp…' ACP (kimi), 'bad…' a kind this build doesn't know. */
 export function setup(o: any = {}) {
   const kindOf = (id: string) =>
-    id.startsWith('cl') ? 'claude' : id.startsWith('acp') ? 'acp:kimi' : id.startsWith('bad') ? 'nope' : 'codex';
+    id.startsWith('cl') ? 'claude' : id.startsWith('acp') ? (o.acpKind ?? 'acp:kimi') : id.startsWith('bad') ? 'nope' : 'codex';
   const rec = (id: string) => ({ id, segments: [{ kind: kindOf(id), nativeId: id }] });
   const records = new Map((o.ids ?? ['cx1']).map((id: string) => [id, rec(id)]));
   const chats = { record: rec, records };
@@ -32,7 +32,11 @@ export function setup(o: any = {}) {
       stop: async (id: string) => void log.push(['claude-stop', id]),
       crashed: () => {},
     },
-    acpTurns: { startTurn: step('acp-turn') },
+    acpTurns: {
+      startTurn: step('acp-turn'),
+      steer: step('acp-steer'),
+      peerCapabilities: o.acpPeerCaps ?? (() => ({ messaging: true, read: true, steer: false })),
+    },
     switcher: o.switcher,
     claude: { send: async (...a: any[]) => (log.push(['claude-send', a[0], a[2]]), true) },
     acp: { send: async (...a: any[]) => (log.push(['acp-send', a[0]]), true), cancel: (k: string) => (log.push(['acp-cancel', k]), true) },

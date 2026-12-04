@@ -15,6 +15,8 @@ export function acpSessionState(e, prev) {
     anchors: e.anchors ?? {},
     key: e.key,
     ...(typeof e.caps?.audio === 'boolean' ? { audio: e.caps.audio } : {}),
+    // the session rewinds to an earlier message itself (opencode on its own server), and whether files come back with it
+    ...(e.rewind ? { rewind: e.rewind } : {}),
   };
 }
 

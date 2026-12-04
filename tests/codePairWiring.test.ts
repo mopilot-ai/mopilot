@@ -31,6 +31,10 @@ const parts = (dir: string, env: Record<string, string | undefined>): any => ({
     forget: (p: any) => void gone.push(p),
     retire: (p: any) => void retired.push(p),
     retireLive: (p: any) => void retired.push({ live: p.hostId }),
+    retireTogether(links: string[], commit: () => any) {
+      for (const hostId of links) this.retire({ hostId });
+      return commit();
+    },
     onTombstone: (fn: any) => void (tombstoneHeard = fn),
     close: () => void closed.push(1),
   },

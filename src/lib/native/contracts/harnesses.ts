@@ -61,7 +61,7 @@ export type CodexItem = { mine?: boolean } & (
   | { kind: 'threadName'; chatId: string; name: string }
   | { kind: 'toast'; level: 'error' | 'info'; text: string }
   // a harness switch was settled in main: the chat now runs on `key` (a Claude session starts with its first message)
-  | { kind: 'switched'; chatId: string; harness: HarnessKind; key: string; model: string; fresh: boolean; start: number }
+  | { kind: 'switched'; chatId: string; harness: HarnessKind; key: string; model: string; fresh: boolean; start: number; restart?: number }
   | { kind: 'negotiated'; negotiated: CodexNegotiated }
   // a scheduled run made a Codex chat in main
   | {

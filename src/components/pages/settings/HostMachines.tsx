@@ -1,5 +1,5 @@
 // Settings › Connections › Machines: the machines Host can run chats on, one row each (MachineRow), an Add machine button that opens the one Add machine sheet (AddMachineDialog), and the Sign-in section (how machines sign in, Sign out everywhere).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useHostAccess } from '../../../lib/host';
 import { useHostMachines } from '../../../lib/hostMachines';
 import { useHostSignins } from '../../../lib/hostSignin';
@@ -10,9 +10,16 @@ import { visiblePoll } from '../../../lib/visiblePoll';
 import { MachineRow } from './MachineRow';
 import { openAddMachine } from '../../../lib/addMachine';
 import { useFlag } from '../../../lib/flags';
+import { useStore } from '../../../store/core';
+import { focusMachineRow, windowFocusEnv } from '../../../lib/settingsFocus';
 import { AddByCodeDialog } from './AddByCodeDialog';
 import { HostSigninMethod } from './HostSigninMethod';
 import { HostRotateKey } from './HostRotateKey';
+import { useHostChatIndex } from '../../../lib/hostChatIndex';
+import { native } from '../../../lib/native';
+import { ignoring } from '../../../lib/ignored';
+import { get as getState } from '../../../store/core';
+import { visibleChats } from '../../../store/split';
 import type { InstallAgent } from './MachineAgentActions';
 
 /** The clock "seen 2 h ago" is told from, moved each minute while the window shows. */
@@ -20,6 +27,21 @@ function useMinuteClock() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => visiblePoll('host-machines-clock', 60_000, () => setNow(Date.now())), []);
   return now;
+}
+
+/** This app's version, read once from main: what a line that asks to update a Host compares the Host's with. */
+function useAppVersion() {
+  const [version, setVersion] = useState('');
+  useEffect(() => {
+    let live = true;
+    Promise.resolve()
+      .then(() => native.app.info())
+      .then((info) => live && setVersion(info?.version ?? ''), ignoring('read the app’s version'));
+    return () => {
+      live = false;
+    };
+  }, []);
+  return version;
 }
 
 /** `onInstall`: installs a missing Claude Code or Codex on a machine; by default the machine's Host installs it itself (the one-click install, src/lib/hostInstall.ts). */
@@ -30,8 +52,19 @@ export function HostMachines({ onInstall = installAndWait }: { onInstall?: Insta
   const signins = useHostSignins();
   const gitSignIns = useGitSignIn(machines);
   const now = useMinuteClock();
+  // each machine's chats as this Mac lists them: a running one makes its row busy, a Host that cannot list them needs its update
+  const { indexes } = useHostChatIndex(() => visibleChats(getState()));
+  const appVersion = useAppVersion();
   const codePair = useFlag('host.codePair');
   const [byCode, setByCode] = useState(false);
+  // a link that names a machine (the sidebar's Manage connection) lands on its row, once the row is there; the same link followed again lands again
+  const route = useStore((s) => s.route);
+  const list = useRef<HTMLDivElement>(null);
+  const linked = route.name === 'settings' && machines.some((m) => m.id === route.machine) ? route : null;
+  useEffect(() => {
+    if (!linked?.machine || !list.current) return;
+    return focusMachineRow(list.current, linked.machine, windowFocusEnv);
+  }, [linked]);
   if (!allowed) return null;
   return (
     <section className="settings-group machines-page" aria-label="Machines">
@@ -45,7 +78,7 @@ export function HostMachines({ onInstall = installAndWait }: { onInstall?: Insta
           Add machine
         </button>
       </div>
-      <div className="machine-list" aria-label="My machines">
+      <div ref={list} className="machine-list" aria-label="My machines">
         {machines.length === 0 ? (
           <div className="machine-empty">No machines yet.</div>
         ) : (
@@ -58,6 +91,8 @@ export function HostMachines({ onInstall = installAndWait }: { onInstall?: Insta
               onInstall={onInstall}
               now={now}
               gitSignIn={gitSignIns.get(m.id)}
+              chats={indexes.get(m.id)}
+              appVersion={appVersion}
             />
           ))
         )}

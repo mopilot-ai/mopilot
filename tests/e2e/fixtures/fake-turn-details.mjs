@@ -221,9 +221,9 @@ export const extraClaudeModels = (env = process.env) => [
     : []),
 ];
 
-/** Whether a test asked to hold this turn ("<log>.hold-next"): the file is taken, so only one turn is held. */
-export function heldNext(log) {
-  const file = `${log}.hold-next`;
+/** Whether a test asked to hold this turn ("<log>.hold-next", or `.${what}` for another step): the file is taken, so only one is held. */
+export function heldNext(log, what = 'hold-next') {
+  const file = `${log}.${what}`;
   if (!log || !fs.existsSync(file)) return false;
   fs.rmSync(file, { force: true });
   return true;

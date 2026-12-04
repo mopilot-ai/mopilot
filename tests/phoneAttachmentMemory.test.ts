@@ -132,9 +132,32 @@ test('an upload cut off by the rebuild for a new connection carries on by itself
   assert.match(INTERRUPTED, /connection dropped/);
 });
 
+const WAIT = 4321;
+/** Holds the resend waits of `uploadRetry` (a setTimeout of exactly `wait` ms) until `fireWait` runs them, so no real time decides what state the test sees; other timers stay real (#6057). */
+function heldWaits(wait: number) {
+  uploadRetry.waits = [wait, wait];
+  const realSetTimeout = globalThis.setTimeout;
+  let waiting: Array<() => void> = [];
+  (globalThis as any).setTimeout = (fn: () => void, ms?: number, ...rest: unknown[]) =>
+    ms === wait ? (waiting.push(fn), 0) : (realSetTimeout as any)(fn, ms, ...rest);
+  return {
+    fireWait: async () => {
+      const due = waiting;
+      waiting = [];
+      assert.ok(due.length > 0, 'a resend is waiting');
+      await act(async () => due.forEach((run) => run()));
+      await flush();
+    },
+    restore: () => {
+      globalThis.setTimeout = realSetTimeout;
+    },
+  };
+}
+
 test('a chunk the connection lost is sent again by itself after a wait, from the part the Mac confirmed, on the newest connection; only when the waits run out is Retry shown', async () => {
   const waits = uploadRetry.waits;
-  uploadRetry.waits = [5, 5];
+  const clock = heldWaits(WAIT);
+  const { fireWait } = clock;
   try {
     let lose = 1;
     const { runtime, calls } = scripted((m, p) => {
@@ -148,8 +171,7 @@ test('a chunk the connection lost is sent again by itself after a wait, from the
     await act(async () => s.api().add(big));
     await flush();
     assert.equal(s.api().items[0].state, 'sending', 'waiting to send it again, not failed');
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    await flush();
+    await fireWait();
     assert.equal(s.api().items[0].state, 'done');
     const attaches = calls.filter((c) => c[0] === 'chat.attach').map((c) => c[1]);
     assert.deepEqual(
@@ -167,13 +189,16 @@ test('a chunk the connection lost is sent again by itself after a wait, from the
     });
     const gone = await screen(away, 'away');
     await act(async () => gone.api().add(file('c.jpg')));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 40)));
     await flush();
+    assert.equal(gone.api().items[0].state, 'sending', 'waiting out the first wait');
+    await fireWait();
+    assert.equal(gone.api().items[0].state, 'sending', 'waiting out the second wait');
+    await fireWait();
     assert.equal(gone.api().items[0].state, 'failed');
     await gone.done();
 
     // a Cancel during a wait cancels it
-    uploadRetry.waits = [10_000];
+    uploadRetry.waits = [WAIT];
     const held = await screen(away, 'held');
     await act(async () => held.api().add(file('d.jpg')));
     await flush();
@@ -183,6 +208,7 @@ test('a chunk the connection lost is sent again by itself after a wait, from the
     assert.equal(held.api().items[0].state, 'cancelled');
     await held.done();
   } finally {
+    clock.restore();
     uploadRetry.waits = waits;
   }
 });
@@ -201,7 +227,8 @@ test('what counts as a lost connection: a request lost in flight or made on a co
 
 test('a fresh pick while the computer is away fails at once and says so; an upload carrying on after a rebuild waits for the computer to be back', async () => {
   const waits = uploadRetry.waits;
-  uploadRetry.waits = [5, 5];
+  const clock = heldWaits(WAIT);
+  const { fireWait } = clock;
   try {
     let away = true;
     const { runtime } = scripted((m, p) => {
@@ -228,11 +255,11 @@ test('a fresh pick while the computer is away fails at once and says so; an uplo
     await flush();
     assert.equal(again.api().items[0].state, 'sending', 'waiting for the computer, not failed');
     away = false;
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
-    await flush();
+    await fireWait();
     assert.equal(again.api().items[0].state, 'done');
     await again.done();
   } finally {
+    clock.restore();
     uploadRetry.waits = waits;
   }
 });
@@ -309,7 +336,7 @@ test('a rebuilt screen carries a cut-off upload on along the same stream from th
 
 test('a screen whose request now names another computer sends it none of the file: the upload fails, saying the computer changed', async () => {
   const waits = uploadRetry.waits;
-  uploadRetry.waits = [20];
+  const clock = heldWaits(WAIT);
   try {
     const { runtime, calls } = scripted((m, p) => {
       if (m !== 'chat.attach') return undefined;
@@ -338,14 +365,14 @@ test('a screen whose request now names another computer sends it none of the fil
     assert.equal(api.items[0].state, 'sending', 'waiting to send the lost part again');
     which = other;
     await rerender();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
-    await flush();
+    await clock.fireWait();
     assert.deepEqual([api.items[0].state, api.items[0].error], ['failed', 'The connected computer changed. Try again.']);
     assert.equal(otherCalls.filter((c) => c[0] === 'chat.attach').length, 0, 'the other computer got none of it');
     assert.equal(calls.filter((c) => c[0] === 'chat.attach').length, 2);
     await act(async () => root.unmount());
     host.remove();
   } finally {
+    clock.restore();
     uploadRetry.waits = waits;
   }
 });

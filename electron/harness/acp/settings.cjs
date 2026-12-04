@@ -87,7 +87,10 @@ async function applySettings(host, chat, defaults = null) {
           failed.push(`mode ${mode}`);
         }
     }
-    for (const [configId, value] of config) {
+    // Apply model-category options before dependent options (e.g., thought_level) so model-specific values validate against the chosen model.
+    const modelIds = new Set((st.configOptions ?? []).filter((o) => o.category === 'model').map((o) => o.id));
+    const ordered = [...config.entries()].sort(([a], [b]) => Number(modelIds.has(b)) - Number(modelIds.has(a)));
+    for (const [configId, value] of ordered) {
       host.assertChatCurrent(chat);
       const opt = (st.configOptions ?? []).find((o) => o.id === configId);
       if (!opt || (opt.type === 'select' && !selectValues(opt).some((v) => v.value === value))) {

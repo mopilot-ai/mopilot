@@ -1,10 +1,12 @@
 // Sessions that wait for others (start_session `after`): a linked session made now whose brief waits in the journal
 // until every session it names has finished a turn cleanly, then joins the scheduler's queue with their reports and
-// branches; one whose predecessor failed, was stopped, was lost or is gone is held, and its parent is told which.
+// branches; one whose predecessor failed, was stopped, was lost or is gone is held, and its parent is told which. One
+// whose harness is nearly out of usage waits the same way (headroom.cjs).
 // The journal keeps them across a restart, and every turn end, archive, deletion and startup settles them again.
 const { addNote } = require('./journal.cjs');
 const { nameOf, stateWord, resolveMember, rosterFor, notesPathFor, liveSelfOrAbove, MAX_DEPTH } = require('./family.cjs');
 const { pump } = require('./scheduler.cjs');
+const { shortageOf, othersOf, watchShortages } = require('./headroom.cjs');
 const { briefText, predecessorsText } = require('../../../shared/sideSessions.mjs');
 const { noteIgnored } = require('../../ignored.cjs');
 
@@ -65,7 +67,7 @@ function standing(orch, id, path = []) {
   const dep = journal.data.dependants[id];
   if (dep) {
     if (path.includes(id) || path.length >= MAX_DEPTH) return { blocked: id, how: 'cycle' };
-    for (const p of dep.after) {
+    for (const p of othersOf(dep.after, id)) {
       const s = standing(orch, p, [...path, id]);
       if ('blocked' in s) return s;
     }
@@ -114,7 +116,7 @@ function briefOf(orch, chatId, dep) {
     parentId: dep.parentId,
     excerpt: dep.brief.excerpt,
     excerptFrom: dep.brief.excerptFrom,
-    after: predecessorsFor(orch, dep.after),
+    after: predecessorsFor(orch, othersOf(dep.after, chatId)),
     roster: rosterFor(o.controller, journal, chatId, orch.archived, o.notesDirectory),
   });
 }
@@ -148,12 +150,18 @@ function settleDependants(orch) {
   /** @type {Map<string, { parentId: string, by: string, how: keyof typeof HELD_HOW, ids: string[], byId: Map<string, string> }>} */
   const hold = new Map();
   const clear = [];
+  /** @type {Map<string, import('./headroom.cjs').Shortage | null>} sessions whose wait for usage starts, changes or ends */
+  const short = new Map();
   for (const [id, dep] of entries) {
     if (o.chats.isDeleted(id) || orch.archived(id)) continue;
     const linked = !!journal.child(id);
-    const s = linked ? standingOf(orch, dep.after, [id]) : { done: true };
-    if ('done' in s) release.push({ id, briefId: dep.briefId, text: briefOf(orch, id, dep), linked });
-    else if ('blocked' in s) {
+    const s = linked ? standingOf(orch, othersOf(dep.after, id), [id]) : { done: true };
+    if ('done' in s) {
+      // ready by its predecessors, it still waits while its harness is nearly out of usage (headroom.cjs)
+      const usage = linked && !dep.byUser ? shortageOf(orch, journal.child(id).harness, dep.usage) : null;
+      if (!usage) release.push({ id, briefId: dep.briefId, text: briefOf(orch, id, dep), linked });
+      else if (dep.held || JSON.stringify(dep.usage) !== JSON.stringify(usage)) short.set(id, usage);
+    } else if ('blocked' in s) {
       if (dep.held?.by === s.blocked && dep.held?.how === s.how) continue;
       // one note per predecessor that holds them; a loop's sessions each hold themselves, so one note for the loop
       // told to the chat that hears from them now: their parent, or the live ancestor above an archived one
@@ -162,9 +170,9 @@ function settleDependants(orch) {
       if (!hold.has(key)) hold.set(key, { parentId: told, by: s.blocked, how: s.how, ids: [], byId: new Map() });
       hold.get(key)?.ids.push(id);
       hold.get(key)?.byId.set(id, s.blocked);
-    } else if (dep.held) clear.push(id);
+    } else if (dep.held || dep.usage) clear.push(id);
   }
-  if (!release.length && !hold.size && !clear.length) return;
+  if (!release.length && !hold.size && !clear.length && !short.size) return watchShortages(orch, settleDependants);
   const at = o.now();
   const committed = orch.safely('settle the sessions that wait for others', () =>
     journal.change((d) => {
@@ -188,10 +196,18 @@ function settleDependants(orch) {
       }
       for (const h of hold.values()) {
         // each keeps what holds it itself, so the next settle finds it unchanged
-        for (const id of h.ids) d.dependants[id].held = { by: /** @type {string} */ (h.byId.get(id)), how: h.how, at };
+        for (const id of h.ids) {
+          d.dependants[id].held = { by: /** @type {string} */ (h.byId.get(id)), how: h.how, at };
+          // held for what failed now: a wait for usage would hide it on the card
+          delete d.dependants[id].usage;
+        }
         addNote(d, h.parentId, { childId: h.by, body: heldNote(journal, h.by, h.how, h.ids), at, wakes: true });
       }
-      for (const id of clear) d.dependants[id].held = null;
+      for (const id of clear) {
+        d.dependants[id].held = null;
+        delete d.dependants[id].usage;
+      }
+      for (const [id, usage] of short) Object.assign(d.dependants[id], { usage, held: null });
     }),
   );
   if (!committed) return;
@@ -200,8 +216,24 @@ function settleDependants(orch) {
     o.send(r.id, { id: r.briefId, sideSession: { id: r.briefId }, text: r.text, attachments: [], opts: { human: false } }).catch((error) =>
       noteIgnored('send the brief of a session whose parent was deleted', error),
     );
+  // one held for usage just now is watched from here on
+  watchShortages(orch, settleDependants);
   if (release.some((r) => r.linked)) pump(orch);
   for (const h of hold.values()) o.defer(() => orch.maybeWake(h.parentId));
 }
 
-module.exports = { predecessorsOf, standing, standingOf, predecessorsFor, settleDependants, MAX_AFTER, HELD_HOW, SHOWN_CHARS };
+/**
+ * The user's "Start now" on the card of a session waiting for usage: it is theirs from here, so it no longer waits for
+ * usage, here or later (what else it waits for, it still does). Only the app's window asks (app/orchestration.cjs).
+ * @param {any} orch the Orchestrator @param {string} chatId
+ */
+function startNow(orch, chatId) {
+  if (!orch.journal.data.dependants[chatId]?.usage) fail('not_waiting', 'This session isn’t waiting for usage.');
+  orch.journal.change((d) => {
+    d.dependants[chatId].byUser = true;
+    delete d.dependants[chatId].usage;
+  });
+  settleDependants(orch);
+}
+
+module.exports = { predecessorsOf, standing, standingOf, predecessorsFor, settleDependants, startNow, MAX_AFTER, HELD_HOW, SHOWN_CHARS };

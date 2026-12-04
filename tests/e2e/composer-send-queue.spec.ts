@@ -8,7 +8,7 @@ import { claudeChatMessages, claudeTextOf } from './fixtures/claudeChat';
 for (const family of [
   { label: 'Codex', harnesses: 'codex', acp: {}, defaultHarness: 'codex', log: 'fake-codex.jsonl', steers: true },
   { label: 'Claude Code', harnesses: 'claude', acp: {}, defaultHarness: 'claude', log: 'fake-claude.jsonl', steers: true },
-  { label: 'ACP', harnesses: 'none', acp: { opencode: {} }, defaultHarness: 'acp:opencode', log: 'fake-acp-opencode.jsonl', steers: false },
+  { label: 'ACP', harnesses: 'none', acp: { opencode: {} }, defaultHarness: 'acp:opencode', log: 'fake-acp-opencode.jsonl', steers: true },
 ] as const) {
   // each send preference runs with one Follow-up setting: Enter with the default Queue, Cmd+Enter with Steer
   for (const [sendWith, followUp] of [
@@ -73,17 +73,18 @@ for (const family of [
             .poll(() => claudeChatMessages(harness).filter((message) => claudeTextOf(message) === 'Send this now').length)
             .toBe(1);
         } else {
-          await expect(rows).toHaveCount(3);
+          // opencode's own steering extension takes it into the running turn; the two follow-ups keep waiting
+          await expect(rows).toHaveCount(2);
           expect(
             harness
               .acpLog('opencode')
               .filter(
                 (entry) =>
                   entry.kind === 'in' &&
-                  entry.msg.method === 'session/prompt' &&
+                  entry.msg.method === '_session/steering' &&
                   entry.msg.params.prompt.some((item: { text?: string }) => item.text === 'Send this now'),
               ),
-          ).toHaveLength(0);
+          ).toHaveLength(1);
         }
         fs.writeFileSync(`${log}.release`, '');
         await expect(rows).toHaveCount(0);

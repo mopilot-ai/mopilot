@@ -1,3 +1,4 @@
+// e2e-covers: src/components/thread/ClaudeActivity.tsx
 // The live status row at the bottom of a running Claude turn sits one row-gap under the row above it, as Claude Desktop's (#5342): measured in the real app against tests/e2e/fixtures/fake-claude.mjs, in CSS px (the app runs at 2x; every number is also exact at 1x).
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';

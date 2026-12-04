@@ -6,13 +6,14 @@
 //   - "LOGINEXPIRED": the app-server's own login lapses: the turn fails with unauthorized and it is signed out
 //     (account/updated);
 //   - "REFUSE": the model's policy refuses the turn: it fails with codexErrorInfo cyberPolicy;
+//   - "OVERLOADED": the provider is overloaded: the turn fails with codexErrorInfo serverOverloaded;
 //   - "NOMODEL": the thread's first such turn fails as Codex does for a model the plan doesn't include ('fake-model-2');
 //     a later one (the retry on another model, which the spec reads from turn/start) answers as usual;
 //   - "WARN" / "WARN7D" / "WARNCLEAR": an account/rateLimits/updated that has the five-hour (weekly) window at 90% (both windows low), then the
 //     turn's ordinary reply. A usage limit ("USAGELIMIT") and a 401 the client refreshes ("AUTHEXPIRED") are fake-codex-accounts.mjs.
 import { randomUUID } from 'node:crypto';
 
-export const TROUBLE = /QUIETTURN|PROVIDERRETRY|PROVIDERFAIL|LOGINEXPIRED|REFUSE|NOMODEL|\bWARN(7D|CLEAR)?\b/;
+export const TROUBLE = /QUIETTURN|PROVIDERRETRY|PROVIDERFAIL|LOGINEXPIRED|OVERLOADED|REFUSE|NOMODEL|\bWARN(7D|CLEAR|SPENT)?\b/;
 
 export function createFakeCodexTrouble({ notify, log, saveState, waiting, signOut, now, sleep }) {
   const agentMessage = (text) => ({
@@ -86,13 +87,13 @@ export function createFakeCodexTrouble({ notify, log, saveState, waiting, signOu
     finish(rec, turn, 'interrupted');
   }
 
-  /** Codex's rolling rate limits: the window `hot` ('5h' or '7d', none for both low) at 90%, its reset an hour (a day) away. */
+  /** Codex's rolling rate limits: the window `hot` ('5h' or '7d', none for both low) at 90% ('spent': the 5h one at 96%), its reset an hour (a day) away. */
   const rateLimits = (hot) => {
     const at = Math.floor(Date.now() / 1000);
     return {
       limitId: 'codex',
       limitName: null,
-      primary: { usedPercent: hot === '5h' ? 90 : 20, windowDurationMins: 300, resetsAt: at + 3600 },
+      primary: { usedPercent: { '5h': 90, spent: 96 }[hot] ?? 20, windowDurationMins: 300, resetsAt: at + 3600 },
       secondary: { usedPercent: hot === '7d' ? 90 : 10, windowDurationMins: 10080, resetsAt: at + 86400 },
       credits: null,
       planType: null,
@@ -102,8 +103,8 @@ export function createFakeCodexTrouble({ notify, log, saveState, waiting, signOu
 
   /** The turn's trouble, answered in place of runTurn's reply. */
   return async function trouble(rec, turn, text) {
-    if (/\bWARN(7D|CLEAR)?\b/.test(text)) {
-      const hot = text.includes('WARNCLEAR') ? null : text.includes('WARN7D') ? '7d' : '5h';
+    if (/\bWARN(7D|CLEAR|SPENT)?\b/.test(text)) {
+      const hot = text.includes('WARNCLEAR') ? null : text.includes('WARN7D') ? '7d' : text.includes('WARNSPENT') ? 'spent' : '5h';
       notify('account/rateLimits/updated', { rateLimits: rateLimits(hot) });
       push(rec, turn, agentMessage(`fake-codex: ${text}`));
       return finish(rec, turn, 'completed');
@@ -126,6 +127,14 @@ export function createFakeCodexTrouble({ notify, log, saveState, waiting, signOu
       return finish(rec, turn, 'failed', {
         message: 'This request was flagged by the safety checks.',
         codexErrorInfo: 'cyberPolicy',
+        additionalDetails: null,
+      });
+    }
+    if (text.includes('OVERLOADED')) {
+      await sleep(15);
+      return finish(rec, turn, 'failed', {
+        message: 'The server is overloaded. Try again later.',
+        codexErrorInfo: 'serverOverloaded',
         additionalDetails: null,
       });
     }

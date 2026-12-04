@@ -14,6 +14,7 @@ import { historyVersion, type ThreadPullRequest } from '../../lib/threadPullRequ
 import { Menu, MenuItem, MenuSeparator, SubMenu, type Placement } from '../ui/Popover';
 import { OpenInItems } from '../titleBar/OpenInApps';
 import { MenuLetters } from '../ui/MenuLetters';
+import { HandToBotMenu } from '../bots/HandToBot';
 
 export function ThreadMenu({
   thread,
@@ -91,6 +92,7 @@ export function ThreadMenu({
         <LetterItem letter="F" onSelect={() => forkThread(thread.id).catch(toastFailure("Couldn't fork the chat"))}>
           Fork
         </LetterItem>
+        <HandToBotMenu thread={thread} />
         <MenuSeparator />
         <LetterItem letter="A" onSelect={() => archiveThread(thread.id).catch(toastFailure("Couldn't archive the chat"))}>
           Archive

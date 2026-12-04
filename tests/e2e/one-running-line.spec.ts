@@ -1,3 +1,4 @@
+// e2e-covers: src/components/thread/ClaudeActivity.tsx
 // A Claude chat shows one running line (#2332), in the real app against tests/e2e/fixtures/fake-claude.mjs: the user
 // sends messages while a turn runs a command, and at no moment does a second running row, status line or clock show.
 // The active group moves its one row below the task list, keeping its traces collapsed until opened.

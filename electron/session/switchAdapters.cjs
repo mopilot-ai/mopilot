@@ -7,6 +7,7 @@ const { HARNESS_LABEL, SUMMARY_PROMPT } = require('../../shared/handoff.mjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { ISOLATED_THREAD } = require('../harness/codexIsolation.cjs');
+const { forkAt } = require('../harness/acp/nativeFork.cjs');
 
 const ADAPTERS = {
   codex: {
@@ -43,6 +44,8 @@ const ADAPTERS = {
     cwd: async (r, ref) => r.acpHost.chats.get(ref.key)?.cwd ?? (await r.acpHost.history(ref.key)).find((x) => x.t === 'session')?.cwd,
     // Generic ACP has no isolated summarization fork; the UI offers transcript handoff instead.
     summarize: null,
+    // a fork of the session at one of its turns, where its agent can (harness/acp/nativeFork.cjs); null where it can't
+    fork: (r, ref, cut) => forkAt(r.acpHost, ref.key, cut),
     start: (r, cwd, _model, claim, chatId, kind, config) => prepareAcp(r, kind, crypto.randomUUID(), cwd, claim, chatId, config),
     resume: (r, seg, cwd, claim, chatId, config) => prepareAcp(r, seg.kind, seg.nativeId, cwd, claim, chatId, config),
     activate: (r, prepared) => {
@@ -87,7 +90,9 @@ async function prepareAcp(r, kind, nativeId, cwd, claim, chatId, config) {
  */
 async function configure(r, kind, chat, config) {
   const missed = [];
-  for (const [configId, value] of Object.entries(config)) {
+  const modelIds = new Set((chat.state?.configOptions ?? []).filter((o) => o.category === 'model').map((o) => o.id));
+  const entries = Object.entries(config).sort(([a], [b]) => Number(modelIds.has(b)) - Number(modelIds.has(a)));
+  for (const [configId, value] of entries) {
     // an option the session doesn't declare (one picked for another harness, or an agent that lists its models only in the older
     // `models` shape) is not sent: the agent would refuse it, or take and record a setting it doesn't have
     if (!chat.state?.configOptions?.some((o) => o.id === configId)) {

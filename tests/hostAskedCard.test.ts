@@ -95,6 +95,20 @@ test('the card is the app’s question card; an answer sends the card’s own an
   assert.equal(notes.length, 1);
 });
 
+test('a choice form from this chat’s own agent is settled by its written reply: the record is written then, a machine’s written is not', async () => {
+  const again = await draw(view({ fromForm: true }));
+  await click(tile('pear'));
+  assert.equal(host.querySelector('.question-card'), null);
+  await again(view({ fromForm: true, status: 'written' }));
+  assert.equal(notes.length, 1);
+  assert.deepEqual(notes[0][2], { answers: { q1: { answers: ['pear'] } } });
+  notes.length = 0;
+  const remote = await draw(view());
+  await click(tile('pear'));
+  await remote(view({ status: 'written' }));
+  assert.deepEqual(notes, []);
+});
+
 test('a machine that cannot take the answer brings the card back with the cause; answering again goes through', async () => {
   answer = async () => ({ status: 'written' });
   const again = await draw(view());

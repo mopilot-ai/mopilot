@@ -1,0 +1,67 @@
+{
+  "source": "https://github.com/stablyai/orca",
+  "commit": "67cc3daf724f19847760e8f4065463a787f1865c",
+  "licence": "MIT",
+  "copyright": "Copyright (c) 2026 Lovecast Inc.",
+  "files": [
+    {
+      "path": "preamble.mjs",
+      "from": [
+        "src/main/bots/bot-preamble.ts",
+        "src/shared/bots/bot-soul.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "rhythms.mjs",
+      "from": [
+        "src/main/bots/bot-preamble.ts",
+        "src/main/bots/bot-look-around-prompt.ts",
+        "src/main/bots/bot-memory-tidy-up-ops-prompt.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/coding.mjs",
+      "from": [
+        "src/shared/bots/bot-template-catalog/coding.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/ops-personal.mjs",
+      "from": [
+        "src/shared/bots/bot-template-catalog/ops-personal.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/planning.mjs",
+      "from": [
+        "src/shared/bots/bot-template-catalog/planning.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/releases.mjs",
+      "from": [
+        "src/shared/bots/bot-template-catalog/releases.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/support.mjs",
+      "from": [
+        "src/shared/bots/bot-template-catalog/support.ts"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    },
+    {
+      "path": "templates/skills.mjs",
+      "from": [
+        "src/main/bots/bot-template-skills/"
+      ],
+      "change": "adapted: MoPilot tool names; product names, mascots and links removed"
+    }
+  ]
+}

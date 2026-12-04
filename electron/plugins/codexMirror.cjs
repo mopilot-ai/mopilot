@@ -2,7 +2,8 @@
 // store marketplace gets a local Codex marketplace over its install folders (cache/<marketplace>, named
 // mopilot-<marketplace>), and the plugins the store gives Codex are installed there with Codex's own
 // plugin/install (Codex copies them into its cache). The mirror follows the store: installed, upgraded and
-// removed as it changes. Codex threads switch them off per thread while plugins.codex is off.
+// removed as it changes. Codex threads switch them off per thread while plugins.codex is off. Nothing goes into
+// Codex until the user says yes (Codex records an install in its own config.toml, which its app and CLI read too).
 const { fs } = require('../platform/ports/fs.cjs');
 const path = require('node:path');
 const { writeAtomic, readJsonRecord } = require('../platform/fsutil.cjs');
@@ -10,6 +11,9 @@ const { readMarketplaces, addedMarketplacePath, ownedManifestPath } = require('.
 const { parsePluginId, pluginId } = require('../../shared/plugins/manifest.mjs');
 const { userError } = require('../../shared/userError.mjs');
 const { agentSkillName, agentSkillText, agentNameTaken } = require('../../shared/plugins/agentSkill.mjs');
+
+/** What a sync left of one store plugin. `name`, `displayName` and `servers` are kept for one that waits on the user's answer.
+ * @typedef {{ codexId: string, path: string, state: string, error?: string, name?: string, displayName?: string, servers?: boolean }} MirrorState */
 
 /** The Codex marketplace a store marketplace's plugins go to Codex through. */
 const PREFIX = 'mopilot-';
@@ -71,6 +75,13 @@ function readText(file) {
   }
 }
 
+/** An answer kept only while this object lives, starting unasked: what a mirror given no store of answers works from. */
+function unsavedConsent() {
+  /** @type {'granted' | 'declined' | null} */
+  let answer = null;
+  return { get: () => answer, set: (/** @type {unknown} */ decision) => void (answer = /** @type {typeof answer} */ (decision)) };
+}
+
 class CodexPluginMirror {
   /**
    * @param {object} o
@@ -78,6 +89,9 @@ class CodexPluginMirror {
    * @param {(method: string, params: object) => Promise<any>} [o.request] the Codex app-server (or attach() later)
    * @param {() => boolean} [o.connected] whether the app-server is up (the mirror never starts it)
    * @param {() => boolean} [o.enabled] plugins.codex
+   * @param {{ get(): 'granted' | 'declined' | null, set(decision: unknown): void }} [o.consent] the user's answer to
+   *   adding plugins to Codex (electron/plugins/agentConsent.cjs); nothing is added without a yes
+   * @param {() => void} [o.changed] the answer or what is waiting on it changed
    * @param {(line: string) => void} [o.log]
    */
   constructor(o) {
@@ -86,9 +100,12 @@ class CodexPluginMirror {
     this.connected = o.connected ?? (() => false);
     this.enabled = o.enabled ?? (() => true);
     this.log = o.log ?? (() => undefined);
+    this.consent = o.consent ?? unsavedConsent();
+    this.changed = o.changed ?? (() => undefined);
     /** @type {Promise<boolean>} */
     this.chain = Promise.resolve(false);
-    /** what the last sync left, by store id: {codexId, path, state: 'installed' | 'alreadyOn' | 'failed', error?} */
+    /** @type {Record<string, MirrorState>}
+     * what the last sync left, by store id */
     this.states = this.readStates();
   }
 
@@ -105,9 +122,36 @@ class CodexPluginMirror {
     return path.join(this.dir(), 'codex-mirror.json');
   }
   readStates() {
-    return /** @type {Record<string, {codexId: string, path: string, state: string, error?: string}>} */ (
-      readJsonRecord(this.stateFile()) ?? {}
-    );
+    return /** @type {Record<string, MirrorState>} */ (readJsonRecord(this.stateFile()) ?? {});
+  }
+
+  /**
+   * The answer, and the plugins that aren't in Codex because there is no yes. `servers`: one of them brings an MCP
+   * server, which only reaches Codex once installed (skills reach it through MoPilot's own tools meanwhile).
+   */
+  consentView() {
+    const held = Object.values(this.states).filter((s) => s.state === 'waiting' || s.state === 'off');
+    return {
+      decision: this.consent.get(),
+      plugins: held.map((s) => ({ name: /** @type {string} */ (s.name), displayName: s.displayName })),
+      servers: held.some((s) => s.servers),
+    };
+  }
+
+  /** The user's answer: kept, then Codex brought in line with it. */
+  async decide(/** @type {unknown} */ decision) {
+    this.consent.set(decision);
+    this.changed();
+    await this.sync();
+  }
+
+  /** The saved answer; Codex already holding what MoPilot gave it counts as a yes, so nobody is asked twice. */
+  answer(/** @type {boolean} */ held) {
+    const saved = this.consent.get();
+    if (saved) return saved;
+    if (!held && !Object.values(this.states).some((s) => s.state === 'installed' || s.state === 'removeFailed')) return null;
+    this.consent.set('granted');
+    return 'granted';
   }
 
   /** Bring Codex in line with the store, one sync at a time; nothing while Codex isn't running. */
@@ -144,10 +188,14 @@ class CodexPluginMirror {
       marketplaces.filter(ours).flatMap((m) => m.plugins.filter((p) => p.installed).map((p) => [p.id, m.name])),
     );
     const registered = new Map(marketplaces.filter(ours).map((m) => [m.name, m.path]));
+    const decision = this.answer(installedHere.size > 0 || registered.size > 0);
+    const isNative = (/** @type {{id: string}} */ d) => nativeNames.has(/** @type {{name: string}} */ (parsePluginId(d.id)).name);
+    // without a yes, only what Codex has of its own is accounted for: nothing is added, and anything of ours goes
+    const given = decision === 'granted' ? deliver : deliver.filter(isNative);
 
     // each store marketplace's Codex marketplace lists exactly what Codex gets from it
     const byMarketplace = new Map();
-    for (const d of deliver) {
+    for (const d of given) {
       const { name, marketplace } = /** @type {{name: string, marketplace: string}} */ (parsePluginId(d.id));
       if (!byMarketplace.has(marketplace)) byMarketplace.set(marketplace, []);
       if (!nativeNames.has(name)) byMarketplace.get(marketplace).push({ ...d, name });
@@ -197,9 +245,8 @@ class CodexPluginMirror {
         }
       }
     }
-    for (const d of deliver) {
-      const { name } = /** @type {{name: string}} */ (parsePluginId(d.id));
-      if (nativeNames.has(name)) states[d.id] = { codexId: codexId(d.id), path: d.path, state: 'alreadyOn' };
+    for (const d of given) {
+      if (isNative(d)) states[d.id] = { codexId: codexId(d.id), path: d.path, state: 'alreadyOn' };
     }
 
     // what Codex has from our marketplaces that the store no longer gives it goes
@@ -239,8 +286,22 @@ class CodexPluginMirror {
     for (const marketplace of fs.existsSync(cache) ? fs.readdirSync(cache) : []) {
       if (!byMarketplace.get(marketplace)?.length) pruneDerived(path.join(cache, marketplace), new Set());
     }
+    for (const d of deliver) {
+      if (states[d.id] || given.includes(d)) continue;
+      states[d.id] = {
+        codexId: codexId(d.id),
+        path: d.path,
+        state: decision ? 'off' : 'waiting',
+        name: d.spec.name,
+        displayName: d.spec.displayName,
+        servers: Object.keys(d.spec.execution?.plans.codex.mcpServers ?? d.spec.mcpServers).length > 0,
+      };
+    }
+    const text = JSON.stringify(states, null, 2);
+    const moved = text !== JSON.stringify(this.states, null, 2);
     this.states = states;
-    writeAtomic(this.stateFile(), JSON.stringify(states, null, 2));
+    writeAtomic(this.stateFile(), text);
+    if (moved) this.changed();
     return true;
   }
 
@@ -250,7 +311,7 @@ class CodexPluginMirror {
    */
   threadConfig({ helper = false } = {}) {
     // a thread MoPilot runs for itself (a title, a handoff note) never needs them
-    if (this.enabled() && !helper) return {};
+    if (this.enabled() && !helper && this.consent.get() !== 'declined') return {};
     const off = Object.values(this.states).filter((s) => s.state === 'installed' || s.state === 'removeFailed');
     return off.length ? { plugins: Object.fromEntries(off.map((s) => [s.codexId, { enabled: false }])) } : {};
   }

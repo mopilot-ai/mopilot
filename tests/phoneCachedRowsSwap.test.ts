@@ -10,7 +10,9 @@ const cachePath = '../mobile/src/presentation/threadCache';
 const windowPath = '../mobile/src/remote/useBlockWindow';
 const { Thread } = await import(threadPath);
 const { rememberRows, forgetRows } = await import(cachePath);
-const { WINDOW, useBlockWindow } = await import(windowPath);
+const { WINDOW, useBlockWindow, firstPaint } = await import(windowPath);
+const followRowsPath = '../mobile/src/presentation/follow';
+const { FOLLOW_ROWS } = await import(followRowsPath);
 const transcriptPath = '../mobile/src/components/TranscriptBlocks';
 const { TranscriptBlocks } = await import(transcriptPath);
 const blocksPath = '../mobile/src/presentation/cachedBlocks';
@@ -78,12 +80,13 @@ test('the rows the chat last showed and the Mac’s rows are one list: a row bot
 });
 
 /** The window over the blocks the chat shows, as the screen drives it: `hold` while the rows are the cached ones. */
-async function windowOver(first: { blocks: any[]; hold: boolean }) {
-  const out: { shown: any[]; hidden: number } = { shown: [], hidden: 0 };
+async function windowOver(first: { blocks: any[]; hold: boolean }, trim = true) {
+  const out: { shown: any[]; hidden: number; swaps: number } = { shown: [], hidden: 0, swaps: 0 };
   const Probe = ({ blocks, hold }: { blocks: any[]; hold: boolean }) => {
-    const w = useBlockWindow(blocks, 'c', hold);
+    const w = useBlockWindow(blocks, 'c', hold, trim);
     out.shown = w.shown;
     out.hidden = w.hidden;
+    out.swaps = w.swaps;
     return null;
   };
   const root = createRoot(document.createElement('div'));
@@ -93,19 +96,66 @@ async function windowOver(first: { blocks: any[]; hold: boolean }) {
 }
 const blocksOf = (rows: number[]) => cachedBlocks(rows.map((n) => ({ ...live(n), key: cached(n).key })));
 
-test('the window over the cached rows shows them all, and the Mac’s rows then start at the same first row, so none a reader may be looking at falls out of the list', async () => {
-  // more rows were cached than the window mounts (the saved older rows above the first paint)
+test('the window over the cached rows draws only the newest rows the Mac’s first answer holds, so the Mac’s rows replace them at the same height (#6044)', async () => {
+  // more rows were cached than the Mac's first answer carries (FOLLOW_ROWS): drawing them all and then the shorter answer shrank the content under the view
   const rows = range(0, WINDOW + 30);
   const w = await windowOver({ blocks: blocksOf(rows), hold: true });
+  assert.equal(w.out.shown.length, FOLLOW_ROWS);
+  assert.equal(w.out.hidden, WINDOW);
+  // the Mac answers with its newest FOLLOW_ROWS rows, the same ones: nothing is added or taken away
+  await w.render({ blocks: blocksOf(range(WINDOW, FOLLOW_ROWS)), hold: false });
+  assert.equal(w.out.shown.length, FOLLOW_ROWS, 'the same rows, the same height');
+  assert.equal(w.out.hidden, 0);
+  await w.done();
+  // an answer that is longer than the first paint grows the list (the view follows its end)
+  const longer = await windowOver({ blocks: blocksOf(rows), hold: true });
+  await longer.render({ blocks: blocksOf(range(0, WINDOW + 35)), hold: false });
+  assert.equal(longer.out.shown.length, WINDOW);
+  assert.equal(longer.out.hidden, 35);
+  // another chat's rows: the window starts at their newest, as it always did
+  await longer.render({ blocks: blocksOf(range(1000, WINDOW + 40)), hold: false });
+  assert.equal(longer.out.hidden, 40);
+  await longer.done();
+});
+
+test('the first paint is the newest FOLLOW_ROWS rows; a run of steps at the tail is kept whole, so it may overshoot', () => {
+  const runOf = (key: string, steps: number) => ({
+    type: 'run',
+    key,
+    steps: Array.from({ length: steps }, (_, i) => ({ key: `${key}${i}` })),
+    summary: '',
+    running: false,
+  });
+  const rows = blocksOf(range(0, 40));
+  // a small run at the tail counts by its steps: 5 + 25 rows
+  const small = [...rows, runOf('a', 5)];
+  assert.equal(firstPaint(small).length, 1 + 25, 'the run and the 25 rows before it');
+  // a run bigger than the whole first paint is the first paint
+  const big = [...rows, runOf('b', 40)];
+  assert.deepEqual(
+    firstPaint(big).map((b: any) => b.key),
+    ['b'],
+  );
+});
+
+test('the swap of the Mac’s rows for the saved ones is counted once, and only when there were saved rows', async () => {
+  const w = await windowOver({ blocks: blocksOf(range(0, 40)), hold: true });
+  assert.equal(w.out.swaps, 0);
+  await w.render({ blocks: blocksOf(range(0, 45)), hold: false });
+  assert.equal(w.out.swaps, 1);
+  await w.render({ blocks: blocksOf(range(0, 46)), hold: false });
+  assert.equal(w.out.swaps, 1, 'once');
+  await w.done();
+  const none = await windowOver({ blocks: [], hold: true });
+  await none.render({ blocks: blocksOf(range(0, 5)), hold: false });
+  assert.equal(none.out.swaps, 0, 'nothing was saved: nothing was swapped');
+  await none.done();
+});
+
+test('asleep, the window over the cached rows shows them all: nothing is coming to replace them', async () => {
+  const w = await windowOver({ blocks: blocksOf(range(0, WINDOW + 30)), hold: true }, false);
   assert.equal(w.out.shown.length, WINDOW + 30);
   assert.equal(w.out.hidden, 0);
-  // the Mac answers with the same rows and a few newer: the window starts where it started
-  await w.render({ blocks: blocksOf(range(0, WINDOW + 35)), hold: false });
-  assert.equal(w.out.hidden, 0, 'nothing above the first cached row, and it is still the first');
-  assert.equal(w.out.shown.length, WINDOW + 35);
-  // another chat's rows: the window starts at their newest, as it always did
-  await w.render({ blocks: blocksOf(range(1000, WINDOW + 40)), hold: false });
-  assert.equal(w.out.hidden, 40);
   await w.done();
 });
 
@@ -279,15 +329,16 @@ test('saved rows do not report where your newest message is, so a send while the
 test('the window starts at the first saved row the Mac still has, walking past the ones it does not, and is not held open again once the Mac has answered', async () => {
   const optimistic = { type: 'row', row: { key: 'sent:1', role: 'user', text: 'waiting', optimistic: true } };
   const w = await windowOver({ blocks: [optimistic, ...blocksOf(range(0, WINDOW + 30))], hold: true });
-  assert.equal(w.out.shown.length, WINDOW + 31);
-  // the first three saved rows are gone from the Mac's answer (a compaction, a re-key); the send is no longer waiting
+  assert.equal(w.out.shown.length, FOLLOW_ROWS, 'the newest saved rows (the send that is still waiting is not one of them)');
+  // the Mac's answer has none of the first saved rows (a compaction, a re-key); the send is no longer waiting
   await w.render({ blocks: blocksOf(range(3, WINDOW + 40)), hold: false });
-  assert.equal(w.out.hidden, 0, 'it starts at row 3, the first saved row the Mac has');
-  assert.equal(w.out.shown.length, WINDOW + 40);
+  const hidden = w.out.hidden;
+  assert.equal(hidden, 40, 'none of the saved rows the Mac still has is above the newest window');
+  assert.equal(w.out.shown.length, WINDOW);
   // a chat that has shown the Mac's rows is not drawn from saved ones again: holding again keeps the window it had
   await w.render({ blocks: blocksOf(range(3, WINDOW + 41)), hold: true });
-  assert.equal(w.out.hidden, 0);
-  assert.equal(w.out.shown.length, WINDOW + 41);
+  assert.equal(w.out.hidden, hidden);
+  assert.equal(w.out.shown.length, WINDOW + 1);
   await w.done();
 });
 

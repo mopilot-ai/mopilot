@@ -7,6 +7,7 @@ import { toast } from '../../store/core';
 import { navigate } from '../../store/panes';
 import { openChatWhere } from '../../session/openChat';
 import { openMachineChat } from '../../session/openMachineChat';
+import { machineRoute } from '../../lib/connectionsRoute';
 import type { HostChatRow } from '../../lib/native/hostChats';
 
 const STATE = {
@@ -41,7 +42,7 @@ export function MachineChatRow({
           ? `${machineName} is offline. Reconnect it to open this chat.`
           : `The list of chats on ${machineName} is out of date. It refreshes by itself: try again in a moment.`,
         'info',
-        { action: { label: 'Edit machine', run: () => navigate({ name: 'settings', section: 'connections', tab: 'other' }) } },
+        { action: { label: 'Manage connection', run: () => navigate(machineRoute(machineId)) } },
       );
     under.current = true;
     setOpening(true);

@@ -122,6 +122,8 @@ export function startBackground(g) {
     crypto: g.crypto,
     pairing: () => readPairing(chrome),
     sessions,
+    // MoPilot wrote (or couldn't write) a download all of which was sent: only then does Chrome's copy go (downloads.mjs)
+    downloadSaved: (chat, word) => downloads.verdict(chat, word),
     ready: sessions.restore(),
     version: chrome.runtime.getManifest().version,
     timers: g,
@@ -137,8 +139,18 @@ export function startBackground(g) {
     },
   });
 
-  // a download a chat's agent starts in its tab is reported to MoPilot (downloads.mjs)
-  const downloads = new Downloads({ chrome, owner: (tabId) => sessions.owner.get(tabId), send: (m) => client.send(m), log });
+  // a download a chat's agent starts in its tab is saved by MoPilot without Chrome's Save dialog, and reported (downloads.mjs)
+  const downloads = new Downloads({
+    chrome,
+    owner: (tabId) => sessions.owner.get(tabId),
+    send: (m) => client.send(m),
+    log,
+    // through the one wrapper that tells another extension's frame from a failure (debuggers.mjs)
+    cdp: (tabId, method, params) => sessions.debuggers.sendCommand({ tabId }, method, params),
+    saves: () => client.downloadSaves,
+    buffered: () => client.buffered(),
+  });
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => downloads.determining(item, suggest));
   chrome.debugger.onEvent.addListener((source, method, params) => {
     sessions.onDebuggerEvent(source, method, params);
     downloads.cdp(source, method, params);

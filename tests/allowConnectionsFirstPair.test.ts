@@ -29,6 +29,7 @@ async function freshLocalHost(t: any, tellFirst: boolean) {
       forget: () => undefined,
       retire: () => undefined,
       retireLive: () => undefined,
+      retireTogether: (_links: string[], commit: () => any) => commit(),
       onTombstone: () => undefined,
       close: () => undefined,
     },

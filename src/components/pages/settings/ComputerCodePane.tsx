@@ -142,6 +142,14 @@ export function ComputerCodePane() {
           {problem}
         </p>
       )}
+      {/* a refusal with no code on show and no reset to offer: asking again is the fix */}
+      {problem && !resettable && !offer && !setupNeeded && (
+        <div className="machine-sheet-actions">
+          <button type="button" className="btn-pill primary" onClick={() => void make()}>
+            Try again
+          </button>
+        </div>
+      )}
       {problem && resettable && (
         <div className="machine-sheet-actions">
           {/* the key is gone after a reset: making a code reads the status again, which offers the one-time setup */}

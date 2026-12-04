@@ -30,6 +30,7 @@ import { usePresence } from './components/ui/Presence';
 import { SidePaneSlot } from './components/panels/SidePaneSlot';
 import { useShortcuts } from './session/appShortcuts';
 import { MomoRoute } from './components/momo/MomoRoute';
+import { BotsRoute } from './components/bots/BotsRoute';
 import { NativeSessionRoute } from './components/thread/NativeSessionRoute';
 import { MomoNav } from './components/momo/MomoNav';
 import { useMomoAllowed } from './lib/momo';
@@ -267,6 +268,7 @@ export function App() {
                     {route.name === 'projects' && <Projects />}
                     {route.name === 'cloud' && codexOk && <CloudTask id={route.id} />}
                     <MomoRoute route={route} />
+                    <BotsRoute route={route} />
                     <NativeSessionRoute route={route} />
                   </>
                 )}

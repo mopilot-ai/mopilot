@@ -1,4 +1,4 @@
-// The Chats home's own pieces, as Claude for iOS's Sessions draws them: the white "+ New session" capsule at the top, the white inset card a group of rows sits in (hairlines between them).
+// The Chats home's own pieces, as Claude for iOS's Sessions draws them: the white inset card a group of rows sits in (hairlines between them).
 import { Children, type ReactElement, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -24,31 +24,32 @@ export function GroupCard({ children }: { children: ReactNode }) {
   );
 }
 
-export function NewSessionRow({ onPress, disabled = false }: { onPress: () => void; disabled?: boolean }) {
+/** Claude for iOS's floating "+ New Code session" pill, here "+ New session": dark ink with light text (the inverse on dark), at the bottom right over the list, always there once signed in. */
+export function NewSessionPill({ onPress }: { onPress: () => void }) {
   const theme = useTheme();
   return (
-    <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
-      <Tap
-        accessibilityRole="button"
-        accessibilityLabel="New session"
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        onPress={onPress}
-        style={{
-          minHeight: 52,
-          borderRadius: 26,
-          paddingHorizontal: 22,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 14,
-          backgroundColor: theme.surface,
-          opacity: disabled ? 0.5 : 1,
-        }}
-      >
-        <Icon name="plus" glyph="+" size={16} color={theme.ink2} />
-        <Text style={{ ...typo.body, color: theme.ink }}>New session</Text>
-      </Tap>
-    </View>
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel="New session"
+      onPress={onPress}
+      style={{
+        minHeight: 52,
+        borderRadius: 26,
+        paddingHorizontal: 20,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: theme.btn,
+        shadowColor: '#000',
+        shadowOpacity: 0.18,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 4 },
+        elevation: 6,
+      }}
+    >
+      <Icon name="plus" glyph="+" size={16} color={theme.btnInk} />
+      <Text style={{ ...typo.bodySemibold, color: theme.btnInk }}>New session</Text>
+    </Tap>
   );
 }
 

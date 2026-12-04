@@ -30,13 +30,13 @@ test("a segment kind reads its family's traits; a kind this build doesn't know i
     [false, true, false],
     'only the adapter with a root native plan-permission protocol emits that proof; every family has the shared plan button',
   );
-  // MoPilot holds Claude Code's goal and its sessions ran Claude in Chrome; Codex keeps its own goal natively
+  // MoPilot holds Claude Code's and ACP's managed goals; Codex keeps its own goal natively; Claude sessions ran Claude in Chrome
   assert.deepEqual(
     ['codex', 'claude', 'acp:kimi'].map((k) => [traitsOf(k).nativeGoal, traitsOf(k).holdsGoal, traitsOf(k).nativeChrome]),
     [
       [true, false, false],
       [false, true, true],
-      [false, false, false],
+      [true, true, false],
     ],
   );
   assert.throws(() => traitsOf('gemini'), /Unknown harness kind/);

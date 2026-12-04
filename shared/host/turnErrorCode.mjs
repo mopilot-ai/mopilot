@@ -25,9 +25,12 @@ const SIGNALS = new Map(
   ]),
 );
 
-const AUTH =
+/** Failure words that mean a login that no longer works. */
+export const AUTH_FAILURE_TEXT =
   /invalid (api[ _-]?key|x-api-key|credentials)|(oauth|access) token (has |is )?(expired|revoked|invalid)|please run \/login|\b401\b.*unauthori[sz]ed|unauthori[sz]ed.*\b401\b/i;
-const CONTEXT = /context (window|length)|prompt is too long|input is too long|maximum context|too many tokens|context_length_exceeded/i;
+/** Failure words that mean the chat no longer fits the model. */
+export const CONTEXT_FAILURE_TEXT =
+  /context (window|length)|prompt is too long|input is too long|maximum context|too many tokens|context_length_exceeded/i;
 const MODEL =
   /model\b.{0,60}\b(not found|not available|unavailable|does not exist|not supported|is overloaded)|no such model|model_not_found|issue with the selected model|^\W*overloaded\b|\boverloaded_error\b/i;
 
@@ -46,8 +49,8 @@ export function turnErrorCode(signal, message) {
   if (status === 401) return 'auth';
   const text = typeof message === 'string' ? message : '';
   if (isLimitError(text)) return 'rate_limit';
-  if (isAuthText(text) || AUTH.test(text) || isLoginRefused(text)) return 'auth';
-  if (CONTEXT.test(text)) return 'context';
+  if (isAuthText(text) || AUTH_FAILURE_TEXT.test(text) || isLoginRefused(text)) return 'auth';
+  if (CONTEXT_FAILURE_TEXT.test(text)) return 'context';
   return MODEL.test(text) ? 'model_unavailable' : undefined;
 }
 

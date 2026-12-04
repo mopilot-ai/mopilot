@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "electron/session/controllerEvents.cjs": {
+      "maxLines": 506,
+      "reason": "ControllerEvents owns the controller's event switch. ACP turnEnd, update and closed events forward to the managed goal loop after the turn's own state settles, beside the existing Claude and Codex branches; moving one event's two lines out would split the switch that owns their ordering."
+    },
+    "tests/acpGoals.test.ts": {
+      "maxLines": 636,
+      "reason": "One suite for the managed ACP goal contract: binding and capabilities, the pure round helpers, the loop's start/continue/pause/resume/extend/edit/clear paths, controller forwarding and quit pause share one in-memory harness and session fixture. Splitting them would duplicate that harness and couple the halves that must change together."
+    }
+  }
+}

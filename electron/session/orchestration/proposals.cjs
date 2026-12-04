@@ -165,13 +165,15 @@ async function startProposal(orch, id, { by, parentId, options = null, brief = n
   const filled = content ? { ...proposed, prompt: content.prompt, background: content.background } : proposed;
   const args = { ...filled, ...startOptions(options), folderIfNoWorktree: true };
   const reserved = status === 'briefing';
-  journal.change((d) => (d.proposals[id].status = 'starting'));
+  // a card the user clicked stays theirs through the brief the agent writes for it (headroom.cjs)
+  const byUser = by === 'click' || p.byUser === true;
+  journal.change((d) => Object.assign(d.proposals[id], { status: 'starting', ...(byUser ? { byUser } : {}) }));
   try {
     const claim = await authorizeStart(orch, p.parentId, { clicked: by === 'click', signal, reserved, request });
     const result = await startChild(
       orch,
       p.parentId,
-      { ...args, claim, deferBrief: !args.prompt, reservedChatId: reserved ? p.chatId : null },
+      { ...args, claim, byUser, deferBrief: !args.prompt, reservedChatId: reserved ? p.chatId : null },
       p.kind,
     );
     journal.change((d) => {
@@ -210,9 +212,13 @@ async function startProposal(orch, id, { by, parentId, options = null, brief = n
         : {}),
     };
   } catch (error) {
-    // open again, so the user can try once the cause is fixed
+    // open again, so the user can try once the cause is fixed; a card open again is no longer their click, one still
+    // waiting for the brief they asked for is
     orch.safely('reopen a proposal that did not start', () =>
-      journal.change((d) => (d.proposals[id].status = reserved ? 'briefing' : 'open')),
+      journal.change((d) => {
+        d.proposals[id].status = reserved ? 'briefing' : 'open';
+        if (!reserved) delete d.proposals[id].byUser;
+      }),
     );
     throw error;
   }

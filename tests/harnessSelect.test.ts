@@ -490,6 +490,29 @@ test('useEffectiveSelection for Codex: explicit picks win; Automatic follows rec
   assert.deepEqual([r.modelId, r.model, r.effort], [null, null, null]);
 });
 
+test('the bar keeps Ultra and the level in effect, whatever the visible-stops setting hides', () => {
+  fx.state.models = [
+    {
+      model: 'gpt-5',
+      displayName: 'gpt-5',
+      supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }, { reasoningEffort: 'ultra' }],
+      defaultReasoningEffort: 'high',
+      isDefault: true,
+    },
+  ];
+  fx.state.prefs = { ...fx.state.prefs, visibleEfforts: ['low'] };
+  // several agents is not one of the setting's stops, and the level the chat runs at (its model's default here) stays: the
+  // bar shows what the turn sends
+  assert.deepEqual(sel.useEffectiveSelection('codex', null).efforts, ['low', 'high', 'ultra']);
+  // a hidden level the chat runs at stays too, so the bar never says Not set while the turn sends it
+  fx.state.prefs = { ...fx.state.prefs, visibleEfforts: [] };
+  fx.state.chatConfig.cx = { effort: 'high' };
+  assert.deepEqual(
+    [sel.useEffectiveSelection('codex', 'cx').effort, sel.useEffectiveSelection('codex', 'cx').efforts],
+    ['high', ['high', 'ultra']],
+  );
+});
+
 test('Claude falls back to defaults when its own recorded model and effort are absent', () => {
   fx.state.runtime[CL] = { settings: { model: null, effort: null } };
   sel.setSelection('claude', { fast: true }, CL);

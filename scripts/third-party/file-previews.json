@@ -9,6 +9,7 @@
     { "name": "word-extractor", "use": "Legacy Word text reading.", "ships": "JavaScript in the main process.", "license": "MIT", "lockLicense": "MIT", "url": "https://github.com/morungos/node-word-extractor" },
     { "name": "jszip", "use": "ZIP reading used by the Word renderer.", "ships": "Browser ZIP implementation.", "license": "MIT (selected from the dual license)", "lockLicense": "(MIT OR GPL-3.0-or-later)", "url": "https://github.com/Stuk/jszip" }
   ],
+  "notBundled": ["@napi-rs/canvas", "@resvg/resvg-js"],
   "runtimeRoots": ["cfb", "word-extractor", "docx-preview", "@office-kit/pptx", "xlsx", "jszip"],
   "notices": [
     { "title": "PDF.js LICENSE", "path": "node_modules/pdfjs-dist/LICENSE" },

@@ -12,6 +12,8 @@ const { claudeLimitResetsAt, planUtilization, USAGE_READ_FRESH_MS } = require('.
 class LoginMarks {
   /** @type {Map<string, LoginMark>} */
   #marks = new Map();
+  /** When each login's `left` was last measured (ms); not kept for the next run, as `left` is not. */
+  #measured = new Map();
   /** Logins whose `limitedUntil` a /usage read put on, not a turn: the next read may lift it, and it is not kept for the next run. */
   #heldByRead = new Set();
   #store;
@@ -40,6 +42,11 @@ class LoginMarks {
     return this.#marks.get(account);
   }
 
+  /** When what is left of the login was last measured (ms), or null. */
+  readAt(account) {
+    return this.#measured.get(account) ?? null;
+  }
+
   /** A copy of every mark, for decideClaudeSwitch: what it marks there stays there. */
   snapshot() {
     return new Map(this.#marks);
@@ -53,6 +60,7 @@ class LoginMarks {
   usage(scope, account, info, now) {
     if (!scope.login || !info) return;
     const used = planUtilization(info);
+    this.#measured.set(account, now);
     const { expired: _over, ...mark } = { ...this.#marks.get(account), left: Math.max(0, 100 - Math.round(used * 100)) };
     if (info.status === 'rejected') {
       mark.limitedUntil = claudeLimitResetsAt(info) ?? now + LIMIT_HOLD_MS;
@@ -76,6 +84,8 @@ class LoginMarks {
   seen(scope, account, left, measuredAt, now, resetsAt) {
     if (!scope.login) return;
     const mark = { ...this.#marks.get(account), left };
+    const at = measuredAt ?? now;
+    if (at != null) this.#measured.set(account, at);
     if (now != null) {
       const fresh = measuredAt != null && now - measuredAt <= USAGE_READ_FRESH_MS;
       const until = resetsAt != null && resetsAt > now ? resetsAt : fresh ? now + LIMIT_HOLD_MS : null;

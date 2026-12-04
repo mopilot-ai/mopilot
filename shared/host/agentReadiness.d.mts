@@ -21,6 +21,8 @@ export type HostAgent = {
   sources?: { own: boolean; key: boolean; org: boolean };
   loginsSupported?: boolean;
   planMode?: boolean;
+  /** the permission anchors the machine's Host can set on this agent's own modes */
+  permissions?: import('../model/store').PermissionMode[];
   loginAccount?: { name?: string; email?: string; plan?: string };
   models?: import('./models.mjs').MachineModel[];
   logins?: HostLogin[];
@@ -42,6 +44,7 @@ export function agentsOf(
     sources?: { own: boolean; key: boolean; org: boolean };
     loginsSupported?: boolean;
     planMode?: true;
+    permissions?: string[];
     loginAccount?: { name?: string; plan?: string };
     account?: { name?: string; email?: string; plan?: string };
     acp?: unknown;

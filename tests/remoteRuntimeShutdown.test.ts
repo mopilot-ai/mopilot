@@ -165,3 +165,43 @@ test('owner replacement during pending storage starts only the replacement', asy
   assert.equal(r.sockets.length, 1);
   assert.equal(r.published.filter(Boolean).length, 1);
 });
+
+test('while off it says whether this account ever saved a phone list, from the file alone', async (t) => {
+  const asked: string[] = [];
+  let present = true;
+  const owner = { key: 'owner' };
+  let on = false;
+  const remote = openRemote({
+    userData: tempDir(),
+    live: { mopilot: { relayToken: async () => 'token' } },
+    safeStorage: fakeSafe(),
+    fs: {
+      ...fs,
+      readFile: async () => assert.fail('the list is not opened'),
+      stat: async (file: string) => {
+        asked.push(file);
+        if (!present) throw missing();
+      },
+    },
+    flagOn: () => true,
+    optedIn: () => on,
+    scope: () => owner.key,
+    relayUrl: RELAY,
+  });
+  t.after(() => remote.close());
+  assert.equal(remote.everPaired, false, 'nothing known before the first sync');
+  await remote.sync();
+  assert.equal(remote.everPaired, true);
+  assert.match(asked[0], /devices\.key$/);
+  present = false;
+  await remote.sync();
+  assert.equal(remote.everPaired, false);
+  present = true;
+  owner.key = null as unknown as string;
+  await remote.sync();
+  assert.equal(remote.everPaired, false, 'signed out says nothing');
+  owner.key = 'legacy';
+  await remote.sync();
+  assert.equal(remote.everPaired, true);
+  assert.equal(on, false);
+});

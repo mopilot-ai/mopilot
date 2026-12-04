@@ -11,7 +11,7 @@ export function useRowMachineLine(threadId: string) {
   const attention = useChatAttention(threadId);
   if (!machine) return null;
   const word = on ? attentionLine({ attention, machineName: machine.name, machine: machine.away ? 'offline' : 'online' }).row : null;
-  return { id: machine.id, name: machine.name, cloud: machine.row?.cloud, word };
+  return { id: machine.id, name: machine.name, cloud: machine.row?.cloud, away: machine.away, word };
 }
 
 export function ThreadMachineLine({ word }: { word: string }) {

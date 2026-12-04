@@ -6,6 +6,7 @@ import { useEffectOn } from '../../lib/effects';
 import { readPullRequest } from '../../session/pullRequestReader';
 import type { ThreadPullRequest } from '../../lib/threadPullRequest';
 import { pullRequestPresentation } from '../../lib/pullRequestIndicator';
+import { lastGood } from '../../lib/prLastAnswer';
 import { PullRequestIcon } from './PullRequestIcon';
 import { pullRequestParts } from '../../../shared/pullRequest.mjs';
 
@@ -41,7 +42,8 @@ export function PullRequestLink({
       }
       busy = true;
       try {
-        const pr = await readPullRequest.status(url, true);
+        // a read GitHub couldn't answer keeps the last full answer, as the sidebar badge and PR inbox do
+        const pr = lastGood(url, await readPullRequest.status(url, true))!;
         if (alive && !again) setResult({ url, pr });
       } catch {
         /* the chip keeps what it showed */

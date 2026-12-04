@@ -52,13 +52,14 @@ function hasKey(env) {
  */
 export function providerOptions(profile, state) {
   if (profile.needsKey) return { configOptions: [MODEL] };
-  if (!profile.noProvider) return null;
+  // profile.sessionMeta: the `_meta` an agent puts on session/new (agy names its plan tier there)
+  if (!profile.noProvider) return profile.sessionMeta ? { _meta: profile.sessionMeta } : null;
   return state && fs.existsSync(path.join(state, 'provider')) ? { configOptions: [MODEL] } : { configOptions: [] };
 }
 
 /** The error a turn ends with, in dsh's own words, when it has no provider or no key; null when it can run. */
 export function turnError(profile, state, sessionId, env = process.env) {
-  if (providerOptions(profile, state)?.configOptions.length === 0) return noProviderError(sessionId);
+  if (providerOptions(profile, state)?.configOptions?.length === 0) return noProviderError(sessionId);
   if (profile.needsKey && !hasKey(env))
     return 'Internal error: turn failed: llm-deepseek: no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY through the credentials service (the web Models page writes it), or export DEEPSEEK_API_KEY in the launching environment';
   return null;

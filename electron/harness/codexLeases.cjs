@@ -137,11 +137,11 @@ class CodexLeases extends CodexRunPermission {
     // a failed one does not, since unloading ends the thread's plugin session (a resume starts a fresh one)
     if (this.nativeLifecycle.releasing(id)) return;
     const at = this.leases.get(id)?.at;
-    // Work that outlives a turn keeps the lease: background terminals, queued follow-ups, an active goal.
+    // Work that outlives a turn keeps the lease: background terminals, running sub-agents, queued follow-ups, an active goal.
     const busy = await Promise.all([
       this.request('thread/backgroundTerminals/list', { threadId: id }).then(
         (r) => (r?.data ?? r?.terminals ?? []).length > 0,
-        () => false,
+        () => this.backgroundWork.work(id).shells > 0,
       ),
       this.request('thread/queue/list', { threadId: id }).then(
         (r) => (r?.data ?? r?.items ?? []).length > 0,
@@ -149,12 +149,12 @@ class CodexLeases extends CodexRunPermission {
       ),
       this.request('thread/goal/get', { threadId: id }).then(
         (r) => r?.goal?.status === 'active',
-        () => false,
+        () => this.goals.get(id) === 'active',
       ),
     ]);
     const l = this.leases.get(id);
     if (!l) return;
-    if (busy.some(Boolean)) {
+    if (busy.some(Boolean) || this.backgroundWork.work(id).agents > 0) {
       l.at = this.now() + 25_000; // look again in half a minute
       return;
     }

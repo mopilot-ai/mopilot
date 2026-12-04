@@ -42,7 +42,3 @@
 .terminal-agent-add .text-input {
   flex: 1;
 }
-.terminal-row .hp-icon {
-  margin-top: 1px;
-  color: rgba(var(--ink), 0.6);
-}

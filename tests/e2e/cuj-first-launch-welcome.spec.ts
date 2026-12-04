@@ -99,6 +99,8 @@ test.describe('a new install with only a basic agent working', () => {
     await expect(composer(again)).toBeVisible({ timeout: 30_000 });
     await expect(welcomeHeading(again)).toHaveCount(0);
     await expect(again.getByRole('button', { name: 'Add Codex or Claude Code' })).toBeVisible();
+    // with no chat yet the page says the next step (flag ui.emptyHints, on here with every flag in development)
+    await expect(again.locator('.home-next')).toContainText('Type a task above to start a chat.');
 
     // 6. Settings: the basic harness that signed in offers Switch account (its method named on hover), not its first label
     await openSettings(again);

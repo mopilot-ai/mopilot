@@ -19,10 +19,10 @@ test('fast-ineligible-account: no Fast toggle or / entry when extra usage is off
   if (!(await page.locator('.effort-pop').isVisible())) await modelButton(page).click();
   const pop = page.locator('.effort-pop');
   await expect(pop).toBeVisible();
-  await expect(pop.locator('.effort-name')).toBeVisible();
-  // the model supports Fast, the account doesn't: no toggle, and the title keeps its place
+  await expect(pop.locator('.effort-model-text')).toContainText('Fake Fast Opus');
+  // the model supports Fast, the account doesn't: no toggle and no empty slot for it, the model line has the whole head
   await expect(page.getByRole('button', { name: 'Toggle fast mode' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Reset to default' })).toBeVisible();
+  await expect(pop.locator('.effort-icon-btn')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('model-menu.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   // the / menu: Feedback is there, Fast (and the CLI's own /fast) is not

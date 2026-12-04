@@ -1,9 +1,11 @@
 // IPC for adding a machine, registered by ipc/host.cjs (`registeredBy`): the add itself (ssh may ask the windows while it runs) and its cancel, which stops the add under way and undoes what it made.
 
+const { chosenIdentity } = require('../../host/chosenIdentity.cjs');
+
 /**
  * @param {object} o
  * @param {(channel: string, fn: (...args: any[]) => unknown) => void} o.handle
- * @param {() => { add: (destination: string, opts: { daemonPassword?: string }) => Promise<unknown>, cancelAdd: (destination: string) => boolean, addByCode: (code: string, onProgress?: (e: { state: string, safety?: string }) => void) => Promise<unknown>, cancelAddByCode: () => void }} o.service
+ * @param {() => { add: (destination: string, opts: { daemonPassword?: string, identity?: string }) => Promise<unknown>, cancelAdd: (destination: string) => boolean, addByCode: (code: string, onProgress?: (e: { state: string, safety?: string }) => void) => Promise<unknown>, cancelAddByCode: () => void }} o.service
  * @param {{ during: <T>(destination: string, add: () => Promise<T>) => Promise<T> }} o.prompts
  */
 /** The id a page names its run by: what it may be, so nothing else crosses into an event. */
@@ -14,7 +16,11 @@ function registerHostAdd({ handle, service, prompts }) {
   handle('host:add', (destination, opts) => {
     const d = String(destination ?? '');
     const password = opts?.daemonPassword;
-    return prompts.during(d, () => service().add(d, typeof password === 'string' && password ? { daemonPassword: password } : {}));
+    // an identity file the person chose for this machine: it must be a file here before anything runs
+    // '' is said on purpose (the field was emptied): a machine added before then keeps no file
+    const file = typeof opts?.identity === 'string' ? { identity: chosenIdentity(opts.identity) } : null;
+    const asked = { ...(typeof password === 'string' && password && { daemonPassword: password }), ...file };
+    return prompts.during(d, () => service().add(d, asked));
   });
   handle('host:cancelAdd', (destination) => service().cancelAdd(String(destination ?? '')));
   // pairing by a code typed here (R2b, #5576; behind `host.codePair`): its steps go to the page that started it, under the run id that page chose, and to no other window (#5762)

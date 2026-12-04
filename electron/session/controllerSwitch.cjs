@@ -56,6 +56,8 @@ async function settleSwitch(c, chatId, item, ps, superseded) {
     if (Array.isArray(prep.after) && prep.after.length) {
       const later = prep.after.map((a) => queueItem({ text: a.text, attachments: [], opts: a.opts }, item.origin));
       c.state.patch(chatId, { queue: [...later, ...c.state.get(chatId).queue] });
+      // the app's own follow-up to the message being sent, not one the user's pause is about
+      for (const next of later.toReversed()) c.releaseQueued(chatId, next.id);
     }
     return { item };
   } finally {

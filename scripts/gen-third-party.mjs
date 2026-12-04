@@ -3,19 +3,25 @@
 // pull in at run time. Versions, licenses and the dependency closure come from package-lock.json; the short
 // table of direct components carries what the lockfile cannot say (what it is for, where it ships, which
 // license file was read). tests/thirdParty.test.ts fails when the file is stale or a license changed.
-// It also writes build/THIRD_PARTY_NOTICES.md, the file that ships in the app (opened from Settings > About):
-// the component list plus the full license and NOTICE texts of the Apache-2.0 packages, ripgrep and node-pty.
-//   npm run third-party            write both files
-//   npm run third-party -- --check exit 1 when either is stale
+// It also writes build/THIRD_PARTY_NOTICES.md, the file that ships in the app (opened from Settings > About): every
+// npm package the app ships (production dependencies and what the renderer bundles), the Rust crates in the native
+// core, and their license texts. host/THIRD_PARTY_NOTICES.md is the same for the Host archive.
+//   npm run third-party              write the files
+//   npm run third-party -- --check   exit 1 when one is stale
+//   npm run third-party -- --crates  first refresh docs/licenses/rust-crates.json with cargo (after core/Cargo.lock changes)
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { thirdPartyFeatures, featureNoticeTexts } from './third-party-features.mjs';
+import { byName, packageTexts, shippedPackages, table, textSections, unique } from './third-party-shipped.mjs';
+import { crateEntries, recordedCrates, refreshCrates } from './third-party-crates.mjs';
 const FEATURES = thirdPartyFeatures();
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT = path.join(ROOT, 'docs/THIRD-PARTY.md');
 export const NOTICES_OUT = path.join(ROOT, 'build/THIRD_PARTY_NOTICES.md');
+export const HOST_NOTICES_OUT = path.join(ROOT, 'host/THIRD_PARTY_NOTICES.md');
 
 /** Whose license and NOTICE texts the shipped notices file carries in full. `dir` is the package folder (read for LICENSE and NOTICE). */
 export const NOTICE_PACKAGES = [
@@ -24,6 +30,7 @@ export const NOTICE_PACKAGES = [
   { title: 'playwright-core', key: 'node_modules/@playwright/mcp/node_modules/playwright-core', license: 'Apache-2.0' },
   { title: '@vscode/ripgrep (the wrapper that downloads and bundles rg)', key: 'node_modules/@vscode/ripgrep', license: 'MIT' },
   { title: 'node-pty', key: 'node_modules/node-pty', license: 'MIT' },
+  { title: 'electron', key: 'node_modules/electron', license: 'MIT' },
 ];
 
 /** The ripgrep program itself (BurntSushi/ripgrep, 15.x) is dual-licensed; its COPYING file points at these two texts. */
@@ -118,6 +125,14 @@ export const DIRECT = [
     url: 'https://github.com/colinhacks/zod',
   },
   {
+    name: 'electron',
+    use: 'The app runtime.',
+    ships: 'The Electron runtime (with Chromium and Node.js, under their own licenses) that the app runs in.',
+    license: 'MIT (LICENSE in the package)',
+    lockLicense: 'MIT',
+    url: 'https://github.com/electron/electron',
+  },
+  {
     name: '@electron/fuses',
     use: 'Turns Electron fuses off or on when the app is packaged (scripts/package.mjs, scripts/check-fuses.mjs).',
     ships: 'Not shipped: a build-time dependency only.',
@@ -183,6 +198,19 @@ export const USER_INSTALLED = [
 ];
 
 const lock = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8')).packages;
+const NOT_BUNDLED = FEATURES.flatMap((feature) => feature.notBundled ?? []);
+
+/** Standard texts for the packages that ship no license file of their own; the Apache-2.0 text is printed in full above them. */
+export const STANDARD_TEXTS = {
+  MIT: `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`,
+  ISC: `Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`,
+};
 
 /** Resolve a dependency name the way node does: nested node_modules first, then up the tree. */
 function resolveDep(packages, from, name) {
@@ -196,13 +224,13 @@ function resolveDep(packages, from, name) {
   }
 }
 
-/** Everything the given roots need at run time: dependencies, optional dependencies (as far as the lockfile lists them) and peers. */
-export function closure(packages, roots, includeDev = false) {
+/** Everything the given roots need at run time: dependencies, optional dependencies (as far as the lockfile lists them) and peers. `skip` cuts a package and what only it pulls in. */
+export function closure(packages, roots, includeDev = false, skip = (/** @type {string} */ _key) => false) {
   const seen = new Set();
   const todo = roots.map((r) => resolveDep(packages, '', r)).filter(Boolean);
   while (todo.length) {
     const key = todo.pop();
-    if (seen.has(key)) continue;
+    if (seen.has(key) || skip(key)) continue;
     seen.add(key);
     const p = packages[key];
     for (const group of [p.dependencies, p.optionalDependencies, p.peerDependencies]) {
@@ -235,15 +263,17 @@ export function build(packages = lock()) {
       ),
     ].map((p) => [p.key, p]),
   );
-  const rest = [...included.values()]
-    .filter((p) => !directKeys.has(p.key))
-    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+  const named = new Set(direct.map((d) => `${d.name}@${d.version}`));
+  const rest = unique(
+    [...included.values()].filter((p) => !directKeys.has(p.key)),
+    named,
+  ).sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
 
   const L = [];
   L.push('<!-- Generated by scripts/gen-third-party.mjs (npm run third-party) from package-lock.json. Do not edit by hand. -->', '');
   L.push('# Third-party components', '');
   L.push(
-    'The third-party components added with the multi-harness work and feature-owned notices, with the license each one carries. Versions and licenses of npm packages are read from `package-lock.json`; license texts come from the installed packages or the indicated upstream source. Earlier components such as React, Vite and Electron are not repeated here.',
+    'The third-party components added with the multi-harness work and feature-owned notices, with the license each one carries. Versions and licenses of npm packages are read from `package-lock.json`; license texts come from the installed packages or the indicated upstream source. The shipped notices (build/THIRD_PARTY_NOTICES.md and, for the Host archive, host/THIRD_PARTY_NOTICES.md) list every npm package and Rust crate that ships, with their license texts; they are not repeated here.',
     '',
   );
   L.push('## Added components', '');
@@ -272,12 +302,74 @@ export function build(packages = lock()) {
 
 const readText = (p) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n').trimEnd() : null);
 
-/** build/THIRD_PARTY_NOTICES.md: what ships, with the full license and NOTICE texts read from the installed packages. */
+const manifest = (root) => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+
+/** Every npm package and Rust crate the app ships. */
+export const appInventory = (packages = lock(), root = ROOT) => ({
+  npm: shippedPackages({ packages, manifest: manifest(root), root, notBundled: NOT_BUNDLED, closure }),
+  crates: recordedCrates(root),
+});
+
+/** The npm packages and Rust crates the Host archive carries: the packages its files come from (electron/host/bundle.cjs) and its core's crates. */
+export function hostInventory(packages = lock(), root = ROOT) {
+  const { hostFiles } = createRequire(import.meta.url)('../electron/host/bundle.cjs');
+  const files = new Set(hostFiles(root));
+  const npm = Object.keys(packages)
+    .filter((key) => files.has(`${key}/package.json`))
+    .map((key) => ({ key, name: key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length), ...packages[key] }))
+    .sort(byName);
+  return { npm, crates: recordedCrates(root) };
+}
+
+/**
+ * The sections that list an inventory with its texts. `listed` packages already stand in a table above; `printed` files
+ * are already carried in full.
+ * @param {string} root @param {{ npm: any[], crates: any[] }} inventory @param {{ listed?: any[], printed?: Set<string> }} [o]
+ */
+function inventorySections(root, { npm, crates }, { listed = [], printed = new Set() } = {}) {
+  const withTexts = packageTexts(root, npm, printed);
+  const above = new Set(listed.map((p) => `${p.name}@${p.version}`));
+  return [
+    ...table('## Other packages that ship', unique(npm, above)),
+    ...table('## Rust crates in the native core', crates, 'Crate'),
+    '## License texts of the packages and crates',
+    '',
+    ...textSections([...withTexts, ...crateEntries(crates)]),
+    '## Standard license texts',
+    '',
+    ...Object.entries(STANDARD_TEXTS).flatMap(([name, text]) => [`### ${name}`, '', '```text', text, '```', '']),
+  ];
+}
+
+/** host/THIRD_PARTY_NOTICES.md: the notices that travel inside the Host archive. */
+export function buildHostNotices({ packages = lock(), root = ROOT, inventory = hostInventory(packages, root), features = FEATURES } = {}) {
+  const copied = features.flatMap((feature) => feature.notices).filter((n) => n.path.startsWith('docs/licenses/'));
+  const L = [
+    '<!-- Generated by scripts/gen-third-party.mjs in the repository root. Do not edit by hand. -->',
+    '',
+    '# Third-party notices (MoPilot Host)',
+    '',
+    'The MoPilot Host includes the third-party software listed here. Each component is used under its own license.',
+    '',
+    ...inventorySections(root, inventory),
+    '## Copied code and resources',
+    '',
+  ];
+  for (const c of COPIED) if (c.text) L.push(`### ${c.name} (MIT)`, '', '```text', c.text, '```', '');
+  L.push(...featureNoticeTexts(root, copied));
+  return L.join('\n');
+}
+
+/** build/THIRD_PARTY_NOTICES.md: what ships, with the full license and NOTICE texts read from the installed packages. `inventory: null` leaves out the full shipped list. */
+/**
+ * @param {{ packages?: any, root?: string, notices?: typeof NOTICE_PACKAGES, featureNotices?: any[], inventory?: any }} [options]
+ */
 export function buildNotices({
   packages = lock(),
   root = ROOT,
   notices = NOTICE_PACKAGES,
   featureNotices = FEATURES.flatMap((feature) => feature.notices),
+  inventory = appInventory(packages, root),
 } = {}) {
   const { direct, rest } = build(packages);
   const L = [];
@@ -312,22 +404,29 @@ export function buildNotices({
     if (n.title.startsWith('@vscode/ripgrep')) L.push('#### The ripgrep program', '', RIPGREP_LICENSES, '');
   }
   L.push(...featureNoticeTexts(root, featureNotices));
+  if (inventory) {
+    const printed = new Set([...notices.flatMap((n) => [`${n.key}/LICENSE`, `${n.key}/NOTICE`]), ...featureNotices.map((n) => n.path)]);
+    L.push('', ...inventorySections(root, inventory, { listed: [...direct, ...rest], printed }));
+  }
   return L.join('\n');
 }
 
-/** The command line: writes both files, or with --check returns 1 when either is stale. Returns the exit code. */
+/** The command line: writes the files, or with --check returns 1 when one is stale. Returns the exit code. */
 export function main(
   argv,
   {
     files = () => [
       [OUT, 'docs/THIRD-PARTY.md', build().text],
       [NOTICES_OUT, 'build/THIRD_PARTY_NOTICES.md', buildNotices()],
+      [HOST_NOTICES_OUT, 'host/THIRD_PARTY_NOTICES.md', buildHostNotices()],
     ],
+    refresh = refreshCrates,
     fsx = fs,
     log = console.log,
     error = console.error,
   } = {},
 ) {
+  if (argv.includes('--crates')) refresh(ROOT);
   const outputs = files();
   if (argv.includes('--check')) {
     for (const [file, name, text] of outputs) {

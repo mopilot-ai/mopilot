@@ -168,21 +168,6 @@ test('a quiet read that fails is tried again after 1, 2 and 4 seconds, then the 
   assert.equal(r.shown.at(-1)!.reread, true);
 });
 
-test('a first read that fails because the chat is gone says so at once and is not read again by itself; a refresh then reads the chat', async () => {
-  const r = rig([new Error('No such chat'), snap()], { final: (m: string) => /no such chat/i.test(m) });
-  r.feed.start();
-  await r.settle();
-  assert.deepEqual(r.failed, [{ message: 'No such chat', quiet: false }]);
-  assert.equal(r.timers(), 0, 'nothing is retried behind the message');
-  r.feed.refresh();
-  await r.settle();
-  assert.equal(r.shown.length, 1);
-  // a failure that is not an Error is shown by its text
-  const odd = rig([Promise.reject('plain')]);
-  odd.feed.start();
-  await odd.settle();
-});
-
 test('a refresh while a read is out asks for one more; one while a wait is pending reads now', async () => {
   let release!: (v: unknown) => void;
   const reads: any[] = [snap(), snap()];

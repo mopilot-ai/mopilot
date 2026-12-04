@@ -30,25 +30,4 @@ async function applyLinkedPermission(host, chat, permission, current = () => und
   current();
 }
 
-/**
- * The permission row a chat on a machine was started with (`chat.start`'s `permission`, host/src/chatEffects.mjs), set on its new session before its first prompt goes: the agent's own mode for that row, from its quirks' `permissionModes`. Unlike the linked cap above it sets the mode, so Full access can be where a chat starts. A chat that has a recorded prompt keeps the mode it has.
- * @param {any} host @param {any} chat @param {string | undefined} permission a permission row (`default`, `full-access`, …) @param {() => void} [current]
- */
-async function applyStartPermission(host, chat, permission, current = () => undefined) {
-  if (!permission) return;
-  const records = await host.items.readAsync(chat.key);
-  host.assertChatCurrent(chat);
-  current();
-  if (latestAcpSessionRecords(records).some((r) => r.t === 'user')) return;
-  const rows = host.quirksOf(chat.harness)?.permissionModes ?? {};
-  const id = Object.keys(rows).find((mode) => rows[mode] === permission);
-  if (!id) throw new Error(`${host.label(chat.harness)} has no mode for that permission level. Pick another and send again.`);
-  const control = acpModeControl(chat.state);
-  if (control?.current === id) return;
-  if (control && control.via !== 'mode') await host.setConfigOption(chat.key, control.configId, id);
-  else await host.setMode(chat.key, id);
-  host.assertChatCurrent(chat);
-  current();
-}
-
-module.exports = { applyLinkedPermission, applyStartPermission };
+module.exports = { applyLinkedPermission };

@@ -105,8 +105,16 @@ test('Back from a sub-session of an untitled chat is read as going back to the c
     subtitle: 'Sub-session of Untitled chat',
     pinned: true,
     backLabel: 'Back to the chat',
+    // the row itself, as text: a gone chat is read again when it appears or changes
+    listed: JSON.stringify(chats[1]),
   });
-  assert.deepEqual(chatHeader(chats, null, []), { title: undefined, subtitle: undefined, pinned: false, backLabel: undefined });
+  assert.deepEqual(chatHeader(chats, null, []), {
+    title: undefined,
+    subtitle: undefined,
+    pinned: false,
+    backLabel: undefined,
+    listed: undefined,
+  });
 });
 
 test('pinning reads the list again and archiving leaves the chat for the list, from the chat’s ⋯', async () => {

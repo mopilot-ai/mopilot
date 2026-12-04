@@ -10,6 +10,7 @@ import { admittedBasics } from '../../harness/launch';
 import { launchKind } from '../../lib/welcome';
 import { openWelcome } from './Welcome';
 import { Composer } from '../composer/Composer';
+import { HomeNextStep } from './HomeNextStep';
 import { MoPilotMark } from '../ui/icons';
 import { useAnchor } from '../ui/Popover';
 import { ProjectMenu } from '../composer/ProjectMenu';
@@ -82,6 +83,7 @@ export function Home() {
           for goals.
         </p>
       )}
+      <HomeNextStep />
       <ProjectMenu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom" />
     </div>
   );

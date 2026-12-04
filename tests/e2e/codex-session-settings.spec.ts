@@ -24,7 +24,7 @@ async function pickModel(page: Page, model: string) {
   await page.locator('.hp-models .menu-item', { hasText: model }).click();
   await expect(modelButton(page)).toContainText(model);
 }
-/** The model menu with its effort slider and Fast toggle (still open right after picking a model). */
+/** The model menu with its effort bar and Fast toggle (still open right after picking a model). */
 async function openEffort(page: Page) {
   if (!(await page.locator('.effort-pop').isVisible())) await modelButton(page).click();
   await expect(page.locator('.effort-pop')).toBeVisible();
@@ -52,12 +52,15 @@ test('codex-session-settings: two chats keep their own model, effort and Fast; U
   await expect(home(page)).toBeVisible();
   await send(page, 'chat A one');
   await pickModel(page, 'Fake Model Two');
-  // model two lists "ultra": the effort slider has it; model one doesn't
+  // model two lists "ultra": its effort bar has one more stop after the two levels, named on the thumb once chosen; model one's doesn't
   await openEffort(page);
-  await expect(page.locator('.effort-dot')).toHaveCount(3);
+  await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(2);
+  await expect(page.locator('.effort-zone.end')).toHaveCount(1);
   await page.locator('.effort-pop').press('ArrowRight');
   await page.locator('.effort-pop').press('ArrowRight');
-  await expect(page.locator('.effort-name')).toHaveText('Ultra');
+  await expect(page.locator('.effort-zone.end')).toHaveClass(/\bon\b/);
+  await expect(page.locator('.effort-thumb')).toHaveText('Ultra');
+  await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Ultra');
   // no priority tier on model two: no Fast
   await expect(page.getByRole('button', { name: 'Toggle fast mode' })).toBeDisabled();
   // the reason is main's (model layer), in the copy table's words
@@ -73,7 +76,8 @@ test('codex-session-settings: two chats keep their own model, effort and Fast; U
   // chat B picks its own model: model one has no Ultra, and has Fast
   await pickModel(page, 'Fake Model One');
   await openEffort(page);
-  await expect(page.locator('.effort-dot')).toHaveCount(2);
+  await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(2);
+  await expect(page.locator('.effort-zone.end')).toHaveCount(0);
   const fastToggle = page.getByRole('button', { name: 'Toggle fast mode' });
   await expect(fastToggle).toBeEnabled();
   await fastToggle.click();

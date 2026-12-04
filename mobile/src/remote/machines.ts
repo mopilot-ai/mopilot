@@ -43,6 +43,8 @@ export type Machine = {
   directDown?: boolean;
   /** Cards waiting on it, over the phone's own path. */
   waiting?: number;
+  /** The Mac has not yet said anything about this machine (only the phone knows it): shown as "Checking…", not picked, no claim made. */
+  checking?: boolean;
   /** A cloud machine's own state, as the provider and the Mac report it; absent for a machine that is not a cloud Host. */
   cloud?: 'deleted' | 'creating' | 'setting-up' | 'connecting' | 'waking' | 'asleep' | 'stopping' | null;
 };
@@ -134,6 +136,12 @@ export function hostOfflineLine(machines: Machine[] | null, hostId: string | nul
 /** What a Home row says when a card its machine's Host holds is why the chat waits. */
 export const hostCardLine = (machines: Machine[] | null, hostId: string | undefined) =>
   `Needs you on ${machines?.find((m) => m.id === hostId)?.name ?? 'another machine'}`;
+
+/** The phone's own Hosts while the Mac's list is still on its way: this Mac, then each Host as "Checking…" (no offline or agent claim, not pickable yet). */
+export const checkingRows = (listed: Machine[], thisMac: string): Machine[] => [
+  { id: 'local', name: thisMac, status: 'online', line: 'This Mac', tone: 'ok', keepRunning: null, agents: [] },
+  ...listed.filter((m) => m.id !== 'local').map((m) => ({ ...m, line: 'Checking…', tone: 'off' as const, agents: [], checking: true })),
+];
 
 /** What a screen shows: the list while the Mac has at least one Host; a list of only this Mac (no Hosts, or Host access just closed) is null. */
 export const visibleMachines = (list: Machine[]) => (list.some((m) => m.id !== 'local') ? list : null);

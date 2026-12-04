@@ -217,6 +217,18 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+.session-start-now {
+  align-self: flex-start;
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+.session-start-now:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .session-work-actions {
   display: flex;
   gap: 6px;

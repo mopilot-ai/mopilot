@@ -243,6 +243,7 @@ export function MentionPopup({
   const archived = useStore((s) => s.claudeArchived);
   const segments = useStore((s) => s.segments);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const [remote, setRemote] = useState<{ query: string; sources: Awaited<ReturnType<typeof searchThreads>> } | null>(null);
   // Resolve aliases before excluding the active canonical chat and applying the result limit.
   const chats = mergeChatSearch({
@@ -259,6 +260,7 @@ export function MentionPopup({
     knownChats: threads,
     excluded: (id) => id === threadId || deletionVisibility.has(id),
     momoChats,
+    botChats,
     titleOf: (thread) => threadTitle(thread, initialTitles),
     term: query,
     // as Claude Desktop's @ menu (#1931): 3 recent chats for a bare "@", 8 while typing, matched on their title

@@ -14,6 +14,7 @@ import {
   TAIL_STATES,
   installableAgents,
   installOffers,
+  offlineCause,
   seenAgo,
   shownAgents,
 } from '../../shared/host/machineLine.mjs';
@@ -40,6 +41,10 @@ export type MachineStatusContext = {
   now: number;
   signin: { agent: MachineAgent; view: HostSigninView } | null;
   installing: HostInstallView | undefined;
+  /** this Mac's list of the machine's chats says its Host cannot give one (useHostChatIndex 'unsupported') */
+  cannotList?: boolean;
+  /** this app's version, for the line that asks to update a Host */
+  appVersion?: string;
 };
 export type MachineState = {
   id: string;
@@ -51,10 +56,44 @@ export { seenAgo, installableAgents, installOffers, LOCAL_NETWORK_HINT, KEEP_RUN
 
 const ready = (m: HostMachineRow) => shownAgents(m.agents).filter((a) => a.state === 'ready');
 
+const STEP_WORDS = { connecting: 'Connecting', waiting: 'Waiting for device', confirming: 'Confirming connection' } as const;
+/** The two versions behind a line that asks to update a Host, each only when known. */
+const versions = (m: HostMachineRow, app: string | undefined) =>
+  [m.hostVersion && `Host ${m.hostVersion}`, app && `this app ${app}`].filter(Boolean).join(' · ');
+/** The update a stale Host offers: the button, or where to run it for a machine added by command, which this Mac has no ssh to (#4912). */
+const updateHere = (m: HostMachineRow, what: string, hint: string | undefined): MachineStatusLine =>
+  m.id.startsWith('relay:')
+    ? {
+        dot: 'warn',
+        text: `${what} · Update it on the machine`,
+        title: [hint, 'No ssh from here. Run the update command on the machine.'].filter(Boolean).join('. '),
+      }
+    : { dot: 'warn', text: what, ...(hint && { title: hint }), update: { label: 'Update' } };
+
 /** In order: the first state that matches says the line. The last one always matches. */
 export const MACHINE_STATES: readonly MachineState[] = [
   // its Host removed this Mac: nothing it says matters until it is removed here (the note names the machine and the fix)
   { id: 'peer-removed', match: (m) => m.peerRemoved === true, line: (m) => ({ dot: 'warn', text: m.note, remove: { label: 'Remove' } }) },
+  // this Mac is asking a machine it does not count online: the step reached, unless what is wrong is already known (nobody signed in, or its Host stopped, which offers Start Host)
+  {
+    id: 'connect-step',
+    match: (m) => !!m.connecting && m.status === 'offline' && !m.waitingForLogin && !m.hostStopped,
+    line: (m) => ({ dot: 'warn', text: STEP_WORDS[m.connecting!] }),
+  },
+  // the last ask got through to the machine and failed there: not the same as a machine that is not there
+  {
+    id: 'connect-failed',
+    match: (m) => m.connectFailed === true && m.status === 'offline' && !m.waitingForLogin && !m.hostStopped,
+    line: (m) => {
+      const { cause, hint } = offlineCause(m.note, m.platform);
+      return {
+        dot: 'off',
+        text: cause ? `Connection failed · ${cause}` : 'Connection failed',
+        title: hint || m.note || undefined,
+        check: { label: 'Check again' },
+      };
+    },
+  },
   // a machine that does not answer (shared with the phone: shared/host/machineLine.mjs)
   ...(LEAD_STATES as readonly MachineState[]),
   {
@@ -88,11 +127,17 @@ export const MACHINE_STATES: readonly MachineState[] = [
       };
     },
   },
+  // a Host so old this Mac cannot even list its chats: the update is needed, not just offered (one of another build whose age cannot be told keeps its own line)
+  {
+    id: 'update-required',
+    match: (m, c) => c.cannotList === true && m.hostStale === true && !m.hostDiffers && !m.update,
+    line: (m, c) => updateHere(m, 'Update required', versions(m, c.appVersion) || undefined),
+  },
   // the machine's Host updating from the app, and an old one that can be (the machine answers: an offline one is a state above)
   {
     id: 'host-update',
     match: (m) => m.update === 'running' || m.update === 'waiting' || m.update === 'failed' || m.hostStale === true || m.hostNewer === true,
-    line: (m) => {
+    line: (m, c) => {
       if (m.update === 'running')
         return { dot: 'warn', text: 'Updating Host…', ...(m.updateError && { title: `Last try: ${m.updateError}` }) };
       if (m.update === 'waiting') return { dot: 'warn', text: 'Updates when idle', title: `Waiting for ${m.name} to finish its work.` };
@@ -119,20 +164,10 @@ export const MACHINE_STATES: readonly MachineState[] = [
         return { dot: 'warn', text: 'Update failed', title: m.updateError || undefined, update: { label: 'Try again' } };
       // Update would replace a Host newer than this app with the app's older build (#4923)
       if (m.hostNewer) return { dot: 'warn', text: 'Host is newer · Update MoPilot' };
-      const what = m.hostDiffers ? 'Host differs from this app' : 'Host is out of date';
-      // a machine added by command has no ssh to send the build over (#4912): its Host is updated there
-      if (m.id.startsWith('relay:'))
-        return {
-          dot: 'warn',
-          text: `${what} · Update it on the machine`,
-          title: 'No ssh from here. Run the update command on the machine.',
-        };
-      return {
-        dot: 'warn',
-        text: what,
-        ...(m.hostDiffers && { title: 'Update replaces the Host with this app’s build.' }),
-        update: { label: 'Update' },
-      };
+      const hint = [versions(m, c.appVersion), m.hostDiffers && 'Update replaces the Host with this app’s build.']
+        .filter(Boolean)
+        .join('. ');
+      return updateHere(m, m.hostDiffers ? 'Host differs from this app' : 'Host is out of date', hint || undefined);
     },
   },
   // what the machine's agents are ready for, and a reason otherwise (shared with the phone)

@@ -51,6 +51,8 @@ test('a source that names the machine agent but whose label is not known here st
 test('what the Host said after a switch decides, and a source that names an agent is kept', async () => {
   setStore({ chatConfig: { 'acp:host-codex:abc': { hostAgent: 'claude' } } });
   assert.equal(await message('acp:host-codex:abc', null), 'Allow Claude Code to run this command?');
+  setStore({ chatConfig: { 'acp:opencode:abc': { hostAgent: 'acp:host-claude' } } });
+  assert.equal(await message('acp:opencode:abc', null), 'Allow Claude Code to run this command?');
   assert.equal(await message('acp:host-claude:abc', 'codex'), 'Allow Codex to run this command?');
 });
 

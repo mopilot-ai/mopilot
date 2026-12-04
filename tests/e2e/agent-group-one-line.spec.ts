@@ -1,3 +1,4 @@
+// e2e-covers: src/components/thread/ClaudeActivity.tsx
 // A Claude turn whose only work is a foreground sub-agent shows one running line, in the real app against
 // tests/e2e/fixtures/fake-claude.mjs (FGTASK): one collapsed status row below the task list carries its name and clock.
 import type { Page } from '@playwright/test';

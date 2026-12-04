@@ -100,6 +100,210 @@ test('B5: a harness that goes silent is reported as making no progress, and its 
   }
 });
 
+test('B5: a pending tool call is progress even when the harness says nothing', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({
+    paths: paramsFor(dir),
+    env: {},
+    progressMs: 200,
+    toolProgressMs: 6000,
+    hostOptions: { cancelRetryMs: 5, cancelForceMs: 5000 },
+  });
+  try {
+    // SUBAGENT 1500: two tool calls, then 1500 ms of silence for the child — longer than the 200 ms silence rule
+    const { turnId } = await runtime.send({ key: 'acp:fake:tool', text: 'SUBAGENT 1500', cwd: dir });
+    const turn: any = await until(() => runtime.turn(turnId)?.state === 'ended' && runtime.turn(turnId));
+    assert.deepEqual([turn.stopReason, turn.noProgress], ['end_turn', false]);
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5: a pending tool call holds the silence rule until it completes, then the short rule starts again', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 120, toolProgressMs: 5000 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    emit({ kind: 'turnStart', key: 'acp:fake:tool', turnId: 'tt' });
+    // a tool may start with its first tool_call_update, without a tool_call
+    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'in_progress' } });
+    await pause(300);
+    assert.deepEqual(cancels, [], 'a pending tool call holds the short rule');
+    // an update with no call id, an empty one, or one that is not a tool call changes neither the call nor the rule
+    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', status: 'completed' } });
+    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: '', status: 'completed' } });
+    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } } });
+    await pause(300);
+    assert.deepEqual(cancels, [], 'the call is still pending');
+    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed' } });
+    // the short rule resumes: it fires well before the tool limit would
+    await until(() => cancels.length > 0, 2000);
+    assert.deepEqual(cancels, ['acp:fake:tool']);
+    assert.equal((runtime.turn('tt') as any).noProgress, true);
+    emit({ kind: 'turnEnd', turnId: 'tt', stopReason: 'cancelled' });
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5: a completed, failed or cancelled call each hands the turn back to the short rule', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 100, toolProgressMs: 4000 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  try {
+    for (const status of ['completed', 'failed', 'cancelled']) {
+      const turnId = `t-${status}`;
+      emit({ kind: 'turnStart', key: `acp:fake:${status}`, turnId });
+      emit({ kind: 'update', turnId, update: { sessionUpdate: 'tool_call', toolCallId: 'call', status: 'in_progress' } });
+      emit({ kind: 'update', turnId, update: { sessionUpdate: 'tool_call_update', toolCallId: 'call', status } });
+      await until(() => cancels.includes(`acp:fake:${status}`), 2000);
+      emit({ kind: 'turnEnd', turnId, stopReason: 'cancelled' });
+    }
+    assert.deepEqual(cancels, ['acp:fake:completed', 'acp:fake:failed', 'acp:fake:cancelled']);
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5: a tool call that never completes is still bounded by the tool limit', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 100, toolProgressMs: 400 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  try {
+    runtime.host.emit('event', { kind: 'turnStart', key: 'acp:fake:stuck', turnId: 'ts' });
+    runtime.host.emit('event', {
+      kind: 'update',
+      turnId: 'ts',
+      update: { sessionUpdate: 'tool_call', toolCallId: 'call-stuck', status: 'pending' },
+    });
+    await until(() => cancels.length > 0, 2000);
+    assert.deepEqual(cancels, ['acp:fake:stuck']);
+    assert.equal((runtime.turn('ts') as any).noProgress, true);
+    runtime.host.emit('event', { kind: 'turnEnd', turnId: 'ts', stopReason: 'cancelled' });
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5/D6: an answered permission card starts the no-progress rule again, once its turn has no card left', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  // the Host's own permission() only knows a card a real agent asked for; this case answers the cards the events announced
+  runtime.host.permission = ((requestId: string) => requestId === 'r1' || requestId === 'r2') as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    // an ended turn has no card to match, but stays in the map the permit walks
+    emit({ kind: 'turnStart', key: 'acp:fake:other', turnId: 'to' });
+    emit({ kind: 'turnEnd', turnId: 'to', stopReason: 'end_turn' });
+    emit({ kind: 'turnStart', key: 'acp:fake:wait', turnId: 'tw' });
+    // parallel calls can ask at once: answering the last card must not arm the turn while the first still waits
+    emit({ kind: 'permission', turnId: 'tw', requestId: 'r1', options: [] });
+    emit({ kind: 'permission', turnId: 'tw', requestId: 'r2', options: [] });
+    await pause(200);
+    assert.deepEqual(cancels, [], 'a waiting card suspends the no-progress rule');
+    assert.equal(runtime.permit({ requestId: 'gone' }), false, 'a card that is gone answers nothing');
+    assert.equal(runtime.permit({ requestId: 'r2', optionId: 'allow' }), true);
+    assert.equal((runtime.turn('tw') as any).permission, null, 'the answered card leaves the turn record');
+    await pause(200);
+    assert.deepEqual(cancels, [], 'the earlier card still waits');
+    assert.equal(runtime.permit({ requestId: 'r1', optionId: 'allow' }), true);
+    // the last answer ended the wait: the turn is timed again, and a harness that then goes silent is still bounded
+    await until(() => cancels.length > 0, 2000);
+    assert.deepEqual(cancels, ['acp:fake:wait']);
+    emit({ kind: 'turnEnd', turnId: 'tw', stopReason: 'cancelled' });
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5/D6: one of two cancelled cards keeps the turn suspended until the last closes', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    emit({ kind: 'turnStart', key: 'acp:fake:cards', turnId: 'tc' });
+    emit({ kind: 'permission', turnId: 'tc', requestId: 'c1', options: [] });
+    emit({ kind: 'permission', turnId: 'tc', requestId: 'c2', options: [] });
+    emit({ kind: 'permissionCancelled', turnId: 'tc', requestId: 'c2' });
+    await pause(200);
+    assert.deepEqual(cancels, [], 'the other card still holds the turn');
+    emit({ kind: 'permissionCancelled', turnId: 'tc', requestId: 'c1' });
+    await until(() => cancels.length > 0, 2000);
+    assert.deepEqual(cancels, ['acp:fake:cards']);
+    emit({ kind: 'turnEnd', turnId: 'tc', stopReason: 'cancelled' });
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5/D6: an answer re-arms only the turn that held the card', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  runtime.host.permission = ((requestId: string) => requestId === 'pa' || requestId === 'pb') as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    emit({ kind: 'turnStart', key: 'acp:fake:a', turnId: 'ta' });
+    emit({ kind: 'permission', turnId: 'ta', requestId: 'pa', options: [] });
+    emit({ kind: 'turnStart', key: 'acp:fake:b', turnId: 'tb' });
+    emit({ kind: 'permission', turnId: 'tb', requestId: 'pb', options: [] });
+    // a turn holding no card is not timed by another turn's cancellation
+    emit({ kind: 'turnStart', key: 'acp:fake:none', turnId: 'tn' });
+    emit({ kind: 'permissionCancelled', turnId: 'tn', requestId: 'none' });
+    emit({ kind: 'turnEnd', turnId: 'tn', stopReason: 'end_turn' });
+    await pause(200);
+    assert.equal(cancels.length, 0);
+    assert.equal(runtime.permit({ requestId: 'pa', optionId: 'allow' }), true);
+    // only the chat that held the card is timed; the other's card still suspends its turn
+    await until(() => cancels.includes('acp:fake:a'), 2000);
+    assert.deepEqual(cancels, ['acp:fake:a']);
+    await pause(150);
+    assert.deepEqual(cancels, ['acp:fake:a'], 'the other chat still waits');
+    assert.equal(runtime.permit({ requestId: 'pb', optionId: 'allow' }), true);
+    await until(() => cancels.includes('acp:fake:b'), 2000);
+    assert.deepEqual(cancels, ['acp:fake:a', 'acp:fake:b']);
+    emit({ kind: 'turnEnd', turnId: 'ta', stopReason: 'cancelled' });
+    emit({ kind: 'turnEnd', turnId: 'tb', stopReason: 'cancelled' });
+  } finally {
+    runtime.close();
+  }
+});
+
+test('B5: a late update for an ended turn does not restart the rule', async () => {
+  const dir = dataDir();
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 80 });
+  const cancels: string[] = [];
+  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  try {
+    emit({ kind: 'turnStart', key: 'acp:fake:late', turnId: 'tl' });
+    emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'tool_call', toolCallId: 'call', status: 'in_progress' } });
+    await until(() => cancels.length > 0, 2000);
+    emit({ kind: 'turnEnd', turnId: 'tl', stopReason: 'cancelled' });
+    // what the agent says after its turn was ended here stays outside the rule: the turn is already over
+    emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'too late' } } });
+    await pause(250);
+    assert.deepEqual(cancels, ['acp:fake:late']);
+  } finally {
+    runtime.close();
+  }
+});
+
 test('B5/D6: a turn waiting on a card is not cancelled for silence; when the card closes the rule starts again', async () => {
   const dir = dataDir();
   const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 60 });

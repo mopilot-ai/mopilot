@@ -1,7 +1,8 @@
-// The macOS Quick Actions' main-process wiring (registered by electron/app/ipc/app.cjs): whether they are installed in ~/Library/Services, the Settings switch that installs or removes them (never automatic), and the opening of the mopilot:// links they send.
+// The macOS Quick Actions' main-process wiring (registered by electron/app/ipc/app.cjs): whether they are installed in ~/Library/Services, the Settings switch that installs or removes them (never automatic), and the opening of mopilot:// links: theirs, and the Connections ones (connectionLinks.cjs), which need no switch because they only prefill.
 const { createQuickActions, bundleOf } = require('./quickActions.cjs');
 const { inbox } = require('./openLinks.cjs');
 const { createLinkOpener } = require('./quickActionLinks.cjs');
+const { createConnectionLinkOpener } = require('./connectionLinks.cjs');
 
 /**
  * @param {unknown} _ipcMain
@@ -13,8 +14,10 @@ function register(_ipcMain, deps, o = {}) {
   const actions =
     o.actions ??
     createQuickActions({ appPath: app.isPackaged && (o.platform ?? process.platform) === 'darwin' ? bundleOf(app.getPath('exe')) : null });
-  // only while the user has the Quick Actions turned on (a web page's mopilot:// link is otherwise ignored)
-  inbox.setHandler(createLinkOpener({ readyMainWindow, enabled: () => ['on', 'stale'].includes(actions.status().state) }));
+  const connections = createConnectionLinkOpener({ readyMainWindow });
+  // only while the user has the Quick Actions turned on (a web page's mopilot://chat link is otherwise ignored)
+  const chats = createLinkOpener({ readyMainWindow, enabled: () => ['on', 'stale'].includes(actions.status().state) });
+  inbox.setHandler(async (url) => (await connections(url)) || chats(url));
   handle('quickActions:status', () => actions.status());
   handle('quickActions:set', (on) => (on === true ? actions.install() : actions.uninstall()));
 }

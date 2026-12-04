@@ -60,7 +60,10 @@ export function setup(o: { auto?: boolean; graceMs?: number; notify?: (...a: any
       crashed: (chatId: string) => void claudeCrashes.push(chatId),
     },
     // the ACP turn start (electron/harness/acpTurns.cjs)
-    acpTurns: { startTurn: (chatId: string, ref: any, item: any, origin: number | null) => step('acp-turn', chatId, item, ref, origin) },
+    acpTurns: {
+      startTurn: (chatId: string, ref: any, item: any, origin: number | null) => step('acp-turn', chatId, item, ref, origin),
+      startGoal: (chatId: string, ref: any, item: any, origin: number | null) => step('acp-goal', chatId, item, ref, origin),
+    },
     // a pending switch (electron/session/switch.cjs): main settles it and writes the handoff record
     switcher: { perform: (chatId: string, ps: any, origin: number | null) => step('handoff', chatId, ps, null, origin) },
     claude: { send: async (...a: any[]) => (claudeSends.push(a), { elsewhere: [] }) },

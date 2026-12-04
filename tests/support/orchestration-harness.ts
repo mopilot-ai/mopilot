@@ -99,6 +99,7 @@ export function orchestration(over: any = {}) {
     },
     factsMs: over.factsMs,
     approveStart: over.approveStart ?? (async () => true),
+    ...over.deps,
     defer: (fn: () => void) => deferred.push(fn),
   });
   /** the user's turn is running in `id` */

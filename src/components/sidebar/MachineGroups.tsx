@@ -4,6 +4,8 @@ import { Collapse } from '../ui/Presence';
 import { Menu, MenuItem, Tooltip, useAnchor } from '../ui/Popover';
 import { ChevronRight, Ellipsis, Settings2, SquarePen } from '../ui/icons';
 import { HostMark } from '../ui/HostMark';
+import { ConnectionColorMenu } from './ConnectionColorMenu';
+import { machineRoute } from '../../lib/connectionsRoute';
 import { useStore, set as setState, get as getState, toast } from '../../store/core';
 import { visibleChats } from '../../store/split';
 import { deletionVisibility } from '../../store/deletionVisibility';
@@ -18,7 +20,7 @@ import { panelShown } from '../../lib/shellFit';
 import { ignoring } from '../../lib/ignored';
 import { native } from '../../lib/native';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
-import { isMomoChat } from '../../lib/momoChats';
+import { isOwnChat } from '../../lib/botChats';
 import { useSidebarLineage } from '../../session/harness/claude/desktopLineage';
 import { type MachineGroupData, TRUNCATED_NOTE, machineGroups } from './machineGroupData';
 import { ThreadRow } from './ThreadRow';
@@ -43,6 +45,7 @@ export function useMachineGroups(): MachineGroupData[] {
   const threads = useStore((s) => s.threads);
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const claudeArchived = useStore((s) => s.claudeArchived ?? EMPTY);
   const archived = useStore((s) => s.archived);
   const { machines } = useHostMachines();
@@ -51,7 +54,7 @@ export function useMachineGroups(): MachineGroupData[] {
   const deletions = useSyncExternalStore(deletionVisibility.subscribe, deletionVisibility.snapshot);
   const { indexes, answered } = useHostChatIndex(() => visibleChats(getState()));
   const nativeIndexes = useNativeIndex();
-  const roots = familiesOf(v, listed, threads, momoChats, 'activity').roots;
+  const roots = familiesOf(v, listed, threads, momoChats, botChats, 'activity').roots;
   return useMemo(() => {
     const gone = new Set(archived.map((t) => t.id));
     return machineGroups({
@@ -59,7 +62,8 @@ export function useMachineGroups(): MachineGroupData[] {
       threads,
       ownerOf: (id) => owners.get(id) ?? '',
       // MoMo's chats are in no list of chats (a Host does not list them; this is the rule on this side too)
-      hidden: (id) => !!claudeArchived[id] || gone.has(id) || isMomoChat(momoChats, id) || (deletions >= 0 && deletionVisibility.has(id)),
+      hidden: (id) =>
+        !!claudeArchived[id] || gone.has(id) || isOwnChat(momoChats, botChats, id) || (deletions >= 0 && deletionVisibility.has(id)),
       // a failed read after an answer keeps the owners it had: only before the first answer is nothing known
       ownersKnown: status !== 'unknown',
       machines,
@@ -69,7 +73,21 @@ export function useMachineGroups(): MachineGroupData[] {
       native: nativeIndexes,
       harnessLabel: nativeFamilyLabel,
     });
-  }, [roots, threads, momoChats, owners, status, claudeArchived, archived, deletions, machines, indexes, answered, nativeIndexes]);
+  }, [
+    roots,
+    threads,
+    momoChats,
+    botChats,
+    owners,
+    status,
+    claudeArchived,
+    archived,
+    deletions,
+    machines,
+    indexes,
+    answered,
+    nativeIndexes,
+  ]);
 }
 
 /** The groups, one under the other. */
@@ -103,12 +121,12 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
   const reveal = (n: number) => setState((s) => ({ revealedChats: { ...s.revealedChats, [group.key]: n } }));
   const toggle = () => setState((s) => ({ collapsedProjects: { ...s.collapsedProjects, [group.key]: !collapsed } }));
   const offline = group.dot === 'off';
-  const editMachine = () => navigate({ name: 'settings', section: 'connections', tab: 'other' });
+  const manage = () => navigate(machineRoute(group.id));
   const newChat = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (offline)
       return void toast(`${group.name} is offline. Reconnect it to start a chat there.`, 'info', {
-        action: { label: 'Edit machine', run: editMachine },
+        action: { label: 'Manage connection', run: manage },
       });
     pickNewChatHost({ id: group.id || 'local', name: group.name });
     navigate({ name: 'home' });
@@ -163,7 +181,16 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
         </span>
       </div>
       <Collapse open={expanded} className="side-collapse">
-        {group.note && <div className={`side-row empty-note machine-note ${group.loading ? 'loading' : ''}`}>{group.note}</div>}
+        {group.note && (
+          <div className={`side-row empty-note machine-note ${group.loading ? 'loading' : ''}`}>
+            {group.note}
+            {offline && !group.loading && (
+              <button type="button" className="link-btn" onClick={manage}>
+                Manage
+              </button>
+            )}
+          </div>
+        )}
         {group.empty && <div className="side-row empty-note">No chats</div>}
         {group.nativeFailed && (
           <div className="side-row empty-note machine-note native-failed">
@@ -212,9 +239,10 @@ function MachineGroup({ group, activeThread }: { group: MachineGroupData; active
       </Collapse>
       {group.id && (
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom-start" width={200}>
-          <MenuItem icon={<Settings2 size={15} />} onSelect={editMachine}>
-            Edit machine…
+          <MenuItem icon={<Settings2 size={15} />} onSelect={manage}>
+            Manage connection
           </MenuItem>
+          <ConnectionColorMenu machineId={group.id} />
         </Menu>
       )}
     </div>

@@ -120,6 +120,13 @@ mock.module('../../src/components/pages/settings/HarnessPage.tsx', {
 mock.module('../../src/components/harness/OwnMcp.tsx', {
   namedExports: { OwnMcpSettings: ({ harness }: any) => h('div', { 'data-own-mcp': harness }) },
 });
+// chats started in the agent's own terminal have their own tests (tests/terminalChatsUI.test.ts)
+mock.module('../../src/components/harness/basic/TerminalChats.tsx', {
+  namedExports: {
+    TerminalChats: ({ harness }: any) => h('div', { 'data-terminal-chats': harness }),
+    ADOPTABLE: new Set(['opencode']),
+  },
+});
 // Registry browsing has its own real-component tests; this fixture owns the surrounding catalog layout.
 mock.module('../../src/components/harness/RegistryAgents.tsx', {
   namedExports: { RegistryAgents: () => h('div', { 'data-registry-browser': true }) },

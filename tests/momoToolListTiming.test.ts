@@ -23,6 +23,7 @@ const { registerRoutineTools } = require('../electron/momo/routineTools.cjs');
 const { registerMemoryTools } = require('../electron/momo/memoryTools.cjs');
 const { registerWriteTools } = require('../electron/momo/sources/writeTools.cjs');
 const { isMomoMeta } = require('../shared/momoChat.mjs');
+import { untainted } from './support/momo-memory.ts';
 
 const SAGE = 'sage_aaaaaaaaaaaa';
 /** Each MoMo chat's role: its tag, the tool its work needs and the one it never gets. */
@@ -40,7 +41,7 @@ function world() {
   const isMomoChat = (id: string) => isMomoMeta(meta(id));
   const allowed = () => true;
   registerRoutineTools(registry, { routines: {}, allowed, chatMeta: meta, connected: () => [], changed: () => undefined });
-  registerMemoryTools(registry, { store: {}, allowed, isMomoChat });
+  registerMemoryTools(registry, { store: {}, allowed, isMomoChat, ...untainted });
   registerWriteTools(registry, { writer: {} as any, allowed, isMomoChat });
   return { registry, records };
 }

@@ -6,7 +6,7 @@ const { familyOf } = require('../session/contract/route.cjs');
 const { WORKER_LEASE_MS } = require('../../shared/mainRepairClaim.mjs');
 const { clock } = require('../platform/ports/clock.cjs');
 const { isUserTurn, turnHasPerson } = require('../session/userTurn.cjs');
-const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { authoredInput } = require('../session/authoredInput.cjs');
 const { guardInput, guardInputReady, guardSend } = require('../session/contract/inputGuard.cjs');
 const { addGuard } = require('../session/hookChain.cjs');
@@ -111,7 +111,7 @@ function createRepairRuntime({ live, git = runGit, broadcast }) {
       };
     },
     async findPrepared(job) {
-      const found = [...live.chats.records].filter(([, r]) => !isMomoMeta(r.meta) && r.meta.mainRepair?.reservation === job.id);
+      const found = [...live.chats.records].filter(([, r]) => !isOwnChatMeta(r.meta) && r.meta.mainRepair?.reservation === job.id);
       if (found.length > 1) throw new Error('More than one prepared chat names this repair reservation');
       if (!found.length) return null;
       const [chatId, record] = found[0],

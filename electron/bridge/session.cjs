@@ -10,11 +10,14 @@ module.exports = {
   pendingModel: invoke('session:pendingModel', 4),
   send: invoke('session:send', 2),
   removeQueued: invoke('session:removeQueued', 2),
+  moveQueued: invoke('session:moveQueued', 3),
+  pauseQueue: invoke('session:pauseQueue', 2),
   sendNow: invoke('session:sendNow', 2),
   claudeNew: invoke('session:claudeNew', 2),
   claudeOwn: invoke('session:claudeOwn', 2),
   claudeHandover: invoke('session:claudeHandover', 2),
   claudeGoal: invoke('session:claudeGoal', 3),
+  acpGoal: invoke('session:acpGoal', 3),
   claudeStop: invoke('session:claudeStop', 2),
   /** the chat was cleared (/clear): main ends the per-chat processes it can resume later */
   release: invoke('session:release', 1),
@@ -36,7 +39,9 @@ module.exports = {
   /** this window is open: events about a message it sent come back to it */
   ready: send('session:ready'),
   /** a new chat on a basic harness: the summary the harness the chat is on writes (text, or error) */
-  handoffNote: invoke('session:handoffNote', 2),
+  handoffNote: invoke('session:handoffNote', 3),
+  /** a branch where the chat's session forks there itself ({key}), or {note: true}: start it from a handoff note */
+  branchNative: invoke('session:branchNative', 2),
   /** the switch sheet's lines: the surfaces whose controller a switch to `harness` would change */
   controllerChanges: invoke('session:controllerChanges', 2),
 };

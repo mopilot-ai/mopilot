@@ -101,7 +101,17 @@ function noteTier(/** @type {any} */ host, /** @type {any} */ chat, /** @type {a
   chat.tier = host.quirksOf(chat.harness)?.tierOf?.(res) ?? chat.tier ?? null;
 }
 
+/**
+ * How a saved session is reopened: session/load where it is offered, session/resume where it is the only way or the quirks
+ * say it was measured to work beside load.
+ * @returns {'session/resume' | 'session/load'}
+ */
+function reopenMethod(host, chat, caps) {
+  return caps.resume && (!caps.loadSession || host.quirksOf(chat.harness)?.preferResume) ? 'session/resume' : 'session/load';
+}
+
 module.exports = {
+  reopenMethod,
   endFields,
   newSession,
   noteTier,

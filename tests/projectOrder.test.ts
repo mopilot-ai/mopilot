@@ -49,8 +49,17 @@ test('last updated order: a more recent chat rises within its project while save
   }
 });
 
-test('date created is the default: activity does not move a chat above one created later', async () => {
+test('last updated is the default: a chat worked in rises above one created later, as in Claude Code', async () => {
   const sorted = await groups({ sidebarProjectOrder: ['older', 'empty', 'newer', '/work/folder'] }, 20);
+  assert.deepEqual(keys(sorted), ['older', 'empty', 'newer', '/work/folder']);
+  assert.deepEqual(
+    sorted.find((group) => group.id === 'newer')?.threads.map((thread) => thread.id),
+    ['new-chat', 'newer-old-chat'],
+  );
+});
+
+test('date created: activity does not move a chat above one created later', async () => {
+  const sorted = await groups({ sidebarProjectOrder: ['older', 'empty', 'newer', '/work/folder'], chatSort: 'created' }, 20);
   assert.deepEqual(keys(sorted), ['older', 'empty', 'newer', '/work/folder']);
   assert.deepEqual(
     sorted.find((group) => group.id === 'newer')?.threads.map((thread) => thread.id),

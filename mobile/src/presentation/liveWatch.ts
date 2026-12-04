@@ -57,6 +57,8 @@ export function createLiveWatch(o: {
   signature: () => string;
   size: () => number;
   reread: () => boolean;
+  /** The app came back to the front or the connection returned. */
+  back?: () => void;
   timers: Timers;
   options: WatchOptions;
 }) {
@@ -155,6 +157,7 @@ export function createLiveWatch(o: {
       before = null;
       off =
         o.options.foreground?.(() => {
+          o.back?.();
           ask();
           boost();
         }) ?? null;

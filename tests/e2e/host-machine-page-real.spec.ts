@@ -14,7 +14,7 @@ import { REMOTE_FOLDER, REMOTE_ID, type RemoteHost, connectRemote, machineName, 
 const HOME = os.homedir();
 /** The name the seed gives the machine; once paired the app lists it by the name the machine gives itself (`machineName`). */
 const SEED_NAME = 'localhost';
-const UP = /Online|Host is out of date|Host differs from this app/;
+const UP = /Online|Update required|Host is out of date|Host differs from this app/;
 let remote: RemoteHost;
 
 test.setTimeout(10 * 60_000);

@@ -12,6 +12,7 @@ import type { ClaudeOwn } from '../claude/own';
 
 export type FollowUp = 'queue' | 'steer';
 export type GoalAction = 'pause' | 'resume' | 'extend' | 'clear';
+export type AcpGoalAction = GoalAction | 'edit';
 
 export const chatProxy = {
   /** A message: main starts it, queues it behind the running turn, or steers it into it. */
@@ -39,6 +40,8 @@ export const chatProxy = {
       });
   },
   removeQueued: (chatId: string, queueId: string) => native.session.removeQueued(chatId, queueId),
+  moveQueued: (chatId: string, queueId: string, beforeId: string | null) => native.session.moveQueued(chatId, queueId, beforeId),
+  pauseQueue: (chatId: string, paused: boolean) => native.session.pauseQueue(chatId, paused),
   /** "Steer" on a queued message: into the running turn, or as the next one. */
   sendNow: (chatId: string, queueId: string) => native.session.sendNow(chatId, queueId),
 
@@ -48,6 +51,8 @@ export const chatProxy = {
   stopAcp: (key: string, turnId?: string) => native.session.acpCancel(key, turnId),
   /** A goal button on a Claude chat; Codex's goal runs through its own app-server request. */
   claudeGoal: (chatId: string, action: GoalAction, human = false) => native.session.claudeGoal(chatId, action, human),
+  /** A goal button or /goal subcommand on an ACP chat managed by MoPilot (electron/harness/acp/goals.cjs). */
+  acpGoal: (chatId: string, action: AcpGoalAction, arg?: string) => native.session.acpGoal(chatId, action, arg),
 
   /**
    * A native session this window just created: main starts it with its first message instead of resuming it.
@@ -64,7 +69,8 @@ export const chatProxy = {
    * to write it. (A switch between Codex and Claude Code is only the chat's `pendingSwitch`, which main
    * settles with the next message: electron/session/switch.cjs.)
    */
-  handoffNote: (chatId: string, targetLabel: string) => native.session.handoffNote(chatId, targetLabel),
+  handoffNote: (chatId: string, targetLabel: string, keep?: number) => native.session.handoffNote(chatId, targetLabel, keep),
+  branchNative: (chatId: string, keep: number | null) => native.session.branchNative(chatId, keep),
   /** A Claude chat is moving to another login with its goal carried: the turn that ran out isn't the goal's end. */
   claudeHandover: (chatId: string, on: boolean) => native.session.claudeHandover(chatId, on),
 };

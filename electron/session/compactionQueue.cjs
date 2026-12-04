@@ -3,6 +3,7 @@ const { inputIsGuarded } = require('./contract/inputGuard.cjs');
 const { ignoring } = require('../ignored.cjs');
 const { guardSend } = require('./contract/inputGuard.cjs');
 const { forgetMomoSent } = require('../momo/contract/context.cjs');
+const { forgetBotSent } = require('../molly/contract/context.cjs');
 const { turnSource } = require('./controllerSwitch.cjs');
 
 /**
@@ -140,7 +141,8 @@ async function releaseCompaction(c, chatId, owner) {
         await c.drain(chatId);
         return;
       }
-      const next = s.queue.find((q) => c.rt(chatId).compactionInputs?.get(q.id) === owner);
+      // a paused queue's held rows wait for Resume; one the user let past the pause goes (controllerQueue.cjs pauseHolds)
+      const next = s.queue.find((q) => c.rt(chatId).compactionInputs?.get(q.id) === owner && !c.pauseHolds(chatId, q.id));
       if (!next) return;
       const q = c.removeQueued(chatId, next.id);
       const result = await c.steer(chatId, q, q.origin, owner);
@@ -177,6 +179,7 @@ function observeCompaction(c, signal) {
   if ((!c.state.has(chatId) && !c.chats.records.has(chatId)) || !turnSource(c, chatId, signal.source)) return;
   // a compacted context may no longer hold MoMo's memory: its next turn carries it again (electron/momo/contract/context.cjs)
   forgetMomoSent(chatId);
+  forgetBotSent(chatId);
   const adapter = c.adapterOf(chatId);
   if (signal.account !== undefined && adapter.accountOf && adapter.accountOf(chatId) !== signal.account) return;
   if (!c.state.has(chatId)) {
@@ -230,7 +233,16 @@ function observeCompaction(c, signal) {
   releaseCompaction(c, chatId, owner).catch(ignoring('release queued input after compaction'));
 }
 
+/** Rows a finished compaction still holds go on their way again (after the queue was paused). */
+function resumeCompaction(c, chatId) {
+  const owner = c.rts.get(chatId)?.compaction;
+  if (!owner || owner.phase !== 'complete' || !current(c, chatId, owner)) return false;
+  releaseCompaction(c, chatId, owner).catch(ignoring('release queued input after the queue resumed'));
+  return true;
+}
+
 module.exports = {
+  resumeCompaction,
   WAITING,
   sameTurn,
   activeCompaction,

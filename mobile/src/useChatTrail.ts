@@ -46,9 +46,11 @@ export function chatHeading(chats: readonly Listed[] | null | undefined, id: str
 /** All the open chat's header needs from the list: its heading, whether it is pinned, and what Back returns to. */
 export function chatHeader(chats: readonly Listed[] | null | undefined, id: string | null, trail: readonly string[]) {
   const parent = trail.at(-1);
+  const item = id ? chats?.find((c) => c.id === id) : undefined;
   return {
     ...chatHeading(chats, id),
-    pinned: !!id && chats?.find((c) => c.id === id)?.pinned === true,
+    listed: item && JSON.stringify(item),
+    pinned: item?.pinned === true,
     backLabel: parent ? `Back to ${chatHeading(chats, parent).title ?? 'the chat'}` : undefined,
   };
 }

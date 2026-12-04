@@ -10,13 +10,18 @@ const STATUS = { admitted: 'ok', signin: 'signedOut' };
 class AcpDriver {
   /**
    * @param {{ list: () => { id: string, label?: string, state: string, authMethods?: any[] }[],
-   *   usage?: (id: string) => { left: number | null, limited: boolean, limitedUntil?: number } | null | undefined }} o
+   *   usage?: (id: string) => { left: number | null, limited: boolean, limitedUntil?: number } | null | undefined,
+   *   readAt?: (id: string) => number | null | undefined }} o
    *   list: the admission list (electron/harness/admission.cjs); usage: what main last read of a harness's plan
    *   (electron/harness/planUsage), for the harnesses it can read
    */
   constructor(o) {
     this.harness = 'acp';
     this.o = o;
+  }
+  /** When a harness's plan was last read (ms), or null. */
+  readAt(id) {
+    return this.o.readAt?.(id) ?? null;
   }
   /** One instance per harness found on this machine; signed out while it asks for a sign-in, unavailable while not admitted. */
   instances() {

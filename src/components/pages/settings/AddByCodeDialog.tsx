@@ -2,11 +2,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from '../../ui/Modal';
 import { native } from '../../../lib/native';
-import { openAddMachine } from '../../../lib/addMachine';
+import { holdAdd, openAddMachine } from '../../../lib/addMachine';
 import { userError } from '../../../../shared/userError.mjs';
 import { ignoring } from '../../../lib/ignored';
 import type { AddByCodeResult } from '../../../lib/hostCodePairTypes';
 import { toast } from '../../../store/core';
+import { openLinkedFolder } from './linkFolder';
+import { LinkNotice } from './LinkNotice';
 
 /** The characters a code is made of (shared/host/codePair.mjs ALPHABET: no I, L, O, 0 or 1); kept here so the renderer does not load the pairing protocol. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -28,8 +30,9 @@ export const WAITING = 'Waiting for the other Mac to allow it. Check that it sho
 export const NOT_IN_CODES = 'Codes don’t use O, I, L, 0 or 1.';
 const EMPTY = Array.from({ length: LENGTH }, () => '');
 
-export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
-  const [chars, setChars] = useState<string[]>(EMPTY);
+/** `link`: a pairing code a connections link brought (and the folder to open once paired). It is filled in and sent only by Pair, never by itself. */
+export function AddByCodeDialog({ onClose, link }: { onClose: () => void; link?: { code: string; folder: string; activate: boolean } }) {
+  const [chars, setChars] = useState<string[]>(() => (link ? [...link.code] : EMPTY));
   const [phase, setPhase] = useState<Phase>({ kind: 'enter' });
   const [hint, setHint] = useState('');
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
@@ -74,7 +77,7 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
   /** The boxes with `typed` from `at` on; a full code sends itself. */
   const fill = (next: string[]) => {
     setChars(next);
-    if (next.every(Boolean)) void send(next.join(''));
+    if (!link && next.every(Boolean)) void send(next.join(''));
   };
   const type = (i: number, raw: string) => {
     // the last thing typed in this box is its character; a pasted text comes through onPaste
@@ -104,6 +107,11 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
   };
   const cancel = () => onClose();
   const ended = phase.kind === 'ended' ? phase.result : null;
+  const done = () => {
+    onClose();
+    // the dialog is gone while the folder is checked: another link waits for that too
+    if (link?.folder && ended?.ok) void openLinkedFolder({ id: ended.id, name: ended.name }, link.folder, link.activate).finally(holdAdd());
+  };
   return (
     <Modal title="Add a device" onClose={cancel}>
       <div className="machine-sheet code-sheet">
@@ -116,13 +124,14 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
               {ended.safety}
             </div>
             <div className="machine-sheet-actions">
-              <button type="button" className="btn-pill primary" autoFocus onClick={onClose}>
+              <button type="button" className="btn-pill primary" autoFocus onClick={done}>
                 Done
               </button>
             </div>
           </>
         ) : (
           <>
+            {link && <LinkNotice ask="Pair only if you made this code." folder={link.folder} />}
             <ol className="code-steps">
               <li>Open MoPilot on the other Mac.</li>
               <li>In Settings › Connections › Control this Mac, click Add, then Computer.</li>
@@ -138,7 +147,7 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
                   }}
                   className={`code-box ${i === 3 ? 'code-box-gap' : ''}`}
                   aria-label={`Character ${i + 1} of ${LENGTH}`}
-                  autoFocus={i === 0}
+                  autoFocus={!link && i === 0}
                   autoComplete="one-time-code"
                   autoCapitalize="characters"
                   spellCheck={false}
@@ -188,6 +197,21 @@ export function AddByCodeDialog({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
               </>
+            )}
+            {link && phase.kind === 'enter' && (
+              <div className="machine-sheet-actions">
+                <button type="button" className="btn-pill" autoFocus onClick={cancel}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-pill primary"
+                  disabled={!chars.every(Boolean)}
+                  onClick={() => void send(chars.join(''))}
+                >
+                  Pair
+                </button>
+              </div>
             )}
             <button
               type="button"

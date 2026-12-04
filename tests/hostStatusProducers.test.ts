@@ -69,6 +69,13 @@ test('I: a Host that can run a browser says so in the line status too, which is 
   assert.deepEqual(wire.push, legacy.push);
 });
 
+test('I: an ACP agent whose own modes map onto permission anchors says which ones this Host takes, both ways', async () => {
+  const { legacy, wire } = await statuses({});
+  const opencode = (list: any[]) => list.find((h: any) => h.id === 'opencode');
+  assert.deepEqual(opencode(wire.harnesses)?.permissions, ['default', 'read-only', 'full-access']);
+  assert.deepEqual(opencode(legacy.harnesses)?.permissions, opencode(wire.harnesses)?.permissions);
+});
+
 test('I: a Host with no browser and no way to get one says so both ways', async () => {
   const { legacy, wire } = await statuses({ MOPILOT_HOST_CHROME: path.join(base, 'no-such-chrome'), MOPILOT_HOST_BROWSER_DOWNLOAD: '0' });
   assert.equal(wire.capabilities.iab, false);

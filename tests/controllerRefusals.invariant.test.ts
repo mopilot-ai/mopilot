@@ -2,6 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+// @ts-ignore
+import { createAudit } from '../host/src/audit.mjs';
 // @ts-ignore: plain ESM without declarations
 import { PARSERS, helloParams } from '../shared/host/schema.mjs';
 // @ts-ignore
@@ -213,4 +217,20 @@ test("every kind is classified at the entry: the owner's own computer and the CL
     'update',
   ])
     assert.equal((await conn.call(method, {})).code, 'forbidden', method);
+});
+
+test('a served Host lets a controller read the audit lines it did itself and no one else’s, on the wire (#5743)', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctl-audit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const audit = createAudit({ dir });
+  const w = await servedHost(t, { audit }, (r) => r, { audit });
+  const id = w.identity('ctl');
+  w.pairing.add(id.publicKey, { name: 'Other Mac', kind: 'controller' });
+  const [me] = w.pairing.list().filter((c: any) => c.kind === 'controller');
+  audit.note({ kind: 'chat.message', by: { fingerprint: 'e'.repeat(64), name: 'Owner phone', kind: 'phone' } });
+  audit.note({ kind: 'chat.message', by: { fingerprint: me.fingerprint, name: me.name, kind: me.kind } });
+  const conn = await w.reconnect(id);
+  const page: any = await conn.request('host.auditRead', { after: 0, limit: 50 });
+  assert.ok(page.lines.length > 0);
+  assert.deepEqual([...new Set(page.lines.map((l: any) => l.by.fingerprint))], [me.fingerprint]);
 });

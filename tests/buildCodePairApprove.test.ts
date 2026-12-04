@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { buildCodePairApprove } from '../scripts/build-code-pair-approve.mjs';
+import { SWIFT_STEP_TIMEOUT_MS, SWIFT_TEST_TIMEOUT_MS } from './support/swift-build-timeouts.ts';
 import { tempDir } from './support/scripts-shared-cli.ts';
 
 if (process.argv[2] === '--build-fixture') {
@@ -14,11 +15,11 @@ if (process.argv[2] === '--build-fixture') {
 } else {
   test("the approval helper builds for real, its Swift tests pass, and it builds the Host's vector byte for byte", {
     skip: process.platform !== 'darwin',
+    timeout: SWIFT_TEST_TIMEOUT_MS,
   }, (t) => {
     const out = tempDir('code-pair-approve-test-');
     t.after(() => fs.rmSync(out, { recursive: true, force: true }));
-    const env = { ...process.env, SWIFTPM_BUILD_DIR: path.join(out, 'swift-build') };
-    const buildOptions = { env, stdio: 'inherit', timeout: 90_000 } as const;
+    const buildOptions = { stdio: 'inherit', timeout: SWIFT_STEP_TIMEOUT_MS } as const;
     execFileSync(process.execPath, [import.meta.filename, '--build-fixture', out], buildOptions);
     const bin = path.join(out, 'code-pair-approve');
     assert.match(execFileSync('/usr/bin/file', ['-b', bin], { encoding: 'utf8' }), /Mach-O 64-bit executable/);

@@ -194,3 +194,44 @@ test('the adapter hooks do nothing for a harness whose quirks name none, and rea
   assert.equal(hooks.newSessionMeta({}, {}, ['x']), null);
   assert.equal(hooks.newSessionMeta(q, { init: {} }, ['x']), null);
 });
+
+test('agy’s command lines come under `command` whatever key they use; its retry notice is not shown', () => {
+  const call = (rawInput: any, kind = 'tool_call') => ({ sessionUpdate: kind, toolCallId: 't', rawInput });
+  for (const key of ['CommandLine', 'command_line', 'commandLine'])
+    assert.deepEqual(d.normalizeUpdate(call({ [key]: 'ls -l', cwd: '/w' })).rawInput, { [key]: 'ls -l', cwd: '/w', command: 'ls -l' });
+  assert.equal(d.normalizeUpdate(call({ CommandLine: 'ls' }, 'tool_call_update')).rawInput.command, 'ls');
+  // an input that already says `command`, one with none, a blank one and other updates stay as they are
+  const own = call({ command: 'pwd', CommandLine: 'ls' });
+  assert.equal(d.normalizeUpdate(own), own);
+  const listed = call({ command: ['ls'], CommandLine: 'x' });
+  assert.equal(d.normalizeUpdate(listed), listed);
+  for (const u of [call({ CommandLine: '  ' }), call({ other: 1 }), call(undefined), call('text'), { sessionUpdate: 'plan' }])
+    assert.equal(d.normalizeUpdate(u), u);
+  // the retry line is dropped; the model's own words and longer or multi-line text are replies
+  const chunk = (text: unknown, type = 'text') => ({ sessionUpdate: 'agent_message_chunk', content: { type, text } });
+  assert.equal(d.normalizeUpdate(chunk('⚠ Model produced invalid output.')), null);
+  assert.equal(d.normalizeUpdate(chunk('⚠️ Model produced invalid output. Retrying…')), null);
+  for (const u of [
+    chunk('Model produced invalid output earlier'),
+    chunk('⚠ Model produced invalid output.\nmore'),
+    chunk(`⚠ Model produced invalid output ${'x'.repeat(3000)}`),
+    chunk('x', 'image'),
+    chunk(undefined),
+    { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '⚠ Model produced invalid output.' } },
+  ])
+    assert.equal(d.normalizeUpdate(u), u);
+  // the command list still narrows to ACP's commands
+  assert.deepEqual(
+    d.normalizeUpdate({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'compact' }, { name: 'rewind' }] })
+      .availableCommands,
+    [{ name: 'compact' }],
+  );
+});
+
+test('a question agy asks as a permission is told apart from a tool permission', () => {
+  assert.equal(d.isQuestion({ toolCall: { toolCallId: 'interaction_7' } }), true);
+  assert.equal(d.isQuestion({ toolCall: { toolCallId: 'call_7' } }), false);
+  assert.equal(d.isQuestion({ toolCall: {} }), false);
+  assert.equal(d.isQuestion({}), false);
+  assert.equal(d.isQuestion(null), false);
+});

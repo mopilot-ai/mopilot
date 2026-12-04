@@ -17,7 +17,7 @@ import { HostRefusal } from './hostFs.mjs';
 import { userInput } from '../../shared/userInput.mjs';
 import { convertImage } from './imageDecoder.mjs';
 import { createMomoIsolation } from './momoIsolation.mjs';
-import { createHostSwitcher, folderReader, landsOn, readHold, settlingPick, switchRuntime } from './hostSwitch.mjs';
+import { createHostSwitcher, folderReader, landsOn, readHold, settledSwitch, settlingPick, switchRuntime } from './hostSwitch.mjs';
 import { sessionLaneEvent } from './chatState.mjs';
 import { createContinueRuntime } from './continueRuntime.mjs';
 import { goalRuntime } from './goalRuntime.mjs';
@@ -25,7 +25,7 @@ import { createChatRename, dropsTitle } from './chatRename.mjs';
 import { createChatRetire } from './chatRetire.mjs';
 import { createChatPreparation } from './chatPreparation.mjs';
 import { sideChatParentOf } from './nativeSideChat.mjs';
-import { createStartModes, setAcpRow } from './acpPermissionRows.mjs';
+import { createAcpControls } from './chatAcpControls.mjs';
 
 const require = createRequire(import.meta.url);
 const { ChatsStore } = require('../../electron/platform/chats.cjs');
@@ -65,6 +65,7 @@ const FAMILY_LABEL = { claude: 'Claude Code', codex: 'Codex' };
  * @param {(message: string) => void} [o.report] told when a chat's waiting messages cannot be saved, read or sent after a restart
  * @param {(line: string) => void} [o.log] the Host's log, for content-free lines (the Codex stop path writes its steps here)
  * @param {() => string | undefined} [o.ceiling] the owner's permission ceiling now (./policy.mjs `permissionMax`), read by a family each time a turn takes its mode
+ * @param {(chatId: string, mode: string) => void} [o.noteMode] told the mode a chat is in after its agent's own mode or setting changed (./policy.mjs)
  */
 export function createHostSessions({
   paths,
@@ -75,6 +76,7 @@ export function createHostSessions({
   report = (message) => noteIgnored("keep a chat's waiting messages", new Error(message)),
   log = () => undefined,
   ceiling = () => undefined,
+  noteMode = () => undefined,
 }) {
   /** Whether a spend limit holds the chat: its next waiting message stays queued until the limit allows (./spend.mjs); given by `holdBy` once the counter exists. @type {(chatId: string) => boolean} */
   let spendHeld = () => false;
@@ -196,16 +198,23 @@ export function createHostSessions({
   const codexFamily = families.codex?.(ctx);
   const codex = codexFamily ?? { codex: unavailableFamily('Codex') };
 
-  const startModes = createStartModes((/** @type {object} */ event) => emit(event));
+  const acpControls = createAcpControls({
+    acpHost,
+    isAcp: (chatId) => familyOf(controller.ref(chatId).kind) === 'acp',
+    ceiling,
+    refOf: (chatId) => controller.ref(chatId),
+    noteMode,
+    publish: (chatId, patch) => emit({ kind: 'state', chatId, patch }),
+    dataDir: paths.dataDir,
+  });
   const acpTurns = new AcpTurns({
-    startPermission: startModes.of,
     send: (/** @type {string} */ chatId, /** @type {string} */ key, /** @type {object} */ payload, /** @type {object} */ meta) =>
       controller.acpSend(chatId, key, payload, meta),
     rename: () => undefined,
     // the types the model APIs take; a BMP is decoded here, and an image nothing can read is said not to be attached
     readImage: (/** @type {string} */ file) => imageDataUrl(file, convertImage),
     home: paths.dataDir,
-    emit: (/** @type {object} */ event) => (emit(event), startModes.started(event), false),
+    emit: (/** @type {object} */ event) => (emit(event), false),
     turnCheck: (/** @type {string} */ chatId) => controller.turnCheck(chatId),
   });
   // a chat's move to another agent settles with its next message, on this Host's own families (./hostSwitch.mjs)
@@ -220,18 +229,10 @@ export function createHostSessions({
     home: os.homedir(),
     claudeBin: /** @type {{ bin?: () => string | undefined } | undefined} */ (claudeFamily)?.bin,
     emit,
-    // the switch settled: the choice is spent, and the chat's credential choice moves with its agent
-    settled: (/** @type {string} */ chatId, /** @type {string} */ harness) => {
-      holds.delete(chatId);
-      persist(chatId);
-      try {
-        ownRuns?.chatCredentials.moved(chatId, harness);
-      } catch (error) {
-        report(`A chat's credential choice could not be moved to its new agent: ${/** @type {Error} */ (error).message}`);
-      }
-    },
+    settled: settledSwitch({ holds, persist, ownRuns, report }),
     told: (/** @type {string} */ chatId, /** @type {object} */ note) => switchedListeners.forEach((fn) => fn(chatId, note)),
     log,
+    ceiling,
   });
   controller = new ChatController({
     state: sessions,
@@ -332,6 +333,9 @@ export function createHostSessions({
     loginRefusedOf: (/** @type {string} */ family) => family === 'claude' && claudeFamily?.loginRefused?.() === true,
     settlingOf: (/** @type {string} */ family) => family === 'claude' && claudeFamily?.settling?.() === true,
     modelsOf: (/** @type {string} */ family) => (family === 'claude' ? (claudeFamily?.models?.() ?? []) : runtime.models(family)),
+    acpOf: (/** @type {string} */ id) => runtime.advertised?.(id) ?? null,
+    /** The permission anchors this Host can set on an ACP agent: the modes its quirks map onto them, in the canonical order. */
+    permissionAnchorsOf: acpControls.anchorsOf,
     /** Turn events as the protocol reads them. */
     events: bus,
     /**
@@ -400,26 +404,19 @@ export function createHostSessions({
       sideChatParent: sideChatParentOf(chats, controller),
       /**
        * The permission mode the chat's later turns run under, where the family can set one (Claude Code, Codex); otherwise the request is refused, not pretended.
-       * @param {{ chatId: string, value: string }} p
+       * @param {{ chatId: string, value: string, cwd?: string, open?: boolean }} p `cwd`/`open`: a chat with no session yet opens (its first message carries the pick)
        */
-      startMode: startModes.set,
-      async setMode({ chatId, value }) {
-        const family = familyOf(controller.ref(chatId).kind);
-        if (family === 'acp') {
-          // an ACP agent's modes are its own: one it refuses (or that cannot be reached), is a coded refusal the composer can show
-          try {
-            await setAcpRow(acpHost, controller.ref(chatId).kind, chatId, value, emit);
-          } catch (error) {
-            throw new HostRefusal('mode_unavailable', error instanceof Error ? error.message : 'This agent could not change its mode.');
-          }
-          return;
-        }
+      async setMode({ chatId, value, cwd, open = false }) {
+        const kind = controller.ref(chatId).kind;
+        const family = familyOf(kind);
+        if (family === 'acp') return acpControls.setPermission({ chatId, value, cwd, open });
         const owner = family === 'claude' ? claudeFamily : family === 'codex' ? codexFamily : undefined;
         if (!owner?.setPermission) throw new UnsupportedError('This host cannot change the permission mode.');
         await owner.setPermission(chatId, value);
         // the chat's lane says the mode it is in now, to every client that reads it (and to the next one that subscribes)
         emit({ kind: 'state', chatId, patch: { permission: value, plan: value === 'plan' } });
       },
+      ...acpControls.chat,
       /** @param {{ key: string, text: string, cwd?: string, pick?: { model?: string, effort?: string }, human?: boolean, prefix?: string, followUp?: 'steer', goal?: boolean, attachments?: any[], clientId?: string, check?: () => void }} p */
       async send({ key, text, cwd, pick, human, prefix, followUp, goal, attachments = [], clientId, check = () => undefined }) {
         check();

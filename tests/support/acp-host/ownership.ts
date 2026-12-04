@@ -157,7 +157,8 @@ export function registerOwnershipCases() {
       const method = phase.includes('resume') ? 'session/resume' : 'session/load';
       const t = setup({
         handlers: {
-          initialize: () => INIT({ loadSession: !phase.includes('resume'), sessionCapabilities: { resume: {} } }),
+          initialize: () =>
+            INIT({ loadSession: !phase.includes('resume'), sessionCapabilities: phase.includes('resume') ? { resume: {} } : {} }),
           [method]: () =>
             ++requests === 1
               ? new Promise((resolve, reject) => {

@@ -71,10 +71,12 @@ test('in Auto the button names the model the last message ran on, the effort pan
   assert.equal(label(), 'Auto');
   assert.equal(effortShown(), null);
   await openPicker();
-  // no harness's effort panel in Auto: not "Default", no model line, no reset
-  assert.equal(document.querySelector('.effort-name')!.textContent, 'Auto');
-  assert.equal(document.querySelector('.effort-model')!.textContent!.trim(), '');
-  assert.equal(document.querySelector('.hp-no-effort'), null);
+  // no harness's effort panel in Auto: the head names the harness (the button already says Auto), and the note says what
+  // Auto picks; no Fast, no effort bar, no reset
+  assert.equal(document.querySelector('.effort-title')!.textContent!.trim(), 'Codex');
+  assert.equal(document.querySelector('.effort-head')!.children.length, 1);
+  assert.equal(document.querySelector('.effort-track'), null);
+  assert.equal(document.querySelector('.hp-no-effort')!.textContent, 'Auto picks the model and effort for each message');
   assert.equal(document.querySelector('[aria-label="Reset to default"]'), null);
   await openHarnesses();
   assert.equal(item('Auto model').getAttribute('aria-checked'), 'true');
@@ -114,7 +116,14 @@ test('Auto leads the harness list, and cancels a waiting switch', async () => {
   assert.deepEqual(lastConfig(), ['c', { autoRoute: 'global' }]);
   await openHarnesses();
   assert.equal(globalRow().getAttribute('aria-checked'), 'true');
+  // set apart from each harness's own Auto model: its own mark and line, like the harness rows
+  assert.ok(globalRow().querySelector('.hp-icon svg'));
+  assert.equal(globalRow().querySelector('.menu-desc')!.textContent, 'Picks the harness for each message');
   assert.equal(label(), 'Auto');
+  // its effort panel names no harness, and says Auto picks the harness too
+  await click($('.hp-back'));
+  assert.equal(document.querySelector('.effort-title')!.textContent!.trim(), 'All harnesses');
+  assert.equal(document.querySelector('.hp-no-effort')!.textContent, 'Auto picks the harness, model and effort for each message');
   await m.unmount();
   // without a waiting switch nothing is cancelled
   store.set({ sessions: {}, chatConfig: {} });

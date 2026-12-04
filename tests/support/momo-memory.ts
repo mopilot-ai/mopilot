@@ -61,3 +61,11 @@ export function momoStore(o: { now?: () => number; fs?: any; dir?: string; safe?
   });
   return { s, safe, tick: (ms = 1) => (clock += ms) };
 }
+
+/** A trust layer for a chat that read nothing private: the memory tools save without asking. */
+export const untainted = {
+  sentinel: { setSource: () => {}, tainted: () => false, load: async () => {}, loadError: null },
+  trust: async () => {
+    throw new Error('nothing asks in a chat that read nothing private');
+  },
+};

@@ -158,6 +158,10 @@ class AcpItems {
         if (e.turnId === null && tr.turnId) this.settleLater(key, tr);
         return null;
       }
+      case 'diff':
+        // what the turn changed in the chat's folder (its changes card)
+        this.o.emit(chatId, key, 'turn/diff/updated', { threadId: chatId, turnId: e.turnId, diff: e.diff });
+        return null;
       case 'steered': {
         // a message the agent took into the turn that is running (the Host's own `steered`): the same user item a steer into a This Mac chat leaves, in order in that turn
         const tr = this.get(key);

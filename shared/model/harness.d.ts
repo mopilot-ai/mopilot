@@ -18,6 +18,7 @@ export type Why = { layer: WhyLayer; code: string; fix?: WhyFix };
 
 /** Sage's own implementations: the first four stand in for a first-tier harness's missing command; the rest are shared by every harness. */
 export type PolyfillEngine =
+  | 'goal'
   | 'init'
   | 'shell'
   | 'archive'
@@ -28,7 +29,8 @@ export type PolyfillEngine =
   | 'plugins'
   | 'computerHistory'
   | 'design'
-  | 'momoContext';
+  | 'momoContext'
+  | 'restartFromHere';
 
 export type Binding =
   | { via: 'rpc'; method: string }
@@ -362,6 +364,7 @@ export interface PendingSwitch {
   account?: string | null;
   automaticAccount?: boolean; // explicitly clear a prior account pin when switching
   config?: Record<string, unknown>; // a basic harness's model picked with the switch, set on its session once it opens
+  restart?: { keep: number; restore?: boolean }; // edit an earlier basic-tier message: keep turns; restore: files back too
   billing?: string; // an automatic usage-limit switch: how the target's login is billed, said in its divider
 }
 
@@ -448,6 +451,9 @@ export interface AcpSessionState {
   usage: { used: number | null; size: number | null } | null;
   /** mode id → readOnly | ask | auto | full, from the quirks; an unlisted mode is ask */
   anchors?: Record<string, 'readOnly' | 'ask' | 'auto' | 'full'>;
+  /** config option ids left Automatic on this session (electron/harness/acp/settings.cjs) */
+  automatic?: string[];
+  rewind?: { files: boolean }; // the session forks at an earlier message itself; `files`: and puts this folder's files back
 }
 
 export interface AcpConfigOption {

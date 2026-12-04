@@ -211,10 +211,13 @@ test('Codex default (CM-Z26): with both switches off, a build that ships the ext
   assert.equal((await relayMain('codex', { shipped: false })).setup.mock.callCount(), 0);
 });
 
-test('chromeFolders: the chrome_* tools name the chat’s upload folder and no downloads folder, which Chrome never saves into (#1570)', () => {
+test('chromeFolders: the chrome_* tools name the chat’s upload folder, and its downloads folder only where MoPilot saves downloads there (#1570)', () => {
   assert.equal(chromeFolders(null), null);
   assert.equal(chromeFolders(undefined), null);
-  const f = chromeFolders((chatId: string) => ({ uploads: `/u/${chatId}`, downloads: `/d/${chatId}` }));
-  assert.deepEqual(f('c'), { uploads: '/u/c', downloads: null });
+  const of = (chatId: string) => ({ uploads: `/u/${chatId}`, downloads: `/d/${chatId}` });
+  // the Playwright Extension: the user's Chrome saves where it always does
+  assert.deepEqual(chromeFolders(of)('c'), { uploads: '/u/c', downloads: null });
+  // MoPilot's own extension: an agent's download is written into the chat's folder (chromeDownloadSave.cjs)
+  assert.deepEqual(chromeFolders(of, true)('c'), { uploads: '/u/c', downloads: '/d/c' });
   assert.equal(chromeFolders(() => null)('c'), null);
 });

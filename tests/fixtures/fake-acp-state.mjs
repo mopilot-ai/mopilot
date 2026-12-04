@@ -1,4 +1,4 @@
-// The fake ACP agent's sessions on disk (fake-acp-agent.mjs, $FAKE_ACP_STATE): a session's folder and history, so session/load and resume find it after a restart.
+// The fake ACP agent's sessions (fake-acp-agent.mjs): a session's folder and history on disk ($FAKE_ACP_STATE), so session/load and resume find it after a restart, and what a session answers about its modes and config.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -21,4 +21,14 @@ export function savedSession(state) {
       }
     },
   };
+}
+
+/** For a profile: `configOptions(s)`, its options at the session's values, and `reopened(s)`, what session/load and session/resume answer (the session's modes and config, as session/new does). */
+export function sessionAnswers(profile) {
+  const configOptions = (s) => (profile.configOptions ?? []).map((o) => ({ ...o, currentValue: s.config[o.id] }));
+  const reopened = (s) => ({
+    ...(profile.modes ? { modes: { ...profile.modes, currentModeId: s.mode } } : {}),
+    ...(profile.configOptions ? { configOptions: configOptions(s) } : {}),
+  });
+  return { configOptions, reopened };
 }

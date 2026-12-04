@@ -76,6 +76,18 @@ test('Claude Code ready, Codex not installed, a basic agent signed out: each is 
     ).map((a) => a.planMode),
     [true, undefined],
   );
+  // the permission anchors a Host says it can set on an agent's own modes: only known ones, in the composer's order
+  assert.deepEqual(
+    agentsOf(
+      [
+        { id: 'opencode', detected: true, signedIn: true, permissions: ['full-access', 'bogus', 'default'] },
+        { id: 'kimi', detected: true, signedIn: true },
+        { id: 'cursor', detected: true, signedIn: true, permissions: ['bogus'] },
+      ],
+      'm',
+    ).map((a) => a.permissions),
+    [['default', 'full-access'], undefined, undefined],
+  );
   assert.equal(agentLabel('codex'), 'Codex');
   // the Host can tell why Claude Code reads as signed out on a Mac whose keychain it cannot open
   assert.deepEqual(

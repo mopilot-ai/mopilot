@@ -2,7 +2,7 @@
 import { HOME_METHODS } from './homeGate.mjs';
 import { HostRefusal } from './hostFs.mjs';
 
-/** The methods a controller may call: chats, folders, git, the browser and the desktop on this Mac, and its own record (`host.clientRename`, `host.clientRemove` of itself). */
+/** The methods a controller may call: chats, folders, git, the browser and the desktop on this Mac, its own record (`host.clientRename`, `host.clientRemove` of itself) and its own audit lines. */
 export const CONTROLLER_ALLOWED = Object.freeze([
   'host.hello',
   'host.status',
@@ -10,6 +10,8 @@ export const CONTROLLER_ALLOWED = Object.freeze([
   'host.pair',
   'host.auth',
   'host.pending',
+  // only the lines it did itself (./methods/audit.mjs)
+  'host.auditRead',
   'host.commands',
   'host.clientRemove',
   'host.clientRename',
@@ -30,6 +32,8 @@ export const CONTROLLER_ALLOWED = Object.freeze([
   'chat.remove',
   'chat.stop',
   'chat.permit',
+  'chat.setMode',
+  'chat.setConfigOption',
   'chat.answer',
   'chat.subscribe',
   'chat.prepareContinue',
@@ -74,7 +78,7 @@ export const CONTROLLER_ALLOWED = Object.freeze([
   'idle',
 ]);
 
-/** The methods decided against, named so that a method nobody decided fails the guard: the client list and adding a client, every sign-in, key, organization lease, install, update, policy, schedule, relay enrollment and audit read, MoMo, and the code-pair methods. */
+/** The methods decided against, named so that a method nobody decided fails the guard: the client list and adding a client, every sign-in, key, organization lease, install, update, policy, schedule and relay enrollment, MoMo, and the code-pair methods. */
 export const CONTROLLER_DENIED = Object.freeze([
   'host.clients',
   'host.clientAdd',
@@ -104,7 +108,6 @@ export const CONTROLLER_DENIED = Object.freeze([
   'host.relayEnroll',
   'host.relayForget',
   'host.relayStatus',
-  'host.auditRead',
   'update',
   'login',
   'loginStatus',

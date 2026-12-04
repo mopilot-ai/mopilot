@@ -2,14 +2,10 @@
 import { test, mock, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { mockSource, stubStore } from './support/stubs.ts';
+import { stubStore } from './support/stubs.ts';
+import './support/queue-tray-stubs.ts';
 
 const calls: unknown[][] = [];
-mockSource('src/components/pages/settings/Connections.tsx', {
-  openSshTerminal: () => {
-    throw new Error('The queue renderer must not open a terminal.');
-  },
-});
 let queue: any[] = [];
 // what main delivered other sessions' items as (src/lib/sideSessions.ts), and the sender titles this window knows
 let deliveries: Record<string, any> = {};

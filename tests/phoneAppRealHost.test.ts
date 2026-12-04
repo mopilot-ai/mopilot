@@ -69,6 +69,8 @@ async function world() {
 }
 
 const NEEDS_HOST = 'the stack has no Host process on the relay yet: the phone’s session to the Host never answers';
+/** A journey that needs a Host answering over the relay: listed as a todo with the reason and never run (a node:test todo that has a body still runs it, and its failure is printed under "failing tests" on every CI run). The body stays typed so it does not rot, and becomes a plain `test` once the stack has a Host process. */
+const needsHost = (name: string, _body: () => Promise<void>) => test.todo(`${name} (${NEEDS_HOST})`);
 
 /** Home with one of the Mac's chats owned by the real Host's machine, the machine page open on it. */
 async function ownedChat(w: Awaited<ReturnType<typeof world>>) {
@@ -127,48 +129,50 @@ test('Settings › About says whether chats on machines are on, and why', async 
 });
 
 // What is still out of reach through the rendered tree: each needs a Host that answers the phone over the relay.
-test('a chat that runs on the Host opens with its history while the Mac is asleep, a message starts a turn, Stop cancels it', {
-  todo: NEEDS_HOST,
-}, async () => {
-  const w = await world();
-  const chatId = await ownedChat(w);
-  const { el } = await w.mount();
-  void w.host.scenarios.run('sleep', ['600']);
-  await until(() => w.phone.snap().phase !== 'online', 'the Mac away', 15000);
-  await flush();
-  const row = [...el.querySelectorAll('button')].find((b) =>
-    (b.getAttribute('aria-label') ?? '').includes('Clean up the generated files'),
-  ) as HTMLElement;
-  await act(async () => row.click());
-  await until(() => !/Waiting for your computer/.test(text(el)) && /\bhi\b/i.test(text(el)), 'the history from the Host', 3000);
-  assert.ok(chatId);
-});
+needsHost(
+  'a chat that runs on the Host opens with its history while the Mac is asleep, a message starts a turn, Stop cancels it',
+  async () => {
+    const w = await world();
+    const chatId = await ownedChat(w);
+    const { el } = await w.mount();
+    void w.host.scenarios.run('sleep', ['600']);
+    await until(() => w.phone.snap().phase !== 'online', 'the Mac away', 15000);
+    await flush();
+    const row = [...el.querySelectorAll('button')].find((b) =>
+      (b.getAttribute('aria-label') ?? '').includes('Clean up the generated files'),
+    ) as HTMLElement;
+    await act(async () => row.click());
+    await until(() => !/Waiting for your computer/.test(text(el)) && /\bhi\b/i.test(text(el)), 'the history from the Host', 3000);
+    assert.ok(chatId);
+  },
+);
 
 for (const macAway of [false, true]) {
-  test(`New chat on the machine with the Mac ${macAway ? 'asleep' : 'awake'}: the chat opens with the prompt and the reply streams in the same chat (a chat only the machine knows is the machine's)`, {
-    todo: NEEDS_HOST,
-  }, async () => {
-    const w = await world();
-    const { el } = await w.mount();
-    if (macAway) {
-      void w.host.scenarios.run('sleep', ['600']);
-      await until(() => w.phone.snap().phase !== 'online', 'the Mac away', 15000);
-    }
-    await flush();
-    await openMachinePage(el);
-    await click('New chat');
-    await inputText('What should it do?', 'reply with only the word OK');
-    await click('Start');
-    await until(() => /reply with only the word OK/.test(text(el)), 'the prompt in the chat', 3000);
-    await until(
-      () => !/That chat isn't in MoPilot/.test(text(el)) && /\bOK\b/.test(text(el.querySelector('[data-stack]') ?? el)),
-      'the reply in the same chat',
-      3000,
-    );
-  });
+  needsHost(
+    `New chat on the machine with the Mac ${macAway ? 'asleep' : 'awake'}: the chat opens with the prompt and the reply streams in the same chat (a chat only the machine knows is the machine's)`,
+    async () => {
+      const w = await world();
+      const { el } = await w.mount();
+      if (macAway) {
+        void w.host.scenarios.run('sleep', ['600']);
+        await until(() => w.phone.snap().phase !== 'online', 'the Mac away', 15000);
+      }
+      await flush();
+      await openMachinePage(el);
+      await click('New chat');
+      await inputText('What should it do?', 'reply with only the word OK');
+      await click('Start');
+      await until(() => /reply with only the word OK/.test(text(el)), 'the prompt in the chat', 3000);
+      await until(
+        () => !/That chat isn't in MoPilot/.test(text(el)) && /\bOK\b/.test(text(el.querySelector('[data-stack]') ?? el)),
+        'the reply in the same chat',
+        3000,
+      );
+    },
+  );
 }
 
-test('a card the Host raises is answered from the machine page and leaves the Waiting list', { todo: NEEDS_HOST }, async () => {
+needsHost('a card the Host raises is answered from the machine page and leaves the Waiting list', async () => {
   const w = await world();
   await w.host.scenarios.run('host-card');
   const { el } = await w.mount();

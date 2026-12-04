@@ -109,6 +109,7 @@ export function setup(handlers: Record<string, Handler> = {}, o: any = {}) {
     backoff: o.backoff,
     now: () => clock.t,
     tools: o.tools,
+    parents: o.parents,
     goalStore:
       o.goals !== undefined
         ? {

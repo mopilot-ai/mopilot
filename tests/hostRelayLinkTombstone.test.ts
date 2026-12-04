@@ -2,141 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { createRelayLinks, retireEnrollments, APP_ID } from '../host/src/relayLink.mjs';
+import { createRelayLinks } from '../host/src/relayLink.mjs';
+import { retireTogether } from '../host/src/relayEnrollments.mjs';
 // @ts-ignore: plain ESM without declarations
-import { MAX_TOMBSTONES, SWEEP_MS, TOMBSTONE_MS } from '../host/src/relayTombstone.mjs';
-import { createNodePrimitives } from '../shared/remote/nodePrimitives.mjs';
-import { createCrypto } from '../shared/remote/crypto.mjs';
-import { fromBase64, toBase64 } from '../shared/remote/envelope.mjs';
+import { MAX_TOMBSTONES, TOMBSTONE_MS } from '../host/src/relayTombstone.mjs';
 import { createRelaySession } from '../shared/host/relaySession.mjs';
 // @ts-ignore
 import { createDecoder, encodeControl } from '../shared/host/frames.mjs';
-
-const prim = createNodePrimitives();
-const c = createCrypto(prim);
-const HOST = 'h_tomb000000000001';
-const PAIR = 'p_tombpair01';
-const wait = (ms = 10) => new Promise((r) => setTimeout(r, ms));
-async function until(fn: () => boolean, what: string) {
-  for (let i = 0; i < 300; i++) {
-    if (fn()) return;
-    await wait();
-  }
-  throw new Error(`timed out: ${what}`);
-}
-
-/** A fake relay: one socket per dial, the Host's frames handed to `app`. */
-function fakeRelay() {
-  const sockets: any[] = [];
-  let toApp: (f: any) => void = () => undefined;
-  const createSocket = () => {
-    const s: any = { sent: [], onopen: null, onmessage: null, onclose: null, onerror: null };
-    s.send = (text: string) => {
-      const m = JSON.parse(text);
-      if (m.t === 'frame') toApp(m);
-      if (m.t === 'presence') s.onmessage?.({ data: JSON.stringify({ t: 'ok', op: 'presence', rid: m.rid }) });
-    };
-    s.close = () => undefined;
-    s.say = (m: object) => s.onmessage?.({ data: JSON.stringify(m) });
-    sockets.push(s);
-    setImmediate(() => {
-      s.onopen?.();
-      s.say({ t: 'hello', device: HOST, kind: 'host', pairs: [{ pair: PAIR, role: 'phone', joined: true, peerOnline: true }] });
-    });
-    return s;
-  };
-  return { sockets, createSocket, setApp: (fn: (f: any) => void) => (toApp = fn), last: () => sockets[sockets.length - 1] };
-}
-
-async function rig(t: any) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rlt-')));
-  const socketPath = path.join(dir, 'h.sock');
-  // the Host's own socket: a tombstone must never reach it
-  let reached = 0;
-  const hostSocket = net.createServer((s) => (reached++, s.pipe(s)));
-  await new Promise<void>((r) => hostSocket.listen(socketPath, r));
-  const relay = fakeRelay();
-  const clock = { now: 1_000_000 };
-  const told: any[] = [];
-  const sweeps: (() => void)[] = [];
-  const stopped: number[] = [];
-  const make = () => {
-    const links = createRelayLinks({
-      configDir: path.join(dir, 'config'),
-      socketPath,
-      createSocket: relay.createSocket,
-      now: () => clock.now,
-      every: (fn, ms) => (assert.equal(ms, SWEEP_MS), sweeps.push(fn), () => void stopped.push(1)),
-    });
-    links.onTombstone((e) => told.push(e));
-    t.after(() => links.close());
-    return links;
-  };
-  t.after(() => {
-    hostSocket.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-  return { dir, relay, clock, told, sweeps, stopped, make, reached: () => reached, file: path.join(dir, 'config', 'relay.json') };
-}
-
-/** Enrolls the link as a pairing by code does (`createOnly`: a controller's link; false: the Mac app's own), and answers with the app's root for it. */
-function enrollApp(links: any, hostId = HOST, pairId = PAIR, createOnly = true) {
-  const sk = prim.randomBytes(32);
-  const ephSk = prim.randomBytes(32);
-  // made by pairing by code: a controller's link
-  const answer = links.enroll(
-    {
-      relayUrl: 'wss://relay.example/v1/ws',
-      hostId,
-      secret: 'S'.repeat(43),
-      pairId,
-      appPub: toBase64(prim.x25519Base(sk)),
-      appEphPub: toBase64(prim.x25519Base(ephSk)),
-    },
-    { createOnly },
-  );
-  return c.deriveRoot(sk, fromBase64(answer.hostPub), ephSk, fromBase64(answer.hostEphPub), APP_ID, hostId, pairId);
-}
-
-/** The app's side: a session on the relay's latest socket, and one request per stream with the Host's answer. */
-async function appAsks(r: any, root: Uint8Array, lines: object[]) {
-  const app = createRelaySession({ prim, root, pair: PAIR, role: 'app', send: (f) => (r.relay.last().say({ t: 'frame', ...f }), true) });
-  r.relay.setApp((f: any) => app.handleFrame(f));
-  await app.start();
-  const answers: any[] = [];
-  for (const line of lines) {
-    const stream: any = app.openStream();
-    const decoder = createDecoder();
-    const got: any[] = [];
-    stream.onData = (b: Uint8Array) => (stream.consumed(b.length), got.push(...decoder.push(b).map((f: any) => f.message)));
-    stream.write(new Uint8Array(encodeControl(line)));
-    await until(() => got.length > 0, `an answer to ${JSON.stringify(line)}`);
-    answers.push(got[0]);
-    stream.reset();
-  }
-  app.close('done');
-  return answers;
-}
-
-const ASKS = [
-  { id: 1, method: 'ping' },
-  { id: 2, method: 'host.challenge' },
-  { id: 3, method: 'host.auth', params: { publicKey: 'k', nonce: 'n', signature: 's' } },
-  { id: 4, method: 'host.pair', params: { code: '123456', publicKey: 'k', nonce: 'n', signature: 's' } },
-  { id: 5, method: 'host.hello', params: {} },
-  { id: 6, method: 'status' },
-];
-const assertRefused = (answers: any[]) => {
-  assert.deepEqual(answers[0], { id: 1, result: 'pong' });
-  for (const a of answers.slice(1)) {
-    assert.equal(a.code, 'unknown_client');
-    assert.deepEqual(a.details, { linkRemoved: true });
-    assert.equal('result' in a, false);
-  }
-};
+import { ASKS, HOST, PAIR, appAsks, assertRefused, enrollApp, prim, rig, until } from './support/relayTombstoneRig.ts';
 
 test('a retired link is a tombstone: kept on disk, its session kept for the refusal, and no request authenticates through it, before or after a Host restart', async (t) => {
   const r = await rig(t);
@@ -300,8 +174,27 @@ test('the command that runs while no Host serves makes tombstones in the file; a
   enrollApp(links, 'h_other00000000001', 'p_otherpair1');
   links.close();
   const configDir = path.join(r.dir, 'config');
-  assert.equal(retireEnrollments(configDir, [HOST, 'h_missing000000001'], 42), 1);
-  assert.equal(retireEnrollments(configDir, [HOST], 43), 0, 'one already a tombstone keeps its time');
+  assert.equal(
+    retireTogether(
+      configDir,
+      [HOST, 'h_missing000000001'],
+      42,
+      (n: number) => n,
+      () => [],
+    ),
+    1,
+  );
+  assert.equal(
+    retireTogether(
+      configDir,
+      [HOST],
+      43,
+      (n: number) => n,
+      () => [],
+    ),
+    0,
+    'one already a tombstone keeps its time',
+  );
   assert.deepEqual(
     JSON.parse(fs.readFileSync(r.file, 'utf8')).links.map((e: any) => [e.hostId, e.retiredAt]),
     [
@@ -310,7 +203,17 @@ test('the command that runs while no Host serves makes tombstones in the file; a
     ],
   );
   fs.writeFileSync(r.file, '{');
-  assert.throws(() => retireEnrollments(configDir, [HOST], 44), /cannot be read/);
+  assert.throws(
+    () =>
+      retireTogether(
+        configDir,
+        [HOST],
+        44,
+        (n: number) => n,
+        () => [],
+      ),
+    /cannot be read/,
+  );
 });
 
 test('a time that is not a number counts as past it; a Host with no audit listener still makes tombstones; an unreadable file stops retire before anything is written', async (t) => {
@@ -338,4 +241,111 @@ test('a time that is not a number counts as past it; a Host with no audit listen
   fs.writeFileSync(r.file, '{"version":1,"links":[');
   assert.throws(() => links.retire({ hostId: HOST }), /cannot be read/);
   assert.equal(fs.readFileSync(r.file, 'utf8'), '{"version":1,"links":[', 'the file is left as it was');
+});
+
+const PHONE = 'b'.repeat(64);
+const OTHER = 'c'.repeat(64);
+const SECOND = 'h_tomb000000000002';
+const keptLinks = (r: any) => JSON.parse(fs.readFileSync(r.file, 'utf8')).links;
+
+test('a removed phone: every link it brought is a tombstone that never reaches the Host and gets no push; other links stay (#5750)', async (t) => {
+  const r = await rig(t);
+  const links = r.make();
+  const root = enrollApp(links, HOST, PAIR, false, PHONE);
+  enrollApp(links, SECOND, 'p_tombpair02', false, PHONE);
+  enrollApp(links, 'h_tomb000000000003', 'p_tombpair03', false, OTHER);
+  enrollApp(links, 'h_tomb000000000004', 'p_tombpair04', false);
+  await until(() => links.status().links.every((l: any) => l.relay === 'open'), 'the links open');
+  links.retireClient(PHONE);
+  assert.deepEqual(
+    keptLinks(r).map((e: any) => [e.hostId, e.retiredAt !== undefined]),
+    [
+      [HOST, true],
+      [SECOND, true],
+      ['h_tomb000000000003', false],
+      ['h_tomb000000000004', false],
+    ],
+  );
+  assert.deepEqual(
+    links.pushTargets().map((p: any) => p.hostId),
+    ['h_tomb000000000003'],
+  );
+  assert.deepEqual(r.told, [
+    { kind: 'link.retired', outcome: 'kept', of: 'phone' },
+    { kind: 'link.retired', outcome: 'kept', of: 'phone' },
+  ]);
+  links.retireClient(PHONE);
+  links.retireClient('d'.repeat(64));
+  assert.equal(r.told.length, 2, 'once, and a client with no link has nothing to retire');
+  links.forget({ hostId: HOST });
+  assert.deepEqual(r.told.at(-1), { kind: 'link.forgotten', outcome: 'forgotten', of: 'phone' });
+
+  const fresh = await rig(t);
+  const one = fresh.make();
+  const mine = enrollApp(one, HOST, PAIR, false, PHONE);
+  await until(() => one.status().links[0]?.relay === 'open', 'the link opens');
+  one.retireClient(PHONE);
+  assertRefused(await appAsks(fresh, mine, ASKS));
+  assert.equal(fresh.reached(), 0);
+  assert.equal(root.length, 32);
+});
+
+test('a removed phone’s link that cannot be written, or was never on disk, still refuses in this process', async (t) => {
+  const r = await rig(t);
+  const reports: string[] = [];
+  const links = r.make({ report: (m: string) => void reports.push(m) });
+  const root = enrollApp(links, HOST, PAIR, false, PHONE);
+  await until(() => links.status().links[0]?.relay === 'open', 'the link opens');
+  fs.writeFileSync(r.file, 'not json');
+  links.retireClient(PHONE);
+  assert.match(reports.join('\n'), /could not retire a removed phone's link: .*cannot be read/);
+  assert.deepEqual(r.told, [{ kind: 'link.retired', outcome: 'unsaved', of: 'phone' }]);
+  assert.equal(fs.readFileSync(r.file, 'utf8'), 'not json', 'nothing is written over a file that cannot be read');
+  assertRefused(await appAsks(r, root, ASKS));
+  links.retireClient(PHONE);
+  assert.equal(r.told.length, 1);
+
+  // the entry gone from disk under an open link (another process rewrote the file)
+  const lone = await rig(t);
+  const open = lone.make();
+  enrollApp(open, HOST, PAIR, false, PHONE);
+  fs.writeFileSync(lone.file, JSON.stringify({ version: 1, links: [] }));
+  open.retireClient(PHONE);
+  assert.equal(open.status().links[0].retired, true);
+});
+
+test('at start, a link naming a client that is gone is retired; one that cannot be judged is left; no link is made for a client that is gone', async (t) => {
+  const r = await rig(t);
+  const before = r.make();
+  enrollApp(before, HOST, PAIR, false, PHONE);
+  enrollApp(before, SECOND, 'p_tombpair02', false, OTHER);
+  enrollApp(before, 'h_tomb000000000004', 'p_tombpair04', false);
+  before.close();
+
+  const reports: string[] = [];
+  const unsure = r.make({
+    report: (m: string) => void reports.push(m),
+    clientKnown: () => {
+      throw new Error('locked');
+    },
+  });
+  unsure.start();
+  assert.deepEqual(
+    keptLinks(r).map((e: any) => e.retiredAt),
+    [undefined, undefined, undefined],
+  );
+  assert.match(reports.join('\n'), /cannot be read: Error: locked/);
+  unsure.close();
+
+  const asked: string[] = [];
+  const after = r.make({ clientKnown: (fingerprint: string) => (asked.push(fingerprint), fingerprint === OTHER) });
+  after.start();
+  assert.deepEqual(
+    keptLinks(r).map((e: any) => e.retiredAt !== undefined),
+    [true, false, false],
+  );
+  assert.deepEqual(asked.sort(), [PHONE, OTHER].sort(), 'only links that name a client are judged');
+  assert.throws(() => enrollApp(after, 'h_tomb000000000005', 'p_tombpair05', false, PHONE), /not paired with this Host/);
+  enrollApp(after, 'h_tomb000000000005', 'p_tombpair05', false, OTHER);
+  assert.equal(keptLinks(r).length, 4);
 });

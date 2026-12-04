@@ -1,5 +1,6 @@
 // A window's whole store state and the records it is made of, as types only: routes, panes and the split view, saved
 // projects, chat settings and notes, reviews, agent tabs and runs. The store (src/store/state.d.ts) re-exports them.
+import type { HostChatConfig } from './hostChatConfig';
 import type { BasicHarness, HarnessKind, HarnessModel, HarnessStatus, Segment } from './harness';
 import type {
   AccountsState,
@@ -242,8 +243,9 @@ export interface AppState {
   chatInitialTitles: Record<string, string>;
   /** Chat id to the last successful rewind in Unix seconds, supplied by main. */
   chatRewoundAt: Record<string, number>;
-  /** MoMo's chats (chat meta momo, lib/momoChats.ts): in no list of chats */
+  /** MoMo's and the bots' chats (lib/momoChats.ts, lib/botChats.ts): in no ordinary list of chats */
   momoChats: Record<string, string>;
+  botChats: Record<string, string>;
   /** the Claude Code model each MoMo chat's brain names (chat meta momoModel, #2304): its turns run on it */
   momoModels: Record<string, string>;
   /** chat id -> how each input no human wrote is shown, by its client id (chat meta authored, lib/authoredInput.ts) */
@@ -350,17 +352,16 @@ export interface PaneView {
 export type Route =
   | { name: 'home'; cwd?: string | null }
   | { name: 'thread'; id: string }
-  // find: a setting's name to scroll to and flash (Settings search, src/lib/settingsFocus.ts)
-  | { name: 'settings'; section?: string; tab?: string; ledger?: LedgerFocus; find?: string; connectorChatId?: string }
+  // find: a setting's name to scroll to and flash (Settings search, src/lib/settingsFocus.ts); machine: a Host machine's row to land on the same way
+  | { name: 'settings'; section?: string; tab?: string; ledger?: LedgerFocus; find?: string; machine?: string; connectorChatId?: string }
   | { name: 'plugins'; tab?: string; plugin?: string }
   | { name: 'scheduled' }
   | { name: 'review' }
   | { name: 'projects' }
   | { name: 'cloud'; id: string }
   | { name: 'native'; machineId: string; chatId: string; title?: string } // a session started outside MoPilot (hosts.nativeSessions)
-  // MoMo (#2139), invited accounts only (src/lib/momo.ts; App sends others home); chatId: a non-main MoMo chat (a routine's run)
-  | { name: 'momo'; tab?: 'chat' | 'tasks' | 'memory' | 'notes' | 'rules'; chatId?: string };
-
+  | { name: 'momo'; tab?: 'chat' | 'tasks' | 'memory' | 'notes' | 'rules'; chatId?: string }
+  | { name: 'bots'; botId?: string; tab?: 'home' | 'chats' | 'activity' | 'memory' | 'settings'; chatId?: string; groupId?: string };
 /** A split pane: one chat, its column weight, and the agent chat that opened it until the user arranges it. */
 export interface SplitPane {
   chatId: string;
@@ -416,11 +417,9 @@ export interface ChatNote {
 }
 
 /** A chat's own settings (meta.config): a key that is there, even as null, wins over the prefs. */
-export interface ChatConfig {
+export interface ChatConfig extends HostChatConfig {
   hostPermission?: import('../host/permissions.mjs').HostPermissionPick | null;
   hostSelection?: import('../host/models.mjs').HostModelPick | null;
-  /** the agent a chat on a machine runs on after a switch there settled, as the Host's lane told it ('claude', 'codex', 'acp:<id>'): absent means the one its id names */
-  hostAgent?: string | null;
   model?: string | null;
   effort?: string | null;
   /** Auto: the router picks each turn's model and effort ('harness') or also the harness ('global'); absent or null: by hand */

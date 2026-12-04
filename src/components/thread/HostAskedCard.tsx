@@ -1,4 +1,4 @@
-// A question the agent on a machine asks (Codex request_user_input, Claude Code AskUserQuestion) drawn as the app's own question card and settled like a This Mac chat's: the card leaves at once, the answers stay in the transcript as the answered-questions record.
+// A question the agent on a machine asks (Codex request_user_input, Claude Code AskUserQuestion), or a chat's ACP agent asks as a choice-only form (opencode's question tool), drawn as the app's own question card and settled like a This Mac chat's: the card leaves at once, the answers stay in the transcript as the answered-questions record.
 import { useEffect, useRef, useState } from 'react';
 import type { AcpQuestion } from '../../../shared/acpForm.mjs';
 import type { AskedQuestion } from '../../../shared/hostAsked.mjs';
@@ -27,11 +27,13 @@ export function HostAskedCard({
   useEffect(() => {
     // the machine could not take the answer: main put the question back to pending with the cause, so the card is back to answer again
     if (q.status === 'pending' && q.retried) setSent(false);
-    if (q.status === 'answered' && given.current && !noted.current) {
+    // this chat's own agent has no receipt to give: its written reply is the answer
+    const settled = q.status === 'answered' || (q.fromForm && q.status === 'written');
+    if (settled && given.current && !noted.current) {
       noted.current = true;
       answersNote(threadId, asked, given.current);
     }
-  }, [q.status, q.retried, asked, threadId]);
+  }, [q.status, q.retried, q.fromForm, asked, threadId]);
   const answer = async (_id: number | string, result: QuestionResult) => {
     given.current = result;
     setSent(true);

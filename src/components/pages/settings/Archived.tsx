@@ -12,7 +12,7 @@ import { Menu, MenuItem, useAnchor, Tooltip } from '../../ui/Popover';
 import { groupBy } from './Rows';
 import { createLatestLoader } from '../../../lib/latestLoader';
 import { errorText } from '../../../lib/ignored';
-import { momoOwned } from '../../../lib/momoChats';
+import { ownOwned } from '../../../lib/botChats';
 import { deleteChatQuestion, deleteMachineName } from '../../../lib/deleteChatQuestion';
 import { hostAgentOf } from '../../../store/hostAgent';
 import { hostOfChatNow } from '../../../lib/hostChats';
@@ -25,6 +25,7 @@ export function Archived() {
   const archived = useStore((s) => s.archived);
   const initialTitles = useStore((s) => s.chatInitialTitles);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const segments = useStore((s) => s.segments);
   const projects = useStore((s) => s.savedProjects);
   const [loading, setLoading] = useState(true);
@@ -60,7 +61,7 @@ export function Archived() {
   const list = archived
     .filter(
       (t) =>
-        !momoOwned(momoChats, segments, t.id) &&
+        !ownOwned(momoChats, botChats, segments, t.id) &&
         (!q || threadTitle(t, initialTitles).toLowerCase().includes(q.toLowerCase())) &&
         (proj === 'all' || projectForThread(t, projects)?.id === proj),
     )

@@ -1,4 +1,4 @@
-// The composer's usage ring opens one popover with the chat's context and the plan limits of the login its next message uses.
+// The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the login its next message uses.
 import { switchTargetOf } from '../../session/switchTarget';
 import { useId, useRef } from 'react';
 import { identityKey } from '../../../shared/identityKey.mjs';
@@ -11,6 +11,7 @@ import { contextLevel, contextShare, contextTokens } from '../../lib/contextForm
 import { contextPercent, contextTip, type ContextReading } from '../../store/contextUsage';
 import { useStore } from '../../store/core';
 import { useNewChatContext } from '../../store/prewarm';
+import { withKeys } from '../../lib/listKeys';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
 import { useSessionField } from '../../store/session/useSession';
 import { useChatContext } from '../../session/useChatContext';
@@ -28,9 +29,13 @@ import {
   windowUsed,
   limitLevel,
 } from './ComposerPlanLimits';
+import { planOutHint, planTipRows, ringAlert } from './usageRingText';
 
 const R = 6;
 const CIRCUMFERENCE = 2 * Math.PI * R;
+/** the context's arc inside the plan's, once both are known */
+const R_INNER = 2.75;
+const CIRCUMFERENCE_INNER = 2 * Math.PI * R_INNER;
 
 export function ContextRing({
   threadId,
@@ -121,6 +126,12 @@ function UsageRing({
   const label = readingLabel || 'Usage details';
   const contextTone = contextLevel(contextUsed);
   const level = planUsed === null ? contextTone : limitLevel(planUsed);
+  // with both known, the plan keeps the outer arc and the context gets the inner one, each in its own tone
+  const inner = planUsed !== null && !!context;
+  const alert = ringAlert(planWindow, planUsed);
+  const planRows = plan ? planTipRows(plan.harness, plan.windows) : [];
+  // what to do next: wait once a window is out (no turn runs until it resets, compacting included), else the context's hint
+  const hint = (plan && planOutHint(plan.harness, plan.windows)) ?? tip?.hint ?? null;
   const ring = (
     <button
       ref={ref}
@@ -130,6 +141,7 @@ function UsageRing({
       aria-label={label}
       data-usage={planUsed === null ? undefined : 'plan'}
       data-empty={planUsed === null && !context ? '' : undefined}
+      data-alert={alert ? '' : undefined}
       aria-haspopup="dialog"
       aria-controls={open ? panelId : undefined}
       aria-expanded={open}
@@ -151,7 +163,25 @@ function UsageRing({
             transform="rotate(-90 8 8)"
           />
         )}
+        {inner && (
+          <>
+            <circle className="context-ring-inner-track" cx="8" cy="8" r={R_INNER} />
+            {contextUsed > 0 && (
+              <circle
+                className="context-ring-inner"
+                data-level={contextTone}
+                cx="8"
+                cy="8"
+                r={R_INNER}
+                strokeDasharray={CIRCUMFERENCE_INNER}
+                strokeDashoffset={CIRCUMFERENCE_INNER * (1 - Math.min(100, contextUsed) / 100)}
+                transform="rotate(-90 8 8)"
+              />
+            )}
+          </>
+        )}
       </svg>
+      {alert && <span className="context-ring-alert">{alert}</span>}
     </button>
   );
   return (
@@ -163,15 +193,25 @@ function UsageRing({
         label={
           <span className="context-tip" data-level={contextTone}>
             {tip && (
-              <>
-                <span>
-                  <span className="context-tip-used">{tip.used}</span>
-                  <span className="context-tip-sub"> · {tip.tokens}</span>
-                </span>
-                <span className="context-tip-sub">{tip.hint}</span>
-              </>
+              <span>
+                {/* named only beside the plan's rows, which it could be read as */}
+                {planRows.length > 0 && <span className="context-tip-name">Context </span>}
+                <span className="context-tip-used">{tip.used}</span>
+                <span className="context-tip-sub"> · {tip.tokens}</span>
+              </span>
             )}
-            {planLabel && <span>{planLabel}</span>}
+            {planRows.length
+              ? withKeys(planRows, (row) => row.name).map(({ key, item: row }) => (
+                  <span key={key}>
+                    <span className="context-tip-name">{row.name} </span>
+                    <span className="context-tip-plan" data-level={row.level ?? undefined}>
+                      {row.used}
+                    </span>
+                    {row.reset && <span className="context-tip-sub"> · {row.reset}</span>}
+                  </span>
+                ))
+              : planLabel && <span>{planLabel}</span>}
+            {hint && <span className="context-tip-sub">{hint}</span>}
             {!readingLabel && <span>{label}</span>}
           </span>
         }

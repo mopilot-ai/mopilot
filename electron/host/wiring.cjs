@@ -8,7 +8,7 @@ const { LOCAL_HOST_ID, OwnershipStore, onOwnershipMoved } = require('./ownership
 const { onHostAccess } = require('./access.cjs');
 const { PatchLog } = require('./patchLog.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
-const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../shared/molly/chat.mjs');
 const { createDeletionOutbox } = require('./deletionOutbox.cjs');
 const { within } = require('./boundedWait.cjs');
 const { loadIdentity } = require('./pairingClient.cjs');
@@ -16,7 +16,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { isEnabled } = require('../platform/flags.cjs');
 const { PERMISSION_ORDER } = require('../../shared/permissionMenu.mjs');
 const { registerAttention } = require('./attentionLane.cjs');
-const { hostFamilyOfHarness } = require('../../shared/host/chatIds.mjs');
+const { isHostFamily, hostFamilyOfHarness } = require('../../shared/host/chatIds.mjs');
 const { sideChatUuid } = require('../../shared/host/sideChats.mjs');
 
 /**
@@ -45,7 +45,7 @@ function localHostFor({ live, controller, sessions, claudeTurns }) {
     // a chat with a record, or one whose state a harness event already started
     owns: (chatId) => live.chats.records.has(chatId) || sessions.has(chatId),
     // MoMo's own chats are on no list
-    list: () => [...live.chats.records].filter(([, rec]) => !isMomoMeta(rec.meta)).map(([id]) => id),
+    list: () => [...live.chats.records].filter(([, rec]) => !isOwnChatMeta(rec.meta)).map(([id]) => id),
     permit: (p) => {
       if (!PERMISSION_ORDER.includes(/** @type {any} */ (p.value))) throw new Error("That permission isn't one MoPilot has.");
       return live.patchPrefs({ permission: p.value });
@@ -165,25 +165,10 @@ function devApprovalMs(env, packaged) {
  * @param {() => any} [o.state] main's session store, where a chat's goal and background tasks are shown from
  * @param {() => { forgetChat?: (chatId: string) => void, sent: { take: (chatId: string, key?: string) => string | undefined, seen: (chatId: string, text: string | undefined, key?: string) => void, attached: (chatId: string, key?: string) => any[] | undefined, settleSteered: (chatId: string) => void } } | null | undefined} [o.sender] the messages service, which keeps what was sent until the transcript has it (remoteSend.cjs)
  * @param {(error: Error) => void} [o.report] where a failure to follow a chat goes (default: the app-wide ignored-error log)
- * @param {(chatId: string, value: unknown) => void} [o.attention] told a chat's `attention` from its Host's state lane (attentionLane.cjs)
- * @param {(chatId: string, harness: string) => void} [o.agent] told the agent a chat runs on once a switch settled (`laneOf`)
- * @param {(chatId: string, note: object) => void} [o.note] told the divider of a switch the Host journaled (`laneOf`)
+ * @param {import('./remoteChatState.cjs').LaneCallbacks['attention']} [o.attention] this and the other `LaneCallbacks` are what a chat's state lane keeps here (`laneOf`)
  * @param {() => import('../platform/secretFile.cjs').SafeStorage | null} o.safeStorage opens this app's sealed Host key (pairingClient.cjs), read when it is wanted
  */
-function remoteChatsFor({
-  dir,
-  allowed,
-  machines,
-  acpHost,
-  state,
-  sender,
-  report,
-  attention,
-  agent,
-  note,
-  safeStorage,
-  canFollow = () => true,
-}) {
+function remoteChatsFor({ dir, allowed, machines, acpHost, state, sender, report, safeStorage, canFollow = () => true, ...lane }) {
   // this app's key id, read when wanted (a rotation changes it); a key that can't be opened now (the keychain locked) is none,
   // so a Host's event is still handled rather than lost with the error
   const keyId = () => {
@@ -234,9 +219,7 @@ function remoteChatsFor({
         settleSteered: (chatId) => sender?.()?.sent.settleSteered(chatId),
       },
       report,
-      attention,
-      agent,
-      note,
+      ...lane,
       selfKey: keyId,
     }));
   };
@@ -369,11 +352,28 @@ function mirrorFor(live) {
 function keepAgent(deps, chatId, harness) {
   const chats = deps?.live?.chats;
   const config = chats?.record(chatId).meta?.config;
+  // Claude Code and Codex have no mode of their own to be in
+  const moved = config?.hostOwnMode && isHostFamily(harness) ? { hostOwnMode: null } : {};
+  const next = { ...config, hostAgent: harness, ...moved };
   // patchMeta-changes: false means the agent is already kept (or the chat cannot be saved): there is nothing to tell the windows
-  if (!chats?.patchMeta(chatId, { config: { ...config, hostAgent: harness } })) return;
+  if (!chats?.patchMeta(chatId, { config: next })) return;
   deps.broadcastAll('chats:changed', { id: chatId, chat: chats.get(chatId) });
   // what the chat can do follows its agent (a message into a running turn: electron/harness/bindings.cjs): the windows ask again
   deps.broadcastAll('session:capsChanged');
+}
+
+/**
+ * Keeps the machine on which a chat's agent is in a mode of its own (`hostOwnMode`; another machine's says nothing of this one). On entering it the Mac's earlier permission pick is dropped, so no message sends it over the mode; a lane that says the same again keeps a pick made since.
+ * @param {any} deps main's `live` and `broadcastAll` @param {string} chatId @param {string | null} hostId the machine, or null when the menu has the mode again
+ */
+function keepOwnMode(deps, chatId, hostId) {
+  const chats = deps?.live?.chats;
+  const config = chats?.record(chatId).meta?.config;
+  if (!chats || (config?.hostOwnMode ?? null) === hostId) return;
+  const next = { ...config, hostOwnMode: hostId, ...(hostId ? { hostPermission: null } : {}) };
+  // patchMeta-changes: the flag differs, so false only means the chat cannot be saved
+  if (!chats.patchMeta(chatId, { config: next })) return;
+  deps.broadcastAll('chats:changed', { id: chatId, chat: chats.get(chatId) });
 }
 
 /** @type {(() => void) | null} the one main's subscription: a later main in this process (a test's next) replaces it */
@@ -412,6 +412,7 @@ function laneOf(ipcMain, allowed, deps) {
   return {
     attention: registerAttention(ipcMain, allowed, (/** @type {any} */ e) => deps?.broadcastAll('host:attention', e)).set,
     agent: (/** @type {string} */ chatId, /** @type {string} */ harness) => keepAgent(deps, chatId, harness),
+    ownMode: (/** @type {string} */ chatId, /** @type {string | null} */ hostId) => keepOwnMode(deps, chatId, hostId),
     // a switch's divider among the chat's notes, once: the id names the turn, so a replay tells the same note again and adds nothing
     note: (/** @type {string} */ chatId, /** @type {any} */ note) => {
       const chats = deps?.live?.chats;

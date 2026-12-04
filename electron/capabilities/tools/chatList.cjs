@@ -9,7 +9,7 @@ const { ToolError } = require('../contract/registry.cjs');
 const { segmentAliases } = require('../../../shared/segmentAlias.mjs');
 const { prefixUnits } = require('../../../shared/textPrefix.mjs');
 const { basename, projectHints } = require('../../../shared/paths.mjs');
-const { isMomoMeta } = require('../../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -150,7 +150,7 @@ function listChats(o, args) {
     const rec = records.get(id);
     const meta = rec?.meta ?? {};
     // MoMo's chats are in no list, and its workspace is no project (shared/momoChat.mjs)
-    if (isMomoMeta(meta)) continue;
+    if (isOwnChatMeta(meta)) continue;
     const saved = (meta.projectId && byId.get(meta.projectId)) || projectOf(o.projects, meta.worktreeOf ?? c.cwd, home);
     const path = saved ? null : folderGroup(meta.worktreeOf ?? c.cwd, keys);
     const project = saved

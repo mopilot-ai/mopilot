@@ -10,6 +10,9 @@ const { providerRecovered } = require('./providerErrors.cjs');
 const PROGRESS = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
 function recordSessionUpdate(host, chat, update, meta) {
   if (!update || typeof update !== 'object') return;
+  // what a turn changed in the chat's folder, from an agent that knows (opencode's own server): kept as the turn's diff
+  if (update.sessionUpdate === 'turn_diff') return recordDiff(host, chat, update);
+  if (update.sessionUpdate === 'turn_input') return recordInput(host, chat, update);
   const normalize = host.quirksOf(chat.harness)?.normalizeUpdate;
   if (typeof normalize === 'function') update = normalize(update, meta);
   if (!update || typeof update !== 'object') return;
@@ -51,6 +54,20 @@ function recordSessionUpdate(host, chat, update, meta) {
   if (!turnId && (kind === 'tool_call' || kind === 'tool_call_update')) host.unattended(chat, 'tool call');
   host.items.appendUpdate(chat.key, { t: 'update', turnId, update, at: host.now() });
   host.emitEvent({ key: chat.key, kind: 'update', turnId, update });
+}
+
+function recordDiff(host, chat, update) {
+  const turnId = chat.prompting?.turnId;
+  if (!turnId || chat.loading || typeof update.diff !== 'string') return;
+  host.items.append(chat.key, { t: 'diff', turnId, diff: update.diff, at: host.now() });
+  host.emitEvent({ key: chat.key, kind: 'diff', turnId, diff: update.diff });
+}
+
+/** The agent's own id for the message the running turn started with (acp/nativeFork.cjs cuts at it). */
+function recordInput(host, chat, update) {
+  const turnId = chat.prompting?.turnId;
+  if (turnId && !chat.loading && typeof update.messageId === 'string')
+    host.items.append(chat.key, { t: 'input', turnId, messageId: update.messageId, at: host.now() });
 }
 
 module.exports = { recordSessionUpdate };

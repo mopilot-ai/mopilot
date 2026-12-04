@@ -148,12 +148,12 @@ function createMachines({
   const machineCall = createMachineCall({ pool, targetOf, relay, connect });
   const { lease } = machineCall;
   const call = givenCall ?? machineCall.call;
-  const links = createConnectionWatch({ relay, onChange: () => onChange(list()), onUp: () => void registry.check() });
+  const links = createConnectionWatch({ relay, onChange: () => disposed || onChange(list()), onUp: () => void registry.check() });
   const registry =
     givenRegistry ??
     createRegistry({
       file: path.join(dir, 'host-registry.json'),
-      status: (record) => call(record, 'status'),
+      status: (record) => links.phases.ask(record.id, (reached) => call(record, 'status', undefined, reached)),
       report: (error) => noteIgnored('keep the Host registry', error),
       explain: createSigninWait({ env }),
       linkDropped: links.droppedAt,
@@ -420,7 +420,7 @@ function createMachines({
     cancelAdd: (destination) => installer.cancel(destination),
     ...codePairActions({ dir, relay, registry, key }, refuseUnlessAllowed), // pairing by a code typed here (R2b, #5576), behind host.codePair
     pair,
-    check: async () => (refuseUnlessAllowed(), registry.check()), // ask every machine now: a row's Check again
+    check: async () => (refuseUnlessAllowed(), links.phases.show(registry.list().map((r) => r.id)), registry.check()), // ask every machine now: a row's Check again
     startHost: (id) => (refuseUnlessAllowed(), starter(id)), // the machine answers over ssh and its Host does not: start it there
     /** Sends this app's signed Host build and asks for an idle restart. Automatic updates recheck live status and the opt-in before uploading. @param {string} id */
     async updateHost(id, automatic = false) {

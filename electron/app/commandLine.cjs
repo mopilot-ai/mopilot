@@ -1,6 +1,7 @@
 // The `mopilot` command line in main: its endpoint listens while the cli.enabled flag is on, and Settings installs or removes the command (electron/cli).
 const { execFile } = require('node:child_process');
 const { CommandLineServer, cliDir } = require('../cli/server.cjs');
+const { turnWatch } = require('../cli/wait.cjs');
 const { cliInstaller } = require('../cli/install.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { isEnabled } = require('../platform/flags.cjs');
@@ -109,6 +110,7 @@ function openCommandLine({
         remote: () => live.chromePanel?.service,
         registry: () => live.capabilities,
         records: () => live.chats?.records,
+        turns: () => live.controller && turnWatch(live.controller),
         writer: live.transcripts,
         approve,
         canAsk,

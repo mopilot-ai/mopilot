@@ -31,7 +31,7 @@ import { SidebarChatShortcut } from '../../session/sidebarShortcuts';
 import { useFoldedList } from './WindowFoot';
 import { useRequiredChats } from './useRequiredChats';
 import { focusedChat } from '../../store/split';
-import { isMomoChat } from '../../lib/momoChats';
+import { isOwnChat } from '../../lib/botChats';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
 import { useFamilyLineage } from '../../session/harness/claude/desktopLineage';
 import { useChatStarts } from '../../lib/chatStarts';
@@ -158,8 +158,9 @@ export function PrioritySection() {
   const unread = useStore((s) => s.unread);
   const pending = useStore((s) => s.pending);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const ids = [...new Set([...pending.map((p) => p.threadId).filter(Boolean), ...Object.keys(unread).filter((k) => unread[k])])].filter(
-    (id): id is string => !!id && !!threads[id] && !isMomoChat(momoChats, id),
+    (id): id is string => !!id && !!threads[id] && !isOwnChat(momoChats, botChats, id),
   );
   return (
     <div className="sidebar-section">
@@ -246,11 +247,12 @@ export function OneList({
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const manual = chatSort === 'manual';
   // Manual order keeps the stored list; the other modes sort it here, as the project lists do.
   const orderBy = manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity';
-  const roots = familiesOf(v, listed, threads, momoChats, orderBy, rewoundAt).roots;
+  const roots = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt).roots;
   const rank = new Map(roots.map((id, i) => [id, i]));
   const all = groups.flatMap((g) => g.threads.map((t) => ({ t, project: g.name }))).sort((a, b) => rank.get(a.t.id)! - rank.get(b.t.id)!);
   const order = useStore((s) => s.prefs.chatOrder[LIST_ORDER] ?? EMPTY_IDS);

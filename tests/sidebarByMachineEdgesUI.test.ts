@@ -1,4 +1,4 @@
-// By machine's small edges (#5576): the Organize menu offers it with Host and a click chooses it, a chat the machine lists with no title is Untitled, the offline note's Edit machine opens the machine settings, and a group shown in full folds back with Show less.
+// By machine's small edges (#5576): the Organize menu offers it with Host and a click chooses it, a chat the machine lists with no title is Untitled, a row that cannot open offers Manage connection, and a group shown in full folds back with Show less.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { byText, calls, click, flush, mountSidebar, named, reset } from './support/shell-sidebar-kit.ts';
@@ -18,7 +18,7 @@ test('the Organize sidebar menu offers By machine with Host, and choosing it sav
   }
 });
 
-test('a chat the machine lists with no title is Untitled; the note of a row that cannot open offers Edit machine, which opens the machine settings', async (t) => {
+test('a chat the machine lists with no title is Untitled; the note of a row that cannot open offers Manage connection, which opens Settings at that machine', async (t) => {
   const r = rig(t, { rows: [{ ...row(1), title: '' }] });
   reset({ prefs: { sidebarOrganize: 'machine' } });
   const view = await mountSidebar();
@@ -32,7 +32,7 @@ test('a chat the machine lists with no title is Untitled; the note of a row that
     await click(chat());
     const told = calls.slice(before).filter((c) => c[0] === 'toast');
     told[0][3].action.run();
-    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other' }]);
+    assert.deepEqual(named('navigate').at(-1), [{ name: 'settings', section: 'connections', tab: 'other', machine: 'ssh:box' }]);
   } finally {
     await view.unmount();
   }

@@ -14,7 +14,7 @@ const OPTIONS_PAGE = `${EXTENSION_ORIGIN}/options.html`;
 const PROTOCOL_NAME = 'mopilot-chrome';
 const PROTOCOL_VERSION = 1;
 const MEMBERSHIP_CAPABILITY = 'tab-membership-v1';
-const { PANEL_TAB_CAPABILITY } = require('../../chrome-extension/src/protocol.mjs');
+const { PANEL_TAB_CAPABILITY, DOWNLOAD_SAVE_CAPABILITY } = require('../../chrome-extension/src/protocol.mjs');
 
 /** The proof `role` gives for nonces a and b (the extension's src/protocol.mjs computes the same). */
 function proofOf(secret, role, a, b) {
@@ -78,7 +78,7 @@ class ExtensionPeer extends EventEmitter {
         type: 'hello',
         protocol: PROTOCOL_VERSION,
         nonce: this.nonce,
-        capabilities: [MEMBERSHIP_CAPABILITY, PANEL_TAB_CAPABILITY],
+        capabilities: [MEMBERSHIP_CAPABILITY, PANEL_TAB_CAPABILITY, DOWNLOAD_SAVE_CAPABILITY],
       }),
     );
   }

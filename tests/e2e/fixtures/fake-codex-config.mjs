@@ -58,8 +58,17 @@ export const configOf = (codexHome, model, mcpServers) => ({
   features: effectiveFeatures(codexHome),
 });
 
+/** marketplace/add as codex-cli 0.162 answered it: the marketplace the folder's manifest names, at its resolved root. */
+function addMarketplace({ source }) {
+  const root = fs.realpathSync(source);
+  const { name } = JSON.parse(fs.readFileSync(path.join(root, '.agents/plugins/marketplace.json'), 'utf8'));
+  return { marketplaceName: name, installedRoot: root, alreadyAdded: false };
+}
+
 /** The feature list's answer (experimentalFeature/list) as codex-cli 0.166 gives it: MCP tools deferred behind Codex's own tool search, so MoPilot lists them all (G2 tiers). */
 export const configHandlers = {
+  // MoPilot's own marketplace, registered only when a spec asks for it (a `fake-marketplace-add` file in CODEX_HOME)
+  ...(fs.existsSync(path.join(process.env.CODEX_HOME ?? '', 'fake-marketplace-add')) ? { 'marketplace/add': addMarketplace } : {}),
   'experimentalFeature/list': () => ({
     data: [{ name: 'tool_search_always_defer_mcp_tools', stage: 'removed', enabled: true, defaultEnabled: true }],
     nextCursor: null,

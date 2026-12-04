@@ -1,5 +1,6 @@
 // Command, patch and permission request cards for the shared harness approval vocabulary.
 import { useMemo } from 'react';
+import { useFlag } from '../../../lib/flags';
 import { useStore } from '../../../store/core';
 import type { PendingRequest, ThreadItem } from '../../../store/types';
 import { prettyCommand } from '../../../lib/format';
@@ -33,6 +34,8 @@ export function CommandApproval({
   const legacy = req.method === 'execCommandApproval';
   // a legacy request's command is its argv; a v2 (or Claude) one's is the command line
   const cmd = req.method === 'execCommandApproval' ? (req.params.command ?? []).join(' ') : prettyCommand(req.params.command ?? '');
+  // with the target line on, it names the folder: the older "in <folder>" would say it twice
+  const target = useFlag('chat.approvalTarget');
   const net = p.networkApprovalContext;
   const amend = p.proposedExecpolicyAmendment;
   const message =
@@ -75,7 +78,7 @@ export function CommandApproval({
       deny={{ decision: 'decline' }}
     >
       {cmd && <div className="approval-cmd">{cmd}</div>}
-      {p.cwd && p.cwd !== cwd && <div className="approval-cwd">in {p.cwd}</div>}
+      {!target && p.cwd && p.cwd !== cwd && <div className="approval-cwd">in {p.cwd}</div>}
     </Card>
   );
 }

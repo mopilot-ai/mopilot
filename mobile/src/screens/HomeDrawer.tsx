@@ -1,4 +1,4 @@
-// What the drawer behind Chats lists: Chats, MoMo and Scheduled, then the pinned chats and the recent ones, your initials (Settings) and New chat.
+// What the drawer behind Chats lists: Chats, MoMo, Bots and Scheduled, then the pinned chats and the recent ones, your initials (Settings) and New chat.
 import type { ChatListItem } from '../components/ChatRow';
 import { useChatSearch } from '../components/ChatSearch';
 import { DrawerPanel, type DrawerDestination } from '../components/Drawer';
@@ -23,6 +23,7 @@ export function HomeDrawerPanel({
   leave,
   openChat,
   momo,
+  bots,
   scheduled,
   settings,
   newChat,
@@ -34,6 +35,8 @@ export function HomeDrawerPanel({
   leave: () => void;
   openChat?: (id: string) => void;
   momo?: () => void;
+  /** the bots, while the computer offers them (designs/molly) */
+  bots?: () => void;
   scheduled?: () => void;
   settings: () => void;
   newChat?: () => void;
@@ -48,6 +51,13 @@ export function HomeDrawerPanel({
     { key: 'chats', title: 'Chats', icon: <Icon name="bubble.left" glyph="▢" size={20} color={theme.ink} />, onPress: leave },
   ];
   if (momo) destinations.push({ key: 'momo', title: 'MoMo', icon: <Spark size={22} />, onPress: then(momo) });
+  if (bots)
+    destinations.push({
+      key: 'bots',
+      title: 'Bots',
+      icon: <Icon name="person.2" glyph="☺" size={20} color={theme.ink} />,
+      onPress: then(bots),
+    });
   if (scheduled)
     destinations.push({
       key: 'scheduled',

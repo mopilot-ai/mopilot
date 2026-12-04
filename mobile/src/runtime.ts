@@ -28,6 +28,8 @@ import { createComputerHello } from './remote/computerHello';
 import { createMessageIdentity, IMAGE_UPDATE } from './remote/messageIdentity';
 import { createOutboxStore } from './outboxStore';
 import { createOutbox, MAX_QUEUED, sendActions, sendCall, sendExtras, sendLost } from './outbox';
+import { trackResuming } from './resumeTracking';
+import { pairRemembering } from './pairRemembering';
 import { phoneSnapshot, type MobileState } from './snapshot';
 import type { MobileRuntime } from './contracts';
 import type { RemoteMessage } from '../../shared/remote/transport.mjs';
@@ -98,7 +100,7 @@ export function createMobileRuntime(
     state = { ...state, ...patch };
     for (const fn of listeners) fn();
   };
-  const fail = (error: unknown) => publish({ phase: 'error', error: errorLine(error), refusal: refusalIn(error) });
+  const fail = (error: unknown) => publish({ phase: 'error', error: errorLine(error), refusal: refusalIn(error), resuming: false });
   /** Whether each computer answers a repeated send id once (its hello says so); read again on every connection. */
   const sendIds = new Map<string, boolean>();
   const connectPresence = presenceAcrossConnect();
@@ -138,14 +140,10 @@ export function createMobileRuntime(
     restore: (items) => outbox.restore(items),
     clear: () => outbox.clear(),
   });
-  /** Remembers the computer used last (or that the user left it), so the next start can pick up where this one was; a vault that cannot save leaves the app waiting for a tap. */
-  function rememberPair(pairId: string | null) {
-    void Promise.resolve()
-      .then(() => vault.setLastPair(pairId))
-      .catch(() => undefined);
-  }
+  const rememberPair = pairRemembering(() => vault);
   /** At start: connect to the computer used last, by itself and at once, then with the usual backoff if it is away. A tap, a pairing or any other connection made meanwhile wins. */
-  async function resumeLastPair(owner: number) {
+  async function resumeFromVault(owner: number, first?: () => Promise<unknown>) {
+    if (first) await first(); // counted with the connect, so the flag ends even when it fails after the sign-in moved on
     let pairId: string | null = null;
     try {
       pairId = await vault.getLastPair();
@@ -156,6 +154,7 @@ export function createMobileRuntime(
     if (!state.pairs.some((pair) => pair.pairId === pairId)) return rememberPair(null);
     reconnector.start(pairId, 0);
   }
+  const resumeLastPair = trackResuming((resuming) => state.resuming !== resuming && publish({ resuming }), resumeFromVault);
   const incoming = createRelayRouting({
     channels,
     selectedPair: () => state.selectedPair,
@@ -164,7 +163,7 @@ export function createMobileRuntime(
     generation: () => generation,
     refreshPairs: updatePairs,
     reconciliationError: fail,
-    pairingSettled: (owner) => void (publish({ phase: 'ready', error: null }), resumeLastPair(owner)),
+    pairingSettled: (owner) => void (publish({ phase: 'ready', error: null, resuming: true }), resumeLastPair(owner)),
     removed: (pair) => {
       outbox.drop(pair);
       void unpairing.forget(pair).catch(fail);
@@ -524,12 +523,11 @@ export function createMobileRuntime(
             user: account?.user ? { id: account.user.id, name: account.user.name, email: account.user.email } : null,
             phase: account ? 'ready' : 'signedOut',
             error: null,
+            resuming: !!account?.user,
           });
           // with no account there is nothing to read back, and what is typed from now on is kept
-          if (account?.user) {
-            await outboxStore.restore(account.user.id);
-            await resumeLastPair(owner);
-          } else outboxStore.markRestored();
+          if (account?.user) await resumeLastPair(owner, () => outboxStore.restore(account.user.id));
+          else outboxStore.markRestored();
         } catch (error) {
           if (owner === generation) {
             started = null;

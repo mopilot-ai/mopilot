@@ -33,6 +33,7 @@ const gitRun = async (_cmd, args, { cwd }) => {
  * @param {(chatId: string, harness: string) => void} o.settled told when a switch settled: the choice is spent, and what follows the chat's agent moves
  * @param {(chatId: string, note: { from: string, to: string, text: string, at: number }) => void} o.told told when a switch settled, with the divider the chat shows there: the Host journals it as an item every client mirrors
  * @param {(line: string) => void} o.log
+ * @param {() => string | undefined} [o.ceiling] the owner's permission ceiling now: a switch never puts the new session above it
  */
 export function createHostSwitcher({
   chats,
@@ -46,6 +47,7 @@ export function createHostSwitcher({
   settled,
   told,
   log,
+  ceiling = () => undefined,
 }) {
   const { gitInfo, gitStatus } = createGitQueries({ run: gitRun });
   const runner = new SwitchRunner({
@@ -60,7 +62,7 @@ export function createHostSwitcher({
       settled(chatId, harness);
       emit({ kind: 'state', chatId, patch: { harness, pendingSwitch: null } });
     },
-    prefs: () => ({ permission: 'default', serviceTier: undefined, claudeBin: claudeBin() }),
+    prefs: () => ({ permission: 'default', serviceTier: undefined, claudeBin: claudeBin(), permissionMax: ceiling() }),
     home,
     // a toast or a 'switched' notice is the app window's; a Host's person hears of a failed switch from the send's own refusal
     emit: (/** @type {{ kind: string, level?: string, text?: string }} */ event) => {
@@ -103,6 +105,22 @@ export function createHostSwitcher({
   };
   return runner;
 }
+
+/**
+ * What follows a settled switch: the choice is spent, and the chat's credential choice moves with its agent.
+ * @param {{ holds: Map<string, unknown>, persist: (chatId: string) => void, ownRuns?: any, report: (line: string) => void }} o
+ */
+export const settledSwitch =
+  ({ holds, persist, ownRuns, report }) =>
+  (/** @type {string} */ chatId, /** @type {string} */ harness) => {
+    holds.delete(chatId);
+    persist(chatId);
+    try {
+      ownRuns?.chatCredentials.moved(chatId, harness);
+    } catch (error) {
+      report(`A chat's credential choice could not be moved to its new agent: ${/** @type {Error} */ (error).message}`);
+    }
+  };
 
 /**
  * A held choice read back from disk, or null when it is not one: only the fields the runner reads, each checked, so a damaged or foreign file can never make a switch the person did not choose.

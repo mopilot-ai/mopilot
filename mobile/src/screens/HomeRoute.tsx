@@ -11,6 +11,7 @@ import { ChatList } from './ChatList';
 import { Home } from './Home';
 import { HomeDrawerPanel } from './HomeDrawer';
 import { headed, HomeStatus } from './HomeStatus';
+import { useBotsDestination } from '../bots/useBotsDestination';
 
 /** What the home does in the app; each is the app's current handler, reached through one stable function. */
 export type HomeActions = {
@@ -97,8 +98,11 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
   const offline = !online || !p.fresh;
   const shown = useMemo(() => withHostWaiting(withStarted(p.chats, p.started), p.hostWaiting), [p.chats, p.started, p.hostWaiting]);
   const accountId = state.user?.id;
+  // the pill is always there once signed in: connected it starts a chat; away it goes to a machine that can take one, else to New chat's waiting page, which says why it cannot start
   const away = p.hasAway ? act.away : undefined;
-  const create = accountId && p.hasMedia && online ? () => act.createChat(accountId) : away;
+  const create = accountId && p.hasMedia && online ? () => act.createChat(accountId) : undefined;
+  const newSession = accountId ? (create ?? away ?? (() => act.createChat(accountId))) : undefined;
+  const bots = useBotsDestination(p.runtime, online, act.showChat);
   return (
     <Home
       drawer={
@@ -111,6 +115,7 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
                 leave={leave}
                 openChat={online || p.waiting ? act.showChat : undefined}
                 momo={p.hasMomo ? act.momo : undefined}
+                bots={bots.open}
                 scheduled={online ? act.scheduled : undefined}
                 settings={act.settings}
                 newChat={create && !p.busy ? create : away}
@@ -119,8 +124,10 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
           : undefined
       }
       refresh={online ? { pulling: p.pulling, run: act.refresh } : undefined}
+      newSession={newSession}
     >
       <View>
+        {bots.screen}
         <HomeStatus
           uninvited={p.uninvited}
           state={state}
@@ -134,7 +141,6 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
           pair={act.pair}
           signOut={act.signOut}
           listed={!!p.chats}
-          newSession={away}
         />
         {(online || ((state.phase === 'offline' || state.phase === 'ready') && !!p.chats)) && (
           <ChatList
@@ -146,7 +152,6 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
             open={act.open}
             computers={act.computers}
             machine={act.machine}
-            newChat={create}
             review={online && p.fresh ? act.review : undefined}
             rowMenu={online && p.fresh ? { runtime: p.runtime, changed: act.refresh } : undefined}
             openable={online || p.waiting}

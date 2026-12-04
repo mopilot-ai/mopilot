@@ -59,7 +59,9 @@ module.exports = {
   admission: { handshakeTimeoutMs: 10_000 },
   // agy's dialect (antigravityDialect.cjs): the generic adapter calls these where a harness differs
   // only the commands its ACP server handles are offered (the rest of the terminal's reach the model as text)
-  normalizeUpdate: dialect.onlyAcpCommands,
+  normalizeUpdate: dialect.normalizeUpdate,
+  // a question agy asks as a permission (interaction_*) is never answered for the user, in Full access too
+  isQuestion: dialect.isQuestion,
   refuseText: dialect.refusedCommand,
   // a quota notice or Google's quota error, as the turn's usage limit with its reset; Google's other errors in its words
   limitOf: dialect.quotaOf,
@@ -72,6 +74,8 @@ module.exports = {
   newSessionMeta: dialect.newSessionMeta,
   // replies and thoughts that arrive after end_turn (a schedule, a subagent) join the turn they belong to
   lateReplies: true,
+  // reopened with session/resume where it offers load too: agy 1.5.20 keeps the context and replays nothing (about 1.3 s)
+  preferResume: true,
   // the usage_update of a compaction carries the total from before it
   staleUsageAfterCompact: true,
   // Native modes, instruction discovery, isolation and session-scoped MCP are negotiated or left unclaimed.

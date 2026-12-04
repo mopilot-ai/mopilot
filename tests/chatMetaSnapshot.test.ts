@@ -24,6 +24,7 @@ const view = (meta: Partial<ChatMeta> = {}, segments: ChatView['segments'] = nul
 const empty = (): ChatMaps => ({
   chatInitialTitles: {},
   chatRewoundAt: {},
+  chatFallback: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
@@ -35,6 +36,7 @@ const empty = (): ChatMaps => ({
   navigationBookmarks: {},
   chatForkOf: {},
   momoChats: {},
+  botChats: {},
   momoModels: {},
   authoredInputs: {},
   segments: {},
@@ -45,6 +47,9 @@ function incremental(snapshot: ChatsSnapshot) {
 }
 
 test('snapshot construction matches sparse incremental maps for every field and harness', () => {
+  // where the fallback order moved the chat (electron/session/fallbackMoves.cjs)
+  const place = (harness: string) => ({ harness, account: null, label: harness });
+  const fallback = { home: place('codex'), on: place('claude'), reason: 'overload', tried: [], at: 1 };
   const segments: ChatView['segments'] = [{ harness: 'codex', nativeId: 'native', start: 0, count: null, model: null, handoff: null }];
   const chats = {
     'cx-1': view(
@@ -60,10 +65,12 @@ test('snapshot construction matches sparse incremental maps for every field and 
         navigationBookmarks: ['turn'],
         forkOf: 'source',
         momo: 'main',
+        bot: 'molly',
         momoModel: 'claude-opus-4-7',
         authored: { in1: { by: 'momo', title: 'Today’s edition', at: 1 } },
         initialTitle: '  Login timing  ',
         rewoundAt: 8,
+        fallback,
       },
       segments,
     ),
@@ -90,9 +97,12 @@ test('snapshot construction matches sparse incremental maps for every field and 
   assert.deepEqual(maps.chatForkOf, { 'cx-1': 'source' });
   assert.deepEqual(maps.chatInitialTitles, { 'cx-1': 'Login timing' });
   assert.deepEqual(maps.chatRewoundAt, { 'cx-1': 8 });
+  assert.deepEqual(maps.chatFallback, { 'cx-1': fallback });
   for (const rewoundAt of [0, -1, NaN, Infinity, null]) assert.deepEqual(applyChat(maps, 'cx-1', view({ rewoundAt })).chatRewoundAt, {});
   // the Claude Code model a MoMo chat's brain names (#2304)
   assert.deepEqual(maps.momoModels, { 'cx-1': 'claude-opus-4-7' });
+  // the bot a chat belongs to (shared/molly/chat.mjs)
+  assert.deepEqual(maps.botChats, { 'cx-1': 'molly' });
   // how an input no human wrote shows (#2287)
   assert.deepEqual(maps.authoredInputs, { 'cx-1': { in1: { by: 'momo', title: 'Today’s edition', at: 1 } } });
   assert.equal(maps.segments['cx-1'], segments);

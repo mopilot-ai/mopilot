@@ -6,7 +6,7 @@ await setup();
 const { createElement: h, act } = await import('react');
 const { MobileRemote } = await import('../src/components/pages/settings/MobileRemote.tsx');
 await import('../src/lib/native/remoteSettings.ts');
-const { closeConnectPhone, isConnectPhoneOpen } = await import('../src/lib/phoneEntry.ts');
+const { closeConnectPhone, isConnectPhoneOpen, pairingDialog } = await import('../src/lib/phoneEntry.ts');
 
 const base = { visible: true, signedIn: true, enabled: true, running: true, locked: false, pairing: null, devices: [] as any[] };
 const count = (name: string) => calls.filter((c) => c[0] === name).length;
@@ -276,20 +276,194 @@ test('the phone group with nothing else to show: a first read that fails shows i
   assert.equal(text(hidden.host), '', 'it was hidden, and a failed read does not bring it back');
 });
 
-test('with pairing by code on, Add asks Phone or Computer; Phone opens the phone dialog as before', async (t) => {
+test('with pairing by code on, Add and turning Allow connections on with no device yet open Add a device; with a device, the switch opens nothing', async (t) => {
   resetCtl();
   ctl.flags['host.codePair'] = true;
-  responses['remoteSettings.state'] = { ...base };
+  let state: any = { ...base };
+  responses['remoteSettings.state'] = () => state;
+  responses['remoteSettings.setEnabled'] = (on: boolean) => ((state = { ...state, enabled: on, running: on }), true);
   responses['codePair.status'] = () => ({ approval: { available: false, reason: 'no_approval_helper' }, connections: true, offers: [] });
+  const v = await render(h(MobileRemote));
+  t.after(() => {
+    ctl.flags['host.codePair'] = false;
+    closeConnectPhone();
+    return v.unmount();
+  });
+  await flush(20);
+  await click(button(v.host, 'Add'));
+  assert.equal(pairingDialog(), 'device');
+  closeConnectPhone();
+  // a Mac where nothing has answered the first run yet
+  localStorage.removeItem('connect-intro-seen');
+  state = { ...state, enabled: false, running: false };
+  await flush(1100);
+  await toggle(v.host, 'Allow connections');
+  await flush(50);
+  assert.equal(pairingDialog(), 'device');
+  closeConnectPhone();
+  assert.equal(v.host.querySelector('.connect-intro'), null, 'the first Allow answers the intro');
+  state = { ...state, enabled: false, running: false };
+  await flush(1100);
+  await toggle(v.host, 'Allow connections');
+  await flush(50);
+  assert.equal(pairingDialog(), 'closed', 'only the first time');
+  state = {
+    ...state,
+    enabled: false,
+    running: false,
+    devices: [{ id: 'a', pairId: 'p', name: 'iPhone', lastSeenAt: null, retired: false }],
+  };
+  await flush(1100);
+  await toggle(v.host, 'Allow connections');
+  await flush(50);
+  assert.equal(pairingDialog(), 'closed');
+});
+
+test('the first Allow opens nothing when the re-read of the phones fails, or phones are gone by then', async (t) => {
+  ctl.flags['host.codePair'] = true;
+  t.after(() => {
+    ctl.flags['host.codePair'] = false;
+  });
+  for (const after of [() => Promise.reject(new Error('Status unavailable')), () => ({ visible: false })]) {
+    resetCtl();
+    ctl.flags['host.codePair'] = true;
+    localStorage.removeItem('connect-intro-seen');
+    let reads = Number.POSITIVE_INFINITY;
+    const off = { ...base, enabled: false, running: false };
+    // the page's own re-read after the change answers; the read the first Allow makes then does not
+    responses['remoteSettings.state'] = () => (reads-- > 0 ? off : after());
+    responses['remoteSettings.setEnabled'] = () => ((reads = 1), true);
+    const v = await render(h(MobileRemote));
+    await flush(20);
+    await toggle(v.host, 'Allow connections');
+    await flush(50);
+    assert.equal(pairingDialog(), 'closed');
+    await v.unmount();
+  }
+});
+
+test('no first-run card for a Mac that saved phones before and has connections off; a failed Get started or turn-off keeps it', async (t) => {
+  resetCtl();
+  localStorage.removeItem('connect-intro-seen');
+  let state: any = { ...base, enabled: false, running: false, everPaired: true };
+  responses['remoteSettings.state'] = () => state;
+  const before = await render(h(MobileRemote));
+  await flush(20);
+  assert.equal(before.host.querySelector('.connect-intro'), null);
+  await before.unmount();
+  localStorage.removeItem('connect-intro-seen');
+  state = { ...state, everPaired: false };
+  responses['remoteSettings.setEnabled'] = () => Promise.reject(new Error('Could not save'));
+  const v = await render(h(MobileRemote));
+  t.after(() => {
+    closeConnectPhone();
+    return v.unmount();
+  });
+  await flush(20);
+  await click(button(v.host, 'Get started'));
+  await flush(50);
+  assert.equal(pairingDialog(), 'closed');
+  assert.ok(v.host.querySelector('.connect-intro'), 'the card stays after a change that failed');
+});
+
+test('no intro while phone access is still starting, and the card says computers only with pairing by code', async (t) => {
+  resetCtl();
+  localStorage.removeItem('connect-intro-seen');
+  ctl.flags['host.codePair'] = true;
+  let state: any = { ...base, running: false };
+  responses['remoteSettings.state'] = () => state;
   const v = await render(h(MobileRemote));
   t.after(() => {
     ctl.flags['host.codePair'] = false;
     return v.unmount();
   });
   await flush(20);
-  await click(button(v.host, 'Add'));
-  assert.ok(button(v.host, 'Computer'), 'the kind of device is asked');
-  await click(button(v.host, 'Show the code'));
-  assert.equal(isConnectPhoneOpen(), true);
-  closeConnectPhone();
+  assert.equal(v.host.querySelector('.connect-intro'), null);
+  state = { ...state, running: true };
+  await flush(1100);
+  assert.match(text(v.host.querySelector('.connect-intro')!), /phone or another computer/);
+});
+
+test('first run: three benefit lines with Get started and Later; either puts the card away, even where the browser store fails', async (t) => {
+  resetCtl();
+  localStorage.removeItem('connect-intro-seen');
+  let state: any = { ...base, enabled: false, running: false };
+  responses['remoteSettings.state'] = () => state;
+  responses['remoteSettings.setEnabled'] = (on: boolean) => ((state = { ...state, enabled: on, running: on }), true);
+  const intro = (root: Element) => root.querySelector('.connect-intro');
+  const store = globalThis.localStorage;
+  const blocked = () => {
+    throw new Error('blocked');
+  };
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: blocked, setItem: blocked, removeItem: blocked },
+  });
+  const v = await render(h(MobileRemote));
+  t.after(() => {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: store });
+    store.removeItem('connect-intro-seen');
+    closeConnectPhone();
+    return v.unmount();
+  });
+  await flush(20);
+  assert.deepEqual(
+    [...intro(v.host)!.querySelectorAll('li')].map((li) => li.textContent),
+    ['Pick up where you left off', 'Start something new', 'Stay in the loop'],
+  );
+  assert.ok(button(v.host, 'Later'));
+  assert.match(text(intro(v.host)!), /from your phone\./, 'no computer promised without pairing by code');
+  await click(button(v.host, 'Get started'));
+  await flush(50);
+  assert.equal(pairingDialog(), 'phone');
+  assert.equal(intro(v.host), null);
+});
+
+test('a phone ever paired here answers the first run: with connections off again no card comes back and Allow opens nothing', async (t) => {
+  resetCtl();
+  localStorage.removeItem('connect-intro-seen');
+  ctl.flags['host.codePair'] = true;
+  const phone = { id: 'a', pairId: 'p', name: 'iPhone', lastSeenAt: null, retired: false };
+  let state: any = { ...base, devices: [phone] };
+  responses['remoteSettings.state'] = () => state;
+  responses['remoteSettings.setEnabled'] = (on: boolean) => (
+    (state = { ...state, enabled: on, running: on, devices: on ? [phone] : [] }), true
+  );
+  const v = await render(h(MobileRemote));
+  t.after(() => {
+    ctl.flags['host.codePair'] = false;
+    closeConnectPhone();
+    return v.unmount();
+  });
+  await flush(20);
+  state = { ...state, enabled: false, running: false, devices: [] };
+  await flush(1100);
+  assert.equal(v.host.querySelector('.connect-intro'), null);
+  // a Mac that had phones before the card existed: the list is read again after the switch, and a saved phone stops the dialog
+  localStorage.removeItem('connect-intro-seen');
+  await flush(1100);
+  await toggle(v.host, 'Allow connections');
+  await flush(50);
+  assert.equal(pairingDialog(), 'closed');
+});
+
+test('no intro with a paired phone, signed out, or with another kind of control on; an answered one stays away', async () => {
+  resetCtl();
+  for (const [o, props] of [
+    [{ devices: [{ id: 'a', pairId: 'p', name: 'iPhone', lastSeenAt: null, retired: false }] }, {}],
+    [{ signedIn: false }, {}],
+    [{}, { linkOn: true }],
+  ] as const) {
+    responses['remoteSettings.state'] = () => ({ ...base, ...o });
+    const v = await render(h(MobileRemote as (p: { linkOn: boolean }) => ReturnType<typeof MobileRemote>, { linkOn: 'linkOn' in props }));
+    await flush(20);
+    assert.equal(v.host.querySelector('.connect-intro'), null);
+    await v.unmount();
+  }
+  responses['remoteSettings.state'] = () => ({ ...base });
+  localStorage.setItem('connect-intro-seen', '1');
+  const again = await render(h(MobileRemote));
+  await flush(20);
+  assert.equal(again.host.querySelector('.connect-intro'), null, 'answered before');
+  await again.unmount();
 });

@@ -10,12 +10,12 @@ import { basicAccountView } from '../../harness/accountView';
 import { modelText } from '../../harness/modelLabel';
 import { basicIdOf } from '../../harness/defaultHarness';
 import { effortLabel } from '../../lib/format';
-import { basicEffortLevels } from '../../harness/basicEffort';
+import { basicDefault, basicEffortLevels, DEFAULT_NAME, isBasicDefault } from '../../harness/basicEffort';
 import { Popover } from '../ui/Popover';
 import { MenuRow } from '../ui/MenuList';
-import { Check } from '../ui/icons';
+import { Check, Sparkles } from '../ui/icons';
 import { OptionValues } from './BasicRows';
-import { EffortPanel } from './EffortPanel';
+import { AUTO_GLOBAL_HEAD, AUTO_GLOBAL_NOTE, AUTO_HARNESS_NOTE, EffortPanel } from './EffortPanel';
 import { AccountLine } from './AccountRow';
 import { AccountAvatar } from '../accounts/presentation';
 import { BasicHarnessIcon } from './badges';
@@ -36,8 +36,14 @@ export function useBasicView(threadId: string | null, id: string) {
   const target = switchTargetOf(session);
   const waiting = target && basicIdOf(target.harness) === id ? target : null;
   const effortOpt = sel.options.find((o) => o.category === 'thought_level' && o.type !== 'boolean');
-  const values = effortOpt ? basicEffortLevels(optionValues(effortOpt)) : [];
+  const listed = effortOpt ? optionValues(effortOpt) : [];
+  const values = basicEffortLevels(listed);
+  // the agent's own default (no variant sent) is a choice apart from the levels, where the model has levels to set it apart from
+  const own = values.length ? basicDefault(listed) : undefined;
   const current = effortOpt ? (waiting?.config?.[effortOpt.id] ?? effortOpt.currentValue) : undefined;
+  // a waiting switch that chose no value (Automatic) runs the agent's own default, where the agent has one
+  const automatic = !!effortOpt && waiting?.config != null && effortOpt.id in waiting.config && waiting.config[effortOpt.id] === null;
+  const atDefault = !!own && (current == null || isBasicDefault(current) || automatic);
   // a switch still waiting keeps it for the session it opens; a chat on it, or a new chat, applies it to the harness
   const set = (configId: string, value: unknown) => {
     // a switch main is settling has left the composer: a choice now would land on the default or a session not yet open
@@ -77,11 +83,15 @@ export function useBasicView(threadId: string | null, id: string) {
     /** whether the harness has said what it offers (nothing yet: its models are loading) */
     known: sel.known,
     efforts: values.map((v) => String(v.value)),
-    effort: current == null ? null : String(current),
+    // nothing set, or the agent's own default: what the model runs at when no variant is sent. The agent's default is
+    // the zone before the levels, never a level of the bar.
+    effort: atDefault ? String(own!.value) : current == null ? null : String(current),
     effortName: (e: string) => values.find((v) => String(v.value) === e)?.name ?? effortLabel(e),
+    /** the agent's own default: whether it is in effect, and choosing it; null: the agent offers no such choice */
+    ownDefault: own ? { on: atDefault, pick: () => set(effortOpt!.id, own.value) } : null,
     // only the slider calls this, with a level of the effort option it was drawn from
     setEffort: (e: string) => set(effortOpt!.id, values.find((v) => String(v.value) === e)!.value),
-    /** leave the effort Automatic, or pick a level again through setEffort */
+    /** leave the effort Automatic, or pick a level again through setEffort (an agent with a default of its own uses that zone) */
     setEffortAutomatic: () => setAutomatic(effortOpt!.id),
     /** the harness's other options (a switch, a setting): not the model, which the flyout picks, nor the effort */
     others: sel.options.filter((o) => o.category !== 'model' && o.id !== effortOpt?.id),
@@ -91,12 +101,13 @@ export function useBasicView(threadId: string | null, id: string) {
 
 type BasicView = ReturnType<typeof useBasicView>;
 
-/** The picker's first view on a basic harness: its effort slider (where the agent has one) and its account line. */
+/** The picker's first view on a basic harness: its effort bar (where the agent has one) and its account line. */
 export function BasicEffortPanel({
   open,
   id,
   view,
   auto,
+  global = false,
   onBack,
   titleRef,
   titleExpanded,
@@ -106,6 +117,8 @@ export function BasicEffortPanel({
   view: BasicView;
   /** Auto picks the effort for each message */
   auto: boolean;
+  /** that Auto also picks the harness: the head names none, as the model button shows Auto's own mark */
+  global?: boolean;
   onBack: () => void;
   titleRef: Ref<HTMLButtonElement>;
   titleExpanded: boolean;
@@ -120,17 +133,26 @@ export function BasicEffortPanel({
       efforts={efforts}
       effort={auto ? null : view.effort}
       labelOf={view.effortName}
-      noEffort={auto ? 'Auto picks the effort for each message' : view.known ? '' : 'Loading models…'}
+      noEffort={auto ? (global ? AUTO_GLOBAL_NOTE : AUTO_HARNESS_NOTE) : view.known ? '' : 'Loading models…'}
       onEffort={view.setEffort}
-      automatic={!auto && view.automaticEffort}
-      onAutomatic={auto || !view.efforts.length ? undefined : view.setEffortAutomatic}
+      // the agent's own default is its own zone; only an agent without one is left Automatic
+      automatic={!auto && !view.ownDefault && view.automaticEffort}
+      onAutomatic={auto || !view.efforts.length || view.ownDefault ? undefined : view.setEffortAutomatic}
+      before={!auto && view.ownDefault ? { label: DEFAULT_NAME, on: view.ownDefault.on, onPick: view.ownDefault.pick } : undefined}
       onBack={onBack}
       titleRef={titleRef}
       titleExpanded={titleExpanded}
       model={
-        <>
-          <BasicHarnessIcon id={id} size={12} /> {view.label} · {view.name}
-        </>
+        auto && global ? (
+          <>
+            <Sparkles size={12} /> {AUTO_GLOBAL_HEAD}
+          </>
+        ) : (
+          <>
+            {/* in Auto the harness alone: the button already says Auto */}
+            <BasicHarnessIcon id={id} size={12} /> {auto ? view.label : `${view.label} · ${view.name}`}
+          </>
+        )
       }
       modelTitle={view.full}
     >

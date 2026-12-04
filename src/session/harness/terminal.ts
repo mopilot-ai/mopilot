@@ -19,7 +19,7 @@ export type { TerminalAgentOffer, TerminalView };
 export const useTerminalChats = create<{
   /** by segment key */
   views: Record<string, TerminalView>;
-  /** the agents a new terminal chat can run, once asked (the harness picker) */
+  /** the agents a new terminal chat can run, once asked (the composer's + menu) */
   agents: TerminalAgentOffer[] | null;
 }>(() => ({ views: {}, agents: null }));
 
@@ -98,7 +98,7 @@ export function startTerminal() {
   loadTerminalThreads().catch(ignoring('list the terminal chats at startup'));
 }
 
-/** The agents a new terminal chat can run, asked again each time the picker opens (one installed since shows up). */
+/** The agents a new terminal chat can run, asked again each time the + menu opens (one installed since shows up). */
 export async function refreshTerminalAgents() {
   try {
     useTerminalChats.setState({ agents: await native.terminalChats.agents() });

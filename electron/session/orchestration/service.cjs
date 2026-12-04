@@ -365,7 +365,7 @@ class Orchestrator {
     if (target === source) fail('self_send', 'A chat cannot message itself');
     if (this.archived(target)) fail('chat_archived', 'That session is archived');
     if (this.journal.data.dependants[target])
-      fail('session_waiting', `${nameOf(this.journal, target)} hasn't started: it waits for other sessions, and its brief goes first`);
+      fail('session_waiting', `${nameOf(this.journal, target)} hasn't started: it is still waiting, and its brief goes first`);
     const budgetKey = JSON.stringify([source, this.turnOf(source), target]);
     const count = this.sent.get(budgetKey) ?? 0;
     if (count >= MESSAGES_PER_TURN) fail('send_budget_exhausted', `At most ${MESSAGES_PER_TURN} messages to one session per turn`);

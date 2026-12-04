@@ -8,7 +8,8 @@ const { briefText, sessionNameOf } = require('../../../shared/sideSessions.mjs')
 const { emptyParent } = require('./journal.cjs');
 const { familyOf, nameOf, labelOf, rosterFor, notesPathFor } = require('./family.cjs');
 const { chooseHarness, requireNeeds, NEEDS } = require('./autoHarness.cjs');
-const { predecessorsOf, standingOf, predecessorsFor, MAX_AFTER, HELD_HOW, SHOWN_CHARS } = require('./dependants.cjs');
+const { predecessorsOf, standingOf, predecessorsFor, settleDependants, MAX_AFTER, HELD_HOW, SHOWN_CHARS } = require('./dependants.cjs');
+const { shortageOf, shortageWords } = require('./headroom.cjs');
 const { worktreeFor } = require('./placement.cjs');
 const { pathsArg, checkScope } = require('./writeScope.cjs');
 const { requireCurrentChild, discardPrepared } = require('./preparedChild.cjs');
@@ -239,7 +240,7 @@ async function makeChild(orch, parentId, args) {
  * started (Orchestrator.start) or the user's click on a proposal (proposals.cjs).
  * @param {{ o: any, journal: any, archived: (chatId: string) => boolean, deliver: (chatId: string, item: any) => Promise<any> }} orch
  * @param {string} parentId
- * @param {ReturnType<typeof startArgs> & {claim?: {current: () => any, continued: boolean}, deferBrief?: boolean, reservedChatId?: string | null}} args
+ * @param {ReturnType<typeof startArgs> & {claim?: {current: () => any, continued: boolean}, deferBrief?: boolean, reservedChatId?: string | null, byUser?: boolean}} args
  * @param {string} initiation how it came to be started, kept with the link: user_asked, hand_off, offer, own_initiative
  */
 async function startChild(orch, parentId, args, initiation = args.initiation) {
@@ -292,7 +293,11 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
   // it waits unless every session it names is done already, and is held at once when one of them failed (the result
   // says so to the parent, in this turn: no note)
   const stand = after.length ? standingOf(orch, after) : { done: true };
-  const waits = !('done' in stand);
+  // a harness nearly out of usage holds the brief too, unless the user started the session from its card or it takes
+  // over the task being done now (headroom.cjs)
+  const unheld = args.byUser === true || initiation === 'hand_off';
+  const usage = unheld ? null : shortageOf(orch, made.kind);
+  const waits = !('done' in stand) || !!usage;
   const held = 'blocked' in stand ? { by: stand.blocked, how: stand.how, at: now } : null;
   // the link lives only in main's journal: windows may patch chat metadata, never who started a chat
   try {
@@ -326,7 +331,11 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
           parentId,
           title: args.title,
           briefId,
-          after,
+          // a journal needs something here: one waiting for usage alone names itself, which a build that reads no
+          // `usage` shows as held rather than losing the brief
+          after: after.length ? after : [made.chatId],
+          ...(usage ? { usage } : {}),
+          ...(unheld ? { byUser: true } : {}),
           brief: { prompt, background: args.background, excerpt, excerptFrom },
           held,
           at: now,
@@ -366,11 +375,21 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
     ...(made.fallback ? { context_fallback: made.fallback, excerpt_included: !!excerpt } : {}),
   };
   if (args.deferBrief) return { status: 'briefing', ...placed };
+  // arms the watch that reads usage again while it waits
+  if (usage) settleDependants(orch);
+  if (usage && 'done' in stand)
+    return {
+      status: 'waiting',
+      ...placed,
+      waits_for_usage: shortageWords(usage),
+      next: `It waits because ${shortageWords(usage)}. It starts on its own once there is room; you get its notes as usual. Do not poll.`,
+    };
   if (waits)
     return {
       status: held ? 'held' : 'waiting',
       ...placed,
       waits_for: after.map(label),
+      ...(usage ? { waits_for_usage: shortageWords(usage) } : {}),
       ...(held ? { held_by: label(held.by) } : {}),
       next: held
         ? `It is held: ${label(held.by)} ${HELD_HOW[held.how]}. It starts on its own once everything it waits for has finished a turn cleanly.`

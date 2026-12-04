@@ -1,9 +1,9 @@
 // e2e-runner: bench
 // Pairing two Macs by a code with the RUNNING app as Mac A (R2b of #5576): the Mac app (a dev instance, `host.codePair` on) adds Mac B from Settings › Connections › Control other devices › Add machine by typing B's code; B is a real Host process with its own data dir, socket and config folder inside it (MOPILOT_HOST_CODE_PAIR=1), on the same VM as a second machine, and both reach a test relay with RENDEZVOUS on (scripts/host-accept/codePair/relay.mjs), never MoPilot's. The account service the app asks for its relay token is a stand-in here (MOPILOT_API) that signs with the test relay's keys.
-// B allows with the test's own software P-256 key (enrolled as weak): no prompt is answered by automation. The app shows the safety number B shows, lists B, runs a turn on B's agent through the relay, shows B as attention with the cause while B's "Allow connections" is off (B audits the refusal) and online again when it is on, and is told B removed it when B resets its approval or revokes its access (the row offers Remove; B retires, then forgets, its link; #5747). Each row's result and time go to ~/cp-journey/rows.jsonl.
+// B allows with the test's own software P-256 key (enrolled as weak): no prompt is answered by automation. The app shows the safety number B shows, lists B, runs a turn on B's agent through the relay, shows B as attention with the cause while B's "Allow connections" is off (B audits the refusal) and online again when it is on, and is told B removed it when B resets its approval (from the app, or from a terminal while its Host serves, #5752) or revokes its access (the row offers Remove; B retires, then forgets, its link; #5747). Each row's result and time go to ~/cp-journey/rows.jsonl.
 // VM only (MOPILOT_ACCEPT_VM=1, never a developer's Mac): `scripts/vm-exec.sh --vm mopilot-bench …` with the VM lock taken first. Named on the command line only.
 // e2e-covers: src/components/pages/settings/AddByCodeDialog.tsx electron/host/codePairWiring.cjs electron/host/codePairClient.cjs
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -405,6 +405,28 @@ test('the app adds Mac B by its code, shows B’s safety number, runs a turn on 
 
     rows.pass({ reply: 'fake-claude: hello from the app' });
 
+    // 11. B's machine page on A: Activity shows what this Mac did on B, and nothing anyone else did there (#5743)
+    rows.start(11, 'The machine page’s Activity on A shows A’s own lines on B and no one else’s (#5743)');
+    await openConnections(page, 'other');
+    await page.getByRole('button', { name: `${row!.name}, open its page` }).click();
+    const activity = page.locator('.dialog .settings-group', { has: page.locator('.settings-group-title', { hasText: 'Activity' }) });
+    await expect(activity).toBeVisible({ timeout: 45_000 });
+    const own = await page.evaluate((id) => window.native.host.audit(id), (await machineRow(page))!.id);
+    expect(own.lines.length, 'B gave A its own lines').toBeGreaterThan(0);
+    expect([...new Set(own.lines.map((l) => (l as { whoKind?: string }).whoKind))]).toEqual(['controller']);
+    const others = auditSince('code.offered', 0);
+    expect(others.length, 'B’s record holds lines by others (its own command line made the code)').toBeGreaterThan(0);
+    const shown = await activity.innerText();
+    expect(shown).not.toContain('Pairing code made');
+    await activity.screenshot({ path: path.join(EVIDENCE, 'activity.png') });
+    await page.keyboard.press('Escape');
+    await page.locator('.side-row', { hasText: 'Back to app' }).click();
+    rows.pass({
+      lines: own.lines.length,
+      kinds: [...new Set(own.lines.map((l) => l.kind))],
+      shown: shown.replace(/\s+/g, ' ').slice(0, 400),
+    });
+
     // 6. B's "Allow connections" off: A's row is attention with the cause within a heartbeat or retry, and B audits the refusal
     rows.start(6, 'Allow connections off on B: A row attention with the cause; B audits client.refused');
     const offAt = Date.now();
@@ -449,6 +471,18 @@ test('the app adds Mac B by its code, shows B’s safety number, runs a turn on 
     expect(await sideB.run('enrol')).toMatchObject({ enrolled: true, weak: true });
     const again = await pairByCode(page);
     rows.pass(await removedByB(page, again.name, again.fingerprint, () => sideB.run('revoke', { fingerprint: again.fingerprint })));
+
+    // 10. B resets its approval from a terminal while its Host serves (#5752): no restart, the same ending
+    rows.start(10, '`mopilot-host reset-approval --yes` on B while it serves (after pairing again): the same ending, with no restart of B');
+    const third = await pairByCode(page);
+    const pidBefore = remote.pid();
+    rows.pass(
+      await removedByB(page, third.name, third.fingerprint, async () => {
+        const bin = path.join(__dirname, '../../host/bin/mopilot-host.mjs');
+        return execFileSync(process.execPath, [bin, 'reset-approval', '--yes', '--data-dir', remote.dataDir], { encoding: 'utf8' }).trim();
+      }),
+    );
+    expect(remote.pid(), 'B’s Host was not restarted').toBe(pidBefore);
   } catch (e) {
     rows.fail(e as Error);
     throw e;

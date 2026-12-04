@@ -7,10 +7,18 @@ import { useFakeNative } from './support/ports/native.ts';
 
 const toasts: any[][] = [];
 const goals: any[] = [];
-mockSource('src/store/core.ts', { toast: (...a: any[]) => void toasts.push(a) });
+mockSource('src/store/core.ts', {
+  get: () => ({}),
+  set: () => undefined,
+  setPrefs: () => undefined,
+  toast: (...a: any[]) => void toasts.push(a),
+  toastFailure: () => undefined,
+  patchTurn: () => undefined,
+});
 mockSource('src/store/actions.ts', { setGoalState: async (chatId: string, goal: any) => (goals.push([chatId, goal]), true) });
 const lib = await import('../src/store/machineChatGoal.ts');
 const { HOST_HANDLERS } = await import('../src/session/harness/adapters/hostSemantics.ts');
+const { ACP_HANDLERS } = await import('../src/session/harness/adapters/acpSemantics.ts');
 const { handlerFor } = await import('../src/harness/adapters/semantics.ts');
 const { registerSemanticHandlers } = await import('../src/session/harness/adapters/handlers.ts');
 
@@ -103,7 +111,9 @@ test('W: the handlers a machine’s Claude Code and Codex chats run are the mach
     assert.equal(await handlerFor(kind, 'goal'), HOST_HANDLERS.goal, kind);
     assert.equal(await handlerFor(kind, 'rename'), null, kind);
   }
-  assert.equal(await handlerFor('acp:kimi', 'goal'), null);
+  // a basic agent without its own /goal uses MoPilot's shared ACP handlers; only the goal is theirs
+  assert.equal(await handlerFor('acp:kimi', 'goal'), ACP_HANDLERS.goal);
+  assert.equal(await handlerFor('acp:kimi', 'rename'), null);
   await HOST_HANDLERS.goal!({ chatId: 'c', args: 'resume' });
   assert.deepEqual(asked, [['c', { action: 'resume' }]]);
 });

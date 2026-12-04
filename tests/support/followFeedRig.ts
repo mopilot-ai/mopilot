@@ -18,7 +18,7 @@ export function rig(
     accepts?: (e: any, s: any) => boolean;
     foreground?: (fn: () => void) => () => void;
     now?: () => number;
-    final?: (message: string) => boolean;
+    watch?: { foreground?: (fn: () => void) => () => void };
   } = {},
 ) {
   const timers: { at: number; fn: () => void; id: number }[] = [];

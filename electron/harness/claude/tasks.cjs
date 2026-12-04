@@ -343,6 +343,14 @@ function noteSchedule(sched, m, now = clock.now()) {
 /** The idle reaper leaves a process alone while it has background work or scheduled work. */
 const keepAlive = (t, sched, now = clock.now()) => hasActivity(t) || sched.crons > 0 || sched.wakeAt > now;
 
+/** Bounded background work on a live session (running non-ambient tasks or a future ScheduleWakeup), or null when none. */
+function pendingWork(s, now = clock.now()) {
+  if (!s) return null;
+  const tasks = hasActivity(s.tasks);
+  const wakeAt = s.sched.wakeAt > now ? s.sched.wakeAt : null;
+  return tasks || wakeAt !== null ? { tasks, wakeAt } : null;
+}
+
 module.exports = {
   emptyTasks,
   reduceTasks,
@@ -357,5 +365,6 @@ module.exports = {
   readTaskOutput,
   noteSchedule,
   keepAlive,
+  pendingWork,
   FINISHED_MAX,
 };

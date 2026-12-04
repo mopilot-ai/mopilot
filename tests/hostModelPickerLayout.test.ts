@@ -104,7 +104,7 @@ test('the chip is the same as This Mac: the mark, the model with its version, th
   setup([CLAUDE()]);
   const m = await mount(h(HostModelPicker, { threadId: null, hostId: 'box' }));
   try {
-    // the default resolves to Opus 5.5 (the Host's description says so), and the effort the Host reports none for resolves as on This Mac (High)
+    // the default resolves to Opus 5.5 (the Host's description says so), and the effort the Host reports none for resolves by the Host's own rule (High)
     assert.equal(chip().querySelector('.harness-icon')!.getAttribute('data-h'), 'claude');
     assert.equal(chip().querySelector('.model-name')!.textContent, 'Opus 5.5');
     assert.equal(chip().querySelector('.model-effort')!.textContent, 'High');
@@ -125,14 +125,18 @@ test('one layout for every selection: the effort is always named, the head is on
   const m = await mount(h(HostModelPicker, { threadId: null, hostId: 'box' }));
   try {
     await click(chip());
-    assert.equal($('.effort-name').textContent, 'High');
-    assert.ok($('.effort-knob'), 'the level is marked: there is no unset state');
-    assert.equal($('.effort-model-text').textContent!.trim(), 'Claude Code · Opus 5.5');
-    assert.equal($('.effort-model-text').getAttribute('title'), 'Claude Code · Opus 5.5');
+    // the bar's thumb names the level: a machine's model always runs at one (the Host's rule where it reports none: High)
+    assert.equal($('.effort-thumb').textContent, 'High');
+    assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'High');
+    assert.equal($('.effort-name'), null, 'the head names the model only');
+    // the head is one line: the title button holds the model line, with its whole text as the tooltip
+    assert.equal($('.effort-title > .effort-model-text').textContent!.trim(), 'Claude Code · Opus 5.5');
+    assert.equal($('.effort-title > .effort-model-text').getAttribute('title'), 'Claude Code · Opus 5.5');
+    assert.equal($$('.effort-head .effort-icon-btn').length, 0, 'no side slots without a Fast button');
     assert.doesNotMatch(document.body.textContent!, /Runs on/);
     assert.doesNotMatch(document.body.textContent!, /Applies from the next message/);
-    // reset goes to the model's own default, which the Host does not report: the level This Mac would show (High)
-    await click($('button[aria-label="Reset to default"]'));
+    // nothing resets the effort, and the level the Host does not report (the shared Host fallback) is the new chat's pick
+    assert.equal($('button[aria-label="Reset to default"]'), null);
     assert.equal(state.newChatHost.selection.model, 'default');
     assert.equal(state.newChatHost.selection.effort, 'high');
   } finally {

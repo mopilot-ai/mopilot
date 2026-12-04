@@ -2,7 +2,7 @@
 // done with how it ended. A chat note (meta.notes), so the window, the Chrome side panel and a phone's history show it on every harness with
 // no window open; paired phones following the chat live get the same item at once by its id (chromePanelPhones.cjs). A hold the app
 // forgot (it restarted) is marked done at startup, so no phone keeps asking for a sign-in nobody waits for.
-const { isMomoMeta } = require('../../../shared/momoChat.mjs');
+const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
 
 /** Listeners for each item as it changes: (chatId, item) => void (the paired phones' feed). */
 const listeners = new Set();
@@ -68,7 +68,7 @@ function settleStale(
   let n = 0;
   for (const [chatId, record] of chats?.records ?? []) {
     // MoMo's chats never hand a browser over to the user
-    if (isMomoMeta(record?.meta)) continue;
+    if (isOwnChatMeta(record?.meta)) continue;
     for (const note of record?.meta?.notes ?? []) {
       if (note.kind !== 'handoff' || note.done) continue;
       if (noteHandoff(chats, chatId, note.id, { site: note.site, reason: note.reason, since: note.at }, 'gone')) n++;

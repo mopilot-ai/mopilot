@@ -1,6 +1,8 @@
 // What a machine's agents are ready for, from the harnesses its Host reports: the menu offers the agents that are ready and says why the others are not, so one agent signed out never hides the machine.
 import { machineModels } from './models.mjs';
 import { loginsOf } from './logins.mjs';
+import { HOST_PERMISSIONS } from './permissions.mjs';
+/** A permission anchor as the composer and the Host policy name it. @typedef {'read-only' | 'default' | 'auto-review' | 'full-access'} PermissionMode */
 
 export { loginsOf };
 import { ACP_CATALOG } from '../harnessCatalog.mjs';
@@ -39,8 +41,8 @@ const signInLine = (methods, machine) => {
 
 /**
  * Each reported agent as 'ready' (installed and signed in), 'signin' (installed, signed out) or 'missing', with the line that says why it is not ready.
- * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, account?: { name?: string, email?: string, plan?: string }, acp?: unknown }[]} harnesses @param {string} machine the machine's name
- * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, models?: import('./models.mjs').MachineModel[] }[]}
+ * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, permissions?: string[], logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, account?: { name?: string, email?: string, plan?: string }, acp?: unknown }[]} harnesses @param {string} machine the machine's name
+ * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, permissions?: PermissionMode[], models?: import('./models.mjs').MachineModel[] }[]}
  */
 export function agentsOf(harnesses, machine) {
   return harnesses.map((h) => {
@@ -56,6 +58,8 @@ export function agentsOf(harnesses, machine) {
           ? signedOutWhy(h.reason, machine, agentLabel(h.id)) ||
             (h.checking === true ? `Checking on ${machine}…` : signInLine(h.signIn, machine))
           : `Not installed on ${machine}`;
+    // the permission anchors it advertises, only ones the composer knows
+    const advertised = new Set(Array.isArray(h.permissions) ? h.permissions : []);
     // `lent`: ready only because this Mac lends it a key or a lease with each message, so a run there needs this Mac online
     return {
       id: h.id,
@@ -71,8 +75,10 @@ export function agentsOf(harnesses, machine) {
       ...(h.using ? { using: h.using } : {}),
       ...(h.sources ? { sources: h.sources } : {}),
       ...(typeof h.loginsSupported === 'boolean' ? { loginsSupported: h.loginsSupported } : {}),
-      // the Host takes `plan` for this agent through `chat.permit` (a Host without it says nothing, and Plan stays off for the chat)
-      ...(h.planMode === true || modesOf(h.acp).plan ? { planMode: true } : {}),
+      // the Host takes `plan` for this agent through `chat.permit` (a Host without it says nothing, and Plan stays off for the chat); a plan that is only a setting is not one `chat.permit` enters
+      ...(h.planMode === true || modesOf({ modes: /** @type {any} */ (h.acp)?.modes }).plan ? { planMode: true } : {}),
+      // the permission anchors the Host can set on this agent's own modes (a Host without them says nothing, and the chat keeps the locked chip)
+      ...(HOST_PERMISSIONS.some((p) => advertised.has(p)) ? { permissions: HOST_PERMISSIONS.filter((p) => advertised.has(p)) } : {}),
       // which login the agent runs on there, as its CLI records it (a name and a plan, never a token); an older Host says none
       ...accountOf(h.account ?? h.loginAccount),
     };

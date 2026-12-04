@@ -136,11 +136,14 @@ function claudeBindings() {
   });
 }
 
+/** The basic harnesses whose chats restart from an earlier message in place of a rewind. */
+const RESTARTS = new Set(['opencode', 'antigravity']);
+
 const has = (list, ...names) => names.some((n) => list.some((c) => c === n || c === `/${n}`));
 
 /**
  * A basic harness over ACP: what its modes, config options and command catalog declare.
- * @param {{ audio?: boolean, modes?: any, configOptions?: any[], commands?: any[] | null, plan?: { mode?: string, configOption?: string, value?: unknown } | null, agentModes?: string[] | null } | null | undefined} acp the session's SessionState.acp plus the quirks' plan marker and agent modes
+ * @param {{ audio?: boolean, steering?: boolean, modes?: any, configOptions?: any[], commands?: any[] | null, plan?: { mode?: string, configOption?: string, value?: unknown } | null, agentModes?: string[] | null } | null | undefined} acp the session's SessionState.acp plus the quirks' plan marker, agent modes and steering extension
  * @param {string} [kind] the chat's harness kind: Claude Code or Codex on a machine is `acp:host-claude` or `acp:host-codex`, whose goal the machine's agent runs (`chat.goal`)
  */
 function acpBindings(acp, kind) {
@@ -148,7 +151,7 @@ function acpBindings(acp, kind) {
   const opts = acp?.configOptions ?? [];
   const cat = (c) => opts.some((o) => o.category === c);
   return all({
-    goal: hostFamilyOfHarness(parseKind(kind)?.basic ?? '') ? rpc('chat.goal') : has(cmds, 'goal') ? pass('/goal {args}') : none(),
+    goal: hostFamilyOfHarness(parseKind(kind)?.basic ?? '') ? rpc('chat.goal') : has(cmds, 'goal') ? pass('/goal {args}') : sage('goal'),
     review: has(cmds, 'review') ? pass('/review {args}') : none(),
     compact: has(cmds, 'compact', 'compress') ? pass(`/${has(cmds, 'compact') ? 'compact' : 'compress'} {args}`) : none(),
     init: has(cmds, 'init') ? pass('/init') : none(),
@@ -171,8 +174,13 @@ function acpBindings(acp, kind) {
     // MoPilot's own link instead: Mobile Remote's relay reaches every chat of a paired phone (electron/remote/*), so an ACP
     // chat is remote-controlled through it, not through a session URL its harness lacks
     remoteControl: sage('remoteControl'),
-    // ACP has no way into a running prompt (a chat on a machine steers by its Host's agent: machineBindings)
-    steer: none('harness.noSteer'),
+    // its agent's own steering extension (opencode's _session/steering) takes a message into the running prompt; other
+    // ACP harnesses have no way in (a chat on a machine steers by its Host's agent: machineBindings)
+    steer: acp?.steering ? rpc('chat.send followUp: steer') : none('harness.noSteer'),
+    // these two have no rewind of their own: editing a message restarts a new session of theirs from the earlier turns (session/switchRestart.cjs)
+    rewind: RESTARTS.has(parseKind(kind)?.basic ?? '') ? sage('restartFromHere') : none(),
+    // and branching from a message is a new chat that starts from the turns before it (src/session/harness/adapters/restartSemantics.ts)
+    fork: RESTARTS.has(parseKind(kind)?.basic ?? '') ? sage('restartFromHere') : none(),
     ...SHARED,
   });
 }

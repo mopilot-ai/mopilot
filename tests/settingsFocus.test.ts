@@ -1,7 +1,7 @@
 // Settings search lands on the setting: the row a hit names is found by title, scrolled to and flashed once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { focusSettingRow, matchRow, FOUND_CLASS } from '../src/lib/settingsFocus.ts';
+import { focusMachineRow, focusSettingRow, matchRow, windowFocusEnv, FOUND_CLASS } from '../src/lib/settingsFocus.ts';
 
 test('a word names the row whose title it is, without the ": detail" a keyword adds', () => {
   const titles = ['Default permissions', 'Follow-up behavior', 'Models Codex'];
@@ -86,4 +86,50 @@ test('leaving the page stops the search and clears the mark', () => {
   const stop2 = focusSettingRow(r2.scope, 'Follow-up behavior', r2.env);
   stop2();
   assert.equal(r2.log.at(-1), `remove:${FOUND_CLASS}`);
+});
+
+test('a machine is found by its id, whatever characters it holds, and flashed once its row is drawn', () => {
+  const log: string[] = [];
+  const row = (id: string) => ({
+    getAttribute: (_name: string) => id,
+    scrollIntoView: () => log.push(`scroll:${id}`),
+    classList: { add: () => log.push('add'), remove: () => log.push('remove') },
+  });
+  let drawn = [row('ssh:other')];
+  const frames: (() => void)[] = [];
+  const env = {
+    frame: (run: () => void) => frames.push(run),
+    cancelFrame: () => undefined,
+    later: () => 1,
+    cancelLater: () => undefined,
+  };
+  const cancel = focusMachineRow({ querySelectorAll: () => drawn }, 'ssh:me@"box"', env);
+  assert.deepEqual(log, []);
+  drawn = [row('ssh:other'), row('ssh:me@"box"')];
+  frames.shift()!();
+  assert.deepEqual(log, ['scroll:ssh:me@"box"', 'add']);
+  cancel();
+  assert.deepEqual(log.at(-1), 'remove');
+});
+
+test("the window's own frames and timers run what they are given, and cancel it", async () => {
+  const seen: string[] = [];
+  const g = globalThis as Record<string, any>;
+  const before = [g.window, g.requestAnimationFrame, g.cancelAnimationFrame];
+  g.window = { setTimeout, clearTimeout };
+  g.requestAnimationFrame = (run: () => void) => (run(), 3);
+  g.cancelAnimationFrame = (id: number) => seen.push(`cancel:${id}`);
+  try {
+    assert.equal(
+      windowFocusEnv.frame(() => seen.push('frame')),
+      3,
+    );
+    windowFocusEnv.cancelFrame(3);
+    await new Promise<void>((done) => windowFocusEnv.later(done, 1));
+    windowFocusEnv.cancelLater(windowFocusEnv.later(() => seen.push('late'), 1));
+    await new Promise((done) => setTimeout(done, 5));
+    assert.deepEqual(seen, ['frame', 'cancel:3']);
+  } finally {
+    [g.window, g.requestAnimationFrame, g.cancelAnimationFrame] = before;
+  }
 });

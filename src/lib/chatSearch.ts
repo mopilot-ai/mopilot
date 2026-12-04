@@ -1,7 +1,8 @@
 // The Cmd+K chat list: one result list from every place a chat can be found. Pure, so the merge
 // is tested without the app (tests/chatSearch.test.ts).
 import { byActivity } from './chatActivity';
-import { isMomoChat, type MomoChats } from './momoChats';
+import { isOwnChat, type BotChats } from './botChats';
+import type { MomoChats } from './momoChats';
 
 export interface Searchable {
   id: string;
@@ -19,6 +20,8 @@ export interface SearchIdentity<T extends Searchable> {
   excluded?: (id: string) => boolean;
   /** MoMo's chats, which no search or picker offers (lib/momoChats.ts) */
   momoChats?: MomoChats;
+  /** the bots' chats, which no search or picker offers (lib/botChats.ts) */
+  botChats?: BotChats;
 }
 
 /** Later-session aliases are hidden when ownership is ambiguous, rather than guessed. */
@@ -34,7 +37,7 @@ export function chatSearchOwners(segments: SearchIdentity<Searchable>['segments'
 }
 
 const allowed = <T extends Searchable>(t: T, s: SearchIdentity<T>) =>
-  !t.ephemeral && !t.parentThreadId && !s.archived?.[t.id] && !s.excluded?.(t.id) && !isMomoChat(s.momoChats, t.id);
+  !t.ephemeral && !t.parentThreadId && !s.archived?.[t.id] && !s.excluded?.(t.id) && !isOwnChat(s.momoChats, s.botChats, t.id);
 
 /** Recheck a rendered selection against current ownership and an actual current/cached canonical row. */
 export function canSelectChatSearch<T extends Searchable>(id: string, s: SearchIdentity<T>, returned: readonly T[]): boolean {

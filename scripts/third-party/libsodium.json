@@ -1,0 +1,5 @@
+{
+  "direct": [],
+  "runtimeRoots": [],
+  "notices": [{ "title": "libsodium (compiled into sodium-native)", "path": "docs/licenses/libsodium-LICENSE.txt" }]
+}

@@ -264,3 +264,16 @@ test('the momo command opens MoMo only while it is allowed', async () => {
   assert.deepEqual(state.route, { name: 'momo', tab: 'chat', chatId: 'mc1' });
   await unmount();
 });
+
+// the shell fixture here has room under the file-size ceiling that tests/appShell.test.ts has not
+test('the connections-link command holds a link for ConnectionLinks.tsx; a bad message holds nothing', async () => {
+  const { pendingConnectionLink, takeConnectionLink } = await import('../src/lib/connectionLink.ts');
+  reset({ route: { name: 'home' } });
+  await mount();
+  await cmd('connections-link', 7);
+  assert.equal(pendingConnectionLink(), null);
+  await cmd('connections-link', { kind: 'tab', tab: 'ssh' });
+  assert.deepEqual(pendingConnectionLink(), { kind: 'tab', tab: 'ssh' });
+  takeConnectionLink();
+  await unmount();
+});

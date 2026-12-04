@@ -276,7 +276,11 @@ test('a Mac Host tells a locked keychain apart from never signed in, asking `sec
 test('status: Codex and Claude Code that can run list their models; both take a lent key and run signed out with one', async () => {
   const o = (keyed: boolean) => ({
     codex: { models: async () => ['gpt'] },
-    sessions: { modelsOf: (id: string) => [`${id}-model`] },
+    sessions: {
+      modelsOf: (id: string) => [`${id}-model`],
+      // the anchors the Host can set on the agent's own modes (host/src/sessions.mjs)
+      permissionAnchorsOf: (id: string) => (id === 'opencode' ? ['default', 'read-only', 'full-access'] : []),
+    },
     leases: { has: () => keyed },
     // a Mac signed in to Claude Code must not leak its own login record into the answer: the CLI's folder is an empty one
     env: { HOME: mk('no-claude-login') },
@@ -345,7 +349,11 @@ test('status: Codex and Claude Code that can run list their models; both take a 
     takesKey: true,
     models: ['dsh-model'],
   });
-  assert.deepEqual(await reportedHarness(h('opencode', true, true), o(true)), { ...h('opencode', true, true), models: ['opencode-model'] });
+  assert.deepEqual(await reportedHarness(h('opencode', true, true), o(true)), {
+    ...h('opencode', true, true),
+    models: ['opencode-model'],
+    permissions: ['default', 'read-only', 'full-access'],
+  });
 });
 
 test('ACP model discovery is restricted to installed agents with their own login or lent credentials', async () => {

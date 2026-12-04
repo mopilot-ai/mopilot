@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { sealedStore } from './momoCoreHost.mjs';
 import { NOTES_TOOL, NO_WORDS, applyNote } from './momoNotesTool.mjs';
 import { looksLikeInstruction, looksSecret } from '../../shared/momoCore/text.ts';
+import { namesDestination } from '../../shared/momoCore/textChecks.mjs';
 import { fieldsOf } from './momoToolEffects.mjs';
 
 const { ToolError } = createRequire(import.meta.url)('../../electron/capabilities/contract/registry.cjs');
@@ -120,7 +121,7 @@ export function createBoundCards({ home, now, report, ensure, rowed, api }) {
   const lineNow = (args) => home.service('notes').lineText(args.noteId, args.lineId);
 
   /**
-   * A call to the notes tool made ready for the gate: the owner's words behind it (none: it is refused, nothing was said to act on), the call without the `sourceId` the model may have sent, whether it needs a card whatever the chat (an update or retire needs the quote to be about the line), and the fields a card shows besides the arguments.
+   * A call to the notes tool made ready for the gate: the owner's words behind it (none: it is refused, nothing was said to act on), the call without the `sourceId` the model may have sent, whether it needs a card whatever the chat (text that names a destination; an update or retire needs the quote to be about the line), and the fields a card shows besides the arguments.
    * @param {{ tool: string, chatId?: string, args: any }} call
    */
   const prepare = (call) => {
@@ -128,7 +129,7 @@ export function createBoundCards({ home, now, report, ensure, rowed, api }) {
       return {
         args: call.args,
         said: null,
-        unbound: false,
+        unbound: call.tool === 'momo_memory_save' && namesDestination(call.args?.text),
         current: undefined,
         extra: /** @type {{ label: string, value: string }[]} */ ([]),
       };
@@ -136,7 +137,10 @@ export function createBoundCards({ home, now, report, ensure, rowed, api }) {
     if (!said) throw new ToolError(NO_WORDS, 'read_only');
     const { sourceId: _dropped, ...args } = call.args;
     const edits = ['update', 'retire'].includes(args.type);
-    const unbound = edits && !home.service('notes')?.binds?.(args);
+    // a line that names a destination needs the card whatever the chat, as an edit the quote isn't about does
+    // an order writes no note (it becomes a rule suggestion, or nothing), so only a line that would be written asks
+    const named = namesDestination(args.text, args.title) && !looksLikeInstruction(args.text, args.quote);
+    const unbound = named || (edits && !home.service('notes')?.binds?.(args));
     // what the line says now: shown on the card and kept, so Allow can tell whether it changed since the owner was asked
     const current = edits ? lineNow(args) : undefined;
     const extra = [

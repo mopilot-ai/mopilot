@@ -49,7 +49,7 @@ function service(o: any = {}) {
     instances: () => [],
     prefs: () => ({}),
     // goose's build and plan are its own modes (#1875)
-    acpQuirks: (kind: string) => (kind === 'acp:goose' ? { agentModes: ['build', 'plan'] } : null),
+    acpQuirks: o.acpQuirks ?? ((kind: string) => (kind === 'acp:goose' ? { agentModes: ['build', 'plan'] } : null)),
   });
 }
 
@@ -95,6 +95,14 @@ test('a basic harness: its admission catalog stands in for the session, its imag
   assert.deepEqual(r.works, { chat: true, images: true, tools: true, toolsOff: null, toolsOffCode: null });
   // a mode config option counts, as the composer's permission menu reads it
   assert.equal(r.caps.permissions.state, 'native');
+  // its agent's steering extension, when its quirks declare one, is the composer's steer capability
+  assert.equal(r.caps.steer.state, 'absent');
+  const steering = await harnessCaps(
+    service({ acpQuirks: (kind: string) => (kind === 'acp:opencode' ? { steering: true } : null) }),
+    'acp:opencode',
+    admitted('opencode', entry),
+  );
+  assert.equal(steering.caps.steer.state, 'native');
   // a harness whose modes are all the agent's own has no permission modes (#1875)
   const own = await harnessCaps(service(), 'acp:goose', admitted('goose', entry));
   assert.equal(own.caps.permissions.state, 'absent');

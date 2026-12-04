@@ -9,6 +9,7 @@ export * from '../../shared/claudeGoals.mjs';
 /** Status shown in the goal bar: a goal stopped at the round limit is paused like any other. */
 export function claudeGoalStatusText(goal: ChatGoal): string {
   if (goal.status === 'budgetLimited' || goal.status === 'paused') return 'Paused';
+  if (goal.status === 'blocked') return 'Blocked';
   if (goal.status === 'stopped') return 'Stopped';
   if (goal.status === 'complete') return 'Complete';
   if (goal.status === 'usageLimited') return 'Usage limit reached';

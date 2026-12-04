@@ -1,6 +1,6 @@
 // Keeps a chat at its newest message on open, pins a sent message under the nav bar like Claude for iOS (the reply grows below it and the view stays still, with a down-arrow once the reply passes the fold), and leaves a reader who scrolled up where they are.
 import { type ComponentRef, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Keyboard, type ScrollView } from 'react-native';
+import { Keyboard, type ScrollView } from 'react-native';
 import { nativeGate } from '../presentation/nativeGate';
 import { perf } from '../perfLog';
 import { type AwayStore, createAwayStore } from './awayStore';
@@ -25,6 +25,8 @@ import {
   wentUp,
 } from './followMath';
 export * from './followMath';
+import { useBackgroundGone } from './useBackgroundGone';
+import { useOpenHold } from './useOpenHold';
 import { useReducedMotion } from 'react-native-reanimated';
 import { launchRise } from '../sendOrigin';
 import { useRoomView } from './useRoomView';
@@ -70,6 +72,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
   const lastStart = useRef(1);
   const restingAtDrag = useRef(0);
   const rest = useRef(onRest);
+  const hold = useOpenHold();
   rest.current = onRest;
   const last = useRef<Report | null>(null);
   // whether the jump arrow shows is kept outside this screen's render (a scroll report must not draw the chat): only the arrow subscribes (`awayStore`)
@@ -160,12 +163,13 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     void reset;
     last.current = null;
     forget();
+    hold.reset();
     touching.current = false;
     fingers.current = 0;
     moving.current = false;
     room(undefined);
     follow(true);
-  }, [reset, follow, room, touching, forget]);
+  }, [reset, follow, room, touching, forget, hold]);
   // Every scroll the chat asks of the list is counted by its reason, and so is a move that no call and no finger made: counts only, and only while the performance log is on (Settings > About) (#5686)
   const calledAt = useRef(0);
   const scrolled = (why: string) => {
@@ -236,16 +240,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
   };
   const gone = useRef(goneAway);
   gone.current = goneAway;
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'background') gone.current();
-    });
-    return () => {
-      sub.remove();
-      if (glideTimer.current) clearTimeout(glideTimer.current);
-      if (touchTimer.current) clearTimeout(touchTimer.current);
-    };
-  }, []);
+  useBackgroundGone(gone, [glideTimer, touchTimer]);
   // a pinned chat is "away" while the reply runs past the fold, and not once it fits or the reader scrolled down to it; the viewport must show content: past the end, back to the end of what is drawn; `shrunk`: the content just got shorter, which no finger did, so not even a bounce's worth of blank is left
   const clamp = (shrunk = false) => {
     // the pin waiting for the room under it (a view that grew before the room did) is a place the content is about to reach
@@ -276,6 +271,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     pinLive();
     const shrunk = height !== undefined && height < size.current.content;
     if (height !== undefined) size.current.content = height;
+    hold.grew();
     publish();
     seedWindow();
     clamp(shrunk);
@@ -351,6 +347,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
     },
     /** What the arrow subscribes to: the same answer, as a store, so a scroll report draws the arrow and not the chat. */
     awayStore: away,
+    hold,
     /** Room kept under a pinned message (the content's minimum height), so it can reach the top of a short chat. */
     reserve,
     /** A send's pin is live: the rows around the message must not move it, so the list does not anchor to the row being read until it ends. */
@@ -392,6 +389,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
       // while a finger is down the chat does not scroll the view; a lift with speed leaves the view to its momentum until it stops, a lift without catches up at once
       onScrollBeginDrag: () => {
         disarm();
+        hold.touched();
         touching.current = true;
         moving.current = true;
         dragSeq.current = touchSeq.current;
@@ -413,6 +411,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
       // a finger down, even one that does not move, holds the view. Only the fingers that began on the list count (`changedTouches`, not `touches`, which lists every finger on the screen, the composer's too), so a finger put down on a glide stays counted when the glide ends
       onTouchStart: (event?: Touched) => {
         disarm();
+        hold.touched();
         touching.current = true;
         touchSeq.current += 1;
         lastStart.current = event?.nativeEvent?.changedTouches?.length ?? 1;
@@ -465,7 +464,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
             scrollPending.current = false;
           }
           measure();
-        } else if (wentUp(last.current, now) && now.y < here.content - here.view - 1) {
+        } else if (wentUp(last.current, now) && !hold.holding() && now.y < here.content - here.view - 1) {
           // any move up leaves the end, with a finger or without one (a screen reader's scroll, the status bar, a scroll bar), however near the end it started: a bounce back from past the end is not "up". Coming back is the reader's own, at rest (see `rested`), or the arrow.
           follow(false);
           setAway(!atEnd(here));
@@ -480,6 +479,7 @@ export function useFollowEnd(reset: string, waiting = '', onRest?: () => void) {
           if (now.content >= last.current.content && now.view === last.current.view && Date.now() - echo.at.current > PIN_ECHO) disarm();
         }
         last.current = now;
+        if (hold.holding() && following.current && !atEnd(here)) toEnd(true, false, 'open'); // the opening is still laying out: the end is asked for again
       },
       onContentSizeChange: (_w?: number, h?: number) => grown(h),
       // the keyboard shrinks the view: the end stays in sight, or a pinned message keeps its room

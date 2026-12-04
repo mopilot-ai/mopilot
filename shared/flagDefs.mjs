@@ -65,6 +65,51 @@ export const FLAG_DEFS = Object.freeze(
       "the tools a page publishes for agents (WebMCP, #3571 G6): the page API in the built-in browser's pages, and browser_page_tools / browser_page_tool (chrome_* in the user's Chrome) on every harness",
     ),
     {
+      key: 'chat.replyToMessage',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'Reply on a message: hovering a message offers Reply, which quotes it into the composer, and a quote in a sent message jumps to what it quotes',
+    },
+    {
+      key: 'shared.fallback.chain',
+      default: false,
+      owner: 'harness',
+      remove: '2027-04-30',
+      mode: 'toggle',
+      description:
+        'the fallback order (#6151, Settings → General): a chat whose agent is out of usage, overloaded, signed out, will not start or lost its model goes on along the order the user saved, and goes back once the first choice recovers. Off, only the usage-limit switches run',
+    },
+    {
+      key: 'molly',
+      default: false,
+      owner: 'molly',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'Bots (designs/molly): named bot chats that keep items, start worker chats, wait on schedules and remember what they learn. While off, nothing of it runs, opens a database, lists a tool or shows UI',
+    },
+    {
+      key: 'molly.asks',
+      default: false,
+      owner: 'molly',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        "Bots take requests from GitHub and Linear (designs/molly B6): the owner's notifications and Linear comments are read from this computer with their own sign-ins, and a request passes the bot's Who can ask in code. Off, no source is read; requires `molly`",
+    },
+    {
+      key: 'molly.slack',
+      default: false,
+      owner: 'molly',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'Bots take requests from Slack (designs/molly B7): each bot is its own Slack app connected from this computer over Socket Mode with the tokens the owner pasted. Off, no Slack connection opens; requires `molly`',
+    },
+    {
       key: 'superagent',
       default: false,
       owner: 'superagent',
@@ -169,6 +214,10 @@ export const FLAG_DEFS = Object.freeze(
       'shared.prewarm',
       "a new chat's harness process (and its session where that writes nothing visible) starts while its composer is open",
     ),
+    kill(
+      'harness.opencode.native',
+      "opencode 2.x chats run on MoPilot's own `opencode serve` per chat (electron/harness/opencode/native): real rewind with file restore, branch, the turn's changes and its to-do plan; off, or when the server doesn't start, they run over ACP",
+    ),
     kill('momo.enabled', 'MoMo (#2139): a kill switch only; MoMo exists just for accounts the server invited (electron/momo/access.cjs)'),
     {
       key: 'momo.outputs',
@@ -261,6 +310,15 @@ export const FLAG_DEFS = Object.freeze(
         "A phone's own enrollment with a Host, introduced by this Mac (Remote Run P2, #2709): machines.enroll, machines.forget and the Mac's switch; on since the real-iPhone S3 run passed (2026-11-16); off, a phone reaches a machine only through this Mac",
     },
     {
+      key: 'remote.folderPicker',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        "A paired phone may browse folders under this Mac's home folder and start a chat in one (folders.list; never a hidden folder or the Library); off, the phone picks a saved project",
+    },
+    {
       key: 'host.phoneChat',
       default: true,
       owner: 'host',
@@ -290,6 +348,32 @@ export const FLAG_DEFS = Object.freeze(
       mode: 'toggle',
       description:
         'Cloud machines (Remote Run track C): New cloud machine, the Cloud group and the machine page section; off, none of it is shown and no provider is called',
+    },
+    {
+      key: 'sessions.headroomHold',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'New linked sessions wait while their harness has under a tenth of its usage left, with the reason on their card, and start once it has room (electron/session/orchestration/headroom.cjs)',
+    },
+    {
+      key: 'chat.approvalTarget',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'An approval card says where its action runs, "<computer> · <folder>" under the command: on the Mac\'s docked card, and on the cards this Mac sends a paired phone',
+    },
+    {
+      key: 'ui.emptyHints',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description: 'With no chat yet, the new-chat page says the next step under its composer: type a task, or connect a phone',
     },
     {
       key: 'cli.enabled',

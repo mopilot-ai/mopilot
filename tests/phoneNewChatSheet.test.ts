@@ -38,9 +38,9 @@ async function mount(handler: (m: string, p: any) => unknown = () => undefined, 
 }
 const capsule = (host: HTMLElement) => host.querySelector('button[aria-label="New session"]') as HTMLButtonElement | null;
 
-test('the capsule is on the chat list where a chat can be started, and nowhere else', async () => {
+test('the floating pill is on the Chats home from the first frame, whatever the connection, and not on the Settings sheet', async () => {
   const bare = await mount();
-  assert.equal(capsule(bare.host), null, 'no media, no new chats');
+  assert.ok(capsule(bare.host), 'no media: still there, its sheet says why');
   const v = await mount(undefined, { media: fakeMedia().media });
   assert.ok(capsule(v.host));
   assert.match(capsule(v.host)!.textContent!, /New session/);
@@ -49,7 +49,102 @@ test('the capsule is on the chat list where a chat can be started, and nowhere e
   await click('Close');
   assert.ok(capsule(v.host));
   await v.change({ phase: 'offline', generation: 2, selectedPair: null });
-  assert.equal(capsule(v.host), null, 'a chat cannot be started while the computer is away');
+  assert.ok(capsule(v.host), 'away from the computer it stays');
+  // signed in but the list is still loading, or the account has no Mobile Remote: no late appearance, and none where nothing can start
+  const loading = await mount(undefined, { media: fakeMedia().media }, { ...online, phase: 'loading', pairs: [], selectedPair: null });
+  assert.ok(capsule(loading.host), 'present while the app is still loading: it does not appear late and shift the list');
+  const out = await mount(
+    undefined,
+    { media: fakeMedia().media },
+    { phase: 'signedOut', generation: 1, user: null, pairs: [], selectedPair: null },
+  );
+  assert.equal(capsule(out.host), null, 'signed out');
+});
+
+test('the connection dropping while Start is in flight leaves the waiting page alone, with no Starting page over it', async () => {
+  const v = await mount((m) => (m === 'chat.start' ? new Promise(() => {}) : undefined), { media: fakeMedia().media });
+  await click('New session');
+  await inputText('Describe a task or ask a question', 'Fix it');
+  await click('Start chat');
+  assert.ok(v.host.querySelector('[data-screen^="starting:"]'));
+  await v.change({ phase: 'offline', generation: 2, reconnect: { attempt: 2, nextAt: 1 } });
+  assert.equal(v.host.querySelector('[data-screen^="starting:"]'), null);
+  assert.match(waitingPage(v.host), /offline/);
+});
+
+const connecting = { ...online, phase: 'offline', reconnect: { attempt: 0, nextAt: null } };
+/** Press a button of the New chat sheet itself: the Chats home under it can carry a button of the same name. */
+const sheetClick = async (host: HTMLElement, label: string) => {
+  const button = [...host.querySelectorAll('[data-screen="newChat"] button')].find((b) => b.textContent === label) as HTMLElement;
+  assert.ok(button, `sheet button ${label}`);
+  await act(async () => button.click());
+  await flush();
+};
+const waitingPage = (host: HTMLElement) => host.querySelector('[data-screen="newChat"]')?.textContent ?? '';
+
+test('a tap while the app is still connecting opens New chat waiting, and it turns into New chat when the connection is ready', async () => {
+  const v = await mount(undefined, { media: fakeMedia().media }, connecting);
+  assert.ok(capsule(v.host), 'the pill is there during the first connection');
+  await click('New session');
+  assert.match(waitingPage(v.host), /Connecting to your computer…/);
+  assert.equal(v.host.querySelector('input[placeholder="Describe a task or ask a question"]'), null, 'not usable yet');
+  await v.change({ phase: 'online', reconnect: null, generation: 2 });
+  assert.ok(v.host.querySelector('input[placeholder="Describe a task or ask a question"]'), 'the same sheet is now the real New chat');
+  assert.doesNotMatch(waitingPage(v.host), /Connecting to your computer…/);
+  await click('Back');
+  assert.ok(capsule(v.host));
+});
+
+test('a chat that cannot start says the real cause and offers the fix in the sheet', async () => {
+  const media = { media: fakeMedia().media };
+  // paired but never connected: Connect
+  const idle = await mount(undefined, media, { ...online, phase: 'ready' });
+  const connectedIdle: string[] = [];
+  idle.s.runtime.connect = async (id: string) => void connectedIdle.push(id);
+  await click('New session');
+  assert.match(waitingPage(idle.host), /Studio Mac is paired but not connected\./);
+  assert.deepEqual(connectedIdle, [], 'nothing connects by itself');
+  await sheetClick(idle.host, 'Connect');
+  assert.deepEqual(connectedIdle, ['p'], 'Connect connects the paired computer from the sheet');
+  // the computer is away: Try again and Computers
+  const connected: string[] = [];
+  const off = await mount(undefined, media, { ...online, phase: 'offline', reconnect: { attempt: 2, nextAt: 1 } });
+  off.s.runtime.connect = async (id: string) => void connected.push(id);
+  await click('New session');
+  assert.match(waitingPage(off.host), /Studio Mac is offline\./);
+  await sheetClick(off.host, 'Try again');
+  assert.deepEqual(connected, ['p']);
+  // a connect that fails says so on the sheet itself
+  off.s.runtime.connect = async () => {
+    throw new Error('Relay unreachable');
+  };
+  await sheetClick(off.host, 'Try again');
+  assert.match(waitingPage(off.host), /Relay unreachable/);
+  await sheetClick(off.host, 'Computers');
+  assert.ok(off.host.querySelector('[data-screen="settings"]'), 'Computers opens Settings');
+  // nothing paired: Pair a computer closes the sheet and opens pairing
+  const none = await mount(undefined, media, {
+    ...online,
+    phase: 'offline',
+    pairs: [],
+    selectedPair: null,
+    reconnect: { attempt: 2, nextAt: 1 },
+  });
+  await click('New session');
+  assert.match(waitingPage(none.host), /No computer is paired yet/);
+  await click('Pair a computer');
+  assert.equal(none.host.querySelector('[data-screen="newChat"]'), null, 'the sheet is closed');
+  // a failed connection says what the app said
+  const bad = await mount(undefined, media, { ...online, phase: 'error', error: 'The relay refused this phone.' });
+  await click('New session');
+  assert.match(waitingPage(bad.host), /The relay refused this phone\./);
+  assert.ok([...bad.host.querySelectorAll('button')].some((b) => b.textContent === 'Try again'));
+  await click('Back');
+  assert.ok(capsule(bad.host), 'Back returns to the home');
+  // connected but this phone has no media: the sheet says so and offers nothing it cannot do
+  const bare = await mount();
+  await click('New session');
+  assert.match(waitingPage(bare.host), /not available on this phone/);
 });
 
 test('the capsule opens the sheet, whose project, chips and composer start the chat, and Cancel returns to the list', async () => {

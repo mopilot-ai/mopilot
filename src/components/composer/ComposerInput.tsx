@@ -18,7 +18,7 @@ import { imeComposing } from '../../lib/focus';
 import { readEditor, caretOffset, placeCaret, selectedText } from '../../lib/composerEditorDocument';
 import type { slashCommandPresentation } from '../../lib/composerSkills';
 import { editComposerList, restoreComposerLists, startComposerList } from '../../lib/composerLists';
-import { clearComposerBoundaries, pasteComposerBlocks } from '../../lib/composerBlockEdit';
+import { clearComposerBoundaries, holdTrailingNewline, pasteComposerBlocks } from '../../lib/composerBlockEdit';
 
 export type ComposerInputElement = HTMLDivElement & {
   value: string;
@@ -216,6 +216,7 @@ export function ComposerInput({
     }
     el.append(referenceFragment(value.slice(at)));
     restoreComposerLists(el);
+    holdTrailingNewline(el, value);
     rendered.current = signature;
     setIconHosts(hosts);
     const asked = pendingCaret.current?.text === value ? pendingCaret.current.position : null;
@@ -248,7 +249,10 @@ export function ComposerInput({
       nextSkills.map((a) => [a.path, a.displayName ?? a.name, a.textOffset]),
       ++editRevision.current,
     ]);
-    onChange(next.text, nextAttachments, caretOffset(el));
+    const caret = caretOffset(el);
+    // an edit in the browser drew no render of ours: a newline it left at the end is held again here
+    holdTrailingNewline(el, next.text);
+    onChange(next.text, nextAttachments, caret);
   };
 
   return (

@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "host/src/sessions.mjs": {
+      "maxLines": 515,
+      "reason": "The Host's composition root already owns the chat families, queue persistence and the chat runtime seam. The ACP permission translation (an anchor to the agent's own mode, opening a new chat's session before its first prompt) belongs beside setMode and the AcpHost it drives; moving it out would split one request's lifetime across files. Review this change at exactly 515 lines."
+    },
+    "tests/hostProtocolWire.test.ts": {
+      "maxLines": 534,
+      "reason": "The protocol dispatcher fixture owns chat.start/chat.permit/chat.send ordering through the real parser, epochs and ledger. The first-message permission case checks that order (folder, mode, send) on that same fixture, including a start with no folder; main's chat-preparation cases live on the same fixture, and a second one would duplicate the gate setup. Review this change at exactly 534 lines."
+    }
+  }
+}

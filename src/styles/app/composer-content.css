@@ -238,6 +238,37 @@
   padding: 2px 8px 2px 12px;
   line-height: 1.5;
 }
+.queue-paused {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 8px 2px 12px;
+  min-height: 30px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.queue-paused > span {
+  flex: 1;
+}
+/* a row that moves shows a grip in place of the queue glyph while pointed at or focused */
+.queue-grip {
+  display: none;
+  flex: none;
+  color: var(--text-3);
+  cursor: grab;
+}
+.queue-row.queue-movable:is(:hover, :focus-within) .queue-icon {
+  display: none;
+}
+.queue-row.queue-movable:is(:hover, :focus-within) .queue-grip {
+  display: block;
+}
+.queue-row.queue-drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.queue-row.queue-drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
 .queue-row.queue-sending {
   opacity: 0.6;
 }

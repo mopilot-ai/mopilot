@@ -10,6 +10,7 @@ import { Menu, MenuItem, Tooltip, useAnchor } from '../../ui/Popover';
 import { native, type SageApprovalAnswer } from '../../../lib/native';
 import { ChevronDown, Info } from '../../ui/icons';
 import { CardClock } from './CardClock';
+import { RunsOn } from './RunsOn';
 import type { Segment } from '../../../harness/types';
 import { HARNESS_LABEL } from '../../../harness/types';
 import { acpLabelOf } from '../../../session/harness/acp';
@@ -111,6 +112,7 @@ export function Card({
       </div>
       {shown && <p className="approval-why">{shown}</p>}
       {children && <div className="approval-detail">{children}</div>}
+      <RunsOn req={req} />
       <input
         className="text-input approval-note"
         placeholder="Tell the agent what to do instead (optional)"

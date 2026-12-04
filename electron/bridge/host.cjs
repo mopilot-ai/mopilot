@@ -74,6 +74,7 @@ module.exports = {
   onCloud: on('host:cloud'),
   switchChat: call('host:chatSwitch'),
   goalChat: call('host:chatGoal'),
+  chatMode: call('host:chatMode'),
   installAgent: call('host:agentInstall'),
   cancelInstallAgent: call('host:agentInstallCancel'),
   onAgentInstall: on('host:agentInstall'),

@@ -118,7 +118,8 @@ function buildClaudeMessage({ text, attachments = [], prefix, momo = null }, rea
  */
 function withMomoMessage(message, block) {
   const { withMomoContext, isMomoBlock } = require('../../../shared/momoContext.mjs');
-  if (!isMomoBlock(block)) return message;
+  const { isBotBlock } = require('../../../shared/molly/context.mjs');
+  if (!isMomoBlock(block) && !isBotBlock(block)) return message;
   if (typeof message.content === 'string') return { ...message, content: withMomoContext(message.content, block) };
   const content = Array.isArray(message.content) ? [...message.content] : [];
   const at = content.findIndex((c) => c?.type === 'text' && typeof c.text === 'string');

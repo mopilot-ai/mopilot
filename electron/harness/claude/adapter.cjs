@@ -35,6 +35,14 @@ const { fileMarksStore } = require('../../identity/contract/accountDirs.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { matchesSource } = require('../../session/contract/route.cjs');
 const {
+  WAKE_GRACE_MS,
+  isWakeActivity,
+  onClaudeClosed,
+  onClaudeTasks,
+  settleClaudeGoal,
+  settleClaudeGoalLater,
+} = require('./goalWaiting.cjs');
+const {
   claudeGoalAfterTurn,
   claudeGoalClearPlan,
   claudeGoalExtended,
@@ -44,14 +52,12 @@ const {
   claudeGoalResumePlan,
   claudeGoalRoundLimit,
   canExtendClaudeGoal,
-  lastGoalStatus,
   parseClaudeGoalMessage,
   reduceClaudeGoal,
 } = require('../../../shared/claudeGoals.mjs');
 
 const busy = (s) => s.turn === 'running' || s.turn === 'awaitingUser';
 const sleep = (ms) => new Promise((r) => clock.setTimeout(r, ms));
-const sessionOf = (key) => String(key).replace(/^claude:/, '');
 const errText = (e) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 /** How long a result waits for a window to say the chat is handing over to another login. */
@@ -64,7 +70,7 @@ class ClaudeAdapter {
   }
   /**
    * @param {object} o
-   * @param o.api electron/harness/claude/index.cjs `turnApi`: isLive, control, title, rename, info, goalStatus, sessionCwd (async), accounts, metered, onLoginWorks, onLoginLeft
+   * @param o.api electron/harness/claude/index.cjs `turnApi`: isLive, control, title, rename, info, goalStatus, backgroundWork, sessionCwd (async), accounts, metered, onLoginWorks, onLoginLeft
    * @param [o.marksFile] the file what main saw of each login is kept in between runs (identity/contract/accountDirs.cjs)
    * @param o.probeInfo (account) => the last probe ({models, fastBlocked}) or null
    * @param o.state SessionStore
@@ -90,6 +96,7 @@ class ClaudeAdapter {
    * @param [o.home] the folder a chat without one runs in
    * @param [o.now] () => ms
    * @param [o.graceMs] how long a result waits for a window to say the chat is handing over to another login
+   * @param [o.wakeGraceMs] how long an idle waiting goal waits for a wake-up turn after its last background task ends
    */
   constructor(o) {
     this.api = o.api;
@@ -138,6 +145,7 @@ class ClaudeAdapter {
     this.home = o.home ?? os.homedir();
     this.clock = o.now ?? (() => clock.now());
     this.graceMs = o.graceMs ?? HANDOVER_GRACE_MS;
+    this.wakeGraceMs = o.wakeGraceMs ?? WAKE_GRACE_MS;
     /** key -> the settings the live CLI session was started with, so changes apply in place */
     this.live = new Map();
     /** native key -> turn starts in flight (the session isn't live until the first is sent) */
@@ -152,6 +160,10 @@ class ClaudeAdapter {
     this.own = new Map();
     /** chats whose current turn ran a goal loop: its end decides whether the goal was met */
     this.goalTurns = new Set();
+    /** chats whose active goal yielded its turn while waiting on background work (goalWaiting.cjs) */
+    this.goalWaiting = new Map();
+    /** per-chat activity counter that retires an idle goal settle when a wake-up turn starts */
+    this.settleEpochs = new Map();
     /** Own restarts awaiting Goal set; old-turn feedback cannot change their fresh limit. */
     this.goalRestarts = new Map();
     /** Already-sent restarts retired by Pause/Clear; their late Goal set is still obsolete. */
@@ -424,9 +436,11 @@ class ClaudeAdapter {
     if (isFirstOutput(e)) this.firstOutput.open(e.key);
     // `login` false: the process ran on a key or MoPilot credits, so what it says is not about the login; `account`: its login
     if (e.kind === 'message') return this.onMessage(chatId, e.key, e.msg || {}, { login: e.login !== false, account: e.account });
+    if (e.kind === 'tasks') return onClaudeTasks(this, chatId, e.key);
     if (e.kind === 'closed' || e.kind === 'error') {
       this.live.delete(e.key);
       retireNativeSettings(this, e.key);
+      onClaudeClosed(this, chatId, e.key);
     }
   }
 
@@ -436,6 +450,10 @@ class ClaudeAdapter {
     } catch (error) {
       noteIgnored('read the selected session for a Claude message', error);
       return;
+    }
+    if (isWakeActivity(m)) {
+      this.settleEpochs.set(chatId, (this.settleEpochs.get(chatId) ?? 0) + 1);
+      this.cancelGoalWork(chatId, 'settle');
     }
     if (observeNativePermission(this, key, m))
       this.permissionChanged(chatId).catch((error) => noteIgnored('restore the current permission after Claude left plan mode', error));
@@ -471,7 +489,7 @@ class ClaudeAdapter {
         if (pending.started) this.setGoal(chatId, claudeGoalAfterTurn(pending.goal, null, this.clock() / 1000));
         return;
       }
-      if (this.goalTurns.delete(chatId)) this.settleLater(key, chatId, handing);
+      if (this.goalTurns.has(chatId)) this.settleLater(key, chatId, handing);
       return;
     }
     const e = parseClaudeGoalMessage(m);
@@ -543,10 +561,26 @@ class ClaudeAdapter {
   }
 
   /** A delayed action belongs to the goal snapshot, native session and turn that scheduled it. */
-  captureGoalWork(chatId, key, kind) {
-    const context = { kind, key, goal: this.goal(chatId), turn: this.lastTurn.get(chatId) };
+  captureGoalWork(chatId, key, kind, reason = null) {
+    this.cancelGoalWork(chatId, kind);
+    const context = {
+      kind,
+      key,
+      goal: this.goal(chatId),
+      turn: this.lastTurn.get(chatId),
+      reason,
+      timer: null,
+      epoch: kind === 'settle' ? (this.settleEpochs.get(chatId) ?? 0) : null,
+    };
     this.goalWork[kind].set(chatId, context);
     return context;
+  }
+
+  cancelGoalWork(chatId, kind) {
+    const prev = this.goalWork[kind].get(chatId);
+    if (!prev) return;
+    if (prev.timer) clock.clearTimeout(prev.timer);
+    this.goalWork[kind].delete(chatId);
   }
 
   goalWorkCurrent(chatId, context, requireIdle = true) {
@@ -555,6 +589,7 @@ class ClaudeAdapter {
         this.goalWork[context.kind].get(chatId) === context &&
         this.goal(chatId) === context.goal &&
         this.lastTurn.get(chatId) === context.turn &&
+        (context.kind !== 'settle' || (this.settleEpochs.get(chatId) ?? 0) === context.epoch) &&
         (!requireIdle || !busy(this.state.get(chatId))) &&
         matchesSource(this.refOf(chatId), { kind: 'claude', key: context.key })
       );
@@ -601,46 +636,13 @@ class ClaudeAdapter {
   }
 
   /** The loop ended on its own. A window moving the chat to another login says so just after the result. */
-  settleLater(key, chatId, handingAlready) {
-    const context = this.captureGoalWork(chatId, key, 'settle');
-    clock
-      .setTimeout(() => {
-        if (handingAlready || !this.goalWorkCurrent(chatId, context) || this.handover.delete(chatId)) {
-          this.releaseGoalWork(chatId, context);
-          return;
-        }
-        // the goal stays active; the next result settles it
-        this.settleGoal(key, chatId, context).catch((error) => noteIgnored('settle a Claude Code goal', error));
-      }, this.graceMs)
-      .unref?.();
+  settleLater(key, chatId, handingAlready, delayMs = this.graceMs, reason = 'result') {
+    return settleClaudeGoalLater(this, key, chatId, handingAlready, delayMs, reason);
   }
 
   /** Met (complete) or not, from the transcript's last goal check. */
-  async settleGoal(key, chatId, context = this.captureGoalWork(chatId, key, 'settle')) {
-    try {
-      if (context.goal?.status !== 'active' || !this.goalWorkCurrent(chatId, context)) return;
-      const read = async () => {
-        try {
-          const text = await this.api.goalStatus(sessionOf(key));
-          return text ? lastGoalStatus(text) : null;
-        } catch {
-          return null;
-        }
-      };
-      let status = await read();
-      if (!this.goalWorkCurrent(chatId, context)) return;
-      // the CLI may still be flushing its transcript when the result arrives
-      if (!status?.met && !status?.failed) {
-        await sleep(400);
-        if (!this.goalWorkCurrent(chatId, context)) return;
-        status = (await read()) ?? status;
-        if (!this.goalWorkCurrent(chatId, context)) return;
-      }
-      const next = claudeGoalAfterTurn(context.goal, status, this.clock() / 1000);
-      if (next) this.setGoal(chatId, next);
-    } finally {
-      this.releaseGoalWork(chatId, context);
-    }
+  settleGoal(key, chatId, context = this.captureGoalWork(chatId, key, 'settle')) {
+    return settleClaudeGoal(this, key, chatId, context);
   }
 
   /** The CLI quit mid-turn: an active goal can't go on, so it is held for Resume, which clears first. */
@@ -649,6 +651,8 @@ class ClaudeAdapter {
     this.discardStaleContinuation(chatId, true);
     const goal = this.goal(chatId);
     this.goalTurns.delete(chatId);
+    this.goalWaiting.delete(chatId);
+    this.cancelGoalWork(chatId, 'settle');
     if (goal?.status !== 'active' || !goal.objective) return;
     this.goalCrashed.add(chatId);
     this.setGoal(chatId, { ...goal, status: 'paused', updatedAt: this.clock() / 1000 });
@@ -681,6 +685,11 @@ class ClaudeAdapter {
     if (this.goalRestarts.get(chatId)?.goal !== goal) this.retireGoalRestart(chatId);
     const prev = this.goal(chatId);
     const changed = this.writeGoal(chatId, goal);
+    if (changed) {
+      this.goalWaiting.delete(chatId);
+      if (goal?.status !== 'active') this.goalTurns.delete(chatId);
+      this.cancelGoalWork(chatId, 'settle');
+    }
     this.discardStaleContinuation(chatId);
     const notice = changed ? goalNotice(prev, goal) : null;
     if (notice) this.notifyGoal(chatId, notice);

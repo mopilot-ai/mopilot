@@ -217,6 +217,7 @@ test('after the app is killed and opened again it connects to the computer by it
   const reopened = await coldStart(relay, phone);
   await until(() => reopened.snap().phase === 'online' && reopened.snap().selectedPair === pairId, 'the phone to connect with no tap');
   assert.equal(reopened.snap().reconnect, null);
+  assert.ok(!reopened.snap().resuming, 'the automatic connect is over');
   assert.ok(reopened.opened() <= 2, `${reopened.opened()} socket tries for one connection`);
   assert.equal((await reopened.ask('machine.hello')).v, 1);
   mac.known.add('c1');
@@ -254,6 +255,7 @@ test('a cold start does not connect after the user left the computer, removed it
   await sleep(400);
   assert.notEqual(left.snap().phase, 'online');
   assert.equal(left.snap().reconnect, null);
+  assert.ok(!left.snap().resuming, 'nothing is on its way, so a waiting page says the real cause at once');
   assert.equal(left.opened(), 0, 'no socket was even tried');
 
   await left.runtime.connect(left.snap().pairs[0].pairId);

@@ -59,6 +59,8 @@ test('permissions-approvals on Codex: Full access banner, approve and deny a com
   await send(page, 'APPROVECMD first');
   await expect(card(page)).toContainText('Allow Codex to run this command?');
   await expect(card(page).locator('.approval-cmd')).toHaveText('npm test');
+  // the card names the computer and the folder under the command (flag chat.approvalTarget, on here with every flag in development)
+  await expect(card(page).locator('.approval-runs-on')).toHaveText(/^This (Mac|computer) · .+/);
   await card(page)
     .getByRole('button', { name: /Allow once/ })
     .click();
@@ -97,6 +99,7 @@ test('permissions-approvals on Claude Code: approve and deny a command and a fil
   await send(page, 'RUNCMD first');
   await expect(card(page)).toContainText('Allow Claude Code to run this command?');
   await expect(card(page).locator('.approval-cmd')).toHaveText('npm test');
+  await expect(card(page).locator('.approval-runs-on')).toHaveText(/^This (Mac|computer) · .+/);
   await card(page)
     .getByRole('button', { name: /Allow once/ })
     .click();

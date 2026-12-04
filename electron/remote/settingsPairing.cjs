@@ -4,8 +4,9 @@ function createSettingsPairing(getPairing) {
   /** @type {PairingEntry | null} */
   let current = null;
   let generation = 0;
-  /** @param {string | null} [owner] */
-  const cancel = (owner = null) => {
+  /** @param {string | null} [owner] @param {boolean} [onlyWaiting] withdraw only a code nobody has scanned: decided here, where a scan arrives, so one that lands meanwhile is never declined */
+  const cancel = (owner = null, onlyWaiting = false) => {
+    if (onlyWaiting && (current?.state !== 'waiting' || current.pairing.confirming)) return false;
     if (
       !current ||
       ['finishing', 'uncertain', 'storage-locked', 'cancelled-start'].includes(current.state) ||

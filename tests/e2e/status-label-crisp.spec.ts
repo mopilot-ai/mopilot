@@ -1,3 +1,4 @@
+// e2e-covers: src/components/thread/ClaudeActivity.tsx
 // The running status line's words stay crisp text while the label changes over a long turn (#4654): the owner saw
 // "Searching web Bosch 800 Series 36 in induction…" smeared and blocky after its first words. A fake Claude (LABELCHURN) runs
 // 24 Bash calls with long, distinct descriptions, one label every ~1.1 s. The spec takes the window's own pixels (capturePage,

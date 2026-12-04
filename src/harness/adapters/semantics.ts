@@ -21,8 +21,8 @@ export function unsupportedGoal(label: string, args: string): never {
 /** Handlers set at runtime (tests, or a harness added later); they win over the built-in ones. */
 const OVERRIDES: Partial<Record<string, Partial<Record<Semantic, SemanticHandler>>>> = ownTable({});
 
-/** Register how a harness runs a semantic. */
-export function registerSemantic(kind: HarnessKind, semantic: Semantic, handler: SemanticHandler) {
+/** Register how a harness (or the shared 'acp' family) runs a semantic. */
+export function registerSemantic(kind: HarnessKind | 'acp', semantic: Semantic, handler: SemanticHandler) {
   (OVERRIDES[kind] ??= ownTable<Partial<Record<Semantic, SemanticHandler>>>({}))[semantic] = handler;
 }
 
@@ -34,11 +34,14 @@ type HandlerLoader = () => Promise<Partial<Record<Semantic, SemanticHandler>>>;
  */
 const LOADERS: Partial<Record<string, HandlerLoader>> = ownTable({});
 
-/** Register how a harness's built-in handlers load. */
-export function registerSemanticLoader(kind: HarnessKind, load: HandlerLoader) {
+/** Register how a harness's (or the shared 'acp' family's) built-in handlers load. */
+export function registerSemanticLoader(kind: HarnessKind | 'acp', load: HandlerLoader) {
   LOADERS[kind] = load;
 }
 
 export async function handlerFor(kind: HarnessKind, semantic: Semantic): Promise<SemanticHandler | null> {
-  return OVERRIDES[kind]?.[semantic] ?? (await LOADERS[kind]?.())?.[semantic] ?? null;
+  const exact = OVERRIDES[kind]?.[semantic] ?? (await LOADERS[kind]?.())?.[semantic];
+  if (exact) return exact;
+  if (kind.startsWith('acp:')) return OVERRIDES.acp?.[semantic] ?? (await LOADERS.acp?.())?.[semantic] ?? null;
+  return null;
 }

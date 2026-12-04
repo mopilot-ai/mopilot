@@ -184,7 +184,7 @@
   color: var(--orange);
 }
 
-/* effort slider popover */
+/* effort popover: a head that names the model over one effort bar */
 .effort-pop {
   width: 254px;
   padding: 4px;
@@ -193,19 +193,8 @@
 .effort-head {
   position: relative;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  height: 48px;
-}
-.effort-head.bare,
-.effort-head.auto {
-  height: 40px;
   align-items: center;
-}
-/* Auto has no model line: its name and the chevron share one line */
-.effort-head.auto .effort-title {
-  flex-direction: row;
-  gap: 2px;
+  min-height: 32px;
 }
 .effort-icon-btn {
   flex: none;
@@ -222,18 +211,29 @@
 .effort-icon-btn.on {
   color: var(--purple);
 }
+/* the head's one line: the model's name and the chevron, centred; the name truncates instead of wrapping */
 .effort-title {
+  flex: 1;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  /* the head's middle: it gives way to the two 32px buttons, and its model line truncates instead of wrapping */
+  justify-content: center;
+  gap: 2px;
   min-width: 0;
-  padding: 4px 8px;
+  min-height: 32px;
+  padding: 0 8px;
   border-radius: 8px;
   cursor: default;
+  font-size: var(--fs-small);
+  line-height: 1.33;
+  font-weight: 400;
+  color: var(--text-2);
 }
 .effort-title:hover {
   background: var(--row-hover);
+}
+.effort-title > svg {
+  flex: none;
+  color: var(--text-3);
 }
 .effort-name {
   /* one line ("Automatic · Extra high" included): the head keeps its height, so the slider never covers the title */
@@ -246,20 +246,6 @@
   font-weight: 500;
   color: var(--accent);
 }
-.effort-model {
-  display: flex;
-  align-items: center;
-  max-width: 100%;
-  gap: 2px;
-  font-size: var(--fs-small);
-  line-height: 1.33;
-  font-weight: 400;
-  color: var(--text-2);
-}
-.effort-model svg {
-  flex: none;
-  color: var(--text-3);
-}
 .effort-model-text {
   flex: 0 1 auto;
   min-width: 0;
@@ -267,44 +253,181 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the bar: the levels, with a named zone before them (the agent's default) and a last stop after them (several agents)
+   where the agent has one. Nothing leaves the bar's own shape: the fill through to the last stop is cut at its rounded end. */
 .effort-track {
   position: relative;
-  height: 24px;
-  margin: 8px 8px 8px;
-  border-radius: 12px;
+  display: flex;
+  height: 28px;
+  margin: 4px 8px 8px;
+  border-radius: 14px;
   background: rgba(var(--ink), 0.1);
   box-shadow: inset 0 0 0 0.5px rgba(var(--ink), 0.082);
+  overflow: hidden;
   touch-action: none;
+}
+.effort-track:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.effort-levels {
+  position: relative;
+  flex: 1;
+  min-width: 0;
 }
 .effort-fill {
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--accent);
-  transition: width 120ms var(--ease);
+  transition: width 160ms var(--ease);
+}
+/* several agents is on: the fill runs through every level to the stop at the bar's end */
+.effort-fill.through {
+  right: -100vw;
 }
 .effort-dot {
   position: absolute;
-  top: 10px;
+  top: 12px;
   width: 4px;
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
   background: rgba(var(--ink), 0.3);
   pointer-events: none;
+  transition: background 160ms var(--ease);
 }
-.effort-knob {
-  position: absolute;
-  top: -2px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--knob);
-  box-shadow: var(--knob-shadow);
-  transition: left 120ms var(--ease);
+.effort-dot.in {
+  background: rgba(var(--white-ink), 0.6);
+}
+/* the thumb carries the level's name, so the bar needs no title or end labels; the ghost names the level under the pointer */
+.effort-thumb,
+.effort-ghost,
+.effort-zone-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: var(--fs-small);
+  line-height: 1;
+  white-space: nowrap;
   pointer-events: none;
+}
+.effort-thumb,
+.effort-ghost {
+  position: absolute;
+  top: 2px;
+  min-width: 28px;
+  text-align: center;
+}
+.effort-thumb,
+.effort-zone.on .effort-zone-name {
+  background: var(--knob);
+  color: var(--knob-ink);
+  font-weight: 600;
+}
+/* the ring is the fill's end around the thumb */
+.effort-thumb {
+  box-shadow:
+    0 0 0 2px var(--accent),
+    var(--knob-shadow);
+  transition:
+    left 160ms var(--ease),
+    transform 160ms var(--ease);
+}
+.effort-ghost {
+  z-index: 2;
+  background: var(--menu-bg);
+  color: var(--text-2);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px rgba(var(--ink), 0.16);
+}
+/* a zone, set off from the levels by a hairline. The one before them has its name always on the bar, which becomes the
+   thumb while it is the choice in effect; the one after them is a stop like a level's, named by its thumb or the ghost. */
+.effort-zone {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 2px;
+}
+.effort-zone.lead {
+  margin-right: 8px;
+}
+.effort-zone.end {
+  width: 28px;
+  margin-left: 8px;
+  padding: 0;
+}
+.effort-zone.end .effort-dot {
+  left: 50%;
+}
+/* its name lies back over the last levels, flush with the bar's end */
+.effort-zone.end .effort-thumb,
+.effort-zone.end .effort-ghost {
+  right: 2px;
+}
+.effort-zone-name {
+  font-weight: 500;
+  color: var(--text-3);
+  transition:
+    background 160ms var(--ease),
+    color 160ms var(--ease);
+}
+.effort-track:hover .effort-zone:not(.on):not(.disabled) .effort-zone-name {
+  color: var(--text-2);
+}
+.effort-zone.on .effort-zone-name {
+  box-shadow: var(--knob-shadow);
+}
+.effort-zone.disabled .effort-zone-name,
+.effort-zone.disabled .effort-dot,
+.effort-zone.disabled .effort-ghost {
+  opacity: 0.45;
+}
+/* the name's bold width is kept from the start, so turning the zone on moves nothing */
+.effort-zone.lead::after {
+  content: attr(data-label);
+  height: 0;
+  padding: 0 10px;
+  overflow: hidden;
+  visibility: hidden;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* the hairline between a zone and the levels */
+.effort-zone::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  width: 1px;
+  height: 12px;
+  border-radius: 1px;
+  background: rgba(var(--ink), 0.2);
+}
+.effort-zone.lead::before {
+  right: -5px;
+}
+.effort-zone.end::before {
+  left: -5px;
+}
+/* under the fill that runs through to it, the last stop's hairline has nothing to divide */
+.effort-zone.end.on::before {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .effort-fill,
+  .effort-dot,
+  .effort-thumb,
+  .effort-zone-name {
+    transition: none;
+  }
 }
 /* the account the chat runs on, the picker's last row when there is a choice of accounts: › opens the account list */
 .effort-pop .menu-sep {

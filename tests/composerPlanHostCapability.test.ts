@@ -14,8 +14,16 @@ let agentChoice: any = { choice: { harness: 'codex' } };
 mockSource('src/session/useHostAgentChoice.ts', { useHostAgentChoice: () => agentChoice });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines, resolved: true }) });
 mockSource('src/components/composer/ComposerCommands.ts', { blocked: () => false });
-mockSource('src/store/session/useSession.ts', { setSession: (...a: unknown[]) => sessions.push(a) });
-mockSource('src/store/core.ts', { toast: (m: unknown) => toasts.push(m) });
+let chatConfig: Record<string, any> = {};
+mockSource('src/store/session/useSession.ts', {
+  setSession: (...a: unknown[]) => sessions.push(a),
+  useSessionField: (_id: unknown, sel: (s: any) => unknown) => sel({ pendingSwitch: null, switching: null, hostAcp: null }),
+});
+mockSource('src/session/hostChatMode.ts', { setHostPlanSetting: () => undefined });
+mockSource('src/store/core.ts', {
+  toast: (m: unknown) => toasts.push(m),
+  useStore: (sel: (s: any) => unknown) => sel({ chatConfig, segments: {} }),
+});
 const { useComposerPlan } = await import('../src/components/composer/useComposerPlan.ts');
 let seen: any;
 function Probe({ agent, plan = false, id = 'c1' }: { agent: string | null; plan?: boolean; id?: string | null }) {
@@ -156,5 +164,32 @@ test('a new chat’s agent is the one picked to run on the machine, else the one
     assert.equal(await planOff(null), "Plan mode isn't available on box yet.", 'no agent known');
   } finally {
     agentChoice = { choice: { harness: 'codex' } };
+  }
+});
+
+test('a switched machine chat checks Plan against its Host-reported agent, not its original id', async () => {
+  location = { machine: 'box', machineId: 'box', pending: false };
+  machines = box([{ id: 'codex', label: 'Codex', state: 'ready', reason: '', planMode: true }]);
+  function BasicProbe({ id, basic }: { id: string; basic: string }) {
+    seen = useComposerPlan(id, false, { harness: null, basic });
+    return h('i');
+  }
+  try {
+    chatConfig = { 'acp:kimi:1': { hostAgent: 'codex' } };
+    let m = await mount(h(BasicProbe, { id: 'acp:kimi:1', basic: 'kimi' }));
+    try {
+      assert.equal(seen.planOffWhy, null, 'switched from kimi to codex: Plan is available');
+    } finally {
+      await m.unmount();
+    }
+    chatConfig = { 'acp:host-codex:1': { hostAgent: 'acp:kimi' } };
+    m = await mount(h(BasicProbe, { id: 'acp:host-codex:1', basic: 'host-codex' }));
+    try {
+      assert.equal(seen.planOffWhy, "Plan mode isn't available on box yet.", 'switched from codex to kimi: Plan is unavailable');
+    } finally {
+      await m.unmount();
+    }
+  } finally {
+    chatConfig = {};
   }
 });

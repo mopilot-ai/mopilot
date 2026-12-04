@@ -8,7 +8,7 @@ import { chatAgentTabs } from '../../lib/agentTabs';
 import { linkedChildren, nestedSummary, type NestedCounts } from '../../lib/sideSessions';
 import { useSidebarLineage } from '../../session/harness/claude/desktopLineage';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
-import { isMomoChat } from '../../lib/momoChats';
+import { isOwnChat } from '../../lib/botChats';
 import { visibleChats } from '../../store/split';
 import { hiddenIn, setNestedHidden, useNestedHidden, useNestedHiddenKeys, type NestedView } from '../../lib/nestedHidden';
 import { chatRowState, nestedTally, rowRuntime } from '../../session/chatRowState';
@@ -43,13 +43,14 @@ function ChildList({ parentId, activeThread, view, projectHostId, order }: Props
   const initialTitles = useStore((s) => s.chatInitialTitles);
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const chatSort = useStore((s) => s.prefs.chatSort ?? DEFAULT_PREFS.chatSort);
   const manual = chatSort === 'manual';
   const open = useStore(useShallow(visibleChats));
   useAdapterTasksRevision();
   const hidden = useNestedHidden(view, parentId);
   const orderBy = order ?? (manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity');
-  const family = familiesOf(v, listed, threads, momoChats, orderBy, rewoundAt).descendants.get(parentId) ?? NO_ROWS;
+  const family = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt).descendants.get(parentId) ?? NO_ROWS;
   const key = family.join('\n');
   // only this family's members: a delta in another chat leaves these slices shallow-equal
   const runtimes = useStore(useShallow((s) => family.map((id) => rowRuntime(s.runtime[id]))));
@@ -146,10 +147,12 @@ export function NestedAllItem({ parents, view }: { parents: string[]; view: Nest
   const v = useSidebarLineage();
   const listed = useStore((s) => s.threadOrder);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const keys = useNestedHiddenKeys();
   const nesting = parents.filter(
     (id) =>
-      !isMomoChat(momoChats, id) && linkedChildren(v, id).some((kid) => kid !== id && listed.includes(kid) && !isMomoChat(momoChats, kid)),
+      !isOwnChat(momoChats, botChats, id) &&
+      linkedChildren(v, id).some((kid) => kid !== id && listed.includes(kid) && !isOwnChat(momoChats, botChats, kid)),
   );
   if (nesting.length < 2) return null;
   const hide = nesting.some((id) => !hiddenIn(keys, view, id));
