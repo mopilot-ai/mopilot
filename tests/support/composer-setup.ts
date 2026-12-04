@@ -393,7 +393,7 @@ mock.module('../../src/components/markdown/SkillLink.tsx', {
   namedExports: { SkillLink: ({ children }: any) => children, openSkill: rec('openSkill') },
 });
 mock.module('../../src/session/open.ts', {
-  namedExports: { openPath: rec('openPath'), openLink: rec('openLink'), openMessageLink: rec('openMessageLink') },
+  namedExports: Object.fromEntries(['openFile', 'openMessagePath', 'openPath', 'openLink', 'openMessageLink'].map((n) => [n, rec(n)])),
 });
 const C =
   (name: string, render: (p: any) => any = () => null) =>

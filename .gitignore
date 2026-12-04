@@ -54,4 +54,5 @@ ds-bundle/
 # a Windows package's recorded Rust core hash, written while it packs (scripts/package.mjs)
 electron/platform/core-hash.json
 electron/host/host-core-hashes.json
+electron/host/release-seq.json
 /.local/

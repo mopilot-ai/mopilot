@@ -47,6 +47,12 @@ class AppScopedBatch extends AppScopedActions {
     if (path.length < 2) throw new ToolError('path names a menu and an item inside it, e.g. ["File", "New"]', 'bad_args');
     let refreshed = false;
     try {
+      const ends = P.blockedMenuItem(path);
+      if (ends)
+        throw new ToolError(
+          `unsupported(system_menu): "${path.at(-1)}" would ${ends}, so desktop_app_menu never presses it. Do it another way, or ask the user to do it.`,
+          'unsupported',
+        );
       this.need(c, 'menu commands', 'full');
       await this.preflight(c);
       const irr = this.consequence(c, 'menu', { ...args, path }, {}, null);

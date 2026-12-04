@@ -205,6 +205,9 @@ function DeviceBadge({ device }: { device: AgentTabView['device'] | undefined })
   );
 }
 
+/** A page of this Mac's disk that main allowed in the tab (a click on an .html file). */
+export const isLocalPage = (url: string) => /^file:/i.test(url);
+
 const LOCAL_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$|\.localhost$/i;
 
 /**
@@ -214,6 +217,8 @@ const LOCAL_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$|\.localhost$/i;
 export function displayHost(url: string) {
   try {
     const u = new URL(url);
+    // a local page reads as its path (Chinese names as text), as ChatGPT shows it
+    if (u.protocol === 'file:') return decodeURIComponent(u.pathname);
     if (LOCAL_HOST.test(u.hostname)) return `${u.host}${u.pathname === '/' ? '' : u.pathname}${u.search}`;
     return u.host.replace(/^www\./i, '');
   } catch {

@@ -13,7 +13,9 @@ let load: () => Promise<{ runtime: string; compile: (source: string) => string }
 const opened: unknown[][] = [];
 const sequences = new WeakMap<HTMLIFrameElement, number>();
 mock.module('../src/lib/canvas/loader.ts', { namedExports: { loadCanvasPreview: () => load() } });
-mock.module('../src/session/open.ts', { namedExports: { openMessageLink: (...args: unknown[]) => opened.push(args) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openMessageLink: (...args: unknown[]) => opened.push(args) },
+});
 const { act, createElement: h, StrictMode } = await import('react');
 const { FileCanvasPreview } = await import('../src/components/panels/FileCanvasPreview.tsx');
 const { PreviewSwap } = await import('../src/components/panels/PreviewSwap.tsx');

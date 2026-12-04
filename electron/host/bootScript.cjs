@@ -21,10 +21,11 @@ const quote = (s) => `'${s.replace(/'/g, `'\\''`)}'`;
  * @param {Record<string, string>} o.bundles each core build's SHA-256: the script is made before the machine is known
  * @param {{ relayUrl: string, hostId: string, secret: string, pairId: string }} o.enrollment what `enroll` is given, less the code
  * @param {string | null} [o.updateKeyPem] the app's key the Host takes updates from
+ * @param {boolean} [o.relayUpdate] whether this app may update the Host over the relay (`mopilot-host relay-update on`)
  * @param {string | null} [o.reportUrl] where a failure is reported before the script exits (`<url>/<code>`, GET, best effort): the card then says why
  * @returns {string}
  */
-function bootScript({ bundleUrl, bundles, enrollment, updateKeyPem = null, reportUrl = null }) {
+function bootScript({ bundleUrl, bundles, enrollment, updateKeyPem = null, reportUrl = null, relayUpdate = false }) {
   const runtimes = UNAMES.map((uname) => {
     const build = /** @type {NonNullable<ReturnType<typeof nodeBuild>>} */ (nodeBuild(uname));
     const c = runtimeCommands(build);
@@ -67,6 +68,9 @@ function bootScript({ bundleUrl, bundles, enrollment, updateKeyPem = null, repor
       ? [
           `printf '%s' ${quote(updateKeyPem)} | ${cli} trust-update-key >/dev/null || fail update_key 'The Host could not keep this app as its update source.'`,
         ]
+      : []),
+    ...(relayUpdate
+      ? [`${cli} relay-update on </dev/null >/dev/null || fail update_key 'The Host could not let this app update it.'`]
       : []),
     `os="$(uname -s)"`,
     `if [ "$os" = Darwin ]; then ${startCommand('Darwin')}; else ${startCommand('Linux')}; fi >/dev/null 2>&1 || fail start 'The Host service could not be started.'`,

@@ -17,7 +17,9 @@ stubStore({
   setState: () => {},
 });
 mock.module('../src/lib/flags.ts', { namedExports: { isEnabled: () => viewTabs } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (url: string) => calls.push(['open', url]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => calls.push(['open', url]) },
+});
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (t: string) => calls.push(['copy', t]) } });
 mock.module('../src/lib/ignored.ts', { namedExports: { noteIgnored: (what: string) => calls.push(['ignored', what]) } });
 

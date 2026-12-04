@@ -5,6 +5,7 @@ import type { Elsewhere, PendingRequest, Thread, ThreadRuntime } from '../store/
 import { EMPTY_SESSION, type BackgroundTask, type SessionState } from '../store/session/sessionState';
 import { runningTaskCount } from '../store/backgroundTasks';
 import { toRequest } from '../harness/approvalRequests';
+import { ASK_METHODS } from '../../shared/attention.mjs';
 import { chatRunning } from './chatRunning';
 
 /**
@@ -55,7 +56,7 @@ export type ChatRowInputs = {
   asks?: boolean;
 };
 
-const ASKS = new Set(['item/tool/requestUserInput', 'mcpServer/elicitation/request']);
+const ASKS = new Set(ASK_METHODS);
 
 /** The row's own outstanding request cards; native wait flags supply one only before exact cards are known. */
 function rowAttention({ thread, session, requests, runtime, elsewhere, asks }: ChatRowInputs) {

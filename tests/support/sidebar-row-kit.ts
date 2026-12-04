@@ -37,7 +37,14 @@ export async function sidebarRowKit() {
     },
   });
   mock.module('../../src/session/open.ts', {
-    namedExports: { openLink: (url: string) => opened.push(url), revealPath: () => {}, openInApp: () => {}, showInFinder: () => {} },
+    namedExports: {
+      openFile: () => {},
+      openMessagePath: () => {},
+      openLink: (url: string) => opened.push(url),
+      revealPath: () => {},
+      openInApp: () => {},
+      showInFinder: () => {},
+    },
   });
   mock.module('../../src/session/openChat.ts', {
     namedExports: { OPEN_IN: {}, openChat: (id: string) => navigated.push(id), openChatWhere: () => 'here' },

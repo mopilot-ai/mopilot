@@ -80,6 +80,8 @@ export function saveDraft(key: string, d: Draft, previous: Draft | undefined, fa
 
 /** Writes every draft still waiting for its pause: the page is going away. */
 export function flushDrafts() {
+  // a composer still within its own pause in typing, which comes before the one here, hands its draft over first
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('drafts-flushing'));
   const all = [...waiting];
   waiting.clear();
   for (const [key, w] of all) {
@@ -88,7 +90,9 @@ export function flushDrafts() {
   }
 }
 
-if (typeof window !== 'undefined') window.addEventListener('pagehide', flushDrafts);
+// beforeunload comes first: on a reload main takes this page's draft access away as the navigation starts, before
+// pagehide (electron/platform/speechWindows.cjs); pagehide stays for a page that goes without asking
+if (typeof window !== 'undefined') for (const going of ['beforeunload', 'pagehide']) window.addEventListener(going, flushDrafts);
 
 /** `d` with the image at `path` given its rebuilt preview, or without that image when its file can't be read. */
 export function withPreview(d: Draft, path: string, previewUrl: string | null): Draft {

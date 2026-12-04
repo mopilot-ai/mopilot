@@ -239,6 +239,7 @@ test('the states are tried in order and the last one matches every machine', () 
       'installing',
       'signing-in',
       'update-required',
+      'host-update-there',
       'host-update',
       'local-network',
       'limit-reached',

@@ -34,7 +34,9 @@ mock.module('../src/session/harness/basicBin.ts', { namedExports: { pickBasicBin
 mock.module('../src/components/harness/InstallSignIn.tsx', {
   namedExports: { InstallSignIn: ({ h: b }: any) => h('div', { 'data-install-signin': b.id }) },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
+});
 // Windows, where Goose has no one-line command, so its card links to its maker instead
 mock.module('../src/lib/platform.ts', { namedExports: { platform: 'win32' } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: settingsExports });

@@ -24,7 +24,9 @@ stubStore({
   toastFailure: (what: string) => (error: Error) => calls.push(['toast', what, error.message]),
 });
 installNativeStub({ dialog: { openFolder: async () => folder } });
-mock.module('../src/session/open.ts', { namedExports: { showInFinder: (p: string) => calls.push(['showInFinder', p]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, showInFinder: (p: string) => calls.push(['showInFinder', p]) },
+});
 mock.module('../src/components/sidebar/Sidebar.tsx', { namedExports: { useProjectGroups: () => ({ groups }) } });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
 mock.module('../src/lib/format.ts', { namedExports: { relativeTime: (t: number) => `t${t}` } });

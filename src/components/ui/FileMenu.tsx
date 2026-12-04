@@ -1,10 +1,31 @@
-// One path menu for every surface that shows a file: copy the path, or reveal the file in Finder.
+// One path menu for every surface that shows a file: open it, copy its path or text, or reveal it in Finder.
 
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { Menu, MenuItem, useAnchor } from './Popover';
 import { Ellipsis } from './icons';
 import { copyText } from '../../session/clipboard';
-import { revealPath } from '../../session/open';
+import { openFile, openMessagePath, revealPath } from '../../session/open';
+import { native } from '../../lib/native';
+import { toast, toastFailure } from '../../store/core';
+import { basename } from '../../lib/paths';
+
+/** What the menu is for: a file offers its text and its default app, a folder neither. Unset, only the path items. */
+export type FileKind = 'file' | 'dir';
+
+/** Copy a text file's contents: main caps the read, a file with NUL or undecodable bytes is binary and says so. */
+async function copyContents(path: string): Promise<void> {
+  const name = basename(path);
+  let text: string | null;
+  try {
+    text = await native.fs.readText(path);
+  } catch (error) {
+    toastFailure(`Couldn't copy ${name}`)(error);
+    return;
+  }
+  if (text === null) toast(`Couldn't copy ${name}: the file is gone`, 'error');
+  else if (text.includes('\0') || text.includes('\uFFFD')) toast(`Couldn't copy ${name}: not a text file`, 'error');
+  else copyText(text, 'Copied file contents');
+}
 
 /** Where the menu opens: the point a right-click or the keyboard named, or null for the trigger button. */
 type At = { x: number; y: number } | null;
@@ -29,14 +50,15 @@ export interface FileMenu {
 }
 
 /**
- * The one path menu. Every surface showing a file path reaches Reveal in Finder through this hook: by a right-click
+ * The one path menu (ChatGPT's order: Open, Open with default app, Copy path, Copy file contents, Reveal in Finder).
+ * Every surface showing a file path reaches Reveal in Finder through this hook: by a right-click
  * or the keyboard on the path's own element (`target`), by a button of its own (`trigger`), or both. `copy` is what
  * Copy path writes when that isn't the revealed path (a diff row copies the path it displays); `revealOff` greys
- * Reveal in Finder with that reason (the file is not on this Mac); `extra` adds the surface's own items below.
+ * Reveal in Finder with that reason (the file is not on this Mac); `extra` adds the surface's own items below; `kind` adds the open and copy-contents items.
  */
 export function useFileMenu(
   path: string,
-  { extra, copy, revealOff }: { extra?: ReactNode; copy?: string; revealOff?: string } = {},
+  { extra, copy, revealOff, kind }: { extra?: ReactNode; copy?: string; revealOff?: string; kind?: FileKind } = {},
 ): FileMenu {
   const m = useAnchor<HTMLElement>();
   const [at, setAt] = useState<At>(null);
@@ -75,7 +97,14 @@ export function useFileMenu(
     },
     menu: (
       <Menu anchor={at ?? m.anchor} open={m.open} onClose={m.close} placement={at ? 'bottom-start' : 'bottom-end'} width={200}>
+        {kind && (
+          <MenuItem onSelect={() => void openMessagePath(path)}>
+            {kind === 'dir' ? 'Open folder' : /\.html?$/i.test(path) ? 'View in browser' : 'Open file'}
+          </MenuItem>
+        )}
+        {kind === 'file' && <MenuItem onSelect={() => openFile(path)}>Open with default app</MenuItem>}
         <MenuItem onSelect={() => copyText(copy ?? path, 'Copied path')}>Copy path</MenuItem>
+        {kind === 'file' && <MenuItem onSelect={() => void copyContents(path)}>Copy file contents</MenuItem>}
         {revealOff === undefined ? (
           <MenuItem onSelect={() => revealPath(path)}>Reveal in Finder</MenuItem>
         ) : (

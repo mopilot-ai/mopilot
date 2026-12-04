@@ -38,7 +38,7 @@ const { APP_NAME, retryMigration, migrationReport, restoreMigration } = require(
 const { parseLsFilesZ } = require('./platform/gitParse.cjs');
 const { API_BASE } = require('./platform/install.cjs');
 const { restoreGoal } = require('./session/goalHeld.cjs');
-const { linkedChildOf } = require('./session/orchestration/family.cjs');
+const { noticeHooks } = require('./app/noticeHooks.cjs');
 const { isEnabled: isFlagEnabled } = require('./platform/flags.cjs');
 const claude = require('./app/claudeHarness.cjs').createClaudeHarness({ shell, preferHighestCli: () => appState.preferHighestCli() });
 const { ProjectsStore, registerProjects } = require('./platform/projects.cjs');
@@ -611,7 +611,7 @@ function registerIpc() {
     quietFile: path.join(app.getPath('userData'), 'notify-quiet.json'),
     powerMonitor,
     isFocused: () => !!BrowserWindow.getFocusedWindow(),
-    isLinkedChild: linkedChildOf(live),
+    ...noticeHooks(live),
     // the chat opens even when no window was open (the window opened for it gets the command); MoMo's notices open MoMo
     onClick: (chatId) => live.momo?.notices.click(chatId) || openNotified(computerAccess.owners, commandMainWindow, chatId),
   });

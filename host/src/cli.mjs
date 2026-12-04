@@ -19,8 +19,9 @@ import { createLogin } from './login.mjs';
 import { createInstaller, servedPath } from './agentInstall.mjs';
 import { createHostTools } from './tools.mjs';
 import { createPairing } from './pairing.mjs';
-import { activeCli, createUpdater, hasUpdateKey, markHealthy, stageUpdate, updateFacts, updateKeysOf, writeUpdateKey } from './update.mjs';
+import { activeCli, createUpdater, hasUpdateKey, markHealthy, updateFacts, updateKeysOf, writeUpdateKey } from './update.mjs';
 import { createContinueWiring } from './continueWiring.mjs';
+import { relayUpdateCommand, servingSessionUpdate, updateCommand } from './updateCommands.mjs';
 import { createHostBrowser } from './browserService.mjs';
 import { createHostDesktop } from './desktopService.mjs';
 import { createEpochStore } from './epochs.mjs';
@@ -50,7 +51,7 @@ import { createHostCommands, codexSkills } from './hostCommands.mjs';
 import { createHostSessions } from './sessions.mjs';
 import { refuseWhenStopping } from './stopGate.mjs';
 import { endTurnsAtStop } from './stopTurns.mjs';
-import { askHost, callHost, startServer } from './server.mjs';
+import { askHost, startServer } from './server.mjs';
 import { hostStatus, hostCapabilities, coreProblem } from './status.mjs';
 import { createCloudIdle } from './cloudIdle.mjs';
 import { loginCommand } from './cliLogin.mjs';
@@ -62,7 +63,7 @@ import { onePath, runCommand, taskFacts, tunnelEnd } from './windowsCli.mjs';
 import { installCommand } from './installCommand.mjs';
 import { wslInterop } from './windowsService.mjs';
 const USAGE =
-  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
+  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|relay-update <on|off>|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
 /** @param {string[]} argv */
 function parse(argv) {
   const rest = [...argv];
@@ -84,11 +85,13 @@ function parse(argv) {
     manifest = rest.splice(f, 2)[1];
     if (!manifest || manifest.startsWith('--')) return { command: 'usage', dataDir: undefined };
   }
-  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest };
+  const s = rest.indexOf('--no-restart');
+  if (s >= 0) rest.splice(s, 1);
+  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest, noRestart: s >= 0 };
 }
 /**
  * @param {string[]} argv
- * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, shellPath?: typeof import('./loginPath.mjs').loginShellPath, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, runService?: typeof runCommand, wsl?: boolean, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown } }} [io]
+ * @param {{ out?: (line: string) => void, err?: (line: string) => void, env?: NodeJS.ProcessEnv, signals?: NodeJS.Process, home?: string, platform?: NodeJS.Platform, shellPath?: typeof import('./loginPath.mjs').loginShellPath, pollMs?: number, delegated?: string | false, spawnFn?: typeof spawn, fetchFn?: typeof fetch, updatePollMs?: number, stopService?: (command: { bin: string, args: string[] }) => void, runService?: typeof runCommand, wsl?: boolean, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, joinRelay?: typeof enroll, coreProblemHere?: () => string | null, coreLoads?: (addon: string) => string, localNetwork?: () => Promise<import('./localNetwork.mjs').LocalNetwork>, startup?: () => Promise<import('./startup.mjs').Startup>, daemonPlist?: string, makeDesktop?: typeof createHostDesktop, momoOverrides?: { quirks?: (id: string) => any, ready?: (momo: any) => unknown }, release?: { releaseKeys?: readonly import('../../shared/host/releaseKeys.mjs').ReleaseKey[], running?: string } }} [io]
  * @returns {Promise<number>}
  */
 export async function main(
@@ -128,9 +131,11 @@ export async function main(
     coreLoads,
     // what a test entry gives MoMo's home beyond the shipped Host's own: never read from the environment or a file; `ready(momo)` runs once the home is served
     momoOverrides = {},
+    // what a test of a source checkout names in place of the build's own release keys and version (sessionUpdate.mjs): never read from the environment or a file
+    release,
   } = {},
 ) {
-  const { command, dataDir, harness, methodId, manifest } = parse(argv);
+  const { command, dataDir, harness, methodId, manifest, noRestart } = parse(argv);
   // every copy of the environment below keeps one search path (Windows spells it `Path`)
   if ((platform ?? process.platform) === 'win32') env = onePath(env);
   const ports = createPorts({ dataDir, env, print: err });
@@ -148,6 +153,7 @@ export async function main(
           delegated: active.version,
           spawnFn,
           updatePollMs,
+          release,
         });
       // nothing here runs without the core: the service stops, and `status` and the app's install say why
       const problem = coreProblemHere();
@@ -260,6 +266,7 @@ export async function main(
       );
       const protocol = createProtocol({
         policy,
+        selfUpdate: servingSessionUpdate({ paths, updater, ...release, env, spawnFn }),
         audit,
         hostFs,
         spend,
@@ -422,33 +429,10 @@ export async function main(
     }
     case 'login':
       return loginCommand({ paths, harness, methodId, out, err, signals, stdin, ports, pollMs, usage: USAGE });
-    case 'update': {
-      if (!manifest) {
-        err('Usage: mopilot-host update --manifest <https url or file> [--data-dir <dir>]');
-        return 1;
-      }
-      try {
-        const keyStore = updateKeysOf(paths.configDir);
-        const staged = await stageUpdate({
-          source: manifest,
-          dataDir: paths.dataDir,
-          fetchFn,
-          keys: keyStore.entries(),
-          keyStore,
-          hostId: createPairing({ configDir: paths.configDir }).hostId(),
-          coreLoads,
-        });
-        out(staged.staged ? `Staged version ${staged.version}.` : `Version ${staged.version} was already here.`);
-      } catch (e) {
-        err(e instanceof Error ? e.message : String(e));
-        return 1;
-      }
-      const asked = await callHost(paths.socketPath, 'update');
-      if (!asked) out('No Host is running; the new version starts with the next `serve`.');
-      else if (asked.result?.state === 'restarting') out('The Host is idle and restarts now.');
-      else out('The Host restarts into it as soon as it is idle.');
-      return 0;
-    }
+    case 'update':
+      return updateCommand({ paths, manifest, noRestart, fetchFn, coreLoads, out, err });
+    case 'relay-update':
+      return relayUpdateCommand({ configDir: paths.configDir, to: harness, out, err });
     case 'trust-update-key': {
       // the public key (PEM) on standard input becomes the key that signs this Host's updates: the app gives it at install
       try {

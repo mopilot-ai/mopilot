@@ -106,7 +106,10 @@ function register(ipcMain, deps, o = {}) {
     env: (agent) => accountEnv(agent, from),
     // a session is resumed only if the agent's own record of it is in the folder it will run with
     resumable: (agent, id) => sessionExists(agent, id, from),
-    broadcast: broadcastAll,
+    broadcast: (channel, data) => {
+      if (channel === 'terminalChats:state') live.attention?.onTerminal(/** @type {any} */ (data));
+      broadcastAll(channel, data);
+    },
     notify: (kind, chatId, opts) => live.notifier?.notify(kind, chatId, opts),
     viewing: (chatId) => !!live.controller?.viewing?.(chatId),
     // patchMeta-changes: unread is set only for a chat no focused window shows

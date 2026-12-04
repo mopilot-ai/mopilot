@@ -1,4 +1,4 @@
-// Updating a machine's Host from the app: the app signs a manifest for that Host (its name was kept at pairing) with the key the Host trusts, puts the archive and the manifest on the machine over ssh, and runs `mopilot-host update` there, which restarts the Host into it once idle.
+// Updating a machine's Host from the app: the app signs a manifest for that Host (its name was kept at pairing) with the key the Host trusts, puts the archive and the manifest on the machine over ssh and runs `mopilot-host update` there (a machine with only a relay path is sent both over its paired session, relayUpdate.cjs); the Host restarts into it once idle.
 const { fs } = require('../platform/ports/fs.cjs');
 const { clock } = require('../platform/ports/clock.cjs');
 const { noteIgnored } = require('../ignored.cjs');
@@ -8,6 +8,7 @@ const { coreBuildOf, coreProbeCommand, noCoreBuild, notAsked } = require('../../
 const { HOST_CLI, HOST_RUN_NODE } = require('./install.cjs');
 const { createKeyRotation } = require('./keyRotation.cjs');
 const { UPDATE_DEFERRED, RESTART_UNCONFIRMED } = require('./updateStates.cjs');
+const { updateOverSession } = require('./relayUpdate.cjs');
 const {
   READ_UPDATE_FLOOR,
   DEFERRED_EXIT,
@@ -37,14 +38,29 @@ const invalidatedUpdate = () =>
  * @param {{ list: () => { id: string, address: string, socketPath?: string }[], hostKey: (id: string) => string }} o.registry
  * @param {(build: string) => { file: string, sha256: string, version: string } | Promise<{ file: string, sha256: string, version: string }>} o.bundle the Host tarball this app carries for a machine's core build (bundle.cjs)
  * @param {() => ReturnType<typeof import('./pairingClient.cjs').loadIdentity>} o.identity this install's key (pairingClient.cjs)
- * @param {(record: { id: string, address: string, socketPath?: string }) => Promise<{ close: () => void }>} o.session opens a fresh authenticated session, renewing the paired key before update eligibility is checked
+ * @param {(record: { id: string, address: string, socketPath?: string }) => Promise<{ call: (method: string, params?: object, opts?: { timeoutMs?: number }) => Promise<any>, close: () => void }>} o.session opens a fresh authenticated session, renewing the paired key before update eligibility is checked
  * @param {() => boolean} o.allowed access and service lifetime at every awaited boundary
+ * @param {() => boolean} [o.overRelay] whether a machine with no ssh is updated over its paired session (flag `host.relayUpdate` and a release key)
+ * @param {Parameters<typeof updateOverSession>[0]['release']} [o.release] MoPilot's released Host, which such a machine is sent (releaseSource.cjs)
  * @param {(record: any) => boolean} o.isCurrent whether a machine's Host is not behind this app's build (it then knows key changes); asked by `rotate`
  * @param {(record: any) => boolean} [o.isOlder] whether a live Host is strictly older than this app
  * @param {(record: any) => boolean} [o.isNewer] whether a machine's Host (a record with `hostBuild` and `hostAppVersion`) is newer than this app: a rotation would replace it with this app's older build, so it stops first
  * @param {(record: any) => Promise<any>} [o.status] what the Host says of itself now: the registry's record can be 30 s old and another Mac may have updated the Host since, so every update asks again before anything is sent (#4923)
  */
-function createHostUpdater({ channel, registry, bundle, identity, isCurrent, isOlder, isNewer, status, session, allowed }) {
+function createHostUpdater({
+  channel,
+  registry,
+  bundle,
+  identity,
+  isCurrent,
+  isOlder,
+  isNewer,
+  status,
+  session,
+  allowed,
+  overRelay = () => false,
+  release,
+}) {
   /** @param {{ id: string, address: string, socketPath?: string }} record */
   async function liveStatus(record) {
     if (!status) return null;
@@ -101,10 +117,10 @@ function createHostUpdater({ channel, registry, bundle, identity, isCurrent, isO
      * Sends this app's Host build to a paired machine and asks it to restart into the build once idle. The machine takes it only because the app signed it for that Host: the manifest names the Host, expires in an hour and is newer than any before.
      * With `change` the manifest is a v3 one that names the app's current key and adds `nextKey` to what the Host trusts and/or drops the keys in `revoke` (key rotation, keyRotation.cjs): the same update, taken only when the Host accepts the key change too.
      * @param {string} id @param {{ nextKey?: string, revoke?: string[] }} [change]
-     * @param {{ automaticEnabled?: () => boolean, ownsUpdate?: () => boolean }} [attempt] The app's live preference and per-machine update owner.
+     * @param {{ automaticEnabled?: () => boolean, ownsUpdate?: () => boolean, progress?: (percent: number) => void }} [attempt] The app's live preference, per-machine update owner, and where an upload over the relay says how far it is.
      * @returns {Promise<{ version: string, output: string }>}
      */
-    async update(id, change, { automaticEnabled, ownsUpdate = () => true } = {}) {
+    async update(id, change, { automaticEnabled, ownsUpdate = () => true, progress } = {}) {
       const record = registry.list().find((r) => r.id === id);
       if (!record) throw Object.assign(new Error('That machine is not in the list.'), { code: 'unknown_machine' });
       const hostId = registry.hostKey(id);
@@ -115,7 +131,11 @@ function createHostUpdater({ channel, registry, bundle, identity, isCurrent, isO
         throw Object.assign(new Error('Host is newer than this app. Update MoPilot.'), { code: 'host_newer' });
       if (!hostId) throw Object.assign(new Error('Pair this machine before updating it.'), { code: 'not_paired' });
       // a machine joined by command is reached only through the relay: there is no ssh to send the build over
-      if (record.address.startsWith('relay:'))
+      const relayOnly = record.address.startsWith('relay:');
+      // a Mac this one only controls (paired by code) is that Mac's to update: its Host refuses this to a controller
+      if (/** @type {{ pairedBy?: string }} */ (record).pairedBy === 'code')
+        throw Object.assign(new Error('This Mac only controls that computer. Update MoPilot on it.'), { code: 'unsupported' });
+      if (relayOnly && (!overRelay() || !release))
         throw Object.assign(new Error('This machine has no ssh. Update its Host there: run the update command on it.'), {
           code: 'unsupported',
         });
@@ -135,6 +155,19 @@ function createHostUpdater({ channel, registry, bundle, identity, isCurrent, isO
         )
           throw invalidatedUpdate();
       };
+      if (relayOnly) {
+        // an automatic update needs the Host's rollback floor read over ssh; a relay-only machine is updated by a press alone
+        if (automaticEnabled) throw deferUpdate();
+        return updateOverSession({
+          record,
+          session,
+          release: /** @type {NonNullable<typeof release>} */ (release),
+          sign: (facts) => identity().signManifest(facts),
+          facts: { hostId, validMs: VALID_MS, ...(change && { change: { keyId, ...change } }) },
+          check,
+          progress,
+        });
+      }
       try {
         check();
         const authenticated = await session(record);

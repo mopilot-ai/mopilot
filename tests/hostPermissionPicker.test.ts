@@ -19,7 +19,7 @@ mockSource('src/store/projects.ts', {
   },
 });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines: [] }) });
-mockSource('src/session/open.ts', { openLink: () => {} });
+mockSource('src/session/open.ts', { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} });
 mockSource('src/store/session/useSession.ts', { useSessionField: (_: any, f: any) => f({ permission: told }) });
 const { createElement: h, act } = await import('react');
 const { HostPermissionPicker } = await import('../src/components/composer/HostPermissionPicker.tsx');

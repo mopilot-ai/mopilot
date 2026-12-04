@@ -341,7 +341,10 @@ class DesktopAccess {
     if (!this.session(chatId).clipboardWrite)
       throw new ToolError('Writing the clipboard needs clipboardWrite: call desktop_request_access with clipboardWrite: true', 'denied');
     if (!this.clipboard) throw new ToolError('The clipboard is not available', 'unavailable');
-    this.writeOwn(await this.stashClipboard(chatId, this.clipboard), String(args.text ?? ''));
+    const text = args.text ?? '';
+    const problem = P.pasteTextProblem(text);
+    if (problem) throw new ToolError(problem, 'bad_args');
+    this.writeOwn(await this.stashClipboard(chatId, this.clipboard), text);
     return [{ type: 'text', text: JSON.stringify(P.actionRecord('write_clipboard', 'confirmed', 'global')) }];
   }
 

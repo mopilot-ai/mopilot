@@ -44,7 +44,7 @@ installNativeStub({
     readText: (p: string) => (calls.push(['read', p]), settingsText()),
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openFile: rec('openFile') } });
+mock.module('../src/session/open.ts', { namedExports: { openMessagePath: () => {}, openFile: rec('openFile') } });
 mock.module('../src/session/harness/billing.ts', {
   namedExports: {
     useClaudeKey: () => store.useStore((s: any) => s.auth),

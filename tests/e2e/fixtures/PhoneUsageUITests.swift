@@ -53,22 +53,28 @@ final class PhoneUsageUITests: XCTestCase {
     tap("Open menu")
     tap("Settings")
     tap("Usage")
-    requireExists(containing("Claude Code · Work"), "Claude Code account group")
+    requireExists(element("Claude Code"), "Claude Code account group")
   }
 
   func testSettingsShowsUsagePerAccount() {
     openUsage()
     // each account is its own group with its harness, label and active mark
-    requireExists(element("Claude Code · Work · Active"), "active Claude account")
-    requireExists(element("Codex · Personal"), "Codex Personal account")
-    requireExists(element("Codex · Spare"), "Codex Spare account")
-    requireExists(element("Sign in on your Mac"), "signed-out account line")
+    requireExists(element("Work"), "Claude Work account")
+    requireExists(element("Active"), "active mark")
+    // the mark stands in its account's own title row
+    XCTAssertEqual(element("Active").frame.midY, element("Work").frame.midY, accuracy: 12, "Work is not the account marked active")
+    requireExists(element("Codex"), "Codex account group")
+    requireExists(element("Personal"), "Codex Personal account")
+    requireExists(element("Spare"), "Codex Spare account")
+    requireExists(element("Sign in on your Mac."), "signed-out account line")
+    XCTAssertGreaterThan(element("Sign in on your Mac.").frame.minY, element("Spare").frame.minY, "the sign-in line is not under Spare")
     // remaining percentage and a reset time per window
-    requireExists(containing("75% left"), "5-hour remaining")
-    requireExists(containing("40% left"), "weekly remaining")
-    requireExists(containing("90% left"), "Codex weekly remaining")
+    requireExists(containing("5-hour, 75% left"), "5-hour remaining")
+    requireExists(containing("Weekly, 40% left"), "weekly remaining")
+    requireExists(containing("Weekly, 90% left"), "Codex weekly remaining")
     requireExists(containing("Resets Friday 9 AM"), "text reset time")
-    requireExists(containing("Resets 1/1/2100"), "dated reset time")
+    // 2100-01-01 is a Friday: a reset beyond a day is told as weekday and time
+    requireExists(containing("90% left, Resets Fri "), "dated reset time")
     evidence("groups Work(active)/Personal/Spare; windows 75% left, 40% left, 90% left; signin line; resets present")
     shot("usage-accounts")
   }
@@ -76,13 +82,14 @@ final class PhoneUsageUITests: XCTestCase {
   func testSettingsUsageRefreshAndBack() {
     openUsage()
     requireExists(containing("75% left"), "initial remaining")
-    tap("Refresh usage")
+    tap("Refresh")
     requireExists(containing("65% left"), "refreshed remaining (a fresh read)")
     evidence("refresh re-read usage: 75% left -> 65% left")
     shot("usage-refreshed")
+    requireExists(containing("This Mac only"), "the Usage page's own line before leaving it")
     tap("Back")
     requireExists(element("Usage"), "Settings list after back")
-    hidden(containing("Claude Code · Work"))
+    hidden(containing("This Mac only"))
     evidence("back returned to Settings")
   }
 }

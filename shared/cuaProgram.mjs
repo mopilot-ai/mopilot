@@ -29,8 +29,15 @@ export function maskCua(src) {
       let value = '';
       while (j < src.length && src[j] !== ch) {
         if (src[j] === '\\' && j + 1 < src.length) {
-          value += src[j + 1] === 'n' ? '\n' : src[j + 1];
-          j += 2;
+          const hex = /^\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|u\{([0-9a-fA-F]{1,6})\})/.exec(src.slice(j, j + 10));
+          const code = hex ? parseInt(hex[1] ?? hex[2] ?? hex[3], 16) : NaN;
+          if (hex && code <= 0x10ffff) {
+            value += String.fromCodePoint(code);
+            j += hex[0].length;
+          } else {
+            value += src[j + 1] === 'n' ? '\n' : src[j + 1];
+            j += 2;
+          }
         } else value += src[j++];
       }
       strings.set(i, value);
@@ -43,6 +50,40 @@ export function maskCua(src) {
     }
   }
   return { code, strings };
+}
+
+/** The methods that press keys. */
+const KEY_METHOD = /^(?:pressKey|press_key|keypress|keyPress|hotkey)$/;
+/** A method call, `x.name(`, `x["name"](` (the name masked) or either with `?.(`. */
+const METHOD_CALL = /(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*(["'`])_*\2\s*\])\s*(?:\?\.\s*)?\(/g;
+
+/**
+ * The string literals in every key-pressing call's arguments, up to its closing parenthesis: a combination, the values
+ * of an `{ app, key }` object, and, for several single keys (`hotkey("cmd", "q")`), their combination too. A
+ * combination the program builds, or writes behind a regular expression or inside a template's `${}`, is not seen.
+ * @param {unknown} source
+ * @returns {string[]}
+ */
+export function cuaKeyPresses(source) {
+  if (typeof source !== 'string') return [];
+  const m = maskCua(source);
+  /** @type {string[]} */
+  const out = [];
+  for (const x of m.code.matchAll(METHOD_CALL)) {
+    const at = /** @type {number} */ (x.index);
+    const name = x[1] ?? m.strings.get(at + x[0].indexOf(x[2]));
+    if (!KEY_METHOD.test(String(name))) continue;
+    const open = at + x[0].length;
+    let end = open;
+    for (let depth = 1; end < m.code.length; end++) {
+      if (m.code[end] === '(') depth++;
+      else if (m.code[end] === ')' && !--depth) break;
+    }
+    const values = [...m.strings].filter(([i]) => i >= open && i < end).map(([, value]) => value);
+    out.push(...values);
+    if (values.length > 1 && values.every((v) => !v.includes('+'))) out.push(values.join('+'));
+  }
+  return out;
 }
 
 /** `cua` methods that return a browser or a tab. */

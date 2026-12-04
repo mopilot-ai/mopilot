@@ -88,7 +88,12 @@ mock.module('../../src/lib/highlight.ts', {
   namedExports: { highlight, langFromPath: (p: string) => (p.endsWith('.md') ? 'markdown' : p.endsWith('.ts') ? 'typescript' : 'text') },
 });
 mock.module('../../src/session/open.ts', {
-  namedExports: { openPath: (p: string) => calls.push(['openPath', p]), revealPath: (p: string) => calls.push(['revealPath', p]) },
+  namedExports: {
+    openFile: () => {},
+    openMessagePath: () => {},
+    openPath: (p: string) => calls.push(['openPath', p]),
+    revealPath: (p: string) => calls.push(['revealPath', p]),
+  },
 });
 mock.module('../../src/session/clipboard.ts', { namedExports: { copyText: (t: string) => calls.push(['copyText', t]) } });
 mock.module('../../src/components/ui/Popover.tsx', { namedExports: popoverStubs() });

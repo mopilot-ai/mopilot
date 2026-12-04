@@ -8,14 +8,12 @@ const { createHostStarter } = require('./startHost.cjs');
 const started = require('./started.cjs');
 const { createInstaller, createSshChannel } = require('./install.cjs');
 const { createRuntimeCache } = require('./nodeRuntime.cjs');
-const { bundleOnce, appHostBuild, appHostVersion } = require('./bundle.cjs');
+const { bundleOnce } = require('./bundle.cjs');
 const { isLocal, LOCAL_NOTE, createLocalChannel, routeChannel, localPool } = require('./localHost.cjs');
 const { createTunnelPool } = require('./sshTunnel.cjs');
 const { introduce, loadIdentity, pairWith, pinned, idOf } = require('./pairingClient.cjs');
-const { createHostUpdater } = require('./hostUpdate.cjs');
+const { createMachineUpdates } = require('./machineUpdates.cjs');
 const { createHostUninstaller } = require('./uninstallHost.cjs');
-const { createUpdateStates } = require('./updateStates.cjs');
-const { createAutoUpdate, triesFile } = require('./autoUpdate.cjs');
 const ownershipReaders = require('./ownershipReaders.cjs');
 const { openSession } = require('./hostSession.cjs');
 const { createMachineAgents } = require('./machineAgents.cjs');
@@ -164,9 +162,17 @@ function createMachines({
   let /** @type {ReturnType<typeof loadIdentity> | null} */ identity = null;
   const key = () => (identity ??= loadIdentity(path.join(dir, 'host-client-key.json'), safeStorage));
   const installer = givenInstaller ?? createInstaller({ channel, registry, bundle, updateKey: () => key().publicKey, runtime, keyAccess }); // the machine takes updates from this app
-  const updates = createUpdateStates({ appBuild: () => appHostBuild(root), appVersion: () => appHostVersion(root) });
-  const updateOptions = { channel, registry, bundle, identity: key, ...updates.forUpdater, status: (r) => call(r, 'status') };
-  const updater = createHostUpdater({ ...updateOptions, session: openPaired, allowed: () => !disposed && allowed() });
+  const { updates, updater, runUpdate, appBuild, automatically } = createMachineUpdates({
+    root,
+    dir,
+    channel,
+    registry,
+    bundle,
+    identity: key,
+    status: (r) => call(r, 'status'),
+    session: openPaired,
+    allowed: () => !disposed && allowed(),
+  });
   const startAtBoot = createStartAtBoot({ registry, env });
   const starter = createHostStarter({ registry, channel });
   const uninstaller = createHostUninstaller({ registry, channel, call: (record, method) => call(record, method) });
@@ -221,16 +227,12 @@ function createMachines({
     };
   }
   // an older Host reached over ssh is brought up to this app's build by itself (autoUpdate.cjs); never while the keys are being rotated
-  let buildId = '';
-  const autoUpdate = createAutoUpdate({
-    registry,
-    rows: () => list().machines,
+  const autoUpdate = automatically(
     allowed,
-    on: autoUpdateOn,
-    appBuild: () => (buildId ||= appHostBuild(root)),
-    update: (id) => service.updateHost(id, true),
-    store: triesFile(path.join(dir, 'host-auto-update.json')),
-  });
+    autoUpdateOn,
+    () => list().machines,
+    (id) => service.updateHost(id, true),
+  );
   const offChange = registry.onChange(() => {
     autoUpdate.consider();
     onChange(list());
@@ -345,7 +347,7 @@ function createMachines({
     list,
     chatIndex: () => chatIndex.snapshot(),
     /** The Host build this app carries: what a machine's Host must run to serve MoMo's home. */
-    appBuild: () => (buildId ||= appHostBuild(root)),
+    appBuild,
     /** Every machine takes back the user's key and `orgIdentity`'s leases and signs Claude Code and Codex out; each one's result, then the list is read again. @param {string | null} [orgIdentity] */
     signOutEverywhere: async (orgIdentity = null) => {
       const results = await signOutEverywhere({ machines: registry.list(), hostFor, orgIdentity });
@@ -425,12 +427,7 @@ function createMachines({
     /** Sends this app's signed Host build and asks for an idle restart. Automatic updates recheck live status and the opt-in before uploading. @param {string} id */
     async updateHost(id, automatic = false) {
       refuseUnlessAllowed();
-      updates.refuseNewer(registry.list().find((r) => r.id === id));
-      return updates.run(
-        id,
-        (ownsUpdate) => updater.update(id, undefined, { ownsUpdate, automaticEnabled: automatic ? autoUpdate.enabled : undefined }),
-        () => onChange(list()),
-      );
+      return runUpdate(id, automatic ? autoUpdate.enabled : undefined, () => onChange(list()));
     },
     /**
      * An authenticated connection to a paired machine, for a run of requests and the events it sends meanwhile; the tunnel is held until the session is closed.

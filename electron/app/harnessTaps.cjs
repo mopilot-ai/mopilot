@@ -15,6 +15,15 @@ function hear(what, fn) {
 }
 
 /**
+ * Every service that follows the sessions hears each patch main publishes; one not made yet is skipped.
+ * @param {Record<string, any>} live @param {{ onSessionPatch(p: object): void }} taps @param {object} p
+ */
+function tellSessionPatch(live, taps, p) {
+  for (const o of [live.computerUse, live.computerAccess, live.chromeRelay, live.chromePanel?.service, live.attention, taps])
+    o?.onSessionPatch(p);
+}
+
+/**
  * The taps electron/app/sessions.cjs feeds: Codex's emitted events and raw messages, the ACP host's events; Claude Code's
  * events reach both through claude.observe, and a quit writes what each holds.
  * @param {Parameters<typeof openRequestLedger>[0] & Parameters<typeof openContextService>[0] & { live: { chats: any }, broadcastAll: (channel: string, payload: any) => void }} o
@@ -57,4 +66,4 @@ function openHarnessTaps(o) {
   };
 }
 
-module.exports = { openHarnessTaps };
+module.exports = { openHarnessTaps, tellSessionPatch };

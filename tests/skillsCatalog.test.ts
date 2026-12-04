@@ -24,7 +24,9 @@ stubStore({
   toast: rec('toast'),
   toastFailure: (what: string) => (e: any) => calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: rec('open'), revealPath: rec('reveal') } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: rec('open'), revealPath: rec('reveal') },
+});
 mock.module('../src/harness/adapters/codex.ts', {
   namedExports: { codexRequest: (m: string, p: any) => (calls.push([m, p]), m === 'skills/list' ? list(p) : write()) },
 });

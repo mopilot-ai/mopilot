@@ -8,6 +8,18 @@ const { helperError } = require('./computerErrors.cjs');
 
 class ComputerHold {
   /**
+   * Starts or stops the helper's glow around an app's window. Best effort: a helper without it, or a stopped one, is fine.
+   * @this {ComputerUse}
+   */
+  glow(on, app) {
+    if (!this.helper.running) return;
+    if (on && !app.pid) return;
+    (on ? this.helper.glowStart(app.pid) : this.helper.glowStop())?.catch?.(() => {
+      /* the glow is cosmetic; a helper without it is fine */
+    });
+  }
+
+  /**
    * Lets go of the desktop, e.g. when the chat's turn ends.
    * @this {ComputerUse}
    */

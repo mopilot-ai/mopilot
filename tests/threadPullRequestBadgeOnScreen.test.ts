@@ -29,7 +29,7 @@ const realObserver = globalThis.IntersectionObserver;
 const reads: string[] = [];
 let known: unknown;
 installNativeStub({ peer: { referenceHistory: async () => ({}) } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} } });
 // the real helpers, loaded under their own URL before the reader is mocked
 const realModule = '../src/lib/threadPullRequest.ts?real';
 const real = await import(realModule);

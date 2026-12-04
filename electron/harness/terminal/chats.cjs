@@ -326,7 +326,7 @@ class TerminalChats {
     this.saveRecord(t);
     void this.o.store.writeScrollback(t.rec.key, t.output, () => this.live.get(t.rec.key) === t);
     this.publish(t);
-    if (!this.closed) this.finished(t, exitBody(t));
+    if (!this.closed) this.finished(t, exitBody(t), !!t.exitCode);
   }
 
   /** Start again as a new conversation, after a resume found none. @param {Live} t */
@@ -348,12 +348,12 @@ class TerminalChats {
     }
   }
 
-  /** Unread and the turn notification, for a chat no window shows. @param {Live} t @param {string} body */
-  finished(t, body) {
+  /** Unread and the turn notification, for a chat no window shows. @param {Live} t @param {string} body @param {boolean} [failed] */
+  finished(t, body, failed = false) {
     const chatId = t.rec.chatId;
     const viewing = !!this.o.viewing?.(chatId);
     if (!viewing) this.o.markUnread?.(chatId);
-    this.o.notify?.('turn', chatId, { title: t.rec.title || t.rec.launch.label, body, viewing });
+    this.o.notify?.('turn', chatId, { title: t.rec.title || t.rec.launch.label, body, viewing, ...(failed && { failed }) });
   }
 
   /** Read what the hooks appended since the last read, and apply each event. @param {Live} t */

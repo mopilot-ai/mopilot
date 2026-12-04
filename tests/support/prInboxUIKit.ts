@@ -39,7 +39,9 @@ mock.module('../../src/session/openChat.ts', {
   namedExports: { openChatFrom: (_e: unknown, id: string) => chatsOpened.push(id), openChat: () => {} },
 });
 const links: string[] = [];
-mock.module('../../src/session/open.ts', { namedExports: { openLink: (url: string) => links.push(url) } });
+mock.module('../../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => links.push(url) },
+});
 const rows: Record<string, string> = {};
 mock.module('../../src/session/useChatRowState.ts', {
   namedExports: {

@@ -9,7 +9,9 @@ import { stubStore } from './support/stubs.ts';
 let answer!: (v: Record<string, boolean>) => void;
 installNativeStub({ app: { installed: () => new Promise((r) => (answer = r)), icon: async () => null } });
 stubStore(fakeStore({ prefs: { openDestination: 'finder' } }).exports);
-mock.module('../src/session/open.ts', { namedExports: { openInApp: () => {}, showInFinder: () => {} } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openInApp: () => {}, showInFinder: () => {} },
+});
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStub });
 const { createElement, act } = await import('react');
 const { OPEN_APPS, openAppLabel, availableOpenApps } = await import('../src/lib/openApps.ts');

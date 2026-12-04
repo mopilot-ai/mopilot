@@ -49,6 +49,12 @@ const EXEMPT: Record<string, string> = {
   trust_busy: "Settings › My machines update flow: the Update button's toast",
   trust_recovery_failed: "Settings › My machines update flow: the Update button's toast",
   update_trust_changed: "Settings › My machines update flow: the Update button's toast",
+  // updating a Host over its paired session (sessionUpdate.mjs): the machine's row says the Host's own sentence under Update failed
+  update_off: 'the machine row’s Update failed line, with the command to copy',
+  update_busy: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
+  update_refused: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
+  update_gone: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
+  update_incomplete: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
 };
 
 /** The code literals Host sources raise: refusal classes, `this.code = …`, and `{ code: … }` on an error. */

@@ -1,0 +1,64 @@
+// The Host's update commands run from a terminal (`update`, `relay-update`) and the serving Host's way of taking an update over a paired session (sessionUpdate.mjs).
+import { createPairing } from './pairing.mjs';
+import { callHost } from './server.mjs';
+import { createSessionUpdate, runUpdateCli, setSessionUpdate } from './sessionUpdate.mjs';
+import { stageUpdate, updateKeysOf } from './update.mjs';
+
+/**
+ * `update --manifest <https url or file>`: stages the version, then asks a serving Host to restart into it.
+ * @param {{ paths: { dataDir: string, configDir: string, socketPath: string }, manifest: string | undefined, noRestart?: boolean, fetchFn: typeof fetch, coreLoads?: (addon: string) => string, out: (line: string) => void, err: (line: string) => void }} o `noRestart`: the serving Host that runs this for an app asks for its own restart, once it has answered
+ * @returns {Promise<number>} the exit code
+ */
+export async function updateCommand({ paths, manifest, noRestart, fetchFn, coreLoads, out, err }) {
+  if (!manifest) {
+    err('Usage: mopilot-host update --manifest <https url or file> [--data-dir <dir>]');
+    return 1;
+  }
+  try {
+    const keyStore = updateKeysOf(paths.configDir);
+    const staged = await stageUpdate({
+      source: manifest,
+      dataDir: paths.dataDir,
+      fetchFn,
+      keys: keyStore.entries(),
+      keyStore,
+      hostId: createPairing({ configDir: paths.configDir }).hostId(),
+      coreLoads,
+    });
+    out(staged.staged ? `Staged version ${staged.version}.` : `Version ${staged.version} was already here.`);
+  } catch (e) {
+    err(e instanceof Error ? e.message : String(e));
+    return 1;
+  }
+  if (noRestart) return 0;
+  const asked = await callHost(paths.socketPath, 'update');
+  if (!asked) out('No Host is running; the new version starts with the next `serve`.');
+  else if (asked.result?.state === 'restarting') out('The Host is idle and restarts now.');
+  else out('The Host restarts into it as soon as it is idle.');
+  return 0;
+}
+
+/**
+ * `relay-update <on|off>`: whether a paired computer may update this Host over the relay.
+ * @param {{ configDir: string, to: string | undefined, out: (line: string) => void, err: (line: string) => void }} o
+ * @returns {number} the exit code
+ */
+export function relayUpdateCommand({ configDir, to, out, err }) {
+  if (to !== 'on' && to !== 'off') {
+    err('Usage: mopilot-host relay-update <on|off> [--data-dir <dir>]');
+    return 1;
+  }
+  setSessionUpdate(configDir, to === 'on');
+  out(to === 'on' ? 'A paired computer may now update this Host over the relay.' : 'Updating over the relay is off.');
+  return 0;
+}
+
+/**
+ * The serving Host's session updates, committing through its own `update` command in a child.
+ * @param {Omit<Parameters<typeof createSessionUpdate>[0], 'commit'> & { paths: { dataDir: string, configDir: string }, env: NodeJS.ProcessEnv, spawnFn: typeof import('node:child_process').spawn }} o
+ */
+export const servingSessionUpdate = ({ env, spawnFn, ...options }) =>
+  createSessionUpdate({
+    ...options,
+    commit: (manifest) => runUpdateCli({ dataDir: options.paths.dataDir, manifest, env, spawnFn }),
+  });

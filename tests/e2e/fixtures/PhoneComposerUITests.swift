@@ -25,16 +25,28 @@ final class PhoneComposerUITests: XCTestCase {
     app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
   }
 
+  // A sheet slides up from off screen and takes its scrim away only after it slid out: a control is given that long to be reachable.
+  func requireHittable(_ node: XCUIElement, _ label: String) {
+    requireExists(node, label)
+    _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: node)], timeout: 10)
+    XCTAssertTrue(node.isHittable, "Not hittable: \(label), frame \(node.frame)")
+  }
+
   func tap(_ label: String) {
     let node = element(label)
-    requireExists(node, label)
-    XCTAssertTrue(node.isHittable, "Not hittable: \(label), frame \(node.frame)")
+    requireHittable(node, label)
     node.tap()
+  }
+
+  /// A row picked in a sheet closes it; the scrim ("Dismiss") covers the screen until the sheet has left.
+  func pickInSheet(_ label: String) {
+    tap(label)
+    hidden(element("Dismiss"))
   }
 
   func chip(_ name: String) {
     let node = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(name),")).firstMatch
-    requireExists(node, "chip \(name)")
+    requireHittable(node, "chip \(name)")
     node.tap()
   }
 
@@ -117,7 +129,7 @@ final class PhoneComposerUITests: XCTestCase {
 
   func exercisePreview(_ prefix: String) {
     tap("Add to session")
-    tap("Photos")
+    pickInSheet("Photos")
     tap("View native-pattern.png")
     requireExists(element("Close image"), "Close image", timeout: 10)
     evidence("viewer open: Close image at \(element("Close image").frame)")
@@ -133,17 +145,15 @@ final class PhoneComposerUITests: XCTestCase {
     let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
     let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
     from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.0)
-    evidence("viewer image frame after drag: \(image.frame); close button present=\(element("Close image").exists)")
-    // The pull-down dismissal is observed, not asserted: XCUITest's synthetic drag has not dismissed the Modal viewer
-    // in four native runs (tracked in the PR), while the Close button path below is asserted.
+    // The pull-down dismissal is observed, not asserted: XCUITest's synthetic drag has not always dismissed the Modal
+    // viewer, while the Close button path below is asserted. A viewer that closed has no picture left to measure (#6079).
     if element("Close image").waitForNonExistence(timeout: 3) {
       evidence("viewer closed by swipe")
     } else {
-      evidence("viewer NOT closed by the synthetic swipe; closing with the button")
+      evidence("viewer NOT closed by the synthetic swipe, picture at \(image.frame); closing with the button")
       tap("Close image")
       hidden(element("Close image"))
     }
-    XCTAssertTrue(element("Remove native-pattern.png").isHittable)
     tap("Remove native-pattern.png")
     hidden(element("View native-pattern.png"))
     shot("\(prefix)-image-dismissed")
@@ -158,14 +168,14 @@ final class PhoneComposerUITests: XCTestCase {
   func testNewChatMenusSkillsAndImagePreview() {
     tap("New session")
     chip("Project")
-    tap("Native project")
+    pickInSheet("Native project")
     exerciseMenus("new-chat")
     exercisePreview("new-chat")
     clear()
     tap("Minimize keyboard")
     hidden(app.keyboards.firstMatch)
     chip("Agent")
-    tap("Codex")
+    pickInSheet("Codex")
     type("/native-skill")
     tap("Skill /native-skill, Native selected skill")
     XCTAssertTrue(element("Remove skill native-skill").waitForExistence(timeout: 10))

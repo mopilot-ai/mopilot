@@ -56,7 +56,7 @@ const { machineAwareLabel } = require('./harnessLabel.cjs');
 const { traitsOf } = require('../harness/family.cjs');
 const { byFamily } = require('../session/contract/route.cjs');
 const { noteIgnored } = require('../ignored.cjs');
-const { openHarnessTaps } = require('./harnessTaps.cjs');
+const { openHarnessTaps, tellSessionPatch } = require('./harnessTaps.cjs');
 const { observeSession } = require('../../shared/observations.cjs');
 const { carryName } = require('./chatTitles.cjs');
 const { acpSteering } = require('./acpSteering.cjs');
@@ -266,7 +266,7 @@ function createChatSessions({
         );
         broadcastAll('session:patch', p);
         queueJournal.sessionPatch(p);
-        for (const o of [live.computerUse, live.computerAccess, live.chromeRelay, live.chromePanel?.service, taps]) o?.onSessionPatch(p);
+        tellSessionPatch(live, taps, p);
         // ChatController.onFinished is taken over by PeerRuntime, so a turn's end is read from the patches
         turnEnds.sessionPatch(p);
       },
