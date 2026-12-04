@@ -1,4 +1,5 @@
 // An annotation's marker over its quoted reply survives leaving the chat and coming back, and deletes from its own bar.
+// e2e-covers: src/components/thread/view/MessageActions.tsx src/components/thread/SelectionToolbar.tsx
 import { test, expect } from './fixtures/app';
 
 for (const family of [
@@ -24,7 +25,8 @@ for (const family of [
         selection.addRange(range);
         document.dispatchEvent(new Event('selectionchange'));
       });
-      await page.getByRole('button', { name: 'Reply' }).click();
+      // the selection's own Reply: each message offers one too
+      await page.getByRole('group', { name: 'Selected text actions' }).getByRole('button', { name: 'Reply' }).click();
       const comment = page.getByPlaceholder('Add an optional comment…');
       await comment.fill('Keep this');
       await comment.press('Enter');

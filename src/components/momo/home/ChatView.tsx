@@ -1,5 +1,6 @@
 // MoMo's chat as the home contract draws it (Main, W1.6–W1.7, W3.6): assistant and user rows, the morning brief and catch-up cards, the approval card, and a composer that says when it sends. Rows are memoized by the row object (the store keeps an unchanged row's identity), and the composer is its own component so a keystroke redraws nothing else.
-import { memo, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { ReplyText } from './ReplyText';
 import { navigate } from '../../../store/panes';
 import { momoDeliveryNeedsCheck, type MomoBriefView, type MomoCatchUpView, type MomoChatRow } from '../../../../shared/momoView';
 import { ApprovalCard } from './ApprovalCard';
@@ -95,7 +96,7 @@ function UserRow({ row, name }: { row: Extract<MomoChatRow, { kind: 'user' }>; n
     <>
       <p className={styles.bubble}>{row.text}</p>
       {row.delivery === 'queued' ? (
-        <p className={styles.meta} role="status" style={{ alignSelf: 'flex-end' }}>
+        <p className={styles.meta} role="status" style={{ textAlign: 'right', margin: '4px 0 0' }}>
           Waiting for {name}
         </p>
       ) : null}
@@ -134,8 +135,9 @@ function AssistantRow({ row }: { row: Extract<MomoChatRow, { kind: 'assistant' }
   const { act, busy, failed } = useMomoAct();
   const s = row.notNeeded?.suggestion;
   return (
-    <div>
-      <p className={styles.text}>{row.text}</p>
+    <div className={styles.reply}>
+      {/* MoMo replies in Markdown (bold, lists, code), never as raw asterisks; a notice may quote mail, so formatting only */}
+      <ReplyText text={row.text} />
       {row.source || row.whyTold ? <span className={styles.meta}>{[row.source, row.whyTold].filter(Boolean).join(' · ')}</span> : null}
       {row.notNeeded && !s ? (
         <div className={styles.actions}>
@@ -242,13 +244,27 @@ function Composer({ name, asleep }: { name: string; asleep: boolean }) {
 export function ChatView({ chat, name, asleep, now }: { chat: MomoChatRow[]; name: string | null; asleep: boolean; now?: number }) {
   probe('chat-view');
   const home = name ?? 'MoMo’s machine';
+  const scroller = useRef<HTMLDivElement>(null);
+  const last = chat.at(-1)?.id;
+  // a new last row (a reply, a sent message) scrolls into view; older rows loaded above leave the place alone
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && last) el.scrollTop = el.scrollHeight;
+  }, [last]);
   return (
-    <div className={styles.body}>
-      <div className={styles.column} role="region" aria-label="Chat">
-        {chat.map((r) => (
-          <Row key={r.id} row={r} name={home} now={now} />
-        ))}
-        <Composer name={home} asleep={asleep} />
+    <div className={styles.chat}>
+      <div ref={scroller} className={styles.body}>
+        <div className={styles.column} role="region" aria-label="Chat">
+          {chat.map((r) => (
+            <Row key={r.id} row={r} name={home} now={now} />
+          ))}
+        </div>
+      </div>
+      {/* the composer stays at the bottom of the page while the rows scroll above it */}
+      <div className={styles.composerBar}>
+        <div className={styles.column}>
+          <Composer name={home} asleep={asleep} />
+        </div>
       </div>
     </div>
   );

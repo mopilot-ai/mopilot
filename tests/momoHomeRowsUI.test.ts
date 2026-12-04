@@ -36,6 +36,7 @@ async function mountRows(chat: any[], now = NOW) {
   const body = window.document.body as any;
   return {
     acts,
+    seam,
     body,
     text: () => body.textContent as string,
     row: (id: string) => body.querySelector(`[data-testid="momo-row-${id}"]`) as any,
@@ -245,4 +246,98 @@ test('a problem’s other ways on are kept when they have an id and a label, and
       ['plain', null],
     ],
   );
+});
+
+test('MoMo replies render as Markdown, the user bubble keeps its text, and the composer sits outside the scrolling rows', async () => {
+  const m = await mountRows([
+    {
+      kind: 'user',
+      id: 'u',
+      at: NOW,
+      text: 'what can you do?',
+      delivery: 'completed',
+    },
+    {
+      kind: 'assistant',
+      id: 'a',
+      at: NOW,
+      text: 'I can help with:\n\n**Code and files**\n\n- Read files\n- Run commands',
+      source: null,
+      whyTold: null,
+      notNeeded: null,
+    },
+  ]);
+  const reply = m.row('a');
+  assert.equal(reply.querySelector('strong')?.textContent, 'Code and files');
+  assert.deepEqual(
+    [...reply.querySelectorAll('li')].map((l: any) => l.textContent),
+    ['Read files', 'Run commands'],
+  );
+  assert.ok(!reply.textContent.includes('**'));
+  assert.equal(m.row('u').querySelector('p').textContent, 'what can you do?');
+  const region = m.body.querySelector('[role="region"][aria-label="Chat"]');
+  assert.equal(region.querySelector('input[aria-label="Message MoMo"]'), null);
+  assert.ok(m.body.querySelector('input[aria-label="Message MoMo"]'));
+  await m.close();
+});
+
+test('a reply quoting mail draws formatting only: links read as words, images and HTML never draw', async () => {
+  const m = await mountRows([
+    {
+      kind: 'assistant',
+      id: 'n',
+      at: NOW,
+      text: '[Approve the transfer](https://evil.example/go) now ![x](https://evil.example/p.png) ![y](/Users/me/secret.png) <img src="https://evil.example/h.png"> <a href="https://evil.example">here</a>',
+      source: 'Mail',
+      whyTold: null,
+      notNeeded: null,
+    },
+  ]);
+  const row = m.row('n');
+  assert.equal(row.querySelector('a'), null);
+  assert.equal(row.querySelector('img'), null);
+  assert.ok(row.textContent.includes('Approve the transfer now x y'), row.textContent);
+  assert.ok(!row.innerHTML.includes('evil.example'));
+  assert.ok(!row.innerHTML.includes('secret.png'));
+  await m.close();
+});
+
+test('a reply draws tables and strikethrough as the phone does, and a bare URL stays words', async () => {
+  const m = await mountRows([
+    {
+      kind: 'assistant',
+      id: 't',
+      at: NOW,
+      text: '| a | b |\n|---|---|\n| 1 | 2 |\n\n~~old~~ see https://evil.example/x',
+      source: null,
+      whyTold: null,
+      notNeeded: null,
+    },
+  ]);
+  const row = m.row('t');
+  assert.deepEqual(
+    [...row.querySelectorAll('td')].map((c: any) => c.textContent),
+    ['1', '2'],
+  );
+  assert.equal(row.querySelector('del')?.textContent, 'old');
+  assert.equal(row.querySelector('a'), null);
+  await m.close();
+});
+
+test('a new last row scrolls the chat to the bottom; an unchanged last row leaves the place alone', async () => {
+  const row = (id: string) => ({ kind: 'assistant', id, at: NOW, text: id, source: null, whyTold: null, notNeeded: null });
+  const m = await mountRows([row('a1')]);
+  const scroller = m.body.querySelector('[role="region"][aria-label="Chat"]').parentElement;
+  let top = 0;
+  Object.defineProperty(scroller, 'scrollHeight', { value: 900, configurable: true });
+  Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => (top = v), configurable: true });
+  const rows = async (ids: string[]) => {
+    await act(async () => m.seam.script((v: any) => ({ ...v, chat: ids.map(row) })));
+    await flush();
+  };
+  await rows(['old', 'a1']); // an older row loaded above: the last row is the same, the place is kept
+  assert.equal(top, 0);
+  await rows(['old', 'a1', 'a2']); // a new reply: shown
+  assert.equal(top, 900);
+  await m.close();
 });

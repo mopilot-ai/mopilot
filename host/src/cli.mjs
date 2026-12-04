@@ -21,7 +21,7 @@ import { createHostTools } from './tools.mjs';
 import { createPairing } from './pairing.mjs';
 import { activeCli, createUpdater, hasUpdateKey, markHealthy, updateFacts, updateKeysOf, writeUpdateKey } from './update.mjs';
 import { createContinueWiring } from './continueWiring.mjs';
-import { relayUpdateCommand, servingSessionUpdate, updateCommand } from './updateCommands.mjs';
+import { relayUpdateCommand, servingSessionUpdate, updateCommand, keepInstalledCommand } from './updateCommands.mjs';
 import { createHostBrowser } from './browserService.mjs';
 import { createHostDesktop } from './desktopService.mjs';
 import { createEpochStore } from './epochs.mjs';
@@ -63,7 +63,7 @@ import { onePath, runCommand, taskFacts, tunnelEnd } from './windowsCli.mjs';
 import { installCommand } from './installCommand.mjs';
 import { wslInterop } from './windowsService.mjs';
 const USAGE =
-  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|relay-update <on|off>|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
+  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|relay-update <on|off>|use-installed|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
 /** @param {string[]} argv */
 function parse(argv) {
   const rest = [...argv];
@@ -431,6 +431,8 @@ export async function main(
       return loginCommand({ paths, harness, methodId, out, err, signals, stdin, ports, pollMs, usage: USAGE });
     case 'update':
       return updateCommand({ paths, manifest, noRestart, fetchFn, coreLoads, out, err });
+    case 'use-installed':
+      return keepInstalledCommand({ dataDir: paths.dataDir, out, err, installed: release?.running });
     case 'relay-update':
       return relayUpdateCommand({ configDir: paths.configDir, to: harness, out, err });
     case 'trust-update-key': {

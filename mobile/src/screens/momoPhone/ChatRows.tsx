@@ -2,6 +2,7 @@
 import { memo } from 'react';
 import { Text, View } from 'react-native';
 import { EarlierRow } from '../../components/EarlierRow';
+import { Markdown, PlainLinks } from '../../components/Markdown';
 import { CHAT_PAGE } from '../../chatPages';
 import { usePerfRender } from '../../perfLog';
 import { homeName } from '../../momoPhone/common';
@@ -17,7 +18,7 @@ import { Pill } from '../MomoPill';
 import { ApprovalCardView, SuggestionLine } from './Approval';
 import { DraftRowView, RowCardView } from './RowCards';
 import { Boundary } from './Boundary';
-import { ActPill, Actions, Body, Card, Serif, Title, type Act } from './parts';
+import { ActPill, Actions, Body, Card, Title, type Act } from './parts';
 
 type Row = PhoneView['view']['chat'][number];
 type Why = (id: string) => void;
@@ -50,7 +51,10 @@ const RowView = memo(
       case 'assistant':
         return (
           <View style={{ marginBottom: 12 }}>
-            <Serif>{row.text}</Serif>
+            {/* MoMo replies in Markdown (bold, lists, code), never as raw asterisks; a notice may quote mail, so its links stay words */}
+            <PlainLinks.Provider value>
+              <Markdown text={row.text} serif />
+            </PlainLinks.Provider>
             {(!!row.whyTold || !!row.decision) && (
               <View style={{ marginTop: 8 }}>
                 <Pill disabled={false} title={say('whyYouSawThis')} onPress={() => why(row.id)} />

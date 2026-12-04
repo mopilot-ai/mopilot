@@ -1,4 +1,5 @@
 // Linked HTML and existing TSX plans render on each harness without changing their source or exposing the app bridge.
+// e2e-covers: src/session/open.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -61,25 +62,32 @@ for (const family of [
       await expect(link).toBeVisible();
       await page.setViewportSize({ width: 1024, height: 682 });
       await link.click();
-      const frame = page.frameLocator('iframe[title="HTML preview"]');
-      await expect(frame.getByRole('heading', { name: 'MoPilot on Linux', exact: true })).toBeVisible();
-      await expect(frame.locator('#scope')).toHaveText('Coding desktop');
-      // Playwright checks the button inside its frame; the pane spring can still move that frame after the hit test.
-      // Wait for the actual animation, including a retarget after layout, before sending the one physical click.
-      await expect.poll(() => page.locator('.side-pane').evaluate((pane) => pane.getAnimations().length)).toBe(0);
-      const toggle = frame.getByRole('button', { name: 'Include desktop control', exact: true });
-      await toggle.click();
-      await expect(frame.locator('#scope')).toHaveText('Coding desktop and desktop control');
-      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
-      await toggle.click();
-      await expect(frame.locator('#scope')).toHaveText('Coding desktop');
-      await page.getByRole('button', { name: 'View source', exact: true }).click();
-      await expect(page.locator('.file-preview')).toContainText('<main>');
-      await page.getByRole('button', { name: 'View rendered', exact: true }).click();
-      await expect(frame.getByRole('heading', { name: 'MoPilot on Linux', exact: true })).toBeVisible();
+      // a page opens as a page, in a browser tab (#6136): the same file, running, with none of the app's bridge
+      await expect(page.locator('.tb-tab-list').getByText('linux-feasibility.html', { exact: true })).toBeVisible();
+      const inTab = <T>(script: string) =>
+        harness.app.evaluate(async ({ webContents }, run) => {
+          const tab = webContents
+            .getAllWebContents()
+            .find(
+              (w) =>
+                !w.isDestroyed() &&
+                w.getURL().startsWith('file:') &&
+                w.getURL().endsWith('.html') &&
+                w.getURL().includes('linux-feasibility'),
+            );
+          return !tab || tab.isLoading() ? null : tab.executeJavaScript(run);
+        }, script) as Promise<T | null>;
+      const shown = () =>
+        inTab(
+          `({ heading: document.querySelector('h1')?.textContent, scope: document.getElementById('scope')?.textContent, pressed: document.querySelector('button')?.getAttribute('aria-pressed'), bridge: typeof window.native })`,
+        );
+      await expect.poll(shown).toEqual({ heading: 'MoPilot on Linux', scope: 'Coding desktop', pressed: 'false', bridge: 'undefined' });
+      await inTab(`document.querySelector('button').click()`);
+      await expect.poll(shown).toMatchObject({ scope: 'Coding desktop and desktop control', pressed: 'true' });
+      await inTab(`document.querySelector('button').click()`);
+      await expect.poll(shown).toMatchObject({ scope: 'Coding desktop' });
       expect(fs.readFileSync(original, 'utf8')).toBe(source);
       expect(output.startsWith(`${folder}${path.sep}`)).toBe(true);
-      expect(await frame.locator('body').evaluate(() => typeof (window as any).native)).toBe('undefined');
       await page.screenshot({ path: testInfo.outputPath('artifact-preview.png') });
 
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`[Repository health plan](${pathToFileURL(original).href})`);

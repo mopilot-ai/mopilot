@@ -35,12 +35,15 @@ export function useChatTrail() {
   return { chat, trail, ask, ...moves };
 }
 
+/** How the line under a sub-session's title begins: one phrase with the parent's title in it, never split into parts. */
+export const SUB_SESSION = 'Sub-session of ';
+
 /** The open chat's bar: its title, and under it the chat that started it, else its agent and project. */
 export function chatHeading(chats: readonly Listed[] | null | undefined, id: string | null) {
   const item = id ? chats?.find((c) => c.id === id) : undefined;
   const parent = item?.parentId ? chats?.find((c) => c.id === item.parentId) : undefined;
   const line = item ? [harnessChip(item.harness), item.project].filter(Boolean).join(' · ') || undefined : undefined;
-  return { title: item?.title || undefined, subtitle: parent ? `Sub-session of ${parent.title || 'Untitled chat'}` : line };
+  return { title: item?.title || undefined, subtitle: parent ? `${SUB_SESSION}${parent.title || 'Untitled chat'}` : line };
 }
 
 /** All the open chat's header needs from the list: its heading, whether it is pinned, and what Back returns to. */

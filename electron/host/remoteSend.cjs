@@ -221,7 +221,7 @@ function createRemoteSend({
     const host = hostFor(owner.hostId);
     if (!host) return project(chatId), { sent: 0, stopped: /** @type {const} */ ('offline') };
     follow(owner.hostId, host);
-    const result = await outbox.drain(chatId, {
+    const result = await projection.drain(chatId, {
       online: () => !disposed && !moving.has(chatId) && waitingFor(rowOf(owner.hostId)) === null && host.state() === 'online',
       send: async (entry) => {
         if (

@@ -1,4 +1,5 @@
 // A side pane edge released over what the pane embeds stops following the mouse (#3833), and still drags afterwards.
+// e2e-covers: src/session/open.ts
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -72,9 +73,11 @@ test('released over an HTML preview, the edge stops following the mouse', async 
   await page.getByRole('complementary').getByRole('button', { name: 'Add a project folder' }).click();
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
-    .fill(`[index.html](${pathToFileURL(path.join(folder, 'index.html')).href})`);
+    .fill(`[index.html](${pathToFileURL(path.join(folder, 'index.html')).href}#L1)`);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
+  // a cited page opens in the file pane's source; a plain link would open a browser tab
   await page.locator('.assistant-message').getByRole('link', { name: 'index.html', exact: true }).click();
+  await page.getByRole('button', { name: 'View rendered', exact: true }).click();
   const frame = page.locator('iframe[title="HTML preview"]');
   await expect(page.frameLocator('iframe[title="HTML preview"]').getByRole('heading', { name: 'Preview' })).toBeVisible();
   await releaseOverEmbeddedContent(page, frame);

@@ -318,10 +318,55 @@ test('no binary, no version, an old version, a known sign-in and a failed read e
     ),
     { state: 'unavailable', reason: 'Not signed in to Antigravity' },
   );
-  assert.deepEqual(await antigravity.read(ctx(bin, runner({ ...version, '-p': { code: 2, output: 'server error' } }).run)), {
+  const failing = async (output: string) => antigravity.read(ctx(bin, runner({ ...version, '-p': { code: 2, output } }).run));
+  // agy's own reason is shown instead of a generic failure
+  assert.deepEqual(await failing('Error: server error'), { state: 'error', reason: 'Antigravity: server error' });
+  assert.deepEqual(await failing('\n  \n'), { state: 'error', reason: 'The Antigravity usage request failed' });
+  // the JSON envelope's error wins over the stderr preamble, even one holding `{"`, and its links are dropped
+  assert.deepEqual(
+    await failing(
+      `Error: request {"model":"x"} failed\n${JSON.stringify({ status: 'ERROR', error: 'Quota down, see https://x.test/a?plt=SECRET now\nmore' })}`,
+    ),
+    { state: 'error', reason: 'Antigravity: Quota down, see [link] now' },
+  );
+  // links with no scheme carry tokens too, and a host name is not words
+  assert.deepEqual(await failing('Error: see accounts.google.com/v3/signin/continue?plt=TOKEN or www.x.test'), {
     state: 'error',
-    reason: 'The Antigravity usage request failed',
+    reason: 'Antigravity: see [link] or [link]',
   });
+  assert.deepEqual(await failing('Error: connection refused (login.googleapis.com)'), {
+    state: 'error',
+    reason: 'Antigravity: connection refused [link]',
+  });
+  // "not eligible" alone is not the account check
+  assert.deepEqual(await failing('Error: model x is not eligible for this tier'), {
+    state: 'error',
+    reason: 'Antigravity: model x is not eligible for this tier',
+  });
+  // an envelope with no error, or a brace line that isn't JSON, falls back to the plain output
+  assert.deepEqual(await failing('Error: boom\n{"status":"ERROR"}'), { state: 'error', reason: 'Antigravity: boom' });
+  assert.deepEqual(await failing('Error: bad\n{"x'), { state: 'error', reason: 'Antigravity: bad' });
+  const long = await failing(`Error: ${'x'.repeat(300)}`);
+  assert.equal(long.state === 'error' && long.reason.length, 'Antigravity: '.length + 200);
+  assert.ok(long.state === 'error' && long.reason.endsWith('…'));
+  // the cut never splits an emoji in half
+  assert.deepEqual(await failing(`${'x'.repeat(198)}😀😀`), {
+    state: 'error',
+    reason: `Antigravity: ${'x'.repeat(198)}…`,
+  });
+  // an account Google wants verified (agy 1.5.21's own answer) needs the user, so asking again won't help
+  const eligibility =
+    'Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.\n\n' +
+    'Alternatively, try signing in with another personal Google account.\n\n' +
+    'Please verify your account in your browser to continue:\nhttps://accounts.google.com/v3/signin/continue?plt=TOKEN';
+  const verify = {
+    state: 'unavailable',
+    reason: 'Google asks you to verify this account for Antigravity; run agy in a terminal to continue',
+  };
+  assert.deepEqual(await failing(`Error: ${eligibility}\n${JSON.stringify({ status: 'ERROR', error: eligibility })}`), verify);
+  // each phrase alone is enough, and it wins over a sign-in hint in the same answer
+  assert.deepEqual(await failing('Error: Eligibility check failed.'), verify);
+  assert.deepEqual(await failing('Error: Verify your account, then sign in again.'), verify);
   assert.deepEqual(await antigravity.read(ctx(bin, runner({ ...version, '-p': { code: 0, output: 'hello' } }).run)), {
     state: 'error',
     reason: "Antigravity's usage answer wasn't understood",

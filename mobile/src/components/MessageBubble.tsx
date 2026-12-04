@@ -21,6 +21,11 @@ import { typo } from '../typography';
 import { authoredCardOf, authoredTitle } from './AuthoredCard';
 import { useTranslation } from '../ui/i18n';
 import { MessageImages } from './MessageImages';
+import { chatV2 } from '../ui/chatFlag';
+import { itemOfBlock, itemOfRow } from '../ui/items/fromRows';
+import type { ToolCallItem, ToolRunItem } from '../ui/items/types';
+import { ActivityGroup } from '../ui/transcript/ActivityGroup';
+import { StepLine } from '../ui/transcript/StepLine';
 
 type Role = 'user' | 'assistant' | 'preview' | 'liveUser' | 'live' | 'activity' | string;
 const WHO: Record<string, string> = {
@@ -179,7 +184,12 @@ export const MessageBubble = memo(function MessageBubble({
     return <StepRow text={title} label={`MoPilot: ${title}`} detail={authored.body || undefined} />;
   }
   const quiet = role === 'live' || role === 'activity' || !(role in WHO);
-  if (quiet) return <StepRow text={text} label={`${who}: ${text}`} {...step} />;
+  if (quiet) {
+    // the new chat screen draws a step as the item it is; a line that is no step (activity) stays as it was
+    if (chatV2() && (role === 'live' || role === 'step'))
+      return <StepLine step={itemOfRow({ ...step, key: id, role, text, kind: step.kind ?? kindOfText(text) }) as ToolCallItem} />;
+    return <StepRow text={text} label={`${who}: ${text}`} {...step} />;
+  }
   const attached = mine && (pictures?.length || images) ? <MessageImages itemId={messageId} count={images} local={pictures} /> : null;
   // pictures alone: the tiles are the message
   if (attached && !text.trim()) return attached;
@@ -234,8 +244,17 @@ export const MessageBubble = memo(function MessageBubble({
   );
 });
 
+type RunProps = { steps: KeyedRow[]; summary: string; running: boolean };
+
+/** A run of steps: the new chat screen's activity group, else the classic line. */
+export function ToolRun(props: RunProps) {
+  if (!chatV2()) return <ClassicToolRun {...props} />;
+  const steps = props.steps.map((step) => ({ ...step, kind: step.kind ?? kindOfText(step.text) }));
+  return <ActivityGroup item={itemOfBlock({ type: 'run', key: steps[0].key, ...props, steps }) as ToolRunItem} />;
+}
+
 /** Two or more consecutive steps as one quiet line ("Read 3 files · 2 s"); a tap opens the steps themselves. */
-export function ToolRun({ steps, summary, running }: { steps: KeyedRow[]; summary: string; running: boolean }) {
+function ClassicToolRun({ steps, summary, running }: RunProps) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   // Claude's row says what was done and no time; the time of the turn is on its "Worked" line

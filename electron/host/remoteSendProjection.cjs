@@ -9,6 +9,8 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
   const pendingStart = (/** @type {string} */ chatId, /** @type {string} */ key) => Boolean(sideStart?.(chatId)) && has(chatId, key);
   /** @type {Map<string, Set<string>>} */
   const shown = new Map();
+  /** Drains running now per chat (one joined by another counts twice): their messages are on their way to the Host. @type {Map<string, number>} */
+  const sendingChats = new Map();
   /** @param {string} chatId @param {any} entry */
   function refusalOf(chatId, entry) {
     const { line, action, retry, agent, machine, hostId, mode, named } = describe(chatId, entry);
@@ -35,11 +37,17 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
   function project(chatId) {
     const store = state();
     const own = shown.get(chatId) ?? new Set();
+    // one the sending window draws in the transcript (a chat idle at send) is not waiting while the chat's drain runs (it sends
+    // that one or one before it): a projection meanwhile (a heartbeat) does not flash it into the queue; a row the queue already
+    // shows, and a side chat's unconfirmed start, stay; one that does not go shows once the drain settles (remoteSend.cjs drainChat)
+    const going = sendingChats.has(chatId);
+    const drawn = (/** @type {any} */ e) => going && e.options?.shown === true && !own.has(e.key) && !pendingStart(chatId, e.key);
     const entries = outbox.pending(chatId).filter((e) => e.state === 'queued');
+    const waiting = entries.filter((e) => !drawn(e));
     const { hostId } = ownerOf(chatId);
     // away until both the registry and the connection say the machine answers
     const online = waitingFor(rowOf(hostId)) === null && connected(hostId);
-    const items = entries.map((e) => ({
+    const items = waiting.map((e) => ({
       .../** @type {any} */ (e.options).item,
       id: e.key,
       waitingFor: moving.has(chatId)
@@ -73,6 +81,21 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
   return {
     project,
     has,
+    /**
+     * The outbox's drain of the chat (outbox.cjs), its messages going to the Host: until it settles, between its sends too, a drawn
+     * message is not flashed into the queue. The caller projects once it settles.
+     * @param {string} chatId @param {any} o the outbox drain's options @returns {Promise<any>}
+     */
+    async drain(chatId, o) {
+      sendingChats.set(chatId, (sendingChats.get(chatId) ?? 0) + 1);
+      try {
+        return await outbox.drain(chatId, o);
+      } finally {
+        const left = /** @type {number} */ (sendingChats.get(chatId)) - 1;
+        if (left) sendingChats.set(chatId, left);
+        else sendingChats.delete(chatId);
+      }
+    },
     pendingStart,
     /** @param {string} chatId @param {string} key @param {string} text @param {any} item @param {boolean} [shown] the sending window draws it in the transcript at once */
     remember(chatId, key, text, item, shown = false) {
