@@ -1,16 +1,6 @@
 {
   "layer": "L5",
   "public": [
-    "tools/agentUiWiring.cjs",
-    "tools/sessionRead.cjs",
-    "tools/sessionControl.cjs",
-    "tools/sessionText.cjs",
-    "tools/simulatorTools.cjs",
-    "browser/downloadName.cjs",
-    "browser/browserShortcuts.cjs",
-    "browser/handoffPages.cjs",
-    "browser/tabsByHost.cjs",
-    "browser/remoteHost.cjs",
     "browser/siteRisk.cjs",
     "browser/userChrome.cjs",
     "computerContract.cjs",

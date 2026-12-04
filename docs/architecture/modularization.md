@@ -111,7 +111,8 @@ There is no central registry. Each rule is found by folder or file name (docs/sh
   - an upward import;
   - an import of another domain's internals, except from the composition layer (L6) into a lower layer, since it builds every domain;
   - a platform require outside L1 and L6;
-  - an import cycle between domains.
+  - an import cycle between domains;
+  - a public entry that no other domain imports through the list (`unusedPublic`). This one is not a ratchet: it holds at zero. The composition layer reaches a lower domain's files without an entry and a named exception is its own permission, so an entry is added with the first import that needs it and removed with the last. A list that only names what is depended on is what makes a new reach into a domain show up in review.
 
   It starts as a ratchet, with no hand-kept list of violations. The test computes each domain's violations on the merge base with origin/main and fails when a change adds one. Parallel PRs that each fix violations in a domain therefore never edit the same file. A file a change moves (a git rename) carries its merge-base violations to the domain it moves to, so moving a module up a layer is not counted as new violations; an import the moved file gains still counts.
 - **A GritQL rule in `lint/rules/`** (`module-singleton.grit`) warns on module-level mutable state (`let`, or an exported instance) outside L6, through the lint ratchet.

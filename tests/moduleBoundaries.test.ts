@@ -19,6 +19,7 @@ import {
   readBoundaries,
   renamesSince,
   run,
+  unusedPublic,
   violationsIn,
 } from '../scripts/module-boundaries.mjs';
 
@@ -124,6 +125,68 @@ test('the composition layer wires any domain’s files and the platform, and is 
     'electron/app upward electron/app/x.cjs → electron/session/a.cjs',
     'src upward src/x.ts → electron/platform/inner.cjs',
   ]);
+});
+
+test('a public entry is one another domain imports through the list; every other one is named', (t) => {
+  const dir = repo(t, {
+    // an entry beside `*` adds nothing
+    'shared/boundary.json': json('L0', ['*', 'k.mjs'], []),
+    'shared/k.mjs': 'export const k = 1;',
+    'electron/platform/boundary.json': json('L1', ['used.cjs', 'wired.cjs', 'excused.cjs', 'idle.cjs', 'gone.cjs', 'up.cjs'], ['L0']),
+    'electron/platform/used.cjs': "require('../../shared/k.mjs');",
+    'electron/platform/wired.cjs': 'module.exports = 1;',
+    'electron/platform/excused.cjs': 'module.exports = 2;',
+    'electron/platform/idle.cjs': 'module.exports = 3;',
+    'electron/platform/up.cjs': 'module.exports = 4;',
+    // through the list (used.cjs), and under a named exception, which is its own permission (excused.cjs)
+    'electron/session/boundary.json': json(
+      'L4',
+      ['s.cjs'],
+      ['L0', 'L1'],
+      [{ path: 'electron/session/s.cjs', to: 'electron/platform/excused.cjs', reason: 'one reach' }],
+    ),
+    'electron/session/s.cjs': "require('../platform/used.cjs');\nrequire('../platform/excused.cjs');",
+    // an upward import is a violation whether or not the file is listed, so the list is not what lets it through
+    'electron/low/boundary.json': json('L0', [], []),
+    'electron/low/l.cjs': "require('../platform/up.cjs');",
+    // the composition layer builds lower domains from any of their files (wired.cjs, s.cjs) ...
+    'electron/app/boundary.json': json('L6', ['entry.cjs'], ['L0', 'L1', 'L4']),
+    'electron/app/entry.cjs': "require('../platform/wired.cjs');\nrequire('../session/s.cjs');",
+    // ... and reaches another composition domain only through its list
+    'electron/ipc/boundary.json': json('L6', [], ['L6']),
+    'electron/ipc/i.cjs': "require('../app/entry.cjs');",
+  });
+  const boundaries = readBoundaries(dir);
+  const { violations, reached } = violationsIn(boundaries, dir);
+  assert.deepEqual(violations.map(key), ['electron/low upward electron/low/l.cjs → electron/platform/up.cjs']);
+  assert.deepEqual([...reached].sort(), ['electron/app/entry.cjs', 'electron/platform/used.cjs']);
+  assert.deepEqual(unusedPublic(boundaries, reached), [
+    'electron/platform/excused.cjs',
+    'electron/platform/gone.cjs',
+    'electron/platform/idle.cjs',
+    'electron/platform/up.cjs',
+    'electron/platform/wired.cjs',
+    'electron/session/s.cjs',
+    'shared/k.mjs',
+  ]);
+});
+
+test('the command names a public entry no other domain imports and fails, though no violation was added', (t) => {
+  const dir = repo(t, {
+    ...fixture,
+    'electron/platform/boundary.json': json('L1', ['fsx.cjs', 'idle.cjs'], ['L0']),
+    'electron/platform/idle.cjs': 'module.exports = 1;',
+  });
+  const git = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  git(['init', '-q', '-b', 'main']);
+  git(['add', '-A']);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'base']);
+  const lines: string[] = [];
+  const result = main(['--base=main'], { git, log: (s: string) => lines.push(s), repoRoot: dir });
+  assert.deepEqual(result.grown, []);
+  assert.deepEqual(result.unused, ['electron/platform/idle.cjs']);
+  assert.ok(lines.includes('public entry no other domain imports: electron/platform/idle.cjs'));
+  assert.equal(run(['--base=main'], { git, log: () => {}, repoRoot: dir }), 1);
 });
 
 test('a domain holds the top-level files its boundary.json names in "files", judged as its own', (t) => {
