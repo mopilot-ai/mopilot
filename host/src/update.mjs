@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOST_CORE_ADDON, HOST_CORE_DIR, HOST_CORE_RECORD, coreBuildHere } from '../../shared/host/coreBuild.mjs';
 import { checkManifest } from '../../shared/host/updateSignature.mjs';
+import { compareVersions } from '../../shared/semver.mjs';
 import { createPairing } from './pairing.mjs';
 import { createUpdateKeys } from './updateKeys.mjs';
 import { withTrustWrite } from './trustWrite.mjs';
@@ -57,6 +58,20 @@ export function activeCli(dataDir) {
   if (tries >= MAX_TRIES) return null;
   fs.writeFileSync(p.active, JSON.stringify({ ...active, tries: tries + 1 }));
   return { ...active, cli };
+}
+
+/** The version of a staged or active update that `installed` would take the Host back from, '' for none. With no `installed` version, any is: none can be told to be older. @param {string} dataDir @param {string} installed */
+export function newerStagedVersion(dataDir, installed) {
+  const p = updatePaths(dataDir);
+  const kept = [readPointer(p.next), readPointer(p.active)].flatMap((v) => (v ? [v.version] : []));
+  return kept.find((version) => !installed || compareVersions(version, installed) > 0) ?? '';
+}
+
+/** Forgets every staged and active version, so the files the Host's executable came from run: what an installer does after it put a newer Host there. @param {string} dataDir */
+export function dropStagedVersions(dataDir) {
+  const p = updatePaths(dataDir);
+  fs.rmSync(p.next, { force: true });
+  fs.rmSync(p.active, { force: true });
 }
 
 /** The active version came up and is serving: its start counts are cleared. @param {string} dataDir */

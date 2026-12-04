@@ -18,6 +18,9 @@ import { PageHeader } from './PageHeader';
 import { ComposerButton } from './ComposerBox';
 import { typo } from '../typography';
 import { usePerfRender } from '../perfLog';
+import { SUB_SESSION } from '../useChatTrail';
+import { chatV2 } from '../ui/chatFlag';
+import { HeaderLine } from '../ui/transcript/HeaderLine';
 
 type Sheet = 'permissions' | 'rename' | 'move' | null;
 
@@ -60,6 +63,7 @@ export function useChatHeader({
   chatId,
   title,
   subtitle,
+  working,
   back,
   backLabel = 'Back to chats',
   review,
@@ -78,6 +82,8 @@ export function useChatHeader({
   chatId: string;
   title?: string;
   subtitle?: string;
+  /** where the agent is working right now (a site, an app), said under the title while a turn runs */
+  working?: string | null;
   back: () => void;
   /** what Back is read as: the chat list, or the parent a sub-session was opened from */
   backLabel?: string;
@@ -180,12 +186,32 @@ export function useChatHeader({
     ...(methods?.archive ? [{ items: [archive] }] : []),
     ...(later.length ? [{ title: unsupported ?? UPDATE.menu, items: later }] : []),
   ];
+  const machineLabel = machineName ? `Runs on ${machineName}` : hostId ? `${mac.name}, ${mac.word}` : `Runs on ${mac.name}, ${mac.word}`;
+  const openWhere = where ?? (() => undefined);
+  // the new chat screen says the agent and the place under the title, with the state as a dot, and has no computer button of its own
+  const v2 = chatV2();
+  // the new line: who ("Codex", as the list's heading already starts), the computer, then what it works on; a machine not listed is not guessed
+  const child = subtitle?.startsWith(SUB_SESSION);
+  const [who, ...about] = subtitle && !child ? subtitle.split(' · ') : [controls?.harness?.label, subtitle];
+  const computer = machineName ?? (hostId ? null : mac.name);
+  const parts = runsOn ? [who, runsOn] : [who, computer, working ?? about.join(' · ')];
   return {
     bar: (
       <>
         <PageHeader
           title={title ?? 'Chat'}
-          subtitle={runsOn ?? subtitle}
+          subtitle={
+            v2 ? (
+              <HeaderLine
+                line={parts.filter(Boolean).join(' · ')}
+                online={mac.online || !!runsOn}
+                label={machineLabel}
+                onPress={openWhere}
+              />
+            ) : (
+              (runsOn ?? working ?? subtitle)
+            )
+          }
           left={
             <GlassCircle label={backLabel} onPress={back}>
               <Icon name="chevron.left" glyph="‹" size={20} />
@@ -193,13 +219,11 @@ export function useChatHeader({
           }
           right={
             <>
-              <GlassCircle
-                label={machineName ? `Runs on ${machineName}` : hostId ? `${mac.name}, ${mac.word}` : `Runs on ${mac.name}, ${mac.word}`}
-                badge={mac.online ? 'on' : 'off'}
-                onPress={where ?? (() => undefined)}
-              >
-                <Icon name={mac.online ? 'laptopcomputer' : 'laptopcomputer.slash'} glyph="💻" size={18} />
-              </GlassCircle>
+              {!v2 && (
+                <GlassCircle label={machineLabel} badge={mac.online ? 'on' : 'off'} onPress={openWhere}>
+                  <Icon name={mac.online ? 'laptopcomputer' : 'laptopcomputer.slash'} glyph="💻" size={18} />
+                </GlassCircle>
+              )}
               <ChatMenu sections={sections.filter((section) => section.items.length > 0)} />
             </>
           }

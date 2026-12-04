@@ -1,5 +1,5 @@
 // A reply's Markdown (CommonMark) as native text: paragraphs, headings, lists, quotes, code blocks, inline code, emphasis and links.
-import { Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
@@ -44,10 +44,15 @@ type Fx = { steps: readonly Step[]; now: number; source: string } | null;
 /** A block that is not prose (a code block, a rule) arrives while the reply streams fading in on the enter curve. */
 const arrive = FadeIn.duration(dur.base).easing(Easing.bezier(...ease.enter));
 
+/** Text that may quote someone else's words (MoMo's notices quote mail): its links read as their words, never as a link to tap. */
+export const PlainLinks = createContext(false);
+
 /** A link: a MoPilot chat opens in the app; any other link goes to iOS. A long press offers Open and Copy link. */
 export function LinkText({ url, color, children }: { url: string; color: string; children: ReactNode }) {
+  const plain = useContext(PlainLinks);
   const openChat = useContext(ChatLinkContext);
   const { t } = useTranslation();
+  if (plain) return <>{children}</>;
   const chatId = chatIdOfLink(url);
   const open = () => {
     if (chatId) openChat?.(chatId);

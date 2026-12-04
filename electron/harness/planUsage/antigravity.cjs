@@ -4,6 +4,7 @@
 const path = require('node:path');
 const { fs } = require('../../platform/ports/fs.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { prefixUnits } = require('../../../shared/textPrefix.mjs');
 const { unavailable, failed, isRecord, num, text, window, windowName } = require('./common.cjs');
 
 /** Print-mode `/usage` before this spends a model turn instead of answering with quota. */
@@ -144,6 +145,62 @@ async function signInPresence(ctx, platform = process.platform) {
   return res.code === 44 ? 'absent' : 'locked';
 }
 
+/** The longest of agy's own error text a reason quotes. */
+const MAX_REASON_CHARS = 200;
+
+/**
+ * A word that is or holds a link, a host name or a path, schemed or not: agy's sign-in links carry tokens, and a host
+ * such as `login.example.com` must not read as words.
+ */
+const LINK_WORD = /[/=]|^\W*www\.|\w\.[a-z]{2,}\b/i;
+
+/** Text with each link-like word replaced by `[link]`. @param {string} s */
+const withoutLinks = (s) =>
+  s
+    .split(/(\s+)/)
+    .map((w) => (LINK_WORD.test(w) ? '[link]' : w))
+    .join('');
+
+/** The `error` of agy's JSON envelope (its last line that opens with `{`); null when there is none. @param {string} output */
+function envelopeError(output) {
+  const line = output
+    .split('\n')
+    .reverse()
+    .find((l) => l.trimStart().startsWith('{'));
+  if (!line) return null;
+  try {
+    // a line that opens with `{` parses only as an object
+    return text(JSON.parse(line).error);
+  } catch {
+    return null;
+  }
+}
+
+/** agy's own error in a reason: its first line, prefix dropped and capped; null when it says nothing. @param {string} said */
+function firstLine(said) {
+  const line = (said.split('\n').find((l) => l.trim()) ?? '').replace(/^\s*error:\s*/i, '').trim();
+  if (!line) return null;
+  return line.length > MAX_REASON_CHARS ? `${prefixUnits(line, MAX_REASON_CHARS - 1)}…` : line;
+}
+
+/**
+ * A failed `/usage` run as a reading: signed out or an account Google asks to verify can't be fixed by asking again,
+ * so they read as unavailable; anything else is a failure that names agy's own reason. Both are read with no links, so
+ * neither a host name nor a token reaches the reason. @param {string} output
+ * @returns {import('./common.cjs').Reading}
+ */
+function refusal(output) {
+  const said = withoutLinks(envelopeError(output) ?? output);
+  if (/\b(?:eligibility check failed|verify your account)\b/i.test(said)) {
+    return unavailable('Google asks you to verify this account for Antigravity; run agy in a terminal to continue');
+  }
+  if (/\b(?:not (?:signed|logged) in|sign in|log in|login|authenticate)\b/i.test(said)) {
+    return unavailable('Not signed in to Antigravity');
+  }
+  const line = firstLine(said);
+  return failed(line ? `Antigravity: ${line}` : 'The Antigravity usage request failed');
+}
+
 /** @param {import('./common.cjs').ReadContext} ctx @returns {Promise<import('./common.cjs').Reading>} */
 async function read(ctx) {
   if (!ctx.bin) return unavailable("Antigravity isn't installed");
@@ -165,11 +222,7 @@ async function read(ctx) {
     timeoutMs: USAGE_TIMEOUT_MS,
   });
   if (res.timedOut) return failed("Antigravity didn't answer in time");
-  if (res.code !== 0) {
-    return /\b(?:not (?:signed|logged) in|sign in|log in|login|authenticate)\b/i.test(res.output)
-      ? unavailable('Not signed in to Antigravity')
-      : failed('The Antigravity usage request failed');
-  }
+  if (res.code !== 0) return refusal(res.output);
   return parseUsage(res.output, ctx.now()) ?? failed("Antigravity's usage answer wasn't understood");
 }
 

@@ -180,12 +180,45 @@ button.row:hover {
   font: inherit;
   color: var(--text);
 }
+/* the chat tab: rows scroll, the composer bar stays at the bottom */
+.chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat > .body {
+  padding-bottom: 16px;
+}
+.composerBar {
+  flex: none;
+  padding: 12px 32px 20px;
+  border-top: 0.5px solid var(--surface-border);
+}
+.composerBar .field {
+  height: 36px;
+  border-radius: 18px;
+  padding: 0 14px;
+}
+.composerBar .primary {
+  height: 36px;
+}
+/* MoMo's reply: rendered Markdown in the thread's reading size */
+.reply {
+  line-height: 1.55;
+  color: var(--text);
+}
+/* the user's message: a right-aligned bubble as wide as its text, keeping its own line breaks */
 .bubble {
-  align-self: flex-end;
+  display: block;
+  width: fit-content;
   max-width: 80%;
+  margin: 0 0 0 auto;
   padding: 8px 12px;
   border-radius: 14px;
   background: rgba(var(--ink), 0.07);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .steps {
   display: flex;

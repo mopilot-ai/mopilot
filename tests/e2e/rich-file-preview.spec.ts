@@ -1,4 +1,5 @@
 // All rich file types traverse real message links and local decoders on every harness in an isolated app.
+// e2e-covers: src/session/open.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,7 +46,12 @@ for (const family of [
       ];
       await page
         .getByRole('textbox', { name: 'Message', exact: true })
-        .fill(files.map((name) => `[${name}](${pathToFileURL(path.join(folder, name)).href})`).join('\n\n'));
+        // the page is cited at a line, which opens it in the file pane: a plain link to a page opens a browser tab
+        .fill(
+          files
+            .map((name) => `[${name}](${pathToFileURL(path.join(folder, name)).href}${name.endsWith('.html') ? '#L1' : ''})`)
+            .join('\n\n'),
+        );
       await page.getByRole('button', { name: 'Send', exact: true }).click();
       const reply = page.locator('.assistant-message');
       await expect(reply.getByRole('link', { name: 'document.pdf', exact: true })).toBeVisible();
@@ -130,6 +136,7 @@ for (const family of [
       await open('table.tsv');
       await expect(page.getByRole('table')).toContainText('Tabbed');
       await open('page.html');
+      await page.getByRole('button', { name: 'View rendered', exact: true }).click();
       const html = page.frameLocator('iframe[title="HTML preview"]');
       await expect(html.getByRole('heading', { name: 'Rendered local HTML' })).toBeVisible();
       // A click that reports success can still miss the button: a sandboxed frame's position is not part of Playwright's

@@ -106,7 +106,6 @@ test('B5: a pending tool call is progress even when the harness says nothing', a
     paths: paramsFor(dir),
     env: {},
     progressMs: 200,
-    toolProgressMs: 6000,
     hostOptions: { cancelRetryMs: 5, cancelForceMs: 5000 },
   });
   try {
@@ -119,39 +118,9 @@ test('B5: a pending tool call is progress even when the harness says nothing', a
   }
 });
 
-test('B5: a pending tool call holds the silence rule until it completes, then the short rule starts again', async () => {
-  const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 120, toolProgressMs: 5000 });
-  const cancels: string[] = [];
-  runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
-  const emit = (e: any) => runtime.host.emit('event', e);
-  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  try {
-    emit({ kind: 'turnStart', key: 'acp:fake:tool', turnId: 'tt' });
-    // a tool may start with its first tool_call_update, without a tool_call
-    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'in_progress' } });
-    await pause(300);
-    assert.deepEqual(cancels, [], 'a pending tool call holds the short rule');
-    // an update with no call id, an empty one, or one that is not a tool call changes neither the call nor the rule
-    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', status: 'completed' } });
-    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: '', status: 'completed' } });
-    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } } });
-    await pause(300);
-    assert.deepEqual(cancels, [], 'the call is still pending');
-    emit({ kind: 'update', turnId: 'tt', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-1', status: 'completed' } });
-    // the short rule resumes: it fires well before the tool limit would
-    await until(() => cancels.length > 0, 2000);
-    assert.deepEqual(cancels, ['acp:fake:tool']);
-    assert.equal((runtime.turn('tt') as any).noProgress, true);
-    emit({ kind: 'turnEnd', turnId: 'tt', stopReason: 'cancelled' });
-  } finally {
-    runtime.close();
-  }
-});
-
 test('B5: a completed, failed or cancelled call each hands the turn back to the short rule', async () => {
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 100, toolProgressMs: 4000 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 100 });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
   const emit = (e: any) => runtime.host.emit('event', e);
@@ -170,22 +139,33 @@ test('B5: a completed, failed or cancelled call each hands the turn back to the 
   }
 });
 
-test('B5: a tool call that never completes is still bounded by the tool limit', async () => {
+test('B5: a tool call that runs for hours is never cancelled for silence; its answer starts the rule again', async (t) => {
+  // opencode's `gh pr checks --watch` and long test runs were cancelled at exactly 30 minutes: real work, ended as a Stop
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 100, toolProgressMs: 400 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {} });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
+  const emit = (e: any) => runtime.host.emit('event', e);
   try {
-    runtime.host.emit('event', { kind: 'turnStart', key: 'acp:fake:stuck', turnId: 'ts' });
-    runtime.host.emit('event', {
-      kind: 'update',
-      turnId: 'ts',
-      update: { sessionUpdate: 'tool_call', toolCallId: 'call-stuck', status: 'pending' },
-    });
-    await until(() => cancels.length > 0, 2000);
-    assert.deepEqual(cancels, ['acp:fake:stuck']);
-    assert.equal((runtime.turn('ts') as any).noProgress, true);
-    runtime.host.emit('event', { kind: 'turnEnd', turnId: 'ts', stopReason: 'cancelled' });
+    emit({ kind: 'turnStart', key: 'acp:fake:watch', turnId: 'tw' });
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'tool_call', toolCallId: 'call-watch', status: 'pending' } });
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-watch', status: 'in_progress' } });
+    t.mock.timers.tick(3 * 60 * 60_000);
+    // an update with no call id, an empty one, or one that is not a tool call changes neither the call nor the rule
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'tool_call_update', status: 'completed' } });
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'tool_call_update', toolCallId: '', status: 'completed' } });
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: '...' } } });
+    t.mock.timers.tick(3 * 60 * 60_000);
+    assert.deepEqual(cancels, [], 'a pending tool call holds the turn however long it runs');
+    assert.equal((runtime.turn('tw') as any).state, 'running');
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call-watch', status: 'completed' } });
+    t.mock.timers.tick(119_999);
+    assert.deepEqual(cancels, [], 'the default rule waits its full 120 s after the call answers');
+    t.mock.timers.tick(1);
+    assert.deepEqual(cancels, ['acp:fake:watch'], 'a harness silent after its call answered is still stopped');
+    assert.equal((runtime.turn('tw') as any).noProgress, true);
+    emit({ kind: 'turnEnd', turnId: 'tw', stopReason: 'cancelled' });
   } finally {
     runtime.close();
   }
@@ -193,7 +173,7 @@ test('B5: a tool call that never completes is still bounded by the tool limit', 
 
 test('B5/D6: an answered permission card starts the no-progress rule again, once its turn has no card left', async () => {
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80 });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
   // the Host's own permission() only knows a card a real agent asked for; this case answers the cards the events announced
@@ -227,7 +207,7 @@ test('B5/D6: an answered permission card starts the no-progress rule again, once
 
 test('B5/D6: one of two cancelled cards keeps the turn suspended until the last closes', async () => {
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80 });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
   const emit = (e: any) => runtime.host.emit('event', e);
@@ -250,7 +230,7 @@ test('B5/D6: one of two cancelled cards keeps the turn suspended until the last 
 
 test('B5/D6: an answer re-arms only the turn that held the card', async () => {
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 5000 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80 });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
   runtime.host.permission = ((requestId: string) => requestId === 'pa' || requestId === 'pb') as any;
@@ -285,7 +265,7 @@ test('B5/D6: an answer re-arms only the turn that held the card', async () => {
 
 test('B5: a late update for an ended turn does not restart the rule', async () => {
   const dir = dataDir();
-  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80, toolProgressMs: 80 });
+  const runtime = createAcpRuntime({ paths: paramsFor(dir), env: {}, progressMs: 80 });
   const cancels: string[] = [];
   runtime.host.cancel = ((key: string) => void cancels.push(key)) as any;
   const emit = (e: any) => runtime.host.emit('event', e);
@@ -293,10 +273,12 @@ test('B5: a late update for an ended turn does not restart the rule', async () =
   try {
     emit({ kind: 'turnStart', key: 'acp:fake:late', turnId: 'tl' });
     emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'tool_call', toolCallId: 'call', status: 'in_progress' } });
+    emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'tool_call_update', toolCallId: 'call', status: 'completed' } });
     await until(() => cancels.length > 0, 2000);
     emit({ kind: 'turnEnd', turnId: 'tl', stopReason: 'cancelled' });
     // what the agent says after its turn was ended here stays outside the rule: the turn is already over
     emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'too late' } } });
+    emit({ kind: 'update', turnId: 'tl', update: { sessionUpdate: 'tool_call', toolCallId: 'late', status: 'in_progress' } });
     await pause(250);
     assert.deepEqual(cancels, ['acp:fake:late']);
   } finally {
@@ -320,6 +302,10 @@ test('B5/D6: a turn waiting on a card is not cancelled for silence; when the car
     emit({ kind: 'permissionCancelled', turnId: 'tw', requestId: 'other' });
     await pause(150);
     assert.deepEqual(cancels, []);
+    // nor does what the agent says while the card waits for a person (a thought, a usage line)
+    emit({ kind: 'update', turnId: 'tw', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting' } } });
+    await pause(250);
+    assert.deepEqual(cancels, [], 'an update while a card waits does not restart the rule');
     emit({ kind: 'permissionCancelled', turnId: 'tw', requestId: 'r1' });
     await until(() => cancels.length > 0);
     assert.deepEqual(cancels, ['acp:fake:wait']);

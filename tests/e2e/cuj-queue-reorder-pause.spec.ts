@@ -1,13 +1,15 @@
 // CUJ queue-reorder-pause: three follow-ups wait behind a running turn; one is dragged to the front and one moved down,
 // the queue is paused so the turn ends with nothing sent, and Resume sends them in the new order. Steer is offered
 // where the agent takes a mid-turn message (Codex) and nowhere else (an ACP agent).
+// e2e-covers: src/components/composer/queueControls.ts electron/harness/quirks/
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from './fixtures/app';
 
 for (const family of [
   { label: 'Codex', harnesses: 'codex', acp: {}, defaultHarness: 'codex', log: 'fake-codex.jsonl', steers: true },
-  { label: 'ACP', harnesses: 'none', acp: { opencode: {} }, defaultHarness: 'acp:opencode', log: 'fake-acp-opencode.jsonl', steers: false },
+  // an agent with no way into a running prompt; opencode has one (its `steering` quirk, `_session/steering`), so it would offer Steer
+  { label: 'ACP', harnesses: 'none', acp: { kimi: {} }, defaultHarness: 'acp:kimi', log: 'fake-acp-kimi.jsonl', steers: false },
 ] as const) {
   test.describe(`queue reorder and pause on ${family.label}`, () => {
     test.skip(process.platform !== 'darwin' && !family.steers, 'ACP admission requires macOS');

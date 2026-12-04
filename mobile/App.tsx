@@ -28,7 +28,9 @@ import { setInPlaceSelection } from './src/platform/inPlaceSelection';
 import { nativeGate } from './src/presentation/nativeGate';
 import './src/platform/selectableTextNative';
 import { bindSupportFlag } from './src/ui/support/supportFlag';
+import { bindChatFlag } from './src/ui/chatFlag';
 bindSupportFlag(() => phoneUiFlag.get() === 'v2');
+bindChatFlag(() => phoneUiFlag.get() === 'v2');
 
 /** A developer build made with MOPILOT_SELECTABLE_PROBE=1 opens the #4837 probe instead of the app; the probe's code is not loaded otherwise. */
 const SelectableTextProbe = lazy(() => import('./src/screens/SelectableTextProbe').then((m) => ({ default: m.SelectableTextProbe })));

@@ -17,6 +17,13 @@ const ROOT = path.join(import.meta.dirname, '..');
 const AGENT = path.join(ROOT, 'tests/fixtures/fake-acp-agent.mjs');
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-acp-perm-')));
 after(() => fs.rmSync(base, { recursive: true, force: true }));
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+};
 
 test('the anchors an agent maps and the mode id each anchor means', () => {
   const modes = { plan: 'read-only', 'mopilot-ask': 'default', 'mopilot-full': 'full-access' };
@@ -118,5 +125,9 @@ test('setMode translates an anchor to the agent’s own mode and opens a new cha
   } finally {
     sessions.close();
     runtime.close();
+    // close() returns with the Host's records still queued and the agents still exiting; both write under `base`, which is removed next
+    await runtime.drain();
+    const pids: number[] = [...new Set<number>(readJsonLineLog(log).map((l: any) => l.pid))];
+    await waitFor(() => !pids.some(alive), 'the stopped agents to exit');
   }
 });

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 // @ts-ignore: plain ESM without declarations
 import { lvCat } from '../shared/host/cpace.mjs';
+import { releaseBytes } from '../shared/host/releaseManifest.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Every non-test file that signs with an Ed25519 key, and what it signs. */
@@ -24,6 +25,8 @@ const SIGNERS: Record<string, string> = {
     "MoMo's home key (kind `home` on the Hosts that allowed it): the challenge proof `<purpose>\\n<hostId>\\n<nonce>`, purpose 'auth' through `authenticate`, same format as a paired client's but a different key under a different kind",
   'shared/host/momoEntitlement.mjs':
     'the issuer signs a MoMo entitlement with its own key and label: `mopilot-momo-entitlement\\nv1\\n` + the canonical claims',
+  'scripts/host-release.mjs':
+    'the release CI signs a published Host release with MoPilot’s release key, read from its environment (never a device or client key): the whole manifest file, which begins `{\\n  "format": "mopilot-host-release/1"`',
   'host/src/momoBundle.mjs': "a MoMo move's receipt, signed by the move's own key (not a device or client key): `receiptText(...)`",
   'shared/remote/crypto.mjs': 'the type of the primitive set: the declaration of edSign, no signature is made here',
   'shared/remote/phonePrimitives.mjs': 'the primitive set of the phone: the definition of edSign',
@@ -66,11 +69,19 @@ test('the prefixes of what is signed are pinned and none is the start of another
   assert.match(read('host/src/momoTasks/homeKey.mjs'), /`\$\{purpose\}\\n\$\{hostId\}\\n\$\{nonce\}`/);
   assert.match(read('shared/remote/phoneHost.mjs'), /`auth\\n\$\{c\.hostId\}\\n\$\{c\.nonce\}`/);
   assert.match(read('shared/host/updateSignature.mjs'), /'mopilot-host-update'/);
+  const release = releaseBytes({ version: '1', buildId: '', seq: 1, notAfter: 1, builds: {} }).toString();
+  assert.ok(release.startsWith('{\n  "format": "mopilot-host-release/1"'), release.slice(0, 40));
   assert.match(read('shared/host/codePair.mjs'), /`\$\{LABEL\}\|device-proof`/);
   assert.match(read('shared/host/codePair.mjs'), /export const LABEL = 'mopilot-code-pair-v1'/);
   const text = (s: string) => new TextEncoder().encode(s);
   const proof = lvCat(text('mopilot-code-pair-v1|device-proof'), text('initiator'), new Uint8Array(64));
-  const others = ['pair\n', 'auth\n', 'mopilot-host-update\nv2\n', 'mopilot-host-update\nv3\n'].map(text);
+  const others = [
+    'pair\n',
+    'auth\n',
+    'mopilot-host-update\nv2\n',
+    'mopilot-host-update\nv3\n',
+    '{\n  "format": "mopilot-host-release/1"',
+  ].map(text);
   const startsWith = (a: Uint8Array, b: Uint8Array) => b.length <= a.length && b.every((byte, i) => a[i] === byte);
   for (const other of others) {
     assert.equal(startsWith(proof, other), false, `${new TextDecoder().decode(other)} starts the proof message`);
