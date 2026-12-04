@@ -21,6 +21,26 @@ rewrites it (`-- --stdout` prints it instead), and `npm run module-map -- --chec
 `tests/moduleMap.test.ts`. Do not commit generated files: a file one script writes from the rest of the tree conflicts
 whenever two branches change its inputs. End-to-end, conformance and benchmark suites run only in release testing.
 
+## Typed changes
+
+Main, the Host, the relay and the scripts are JavaScript typed through JSDoc, checked by `tsconfig.node.json`. That
+config does not turn on `noImplicitAny`: about 17,800 parameters, members and bindings there have no type, and each is
+an `any` that hides a wrong call from the type check. Biome's `noExplicitAny` reads TypeScript only, so a JSDoc
+`@param {any}` passes it too. Typing the whole program is a change of its own. Until then
+`npm run typecheck:changes` (`scripts/typed-changes.mjs`) holds what a change writes, the way changed-code coverage
+holds what a change tests:
+
+- It checks the Node program once with `noImplicitAny` on and keeps the errors on lines added since the merge base
+  with `origin/main` (`-- --base=<ref>` names another).
+- On the same lines of the JavaScript that config checks, it refuses `any` in a JSDoc type. Name the type
+  (`ReturnType<typeof import('./x.cjs').createX>` for something another module makes), or `unknown` for a value that
+  is checked before it is used.
+- Tests are not held: they may use partial fixtures. A line the change does not touch is not held either, so a file can
+  be edited without typing all of it; a file the change adds is held whole.
+
+The `unit-tests` workflow runs it on every pull request except a maintainer update, whose files were written before
+it was pushed.
+
 ## File growth
 
 `npm run check:files` checks the staged snapshot against `HEAD`, as the pre-commit hook does. While a merge is in

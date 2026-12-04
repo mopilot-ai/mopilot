@@ -24,6 +24,7 @@ npm run test:related -- --direct <changed-files>   # the tests that reach the ch
 npm run test:coverage -- --changed --related       # run them; 100% of changed lines, branches and functions
 npm run lint
 npm run typecheck                                   # needs `npm --prefix mobile ci` once
+npm run typecheck:changes                           # no `any`, implicit or in JSDoc, on the lines you add
 npm run module-map -- --check
 ```
 
