@@ -13,10 +13,8 @@ const { AcpHost } = require('../../electron/harness/acp.cjs');
 const { ItemsLog } = require('../../electron/platform/chats.cjs');
 const harnessQuirks = require('../../electron/harness/quirks/index.cjs');
 
-/** A turn that shows no progress for this long is stopped. */
+/** A turn that shows no progress for this long is stopped, unless a tool call or a permission card holds it. */
 const DEFAULT_PROGRESS_MS = 120_000;
-/** While a tool call is pending, a harness is working even when it says nothing: the same rule waits this long for it. */
-const DEFAULT_TOOL_PROGRESS_MS = 30 * 60_000;
 /** Ended turns kept, by default, for a client that reconnects to read what happened. */
 const KEEP_ENDED = 200;
 /** A tool call that will send nothing more. */
@@ -75,14 +73,13 @@ export const ACP_IDENTITY_BUSY =
   "This machine's agent is running another person's organization chat. This message sends when that turn ends.";
 
 /**
- * @param {{ paths: { dataDir: string }, env?: NodeJS.ProcessEnv, progressMs?: number, toolProgressMs?: number, keepEnded?: number, hostOptions?: object, signedIn?: ReturnType<typeof import('./signedIn.mjs').createSignedIn>, leases?: { envFor: (harness: string) => Record<string, string>, has: (harness: string) => boolean, hasOrg: (harness: string) => boolean, orgLease: (harness: string) => { identity: string } | null, onChange: (fn: (harness: string) => void) => unknown } | null }} o
+ * @param {{ paths: { dataDir: string }, env?: NodeJS.ProcessEnv, progressMs?: number, keepEnded?: number, hostOptions?: object, signedIn?: ReturnType<typeof import('./signedIn.mjs').createSignedIn>, leases?: { envFor: (harness: string) => Record<string, string>, has: (harness: string) => boolean, hasOrg: (harness: string) => boolean, orgLease: (harness: string) => { identity: string } | null, onChange: (fn: (harness: string) => void) => unknown } | null }} o
  */
 export function createAcpRuntime({
   leases = null,
   paths,
   env = process.env,
   progressMs = DEFAULT_PROGRESS_MS,
-  toolProgressMs = DEFAULT_TOOL_PROGRESS_MS,
   keepEnded = KEEP_ENDED,
   hostOptions = {},
   signedIn,
@@ -137,7 +134,10 @@ export function createAcpRuntime({
   /** @type {Map<string, number>} the limit a send asked for, until its turn starts */
   const pendingLimit = new Map();
 
-  /** A pending tool call is progress a silent harness cannot name: it keeps the turn until it answers or the tool limit passes. */
+  /**
+   * A pending tool call is work a silent harness cannot name: it keeps the turn until it answers. A shell or sub-agent may
+   * rightly run for an hour (a CI watch, a long test run); the agent bounds its own tools and a person's Stop ends the rest.
+   */
   const noteTool = (/** @type {{ state: 'running' | 'ended' }} */ turn, /** @type {string} */ turnId, /** @type {any} */ update) => {
     // a late update for a turn already ended here changes nothing: its timer is gone for good
     if (turn.state === 'ended') return;
@@ -155,13 +155,15 @@ export function createAcpRuntime({
     clearTimeout(watchdogs.get(turnId));
     const turn = turns.get(turnId);
     if (!turn || turn.state === 'ended') return;
-    const base = /** @type {number} */ (limits.get(turnId));
-    // a tool call that runs silently is work, not a hung harness; its own, larger limit still bounds it
-    const limit = toolCalls.get(turnId)?.size ? Math.max(base, toolProgressMs) : base;
-    const timer = setTimeout(() => {
-      turn.noProgress = true;
-      host.cancel(turn.key);
-    }, limit);
+    // a tool call that runs silently is work, not a hung harness, and an open card waits for a person (D6): the rule waits until neither is pending
+    if (toolCalls.get(turnId)?.size || permissionWaits.get(turnId)?.size) return;
+    const timer = setTimeout(
+      () => {
+        turn.noProgress = true;
+        host.cancel(turn.key);
+      },
+      /** @type {number} */ (limits.get(turnId)),
+    );
     timer.unref();
     watchdogs.set(turnId, timer);
   };

@@ -62,6 +62,9 @@ import { useHostRuntime } from '../remote/useHostRuntime';
 import { useStopping } from '../remote/useStopping';
 import { FollowOverlays } from '../components/FollowOverlays';
 import { initialSent, withSent, unrecordedQueue, type Sent, type FirstMessage } from '../presentation/sentMessages';
+import { chatV2 } from '../ui/chatFlag';
+import { v2Id } from '../ui/flag';
+import { EdgeFade } from '../ui/transcript/EdgeFade';
 export function Thread({
   runtime: base,
   chatId,
@@ -338,7 +341,8 @@ export function Thread({
     request,
     chatId,
     title,
-    subtitle: working ?? subtitle,
+    subtitle,
+    working,
     back,
     backLabel,
     review,
@@ -352,7 +356,8 @@ export function Thread({
     hostId,
   });
   return (
-    <View style={styles.page}>
+    // `testID` is the iOS accessibility identifier: a device test tells the new chat screen from the classic one by it
+    <View testID={chatV2() ? v2Id('thread') : undefined} style={styles.page}>
       {header.bar}
       <View style={[styles.body, { padding: 16, paddingTop: 0, paddingBottom: 4, gap: 8 }]}>
         <ErrorLine text={error ?? lost} />
@@ -463,6 +468,8 @@ export function Thread({
           {thread && !running && !!turn.reply && notify}
           <View {...follow.endMarker} />
         </ScrollView>
+        {/* the new screen's list also slides under the header softly */}
+        {chatV2() && <EdgeFade />}
         <FollowOverlays scroller={follow.ref} away={follow.awayStore} ready={!!thread} jump={follow.jump} />
       </View>
       {!running && changes && changes.files > 0 && (

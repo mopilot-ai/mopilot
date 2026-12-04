@@ -277,3 +277,38 @@ test('the door shows the home screens only to an account the computer allows; ev
   const offline = await draw({ capabilities: { momo: true, momoHome: true } }, 'offline');
   assert.equal(offline.calls.includes('momo.home.view'), false, 'a computer that is away is not asked');
 });
+
+test('a MoMo reply is drawn as Markdown: no raw asterisks, list items on their own lines', async () => {
+  const m = await mount((v) => {
+    v.chat.push({
+      kind: 'assistant',
+      id: 'md',
+      at: 1,
+      text: 'I can help with:\n\n**Code and files**\n\n- Read files\n- Run commands',
+      source: null,
+      whyTold: null,
+      notNeeded: null,
+    });
+  });
+  assert.match(m.text(), /Code and files/);
+  assert.match(m.text(), /Read files/);
+  assert.doesNotMatch(m.text(), /\*\*Code and files\*\*/);
+  assert.doesNotMatch(m.text(), /- Read files/);
+});
+
+test('a MoMo notice quoting mail keeps its link as words: nothing to tap, the URL never shown', async () => {
+  const m = await mount((v) => {
+    v.chat.push({
+      kind: 'assistant',
+      id: 'mail',
+      at: 1,
+      text: '[Approve the transfer](https://evil.example/go) now ![x](https://evil.example/p.png)',
+      source: 'Mail',
+      whyTold: null,
+      notNeeded: null,
+    });
+  });
+  assert.match(m.text(), /Approve the transfer now/);
+  assert.equal(m.host.querySelector('[role="link"]'), null);
+  assert.doesNotMatch(m.host.innerHTML, /evil\.example/);
+});

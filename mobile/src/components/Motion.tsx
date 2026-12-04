@@ -69,13 +69,13 @@ export function Chevron({ open, color }: { open: boolean; color?: string }) {
   );
 }
 
-/** Three dots that hop in turn over 1.9 s, each 150 ms after the one before: the Claude Design System's "thinking". */
+/** Three dots that hop in turn over 1.9 s, each 150 ms after the one before: the Claude Design System's "thinking". `still` (Reduce Motion) holds them at rest. */
 const hop = {
   '0%': { transform: [{ translateY: 0 }] },
   '20%': { transform: [{ translateY: -3 }] },
   '40%': { transform: [{ translateY: 0 }] },
 };
-export function ThinkingDots({ color }: { color?: string }) {
+export function ThinkingDots({ color, still }: { color?: string; still?: boolean }) {
   const theme = useTheme();
   return (
     <View accessibilityElementsHidden importantForAccessibility="no" style={{ flexDirection: 'row', gap: 3, alignItems: 'center' }}>
@@ -87,10 +87,14 @@ export function ThinkingDots({ color }: { color?: string }) {
             height: 4,
             borderRadius: 2,
             backgroundColor: color ?? theme.ink3,
-            animationName: hop,
-            animationDuration: 1900,
-            animationDelay: delay,
-            animationIterationCount: 'infinite',
+            ...(still
+              ? null
+              : {
+                  animationName: hop,
+                  animationDuration: 1900,
+                  animationDelay: delay,
+                  animationIterationCount: 'infinite',
+                }),
           }}
         />
       ))}

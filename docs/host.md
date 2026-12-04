@@ -145,7 +145,7 @@ A chat on a Host is an ordinary chat in the sidebar; list, open, search, rename 
 The Host is a launchd or systemd service, so the turn runs on. What it needs from the app waits or fails:
 
 - A running turn finishes on the Host and its records are kept (in each chat's journal under `<data>/sessions`, see Durable history). Open the app again and the mirror resumes from where it left off.
-- A permission card stays on the Host until the app answers it. The pause rule above is the app's, so it does not fire while the app is closed. An ACP turn whose agent sends no update for 120 seconds is ended as no progress, and an unanswered card is not progress.
+- A permission card stays on the Host until the app answers it. The pause rule above is the app's, so it does not fire while the app is closed. An ACP turn whose agent sends no update for 120 seconds is ended as no progress. A tool call still running (a long shell command or a sub-agent) or a card still waiting holds the turn however long it takes; the agent bounds its own tools and a person's Stop ends the rest. The 120 seconds start again once neither is pending.
 - A tool call from the agent that needs the app (the browser tools, see below) fails at once with "The MoPilot app that started this chat is not connected", and the agent carries on without it.
 - A Host that is killed hard (kill -9, power loss) leaves nothing running: the next Host on the data folder ends the agents it recorded in `children.json` and ends their turns as cancelled ("The host stopped while this turn was running.").
 - On Linux, a systemd *user* service stops when you log out unless lingering is on for that user. Adding a machine turns lingering on (`loginctl enable-linger`, which systemd lets a user do for themselves), so the Host keeps running after sign-out and starts at boot; a machine that refuses keeps the install, and its **Keep running after sign-out** step shows `sudo loginctl enable-linger $USER`. A rollback turns lingering off only when the install turned it on (`~/.mopilot-host/linger-on`).
@@ -258,6 +258,40 @@ The app asks the Host for its core build and rollback floor (`host.updateInfo`),
 - **Restart.** As for any update: once the Host is idle, and no sooner than 3 s after it answered the commit, so the answer crosses the relay first. The row reads **Updating Host… N%**, then **Updates when idle**.
 - **Failures** read as **Update failed** with the real cause (no published release for this version, a download or signature refused, the Host's own refusal) and **Try again**. With the machine's switch off the row also offers **Copy command** (the line to run there). A Host too old to be updated this way offers **Get the command** (Add by command installs a new one).
 - Automatic updates still cover only machines reached over ssh, and an ssh update is unchanged (the paired app's signature).
+
+## Install without the app
+
+A machine can take a Host with no Mac attached, from MoPilot's **published Host release**. Nothing is published yet: it needs MoPilot's release public key in `shared/host/releaseKeys.mjs`, the secret `HOST_RELEASE_SIGNING_KEY` and the variable `PUBLISH_HOST_ARCHIVES=1` in the release repository.
+
+**What a release holds** (`scripts/host-release.mjs`, release job `host-archives`, attached to the version's GitHub release):
+
+| File | What it is |
+| --- | --- |
+| `mopilot-host-<version>-<build>.tgz` | The Host with its Rust core, for each of the six core builds. |
+| `host-release.json`, `.sig` | The manifest (version, build id, expiry after a year, each archive's SHA-256 and size) and its Ed25519 signature with MoPilot's release key. |
+| `install.sh`, `install.sh.sha256` | The installer of this release. |
+| `mopilot-host.rb` | A Homebrew formula draft pinning each archive's SHA-256 from the manifest; no tap publishes it yet. |
+
+**Install** (Linux or macOS, 64-bit Intel or ARM; needs `tar`, `curl` or `wget`, `sha256sum` or `shasum`; no root). Download the script, check its SHA-256, then run it. Do not pipe a download into `sh`.
+
+**Compare against a hash from somewhere else.** The `install.sh.sha256` beside the script comes from the same place as the script, so it only catches a broken download. Take the hash from [mopilot.ai/download](https://mopilot.ai/download) ("Host without the app"), which the release job records apart from the files; the release's notes and the formula carry it too.
+
+```sh
+curl -fsSLO https://github.com/mopilot-ai/mopilot-code-release/releases/download/v<version>/install.sh
+echo "<sha256 from mopilot.ai/download>  install.sh" | sha256sum -c && sh install.sh
+```
+
+In order, the script (`scripts/host-install-script.mjs`):
+
+1. puts MoPilot's pinned Node under `~/.mopilot-host/runtime`, checked against the SHA-256 written in the script (a machine where it cannot run uses its own Node 22+);
+2. downloads `host-release.json` and its signature and has that Node verify them against the **public key written into the script**: a bad signature, an expired release, one older than the script's own release (written into it) or than this machine took before, by this script (`~/.mopilot-host/release-seq`) or over the relay (the Host's `updates/release-floor.json`) or none for this machine stops here, with nothing of MoPilot downloaded or run;
+3. downloads the archive the manifest names and checks its SHA-256 before unpacking it;
+4. makes it the version that runs (`mopilot-host use-installed` drops a version an earlier update staged, and stops instead when that version is newer than the one installed), writes the service, turns on lingering on Linux where it may, starts it and writes `~/.local/bin/mopilot-host`;
+5. runs `mopilot-host pair`, which prints a pairing code.
+
+`MOPILOT_HOST_RELEASE_URL` points the script at a mirror (what the mirror serves is verified the same way). `MOPILOT_HOST_RELAY_UPDATE=1` also runs `mopilot-host relay-update on`.
+
+**Limits.** The pairing code is claimed over a connection to the machine's Host, so a Mac reaches a machine installed this way over SSH (Settings › Connections › Add machine, which keeps its chats). A machine the Mac cannot SSH to still joins with **Add by command**. There is no terminal QR: nothing scans one.
 
 ## Troubleshooting
 

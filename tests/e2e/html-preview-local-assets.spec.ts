@@ -1,4 +1,5 @@
 // An HTML file previewed in the side pane shows with the stylesheet and images beside it, and picks up a stylesheet edit.
+// e2e-covers: src/session/open.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -26,11 +27,13 @@ test('a design page renders its sibling stylesheet and image instead of black SV
   await page.getByRole('complementary').getByRole('button', { name: 'Add a project folder' }).click();
   await page
     .getByRole('textbox', { name: 'Message', exact: true })
-    .fill(`[connectors.html](${pathToFileURL(path.join(folder, 'connectors.html')).href})`);
+    .fill(`[connectors.html](${pathToFileURL(path.join(folder, 'connectors.html')).href}#L1)`);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const link = page.locator('.assistant-message').getByRole('link', { name: 'connectors.html', exact: true });
   await expect(link).toBeVisible();
+  // a cited page opens in the file pane, as source: a plain link opens a browser tab (file-mention-open-routing.spec.ts)
   await link.click();
+  await page.getByRole('button', { name: 'View rendered', exact: true }).click();
   const frame = page.frameLocator('iframe[title="HTML preview"]');
   const fill = () => frame.locator('rect.box').evaluate((el) => getComputedStyle(el).fill);
   await expect.poll(fill).toBe('rgb(10, 120, 200)');

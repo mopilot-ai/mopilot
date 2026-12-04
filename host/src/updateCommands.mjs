@@ -1,8 +1,9 @@
-// The Host's update commands run from a terminal (`update`, `relay-update`) and the serving Host's way of taking an update over a paired session (sessionUpdate.mjs).
+// The Host's update commands run from a terminal (`update`, `relay-update`, `use-installed`) and the serving Host's way of taking an update over a paired session (sessionUpdate.mjs).
 import { createPairing } from './pairing.mjs';
+import { hostAppVersion } from './hostRelease.mjs';
 import { callHost } from './server.mjs';
 import { createSessionUpdate, runUpdateCli, setSessionUpdate } from './sessionUpdate.mjs';
-import { stageUpdate, updateKeysOf } from './update.mjs';
+import { stageUpdate, updateKeysOf, dropStagedVersions, newerStagedVersion } from './update.mjs';
 
 /**
  * `update --manifest <https url or file>`: stages the version, then asks a serving Host to restart into it.
@@ -50,6 +51,20 @@ export function relayUpdateCommand({ configDir, to, out, err }) {
   }
   setSessionUpdate(configDir, to === 'on');
   out(to === 'on' ? 'A paired computer may now update this Host over the relay.' : 'Updating over the relay is off.');
+  return 0;
+}
+
+/** `use-installed`: a version an update staged gives way to the Host just installed (install.sh), unless it is newer than that one. @param {{ dataDir: string, out: (line: string) => void, err: (line: string) => void, installed?: string }} o `installed`: this executable's own version @returns {number} the exit code */
+export function keepInstalledCommand({ dataDir, out, err, installed = hostAppVersion }) {
+  const newer = newerStagedVersion(dataDir, installed);
+  if (newer) {
+    err(
+      `MoPilot: this Host already updated to ${newer}, which is newer than the ${installed || 'unknown version'} just installed. Install that version or a later one.`,
+    );
+    return 1;
+  }
+  dropStagedVersions(dataDir);
+  out('The installed version of the Host runs from its next start.');
   return 0;
 }
 
