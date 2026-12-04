@@ -8,7 +8,10 @@ import { autoMock, mockStore, resetStore, render, settle, callsTo, impl } from '
 const views: Record<string, any> = {};
 let agents: any[] | null = null;
 const terminalStore = (selector: (s: any) => any) => selector({ views, agents });
-mockStore({ setPrefs: (p: any) => impl.setPrefs?.(p) });
+// the machine picked for a new chat, as the draft holds it (the store's own state in these tests)
+mockStore({ setPrefs: (p: any) => impl.setPrefs?.(p), newChatHostPick: (s: any) => s.newChatHost ?? null });
+let liveMachines: any[] = [];
+autoMock('src/lib/hostMachines.ts', 'machines', { useHostMachines: () => ({ machines: liveMachines, resolved: true }) });
 autoMock('src/components/panels/TerminalPanel.tsx', 'term', {
   // the terminal's exit is main's to say (the status line), so the view's own exit callback does nothing
   TermView: ({ tab, readOnly, onExit }: { tab: { id: string }; readOnly: boolean; onExit: (code: number) => unknown }) =>
@@ -24,7 +27,9 @@ autoMock('src/components/thread/TranscriptView.tsx', 'transcript', {
 });
 
 const { TerminalChat, terminalStatusText, startChoices } = await import('../src/components/terminalChat/TerminalChat.tsx');
-const { useTerminalOffers, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
+const { useTerminalOffers, terminalRowLabel, terminalAgentThere, terminalMachineAgents } = await import(
+  '../src/components/terminalChat/TerminalRows.tsx'
+);
 const { TerminalAgents, addedAgent } = await import('../src/components/terminalChat/TerminalAgents.tsx');
 const { ThreadView } = await import('../src/components/thread/ThreadView.tsx');
 
@@ -185,6 +190,56 @@ test('a new chat is offered installed terminal agents and the user’s own, aske
   await settle(() => (rows[0] as HTMLElement).click());
   assert.deepEqual(callsTo('store:startTerminalChat').at(-1), ['aider', 'Aider']);
   await r.unmount();
+});
+
+test('with a machine picked, the offers are what that machine can run: its installed presets and the user’s own commands, and none without ssh to it', async () => {
+  const preset = (id: string, found: boolean) => ({ id, label: id, preset: true, command: id, found, hooks: null, resume: false });
+  const mine = { id: 'u-1', label: 'Mine', preset: false, command: 'mine', found: true, hooks: null, resume: false };
+  const there = [
+    { id: 'claude', state: 'ready' },
+    { id: 'codex', state: 'signin' },
+    { id: 'aider', state: 'missing' },
+    { id: 'goose', state: null },
+  ];
+  // on this computer: what main found here
+  assert.equal(terminalAgentThere(preset('aider', true)), true);
+  assert.equal(terminalAgentThere(preset('claude', false)), false);
+  // on a machine: installed there (signed in or not), whatever this computer has
+  assert.equal(terminalAgentThere(preset('claude', false), there), true);
+  assert.equal(terminalAgentThere(preset('codex', false), there), true);
+  assert.equal(terminalAgentThere(preset('goose', false), there), true);
+  assert.equal(terminalAgentThere(preset('aider', true), there), false, 'not installed there');
+  assert.equal(terminalAgentThere(preset('amp', true), there), false, 'an agent the machine does not list');
+  assert.equal(terminalAgentThere(mine, there), true);
+  assert.equal(terminalAgentThere(mine, []), true);
+  // which agents decide: none picked is this computer, an ssh machine its own (none until it has answered), any other machine nothing at all
+  const machines = [{ id: 'ssh:me@box', agents: there }];
+  assert.equal(terminalMachineAgents(null, machines), undefined);
+  assert.equal(terminalMachineAgents({ id: 'ssh:me@box' }, machines), there);
+  assert.deepEqual(terminalMachineAgents({ id: 'ssh:other' }, machines), []);
+  assert.equal(terminalMachineAgents({ id: 'relay:box' }, machines), null);
+
+  agents = [preset('claude', false), preset('aider', true), mine];
+  const offered = async () => {
+    const r = await render(h(Offers, { open: true, enabled: true }));
+    const ids = r.$$('[data-terminal-agent]').map((el: Element) => el.getAttribute('data-terminal-agent'));
+    await r.unmount();
+    return ids;
+  };
+  try {
+    liveMachines = machines;
+    resetStore({ basicHarnesses: [], newChatHost: { id: 'ssh:me@box', name: 'box', path: '/srv' } });
+    assert.deepEqual(await offered(), ['claude', 'u-1']);
+    // a machine reached another way runs no terminal chat, so none is offered
+    resetStore({ basicHarnesses: [], newChatHost: { id: 'relay:box', name: 'box', path: '/srv' } });
+    assert.deepEqual(await offered(), []);
+    // no machine: this computer's own
+    resetStore({ basicHarnesses: [], newChatHost: null });
+    assert.deepEqual(await offered(), ['aider', 'u-1']);
+  } finally {
+    liveMachines = [];
+    resetStore();
+  }
 });
 
 test('a terminal row is named by the user for their own command, and by the harness list for a preset', () => {
