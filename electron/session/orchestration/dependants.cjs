@@ -1,12 +1,14 @@
 // Sessions that wait for others (start_session `after`): a linked session made now whose brief waits in the journal
 // until every session it names has finished a turn cleanly, then joins the scheduler's queue with their reports and
 // branches; one whose predecessor failed, was stopped, was lost or is gone is held, and its parent is told which. One
-// whose harness is nearly out of usage waits the same way (headroom.cjs).
+// whose harness is nearly out of usage waits the same way (headroom.cjs), as does one over its parent's running limit
+// (runningCap.cjs).
 // The journal keeps them across a restart, and every turn end, archive, deletion and startup settles them again.
 const { addNote } = require('./journal.cjs');
 const { nameOf, stateWord, resolveMember, rosterFor, notesPathFor, liveSelfOrAbove, MAX_DEPTH } = require('./family.cjs');
 const { pump } = require('./scheduler.cjs');
 const { shortageOf, othersOf, watchShortages } = require('./headroom.cjs');
+const { allot, liftQueued, watchSlots, limitOf } = require('./runningCap.cjs');
 const { briefText, predecessorsText } = require('../../../shared/sideSessions.mjs');
 const { noteIgnored } = require('../../ignored.cjs');
 
@@ -136,7 +138,8 @@ function heldNote(journal, by, how, held) {
  * Settle every waiting session: one whose predecessors are all done joins the queue with its brief (in the same
  * journal write that ends its wait, so a quit in between neither loses nor repeats it); one newly blocked is held, with
  * a note waking its parent per predecessor; one no longer blocked waits again. A waiting session that is archived waits
- * on; one whose parent was deleted (a top-level chat now) gets its brief at once. Idempotent: run after every turn end,
+ * on; one whose parent was deleted (a top-level chat now) gets its brief at once. Ready ones over their parent's running
+ * limit wait for a slot, which they get oldest first (runningCap.cjs). Idempotent: run after every turn end,
  * Stop, crash, archive, deletion and at startup.
  * @param {any} orch the Orchestrator
  */
@@ -152,6 +155,11 @@ function settleDependants(orch) {
   const clear = [];
   /** @type {Map<string, import('./headroom.cjs').Shortage | null>} sessions whose wait for usage starts, changes or ends */
   const short = new Map();
+  /** @type {Map<string, { id: string, at: number, dep: any }[]>} per parent: ready ones the running limit counts */
+  const ready = new Map();
+  /** @type {Map<string, number>} sessions whose wait for a slot starts, with the limit */
+  const capped = new Map();
+  const releaseOne = (id, dep, linked) => release.push({ id, briefId: dep.briefId, text: briefOf(orch, id, dep), linked });
   for (const [id, dep] of entries) {
     if (o.chats.isDeleted(id) || orch.archived(id)) continue;
     const linked = !!journal.child(id);
@@ -159,8 +167,11 @@ function settleDependants(orch) {
     if ('done' in s) {
       // ready by its predecessors, it still waits while its harness is nearly out of usage (headroom.cjs)
       const usage = linked && !dep.byUser ? shortageOf(orch, journal.child(id).harness, dep.usage) : null;
-      if (!usage) release.push({ id, briefId: dep.briefId, text: briefOf(orch, id, dep), linked });
-      else if (dep.held || JSON.stringify(dep.usage) !== JSON.stringify(usage)) short.set(id, usage);
+      if (usage) {
+        if (dep.held || dep.cap || JSON.stringify(dep.usage) !== JSON.stringify(usage)) short.set(id, usage);
+      } else if (linked && !dep.byUser && !journal.child(id).detached && limitOf(orch) !== null)
+        ready.set(dep.parentId, [...(ready.get(dep.parentId) ?? []), { id, at: dep.at, dep }]);
+      else releaseOne(id, dep, linked);
     } else if ('blocked' in s) {
       if (dep.held?.by === s.blocked && dep.held?.how === s.how) continue;
       // one note per predecessor that holds them; a loop's sessions each hold themselves, so one note for the loop
@@ -170,9 +181,19 @@ function settleDependants(orch) {
       if (!hold.has(key)) hold.set(key, { parentId: told, by: s.blocked, how: s.how, ids: [], byId: new Map() });
       hold.get(key)?.ids.push(id);
       hold.get(key)?.byId.set(id, s.blocked);
-    } else if (dep.held || dep.usage) clear.push(id);
+    } else if (dep.held || dep.usage || dep.cap) clear.push(id);
   }
-  if (!release.length && !hold.size && !clear.length && !short.size) return watchShortages(orch, settleDependants);
+  for (const [parentId, line] of ready) {
+    const slots = allot(orch, parentId, line);
+    for (const r of line.sort((a, b) => a.at - b.at)) {
+      if (slots.has(r.id)) releaseOne(r.id, r.dep, true);
+      else if (!r.dep.cap || r.dep.held || r.dep.usage) capped.set(r.id, /** @type {number} */ (limitOf(orch)));
+    }
+  }
+  if (!release.length && !hold.size && !clear.length && !short.size && !capped.size) {
+    watchSlots(orch);
+    return watchShortages(orch, settleDependants);
+  }
   const at = o.now();
   const committed = orch.safely('settle the sessions that wait for others', () =>
     journal.change((d) => {
@@ -198,16 +219,25 @@ function settleDependants(orch) {
         // each keeps what holds it itself, so the next settle finds it unchanged
         for (const id of h.ids) {
           d.dependants[id].held = { by: /** @type {string} */ (h.byId.get(id)), how: h.how, at };
-          // held for what failed now: a wait for usage would hide it on the card
+          // held for what failed now: a wait for usage or a slot would hide it on the card
           delete d.dependants[id].usage;
+          delete d.dependants[id].cap;
         }
         addNote(d, h.parentId, { childId: h.by, body: heldNote(journal, h.by, h.how, h.ids), at, wakes: true });
       }
       for (const id of clear) {
         d.dependants[id].held = null;
         delete d.dependants[id].usage;
+        delete d.dependants[id].cap;
       }
-      for (const [id, usage] of short) Object.assign(d.dependants[id], { usage, held: null });
+      for (const [id, usage] of short) {
+        Object.assign(d.dependants[id], { usage, held: null });
+        delete d.dependants[id].cap;
+      }
+      for (const [id, cap] of capped) {
+        Object.assign(d.dependants[id], { cap, held: null });
+        delete d.dependants[id].usage;
+      }
     }),
   );
   if (!committed) return;
@@ -216,22 +246,31 @@ function settleDependants(orch) {
     o.send(r.id, { id: r.briefId, sideSession: { id: r.briefId }, text: r.text, attachments: [], opts: { human: false } }).catch((error) =>
       noteIgnored('send the brief of a session whose parent was deleted', error),
     );
-  // one held for usage just now is watched from here on
+  // one held for usage or a slot just now is watched from here on
   watchShortages(orch, settleDependants);
+  watchSlots(orch);
   if (release.some((r) => r.linked)) pump(orch);
   for (const h of hold.values()) o.defer(() => orch.maybeWake(h.parentId));
 }
 
 /**
- * The user's "Start now" on the card of a session waiting for usage: it is theirs from here, so it no longer waits for
- * usage, here or later (what else it waits for, it still does). Only the app's window asks (app/orchestration.cjs).
+ * The user's "Start now" on the card of a session waiting for usage or a free slot: it is theirs from here, so it no
+ * longer waits for either, here or later (what else it waits for, it still does). Only the app's window asks
+ * (app/orchestration.cjs).
  * @param {any} orch the Orchestrator @param {string} chatId
  */
 function startNow(orch, chatId) {
-  if (!orch.journal.data.dependants[chatId]?.usage) fail('not_waiting', 'This session isn’t waiting for usage.');
+  const dep = orch.journal.data.dependants[chatId];
+  if (!dep?.usage && !dep?.cap) {
+    if (!liftQueued(orch, chatId)) fail('not_waiting', 'This session isn’t waiting for usage or a free slot.');
+    return orch.pump();
+  }
   orch.journal.change((d) => {
     d.dependants[chatId].byUser = true;
+    // the user's own start: their session from here on (runningCap.cjs)
+    if (d.children[chatId]) d.children[chatId].byUser = true;
     delete d.dependants[chatId].usage;
+    delete d.dependants[chatId].cap;
   });
   settleDependants(orch);
 }

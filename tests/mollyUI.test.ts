@@ -2,7 +2,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { createElement as h } from 'react';
+import { act, createElement as h } from 'react';
 import { render, click, byText, type, flush } from './support/shell-chrome-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 import type { MollyBot, MollyState } from '../shared/model/molly';
@@ -14,6 +14,7 @@ mock.module('../src/lib/flags.ts', {
 });
 mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
+mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
 const storeState: any = { route: { name: 'home' } };
 mock.module('../src/store/core.ts', {
@@ -139,7 +140,7 @@ test('one bot shows its items, answers a Needs-you question and opens a worker c
     },
   });
   await refreshMolly();
-  const view = await render(h(BotsRoute, { route: { name: 'bots' } }));
+  const view = await render(h(BotsRoute, { route: { name: 'bots', tab: 'home' } }));
   assert.match(view.host.textContent ?? '', /Molly/);
   assert.match(view.host.textContent ?? '', /Fix it/);
   assert.match(view.host.textContent ?? '', /Which way\?/);
@@ -156,6 +157,34 @@ test('one bot shows its items, answers a Needs-you question and opens a worker c
   await click(byText(settings.host, 'Delete Molly'));
   assert.equal(native.callsTo('molly.remove').length, 1);
   await settings.unmount();
+});
+
+test("a bot's bar sits in the window's title band while it is free, and on the page while a chat's title holds it", async (t) => {
+  const { setTitleBarSlot } = await import('../src/components/titleBar/titleBarSlot.ts');
+  useFakeNative(t, { molly: { state: async () => ({ ok: true, dir: '/tmp', bots: [bot()] }), onChanged: () => () => undefined } });
+  await refreshMolly();
+  const band = document.createElement('div');
+  document.body.append(band);
+  await act(async () => setTitleBarSlot(band));
+  // the title bar's ref set again to the same element changes nothing
+  setTitleBarSlot(band);
+  const view = await render(h(BotsRoute, { route: { name: 'bots', botId: 'b1', tab: 'home' } }));
+  const tabs = () => view.host.ownerDocument.querySelector('nav[aria-label="Bot"]')!;
+  // one bar with the window's buttons: the bot, its tabs and New chat, none of it left on the page
+  assert.ok(band.contains(tabs()));
+  assert.match(band.textContent ?? '', /Molly.*Your coding work.*Chat.*Items.*Settings/);
+  assert.ok(band.querySelector('button[aria-label="New chat"]'));
+  assert.equal(view.host.querySelector('nav[aria-label="Bot"]'), null);
+  assert.ok(view.host.contains(view.host.querySelector('[class*=body]')));
+  await click(byText(band, 'Activity'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'activity' });
+  // a split chat's title takes the band: the bar comes back to the top of the page
+  await act(async () => setTitleBarSlot(null));
+  assert.equal(band.childElementCount, 0);
+  assert.ok(view.host.contains(tabs()));
+  assert.equal(view.host.querySelector('[class*=page]')?.firstElementChild, tabs().parentElement);
+  await view.unmount();
+  band.remove();
 });
 
 test('a damaged store tells the person and offers a fresh database', async (t) => {
@@ -197,6 +226,21 @@ test('the sidebar section lists the bots and their chats under the selected one'
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'home' });
   await click(byText(view.host, 'Worker #3'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' });
+  // the Home Chat opens in the Chat tab, where it fills the page
+  await click(byText(view.host, 'Home Chat'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await view.unmount();
+  // another page: a bot's row opens it on its Chat tab
+  storeState.route = { name: 'home' };
+  const away = await render(h(BotsSection));
+  await click(byText(away.host, 'Molly'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
+  await away.unmount();
+  // the Bots page with no tab named is on the Chat tab, which the selected bot's row keeps
+  storeState.route = { name: 'bots', botId: 'b1' };
+  const untabbed = await render(h(BotsSection));
+  await click(byText(untabbed.host, 'Molly'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
+  await untabbed.unmount();
   storeState.route = { name: 'home' };
 });

@@ -38,6 +38,37 @@ export async function authenticateBasic(h: BasicHarnessStatus, methodId: string,
   }
 }
 
+/** Saves the values typed for an `env_var` method and signs in with them: null when signed in, else why not, in one line. */
+export async function saveBasicKey(h: BasicHarnessStatus, methodId: string, values: Record<string, string>): Promise<string | null> {
+  try {
+    const { harnesses, error } = await native.acp.saveKey(h.id, methodId, values);
+    adoptBasicHarnesses(harnesses);
+    if (error) return shortSignInError(error, h.label);
+    return harnesses.some((x) => x.id === h.id && x.state === 'signin') ? `${h.label} is still signed out. Check the key.` : null;
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+/** Whether a saved key is set at the harness's every start; false when main does not answer. */
+export async function basicKeyInUse(id: string): Promise<boolean> {
+  try {
+    return await native.acp.keyInUse(id);
+  } catch (e) {
+    ignoring('ask whether a key is saved')(e);
+    return false;
+  }
+}
+
+/** Removes the harness's saved values; a failure is toasted. */
+export async function forgetBasicKey(h: BasicHarnessStatus) {
+  try {
+    adoptBasicHarnesses(await native.acp.forgetKey(h.id));
+  } catch (e) {
+    toast(`${h.label}: Couldn't remove the key: ${errorText(e)}`, 'error');
+  }
+}
+
 /** Stop waiting for the harness's sign-in (in whichever window it started). */
 export async function cancelBasicSignIn(id: string) {
   try {

@@ -10,6 +10,7 @@ import {
   asked,
   calls,
   click,
+  disk,
   filesWorkspace,
   filterQuery,
   getState,
@@ -50,6 +51,20 @@ test('an editor shows a file’s new text as the smallest change, and indents as
   assert.deepEqual(textChange('', 'x'), { from: 0, to: 0, insert: 'x' });
   assert.equal(indentUnit('a\n\tb'), '\t');
   assert.equal(indentUnit('a\n  b'), '  ');
+});
+
+test('a file deleted while it shows closes its tab', async () => {
+  const r = await panel();
+  await openFile(r, 'a.ts');
+  await openFile(r, 'b.ts');
+  delete disk['/repo/b.ts'];
+  for (let i = 0; i < 2; i++) {
+    await click(one(r.host, '[aria-label="Refresh preview"]'));
+    await settle(act);
+  }
+  assert.deepEqual(tabs(r.host), ['a.ts*']);
+  assert.equal(shownCode(r.host), 'one\ntwo\nthree');
+  await r.unmount();
 });
 
 test('files open as tabs beside the tree; a tab click brings its file forward and the close button closes it', async () => {

@@ -1,7 +1,9 @@
 // Installs Auto model routing on main's ChatController: the local router loads on the first Auto turn, Global Auto scores
-// the harnesses the orchestrator says can take a chat now, and no failure here ever stops a turn from starting.
+// the harnesses the orchestrator says can take a chat now, subscriptions first, and no failure here ever stops a turn.
 const { createAutoRoute } = require('../autoRoute/service.cjs');
 const { createHarnessScorer } = require('../autoRoute/harnessScore.cjs');
+const { billingOf } = require('../session/orchestration/autoHarness.cjs');
+const { autoSwitchBilling } = require('../../shared/limitPolicy.mjs');
 const { createSessionSettings } = require('./sessionSettings.cjs');
 const { addGuard, addHook } = require('../session/hookChain.cjs');
 const { noteIgnored } = require('../ignored.cjs');
@@ -45,6 +47,9 @@ function installAutoRoute(
     harnesses: {
       kinds: () => orchestrator.o.kinds?.() ?? [],
       fit: async (kind) => (await orchestrator.o.usable(kind)) && orchestrator.o.quota?.(kind)?.limited !== true,
+      // how each is paid for, as start_session's harness "auto" reads it (a key or MoPilot credits: pay per use)
+      billing: (kind) => billingOf(kind, orchestrator.o.quota?.(kind) ?? null).tier,
+      paid: () => autoSwitchBilling(prefs()) === 'subscriptionThenPaid',
     },
     prefs,
     changed,

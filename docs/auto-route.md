@@ -63,7 +63,15 @@ row pins that model.
 - **Where it runs**: at the controller's `beforeStart` hook, before the turn settles any pending switch.
 - **Scoring**: HM-Router's published results (`electron/autoRoute/hmTable.json`, built by
   `scripts/build-hm-table.mjs` from `github.com/hmarkc/HM-Router` `data/`) score each harness that can take the chat
-  now. The chat's own harness is always scored. A harness HM-Router never measured is not a candidate.
+  now and is billed best (below). A harness HM-Router never measured is not a candidate, except when the chat must leave
+  its own harness: then it comes after every measured one.
+- **Billing** (`byBilling` in `electron/autoRoute/globalPolicy.cjs`): subscriptions are used before anything billed per
+  use, read from each harness's login as start_session's harness `"auto"` reads it (`billingOf`: an API key or MoPilot
+  credits is pay per use; an ACP harness's own sign-in may be billing MoPilot can't see). Of the harnesses that can take
+  the turn, only those of the best billing are scored. Under "subscriptions only" (Settings → General, "Automatic
+  switching may use", the default) a harness other than the chat's own that isn't a subscription is never a candidate.
+  The chat's own harness is out when its check says it can't take the turn now (not available, or at its usage limit; a
+  check that doesn't answer in time keeps it), or when another is billed better.
   - Words pick the benchmarks: the request's words are compared with each benchmark's query centroid, giving
     benchmark weights.
   - Lead per model: each benchmark's result is smoothed toward that benchmark's average over every pair. The harness
@@ -78,6 +86,8 @@ row pins that model.
   - Later, only when another harness leads by at least 0.06 for two turns in a row.
   - Or when the current harness failed two turns in a row and another scores higher.
   - Never within four turns of the last move.
+  - At once, past any lead or cooldown, when the chat's own harness is out (Billing): to the best-scoring candidate. With
+    none, the chat stays and the decision says why.
 - **Bounded wait**: the harnesses are read in parallel under one 500 ms deadline, and each model list is reused for a
   minute. A harness that does not answer in time is left out, or scored by its measured models. A Stop during the
   reads keeps the chat where it is.

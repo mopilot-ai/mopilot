@@ -27,10 +27,12 @@ const basicViews: Record<string, any> = {};
 const basicRefreshes: unknown[][] = [];
 mock.module('../src/session/harness/basicUsage.ts', {
   namedExports: {
-    useBasicUsage: (id: string) => basicViews[id] ?? null,
+    // as the real hook: an id always has a view
+    useBasicUsage: (id: string) => basicViews[id] ?? { windows: [], plan: null, note: null },
     refreshBasicUsage: async (...a: unknown[]) => void basicRefreshes.push(a),
   },
 });
+const { set: setState } = await import('../src/store/core.ts');
 const { PlanUsage } = await import('../src/components/panels/PlanUsage.tsx');
 
 const view = (harness: string, label: string, accounts: any[]) => ({ harness, label, accounts });
@@ -141,7 +143,12 @@ test("the chat's own login is marked on its harness only; a basic harness's chat
   Object.assign(chat, { family: 'acp', basic: 'kimi', account: { id: 'b' } });
   r = await render(h(PlanUsage, { threadId: 't' }));
   assert.deepEqual(chat.asked, ['codex', 't']);
-  assert.equal(r.host.textContent!.includes('This chat'), false);
+  assert.deepEqual(
+    [...r.host.querySelectorAll<HTMLElement>('.plan-usage-account')]
+      .filter((e) => e.textContent!.includes('This chat'))
+      .map((e) => e.dataset.account),
+    ['acp:kimi'],
+  );
   await r.unmount();
   // a chat with no login known marks none either
   Object.assign(chat, { family: 'codex', basic: null, account: null });
@@ -150,31 +157,32 @@ test("the chat's own login is marked on its harness only; a basic harness's chat
   await r.unmount();
 });
 
-test("a basic agent's chat says its plan limits are the agent's own, beside any logins or alone", async () => {
+test("a basic agent's chat shows a quiet row when there is nothing to show, beside any logins or alone", async () => {
   views.claude = view('claude', 'Claude Code', [row('claude:default', { windows: [w('5h', 10)] })]);
   views.codex = view('codex', 'Codex', []);
   Object.assign(chat, { family: 'acp', basic: 'kimi', account: null });
+  const unread = { readable: false, windows: [], plan: null, note: { text: 'Usage not available', tone: 'ok' } };
+  basicViews.kimi = unread;
+  basicViews.someagent = unread;
   let r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
   const line = one(r.host, '.plan-usage-basic');
-  assert.equal(
-    [line.dataset.harness, line.textContent].join('|'),
-    "kimi|Kimi Code doesn't share its plan limits with MoPilot, so this chat's aren't shown.",
+  assert.equal([line.dataset.harness, line.textContent].join('|'), 'kimi|Kimi CodeKimi CodeThis chatUsage not available');
+  // the chat's own harness comes first; the logins' meters still show: the user may switch the chat to one
+  assert.deepEqual(
+    [...r.host.querySelectorAll('.plan-usage-harness h4')].map((e) => e.textContent),
+    ['Kimi Code', 'Claude Code'],
   );
-  // the logins' meters still show: the user may switch the chat to one
-  assert.equal(r.host.querySelectorAll('.plan-usage-harness').length, 1);
   await r.unmount();
   // with no login anywhere it doesn't also ask for a sign-in; an agent the registry doesn't know is named by its id
   views.claude = view('claude', 'Claude Code', []);
   Object.assign(chat, { basic: 'someagent' });
   r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
-  assert.deepEqual(
-    [...r.host.querySelectorAll('p')].map((p) => p.textContent),
-    ["someagent doesn't share its plan limits with MoPilot, so this chat's aren't shown."],
-  );
+  assert.equal(one(r.host, '.plan-usage-basic h4').textContent, 'someagent');
+  assert.equal(r.host.querySelector('p'), null);
   await r.unmount();
-  // Claude Code or Codex on a machine is no basic agent: its chat has no such line, and a sign-in is asked for as usual
+  // Claude Code or Codex on a machine is no basic agent: its chat has no such row, and a sign-in is asked for as usual
   for (const host of ['host-claude', 'host-codex']) {
     Object.assign(chat, { basic: host });
     r = await render(h(PlanUsage, { threadId: 't' }));
@@ -184,13 +192,60 @@ test("a basic agent's chat says its plan limits are the agent's own, beside any 
     await r.unmount();
   }
   Object.assign(chat, { family: 'claude', basic: null });
+  delete basicViews.kimi;
+  delete basicViews.someagent;
+});
+
+test('every other harness MoPilot reads has the same row, whatever the chat runs on', async () => {
+  views.claude = view('claude', 'Claude Code', [row('claude:default', { windows: [w('5h', 10)] })]);
+  views.codex = view('codex', 'Codex', []);
+  Object.assign(chat, { family: 'claude', basic: null, account: null });
+  basicViews.antigravity = { readable: true, windows: [w('Gemini models · 5h', 12)], plan: 'Pro', note: null };
+  basicViews.opencode = {
+    readable: true,
+    windows: [],
+    plan: null,
+    note: { text: 'Usage not available · No OpenCode Go plan to meter', tone: 'ok' },
+  };
+  setState({ basicUsage: { readable: ['antigravity', 'opencode'], usage: {} } });
+  const r = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  assert.deepEqual(
+    [...r.host.querySelectorAll('.plan-usage-harness h4')].map((e) => e.textContent),
+    ['Claude Code', 'Antigravity', 'opencode'],
+  );
+  const agy = one(r.host, '[data-harness="antigravity"]');
+  assert.equal(one(agy, '.plan-usage-who').textContent, 'Pro');
+  assert.equal(agy.querySelectorAll('.acct-limit').length, 1);
+  assert.equal(
+    one(r.host, '[data-harness="opencode"] .plan-usage-status').textContent,
+    'Usage not available · No OpenCode Go plan to meter',
+  );
+  await r.unmount();
+  // the chat's own is listed once, first, and marked
+  Object.assign(chat, { family: 'acp', basic: 'opencode' });
+  const again = await render(h(PlanUsage, { threadId: 't' }));
+  await settle(act);
+  assert.deepEqual(
+    [...again.host.querySelectorAll('.plan-usage-harness h4')].map((e) => e.textContent),
+    ['opencode', 'Claude Code', 'Antigravity'],
+  );
+  assert.equal(again.host.querySelectorAll('[data-harness="opencode"]').length, 1);
+  await again.unmount();
+  setState({ basicUsage: { readable: [], usage: {} } });
+  delete basicViews.antigravity;
+  delete basicViews.opencode;
+  Object.assign(chat, { family: 'claude', basic: null });
 });
 
 test('a basic agent MoPilot reads shows its own meters, or why there are none, and Refresh reads it too', async () => {
   views.claude = view('claude', 'Claude Code', []);
   views.codex = view('codex', 'Codex', []);
   Object.assign(chat, { family: 'acp', basic: 'kimi', account: null });
-  basicViews.kimi = { readable: true, windows: [w('5h', 38), w('Weekly', 10)], short: '62% left', status: null };
+  basicViews.kimi = { readable: true, windows: [w('5h', 38), w('Weekly', 10)], plan: null, note: null };
+  // a grouped window keeps its window apart from its group, which alone is cut short
+  basicViews.grouped = { readable: true, windows: [w('Claude and GPT models · Weekly', 5)], plan: null, note: null };
+  setState({ basicUsage: { readable: ['grouped'], usage: {} } });
   let r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
   const group = one(r.host, '.plan-usage-harness[data-harness="kimi"]');
@@ -199,32 +254,39 @@ test('a basic agent MoPilot reads shows its own meters, or why there are none, a
   assert.equal(one(group, '.plan-usage-name').textContent, 'Kimi Code');
   assert.equal(one(group, '.plan-usage-plan').textContent, 'This chat');
   assert.equal(group.querySelector('.plan-usage-status'), null);
+  const grouped = one(r.host, '[data-harness="grouped"] .limit-name');
+  assert.deepEqual(
+    [grouped.title, ...[...grouped.children].map((e) => e.textContent)],
+    ['Claude and GPT models · Weekly', 'Claude and GPT models', ' · Weekly'],
+  );
+  delete basicViews.grouped;
+  setState({ basicUsage: { readable: [], usage: {} } });
   assert.deepEqual([...group.querySelectorAll('.acct-limit, .limit-row')].length > 0, true, 'its windows are drawn as meters');
+  // a long window name is cut short on screen, so the whole of it stays on the name
+  assert.deepEqual(
+    [...group.querySelectorAll<HTMLElement>('.limit-name')].map((e) => e.title),
+    ['5h', 'Weekly'],
+  );
   // no sign-in is asked for: the agent's own plan is shown
   assert.equal(r.host.querySelector('p'), null);
   refreshes.length = 0;
   basicRefreshes.length = 0;
   await act(async () => (one(r.host, 'button[aria-label="Refresh usage"]') as HTMLButtonElement).click());
-  assert.deepEqual(basicRefreshes, [['kimi', 'now']]);
+  assert.deepEqual(basicRefreshes, [[null, 'now']]);
   assert.deepEqual(refreshes, [
     ['codex', 'now'],
     ['claude', 'now'],
   ]);
   await r.unmount();
   // nothing to meter: its reason in place of the meters
-  basicViews.kimi = { readable: true, windows: [], short: null, status: { text: 'Not signed in to Kimi Code', tone: 'ok' } };
+  basicViews.kimi = { readable: true, windows: [], plan: null, note: { text: 'Not signed in to Kimi Code', tone: 'ok' } };
   r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
   const status = one(r.host, '.plan-usage-harness .plan-usage-status');
   assert.deepEqual([status.textContent, status.dataset.tone], ['Not signed in to Kimi Code', 'ok']);
   await r.unmount();
   // a quota notice on an agent MoPilot can't read still shows its reset
-  basicViews.kimi = {
-    readable: false,
-    windows: [],
-    short: 'Out · resets in 1h',
-    status: { text: 'Out of usage · resets in 1h', tone: 'warn' },
-  };
+  basicViews.kimi = { readable: false, windows: [], plan: null, note: { text: 'Out of usage · resets in 1h', tone: 'warn' } };
   r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
   assert.equal(one(r.host, '.plan-usage-harness .plan-usage-status').textContent, 'Out of usage · resets in 1h');
@@ -233,9 +295,16 @@ test('a basic agent MoPilot reads shows its own meters, or why there are none, a
   delete basicViews.kimi;
   Object.assign(chat, { family: 'claude', basic: null });
   basicRefreshes.length = 0;
+  // a window main has sent nothing yet lists no basic agent
+  setState({ basicUsage: undefined });
   r = await render(h(PlanUsage, { threadId: 't' }));
   await settle(act);
+  assert.equal(r.host.querySelector('.plan-usage-basic'), null);
+  // opening reads every basic harness that is due; Refresh asks them all again
   await act(async () => (one(r.host, 'button[aria-label="Refresh usage"]') as HTMLButtonElement).click());
-  assert.deepEqual(basicRefreshes, []);
+  assert.deepEqual(basicRefreshes, [
+    [null, 'surface'],
+    [null, 'now'],
+  ]);
   await r.unmount();
 });

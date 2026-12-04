@@ -1,7 +1,9 @@
 // Context disclosures share chat-owned usage and plan limits: the composer gets a quick summary; the side card adds composition, compaction and chat details.
 import type { ReactNode } from 'react';
 import { useStore } from '../../store/core';
-import { chatFamily } from '../../store/chats';
+import { chatBasicHarness, chatFamily } from '../../store/chats';
+import { hostFamilyLabel } from '../../harness/registry';
+import { useBasicUsage } from '../../session/harness/basicUsage';
 import { firstTierOf } from '../../harness/family';
 import type { HarnessId } from '../../harness/types';
 import { useChatAccountView } from '../../session/harness/chatAccountView';
@@ -22,6 +24,22 @@ function PlanLimits({ h, threadId }: { h: HarnessId; threadId: string }) {
     <section className="ctx-limits" aria-label="Usage limits">
       <span className="ctx-title">Usage limits</span>
       <LimitMeters windows={windows} variant="rows" />
+    </section>
+  );
+}
+
+/** A basic harness's plan limits in the same place: its meters, and a quiet line when there is nothing to meter. */
+function BasicPlanLimits({ id }: { id: string }) {
+  const u = useBasicUsage(id);
+  return (
+    <section className="ctx-limits" aria-label="Usage limits">
+      <span className="ctx-title">Usage limits</span>
+      <LimitMeters windows={u.windows} variant="rows" />
+      {u.note && (
+        <span className="ctx-sub" role="status" data-tone={u.note.tone}>
+          {u.note.text}
+        </span>
+      )}
     </section>
   );
 }
@@ -72,11 +90,20 @@ function CompactRow({
   );
 }
 
-export type ContextPanelProps = { threadId: string; onDone?: () => void; compact?: boolean; planLimits?: ReactNode };
+export type ContextPanelProps = {
+  threadId: string;
+  onDone?: () => void;
+  compact?: boolean;
+  planLimits?: ReactNode;
+};
 
 export function ContextPanel({ threadId, onDone, compact = false, planLimits }: ContextPanelProps) {
   const { snapshot, state, running, retry } = useContextView(threadId, "read a chat's context for its context panel");
   const h = useStore(() => (compact ? null : firstTierOf(chatFamily(threadId))));
+  const basic = useStore((s) => {
+    const id = compact ? null : chatBasicHarness(threadId, s);
+    return id && !hostFamilyLabel(id) ? id : null;
+  });
   const { why, queued, compacting, compact: compactContext, label } = useCompact(threadId, running);
   const open = (event: string) => () => {
     onDone?.();
@@ -98,7 +125,7 @@ export function ContextPanel({ threadId, onDone, compact = false, planLimits }: 
       {!compact && snapshot && (
         <CompactRow s={snapshot} why={why} compacting={compacting} queued={queued} label={label} onCompact={compactContext} />
       )}
-      {compact ? planLimits : h && <PlanLimits h={h} threadId={threadId} />}
+      {compact ? planLimits : h ? <PlanLimits h={h} threadId={threadId} /> : basic && <BasicPlanLimits id={basic} />}
       <div className="ctx-foot">
         {(snapshot || compact) && (
           <button type="button" className="ctx-foot-link" onClick={open(OPEN_CONTEXT)}>

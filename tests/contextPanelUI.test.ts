@@ -311,7 +311,7 @@ test("Compact now can't run while a turn runs, when the harness blocks it or the
   await r.unmount();
 });
 
-test("the panel shows the plan's usage limits as flush rows on a first-tier harness only", async () => {
+test("the panel shows the plan's usage limits as flush rows, on every harness the same way", async () => {
   reset();
   ctx.windows = [{ label: '5h' }];
   let r = await render(h(ContextPanel, { threadId: 'chat' }));
@@ -322,9 +322,27 @@ test("the panel shows the plan's usage limits as flush rows on a first-tier harn
   assert.equal(r.host.querySelector('.ctx-limits'), null);
   await r.unmount();
   reset({ chat: [{ harness: 'acp:kimi', nativeId: 'acp:kimi:s' }] });
+  store.exports.__basic = 'kimi';
   ctx.windows = [{ label: '5h' }];
   r = await render(h(ContextPanel, { threadId: 'chat' }));
+  // a basic harness has the same section, from its own plan: quiet when nothing is known
+  assert.equal(text(r.host, '.ctx-limits [role="status"]'), 'Usage not available');
+  await r.unmount();
+  reset({ chat: [{ harness: 'acp:kimi', nativeId: 'acp:kimi:s' }] });
+  const metered = { windows: [{ label: '5h', usedPercent: 10, resetsAt: null }], at: Date.now(), attemptedAt: Date.now(), plan: null };
+  store.set({ basicUsage: { readable: ['kimi'], usage: { kimi: { ...metered, fetchState: 'success' } } } });
+  r = await render(h(ContextPanel, { threadId: 'chat' }));
+  assert.equal(text(r.host, '.ctx-limits'), 'Usage limits1 rows');
+  await r.unmount();
+  // Claude Code on a machine is no basic harness
+  reset({ chat: [{ harness: 'acp:host-claude', nativeId: 'acp:host-claude:s' }] });
+  store.exports.__basic = 'host-claude';
+  r = await render(h(ContextPanel, { threadId: 'chat' }));
   assert.equal(r.host.querySelector('.ctx-limits'), null);
+  await r.unmount();
+  reset({ chat: [{ harness: 'acp:kimi', nativeId: 'acp:kimi:s' }] });
+  store.exports.__basic = 'kimi';
+  r = await render(h(ContextPanel, { threadId: 'chat' }));
   // with nothing known: no Compact row and no full breakdown, only the chat's details
   assert.equal(r.host.querySelector('.ctx-compact'), null);
   assert.deepEqual(
@@ -332,6 +350,7 @@ test("the panel shows the plan's usage limits as flush rows on a first-tier harn
     ['Chat details '],
   );
   await r.unmount();
+  store.exports.__basic = null;
 });
 
 test('the footer opens the full breakdown or the chat details and closes the panel; Retry reads the breakdown again', async () => {

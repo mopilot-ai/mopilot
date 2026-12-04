@@ -211,7 +211,7 @@ function createMachines({
         ...(r.hostStopped && { hostStopped: true }), // ssh answers, the Host does not
         // where it is reached and the app version that built its Host, for the Details dialog
         address: isLocal(r.address) || r.address.startsWith('relay:') ? '' : r.address,
-        hostVersion: r.hostAppVersion,
+        ...require('./compatFields.cjs').releaseRow(r),
         startsAtBoot: r.startup.atBoot, // what the Host last said of starting at boot (Keep running after restart), FileVault and its system
         ...(r.cloud && { cloud: r.cloud, cloudState: r.status === 'offline' ? null : r.cloudState }),
         fileVault: r.startup.fileVault,

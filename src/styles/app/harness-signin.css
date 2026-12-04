@@ -1,0 +1,45 @@
+/* A basic harness signing in: the key form, the command waiting for Run, and the saved key's line. */
+.basic-key-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* under a settings row, in line with its text */
+.basic-row .basic-key-form {
+  padding: 0 16px 12px 50px;
+}
+.basic-key-form .hs-list {
+  justify-content: flex-start;
+  max-width: none;
+}
+.basic-key-form .login-hint {
+  margin: 0;
+}
+.basic-login-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.basic-login-ask code {
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0.5px solid var(--hairline-strong);
+  font-size: var(--fs-small);
+}
+.basic-login-ask .login-hint,
+.basic-saved-key {
+  margin: 0;
+}
+.basic-login-ask .hs-list {
+  justify-content: flex-start;
+  max-width: none;
+}
+/* under a settings row, in line with its text */
+.basic-row .basic-login-ask,
+.basic-row .basic-saved-key {
+  padding: 0 16px 12px 50px;
+}

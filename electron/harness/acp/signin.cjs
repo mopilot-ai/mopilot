@@ -1,8 +1,10 @@
 // Signing a basic harness in over ACP (authenticate), and telling a failure that means "sign in first" (or "set it up
 // first": no model provider) from any other.
+const { networkEnv } = require('./network.cjs');
 const { processesOf, resolvedAgent } = require('./launch.cjs');
 const { AcpAgent } = require('./agent.cjs');
 const { isAuthText } = require('../../../shared/acpAuth.mjs');
+const { isCredential } = require('../../../shared/acpEnvAuth.mjs');
 
 /** How long a sign-in in a process started only for it may take (a browser or device-code login) before it goes. */
 const LOGIN_MS = 15 * 60_000;
@@ -73,14 +75,23 @@ async function loginAgent(host, harness) {
     if (agent && !agent.exited && agent.command === bin && host.admission.acceptsBin?.(harness, bin, agent.binaryStamp) !== false)
       return agent;
   }
+  return freshAgent(host, harness, q, bin);
+}
+
+/** A short-lived process started for signing in; `typed` values stand over its environment. */
+async function freshAgent(host, harness, q, bin, typed = {}, replaced = /** @type {string[]} */ ([])) {
   const launch = q.launch
     ? await q.launch({ bin, env: host.envOf(harness), quirks: q, dataDir: host.dataDir })
     : { args: q.args ?? [], env: {} };
+  const secrets = [...(host.secretsFn?.(harness) ?? []), ...Object.entries(typed).flatMap(([k, v]) => (isCredential(k) ? [v] : []))];
+  const env = await networkEnv(host.network, { ...host.envOf(harness), ...(q.env ?? {}), ...(launch.env ?? {}) }, harness);
   const agent = new AcpAgent({
     harness,
     command: bin,
     args: launch.args ?? [],
-    env: { ...host.envOf(harness), ...(q.env ?? {}), ...(launch.env ?? {}) },
+    env: { ...unsaved(env, host.envOf(harness), replaced), ...typed },
+    terminalAuth: host.terminalAuth?.(),
+    secrets,
     cwd: host.cwd,
     spawnFn: host.spawnFn,
     onRequest: async () => null,
@@ -94,6 +105,38 @@ async function loginAgent(host, harness) {
     throw e;
   }
   return agent;
+}
+
+/** `env` with each of `names` as the shell has it: a try never sees the saved values it is to replace. */
+function unsaved(env, shell, names) {
+  const out = { ...env };
+  for (const name of names) {
+    if (shell[name] === undefined) delete out[name];
+    else out[name] = shell[name];
+  }
+  return out;
+}
+
+/** JSON-RPC's "method not found": an agent that takes its key from the environment alone has no authenticate for it. */
+const NO_METHOD = -32601;
+
+/**
+ * Whether the agent takes the typed values: a process of its own starts with them and is told to authenticate with the
+ * method. Resolves to the plan it named; rejects with its refusal, or rpc.cjs's Cancelled.
+ */
+async function tryTypedKey(host, harness, methodId, typed, signal, replaced = /** @type {string[]} */ ([])) {
+  const q = host.quirksOf(harness);
+  const bin = await host.resolveBin(harness);
+  if (!q || !bin) throw new Error(`${harness} isn't installed`);
+  const agent = await freshAgent(host, harness, q, bin, typed, replaced);
+  const refused = (/** @type {any} */ e) => {
+    if (e.code === NO_METHOD) return null;
+    throw e;
+  };
+  return agent
+    .request('authenticate', { methodId }, { timeoutMs: LOGIN_MS, signal })
+    .then(planOf, refused)
+    .finally(() => agent.kill());
 }
 
 /**
@@ -179,4 +222,16 @@ class SignIns {
   }
 }
 
-module.exports = { LOGIN_MS, planOf, isAuthError, signInReason, setupFailure, hasModel, signInNeeded, loginAgent, authenticate, SignIns };
+module.exports = {
+  LOGIN_MS,
+  tryTypedKey,
+  planOf,
+  isAuthError,
+  signInReason,
+  setupFailure,
+  hasModel,
+  signInNeeded,
+  loginAgent,
+  authenticate,
+  SignIns,
+};

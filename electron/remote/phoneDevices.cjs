@@ -4,7 +4,7 @@
 function phoneDevices(remote) {
   if (!remote?.devices) return [];
   const { devices, channel, presence } = remote;
-  return devices.list().map(({ id, name, lastSeenAt, createdAt, pairId, mirrors }) => {
+  return devices.list().map(({ id, name, lastSeenAt, createdAt, pairId, mirrors, pushDetails, lockAllow }) => {
     const retired = devices.isRetired(pairId);
     const frames = channel?.statsOf(pairId) ?? null;
     /** @type {import('../../shared/phoneConnections.mjs').PhoneConnection} */
@@ -30,6 +30,8 @@ function phoneDevices(remote) {
       online: connection === 'connected',
       connection,
       mirrors: mirrors === true,
+      pushDetails: pushDetails === true,
+      lockAllow: lockAllow === true,
       retired,
       frames,
     };

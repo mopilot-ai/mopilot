@@ -14,6 +14,8 @@ function detach(orch, chatId) {
     // its notes may wait in an ancestor's record too, while its parent was archived (reportRoute.cjs)
     for (const parent of Object.values(d.parents)) parent.notes = parent.notes.filter((n) => n.childId !== chatId);
   });
+  // a slot it held in its former parent's limit is free (runningCap.cjs)
+  orch.o.defer(() => orch.pump());
   return { detached: true };
 }
 
@@ -34,7 +36,9 @@ function attention(orch, id) {
     !!meta?.unread ||
     c?.facts?.uncommitted > 0 ||
     ['OPEN', 'DRAFT'].includes(c?.facts?.pr?.state) ||
-    !!orch.journal.data.dependants[id]
+    !!orch.journal.data.dependants[id] ||
+    // a message main still holds for it would be dropped with the chat (scheduler.cjs)
+    orch.journal.data.queue.some((e) => e.chatId === id)
   );
 }
 

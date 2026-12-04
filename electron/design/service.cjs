@@ -235,34 +235,47 @@ class DesignService {
     const full = path.resolve(cwd ?? this.userDir, String(p));
     let dir = path.basename(full) === DESIGN_INDEX ? path.dirname(full) : full;
     const allowed = [cwd, this.userDir].filter(Boolean);
-    const roots = (await Promise.all(allowed.map((a) => realInside(/** @type {string} */ (a), dir)))).filter(Boolean);
+    const found = await Promise.all(allowed.map((a) => realInside(/** @type {string} */ (a), dir)));
+    const roots = found.filter(Boolean);
     if (!roots.length) throw new DesignError(`${p} is not a folder inside this chat's project or the design-system library.`, 'outside');
     dir = /** @type {string} */ (roots[0]);
     if (!(await this.fsp.stat(dir)).isDirectory()) throw new DesignError(`No folder at ${p}.`, 'not_found');
     const index = await readHead(path.join(dir, DESIGN_INDEX), LIMITS.file, this.fsp);
-    if (index) return { kind: 'design', ...(await this.checkDesign(cwd, dir, index.text)) };
+    if (index) {
+      const design = await this.checkDesign(cwd, dir, index.text);
+      // only a design in the chat's own project has a page to show beside it (show_pane shows files there only), named
+      // relative to it so it opens under the folder as the chat names it, a linked folder included
+      const project = cwd && found[0] && design.first ? await realPathAsync(cwd) : null;
+      return { kind: 'design', ...design, first: project ? path.relative(project, /** @type {string} */ (design.first)) : null };
+    }
     const s = await this.system(dir);
     return { kind: 'system', name: s.name, cards: s.cards.length, manifest: s.manifestState, problems: s.problems };
   }
 
-  /** A design's design.json (its text), its pages and the systems it names. */
+  /** A design's design.json (its text), its pages and the systems it names; `first`: the first listed page there that is a file (its real path), else null. */
   async checkDesign(/** @type {string | null} */ cwd, /** @type {string} */ dir, /** @type {string} */ text) {
     /** @type {any} */
     let json = null;
     try {
       json = JSON.parse(text);
     } catch {
-      return { title: null, type: null, pages: 0, problems: ['design.json is not valid JSON.'] };
+      return { title: null, type: null, pages: 0, first: null, problems: ['design.json is not valid JSON.'] };
     }
     const problems = checkDesignIndex(json);
     const pages = Array.isArray(json?.pages) ? json.pages.filter(isRelativeInside) : [];
-    for (const page of pages)
-      if (!(await realInside(dir, path.join(dir, page)))) problems.push(`Page ${page} is listed in design.json but not in the folder.`);
+    /** @type {string | null} */
+    let first = null;
+    for (const page of pages) {
+      const at = await realInside(dir, path.join(dir, page));
+      if (!at) problems.push(`Page ${page} is listed in design.json but not in the folder.`);
+      // a page removed since it was resolved is no page to show, not a failed check
+      else if (first === null && (await statOrNull(at, this.fsp))?.isFile()) first = at;
+    }
     for (const ds of Array.isArray(json?.designSystems) ? json.designSystems : []) {
       const at = typeof ds?.path === 'string' && cwd && isRelativeInside(ds.path) ? await realInside(cwd, path.join(cwd, ds.path)) : null;
       if (typeof ds?.path === 'string' && !at) problems.push(`Design system ${ds.path} is not a folder in this project.`);
     }
-    return { title: typeof json?.title === 'string' ? json.title : null, type: json?.type ?? null, pages: pages.length, problems };
+    return { title: typeof json?.title === 'string' ? json.title : null, type: json?.type ?? null, pages: pages.length, first, problems };
   }
 
   /**

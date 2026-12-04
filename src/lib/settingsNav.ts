@@ -303,6 +303,11 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   { pr: 5781, rows: 1, why: 'General › Chats: how much price counts when Auto (all harnesses) picks a harness and model' },
   { pr: 5914, rows: 1, why: 'General › Chats: whether automatic harness switching may use pay-per-use after subscriptions' },
   { pr: 6042, rows: 1, why: 'opencode and Antigravity › Terminal chats: one row for each chat started in their own terminal, with Add' },
+  {
+    pr: 6159,
+    rows: 1,
+    why: 'Connections › each phone: its Lock Screen switches (notification details, Allow from Lock Screen), behind phone.lockScreenTriage',
+  },
 ];
 /** The `<Row` total the Settings source may reach. */
 export const ROWS_BUDGET = ROWS_BEFORE + ROWS_MAX_GROWTH + ROWS_ACCEPTED.reduce((n, a) => n + a.rows, 0);

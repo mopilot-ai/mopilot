@@ -33,6 +33,10 @@ export type RemoteSettingsState =
         /** Main decides this from phone presence and channel health, shared with the tray. */
         connection: import('../../../shared/phoneConnections.mjs').PhoneConnection;
         mirrors: boolean;
+        /** Lock Screen triage: sealed details in this phone's pushes (off unless turned on). */
+        pushDetails?: boolean;
+        /** Lock Screen triage: this phone may Allow or Deny from a notification (off unless turned on). */
+        lockAllow?: boolean;
         retired: boolean;
         /** Frame counts since MoPilot started: dropped, duplicates, gaps, held, throttled, and whether the session is paused; null while the channel is down. */
         frames: { dropped: number; duplicates: number; gaps: number; held: number; throttled: number; paused: boolean } | null;
@@ -49,6 +53,7 @@ declare module '../native' {
       answer(allow: boolean): Promise<boolean>;
       revoke(id: string, pairId: string): Promise<boolean>;
       setMirrors(id: string, pairId: string, on: boolean): Promise<boolean>;
+      setLockScreen(id: string, pairId: string, key: 'pushDetails' | 'lockAllow', on: boolean): Promise<boolean>;
       rename(id: string, pairId: string, name: string): Promise<boolean>;
     };
   }

@@ -105,7 +105,7 @@ test('codex binary: the saved choice, else the newest installed copy, else plain
   assert.equal(server.opts.findBin, findBin, 'the app-server and the account helpers look it up alike');
   assert.equal(findBin(), 'codex');
   // the login shell's, with loopback kept off any proxy so the account relay sees the app-server itself
-  assert.deepEqual(server.opts.env(), { PATH: '/bin', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' });
+  assert.deepEqual(server.opts.env(), { PATH: '/bin', NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1' });
   server.opts.onCrashReport(1, null, 'x'.repeat(3000));
   server.opts.onCrashReport(null, 'SIGKILL', 'err');
   const errs = calls(h.one('Telemetry').error).map((c: any) => [c[0].message, c[0].stack.length]);

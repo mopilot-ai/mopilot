@@ -1,11 +1,15 @@
-// How a basic (ACP) harness signs in in a terminal, from what it says about its auth methods: the terminal-auth command
-// in a method's _meta, ACP's terminal auth method (the harness's own binary with the method's args and env), else the
+// How a basic (ACP) harness signs in in a terminal, from what it says about its auth methods: main's verdict on the
+// method when it gave one (flag acp.signInMethods, electron/harness/acp/terminalSignIn.cjs), else the terminal-auth
+// command in its _meta, ACP's terminal auth method (the harness's own binary with the method's args and env), or the
 // login command its quirks name. Pure: the callers open the terminal.
 import type { BasicHarnessStatus as BasicHarness } from '../lib/native';
 import { DIRECTORY_PATH } from '../lib/registryCopy';
 
-/** A terminal sign-in: the command, its tab's title, and environment the harness asked for (only when it did). */
-export type LoginTerminal = { command: string[]; title: string; env?: Record<string, string> };
+/**
+ * A terminal sign-in: the command, its tab's title, and environment the harness asked for (only when it did).
+ * `confirm`: the user reads the command and presses Run before it starts.
+ */
+export type LoginTerminal = { command: string[]; title: string; env?: Record<string, string>; confirm?: true };
 export type LoginUnavailable = { command: null; title: string; reason: string };
 type LoginDecision = LoginTerminal | LoginUnavailable;
 
@@ -41,6 +45,12 @@ export function dispatchLogin(
  * the method's args and env. Null means ACP authenticate; an unavailable terminal owner returns a visible refusal.
  */
 function methodTerminal(h: BasicHarness, m: BasicHarness['authMethods'][number]): LoginDecision | null {
+  const checked = m.mopilotTerminal;
+  if (checked) {
+    if ('refused' in checked) return unavailable(h, checked.refused);
+    if ('unavailable' in checked) return unavailable(h);
+    return withEnv({ command: checked.command, title: checked.title ?? `${h.label} login`, confirm: true }, checked.env);
+  }
   const term = m._meta?.['terminal-auth'];
   // Declared own names and the exact launcher path share the installed owner; explicit other helpers keep their command.
   const bin = (c: string) => {

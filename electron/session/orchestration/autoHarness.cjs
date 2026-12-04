@@ -131,14 +131,15 @@ const billingRefusal = (/** @type {Billing} */ b, /** @type {Capacity | null} */
  * is billed per use or whose billing is not known is never picked: staying on the parent's is the user's own choice of
  * billing, not a switch. Refused when none can.
  * @param {{ o: any }} orch
- * @param {string} parentId
- * @param {{ needs?: string[], exclude?: string[], billing?: string }} [want] exclude: harnesses not to consider (a restart's
- *   own); billing: the "Automatic switching may use" choice, else the one o.prefs holds
+ * @param {string | null} parentId
+ * @param {{ needs?: string[], exclude?: string[], billing?: string, own?: string }} [want] exclude: harnesses not to consider
+ *   (a restart's own); billing: the "Automatic switching may use" choice, else the one o.prefs holds; own: the harness that
+ *   stands for the parent's where there is no parent chat (a new bot: the default harness for new chats)
  * @returns {Promise<{ harness: string, reason: string, billing: Billing, considered: { harness: string, why?: string }[] }>}
  */
-async function chooseHarness(orch, parentId, { needs = [], exclude = [], billing: allowed } = {}) {
+async function chooseHarness(orch, parentId, { needs = [], exclude = [], billing: allowed, own: given } = {}) {
   const { o } = orch;
-  const own = o.controller.ref(parentId).kind;
+  const own = given ?? o.controller.ref(parentId).kind;
   const paid = (allowed ?? autoSwitchBilling(o.prefs?.())) === 'subscriptionThenPaid';
   const kinds = [...new Set([own, ...(o.kinds?.() ?? [])])].filter((k) => parseKind(k) && !exclude.includes(k));
   const named = (/** @type {string} */ k) => (k === own ? `this chat's harness, ${own}` : k);
@@ -296,4 +297,4 @@ async function offerRestart(orch, childId) {
   return id;
 }
 
-module.exports = { quotaOf, quotaResetOf, chooseHarness, billingWords, requireNeeds, ranOut, offerRestart, NEEDS, RESTART_DAYS };
+module.exports = { quotaOf, quotaResetOf, chooseHarness, billingOf, billingWords, requireNeeds, ranOut, offerRestart, NEEDS, RESTART_DAYS };

@@ -1,4 +1,5 @@
 // The phone UI's words in Simplified Chinese: one catalog, grouped by screen; `{{name}}` is filled in, `_one` and `_other` are the plural forms.
+import composerUi from './composerUi/zh-Hans';
 import momoHome from './momoHome/zh-Hans';
 export default {
   chats: {
@@ -132,6 +133,7 @@ export default {
     upload: '上传 {{n}}',
     reset: '清零',
   },
+  composerUi,
   phoneUi: {
     title: '手机界面',
     classic: '经典',

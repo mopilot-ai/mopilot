@@ -1,4 +1,5 @@
 // The pairing log: where a pairing that has not finished stopped, in two named steps, a report of them without the code or any key, and the one line a failure says.
+import { updateLine } from '../../shared/compat.mjs';
 import { isTransient } from './reconnect';
 
 export const PAIR_TIMEOUT_MS = 30_000;
@@ -47,7 +48,7 @@ export function pairFailure(error: unknown, account?: string | null): string {
   if (USED.test(text)) return 'That code was already used. Scan the new one.';
   if (text === 'relay: pair_limit') return 'This account has too many connected computers. Remove one in Settings, then scan a new code.';
   if (NEWER.test(text)) return "This phone's MoPilot is too old for this computer. Update it, then scan again.";
-  if (OLDER.test(text)) return "This computer's MoPilot is too old. Update MoPilot on it, then scan its new code.";
+  if (OLDER.test(text)) return `This computer's MoPilot is too old. ${updateLine('this computer').slice(0, -1)}, then scan its new code.`;
   if (LAPSED.test(text)) return 'That code expired. Scan the new one.';
   if (FOREIGN.test(text)) return 'That code is for a different MoPilot server.';
   if (UNREADABLE.test(text)) return "That isn't a MoPilot pairing code.";

@@ -1,7 +1,7 @@
 // Owns the remote-send queue projection and the sent inputs retained until a transcript turn has been applied.
 const { waitingFor } = require('./outbox.cjs');
 
-/** @param {{ outbox: any, state: () => any, ownerOf: (chatId: string) => { hostId: string }, rowOf: (hostId: string) => any, connected: (hostId: string) => boolean, signin: Set<string>, refused: Map<string, any>, describe: (chatId: string, entry: any) => { line: string, action: string | null, retry: boolean, mode?: string, named?: true, agent?: string, machine: string, hostId: string }, moved: Set<string>, moving: Map<string, string | null>, sideStart?: (chatId: string) => unknown, accepted?: (chatId: string) => void }} o */
+/** @param {{ outbox: any, state: () => any, ownerOf: (chatId: string) => { hostId: string, epoch: number }, rowOf: (hostId: string) => any, connected: (hostId: string) => boolean, signin: Set<string>, refused: Map<string, any>, describe: (chatId: string, entry: any) => { line: string, action: string | null, retry: boolean, mode?: string, named?: true, agent?: string, machine: string, hostId: string }, moved: Set<string>, moving: Map<string, string | null>, sideStart?: (chatId: string) => unknown, accepted?: (chatId: string) => void }} o */
 function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin, refused, describe, moved, moving, sideStart, accepted }) {
   /** @type {Map<string, { key: string, text: string, item: any, shown: boolean }[]>} */
   const sentLog = new Map();
@@ -11,6 +11,16 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
   const shown = new Map();
   /** Drains running now per chat (one joined by another counts twice): their messages are on their way to the Host. @type {Map<string, number>} */
   const sendingChats = new Map();
+  /** A message the Host took behind its running turn (remoteSend.cjs drainChat). @param {any} e */
+  const queuedOnHost = (e) => e.state === 'sent' && e.options?.hostQueued === true;
+  /**
+   * One the machine that owns the chat holds: only its turn start retires it. One kept by an owner the chat has left (a move, the continue
+   * dialog) is held nowhere the chat runs now, and waits for the person. @param {string} chatId @param {any} e
+   */
+  const heldOnHost = (chatId, e) => {
+    const owner = ownerOf(chatId);
+    return queuedOnHost(e) && e.options.queuedOn === owner.hostId && e.epoch === owner.epoch;
+  };
   /** @param {string} chatId @param {any} entry */
   function refusalOf(chatId, entry) {
     const { line, action, retry, agent, machine, hostId, mode, named } = describe(chatId, entry);
@@ -42,25 +52,30 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
     // shows, and a side chat's unconfirmed start, stay; one that does not go shows once the drain settles (remoteSend.cjs drainChat)
     const going = sendingChats.has(chatId);
     const drawn = (/** @type {any} */ e) => going && e.options?.shown === true && !own.has(e.key) && !pendingStart(chatId, e.key);
-    const entries = outbox.pending(chatId).filter((e) => e.state === 'queued');
-    const waiting = entries.filter((e) => !drawn(e));
+    // a message the Host took behind its running turn waits on the machine: shown until that turn starts (hostQueued)
+    const entries = outbox.pending(chatId).filter((e) => e.state === 'queued' || queuedOnHost(e));
+    const waiting = entries.filter((e) => e.state === 'sent' || !drawn(e));
     const { hostId } = ownerOf(chatId);
     // away until both the registry and the connection say the machine answers
     const online = waitingFor(rowOf(hostId)) === null && connected(hostId);
     const items = waiting.map((e) => ({
       .../** @type {any} */ (e.options).item,
       id: e.key,
-      waitingFor: moving.has(chatId)
-        ? 'hostMoving'
-        : signin.has(e.key)
-          ? 'orgSignin'
-          : refused.has(e.key)
-            ? 'hostRefused'
-            : moved.has(e.key)
-              ? 'hostMoved'
-              : online
-                ? undefined
-                : 'host',
+      waitingFor: heldOnHost(chatId, e)
+        ? 'hostQueued'
+        : e.state === 'sent'
+          ? 'hostMoved'
+          : moving.has(chatId)
+            ? 'hostMoving'
+            : signin.has(e.key)
+              ? 'orgSignin'
+              : refused.has(e.key)
+                ? 'hostRefused'
+                : moved.has(e.key)
+                  ? 'hostMoved'
+                  : online
+                    ? undefined
+                    : 'host',
       // the machine the move is going to, for the row's cause
       ...(moving.get(chatId) ? { movingTo: moving.get(chatId) } : {}),
       // why the Host refused it, as the row says it: the cause, the one action that fixes it and whether Retry can succeed
@@ -97,6 +112,25 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
       }
     },
     pendingStart,
+    /** Whether the machine that owns the chat holds this message behind its running turn. @param {string} chatId @param {string} key */
+    heldOnHost: (chatId, key) => outbox.pending(chatId).some((/** @type {any} */ e) => e.key === key && heldOnHost(chatId, e)),
+    /**
+     * "Send now" on a kept message: false when the machine that owns the chat holds it (its turn start sends it). One a machine the chat has left
+     * held goes back to the queue, for the chat's owner now. @param {string} chatId @param {string} key
+     */
+    takeBack(chatId, key) {
+      const e = outbox.pending(chatId).find((/** @type {any} */ x) => x.key === key);
+      if (heldOnHost(chatId, e)) return false;
+      if (e.state !== 'sent') return true;
+      outbox.requeue(chatId, [key]);
+      outbox.rebase(chatId, ownerOf(chatId).epoch, (/** @type {any} */ x) => x.key === key);
+      // its sent row goes with it: a machine it goes to remembers it again, and this Mac's controller shows its own
+      sentLog.set(
+        chatId,
+        (sentLog.get(chatId) ?? []).filter((m) => m.key !== key),
+      );
+      return true;
+    },
     /** @param {string} chatId @param {string} key @param {string} text @param {any} item @param {boolean} [shown] the sending window draws it in the transcript at once */
     remember(chatId, key, text, item, shown = false) {
       const log = sentLog.get(chatId) ?? [];
@@ -118,10 +152,13 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
     /** @param {string} chatId @param {string} key */
     remove(chatId, key) {
       const log = sentLog.get(chatId);
-      if (!log?.some((m) => m.key === key)) return false;
+      // one a machine the chat has left held (the caller refuses one its owner holds) is kept nowhere else: it goes too, after a restart as well
+      const leftBehind = outbox.pending(chatId).some((/** @type {any} */ e) => e.key === key && queuedOnHost(e));
+      if (!leftBehind && !log?.some((m) => m.key === key)) return false;
+      if (leftBehind) outbox.ack(chatId, [key]);
       sentLog.set(
         chatId,
-        log.filter((m) => m.key !== key),
+        (log ?? []).filter((m) => m.key !== key),
       );
       project(chatId);
       return true;
@@ -151,18 +188,38 @@ function createSendProjection({ outbox, state, ownerOf, rowOf, connected, signin
         );
         project(chatId);
       },
-      /** @param {string} chatId @param {string | undefined} text @param {string} [key] */
-      seen(chatId, text, key) {
+      /**
+       * A turn start or a recorded input names a message: what this Mac sent is settled. `unnamed`: the start names no message (Codex's own turn id,
+       * an older Host), so the text it carries, or (`empty`) its having only an image or file, is what ties it to a message held on the machine.
+       * @param {string} chatId @param {string | undefined} text @param {string} [key] @param {{ unnamed?: boolean, empty?: boolean }} [how]
+       */
+      seen(chatId, text, key, how = {}) {
         const log = sentLog.get(chatId);
+        const pending = outbox.pending(chatId);
         const exact = key ? (log?.findIndex((m) => m.key === key) ?? -1) : -1;
-        const at = exact >= 0 ? exact : text === undefined ? -1 : (log?.findIndex((m) => m.text === text) ?? -1);
-        if (!log || at < 0) return;
-        outbox.ack(chatId, [log[at].key]);
+        // a row the machine holds is settled only by its own start, never by another message's text
+        const held = (/** @type {string} */ k) => pending.some((e) => e.key === k && queuedOnHost(e));
+        const at = exact >= 0 || text === undefined ? exact : (log?.findIndex((m) => m.text === text && !held(m.key)) ?? -1);
+        const keptEntry = key !== undefined ? pending.find((e) => e.key === key) : undefined;
+        /** What the Host was given for a message it holds, selected text included (remoteSendDelivery.cjs). @param {any} e */
+        const givenText = (e) => /** @type {string} */ (e.options.sentText);
+        const holding = how.unnamed ? pending.filter((e) => heldOnHost(chatId, e)) : [];
+        // Codex names its own turn: after a restart the in-memory log is gone, so the text the Host was given is what names it
+        const byText = text === undefined ? undefined : holding.find((e) => givenText(e).trim() === text.trim());
+        // an image or file only has no text to match: the oldest held message with none is the one this start began
+        const byEmpty = how.empty ? holding.find((e) => givenText(e).trim() === '') : undefined;
+        const entry = keptEntry ?? byText ?? byEmpty;
+        if (!entry && at < 0) return;
+        const settled = entry?.key ?? log?.[at]?.key;
+        outbox.ack(chatId, [/** @type {string} */ (settled)]);
         accepted?.(chatId);
-        sentLog.set(
-          chatId,
-          log.filter((_, i) => i !== at),
-        );
+        // a key or an empty-text start may settle an entry without matching the log's text: retire that row by its key too
+        const removeAt = at >= 0 ? at : (log?.findIndex((m) => m.key === settled) ?? -1);
+        if (log && removeAt >= 0)
+          sentLog.set(
+            chatId,
+            log.filter((_, i) => i !== removeAt),
+          );
         project(chatId);
       },
     },

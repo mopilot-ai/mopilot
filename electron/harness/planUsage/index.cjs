@@ -45,7 +45,7 @@ class BasicUsageService {
    * @param {string} o.home the user's home folder
    * @param {import('./common.cjs').ReadContext['fetch']} o.fetch
    * @param {import('./common.cjs').ReadContext['run']} o.run
-   * @param {(payload: { readable: string[], usage: Record<string, BasicUsage> }) => void} [o.onChange]
+   * @param {(payload: import('../../../shared/model/basicUsage').BasicUsagePayload) => void} [o.onChange]
    * @param {() => number} [o.now]
    * @param {(id: string) => Reader | null} [o.readers]
    */
@@ -81,7 +81,9 @@ class BasicUsageService {
   /** What every window is sent: the harnesses still there (one signed out, turned off or removed leaves its figures behind). */
   payload() {
     this.#prune();
-    return { readable: this.readable(), usage: Object.fromEntries(this.entries) };
+    const readable = this.readable();
+    const partial = readable.filter((id) => this.#reader(id)?.drivesLimits === false);
+    return { readable, partial, usage: Object.fromEntries(this.entries) };
   }
 
   /**
@@ -133,7 +135,10 @@ class BasicUsageService {
       } catch (error) {
         noteIgnored(`read the plan usage of ${id}`, error);
         // a request that didn't complete says which way, in fixed words; anything else is not shown as it is
-        r = { state: 'error', reason: error instanceof UsageRequestError ? error.reason : 'The usage request failed' };
+        r = {
+          state: 'error',
+          reason: error instanceof UsageRequestError ? error.reason : 'The usage request failed',
+        };
       }
       const before = this.entries.get(id);
       // a notice's reset holds until a reading started after it says otherwise (one under way when it came predates it)
@@ -151,7 +156,15 @@ class BasicUsageService {
           ...(newer ? {} : kept),
         });
       } else if (r.state === 'unavailable') {
-        this.entries.set(id, { windows: [], at, attemptedAt: at, fetchState: 'unavailable', fetchError: r.reason, plan: null, ...kept });
+        this.entries.set(id, {
+          windows: [],
+          at,
+          attemptedAt: at,
+          fetchState: 'unavailable',
+          fetchError: r.reason,
+          plan: null,
+          ...kept,
+        });
       } else {
         // a failed read keeps the last good windows, with their own time
         this.entries.set(id, {
@@ -193,7 +206,12 @@ class BasicUsageService {
   limited(id, resetsAt) {
     const now = this.now();
     if (typeof resetsAt !== 'number' || !(resetsAt > now) || resetsAt - now > MAX_RESET_MS) return;
-    const e = this.entries.get(id) ?? { windows: [], at: 0, attemptedAt: 0, plan: null };
+    const e = this.entries.get(id) ?? {
+      windows: [],
+      at: 0,
+      attemptedAt: 0,
+      plan: null,
+    };
     this.entries.set(id, { ...e, limitedUntil: resetsAt });
     this.noticedAt.set(id, now);
     this.schedule.limited(id, resetsAt);
@@ -222,7 +240,11 @@ class BasicUsageService {
     if (!full.length && !notice) return { left, limited: false };
     const resets = [...full.map((w) => (w.resetsAt ? w.resetsAt * 1000 : null)), ...(notice ? [notice] : [])];
     const until = resets.every((t) => t !== null) ? Math.max(.../** @type {number[]} */ (resets)) : undefined;
-    return { left: notice ? 0 : left, limited: true, ...(until ? { limitedUntil: until } : {}) };
+    return {
+      left: notice ? 0 : left,
+      limited: true,
+      ...(until ? { limitedUntil: until } : {}),
+    };
   }
 
   /** When harness `id`'s plan was last read (ms), or null: not read yet. @param {string} id */

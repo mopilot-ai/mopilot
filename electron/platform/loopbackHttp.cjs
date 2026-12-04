@@ -102,7 +102,7 @@ function loopbackDirect(env) {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    out[key] = [...new Set([...have, '127.0.0.1', 'localhost'])].join(',');
+    out[key] = [...new Set([...have, '127.0.0.1', 'localhost', '::1'])].join(',');
   }
   return out;
 }

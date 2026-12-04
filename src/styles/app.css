@@ -78,6 +78,7 @@
 @import './app/plugins-everywhere.css';
 @import './app/accounts.css';
 @import './app/harnesses.css';
+@import './app/harness-signin.css';
 @import './app/provider-connect.css';
 @import './app/harness-row-actions.css';
 @import './app/acp-composer.css';

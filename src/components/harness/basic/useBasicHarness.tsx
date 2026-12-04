@@ -7,6 +7,9 @@ import { basicAccountView } from '../../../harness/accountView';
 import { get as getState } from '../../../store/core';
 import { TURNED_OFF, UNSUPPORTED, cancelBasicSignIn, type BasicHarness } from '../../../session/harness/acp';
 import { TermView } from '../../panels/TerminalPanel';
+import { KeySignInForm } from './KeySignInForm';
+import { LoginConfirm } from './LoginConfirm';
+import { SavedKeyNote } from './SavedKeyNote';
 import { SignInChoices, SWITCH } from './SignInChoices';
 import { useSignIn } from './useSignIn';
 
@@ -37,6 +40,8 @@ export interface BasicHarnessView {
   signInButtons: (primary: boolean) => ReactNode;
   /** the terminal a login runs in, while one runs */
   loginTerm: ReactNode;
+  /** that a saved key is set at its every start, with Remove */
+  savedKey: ReactNode;
   /** it runs ready on its own models and its sign-in only connects the user's own providers */
   optional: boolean;
 }
@@ -120,7 +125,8 @@ export function useBasicHarness(h: BasicHarness): BasicHarnessView {
       </span>
     );
   };
-  const loginTerm = login && (
+  const keyForm = s.keyFor && <KeySignInForm h={h} methodId={s.keyFor} close={s.closeKey} />;
+  const terminal = login && (
     <div className="basic-login-term">
       <button type="button" className="btn-pill basic-login-close" onClick={s.endLogin}>
         Close
@@ -132,5 +138,15 @@ export function useBasicHarness(h: BasicHarness): BasicHarnessView {
       />
     </div>
   );
-  return { label, tone, desc, methods, waiting, signInButtons, loginTerm, optional };
+  const confirm = s.asked && <LoginConfirm asked={s.asked} run={s.run} cancel={s.dismiss} />;
+  const loginTerm = (terminal || keyForm || confirm) && (
+    <>
+      {confirm}
+      {terminal}
+      {keyForm}
+    </>
+  );
+  // not part of loginTerm: that one stands in for the sign-in buttons, and a saved key is only said beside them
+  const savedKey = !keyForm && <SavedKeyNote h={h} />;
+  return { label, tone, desc, methods, waiting, signInButtons, loginTerm, savedKey, optional };
 }

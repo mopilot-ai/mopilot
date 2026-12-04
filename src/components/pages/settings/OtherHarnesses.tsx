@@ -32,7 +32,7 @@ const AVAILABLE_SHOWN = 4;
 /** An installed basic harness on the list: one line with its state and what it needs, opening onto its details. */
 function InstalledRow({ h }: { h: BasicHarness }) {
   const [open, setOpen] = useState(false);
-  const { label, tone, desc, methods, waiting, signInButtons, loginTerm, optional } = useBasicHarness(h);
+  const { label, tone, desc, methods, waiting, signInButtons, loginTerm, savedKey, optional } = useBasicHarness(h);
   const manual = useStore((s) => s.prefs.acpBins?.[h.id]);
   const info = harnessInfo(`acp:${h.id}`);
   const kind: HarnessKind = `acp:${h.id}`;
@@ -108,6 +108,7 @@ function InstalledRow({ h }: { h: BasicHarness }) {
         </div>
       )}
       {loginTerm}
+      {savedKey}
     </div>
   );
 }

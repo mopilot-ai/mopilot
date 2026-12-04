@@ -4,7 +4,17 @@ import type { AccountsState, ClaudeAccountsState, ManagedAccount } from '../lib/
 import { formatCredits } from '../lib/credits';
 import { COPY } from './copy';
 import { HARNESS_LABEL, claudePlanLabel, type HarnessId, type HarnessStatus, type UsageWindow } from './types';
-import { managedWindows, RESET_SINCE_READ, resetAhead, until, USAGE_STALE_MS, usedNow, windowLabel, windowLimited } from './usageWindows';
+import {
+  managedWindows,
+  NO_USAGE_TEXT,
+  RESET_SINCE_READ,
+  resetAhead,
+  until,
+  USAGE_STALE_MS,
+  usedNow,
+  windowLabel,
+  windowLimited,
+} from './usageWindows';
 import { usageOfLogin } from './claudeUsage';
 
 export { until };
@@ -349,11 +359,11 @@ export function accountStatusText(a: Account): { text: string; tone: 'ok' | 'war
           : a.usage.fetchState === 'error'
             ? 'Usage refresh failed'
             : a.usage.fetchState === 'unavailable'
-              ? 'Usage unavailable'
+              ? NO_USAGE_TEXT
               : 'Usage not loaded',
       tone: 'muted',
     };
-  return { text: 'Usage unknown', tone: 'muted' };
+  return { text: NO_USAGE_TEXT, tone: 'muted' };
 }
 
 /** Needs the user's attention: shown as the dot on the rail avatar. */

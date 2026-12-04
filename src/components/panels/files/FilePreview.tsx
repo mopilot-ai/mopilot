@@ -5,7 +5,7 @@ import { isWin } from '../../../lib/platform';
 import { useEffect, useRef, useState } from 'react';
 import { native } from '../../../lib/native';
 import { langFromPath } from '../../../lib/highlight';
-import { confirmDiscard, saveFileDraft, setFileDraft, useFileDraft } from '../../../lib/fileDrafts';
+import { confirmDiscard, hasDraft, saveFileDraft, setFileDraft, useFileDraft } from '../../../lib/fileDrafts';
 import { Markdown, useResolvedDark } from '../../markdown/Markdown';
 import { Ellipsis, ExternalLink, GitCommitHorizontal, RotateCw, Search, Spinner, WrapText } from '../../ui/icons';
 import { LangIcon } from '../DiffPanel';
@@ -48,13 +48,23 @@ export type FilePreviewProps = {
   revision?: string;
   /** shows the file in the Files pane's tree ("Reveal in file tree") */
   onReveal?: () => void;
+  /** The shown file was deleted (missing on two reads in a row, with no unsaved edit): its tab closes. */
+  onGone?: () => void;
 };
+
+/** Reads in a row that find a once-shown file missing before it counts as deleted: a delete-then-write save passes. */
+export const GONE_READS = 2;
+/**
+ * Paths a preview found on disk in this window: a tab shown again after its file was deleted while hidden closes too,
+ * while a citation to a path that never existed stays open to say so.
+ */
+const seenFiles = new Set<string>();
 
 export function FilePreview(props: FilePreviewProps) {
   return <FilePreviewContent key={props.path} {...props} />;
 }
 
-function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal }: FilePreviewProps) {
+function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal, onGone }: FilePreviewProps) {
   const dark = useResolvedDark();
   const lang = langFromPath(path);
   const kind = filePreviewKind(path);
@@ -86,6 +96,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
   const readEpoch = useRef(0);
   const pendingRead = useRef(false);
   const alive = useRef(true);
+  // how many reads in a row found a once-seen file missing
+  const missing = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -99,7 +111,16 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal 
     try {
       const text = await native.fs.readText(path);
       if (!alive.current || readEpoch.current !== epoch) return;
-      if (text == null || text.includes('\0')) return setErr('This file can’t be previewed');
+      // null is main's answer for a path with no file (electron/app/ipc/files.cjs)
+      if (text == null) {
+        if (!seenFiles.has(path)) return setErr('This file doesn’t exist');
+        // an unsaved edit keeps its tab: closing would lose it without asking (read now: one may start during the read)
+        if (++missing.current >= GONE_READS && onGone && !hasDraft(path)) return onGone();
+        return setErr('This file was deleted');
+      }
+      missing.current = 0;
+      seenFiles.add(path);
+      if (text.includes('\0')) return setErr('This file can’t be previewed');
       if (text.length > 400_000) return setErr('File is too large to preview');
       setSource(text);
       setSourceRevision(previewRevision);

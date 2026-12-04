@@ -1,4 +1,5 @@
 // What a long press on a Chats-home row opens: a sheet with the chat's own actions, Pin or Unpin, Rename and Archive, the ones the chat's ⋯ menu has, and only the ones this Mac can do (Claude for iOS's row menu has the same three and no swipe).
+import { updateLine } from '../../../shared/compat.mjs';
 import { useEffect, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import type { MobileRuntime } from '../contracts';
@@ -99,7 +100,7 @@ export function ChatRowMenu({ owner, chat, open, close }: { owner: RowMenuOwner;
         </View>
       ) : none ? (
         <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 4 }}>
-          Update MoPilot on your computer to pin, rename or archive from your phone.
+          {updateLine('your computer', 'pin, rename or archive from your phone')}
         </Text>
       ) : (
         !!can && (

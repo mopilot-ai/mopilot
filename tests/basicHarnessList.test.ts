@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { called, fx, reset, tick } from './support/harness-logic-fakes.ts';
 
 const acp = await import('../src/session/harness/acp.ts');
+const keys = await import('../src/session/harness/acpSignIn.ts');
 
 const harness = (o: any = {}) => ({ id: 'kimi', label: 'Kimi Code', state: 'ready', authMethods: [], login: null, bin: null, ...o });
 
@@ -284,4 +285,66 @@ test('a harness installed while the app ran shows once the window regains focus,
   win.dispatchEvent(new Event('focus'));
   await tick();
   assert.equal(fx.state.basicHarnesses[0].state, 'admitted');
+});
+
+test('saving a key adopts the list and answers why not; removing one toasts a failure', async () => {
+  const h = harness({ id: 'zai', label: 'Zai' });
+  let reply: any = { harnesses: [harness({ id: 'zai', state: 'admitted' })], error: null };
+  fx.native.acp = { saveKey: async () => reply, forgetKey: async () => [harness({ id: 'zai', state: 'signin' })] };
+  assert.equal(await keys.saveBasicKey(h, 'k', {}), null);
+  assert.equal(fx.state.basicHarnesses[0].state, 'admitted');
+  reply = { harnesses: [harness({ id: 'zai', state: 'signin' })], error: null };
+  assert.match((await keys.saveBasicKey(h, 'k', {}))!, /still signed out/);
+  reply = { harnesses: [], error: 'The key was refused' };
+  assert.match((await keys.saveBasicKey(h, 'k', {}))!, /refused/);
+  await keys.forgetBasicKey(h);
+  assert.equal(fx.state.basicHarnesses[0].state, 'signin');
+  const fail = async () => {
+    throw new Error('gone');
+  };
+  fx.native.acp = { saveKey: fail, forgetKey: fail };
+  assert.match((await keys.saveBasicKey(h, 'k', {}))!, /gone/);
+  await keys.forgetBasicKey(h);
+  assert.ok(called('toast').some((c: any) => String(c).includes("Couldn't remove the key")));
+});
+
+test('a chat’s Sign in sends a harness that asks for a key to its Settings row', async () => {
+  await import('../src/lib/native/acp.ts');
+  const method = { id: 'api-key', type: 'env_var', vars: [{ name: 'Z_KEY' }] };
+  const asked: string[] = [];
+  fx.native.acp = { authenticate: async (_id: string, m: string) => (asked.push(m), { harnesses: [], cancelled: true }) };
+  fx.native.flags = { isEnabled: () => true };
+  fx.state.basicHarnesses = [harness({ id: 'zai', authMethods: [method] })];
+  acp.signInBasic('zai');
+  await tick();
+  assert.deepEqual(asked, []);
+  assert.deepEqual(called('navigate'), [[{ name: 'settings', section: 'other-harnesses', tab: 'harness:zai' }]]);
+  fx.native.flags = { isEnabled: () => false };
+  acp.signInBasic('zai');
+  await tick();
+  assert.deepEqual(asked, ['api-key']);
+});
+
+test('a chat’s Sign in sends a command to confirm to its Settings page; any other opens the terminal pane', async () => {
+  await import('../src/lib/native/acp.ts');
+  const method = { id: 't', mopilotTerminal: { command: ['/u/kimi', 'login'] } };
+  fx.state.basicHarnesses = [harness({ bin: '/u/kimi', authMethods: [method] })];
+  acp.signInBasic('kimi');
+  assert.deepEqual(called('navigate'), [[{ name: 'settings', section: 'other-harnesses', tab: 'harness:kimi' }]]);
+  assert.deepEqual(called('openPaneTab'), []);
+  fx.state.basicHarnesses = [harness({ bin: '/u/kimi', login: ['kimi', 'login'] })];
+  acp.signInBasic('kimi');
+  assert.equal(called('openPaneTab').length, 1);
+});
+
+test('whether a key is saved is asked of main; no answer reads as none', async () => {
+  const keys = await import('../src/session/harness/acpSignIn.ts');
+  fx.native.acp = { keyInUse: async (id: string) => id === 'zai' };
+  assert.equal(await keys.basicKeyInUse('zai'), true);
+  fx.native.acp = {
+    keyInUse: async () => {
+      throw new Error('gone');
+    },
+  };
+  assert.equal(await keys.basicKeyInUse('zai'), false);
 });

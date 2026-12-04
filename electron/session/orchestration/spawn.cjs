@@ -10,6 +10,7 @@ const { familyOf, nameOf, labelOf, rosterFor, notesPathFor } = require('./family
 const { chooseHarness, requireNeeds, NEEDS } = require('./autoHarness.cjs');
 const { predecessorsOf, standingOf, predecessorsFor, settleDependants, MAX_AFTER, HELD_HOW, SHOWN_CHARS } = require('./dependants.cjs');
 const { shortageOf, shortageWords } = require('./headroom.cjs');
+const { slotHold, slotWords } = require('./runningCap.cjs');
 const { worktreeFor } = require('./placement.cjs');
 const { pathsArg, checkScope } = require('./writeScope.cjs');
 const { requireCurrentChild, discardPrepared } = require('./preparedChild.cjs');
@@ -297,7 +298,9 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
   // over the task being done now (headroom.cjs)
   const unheld = args.byUser === true || initiation === 'hand_off';
   const usage = unheld ? null : shortageOf(orch, made.kind);
-  const waits = !('done' in stand) || !!usage;
+  // as does this chat's limit on sessions running at once (runningCap.cjs)
+  const cap = unheld || usage || !('done' in stand) ? null : slotHold(orch, parentId, made.chatId);
+  const waits = !('done' in stand) || !!usage || !!cap;
   const held = 'blocked' in stand ? { by: stand.blocked, how: stand.how, at: now } : null;
   // the link lives only in main's journal: windows may patch chat metadata, never who started a chat
   try {
@@ -313,6 +316,8 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
         harness: made.kind,
         cwd: made.cwd,
         ...(args.paths && !made.worktreeOf ? { paths: args.paths } : {}),
+        // one the user started: no limit of this chat's ever holds what is sent to it (runningCap.cjs)
+        ...(unheld ? { byUser: true } : {}),
         createdAt: now,
         driven: [briefId],
         lastReport: null,
@@ -335,6 +340,7 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
           // `usage` shows as held rather than losing the brief
           after: after.length ? after : [made.chatId],
           ...(usage ? { usage } : {}),
+          ...(cap ? { cap } : {}),
           ...(unheld ? { byUser: true } : {}),
           brief: { prompt, background: args.background, excerpt, excerptFrom },
           held,
@@ -375,8 +381,15 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
     ...(made.fallback ? { context_fallback: made.fallback, excerpt_included: !!excerpt } : {}),
   };
   if (args.deferBrief) return { status: 'briefing', ...placed };
-  // arms the watch that reads usage again while it waits
-  if (usage) settleDependants(orch);
+  // arms the watch that reads usage again, or looks for a free slot, while it waits
+  if (usage || cap) settleDependants(orch);
+  if (cap)
+    return {
+      status: 'waiting',
+      ...placed,
+      waits_for_slot: slotWords(cap),
+      next: `It waits because ${slotWords(cap)}. It starts on its own, in turn, when one ends; you get its notes as usual. Do not poll.`,
+    };
   if (usage && 'done' in stand)
     return {
       status: 'waiting',

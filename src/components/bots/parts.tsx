@@ -1,6 +1,7 @@
-// Small pieces the Bots page shares: the status chip, an item's latest event, when something happened, and a titled card.
+// Small pieces the Bots page shares: the status chip, an item's latest event, when something happened, where a bot's chat opens, and a titled card.
 import type { ReactNode } from 'react';
-import type { MollyEvent, MollyItem } from '../../../shared/model/molly';
+import type { MollyBot, MollyChat, MollyEvent, MollyItem } from '../../../shared/model/molly';
+import type { Route } from '../../../shared/model/window';
 import s from './bots.module.css';
 
 const LABEL: Record<string, string> = {
@@ -41,6 +42,10 @@ export function eventText(e: MollyEvent): string {
   if (e.kind === 'snooze') return 'Snoozed';
   return 'Updated';
 }
+
+/** Where one of a bot's chats opens: the Home Chat in the Chat tab, any other in the Chats tab. */
+export const chatRoute = (bot: Pick<MollyBot, 'id'>, chat: Pick<MollyChat, 'chatId' | 'role'>): Route =>
+  chat.role === 'home' ? { name: 'bots', botId: bot.id, tab: 'chat' } : { name: 'bots', botId: bot.id, tab: 'chats', chatId: chat.chatId };
 
 export const when = (at: number) =>
   new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

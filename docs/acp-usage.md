@@ -25,7 +25,7 @@ below another way, in main (`electron/harness/planUsage/<id>.cjs`, found by the 
 | Kimi Code | `GET <base>/usages` (default `https://api.kimi.com/coding/v1`) with the access token in `<KIMI_CODE_HOME or ~/.kimi-code, then KIMI_SHARE_DIR or ~/.kimi>/credentials/<token>.json`; `config.toml`'s managed provider and the `KIMI_CODE_*` variables pick the base URL and the token file as Kimi Code does | rolling limits (5-hour), weekly, monthly |
 | Grok | `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`, then `/billing`, with the session in `<GROK_HOME or ~/.grok>/auth.json` (the `https://auth.x.ai` issuer's first) and Grok's CLI headers | weekly credits, else the monthly budget |
 | opencode | `GET https://opencode.ai/zen/go/v1/usage` with a Go key (opencode 2.x's SQLite `credential` table, 1.x's `auth.json`, then `OPENCODE_API_KEY`), else the active OpenCode Console sign-in from opencode.ai with its org (`x-opencode-org-id`) | an OpenCode Go plan's rolling 5-hour, weekly, monthly |
-| Antigravity | `agy -p /usage --output-format json` (1.1.11+), run only after `agy --version` says so (an older version bills a model turn), with no self-update or sign-in | the `Gemini Models` and `Claude and GPT models` groups' weekly and 5-hour (a window it names that MoPilot doesn't know is `· Limit`) |
+| Antigravity | `agy -p /usage --output-format json` (1.1.11+), run only after `agy --version` says so (an older version bills a model turn), with no self-update or sign-in | the `Gemini models` and `Claude and GPT models` groups' weekly and 5-hour (a window it names that MoPilot doesn't know is `· Limit`) |
 | Cursor | `GET https://cursor.com/api/usage-summary` with the sign-in the Cursor app keeps in its state database, or cursor-agent's older `auth.json`; the request carries that token as the dashboard cookie | the plan's monthly included allowance |
 
 Muse documents its command and Antigravity documents `/usage`. The Kimi, Grok, opencode and Cursor requests are what
@@ -63,9 +63,15 @@ Where it shows:
 - the picker's row: what is left of the tightest window, then the model ("62% left · Kimi K3"); "Out · resets in …" at
   a limit;
 - the agent's flyout: the same after its account line;
-- the side pane's **Plan limits** for a chat on it: its meters, or why there are none. An agent with no reader still
-  says it doesn't share its plan limits with MoPilot. Claude Code and Codex on a machine (`acp:host-claude:…`,
-  `acp:host-codex:…`) are not basic agents here: their chats show plan limits as any login's;
+- the composer's usage ring and its popover, and the context card's **Usage limits**: the same row as Claude Code's and
+  Codex's, headed "<agent> usage limits". Windows that meter only some of an agent's models (opencode's Go plan,
+  Antigravity's groups; `partial` in the payload) show in the tooltip and popover but never colour the ring, name an
+  alert or say to wait;
+- the side pane's **Plan limits**: the chat's agent first, then Claude Code's and Codex's logins, then every other agent
+  MoPilot can read. A row with nothing to meter says "Usage not available" (a Claude Code or Codex login
+  with no reading says the same), with the reason when there is one, never a zero.
+  Claude Code and Codex on a machine (`acp:host-claude:…`, `acp:host-codex:…`) are not basic agents here: their chats
+  show plan limits as any login's;
 - Settings: the agent's row has its meters, its page a **Plan limits** row, and its account says whether MoPilot reads
   its plan limits.
 
@@ -74,7 +80,7 @@ The identity registry's instance for the agent carries its percent left, its lim
 resume a chat at the reset instead of only switching. A window with no reset counts there only from a reading that
 succeeded (kept across failing reads, nothing would end it). opencode's Go windows are shown but never count there: a
 Go plan meters only the models opencode runs through Go, not its other providers or free models. Antigravity's groups
-are shown but never count there either: being out of the `Gemini Models` allowance doesn't mean its Claude and GPT
+are shown but never count there either: being out of the `Gemini models` allowance doesn't mean its Claude and GPT
 models are out.
 
 MoPilot does not scrape an agent's terminal screen. Antigravity's quota comes from its own print-mode `/usage` answer

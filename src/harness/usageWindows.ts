@@ -4,6 +4,9 @@ import type { AccountLimits } from '../lib/native';
 import { USAGE_READ_FRESH_MS } from '../../shared/claudeRateLimit.mjs';
 import type { HarnessId, UsageWindow } from './types';
 
+/** What every surface says when there is no reading to show, for a login or a basic harness alike. */
+export const NO_USAGE_TEXT = 'Usage not available';
+
 /** A window's short name from its length: 45m, 5h, Weekly, 2d; "Limit" when the length is not known. */
 export const windowLabel = (mins: number | null | undefined) =>
   !mins
@@ -20,9 +23,9 @@ export const windowLabel = (mins: number | null | undefined) =>
 const WEEKLY_NAME: Partial<Record<HarnessId, string>> = { claude: 'Weekly · All models' };
 
 /** A plan window's name in the composer: "5-hour limit", the harness's own name for its weekly window, "Weekly · Sonnet". */
-export function planWindowName(harness: HarnessId, label: string): string {
+export function planWindowName(harness: string, label: string): string {
   if (label === '5h') return '5-hour limit';
-  if (label === 'Weekly') return WEEKLY_NAME[harness] ?? label;
+  if (label === 'Weekly') return WEEKLY_NAME[harness as HarnessId] ?? label;
   return label.replace(/^Weekly /, 'Weekly · ');
 }
 

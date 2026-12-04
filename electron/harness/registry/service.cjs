@@ -97,6 +97,14 @@ class RegistryHarnesses {
     return fs.existsSync(file) ? file : null;
   }
 
+  /** The folders this agent was installed into, its package cache among them. */
+  installRoots(id) {
+    const agent = this.installed.get(id);
+    if (!agent) return [];
+    const location = this.locations.get(agent.id);
+    return [path.join(this.dir, agent.id, location), path.join(this.dir, '.packages', agent.id, location)];
+  }
+
   resolveAuth(id) {
     const binary = this.resolve(id);
     const file = binary && path.join(path.dirname(binary), 'authenticate');

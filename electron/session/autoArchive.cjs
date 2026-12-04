@@ -26,6 +26,7 @@ const segmentKey = (s) => toRendererSegment(s).nativeId;
  * @property {Record<string, () => Promise<Activity[]>>} sources each harness's sessions; a source that throws leaves its chats unknown
  * @property {() => Promise<Iterable<string>>} scheduled the chats scheduled tasks run in
  * @property {(chatId: string) => string[]} children the chats a chat started (linked sessions)
+ * @property {(chatId: string) => boolean} [queued] whether main still holds a message or a waiting brief for a chat
  * @property {(chatId: string) => Promise<unknown> | null} archiveNative a harness's own archive kept in step, or null
  * @property {(chatId: string, view: any) => void} broadcast every window hears of the change
  * @property {() => number} [now]
@@ -165,7 +166,8 @@ class AutoArchive {
       const s = state.get(id);
       return s.rev !== revs.get(id) || busy(s) || s.queue.length > 0 || s.approvals.length > 0 || !!s.pendingSwitch;
     };
-    if (held(chatId) || children(chatId).some(held)) return false;
+    const waiting = (id) => !!this.o.queued?.(id) || held(id);
+    if (waiting(chatId) || children(chatId).some(waiting)) return false;
     const last = this.lastActive(chatId, seen);
     return last !== null && last < cutoff;
   }

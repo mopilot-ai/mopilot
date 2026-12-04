@@ -147,8 +147,8 @@ export function registerAccounts(accounts: typeof import('../../../src/harness/a
     assert.equal(text({ harness: 'claude', left: 40, usage: { windows: [], at: Date.now() } }), '40% left');
     assert.equal(text({ harness: 'claude', usage: { windows: [], fetchState: 'loading' } }), 'Fetching usage…');
     assert.equal(text({ harness: 'claude', usage: { windows: [], fetchState: 'error' } }), 'Usage refresh failed');
-    assert.equal(text({ harness: 'claude', usage: { windows: [], fetchState: 'unavailable' } }), 'Usage unavailable');
+    assert.equal(text({ harness: 'claude', usage: { windows: [], fetchState: 'unavailable' } }), 'Usage not available');
     assert.equal(text({ harness: 'claude', usage: { windows: [] } }), 'Usage not loaded');
-    assert.equal(text({}), 'Usage unknown');
+    assert.equal(text({}), 'Usage not available');
   });
 }

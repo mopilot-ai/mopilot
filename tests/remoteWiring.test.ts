@@ -31,6 +31,8 @@ function rig(
     relayUrl?: string | null;
     noBroker?: boolean;
     scoped?: boolean;
+    /** main's notifier, which the stack hooks as it is made */
+    notifier?: any;
   } = {},
 ) {
   const userData = tempDir();
@@ -55,6 +57,7 @@ function rig(
       },
     },
     computerUse: { broker },
+    ...(o.notifier ? { notifier: o.notifier } : {}),
   };
   if (o.noBroker) delete live.computerUse;
   const remote = openRemote({
@@ -344,4 +347,41 @@ test('the production relay event retires a QR that the phone removed', async () 
   sock.recv({ t: 'event', ev: 'pair.removed', pair: reg.pair });
   assert.equal(await r.remote.pairing.handleHello(helloFor(makePhone(), begun.payload)), 'ignored');
   r.remote.close();
+});
+
+test('a "needs you" carries the sealed card main makes for the phone, and the card keys run only while Mobile Remote does', async () => {
+  const r = rig({
+    notifier: {
+      onBanner: null,
+      onCatchUp: null,
+      onSettled: null,
+      idleMs: () => null,
+      getKinds: () => ({}),
+    },
+  });
+  const asked: any[] = [];
+  r.live.lockScreen = { seal: (o: any) => (asked.push(o), null) };
+  await r.remote.sync();
+  assert.ok(r.remote.pushCards);
+  r.remote.devices.list = () => [{ pairId: 'p1' }];
+  r.remote.pushRequest = async () => 'sent';
+  r.live.notifier.onBanner({
+    kind: 'approval',
+    chatId: 'c',
+    needs: true,
+    chatTitle: 'T',
+    cardId: '7',
+  });
+  assert.deepEqual([asked[0].pairId, asked[0].chatId, asked[0].cardId, asked[0].titles], ['p1', 'c', '7', false]);
+  delete r.live.lockScreen;
+  r.live.notifier.onBanner({
+    kind: 'approval',
+    chatId: 'c',
+    needs: true,
+    chatTitle: 'T',
+    cardId: '7',
+  });
+  assert.equal(asked.length, 1);
+  r.remote.close();
+  assert.equal(r.remote.pushCards, null);
 });

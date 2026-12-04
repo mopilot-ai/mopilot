@@ -1,4 +1,5 @@
 // The phone's client for a running chat's controls: model, effort and permission, the agent a chat moves to, pinning, renaming and archiving; each says "update your Mac" when the Mac lacks the method.
+import { updateLine } from '../../../shared/compat.mjs';
 import { bad, capabilities, list, needs, readOptions, rec, str, type Capabilities, type Harness, type Options, type Owned } from './client';
 
 /** What the Mac offers for one chat now: its menus, the agents it can move to, and which controls this Mac supports. */
@@ -33,12 +34,12 @@ export type ChatControls = {
 
 /** What a control says when this Mac lacks the method behind it. */
 export const UPDATE = {
-  pick: 'Update MoPilot on your computer to change the model from your phone.',
-  permit: 'Update MoPilot on your computer to change permissions from your phone.',
-  agent: 'Update MoPilot on your computer to switch agents from your phone.',
-  pin: 'Update MoPilot on your computer to pin chats from your phone.',
+  pick: updateLine('your computer', 'change the model from your phone'),
+  permit: updateLine('your computer', 'change permissions from your phone'),
+  agent: updateLine('your computer', 'switch agents from your phone'),
+  pin: updateLine('your computer', 'pin chats from your phone'),
   /** Under a chat menu entry this Mac cannot do yet (Rename, Archive). */
-  menu: 'Update MoPilot on your Mac',
+  menu: updateLine('your Mac').slice(0, -1),
   all: 'change a chat’s settings',
 };
 /** A Mac that did not say what it offers is tried; one that listed its methods is believed. */

@@ -1,22 +1,11 @@
-// Account limits inside the composer's usage popover, with reset times, refresh and a link to the Usage pane.
-import { accountName, accountStatusText } from '../../harness/accounts';
-import { HARNESS_LABEL, type HarnessId, type UsageReason, type UsageWindow } from '../../harness/types';
+// A harness's plan limits inside the composer's usage popover, the same row for every harness (session/harness/composerPlan.ts says what it holds), with reset times, refresh and a link to the Usage pane.
+import type { UsageWindow } from '../../harness/types';
 import { LOW_LEFT } from '../../harness/accountMenuUsage';
 import { percentLeft, planWindowName, RESET_SINCE_READ, resetWhen, usedNow } from '../../harness/usageWindows';
 import { withKeys } from '../../lib/listKeys';
-import { noteIgnored } from '../../lib/ignored';
-import type { useChatAccountView } from '../../session/harness/chatAccountView';
-import { refreshPlanUsage } from '../../session/harness/planUsage';
+import { type ComposerPlanUsage, refreshComposerUsage } from '../../session/harness/composerPlan';
 import { openSessionPane } from '../../store/outputs/pane';
 import { RefreshCw } from '../ui/icons';
-
-export type ComposerPlanUsage = Pick<ReturnType<typeof useChatAccountView>, 'windows' | 'account' | 'plan' | 'at'> & {
-  harness: HarnessId;
-};
-
-export function refreshComposerUsage(harness: HarnessId, reason: UsageReason) {
-  void refreshPlanUsage(harness, reason).catch((e) => noteIgnored(`refresh ${HARNESS_LABEL[harness]}'s plan usage for the composer`, e));
-}
 
 export { planWindowName };
 
@@ -29,7 +18,7 @@ export function limitLevel(used: number): 'ok' | 'warn' | 'full' {
   return used >= 100 ? 'full' : 100 - used < LOW_LEFT ? 'warn' : 'ok';
 }
 
-function PlanWindow({ harness, window }: { harness: HarnessId; window: UsageWindow }) {
+function PlanWindow({ harness, window }: { harness: string; window: UsageWindow }) {
   const name = planWindowName(harness, window.label);
   const used = windowUsed(window);
   const reset = used === null ? RESET_SINCE_READ : resetWhen(window);
@@ -41,7 +30,13 @@ function PlanWindow({ harness, window }: { harness: HarnessId; window: UsageWind
         className="limit-row-bar"
         {...(used === null
           ? { 'aria-hidden': true }
-          : { role: 'meter', 'aria-label': name, 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': used })}
+          : {
+              role: 'meter',
+              'aria-label': name,
+              'aria-valuemin': 0,
+              'aria-valuemax': 100,
+              'aria-valuenow': used,
+            })}
       >
         {used !== null && <i style={{ width: `${used}%` }} />}
       </div>
@@ -57,13 +52,12 @@ function readingAge(at: number | null): string | null {
 }
 
 export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: ComposerPlanUsage; threadId: string | null; onDone: () => void }) {
-  const { harness, windows, account, plan, at } = usage;
-  const identity = [account && accountName(account), plan].filter(Boolean).join(' · ');
+  const { harness, label, windows, identity, note, at } = usage;
   const age = readingAge(at);
   return (
     <section className="ctx-limits" aria-label="Usage limits">
       <div className="ctx-limits-head">
-        <span className="ctx-title">{HARNESS_LABEL[harness]} usage limits</span>
+        <span className="ctx-title">{label} usage limits</span>
         <button
           type="button"
           className="btn-pill icon"
@@ -75,18 +69,17 @@ export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: Compose
         </button>
       </div>
       {identity && <span className="ctx-sub">{identity}</span>}
-      {windows.length ? (
+      {windows.length > 0 && (
         <div className="composer-plan-windows">
           {withKeys(windows, (window) => window.label).map(({ key, item }) => (
             <PlanWindow key={key} harness={harness} window={item} />
           ))}
         </div>
-      ) : (
-        account && (
-          <span className="ctx-sub" role="status">
-            {accountStatusText(account).text}
-          </span>
-        )
+      )}
+      {note && (
+        <span className="ctx-sub" role="status" data-tone={note.tone}>
+          {note.text}
+        </span>
       )}
       {(age || threadId) && (
         <div className="ctx-limits-foot">

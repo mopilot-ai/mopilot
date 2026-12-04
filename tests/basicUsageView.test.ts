@@ -21,7 +21,16 @@ const view = (u: any, readable = true) => basicUsageView('kimi', { readable: rea
 
 test('a fresh reading: its tightest window as percent left, and no line under the meters', () => {
   const v = view(entry({ windows: [w(30), w(62, null, 'Weekly')] }));
-  assert.deepEqual(v, { readable: true, windows: [w(30), w(62, null, 'Weekly')], short: '38% left', status: null });
+  assert.deepEqual(v, {
+    readable: true,
+    windows: [w(30), w(62, null, 'Weekly')],
+    partial: false,
+    plan: null,
+    at: NOW,
+    short: '38% left',
+    status: null,
+    note: null,
+  });
 });
 
 test('a full window is out until its reset, or just out when the reset is not known; one past its reset is not counted', () => {
@@ -45,15 +54,18 @@ test("a quota notice's reset says the harness is out until then, over any readin
 });
 
 test('the line under the meters: reading, nothing to meter, a failed read with or without old windows, an old reading', () => {
-  assert.deepEqual(view(undefined), { readable: true, windows: [], short: null, status: { text: 'Reading plan limits…', tone: 'ok' } });
-  assert.deepEqual(view(undefined, false), { readable: false, windows: [], short: null, status: null });
+  const empty = { windows: [], partial: false, plan: null, at: null, short: null };
+  const reading = { text: 'Reading plan limits…', tone: 'ok' };
+  assert.deepEqual(view(undefined), { readable: true, ...empty, status: reading, note: reading });
+  // a harness MoPilot reads nothing of is not available, never zero
+  assert.deepEqual(view(undefined, false), { readable: false, ...empty, status: null, note: { text: 'Usage not available', tone: 'ok' } });
   // an entry with a reading still renders its windows even if the harness is no longer in readable
   assert.equal(view(entry({ windows: [w(20)] }), false).status, null);
   assert.deepEqual(view(entry({ fetchState: 'unavailable', fetchError: 'No OpenCode Go plan on this account', windows: [w(5)] })), {
     readable: true,
-    windows: [],
-    short: null,
+    ...empty,
     status: { text: 'No OpenCode Go plan on this account', tone: 'ok' },
+    note: { text: 'Usage not available · No OpenCode Go plan on this account', tone: 'ok' },
   });
   assert.equal(view(entry({ fetchState: 'unavailable', fetchError: null })).status?.text, 'No plan limits to show');
   const failed = view(entry({ fetchState: 'error', fetchError: 'refused (401)', windows: [w(20)], at: NOW - 3 * 3_600_000 - 5 * 60_000 }));
@@ -72,4 +84,26 @@ test('the line under the meters: reading, nothing to meter, a failed read with o
   );
   // a reading in the future (a clock moved back) is not old
   assert.equal(view(entry({ windows: [w(1)], at: NOW + 60_000 })).status, null);
+});
+
+test('a quota notice on a harness with nothing to meter is not also called not available', () => {
+  const v = view(entry({ fetchState: 'unavailable', fetchError: 'No OpenCode Go plan to meter', limitedUntil: NOW + 3_600_000 }));
+  assert.match(v.note!.text, /^Out of usage · resets in/);
+});
+
+test('a plan only some models use says so, and carries its name and when it was read', () => {
+  const v = basicUsageView(
+    'antigravity',
+    {
+      readable: ['antigravity'],
+      partial: ['antigravity'],
+      usage: { antigravity: entry({ windows: [w(100)], plan: 'Pro', at: NOW }) as any },
+    },
+    NOW,
+  );
+  assert.deepEqual([v.partial, v.plan, v.at], [true, 'Pro', NOW]);
+  // a successful reading with no time known says none
+  assert.equal(view(entry({ windows: [w(1)], at: 0 })).at, null);
+  // a read that succeeded with nothing to draw is not available
+  assert.deepEqual(view(entry()).note, { text: 'Usage not available', tone: 'ok' });
 });

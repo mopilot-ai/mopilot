@@ -8,6 +8,7 @@ import { installAndWait, useHostInstalls } from '../../../lib/hostInstall';
 import { PendingChatDeletions } from './PendingChatDeletions';
 import { visiblePoll } from '../../../lib/visiblePoll';
 import { MachineRow } from './MachineRow';
+import { useAppVersion } from '../../../lib/useAppVersion';
 import { openAddMachine } from '../../../lib/addMachine';
 import { useFlag } from '../../../lib/flags';
 import { useStore } from '../../../store/core';
@@ -16,8 +17,6 @@ import { AddByCodeDialog } from './AddByCodeDialog';
 import { HostSigninMethod } from './HostSigninMethod';
 import { HostRotateKey } from './HostRotateKey';
 import { useHostChatIndex } from '../../../lib/hostChatIndex';
-import { native } from '../../../lib/native';
-import { ignoring } from '../../../lib/ignored';
 import { get as getState } from '../../../store/core';
 import { visibleChats } from '../../../store/split';
 import type { InstallAgent } from './MachineAgentActions';
@@ -27,21 +26,6 @@ function useMinuteClock() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => visiblePoll('host-machines-clock', 60_000, () => setNow(Date.now())), []);
   return now;
-}
-
-/** This app's version, read once from main: what a line that asks to update a Host compares the Host's with. */
-function useAppVersion() {
-  const [version, setVersion] = useState('');
-  useEffect(() => {
-    let live = true;
-    Promise.resolve()
-      .then(() => native.app.info())
-      .then((info) => live && setVersion(info?.version ?? ''), ignoring('read the app’s version'));
-    return () => {
-      live = false;
-    };
-  }, []);
-  return version;
 }
 
 /** `onInstall`: installs a missing Claude Code or Codex on a machine; by default the machine's Host installs it itself (the one-click install, src/lib/hostInstall.ts). */
