@@ -8,7 +8,7 @@ import { chatAgentTabs } from '../../lib/agentTabs';
 import { outsideLine } from './SessionUsage';
 import { openChatFrom } from '../../session/openChat';
 import { StartNow } from './StartNow';
-import { useOrchestrationSelect, waitingCaption } from '../../lib/sideSessions';
+import { stallCaption, useOrchestrationSelect, waitingCaption } from '../../lib/sideSessions';
 import { useChatRowState, useChatTurn } from '../../session/useChatRowState';
 import type { ChatRowState } from '../../session/chatRowState';
 import type { OrchestrationView, SideSessionEnding } from '../../../shared/orchestration';
@@ -88,6 +88,9 @@ export function sessionCardState(o: {
 /** The line under the title: what it is doing now while it works, else how its last turn ended, else `fallback`. */
 export function sessionCaption(view: OrchestrationView, chatId: string, state: SessionCardState, fallback: string): string {
   if (view.children[chatId]?.awaitingBrief) return 'Writing the brief…';
+  // a stall is what the user may have to act on; an ended or archived session's is over
+  const stalled = state === 'working' || state === 'needsInput' || state === 'idle' ? stallCaption(view, chatId) : null;
+  if (stalled) return stalled;
   // the question it is waiting on, when its turn ended with one
   const ask = view.wrapUps?.[chatId]?.ask;
   if (state === 'needsInput' && ask) return ask;
@@ -200,7 +203,7 @@ export function SessionCard({
   const linked = useOrchestrationSelect((v) => v.children[chatId]);
   const parentTurn = useChatTurn(linked?.parentId);
   const foreign = !!linked && !!parentId && linked.parentId !== parentId;
-  const forUsage = useOrchestrationSelect((v) => !!v.waiting?.[chatId]?.usage) && !readOnly && !foreign;
+  const startable = useOrchestrationSelect((v) => !!(v.waiting?.[chatId]?.usage || v.waiting?.[chatId]?.cap)) && !readOnly && !foreign;
   const state = useSessionCardState(chatId, !!notStarted);
   useEffect(() => onState?.(chatId, state), [onState, chatId, state]);
   const drawn = useOrchestrationSelect((v) => sessionCaption(v, chatId, state, fallback));
@@ -218,7 +221,8 @@ export function SessionCard({
         : pr?.state === 'DRAFT'
           ? GitPullRequestDraft
           : GitPullRequest;
-  if (folded && !ATTENTION.has(state)) return null;
+  // a stalled session is never folded away
+  if (folded && !ATTENTION.has(state) && !linked?.stall) return null;
   if (notStarted)
     return (
       <div className="session-not-started" role="status">
@@ -266,7 +270,7 @@ export function SessionCard({
     </button>
   );
   // what it did in its own worktree goes under the card, with its own buttons apart from the card's open
-  if (!linked?.facts && !foreign && !forUsage) return card;
+  if (!linked?.facts && !foreign && !startable) return card;
   return (
     <div className="session-card-group">
       {foreign && (
@@ -279,7 +283,7 @@ export function SessionCard({
         </button>
       )}
       {card}
-      {forUsage && <StartNow chatId={chatId} />}
+      {startable && <StartNow chatId={chatId} />}
       {linked?.facts && (
         <SessionWork
           chatId={chatId}

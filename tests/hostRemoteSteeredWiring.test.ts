@@ -73,9 +73,9 @@ test("the stream's steered message and turn end reach the send side when it is u
   fire(7, { kind: 'turnEnd', turnId: 't' });
   await chats.get()!.settled(CHAT);
   assert.deepEqual(calls, [
-    ['seen', CHAT, '', 'c1'],
-    ['seen', CHAT, '', 'k2'],
-    ['seen', CHAT, '', undefined],
+    ['seen', CHAT, undefined, 'c1'],
+    ['seen', CHAT, undefined, 'k2'],
+    ['seen', CHAT, undefined, undefined],
     ['settle', CHAT],
   ]);
 });

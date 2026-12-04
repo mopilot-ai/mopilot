@@ -18,6 +18,16 @@ test('closed renders nothing; opened lists recent chats with catalog shortcuts, 
   await flush();
   assert.equal(input(host).placeholder, 'Search chats');
   assert.equal(document.activeElement, input(host));
+  assert.ok(
+    input(host).parentElement!.matches('.palette-field') && input(host).parentElement!.querySelector('svg'),
+    'the field leads with a search glyph',
+  );
+  const footer = host.querySelector('.palette-footer')!;
+  assert.equal(footer.getAttribute('aria-hidden'), 'true', 'key hints repeat the listbox semantics, so assistive tech skips them');
+  assert.deepEqual(
+    [...footer.querySelectorAll('kbd')].map((k) => k.textContent),
+    ['↑', '↓', '↵', 'esc'],
+  );
   assert.deepEqual(sections(host), ['Chats', 'Quick actions', 'Settings']);
   assert.deepEqual(items(host), [
     'Alpha fix',

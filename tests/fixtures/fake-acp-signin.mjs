@@ -23,7 +23,12 @@ export const authMethods = (profile, state) =>
         {
           id: 'terminal',
           name: 'Log in in terminal',
-          _meta: { 'terminal-auth': { command: process.execPath, args: [process.argv[1], '--login', state], label: 'fake login' } },
+          // as a real agent names itself: its own binary when the fixture gives one (MoPilot runs no other program)
+          _meta: {
+            'terminal-auth': process.env?.FAKE_ACP_BIN
+              ? { command: process.env.FAKE_ACP_BIN, args: ['--login', state], label: 'fake login' }
+              : { command: process.execPath, args: [process.argv[1], '--login', state], label: 'fake login' },
+          },
         },
       ]
     : (profile.authMethods ?? []);
@@ -36,6 +41,8 @@ export const authed = (profile, state) => !profile.needsAuth || (state && fs.exi
  * $FAKE_ACP_STATE/browser-ok exists (signed in) or browser-fail does (fails with its text as the agent's message).
  */
 export async function authenticate(profile, state) {
+  // profile.keyEnv: a key sign-in, taken only when the variable holds profile.keyValue
+  if (profile.keyEnv && process.env[profile.keyEnv] !== profile.keyValue) throw new Error('The key was refused');
   const at = (f) => path.join(state ?? '.', f);
   // a headless CLI prints its link and device code on stderr
   if (profile.browserLogin && !profile.splitLink) {

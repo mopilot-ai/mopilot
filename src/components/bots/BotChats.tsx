@@ -7,7 +7,7 @@ import { openThread } from '../../store/threads';
 import type { MollyBot } from '../../../shared/model/molly';
 import { ThreadView } from '../thread/ThreadView';
 import { mollyCall } from './useMolly';
-import { when } from './parts';
+import { chatRoute, when } from './parts';
 import s from './bots.module.css';
 
 const ROLE: Record<string, string> = { home: 'Home Chat', side: 'Side chat', worker: 'Worker chat', ask: 'Request', group: 'Group chat' };
@@ -37,7 +37,10 @@ function BotChat({ bot, chatId }: { bot: MollyBot; chatId: string }) {
 export function BotChats({ bot, chatId }: { bot: MollyBot; chatId?: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   if (chatId) return <BotChat bot={bot} chatId={chatId} />;
+  const home = bot.chats.find((c) => c.role === 'home');
   const open = async (role: 'home' | 'side') => {
+    // a Home Chat that exists opens in the Chat tab; a first one opens here while main's next view catches up
+    if (role === 'home' && home) return navigate(chatRoute(bot, home));
     setBusy(role);
     try {
       const opened = await mollyCall(() => native.molly.openChat(bot.id, role), `Could not open the ${role} chat`);
@@ -50,7 +53,7 @@ export function BotChats({ bot, chatId }: { bot: MollyBot; chatId?: string }) {
     <div className={s.column}>
       <div className={s.actions}>
         <button type="button" className={`${s.button} ${s.primary}`} disabled={busy !== null} onClick={() => void open('home')}>
-          {bot.chats.some((c) => c.role === 'home') ? 'Open Home Chat' : `Say hello to ${bot.name}`}
+          {home ? 'Open Home Chat' : `Say hello to ${bot.name}`}
         </button>
         <button type="button" className={s.button} disabled={busy !== null} onClick={() => void open('side')}>
           New side chat
@@ -63,7 +66,7 @@ export function BotChats({ bot, chatId }: { bot: MollyBot; chatId?: string }) {
           key={chat.chatId}
           className={s.card}
           style={{ textAlign: 'left' }}
-          onClick={() => navigate({ name: 'bots', botId: bot.id, tab: 'chats', chatId: chat.chatId })}
+          onClick={() => navigate(chatRoute(bot, chat))}
         >
           <span className={s.cardTitle}>
             {ROLE[chat.role ?? 'side'] ?? 'Chat'}

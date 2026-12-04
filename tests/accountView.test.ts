@@ -70,7 +70,7 @@ test('each account state reads one way: status, short form, meters and the main 
     rows.map((r: any) => [r.key, r.state, r.status.text, r.short, r.action]),
     [
       ['codex:a', 'signed-in', '70% left (5h)', '70% left', null],
-      ['codex:b', 'signed-in', 'Usage unknown', null, 'use'],
+      ['codex:b', 'signed-in', 'Usage not available', null, 'use'],
       ['codex:c', 'lapsed', 'Sign-in expired', null, 'relogin'],
       ['claude:mv', 'lapsed', 'Needs to be confirmed again', null, 'relogin'],
       ['codex:d', 'limited', 'Limit reached', 'Limit reached', 'use'],

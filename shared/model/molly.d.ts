@@ -119,6 +119,9 @@ export interface MollySettings {
   [key: string]: unknown;
 }
 
+/** A tab of a bot's page in the route; `home` is its items (named before the Chat tab existed). */
+export type MollyTab = 'chat' | 'home' | 'chats' | 'activity' | 'memory' | 'settings';
+
 export interface MollyChat {
   chatId: string;
   role: 'home' | 'side' | 'worker' | 'ask' | 'group' | 'look' | 'tidy' | null;

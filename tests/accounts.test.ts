@@ -249,7 +249,7 @@ test('no reading is "unknown", never blank', () => {
     rateLimits: null,
   });
   assert.equal(r.active?.usage.source, 'none');
-  assert.deepEqual(accountStatusText(r.active!), { text: 'Usage unknown', tone: 'muted' });
+  assert.deepEqual(accountStatusText(r.active!), { text: 'Usage not available', tone: 'muted' });
 });
 
 test('MoPilot credits show the balance, or that it is unknown', () => {
@@ -396,7 +396,7 @@ test('Claude usage distinguishes unloaded, loading, unavailable and failed readi
   assert.equal(accountStatusText(claudeAccounts(st).active!).text, 'Usage not loaded');
   for (const [fetchState, expected] of [
     ['loading', 'Fetching usage…'],
-    ['unavailable', 'Usage unavailable'],
+    ['unavailable', 'Usage not available'],
     ['error', 'Usage refresh failed'],
   ] as const) {
     const usage = { windows: [], at: 0, fetchState, fetchError: 'Reason from CLI' };

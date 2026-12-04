@@ -14,6 +14,8 @@ import { RiseIn } from './RiseIn';
 import { reportSentTop } from '../sendOrigin';
 import { Field } from './ui';
 import { typo } from '../typography';
+import { chatV2 } from '../ui/chatFlag';
+import { QueuedMessagesV2, type QueuedMessagesProps } from '../ui/composer/QueuedMessagesV2';
 
 /** The three calls the list makes, from the runtime. */
 export const queueCalls = (runtime: MobileRuntime) => ({
@@ -51,7 +53,7 @@ function Action({ title, label, onPress, disabled = false }: { title: string; la
   );
 }
 
-export function QueuedMessages({
+function QueuedMessagesClassic({
   items,
   cancel,
   retry,
@@ -64,28 +66,7 @@ export function QueuedMessages({
   readOnly = false,
   rises = true,
   pins = true,
-}: {
-  items: QueuedSend[];
-  picturesFor?: (id: string) => string[] | undefined;
-  cancel: (id: string) => void;
-  retry: (id: string) => void;
-  /** Rewrites a waiting message; absent where editing is not offered. */
-  edit?: (id: string, text: string) => boolean;
-  /** What a waiting message says it waits for (the Mac's queue says "next", not "reconnects"). */
-  queuedLine?: string;
-  /** Edit as the Mac's queue has it: the message leaves the queue and its words go back to the composer. */
-  takeBack?: (id: string) => void;
-  /** Whether that one message can come back (not one with files, which the composer cannot take back). */
-  canTakeBack?: (id: string) => boolean;
-  /** What one waiting message says it waits for, where it differs from the rest (the machine is away, a sign-in). */
-  lineOf?: (id: string) => string | undefined;
-  /** Shown only: the messages cannot be changed from here (MoMo's queue has no phone call to take one back). */
-  readOnly?: boolean;
-  /** False for a copy of the outbox drawn on another page, which has no ghost over it. */
-  rises?: boolean;
-  /** The newest message tells the chat's pin where it sits (not where the chat knows its own baseline, as MoMo's). */
-  pins?: boolean;
-}) {
+}: QueuedMessagesProps) {
   const theme = useTheme();
   const { t } = useTranslation();
   // a held message MoPilot wrote (a routine's report) reads as its one-line title, never the model's instruction
@@ -202,4 +183,9 @@ export function QueuedMessages({
       })}
     </View>
   );
+}
+
+/** The waiting messages in the look the phone shows (plan D13): the rebuilt cards in v2, today's bubbles otherwise. */
+export function QueuedMessages(props: QueuedMessagesProps) {
+  return chatV2() ? <QueuedMessagesV2 {...props} /> : <QueuedMessagesClassic {...props} />;
 }

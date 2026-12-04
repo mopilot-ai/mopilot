@@ -54,6 +54,40 @@ verified. Each chat holds its own process and tool channel unless session-scoped
 catalog discovery uses the same process/account as the chat, does not authenticate interactively and never invents
 a session default. Optional discovery failure does not block the session's own catalog.
 
+With the flag `acp.proxy` (off by default), every ACP process (a chat's, a sign-in's and an admission check's) starts
+with `127.0.0.1`, `localhost` and `::1` in `NO_PROXY`, as Codex does. Only ACP processes read the system proxy through
+`scutil`; Codex and Claude Code get the loopback entries alone. On macOS, when its environment names no proxy
+variable (not even an empty one), it also gets the system's HTTP and HTTPS proxy and bypass list, read from
+`scutil --proxy` at each start; an address range in that list is also written as a CIDR block. A SOCKS-only or
+automatic (PAC) configuration is not passed on, "exclude simple host names" has no `NO_PROXY` spelling, and Host
+machines are unchanged (`electron/harness/acp/network.cjs`).
+
+With the flag `acp.signInMethods` (off by default), `initialize` tells every agent that this client can run a terminal
+sign-in (`auth.terminal`, and `_meta["terminal-auth"]`; never a chat kept apart), so an agent that waits to hear that
+lists its terminal method. An `env_var` method asks for its variables in Settings → Other harnesses or on the welcome
+page. Typed values are first tried in a process of their own with `authenticate` (an agent without that call is taken
+at its word) and saved only when taken, so a refused, cancelled or failed try keeps what was there. They are kept
+encrypted per harness under `userData/acp-keys`, never read back to a window, set over the shell's at every start of
+that harness and followed by `authenticate` with the method. After a sign-in with another method over ACP the values
+stay on disk but are neither set nor used. A sign-in made in a terminal leaves the key in use, so while one is in use
+the harness's row says **A saved key is set · Remove**. A method may only name credential variables (upper case,
+ending `_API_KEY`, `_KEY`, `_TOKEN` or `_SECRET`) and plain ones saying where the service is (`_BASE_URL`, `_PROJECT`,
+`_REGION`): no path, proxy, certificate, loader or interpreter variable. The form names any other variable the method
+requires. Saving or removing a key restarts the harness's processes, a working one after its turns. Host machines are
+unchanged (`electron/harness/acp/envAuth.cjs`). A value in use, and one being tried, is replaced in that process's
+stderr and error text before anything keeps it (`electron/harness/acp/redact.cjs`).
+
+With the same flag, main decides what an advertised terminal sign-in (a `terminal-auth` command in a method's `_meta`,
+or ACP's `terminal` method) may run: the harness's own resolved sign-in binary, or `node`/`python` on a script whose
+real path is inside the harness's installed package (its folder under `node_modules`, its Python environment, or what
+MoPilot installed for a registry agent). A shell, any other program or a script elsewhere is refused. The method's
+environment is kept unless a name is not a plain variable name, or is `PATH`, `HOME`, `BROWSER`, `OPENSSL_CONF`,
+`NODE_PATH`, `NODE_TLS_REJECT_UNAUTHORIZED`, `ZDOTDIR`, `BASH_ENV`, `ENV`, anything starting `LD_`, `DYLD_`, `GIT_`,
+`ELECTRON_` or `PYTHON`, anything ending `OPT`, `OPTS` or `OPTIONS` (`NODE_OPTIONS`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`),
+a `*_PROXY`, `*CA_CERT*`, `*CA_BUNDLE` or `SSL_CERT_*` variable, which refuses it. The exact command and the variable
+names are shown first and it starts on **Run**; a chat's **Sign in** opens the harness's page in Settings for it
+(`electron/harness/acp/terminalSignIn.cjs`). With the flag off, an advertised terminal sign-in runs as declared.
+
 ## Deferred and excluded
 
 OpenClaw's native ACP bridge rejects session-supplied MCP servers. Jcode currently ignores them and does not provide

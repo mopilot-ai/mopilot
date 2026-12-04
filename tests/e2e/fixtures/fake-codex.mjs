@@ -20,7 +20,7 @@
 // right behind the steer's answer. A steer for a turn that is not running is refused, as the app-server does.
 // A goal objective with FINISH is met in its third round (see the goal rounds below).
 // "APPROVECMD" runs `npm test` after a command approval, "EDITFILE" writes hello.txt in the chat's folder after a
-// file-change approval; the decision comes back in the reply as [command: ran|declined] / [edit: written|declined].
+// file-change approval ("EDITFILE.ts" writes hello.ts); the decision comes back in the reply as [command: ran|declined] / [edit: written|declined].
 // "CUCALL <tool> <json args>" sends an item/tool/call for that computer-use tool (waiting up to a
 // minute, as a card may be up) and puts the answer in the reply as [cu: ...]; a message made of several CUCALL
 // lines runs each, in order, in the same turn (the in-app browser closes an agent's tab when its turn ends). A goal whose objective
@@ -638,18 +638,18 @@ async function runTurn(rec, turn, original) {
   if (!rec.title && text.includes('APPROVECMD'))
     toolText += ` [command: ${(await approveCommand(rec, turn, threadId, turnId)) ? 'ran' : 'declined'}]`;
   if (!rec.title && wants('EDITFILE')) {
-    const file = path.join(rec.thread.cwd, 'hello.txt');
+    const file = path.join(rec.thread.cwd, wants('EDITFILE.ts') ? 'hello.ts' : 'hello.txt');
     const item = {
       type: 'fileChange',
       id: randomUUID(),
       status: 'inProgress',
-      changes: [{ path: file, kind: { type: 'add' }, diff: 'hello\nworld\n' }],
+      changes: [{ path: file, kind: { type: 'add' }, diff: file.endsWith('.ts') ? "export const hello = 'world';\n" : 'hello\nworld\n' }],
     };
     turn.items.push(item);
     notify('item/started', { item: { ...item }, threadId, turnId, startedAtMs: at() });
     const res = await ask('item/fileChange/requestApproval', { threadId, turnId, itemId: item.id, reason: null, grantRoot: null }, 60_000);
     const ok = !!res?.result?.decision && res.result.decision !== 'decline' && res.result.decision !== 'cancel';
-    if (ok) fs.writeFileSync(file, 'hello\nworld\n');
+    if (ok) fs.writeFileSync(file, item.changes[0].diff);
     item.status = ok ? 'completed' : 'declined';
     notify('item/completed', { item: { ...item }, threadId, turnId, completedAtMs: at() });
     toolText += ` [edit: ${ok ? 'written' : 'declined'}]`;

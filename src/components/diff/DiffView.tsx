@@ -3,7 +3,7 @@
 import { fileName } from '../../lib/paths';
 import { isWin } from '../../lib/platform';
 import { useCopyConfirm } from '../../session/copyConfirm';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tokenizeLines, langFromPath } from '../../lib/highlight';
 import { useResolvedDark } from '../markdown/Markdown';
 import { Check, Copy } from '../ui/icons';
@@ -28,24 +28,43 @@ export { parseUnifiedDiff, fileChangeToDiff, type DiffFile, type DiffLine } from
 const lineKey = (l: DiffLine) => JSON.stringify([l.kind, l.oldNo, l.newNo]);
 /** A highlighted line's colored runs, keyed by their text (fixed for the line). */
 const tokenKeys = (tk: [string, string][]) => withKeys(tk, ([t]) => t);
+/**
+ * Whether old tokens still describe this line: a kept file's line may change while its next colors are computed.
+ * The tokenizer splits lines on \r?\n, so a CRLF line's tokens omit its trailing \r (the last line's may keep it).
+ */
+const withoutCr = (s: string) => (s.endsWith('\r') ? s.slice(0, -1) : s);
+const describes = (tk: [string, string][] | undefined, text: string) => !!tk && withoutCr(tk.map(([t]) => t).join('')) === withoutCr(text);
 
 export function DiffLines({ file, maxHeight }: { file: DiffFile; maxHeight?: number }) {
   const dark = useResolvedDark();
   const [tokens, setTokens] = useState<[string, string][][] | null>(null);
   const lang = langFromPath(file.path);
+  // A theme, language or file change invalidates the old colors; an edit to the same file keeps them until the
+  // new ones arrive, so the code does not blink blank on every streamed write or poll.
+  const identity = `${file.path}\0${lang}\0${dark}`;
+  const coloredIdentity = useRef(identity);
   const body = useMemo(() => file.lines.filter((l) => l.kind !== 'hunk' && l.kind !== 'meta'), [file]);
   useEffect(() => {
     let alive = true;
-    setTokens(null);
-    if (body.length > 4000 || lang === 'text') return;
+    if (coloredIdentity.current !== identity) {
+      coloredIdentity.current = identity;
+      setTokens(null);
+    }
+    if (body.length > 4000 || lang === 'text') {
+      setTokens(null);
+      return;
+    }
     tokenizeLines(body.map((l) => l.text).join('\n'), lang, dark)
       .then((t) => alive && setTokens(t))
-      // the diff stays readable without syntax colors
-      .catch((e) => noteIgnored(`highlight a ${lang} diff`, e));
+      // the diff stays readable without syntax colors; no kept colors from an older revision linger
+      .catch((e) => {
+        if (alive) setTokens(null);
+        noteIgnored(`highlight a ${lang} diff`, e);
+      });
     return () => {
       alive = false;
     };
-  }, [body, lang, dark]);
+  }, [body, lang, dark, identity]);
 
   let bi = 0;
   return (
@@ -70,8 +89,8 @@ export function DiffLines({ file, maxHeight }: { file: DiffFile; maxHeight?: num
                 <td className="ln">{l.newNo ?? ''}</td>
                 <td className="code">
                   <span className="sign">{l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}</span>
-                  {tk
-                    ? tokenKeys(tk).map(({ key: tokenKey, item: [t, c] }) => (
+                  {describes(tk, l.text)
+                    ? tokenKeys(tk!).map(({ key: tokenKey, item: [t, c] }) => (
                         <span key={tokenKey} style={{ color: c }}>
                           {t}
                         </span>
@@ -221,18 +240,30 @@ export function InlineDiff({
   const lang = langFromPath(file.path);
   const body = useMemo(() => file.lines.filter((l) => l.kind !== 'hunk' && l.kind !== 'meta'), [file]);
   const [tokens, setTokens] = useState<[string, string][][] | null>(null);
+  // the same file keeps its colors while an edit is re-tokenized; another file, language or theme clears them
+  const identity = `${file.path}\0${lang}\0${dark}`;
+  const coloredIdentity = useRef(identity);
   useEffect(() => {
     let alive = true;
-    setTokens(null);
-    if (body.length > 3000 || lang === 'text') return;
+    if (coloredIdentity.current !== identity) {
+      coloredIdentity.current = identity;
+      setTokens(null);
+    }
+    if (body.length > 3000 || lang === 'text') {
+      setTokens(null);
+      return;
+    }
     tokenizeLines(body.map((l) => l.text).join('\n'), lang, dark)
       .then((t) => alive && setTokens(t))
-      // the diff stays readable without syntax colors
-      .catch((e) => noteIgnored(`highlight a ${lang} diff`, e));
+      // the diff stays readable without syntax colors; no kept colors from an older revision linger
+      .catch((e) => {
+        if (alive) setTokens(null);
+        noteIgnored(`highlight a ${lang} diff`, e);
+      });
     return () => {
       alive = false;
     };
-  }, [body, lang, dark]);
+  }, [body, lang, dark, identity]);
 
   // pair deletions with following additions for word-level highlights
   const marks = useMemo(() => {
@@ -260,7 +291,8 @@ export function InlineDiff({
   }, [body]);
 
   const renderText = (idx: number, text: string) => {
-    const tk = tokens?.[idx] ?? [[text, '']];
+    const lineTokens = tokens?.[idx];
+    const tk: [string, string][] = describes(lineTokens, text) ? lineTokens! : [[text, '']];
     const mark = marks.get(idx);
     if (!mark)
       return tokenKeys(tk).map(({ key, item: [t, c] }) => (

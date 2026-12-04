@@ -8,6 +8,8 @@ import { Icon } from './Icon';
 import { pictureSource } from '../presentation/messagePictures';
 import { ImageViewer } from './ImageViewer';
 import { typo } from '../typography';
+import { chatV2 } from '../ui/chatFlag';
+import { AttachmentStripV2 } from '../ui/composer/Attachments';
 
 const TILE = 80;
 const fill = { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' } as const;
@@ -24,7 +26,7 @@ const stateWords = (item: Item) =>
         ? 'cancelled'
         : `failed: ${item.error}`;
 
-export function AttachmentStrip({ items, retry, remove }: { items: Item[]; retry: (key: number) => void; remove: (key: number) => void }) {
+function AttachmentStripClassic({ items, retry, remove }: { items: Item[]; retry: (key: number) => void; remove: (key: number) => void }) {
   const theme = useTheme();
   // the key of the image being looked at; it closes with the tile (removed meanwhile)
   const [viewing, setViewing] = useState<number | null>(null);
@@ -127,4 +129,9 @@ export function AttachmentStrip({ items, retry, remove }: { items: Item[]; retry
       ))}
     </View>
   );
+}
+
+/** The attached files in the look the phone shows (plan D13): the rebuilt tiles in v2, today's otherwise. */
+export function AttachmentStrip(props: React.ComponentProps<typeof AttachmentStripClassic>) {
+  return chatV2() ? <AttachmentStripV2 {...props} /> : <AttachmentStripClassic {...props} />;
 }

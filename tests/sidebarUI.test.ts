@@ -27,6 +27,9 @@ test('header controls start chats, open folders, toggle activity view and search
   reset({ pending: [{ threadId: 'x' }] });
   const view = await mountSidebar();
   assert.equal(view.$('.sidebar-scroll .side-row[role=button]')!.getAttribute('aria-label'), 'New chat');
+  // Bots is its own section right after the app rows, not wedged between them
+  assert.equal(view.$('.sidebar-nav [data-bots-section]'), null);
+  assert.ok(view.$('.sidebar-scroll > .sidebar-nav + [data-bots-section]'));
   assert.ok(view.$('.bell-dot'));
   const headerItem = async (text: string) => {
     await click(view.$('.sidebar-title'));

@@ -55,6 +55,7 @@ class OpencodeAgent extends EventEmitter {
    * @param {boolean} [o.forms] the host shows questions
    * @param {(command: string, args: string[], options: object) => any} [o.spawnFn] replaces the process (tests)
    * @param {(ms: number) => Promise<void>} [o.sleep]
+   * @param {string[]} [o.secrets] values in its environment that its stderr may not repeat
    */
   constructor(o) {
     super();
@@ -65,7 +66,7 @@ class OpencodeAgent extends EventEmitter {
     this.onNotification = o.onNotification;
     this.forms = !!o.forms;
     this.sleep = o.sleep ?? ((ms) => new Promise((r) => clock.setTimeout(r, ms)));
-    this.server = new ServeProcess({ command: o.command, env: o.env, cwd: o.cwd, ...(o.spawnFn ? { spawnFn: o.spawnFn } : {}) });
+    this.server = new ServeProcess({ command: o.command, env: o.env, cwd: o.cwd, secrets: o.secrets, spawnFn: o.spawnFn });
     this.stderr = this.server.stderr;
     this.server.on('stderr', (/** @type {string} */ d) => this.emit('stderr', d));
     this.server.on('exit', (info) => this.gone(info));

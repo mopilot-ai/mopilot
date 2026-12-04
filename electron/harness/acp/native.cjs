@@ -6,10 +6,10 @@ const { noteIgnored } = require('../../ignored.cjs');
 
 /**
  * @param {any} host the AcpHost @param {string} harness @param {any} q its quirks
- * @param {{ bin: string, env: Record<string, string | undefined> }} ctx
+ * @param {{ bin: string, env: Record<string, string | undefined>, secrets?: string[] }} ctx
  * @returns {Promise<{ agent?: any, degraded?: string } | null>} null: this harness runs over ACP as usual
  */
-async function startNative(host, harness, q, { bin, env }, version = toolVersion) {
+async function startNative(host, harness, q, { bin, env, secrets }, version = toolVersion) {
   const native = q.native;
   if (!native || !host.nativeOn(harness)) return null;
   const major = Number(/^(\d+)\./.exec((await version(bin, { env })) ?? '')?.[1]);
@@ -23,6 +23,7 @@ async function startNative(host, harness, q, { bin, env }, version = toolVersion
       env,
       cwd: host.cwd,
       spawnFn: host.nativeSpawnFn,
+      secrets,
       forms: true,
       onRequest: (/** @type {string} */ method, /** @type {any} */ params, /** @type {any} */ context) =>
         host.onAgentRequest(agent, method, params, context),
@@ -43,13 +44,21 @@ async function startNative(host, harness, q, { bin, env }, version = toolVersion
 }
 
 /**
- * What the host keeps for this: whether a harness's own server may run its chats (the app's flag `harness.<id>.native`),
- * and what replaces that server's spawn (tests).
- * @param {{ flags?: (key: string) => unknown, nativeSpawnFn?: Function }} o the host's options
+ * What the host keeps for how its processes start: whether a harness's own server may run its chats (the app's flag
+ * `harness.<id>.native`), what replaces that server's spawn (tests), what their environment becomes (acp/network.cjs,
+ * acp/envAuth.cjs), the saved key's sign-in method and values, and whether they are told this client can sign in in a
+ * terminal.
+ * @param {{ flags?: (key: string) => unknown, nativeSpawnFn?: Function, network?: Function,
+ *   lentAuthFn?: (harness: string) => string | null, terminalAuth?: () => boolean,
+ *   secretsFn?: (harness: string) => string[] }} o the host's options
  */
 const nativeOptions = (o) => ({
   nativeOn: (/** @type {string} */ harness) => o.flags?.(`harness.${harness}.native`) === true,
   nativeSpawnFn: o.nativeSpawnFn,
+  network: o.network,
+  lentAuthFn: o.lentAuthFn,
+  secretsFn: o.secretsFn,
+  terminalAuth: o.terminalAuth,
 });
 
 /** The note a chat opens with, saying once when it is on ACP because its harness's own server didn't start. */

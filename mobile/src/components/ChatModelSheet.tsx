@@ -1,7 +1,6 @@
 // The open chat's model pill and what it opens: New chat's Select model sheet (model, effort, permissions) with an Agent row, and the Agent sheet that moves the chat to another agent from its next message. A pick shows at once and is taken back if the Mac refuses it.
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
-import type { Owned } from '../remote/client';
 import { setChatAccount, setModel, setPermission, switchAgent, type ChatControls } from '../remote/controls';
 import { explain } from '../remote/client';
 import { harnessChip } from '../presentation/chatChips';
@@ -11,6 +10,8 @@ import { BottomSheet } from './BottomSheet';
 import { ModelPill } from './ComposerBox';
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import { ModelSheet } from './NewChatSheets';
+import { chatV2 } from '../ui/chatFlag';
+import { ChatModelPillV2, ChatModelSheetsV2, type ChatModelSheetsProps } from '../ui/composer/ChatModelSheetsV2';
 
 /** "Opus 5.5" and its effort ("High"), or nothing until the Mac names a model. */
 export function pillWords(controls: ChatControls | null): { model: string; detail?: string } | null {
@@ -39,7 +40,7 @@ export function ChatModelPill({ controls, open }: { controls: ChatControls | nul
         opacity: controls?.saving ? 0.6 : 1,
       }}
     >
-      <ModelPill model={words.model} detail={words.detail} onPress={open} />
+      {chatV2() ? <ChatModelPillV2 words={words} open={open} /> : <ModelPill model={words.model} detail={words.detail} onPress={open} />}
     </View>
   ) : null;
 }
@@ -55,32 +56,12 @@ export function agentSaid(
   return switching ? 'the next message continues here' : 'current agent';
 }
 
-/** The sheets the pill opens, drawn at the chat's root (an overlay inside the composer would be clipped to it). */
-export function ChatModelSheets({
-  request,
-  chatId,
-  controls,
-  reload,
-  ownHarness,
-  failed,
-  clear,
-  sheet,
-  setSheet,
-}: {
-  sheet: ModelSheetOpen;
-  setSheet: (sheet: ModelSheetOpen) => void;
-  request: Owned;
-  chatId: string;
-  /** the chat's controls (useChatControls); null shows no pill */
-  controls: ChatControls | null;
-  reload: () => void;
-  /** the agent the chat list says the chat runs on, so a move that waits can be called off ("Stay on …") */
-  ownHarness?: string;
-  /** a pick the Mac refused: its words, shown by the chat */
-  failed: (message: string) => void;
-  /** Takes back the line a pick set when the next one works, if it is still the one showing. */
-  clear?: (message: string) => void;
-}) {
+/** The sheets the pill opens, drawn at the chat's root (an overlay inside the composer would be clipped to it): the rebuilt sheet in v2 (plan D13), today's two sheets otherwise. */
+export function ChatModelSheets(props: ChatModelSheetsProps) {
+  return chatV2() ? <ChatModelSheetsV2 {...props} /> : <ChatModelSheetsClassic {...props} />;
+}
+
+function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness, failed, clear, sheet, setSheet }: ChatModelSheetsProps) {
   // one pick saves at a time: a tap while one is saving waits its turn and shows when it is sent, so the sheet and the Mac end on the last tap
   const saving = useRef(false);
   const waiting = useRef<{ work: () => Promise<unknown>; apply: (c: ChatControls) => ChatControls }[]>([]);

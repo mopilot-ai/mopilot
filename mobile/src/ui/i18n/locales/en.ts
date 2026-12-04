@@ -1,4 +1,5 @@
 // The phone UI's words in English: one catalog, grouped by screen; `{{name}}` is filled in, `_one` and `_other` are the plural forms.
+import composerUi from './composerUi/en';
 import momoHome from './momoHome/en';
 export default {
   chats: {
@@ -132,6 +133,7 @@ export default {
     share: 'Share numbers',
     reset: 'Reset numbers',
   },
+  composerUi,
   phoneUi: {
     title: 'Phone UI',
     classic: 'Classic',

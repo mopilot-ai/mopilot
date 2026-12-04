@@ -11,12 +11,13 @@ const calls: unknown[][] = [];
 const exits: Record<string, () => void> = {};
 let term: any = null;
 const { createElement: h, act } = await import('react');
-/** A stub panel: an element carrying its props (functions left out), so the test sees what the pane passed. */
+/** A stub panel: an element carrying its props (functions left out; all of them kept in `shownProps`). */
+const shownProps: Record<string, any> = {};
 const stub = (name: string, panel: string) => (props: any) =>
   h('section', {
     'data-stub': name,
     'data-panel': panel,
-    'data-props': JSON.stringify(props, (k, v) => (typeof v === 'function' ? undefined : v)),
+    'data-props': JSON.stringify((shownProps[panel] = props), (k, v) => (typeof v === 'function' ? undefined : v)),
   });
 stubStore({ ...store.exports, chatOf: (id: string) => store.get().alias?.[id] ?? id });
 mock.module('../src/components/panels/DiffPanel.tsx', { namedExports: { DiffPanel: stub('diff', 'DiffPanel') } });
@@ -410,6 +411,8 @@ test('SidePane: every kind of tab renders only in front where it should, and a t
   });
   await act(async () => fixture.update({ paneActive: 'file-cwd' }));
   assert.equal(JSON.parse(host.querySelector('[data-panel="FilePreview"]')!.getAttribute('data-props')!).cwd, '/other');
+  shownProps.FilePreview.onGone(); // its file was deleted
+  assert.deepEqual(fixture.calls.at(-1), ['closePaneTab', 'file-cwd']);
   await act(async () => fixture.update({ paneActive: 'term' }));
   assert.deepEqual(
     [...host.querySelectorAll('[data-panel="TermView"]')].map((t) => t.getAttribute('data-visible')),

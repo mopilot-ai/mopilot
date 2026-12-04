@@ -153,6 +153,20 @@ test('a later policy refusal leaves recovery available for an unconfirmed side-c
   assert.match(notices[0]?.[0] ?? '', /Open the parent chat/);
 });
 
+test('a message the Host took behind its running turn says so, with Copy only', async () => {
+  queue = [msg('queued-on-host', 'Already on the machine', 'hostQueued')];
+  await render();
+  assert.match(host.textContent ?? '', /Will send after this turn · Already on the machine/);
+  assert.equal(host.querySelector('button[aria-label="Remove from queue"]'), null);
+  assert.equal(host.querySelector('button[aria-label="Steer"]'), null);
+  await act(async () => (host.querySelector('button[aria-label="Queued message actions"]') as HTMLButtonElement).click());
+  assert.ok([...document.querySelectorAll('[role=menuitem]')].some((node) => node.textContent === 'Copy'));
+  assert.equal(
+    [...document.querySelectorAll('[role=menuitem]')].some((node) => node.textContent === 'Edit message'),
+    false,
+  );
+});
+
 test('a message the Host refused says why, in the Host\u2019s words, on its row', async () => {
   queue = [{ ...msg('refused', 'Not taken', 'hostRefused'), error: "Couldn't start Claude Code: no such binary." }];
   await render();

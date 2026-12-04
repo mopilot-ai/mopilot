@@ -67,8 +67,8 @@ test('quota groups become named windows: what is left, each group told apart, an
   assert.deepEqual(antigravity.parseUsage(sample(), NOW), {
     state: 'success',
     windows: [
-      { label: 'Gemini Models · Weekly', usedPercent: 9, resetsAt: WEEK },
-      { label: 'Gemini Models · 5h', usedPercent: 36, resetsAt: SESSION },
+      { label: 'Gemini models · Weekly', usedPercent: 9, resetsAt: WEEK },
+      { label: 'Gemini models · 5h', usedPercent: 36, resetsAt: SESSION },
       {
         label: 'Claude and GPT models · Weekly',
         usedPercent: 0,
@@ -99,7 +99,7 @@ test('a disabled or malformed bucket is left out; an unknown window keeps its gr
     ),
     {
       state: 'success',
-      windows: [{ label: 'Gemini Models · Limit', usedPercent: 50, resetsAt: null }],
+      windows: [{ label: 'Gemini models · Limit', usedPercent: 50, resetsAt: null }],
       plan: null,
     },
   );
@@ -114,7 +114,7 @@ test('a numeric reset in seconds or milliseconds is a real reset', () => {
   const at = Math.floor(NOW / 1000) + 3_600;
   const group = (reset: number) =>
     envelope([{ name: 'Gemini Models', buckets: [{ id: 'one', window: '5h', remaining_fraction: 0.5, reset_time: reset }] }]);
-  const expected = [{ label: 'Gemini Models · 5h', usedPercent: 50, resetsAt: at }];
+  const expected = [{ label: 'Gemini models · 5h', usedPercent: 50, resetsAt: at }];
   assert.deepEqual(antigravity.parseUsage(group(at), NOW)?.windows, expected);
   assert.deepEqual(antigravity.parseUsage(group(at * 1000), NOW)?.windows, expected);
 });

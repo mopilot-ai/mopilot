@@ -116,7 +116,7 @@ test('profile menu row: an active account without usage shows no shortcut', asyn
   ctl.harnessAccounts.codex = { active: a, accounts: [a], multi: true };
   const { host, unmount } = await render(h(HarnessAccountsMenu, { h: 'codex' }));
   assert.equal(text(host.querySelector('.submenu-label')), 'Codexme@x.com');
-  assert.equal(text(host.querySelector('.menu-item')), 'MEme@x.comUsage unknown');
+  assert.equal(text(host.querySelector('.menu-item')), 'MEme@x.comUsage not available');
   await unmount();
 });
 

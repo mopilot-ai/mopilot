@@ -187,8 +187,10 @@ function QueuedRow({
     }
     return removed;
   };
+  // a message the Host took behind its running turn is this Mac's, but already on the machine: there is nothing to send or take back
+  const hostQueued = q.waitingFor === 'hostQueued';
   // editing gives the message back to the composer, only once it has left the queue
-  const edit = onEdit && isUserQueued(q) && (() => remove(() => onEdit(q)));
+  const edit = onEdit && isUserQueued(q) && !hostQueued && (() => remove(() => onEdit(q)));
   // a message a Host refused: the one action that fixes the cause when there is one, Retry only where sending it again can succeed
   const refusal = q.waitingFor === 'hostRefused' ? q.refusal : undefined;
   const pendingStart = q.pendingStart === true;
@@ -219,7 +221,7 @@ function QueuedRow({
   const afterTurn = !!q.opts.compact && !idle;
   const sendLabel = afterTurn ? 'After turn' : signinFirst ? 'Sign in' : fix ? fix : retry ? 'Retry' : idle ? 'Send' : 'Steer';
   // nothing in place can fix it and sending again would be refused again: the row offers Remove and Copy only
-  const stuck = (q.waitingFor === 'hostRefused' && !fix && !retry) || q.steered === true;
+  const stuck = (q.waitingFor === 'hostRefused' && !fix && !retry) || q.steered === true || hostQueued;
   const signIn = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -329,7 +331,7 @@ function QueuedRow({
             </button>
           </Tooltip>
         )}
-        {!pendingStart && (
+        {!pendingStart && !hostQueued && (
           <Tooltip label="Remove">
             <button className="icon-btn xs" type="button" aria-label="Remove from queue" disabled={sending} onClick={() => remove()}>
               <Trash2 size={15} strokeWidth={1.7} />

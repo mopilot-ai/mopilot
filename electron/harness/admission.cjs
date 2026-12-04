@@ -21,6 +21,8 @@ const { noteIgnored } = require('../ignored.cjs');
 const { withTimeout: timed } = require('../platform/timeout.cjs');
 const { userError } = require('../../shared/userError.mjs');
 const { ACP_CATALOG } = require('../../shared/harnessCatalog.mjs');
+const { networkEnv } = require('./acp/network.cjs');
+const { signInWithLentKey } = require('./acp/lentKeyAuth.cjs');
 const { AcpAgent } = require('./acp.cjs');
 const { binStamp } = require('./acp/agent.cjs');
 const { isAuthError, signInReason, setupFailure, hasModel, planOf } = require('./acp/signin.cjs');
@@ -77,7 +79,8 @@ async function probe(id, o, bin = o.resolveBin(id)) {
     noteIgnored(`prepare ${q.label} to start`, e);
     return { ...base, state: 'unsupported', reason: userError(e, { who: q.label }) };
   }
-  const agentEnv = { ...env, ...(launch.env ?? {}) };
+  const secrets = o.secretsFn?.(id);
+  const agentEnv = await networkEnv(o.network, { ...env, ...(launch.env ?? {}) }, id);
   const key = `acp:${id}:probe-${crypto.randomUUID()}`;
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-acp-probe-'));
   const agent = new AcpAgent({
@@ -85,8 +88,10 @@ async function probe(id, o, bin = o.resolveBin(id)) {
     command: bin,
     args: launch.args,
     env: agentEnv,
+    secrets,
     cwd,
     spawnFn: o.spawnFn,
+    terminalAuth: o.terminalAuth?.(),
     onRequest: async (method) => {
       // a probe answers nothing; permissions are cancelled
       if (method === 'session/request_permission') return { outcome: { outcome: 'cancelled' } };
@@ -97,6 +102,8 @@ async function probe(id, o, bin = o.resolveBin(id)) {
   const attempt = async () => {
     agent.start();
     const init = await withTimeout(agent.initialize(), PROBE_TIMEOUT_MS, 'Starting');
+    // an agent signed in by a saved key is told which method before it is asked for a session (acp/lentKeyAuth.cjs)
+    await signInWithLentKey(o, id, agent, noteIgnored);
     // initialize() resolved, so the caps are negotiated
     const caps = /** @type {NonNullable<typeof agent.caps>} */ (agent.caps);
     const out = { ...base, version: init.agentInfo?.version ?? null, authMethods: caps.authMethods, caps };
@@ -181,11 +188,14 @@ class Admission {
    * @param [o.spawnFn] replaces child_process.spawn for the probe (tests)
    * @param [o.appVersion] MoPilot's version, kept with each result: a refusal from another version is checked again
    * @param [o.now] () => ms (tests)
+   * @param [o.present] (listed harness) => it as windows get it
    */
   constructor(o) {
     this.o = o;
     /** @type {InstanceType<typeof import('./registry/service.cjs').RegistryHarnesses> | null} */
     this.registry = null;
+    /** @type {ReturnType<typeof import('./acp/envAuth.cjs').createEnvAuth> | null} typed sign-in values, set by the app */
+    this.envAuth = null;
     this.now = o.now ?? (() => clock.now());
     /** id -> the account email last read and when (emailOf) */
     this.emails = new Map();
@@ -230,7 +240,8 @@ class Admission {
       };
       // a remote kill switch (flags.cjs) takes an admitted harness off: no new chats, nothing in the picker
       const why = h.state === 'admitted' ? this.o.killed?.(id) : null;
-      return why ? { ...h, state: 'off', reason: why } : h;
+      const shown = why ? { ...h, state: 'off', reason: why } : h;
+      return this.o.present?.(shown) ?? shown;
     });
   }
   /** The account email its quirks read from the agent's own files (list runs often: re-read at most every 30 s), or null. */

@@ -47,7 +47,7 @@ test('W: the first message of a chat begun here that the Host refused to start i
 });
 
 for (const action of ['started', 'steered', 'queued', 'held', 'discarded', 'dispatched']) {
-  test(`B: a Host that answers ${action} with no error has taken the message: it leaves the outbox and nothing is marked refused`, async (t) => {
+  test(`B: a Host that answers ${action} with no error has taken the message: nothing is marked refused`, async (t) => {
     const w = world(t);
     w.remote('c1');
     w.host.receipt = { action, id: UUID(1), turnId: UUID(1) };
@@ -55,6 +55,9 @@ for (const action of ['started', 'steered', 'queued', 'held', 'discarded', 'disp
     await settle();
     assert.equal(await w.service.sendNow('c1', UUID(1)), null);
     assert.notEqual(w.queues.get('c1')?.[0]?.waitingFor, 'hostRefused');
+    // `queued`: behind the Host's running turn, so its row stays until that turn starts
+    if (action === 'queued') assert.equal(w.queues.get('c1')?.[0]?.waitingFor, 'hostQueued');
+    else assert.notEqual(w.queues.get('c1')?.[0]?.waitingFor, 'hostQueued');
     assert.equal(w.sent.length, 1);
   });
 }

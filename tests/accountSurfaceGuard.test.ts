@@ -59,7 +59,7 @@ const WORDS = [
   'Limit reached',
   'Billed per token',
   'Managed by',
-  'Usage unknown',
+  'Usage not available',
 ];
 
 /** The source without its comments, so a comment may still name what it is about. */

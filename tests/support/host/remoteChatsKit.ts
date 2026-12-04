@@ -79,7 +79,7 @@ export function world(
   items = new FakeItems(),
   sent?: {
     take: (chatId: string) => string | undefined;
-    seen: (chatId: string, text: string | undefined, key?: string) => void;
+    seen: (chatId: string, text: string | undefined, key?: string, emptyStart?: boolean) => void;
     attached?: (chatId: string, key?: string) => any[] | undefined;
     settleSteered?: (chatId: string) => void;
   },

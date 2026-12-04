@@ -1,8 +1,8 @@
 // The Chrome side panel's main end (capabilities/browser/chromePanel.cjs): chats, projects and scheduled tasks as the app's sidebar has them, pinning, the harnesses a new chat can use now, the model, effort, permission and harness menus (chromePanelOptions.cjs), the / menu (chromePanelCommands.cjs), @ chat references (chromePanelMentions.cjs), Dictate (chromePanelDictate.cjs), files attached (chromePanelFiles.cjs), a new chat (in a project) or a follow-up sent from main with no window, a chat's history and cards followed live, a card's answer and Stop through the chat's harness, and opening MoPilot at a chat or a page.
 const path = require('node:path');
 const { createReviewOps } = require('../remote/review/ops.cjs');
-const { pushSettingsFor } = require('../remote/pushSettingsOps.cjs');
 const { createMirrorWiring } = require('./chromePanelMirror.cjs');
+const { phonePush } = require('./lockScreen.cjs');
 const { CHAT_GONE_TEXT } = require('../chrome-extension/src/panelErrors.mjs');
 const { ChromePanel } = require('../capabilities/browser/chromePanel.cjs');
 const { acceptSendReceipt } = require('../../shared/sendReceipt.mjs');
@@ -288,7 +288,7 @@ function createChromePanel({
       momoAllowed,
       phoneAbsent: (pairId) => live.remote?.presence?.isAbsent(pairId) === true,
       momo: () => live.momoRemote ?? null,
-      pushSettings: pushSettingsFor({ live, prefs, momoOn: momoAllowed }),
+      pushSettings: phonePush({ live, prefs, momoOn: momoAllowed, agentOf, reachable, cwdOf }),
       policy: mirrors.policy,
       ...remote,
     },

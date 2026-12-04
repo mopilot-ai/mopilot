@@ -54,11 +54,13 @@ class RpcPeer {
    * @param o.onRequest (method, params) => result | Promise<result>; throw an RpcError to answer with an error
    * @param [o.onNotification] (method, params) => void
    * @param [o.onFailure] (error: Error) => void: retire the owning process when the reader fails
+   * @param [o.clean] (error: object) => object: the agent's error as it may be kept, before its words are cut short
    */
-  constructor({ input, output, onRequest, onNotification, onFailure }) {
+  constructor({ input, output, onRequest, onNotification, onFailure, clean }) {
     this.output = output;
     this.onRequest = onRequest;
     this.onNotification = onNotification;
+    this.clean = clean ?? ((/** @type {any} */ error) => error);
     this.pending = new Map();
     this.incoming = new IncomingRequests(this);
     this.next = 1;
@@ -109,8 +111,10 @@ class RpcPeer {
     const p = this.pending.get(msg.id);
     if (!p) return;
     this.pending.delete(msg.id);
-    if (msg.error) p.reject(new RpcError(msg.error.code, agentErrorText(msg.error), msg.error.data, msg.error.message));
-    else p.resolve(msg.result);
+    if (msg.error) {
+      const error = this.clean(msg.error);
+      p.reject(new RpcError(error.code, agentErrorText(error), error.data, error.message));
+    } else p.resolve(msg.result);
   }
   async answer(msg) {
     try {

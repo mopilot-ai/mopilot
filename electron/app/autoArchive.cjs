@@ -53,6 +53,11 @@ function createAutoArchive({ live, readState, broadcastAll, claude }) {
     scheduled: async () =>
       (live.scheduler ? await live.scheduler.list() : []).map((t) => t.target_thread_id).filter((id) => typeof id === 'string'),
     children: (chatId) => live.orchestrator?.journal.childrenOf(chatId) ?? [],
+    // a message main still holds for a linked session, or a brief that waits, would be lost or stranded
+    queued: (chatId) => {
+      const data = live.orchestrator?.journal.data;
+      return !!data && (!!data.dependants[chatId] || data.queue.some((e) => e.chatId === chatId));
+    },
     // a harness that keeps an archive of its own has the chat's own session archived there too, as a manual archive does
     archiveNative: (chatId) => ARCHIVE_IN_HARNESS(live)[familyOf(live.chats.get(chatId).kind)]?.(chatId) ?? null,
     broadcast: (id, chat) => broadcastAll('chats:changed', { id, chat }),

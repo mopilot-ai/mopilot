@@ -2,6 +2,7 @@
 // translates its events (electron/harness/items/acp.cjs) into the Codex v2 notification shapes the store already
 // understands, so the thread UI is shared.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
+import { envVarsOf } from '../../../shared/acpEnvAuth.mjs';
 import { TURN_PAGE, olderPagesKept } from '../../store/turnPages';
 import { beginThreadVisibilityRead } from '../../store/archiveOwnership';
 import { acpThread, noteAcpSession } from '../../harness/acpSessions';
@@ -58,7 +59,7 @@ export { admissionFailure as UNSUPPORTED } from '../../harness/copy';
 // Its answers and pushes come over one ordered channel, so the last list to arrive is the newest: no sequence guard.
 export { loginCommand, signInChoices, terminalLogin, type LoginTerminal } from '../../harness/acpLogin';
 
-export { authenticateBasic, cancelBasicSignIn, SIGNIN_WAITING } from './acpSignIn';
+export { authenticateBasic, basicKeyInUse, cancelBasicSignIn, forgetBasicKey, saveBasicKey, SIGNIN_WAITING } from './acpSignIn';
 
 /**
  * Sign a basic harness in from a chat: its terminal login in the side pane, else ACP authenticate with its primary or
@@ -67,14 +68,23 @@ export { authenticateBasic, cancelBasicSignIn, SIGNIN_WAITING } from './acpSignI
 export function signInBasic(id: string) {
   const h = getState().basicHarnesses.find((x) => x.id === id);
   const term = h && loginTerminal(h);
+  // Settings → Other harnesses; for a command or a key waiting there, the harness's own page
+  const settings = (own = false) =>
+    navigate({ name: 'settings', section: 'other-harnesses', ...(own && h ? { tab: `harness:${h.id}` } : {}) });
   return dispatchLogin(term ?? null, {
-    terminal: (t) => openPaneTab('terminal', { ...t, cwd: getState().home, signIn: true }),
+    terminal: (t) => {
+      // one whose arguments the agent chose is read and started on its Settings page (LoginConfirm)
+      if (t.confirm) return settings(true);
+      openPaneTab('terminal', { ...t, cwd: getState().home, signIn: true });
+    },
     authenticate: () => {
       // the primary method its quirks name (Google sign-in), else the first the agent offers
       const method = h && (signInChoices(h).primary ?? h.authMethods[0]);
+      // a method that asks for a key is typed in its Settings row
+      const typed = !!method && isEnabled('acp.signInMethods') && !!envVarsOf(method);
       // cannot reject: authenticateBasic says itself why the sign-in failed
-      if (h && method) return void authenticateBasic(h, method.id);
-      navigate({ name: 'settings', section: 'other-harnesses' });
+      if (h && method && !typed) return void authenticateBasic(h, method.id);
+      settings(typed);
     },
     unavailable: (reason) => toast(reason, 'error'),
   });

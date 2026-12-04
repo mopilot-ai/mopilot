@@ -38,6 +38,15 @@ function start() {
   native.molly.onChanged(() => void refreshMolly());
   // a request one bot holds for another lives in the peer message journal
   native.peer?.onChanged(() => void refreshMolly());
+  // main answers "off" while the flag is off and never says when it turns on: a flag switched on (or off) while the app
+  // runs reloads the view, so the sidebar shows the bots without a restart
+  let on = native.flags?.isEnabled?.('molly') === true;
+  native.flags?.onChanged?.(() => {
+    const now = native.flags.isEnabled('molly') === true;
+    if (now === on) return;
+    on = now;
+    void refreshMolly();
+  });
   void refreshMolly();
 }
 

@@ -217,7 +217,7 @@ function emptyParent() {
  * Leave `parentId` a note in the draft `d`, keeping its newest NOTES_KEPT.
  * @param {any} d a journal draft
  * @param {string} parentId
- * @param {{ childId: string, body: string, at: number, wakes: boolean }} note
+ * @param {{ childId: string, body: string, at: number, wakes: boolean, stall?: string }} note stall: it says that session may be stalled (watchdog.cjs)
  */
 function addNote(d, parentId, note) {
   const p = (d.parents[parentId] ??= emptyParent());

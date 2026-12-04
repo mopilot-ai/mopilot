@@ -248,6 +248,8 @@ test("a plan only some of the harness's models use is shown, but says nothing of
   const { s } = service({ readers: (id: string) => (id === 'kimi' ? shown : null) });
   await s.refresh('kimi', 'now');
   assert.equal(s.payload().usage.kimi.windows.length, 1);
+  // every window is told, so no ring calls the harness out for them
+  assert.deepEqual(s.payload().partial, ['kimi']);
   assert.deepEqual(s.instanceFields('kimi'), { left: null, limited: false });
   // a quota notice still does
   s.limited('kimi', NOW + 60_000);
@@ -265,7 +267,7 @@ test('a harness that is no longer admitted leaves its figures behind, and is rea
   assert.deepEqual(Object.keys(s.payload().usage), ['kimi']);
   assert.deepEqual(s.instanceFields('kimi'), { left: 0, limited: true, limitedUntil: NOW + 60_000 });
   list[0].state = 'signin';
-  assert.deepEqual(s.payload(), { readable: [], usage: {} });
+  assert.deepEqual(s.payload(), { readable: [], partial: [], usage: {} });
   assert.deepEqual(s.instanceFields('kimi'), { left: null, limited: false });
   list[0].state = 'admitted';
   await s.refreshAll('surface');

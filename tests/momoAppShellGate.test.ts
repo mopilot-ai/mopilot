@@ -81,6 +81,8 @@ mock.module('../src/lib/platform.ts', {
     shellScript: (s: string) => ['/bin/zsh', '-lc', s],
     modKey: (e: any) => e.metaKey,
     terminalTitle: (cwd: string) => `term:${cwd}`,
+    // the Bots page's header tooltip reads it
+    shortcutLabel: (label: string) => label,
   },
 });
 mock.module('../src/session/harness/billing.ts', {

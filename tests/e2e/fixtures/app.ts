@@ -344,6 +344,8 @@ async function launch(
   for (const [id, profile] of Object.entries(acp)) {
     acpBins[id] = nodeCommand(path.join(dir, 'acp-bin'), id, FAKE_ACP, {
       FAKE_ACP_LOG: path.join(dir, `fake-acp-${id}.jsonl`),
+      // the name its terminal-auth method calls itself by
+      FAKE_ACP_BIN: id,
       FAKE_ACP_STATE: path.join(dir, `fake-acp-${id}-state`),
       FAKE_ACP_PROFILE: JSON.stringify(profile),
     });

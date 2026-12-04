@@ -80,7 +80,7 @@ test('a failure says what happened and what to do, never a protocol word', () =>
   for (const text of ['relay: expired', 'relay: pair_expired', 'relay: unknown_pair', 'expired QR', 'invalid or expired QR'])
     assert.equal(line(text), 'That code expired. Scan the new one.');
   assert.equal(line('newer QR'), "This phone's MoPilot is too old for this computer. Update it, then scan again.");
-  assert.equal(line('older QR'), "This computer's MoPilot is too old. Update MoPilot on it, then scan its new code.");
+  assert.equal(line('older QR'), "This computer's MoPilot is too old. Update MoPilot on this computer, then scan its new code.");
   assert.equal(line('untrusted relay'), 'That code is for a different MoPilot server.');
   assert.equal(line('invalid relay'), 'That code is for a different MoPilot server.');
   assert.equal(line('invalid QR'), "That isn't a MoPilot pairing code.");

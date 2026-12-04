@@ -89,7 +89,7 @@ test('an entry removed during subscription returns without beginning even an emp
       toldMode: new Map(),
       hostFor: () => host,
     }),
-    true,
+    'started',
   );
   assert.equal(sent, 1, 'legacy messages with no attachments remain deliverable');
 });

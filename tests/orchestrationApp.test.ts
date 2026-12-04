@@ -297,3 +297,26 @@ test("an offer's call is let go by the user's queued message, a Stop, a crash or
   f.controller.onQueued('top', { text: 'never mind', opts: { human: true } });
   assert.equal((await other).answer, 'superseded');
 });
+
+test('the app turns the running limit and the watchdog on by their flags', async (t) => {
+  const on = new Set<string>();
+  const f = fixture(t, {});
+  assert.deepEqual([f.orch.o.runningCap(), f.orch.o.watchdog()], [4, true]);
+  const off = createOrchestration({
+    file: path.join(f.dir, 'other.json'),
+    live: f.live,
+    prefs: () => ({}),
+    starter: { prefs: () => ({}) },
+    usable: async () => true,
+    send: async () => ({ started: true }),
+    projectOf: async () => f.dir,
+    worktreeInfo: () => null,
+    owner: () => null,
+    ipcMain: { handle: () => {} },
+    broadcastAll: () => {},
+    isFlagEnabled: (key: string) => on.has(key),
+  });
+  assert.deepEqual([off.o.runningCap(), off.o.watchdog()], [null, false]);
+  on.add('sessions.runningCap');
+  assert.equal(off.o.runningCap(), 4);
+});

@@ -39,7 +39,7 @@ const SPECS = {
   },
   design_check: {
     description:
-      "Check a design system's folder, or a design or deck's folder (the one with design.json), and report its problems: a missing README, tokens or marker, a page design.json lists but the folder lacks, an out-of-date _ds_manifest.json. Writes nothing.",
+      "Check a design system's folder, or a design or deck's folder (the one with design.json), and report its problems: a missing README, tokens or marker, a page design.json lists but the folder lacks, an out-of-date _ds_manifest.json. Writes nothing. For a design or deck in this chat's project it also shows its first page beside the chat, when the chat is on screen.",
     schema: object({ path: { type: 'string', description: "The folder, relative to the chat's project folder (or absolute)." } }, ['path']),
   },
   design_system_compile: {

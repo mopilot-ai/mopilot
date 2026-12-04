@@ -16,7 +16,7 @@ import { searchThreads } from '../../store/connection';
 import { clearNewChatProject } from '../../store/chats';
 import { native } from '../../lib/native';
 import { canSelectChatSearch, mergeChatSearch } from '../../lib/chatSearch';
-import { SquarePen, FolderOpen, FileSearch, FileText, MessageSquare } from '../ui/icons';
+import { SquarePen, FolderOpen, FileSearch, FileText, MessageSquare, Search } from '../ui/icons';
 import { MenuRow, useListbox } from '../ui/MenuList';
 import { errorText } from '../../lib/ignored';
 import { openFile } from '../../session/open';
@@ -235,21 +235,24 @@ function SearchPaletteBody() {
   return (
     <div className="palette-backdrop" onMouseDown={close}>
       <div className="palette" onMouseDown={(e) => e.stopPropagation()}>
-        <input
-          ref={inputRef}
-          className="palette-input"
-          placeholder={mode === 'files' ? 'Search files' : 'Search chats'}
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setIdx(0);
-          }}
-          aria-label={mode === 'files' ? 'Search files' : 'Search chats'}
-          {...box.field}
-          onKeyDown={(e) => {
-            if (!cancelOnEscape(e, close)) box.field.onKeyDown(e);
-          }}
-        />
+        <div className="palette-field">
+          <Search className="palette-field-icon" size={16} strokeWidth={1.8} aria-hidden />
+          <input
+            ref={inputRef}
+            className="palette-input"
+            placeholder={mode === 'files' ? 'Search files' : 'Search chats'}
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setIdx(0);
+            }}
+            aria-label={mode === 'files' ? 'Search files' : 'Search chats'}
+            {...box.field}
+            onKeyDown={(e) => {
+              if (!cancelOnEscape(e, close)) box.field.onKeyDown(e);
+            }}
+          />
+        </div>
         <div className="palette-list" ref={listRef} id={box.listId} role="listbox" aria-label="Results">
           {searchError && (
             <div className="palette-empty" role="alert">
@@ -288,6 +291,18 @@ function SearchPaletteBody() {
               </div>
             );
           })}
+        </div>
+        <div className="palette-footer" aria-hidden>
+          <span>
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> Navigate
+          </span>
+          <span>
+            <kbd>↵</kbd> Open
+          </span>
+          <span>
+            <kbd>esc</kbd> Close
+          </span>
         </div>
       </div>
     </div>

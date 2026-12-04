@@ -1,4 +1,5 @@
 // The Mac's notification settings as the phone reads and changes them (push.settings.get / .set): defensive reads, patches checked the way the Mac checks them.
+import { updateLine } from '../../../shared/compat.mjs';
 import { PUSH_SETTINGS } from '../../../shared/remote/pushSettings.mjs';
 import { Unavailable, bad, rec, type Owned } from '../remote/client';
 
@@ -28,7 +29,7 @@ export const MODES = PUSH_SETTINGS.mode.values as readonly NotifyMode[];
 export const KINDS = PUSH_SETTINGS.kinds.values.filter((k) => k !== 'momo');
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 export const isClock = (v: unknown): v is string => typeof v === 'string' && CLOCK.test(v);
-const UPDATE = 'Update MoPilot on your computer to change its notification settings from your phone.';
+const UPDATE = updateLine('your computer', 'change its notification settings from your phone');
 
 /** A kind the Mac does not mention is on, as on the Mac. */
 export function parseSettings(value: unknown, momo = true): MacPushSettings {

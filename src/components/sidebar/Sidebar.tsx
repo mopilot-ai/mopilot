@@ -1,4 +1,4 @@
-// The thread sidebar: its header, the app rows (./sidebar/SidebarNav), Pinned, the Projects list, Recents and the account footer; the project groups, rows and lists are in ./sidebar.
+// The thread sidebar: its header, the app rows (./sidebar/SidebarNav), Bots, Pinned, the Projects list, Recents and the account footer; the project groups, rows and lists are in ./sidebar.
 import { selectLocalProject } from '../../store/localProjectDraft';
 import { useShortcutHint } from '../../session/shortcutHints';
 import { useEffect, useRef, useState } from 'react';
@@ -34,6 +34,7 @@ import { EMPTY_MAP, EMPTY_SECTIONS, SectionLabel, SidebarOptions, sectionedGroup
 import { CloudSection, OneList, PinnedSection, RecentsSection, newStandaloneChat } from './ChatLists';
 import { ActivityMark, PrioritySection } from './PrioritySection';
 import { SidebarNav } from './SidebarNav';
+import { BotsSection } from '../bots/BotsSection';
 import { MachineGroups } from './MachineGroups';
 import { useSidebarOrganize } from './useSidebarOrganize';
 import { SidebarFooter } from './SidebarFooter';
@@ -164,6 +165,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
       <div className="sidebar-scroll">
         {/* the one-list and activity views draw no project rows: there New chat is the home page's current entry */}
         <SidebarNav homeRow={homeKey !== null && organize === 'project' && !activityView} />
+        <BotsSection />
 
         {activityView && <PrioritySection />}
         {!activityView && pinnedThreads.length > 0 && (

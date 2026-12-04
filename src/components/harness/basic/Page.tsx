@@ -73,6 +73,7 @@ export function BasicHarnessPage({ h }: { h: BasicHarness }) {
       <HarnessTabs value={t} onChange={setT} />
       {/* a sign-in under way stays open whichever tab is shown: unmounting it would end the login (#1871 review) */}
       {v.loginTerm}
+      {v.savedKey}
       {t === 'overview' && (
         <>
           {/* a harness that connects providers has no one account: each source that works is an account row, as Claude Code's is, with Add provider last */}

@@ -14,6 +14,8 @@ export function waitLabel(q: QueuedMessage): string {
       return 'Queued before the restart · Review before sending';
     case 'host':
       return 'Waiting for host';
+    case 'hostQueued':
+      return 'Will send after this turn';
     case 'hostMoving':
       return `Waiting for the switch${q.movingTo ? ` to ${q.movingTo}` : ''}`;
     case 'hostMoved':

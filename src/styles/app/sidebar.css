@@ -119,7 +119,7 @@
   opacity: 0;
   transition: opacity var(--dur);
 }
-.side-label-row:hover .side-label-actions {
+.side-label-row:is(:hover, :focus-within) .side-label-actions {
   opacity: 1;
 }
 .side-label {

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { createRequire } from 'node:module';
+import { hostAsks } from '../../shared/compat.mjs';
 import { computerNameOf } from '../../shared/host/computerName.mjs';
 import { hostAppVersion, recorded } from './hostRelease.mjs';
 
@@ -28,7 +29,7 @@ export function coreStatus(addon = core(), record = hostCoreRecord(), problem = 
 export const hostCapabilities = ({ browser = false, desktop = false }) => ({ iab: browser, cu: false, desktop, bu: false, shell: false });
 
 /**
- * @param {{ running: boolean, platform?: NodeJS.Platform, computerName?: string, runningVersion?: string, peerCheck?: boolean, harnesses?: { id: string, detected: boolean, signedIn: boolean }[], browser?: boolean, desktop?: boolean, updateKey?: boolean, pendingUpdate?: { version: string, build: string }, localNetwork?: import('./localNetwork.mjs').LocalNetwork, startup?: import('./startup.mjs').Startup, rustCore?: ReturnType<typeof coreStatus>, policy?: object, spend?: object, cloud?: { idleMinutes: number, stopping: boolean, hoursToday: number, reason?: string } | null, push?: { phones: number, skipped: number, lastSkippedAt: number | null } }} o
+ * @param {{ running: boolean, platform?: NodeJS.Platform, computerName?: string, runningVersion?: string, peerCheck?: boolean, harnesses?: { id: string, detected: boolean, signedIn: boolean }[], browser?: boolean, desktop?: boolean, updateKey?: boolean, pendingUpdate?: { version: string, build: string }, localNetwork?: import('./localNetwork.mjs').LocalNetwork, startup?: import('./startup.mjs').Startup, rustCore?: ReturnType<typeof coreStatus>, policy?: object, spend?: object, cloud?: { idleMinutes: number, stopping: boolean, hoursToday: number, reason?: string } | null, push?: { phones: number, skipped: number, lastSkippedAt: number | null }, asks?: import('../../shared/compat.mjs').Floors }} o
  * computerName: this computer's own name (its hostname, one label), which the app names the machine by once this Host answers; left out when the system gives none, and by an older Host, which the app then names by the address typed (#4930);
  * policy: the owner's rules as `host.status` reports them (./policy.mjs `status`);
  * push: how many phones this Host can push to and how many waiting cards found none since a push last went out (./pushNotifier.mjs `state`), so a Host that lost its relay link says so (#4721);
@@ -53,8 +54,11 @@ export function hostStatus({
   cloud = null,
   spend = undefined,
   push = undefined,
+  asks = hostAsks(),
 }) {
   return {
+    // the oldest app and phone this Host works with (shared/compat.mjs); none said when it works with any
+    ...(asks ? { floors: asks } : {}),
     ...(policy ? { policy } : {}),
     ...(spend ? { spend } : {}),
     ...(push ? { push } : {}),

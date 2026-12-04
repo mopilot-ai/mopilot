@@ -14,7 +14,7 @@
     {
       "path": "electron/remote/runtime.cjs",
       "to": "electron/platform/flags.cjs",
-      "reason": "reads the remote.enabled kill switch, as electron/momo/access.cjs reads momo.enabled"
+      "reason": "reads the remote.enabled kill switch and the phone.lockScreenTriage flag, as electron/momo/access.cjs reads momo.enabled"
     },
     {
       "path": "electron/remote/review/changes.cjs",

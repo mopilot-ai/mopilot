@@ -1,4 +1,5 @@
 // The scheduled tasks the Mac lists for a phone (read only): name and next run.
+import { updateLine } from '../../../shared/compat.mjs';
 import { bad, capabilities, list, rec, str, num, type Capabilities, type Owned } from './client';
 import type { Machine } from './machines';
 
@@ -9,7 +10,7 @@ export type ScheduledTask = { id: string; name: string; next: number | null; hos
 export async function loadScheduled(request: Owned): Promise<{ tasks: ScheduledTask[] } | { old: string }> {
   const caps = await capabilities(request).catch((): Capabilities => ({ methods: null, ceiling: 'auto-review' }));
   if (caps.methods && !caps.methods.has('scheduled.list'))
-    return { old: 'Update MoPilot on your computer to see scheduled tasks from your phone.' };
+    return { old: updateLine('your computer', 'see scheduled tasks from your phone') };
   const r = rec(await request('scheduled.list'));
   if (!r || !Array.isArray(r.tasks)) return bad('the scheduled tasks');
   return {

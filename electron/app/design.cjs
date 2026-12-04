@@ -3,7 +3,7 @@
 const path = require('node:path');
 const os = require('node:os');
 const { DesignService } = require('../design/service.cjs');
-const { registerDesignTools } = require('../capabilities/tools/designTools.cjs');
+const { registerDesignTools, showVia } = require('../capabilities/tools/designTools.cjs');
 const { chatAnchorOf } = require('../capabilities/anchor.cjs');
 
 /**
@@ -24,6 +24,8 @@ function registerDesign({ live, owner, chatProject, uiPrefs, isFlagEnabled, home
     projectOf: chatProject,
     anchor: ({ chatId }) => chatAnchorOf(chatId, { sessions: live.sessions, controller: live.controller, prefs: uiPrefs }),
     enabled: () => isFlagEnabled('shared.design.enabled'),
+    // a checked design's first page opens beside the chat (show_pane, registered by app/orchestration.cjs)
+    show: showVia(live.capabilities),
   });
   return design;
 }
