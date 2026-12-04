@@ -10,6 +10,7 @@ const { nativeCompatibility } = require('./nativeCompatibility.cjs');
 const { initialModels } = require('./initialModels.cjs');
 const { signInWithLentKey } = require('./lentKeyAuth.cjs');
 const { startNative } = require('./native.cjs');
+const { networkEnv } = require('./network.cjs');
 
 /**
  * @param {any} host the AcpHost
@@ -31,7 +32,10 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
   const base = { ...shell, ...(q.env ?? {}), ...(isolated ? {} : host.mcpEnvOf(harness, shell)) };
   const ctx = { bin, env: base, quirks: q, dataDir: host.dataDir };
   const launch = q.launch ? await q.launch(ctx) : { args: q.args ?? [], env: {} };
-  const env = { ...base, ...(launch.env ?? {}), ...(isolated ? await q.isolation.env(ctx) : {}) };
+  const own = { ...base, ...(launch.env ?? {}), ...(isolated ? await q.isolation.env(ctx) : {}) };
+  // read with the environment: a key removed or replaced later is still the one this process holds
+  const secrets = host.secretsFn?.(harness);
+  const env = await networkEnv(host.network, own, harness);
   // the privacy check runs before every start, and a failure keeps it from starting
   if (q.admission?.privacyGate) {
     const gate = await q.admission.privacyGate({ ...ctx, args: launch.args, env });
@@ -39,7 +43,7 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
   }
   assertCurrent(isCurrent);
   // a harness's own server in place of its ACP process, where its quirks have one and it starts
-  const native = isolated ? null : await startNative(host, harness, q, { bin, env });
+  const native = isolated ? null : await startNative(host, harness, q, { bin, env, secrets });
   if (native?.agent) return native.agent;
   assertCurrent(isCurrent);
   const agent = new AcpAgent({
@@ -52,6 +56,8 @@ async function startAgent(host, harness, { isolated = false, selectedBin, isCurr
     forms: true,
     isolated,
     clientMeta: q.clientMeta,
+    terminalAuth: host.terminalAuth?.(),
+    secrets,
     clientSession: q.clientSession,
     onRequest: (method, params, context) => host.onAgentRequest(agent, method, params, context),
     onNotification: (method, params) => host.onAgentNotification(agent, method, params),

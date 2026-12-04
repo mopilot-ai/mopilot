@@ -8,7 +8,7 @@ const ROTATE_AFTER_MS = 30 * 24 * 3600_000;
 /**
  * @typedef {{ ctr: number, chain: string }} RatchetState chain as hex
  * @typedef {{ id: string, name: string, pairId: string, pub: string, edPub: string, createdAt: number, rotatedAt: number,
- *   lastSeenAt: number | null, tx: RatchetState, rx: RatchetState, mirrors?: boolean }} Device mirrors: the Mac turned terminal and frame mirrors on for this phone (absent: off)
+ *   lastSeenAt: number | null, tx: RatchetState, rx: RatchetState, mirrors?: boolean, pushDetails?: boolean, lockAllow?: boolean }} Device mirrors: the Mac turned terminal and frame mirrors on for this phone (absent: off); pushDetails: its card pushes carry sealed details (absent: off); lockAllow: it may answer cards from a notification (absent: off)
  */
 
 const cleanName = (/** @type {unknown} */ n) => cleanDeviceName(n) || 'Phone';

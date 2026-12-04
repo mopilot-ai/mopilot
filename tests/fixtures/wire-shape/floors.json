@@ -1,0 +1,14 @@
+{
+  "phoneMac": {
+    "phone": "0.0.0",
+    "mac": "0.0.0"
+  },
+  "phoneHost": {
+    "phone": "0.0.0",
+    "host": "0.0.0"
+  },
+  "macHost": {
+    "mac": "0.0.0",
+    "host": "0.0.0"
+  }
+}

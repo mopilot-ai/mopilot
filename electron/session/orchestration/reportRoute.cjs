@@ -55,9 +55,14 @@ function unsettled(orch, id) {
   return since !== undefined && orch.o.now() - since < SETTLE_MS;
 }
 
-/** What `id` is doing as its parent's wake sees it: a request newer than SETTLE_MS counts as working. */
+/**
+ * What `id` is doing as its parent's wake sees it: a request newer than SETTLE_MS counts as working; a follow-up that
+ * waits only for a running slot (runningCap.cjs) does not, or slots held by sessions waiting on the user would keep
+ * the parent from hearing of them.
+ */
 function wakeWord(orch, id) {
   const word = stateWord(orch.o.controller, orch.journal, id);
+  if (word === 'queued' && orch.journal.data.queue.every((e) => e.chatId !== id || e.cap || e.parked)) return 'waiting';
   return word === 'needs the user' && unsettled(orch, id) ? 'working' : word;
 }
 

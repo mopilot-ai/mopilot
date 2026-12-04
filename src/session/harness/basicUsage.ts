@@ -29,6 +29,8 @@ export function followBasicUsage() {
 }
 
 /** Harness `id`'s plan usage view; a surface showing it (`open`) asks for a read when it opens. */
+export function useBasicUsage(id: string, open?: boolean): BasicUsageView;
+export function useBasicUsage(id: string | null, open?: boolean): BasicUsageView | null;
 export function useBasicUsage(id: string | null, open = true): BasicUsageView | null {
   // a store from before main sent any is empty
   const payload = useStore((s) => s.basicUsage) ?? NONE;

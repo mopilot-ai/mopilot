@@ -154,10 +154,10 @@ test('an account needing attention marks the sidebar toggle only while the sideb
   attention = false;
 });
 
-test('without a chat only the new-tab button shows on the right', async () => {
+test("without a chat only the new-tab button shows on the right, and a page's own bar may take the title place", async () => {
   reset({ route: { name: 'home' } });
   const { host, unmount } = await render(createElement(TitleBar));
-  assert.ok(host.querySelector('.tb-title') === null);
+  assert.ok(host.querySelector('.tb-title') === null && host.querySelector('.titlebar-center > .tb-page'));
   assert.ok(btn(host, 'Chat actions') === null);
   assert.ok(host.querySelector('[role=menu]') === null);
   await click(btn(host, 'New tab'));
@@ -177,7 +177,7 @@ test('the chat title opens its folder and renames on double-click: Enter commits
   calls.length = 0;
   const title = () => host.querySelector('.tb-title-text');
   const field = () => host.querySelector('.tb-rename') as HTMLInputElement;
-  assert.equal(title()!.textContent, THREAD.title);
+  assert.equal(host.querySelector('.tb-page') ?? title()!.textContent, THREAD.title);
   const blur = () => act(async () => field().dispatchEvent(new (globalThis as any).window.FocusEvent('focusout', { bubbles: true })));
   for (const value of ['   ', THREAD.title]) {
     await dbl(title()!);

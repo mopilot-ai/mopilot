@@ -84,6 +84,8 @@ test('local opt-in, owner confirmation and revoke use the real settings handlers
       online: false,
       connection: 'unknown',
       mirrors: false,
+      pushDetails: false,
+      lockAllow: false,
       retired: false,
       frames: null,
     },

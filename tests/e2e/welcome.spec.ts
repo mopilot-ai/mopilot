@@ -123,6 +123,7 @@ test.describe('a basic harness installed but signed out (A2 gate)', () => {
     try {
       await gemini.getByRole('button', { name: 'Sign in' }).click();
       await gemini.getByRole('button', { name: 'Sign in in terminal' }).click();
+      await gemini.getByRole('button', { name: 'Run', exact: true }).click();
       await expect(gemini.locator('.term-view')).toBeVisible();
       release();
       // The login exits and the harness is checked again: it is admitted, so it connects, and the first agent

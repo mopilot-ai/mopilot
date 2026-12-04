@@ -13,6 +13,7 @@ let route: any = { name: 'bots', groupId: 'all' };
 mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex'] } });
 mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (r: any) => navigations.push(r) } });
+mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
 mock.module('../src/store/core.ts', {
   namedExports: { toast: (...args: any[]) => toasts.push(args), useStore: (sel: (s: any) => unknown) => sel({ route }) },
@@ -208,8 +209,14 @@ test('the sidebar has a Groups row with how many there are', async (t) => {
   });
   await refreshMolly();
   const view = await render(h(BotsSection));
-  const row = byText(view.host, 'Groups (1)');
+  const row = byText(view.host, 'Groups');
   assert.match(row.className, /selected/);
+  assert.equal(row.getAttribute('aria-current'), 'page');
+  assert.equal(row.textContent, 'Groups1');
+  // the Groups page is the only current row: the first bot is not also selected
+  const molly = byText(view.host, 'Molly');
+  assert.doesNotMatch(molly.className, /selected/);
+  assert.equal(molly.getAttribute('aria-current'), null);
   await click(row);
   assert.deepEqual(navigations.at(-1), { name: 'bots', groupId: 'all' });
   useFakeNative(t, { molly: { state: async () => ({ ok: true, dir: '/', bots: [bot('a', 'Molly')] }), onChanged: () => () => undefined } });
@@ -218,17 +225,21 @@ test('the sidebar has a Groups row with how many there are', async (t) => {
   const plain = await render(h(BotsSection));
   // no group yet: no row, so the section takes no room for it
   assert.doesNotMatch(plain.host.textContent ?? '', /Groups/);
-  assert.match(plain.host.textContent ?? '', /New bot/);
+  assert.ok(plain.host.querySelector('[aria-label="New bot"]'));
+  assert.doesNotMatch(plain.host.querySelector('.side-label-actions')!.className, /visible/);
 });
 
-test('the sidebar has a New bot row, and that route shows the New bot page even when bots exist', async (t) => {
+test('the Bots header has a New bot action, and that route shows the New bot page even when bots exist', async (t) => {
   navigations.length = 0;
   route = { name: 'bots', botId: 'new' };
   useFakeNative(t, { molly: { state: async () => ({ ok: true, dir: '/', bots: [bot('a', 'Molly')] }), onChanged: () => () => undefined } });
   await refreshMolly();
   const side = await render(h(BotsSection));
-  const row = byText(side.host, 'New bot');
-  assert.match(row.className, /selected/);
+  const row = side.host.querySelector<HTMLElement>('button[aria-label="New bot"]')!;
+  assert.match(row.className, /on-tile/);
+  assert.equal(row.getAttribute('aria-current'), 'page');
+  // kept shown while its page is open, not only on hover
+  assert.match(side.host.querySelector('.side-label-actions')!.className, /visible/);
   await click(row);
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'new' });
   const view = await render(h(BotsRoute, { route }));

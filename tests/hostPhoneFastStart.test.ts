@@ -238,6 +238,14 @@ test('the pairing: sent text fills a turn start released bare; a user record set
   // an ACP start with its message settles it; a start whose message has no text settles nothing
   pairs.take(null, start('d', { user: { content: [{ type: 'text', text: 'acp said' }] } }));
   pairs.take(null, start('e', { user: { content: [{ type: 'image' }] } }));
+  // a user item with no text still records what was asked; one with nothing at all is nothing
+  pairs.take({ t: 'user', turnId: 'f', user: { content: [{ type: 'image' }] } }, null);
+  pairs.take({ t: 'user', turnId: 'g' }, null);
+  // a held start pairs with an image-only user item too
+  pairs.take(null, start('h'));
+  const [imageOnly] = pairs.take({ t: 'user', turnId: 'h', messageKey: 'k', user: { clientId: 'k', content: [{ type: 'image' }] } }, null);
+  assert.equal(imageOnly.user.messageKey, 'k');
+  assert.deepEqual(imageOnly.user.content, [{ type: 'image' }]);
   assert.deepEqual(asked, []);
   pairs.reset();
   taken.push('reset');

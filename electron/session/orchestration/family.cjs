@@ -1,7 +1,8 @@
 // A chat's family of linked chats (the chat it was started by, the ones it started, and theirs): who belongs, what
 // each is doing in a word, and how a `to` (an id, a name or "parent") names one of them.
 const { othersOf, shortageWords } = require('./headroom.cjs');
-const { rosterLine } = require('../../../shared/sideSessions.mjs');
+const { slotWords } = require('./runningCap.cjs');
+const { rosterLine, stallWords } = require('../../../shared/sideSessions.mjs');
 
 /** How far links are followed: deeper chains are cut, so a damaged record can't loop. */
 const MAX_DEPTH = 32;
@@ -182,6 +183,7 @@ function waitingFacts(waits, id, label) {
     ...(others.length ? { waits_for: others.map(label) } : {}),
     ...(waits.held ? { held_by: label(waits.held.by) } : {}),
     ...(waits.usage ? { waits_for_usage: shortageWords(waits.usage) } : {}),
+    ...(waits.cap ? { waits_for_slot: slotWords(waits.cap) } : {}),
   };
 }
 
@@ -200,6 +202,7 @@ function familyList(orch, source) {
     .map((id) => {
       const c = journal.child(id);
       const waits = journal.data.dependants[id];
+      const queued = journal.data.queue.find((e) => e.chatId === id && e.cap);
       return {
         name: nameOf(journal, id),
         id,
@@ -210,6 +213,8 @@ function familyList(orch, source) {
         folder: c?.cwd ?? null,
         ...(c?.useWorktree ? { branch: o.worktreeInfo(c.cwd)?.branch ?? null } : {}),
         ...waitingFacts(waits, id, label),
+        ...(queued ? { waits_for_slot: slotWords(queued.cap) } : {}),
+        ...(c?.stall ? { may_be_stalled: stallWords(c.stall.kind) } : {}),
         latest_report: c?.lastReport ? { how: c.lastReport.how, text: c.lastReport.report } : null,
       };
     });

@@ -18,7 +18,9 @@ const { createPairConfirm } = require('./pairApproval.cjs');
 const { createPushBridge } = require('./pushBridge.cjs');
 const { createActivityBridge } = require('./activityBridge.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
+const { LOCK_TRIAGE_FLAG } = require('../../shared/remote/pushSettings.mjs');
 const { PushTitles } = require('./pushTitles.cjs');
+const { PushCardKeys } = require('./pushCardKeys.cjs');
 const { createPhonePresence } = require('./phonePresence.cjs');
 
 const FLAG = 'remote.enabled';
@@ -28,7 +30,7 @@ const DEFAULT_RELAY_URL = endpoints?.RELAY_URL ?? null;
 /**
  * @param {object} o
  * @param {string} o.userData
- * @param {{ mopilot?: { relayToken(force?: boolean): Promise<string | null>, relayRefusal?: 'disabled' | null }, computerUse?: { broker?: any }, notifier?: { onBanner: unknown, onCatchUp: unknown, onSettled: unknown, idleMs(): number | null, getKinds(): Record<string, boolean> } | null, controller?: { state?: any }, chats?: { records: Map<string, any> }, codex?: { chatName?(chatId: string): string | null | undefined } | null, momoPushBody?: (chatId: string) => string, momoPushBodyOn?: () => boolean }} o.live
+ * @param {{ mopilot?: { relayToken(force?: boolean): Promise<string | null>, relayRefusal?: 'disabled' | null }, computerUse?: { broker?: any }, notifier?: { onBanner: unknown, onCatchUp: unknown, onSettled: unknown, idleMs(): number | null, getKinds(): Record<string, boolean> } | null, controller?: { state?: any }, chats?: { records: Map<string, any> }, codex?: { chatName?(chatId: string): string | null | undefined } | null, momoPushBody?: (chatId: string) => string, momoPushBodyOn?: () => boolean, lockScreen?: { raised(chatId: string, cardId: string | undefined): void, seal(o: { pairId: string, ref: string, chatId: string, cardId: string, chatTitle: string, titles: boolean }): string | null } }} o.live
  * @param {() => boolean} [o.flagOn]
  * @param {() => string | null} [o.chatId] the chat the pairing card is put in; none means a pairing can't be confirmed (Settings supplies it)
  * @param {{ isEncryptionAvailable(): boolean, encryptString(s: string): Buffer, decryptString(b: Buffer): string }} [o.safeStorage] Electron's, from main
@@ -54,7 +56,7 @@ function openRemote({
   onChannel = () => undefined,
   confirm,
 }) {
-  /** @type {null | { relay: InstanceType<typeof RelayClient>, channel: InstanceType<typeof RemoteChannel>, pairing: InstanceType<typeof PairingService>, devices: InstanceType<typeof DeviceList>, identity: InstanceType<typeof IdentityStore>, pushTitles: InstanceType<typeof PushTitles>, presence: ReturnType<typeof createPhonePresence> }} */
+  /** @type {null | { relay: InstanceType<typeof RelayClient>, channel: InstanceType<typeof RemoteChannel>, pairing: InstanceType<typeof PairingService>, devices: InstanceType<typeof DeviceList>, identity: InstanceType<typeof IdentityStore>, pushTitles: InstanceType<typeof PushTitles>, pushCards: InstanceType<typeof PushCardKeys>, presence: ReturnType<typeof createPhonePresence> }} */
   let running = null;
   let starting = false;
   /** @type {string | null} */
@@ -85,6 +87,7 @@ function openRemote({
     if (!r) return;
     r.pairing.cancel();
     r.pushTitles.stop();
+    r.pushCards.stop();
     r.channel.stop();
     r.relay.stop();
     activity.reset();
@@ -166,7 +169,24 @@ function openRemote({
       devices,
       bodyOn: () => live.momoPushBodyOn?.() === true,
     });
-    return { relay, channel, pairing, devices, identity, pushTitles, presence };
+    const pushCards = new PushCardKeys({
+      file: path.join(dir, 'push-cards.key'),
+      safe,
+      fs,
+      channel,
+      devices,
+      enabled: () => isEnabled(LOCK_TRIAGE_FLAG),
+    });
+    return {
+      relay,
+      channel,
+      pairing,
+      devices,
+      identity,
+      pushTitles,
+      pushCards,
+      presence,
+    };
   }
 
   const remote = {
@@ -191,6 +211,10 @@ function openRemote({
     /** One snapshot of the Mac's chats to the relay for a phone's Live Activity while Mobile Remote runs; rejects when it is off or the relay is down. */
     activityUpdate(/** @type {{ pair: string, state: object }} */ req) {
       return running ? running.relay.activityUpdate(req) : Promise.reject(new Error('Mobile Remote is off'));
+    },
+    /** The keys of sealed card pushes (Lock Screen triage); null while off. */
+    get pushCards() {
+      return running?.pushCards ?? null;
     },
     /** Chat titles in push (opt-in; Settings calls setEnabled); null while off. */
     get pushTitles() {
@@ -262,6 +286,9 @@ function openRemote({
       idleMs: () => notifier.idleMs(),
       // MoMo's opt-in push body, asked at each send (momoBackground.cjs sets live.momoPushBody once MoMo is open)
       bodyOf: (chatId) => live.momoPushBody?.(chatId) ?? '',
+      // a Mac chat's card, sealed for a phone that can answer it from the notification (main makes live.lockScreen with the panel)
+      lockCard: (o) => live.lockScreen?.seal(o) ?? null,
+      onNeed: (chatId, cardId) => live.lockScreen?.raised(chatId, cardId),
     });
     notifier.onBanner = bridge.onBanner;
     notifier.onSettled = bridge.cancel;

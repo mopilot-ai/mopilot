@@ -195,7 +195,7 @@ test('missing, binary and oversized files say they cannot be previewed; an unrea
     messages.push(one(r.host, '[role="alert"]').textContent!);
   }
   assert.deepEqual(messages, [
-    'This file can’t be previewed',
+    'This file doesn’t exist',
     'This file can’t be previewed',
     'File is too large to preview',
     'EIO',

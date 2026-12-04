@@ -1,4 +1,5 @@
 // The user's remote machines as main lists them (electron/host/machines.cjs): followed only while Host exists for the account, one read and one subscription shared by every window part that shows them.
+import { readFloors, type Floors } from '../../shared/compat.mjs';
 import { useEffect, useSyncExternalStore } from 'react';
 import { machineModels, type MachineModel } from '../../shared/host/models.mjs';
 import { loginsOf, type HostLogin } from '../../shared/host/agentReadiness.mjs';
@@ -67,6 +68,8 @@ export type HostMachineRow = {
   /** where this Mac reaches the machine ('' for this Mac and a machine added by command) and the app version that built its Host ('' when it names none) */
   address?: string;
   hostVersion?: string;
+  /** the oldest app and phone its Host said it works with (shared/compat.mjs), only from a Host that asks for some */
+  hostFloors?: Floors;
   /** whether the machine's Host starts at boot, before anyone signs in (Keep running after restart; Linux lingering) */
   startsAtBoot: 'yes' | 'no' | 'unknown';
   /** a Mac's FileVault, as its Host last said */
@@ -214,6 +217,7 @@ export function parseMachineList(v: unknown): HostMachineList | null {
       waitingForLogin: WAITS.has(row.waitingForLogin as string) ? (row.waitingForLogin as HostMachineRow['waitingForLogin']) : null,
       address: typeof row.address === 'string' ? row.address : '',
       hostVersion: typeof row.hostVersion === 'string' ? row.hostVersion : '',
+      ...(readFloors(row.hostFloors) && { hostFloors: readFloors(row.hostFloors) }),
       startsAtBoot: oneOf(row.startsAtBoot, ['yes', 'no'], 'unknown'),
       fileVault: oneOf(row.fileVault, ['on', 'off'], 'unknown'),
       platform: oneOf(row.platform, ['darwin', 'linux'], ''),

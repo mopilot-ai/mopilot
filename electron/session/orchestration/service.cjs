@@ -4,11 +4,13 @@
 const { clock } = require('../../platform/ports/clock.cjs');
 const crypto = require('node:crypto');
 const { noteIgnored } = require('../../ignored.cjs');
-const { quoteReport, noteText, wakeText, familyMessageText, WAKE_CAP } = require('../../../shared/sideSessions.mjs');
+const { quoteReport, noteText, familyMessageText, WAKE_CAP } = require('../../../shared/sideSessions.mjs');
 const { DELIVERY_BODY_CHARS } = require('../../../shared/deliveryBody.mjs');
 const { addNote } = require('./journal.cjs');
 const { isDescendant, nameOf, stateWord, resolveMember, rosterFor, familyList, liveParentOf } = require('./family.cjs');
-const { noteDriven, reportersOf, awaitingUser, wakeWord, forgetAwaiting, waitsOnUser } = require('./reportRoute.cjs');
+const { noteDriven, awaitingUser, forgetAwaiting, waitsOnUser } = require('./reportRoute.cjs');
+const { maybeWake } = require('./wake.cjs');
+const { keepWhileDraining } = require('./runningCap.cjs');
 const { deliverToChild, pump } = require('./scheduler.cjs');
 const { forgetDeleted } = require('./forget.cjs');
 const { noteFacts } = require('./childWork.cjs');
@@ -70,6 +72,8 @@ class Orchestrator {
    * @param [o.approveStart] (parentId, {count, continued, signal}) => user's current approval
    * @param [o.notifyOffer] (parentId, title) => system notification for a new-task offer
    * @param [o.remotelyDriven] (chatId) => boolean: the chat is linked to claude.ai (Remote Control), so no wake-up starts it
+   * @param [o.runningCap] () => how many of one chat's linked sessions run at once, or null (runningCap.cjs)
+   * @param [o.watchdog] () => whether stalled linked sessions are told of (watchdog.cjs)
    */
   constructor(o) {
     this.o = { now: () => clock.now(), defer: queueMicrotask, ...o };
@@ -213,6 +217,8 @@ class Orchestrator {
     const stopped = this.stopping.delete(chatId);
     if (this.unavailable) return;
     dropStaleList(this, chatId);
+    // before anything is deferred: its slot is let go again before the queue is pumped (runningCap.cjs)
+    if (!stopped) keepWhileDraining(this, chatId);
     this.o.defer(() => this.pump());
     const parent = this.journal.parent(chatId);
     if (parent) {
@@ -249,6 +255,8 @@ class Orchestrator {
     void cleanupSharedNotes(this, notesRoot);
     // the sessions waiting for it are held; one whose parent it was gets its brief as a top-level chat
     settleDependants(this);
+    // a slot it held is free: what waits for one goes now (runningCap.cjs)
+    this.o.defer(() => this.pump());
   }
 
   /** A chat's harness quit mid-turn (ChatController onCrash). */
@@ -305,53 +313,10 @@ class Orchestrator {
   }
 
   /**
-   * Continue a parent with its waiting notes when all of this holds: a note is from a turn it drove that finished;
-   * it is idle with nothing queued and no start in flight; none of its children is working (one waiting for the user
-   * is named instead); it was not stopped, its last turn was not cut short, and it has had fewer than WAKE_CAP wakes
-   * since the user last wrote; and no wake of it is on its way already.
+   * Continue a parent with its waiting notes once none of its children is working (wake.cjs says all that must hold).
    */
   maybeWake(parentId) {
-    if (this.unavailable) return false;
-    if (this.archiving.has(parentId)) return false;
-    // a chat the user steers from claude.ai is not started on by the app: its notes wait until the link is down
-    if (this.o.remotelyDriven?.(parentId)) return false;
-    const p = this.journal.parent(parentId);
-    if (!p?.notes.some((n) => n.wakes)) return false;
-    if (!this.o.chats.records.has(parentId) || this.archived(parentId)) return false;
-    const s = this.o.controller.state.get(parentId);
-    if (s.turn !== 'idle' || s.queue.length || s.approvals.length || this.starting.get(parentId) || this.waking.has(parentId)) return false;
-    if (this.noting.get(parentId)) return false;
-    // its own children and those it hears from while their parent is archived; a new request to the user still counts as work
-    const children = reportersOf(this, parentId);
-    const words = children.map((id) => wakeWord(this, id));
-    if (words.includes('working') || words.includes('queued')) return false;
-    if (p.wakes >= WAKE_CAP || p.held || p.cutShort) return false;
-    const waiting = children.filter((_, i) => words[i] === 'needs the user').map((id) => nameOf(this.journal, id));
-    const id = crypto.randomUUID();
-    const text = wakeText({
-      notes: p.notes.map((n) => n.body),
-      roster: rosterFor(this.o.controller, this.journal, parentId, this.archived, this.o.notesDirectory),
-      waiting,
-    });
-    const committed = this.safely('record a wake-up', () =>
-      this.journal.change((d) => {
-        d.deliveries[id] = {
-          kind: 'wake',
-          harness: this.o.controller.ref(parentId).kind,
-          chatId: parentId,
-          at: this.o.now(),
-          notes: p.notes.map((n) => ({ childId: n.childId, body: n.body })),
-        };
-        Object.assign(d.parents[parentId], { notes: [], wakes: p.wakes + 1 });
-      }),
-    );
-    if (!committed) return false;
-    this.waking.set(parentId, id);
-    // a wake the harness doesn't take waits first in the parent's queue, so its notes still arrive
-    this.o
-      .send(parentId, { id, sideSession: { id }, text, attachments: [], opts: { human: false } })
-      .catch((error) => noteIgnored('wake a parent chat', error));
-    return true;
+    return maybeWake(this, parentId);
   }
 
   /* -- the family tools --------------------------------------------- */
@@ -403,7 +368,7 @@ class Orchestrator {
         ...answer,
         // a follow-up waiting for a free slot (a queue position) is in the journal's queue, where the user has no row to remove
         ...(sent?.started || sent?.position ? {} : { note: queuedNote(sent?.waitingFor) }),
-        ...(sent?.position ? { queue_position: sent.position } : {}),
+        ...(sent?.position ? { queue_position: sent.position, ...sent.slot } : {}),
         ...(sent?.error ? { error: sent.error } : {}),
       };
     }

@@ -97,6 +97,7 @@ export interface QueuedMessage {
     | 'restartRecovery'
     | 'voiceConversation'
     | 'host'
+    | 'hostQueued'
     | 'hostMoved'
     | 'hostMoving'
     | 'hostRefused'

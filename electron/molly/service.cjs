@@ -15,11 +15,10 @@ const { createRhythms } = require('./rhythms.cjs');
 const { createItemOps } = require('./itemOps.cjs');
 const { createHanded } = require('./handed.cjs');
 const { botSettings } = require('../../shared/molly/settings.mjs');
+const { FIRST, ensureFirstBot } = require('./firstBot.cjs');
 
 /** How often due waits are looked at. */
 const TICK_MS = 30_000;
-/** The first bot every person gets. */
-const FIRST = Object.freeze({ name: 'Molly', purpose: 'Your coding work, delegated.' });
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 
@@ -184,22 +183,10 @@ function createMolly({
     return saved;
   }
 
-  /** The first bot for this person, made once, on an open store. */
-  function ensureFirst(s) {
-    if (s.bots.list().length) return s.bots.list();
-    try {
-      createBot({
-        ...FIRST,
-        harness: savedHarnessKind(prefs()),
-        model: prefs()?.model ?? null,
-        permission: prefs()?.permission || 'default',
-      });
-    } catch (e) {
-      // a named bot that cannot be made leaves an empty list; the page offers another try
-      onError(e);
-    }
-    return s.bots.list();
-  }
+  /** @type {string | undefined} the harness last picked for the first bot (makeFirst): a later try uses it, never the default */
+  let firstHarness;
+  /** The first bot for this person, made once, on an open store (firstBot.cjs). @param {string} [harness] */
+  const ensureFirst = (s, harness = firstHarness) => ensureFirstBot(s, { createBot, prefs, onError }, harness);
 
   /** @param {Record<string, any>} [patch] */
   function updateBot(id, patch = {}) {
@@ -343,6 +330,14 @@ function createMolly({
       error = null;
     },
     createBot,
+    /** Whether the first bot is still to be made: bots are on, the store is open and holds none. */
+    needsFirst: () => sync()?.bots.list().length === 0,
+    /** Makes the first bot on `harness`, unless one was made meanwhile. @param {string} harness */
+    makeFirst(harness) {
+      firstHarness = harness;
+      const s = sync();
+      if (s) ensureFirst(s, harness);
+    },
     updateBot,
     removeBot,
     list: () => need().bots.list(),

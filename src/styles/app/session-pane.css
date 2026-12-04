@@ -21,6 +21,8 @@
 .plan-usage-harness { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
 .plan-usage-harness h4 { margin: 0; font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
 .plan-usage-account { display: flex; flex-direction: column; gap: 6px; }
+/* no avatar here for the meters to line up under */
+.plan-usage .acct-limits { margin: 0; }
 .plan-usage-who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
 .plan-usage-name { min-width: 0; overflow-wrap: anywhere; }
 .plan-usage-plan, .plan-usage-status { font-size: var(--fs-small); color: var(--text-3); }

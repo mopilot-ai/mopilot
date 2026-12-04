@@ -27,7 +27,12 @@ export type SideSessionChild = {
   facts?: SessionFacts | null;
   /** where the user merged its branch from its card */
   merged?: { into: string; commit: string; at: number } | null;
+  /** what it may be stalled on, since when, and whether it still holds a running slot (electron/session/orchestration/watchdog.cjs) */
+  stall?: { kind: SideSessionStall; at: number; slot?: boolean };
 };
+
+/** A repeating call, tool failures in a row, long quiet, or a card left waiting for the user. */
+export type SideSessionStall = 'loop' | 'failures' | 'quiet' | 'card';
 
 /** A session's worktree branch in git (electron/session/orchestration/bringBack.cjs). */
 export type SessionFacts = {
@@ -127,9 +132,13 @@ export type OrchestrationView = {
   wrapUps: Record<string, { recap: string; ask: string | null; actions: { label: string; message: string | null }[] }>;
   /**
    * the sessions made with their brief waiting for others (start_session `after`): the chat ids they wait for, and
-   * which one holds them and how it ended when one failed, was stopped, was lost or is gone
+   * which one holds them and how it ended when one failed, was stopped, was lost or is gone; also those waiting for
+   * usage or, with a brief or a follow-up, for one of their parent's running slots
    */
-  waiting?: Record<string, { after: string[]; held: { by: string; how: SideSessionHeldHow } | null; usage?: { left: number } }>;
+  waiting?: Record<
+    string,
+    { after: string[]; held: { by: string; how: SideSessionHeldHow } | null; usage?: { left: number }; cap?: { running: number } }
+  >;
 };
 
 /** How the session that holds a waiting one ended (electron/session/orchestration/dependants.cjs HELD_HOW). */

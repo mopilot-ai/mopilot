@@ -25,6 +25,7 @@ function pushKindOf(kind, needs) {
  * @param {(pair: string, ref: string, title: string) => string | null} [o.seal] the chat's title sealed for that phone (opt-in); never called for MoMo, whose pushes keep their fixed titles
  * @param {(chatId: string) => string} [o.bodyOf] MoMo's push body for the notice a chat raised (shared/momoNotices.mjs momoPushBody: the user's own routine's name after their opt-in, else ''); asked when the push is sent, so one that waited for the person to leave the Mac is built from the prefs and routine as they are then
  * @param {(pair: string, ref: string, text: string) => string | null} [o.sealBody] that body sealed for that phone; only MoMo's "needs you" is ever asked
+ * @param {(o: { pair: string, ref: string, chatId: string, cardId: string, chatTitle: string }) => string | null} [o.lockCard] the sealed card of a "needs you" for a phone that can answer it from the notification (Lock Screen triage); null sends the push as before
  */
 function createPushRequests({
   pairs,
@@ -32,6 +33,7 @@ function createPushRequests({
   seal = () => null,
   bodyOf = () => '',
   sealBody = () => null,
+  lockCard = () => null,
   getKinds = () => ({}),
   idleMs = () => null,
 }) {
@@ -84,7 +86,8 @@ function createPushRequests({
         // MoMo's card goes as a handle only the phone can match against the cards it has, never its id; a channel's card names the channel the same way
         // (the handle of its id, which a phone that lists its channels recomputes: a phone never knows the chat ids), so a tap opens that channel on that card
         const ref = chatRef(pair, pushKind === 'momoNeedsYou' && channelId ? channelId : chatId);
-        if (pushKind !== 'momoNeedsYou') emit(pair, pushKind, ref, seal(pair, ref, chatTitle));
+        const locked = pushKind === 'needsYou' ? lockCard({ pair, ref, chatId, cardId, chatTitle }) : null;
+        if (pushKind !== 'momoNeedsYou') emit(pair, pushKind, ref, locked ?? seal(pair, ref, chatTitle));
         else emit(pair, pushKind, ref, null, cardId ? chatRef(pair, cardId) : null, momoBody(pair, ref, chatId));
       }
     }

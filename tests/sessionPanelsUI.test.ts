@@ -96,6 +96,8 @@ test('Usage distinguishes context, reported session totals and unavailable cost,
     v.$$('.stub-plan-usage, h3').map((e) => e.className || e.textContent),
     ['stub-plan-usage', 'This chat'],
   );
+  // the figures speak for themselves: no prose around them
+  assert.equal(v.$$('p').length, 0);
   assert.deepEqual(
     v.$$('dd').map((d) => d.textContent),
     ['Not reported', 'Not reported', 'Not reported', 'Not reported'],

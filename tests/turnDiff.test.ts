@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TurnState, ThreadItem } from '../src/store/types.ts';
 
-const { changedFiles, changesScope, lastTurnDiffFiles, turnDiffFiles } = await import('../src/lib/turnDiff.ts');
+const { changedFiles, changesScope, turnDiffFiles, turnDiffReader } = await import('../src/lib/turnDiff.ts');
+/** A one-off read: a fresh reader keeps nothing from an earlier call. */
+const lastTurnDiffFiles = (...args: Parameters<ReturnType<typeof turnDiffReader>>) => turnDiffReader()(...args);
 
 const patch = (path: string, before = 'old', after = 'new') =>
   `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-${before}\n+${after}\n`;
@@ -153,4 +155,101 @@ test('explicit turn links and user-selected scopes retain their scope', () => {
   assert.equal(changesScope({ turnId: 'edit' }), 'turn');
   assert.equal(changesScope({ scope: 'turn' }), 'turn');
   assert.equal(changesScope({ scope: 'branch' }), 'branch');
+});
+
+test('a turn diff reader keeps a turn’s files while its source is unchanged', () => {
+  const reader = turnDiffReader();
+  const first = turn('edit', patch('a.ts'));
+  const files = reader([first], undefined, '/repo');
+  // a streamed frame patches the turn object and the turns array, not the diff
+  const streamed = { ...first, status: 'inProgress' as const, items: [{ n: 1 } as unknown as ThreadItem] };
+  assert.equal(reader([streamed], undefined, '/repo'), files, 'a new turn object with the same diff keeps its files');
+  assert.equal(files[0], reader([streamed], undefined, '/repo')[0]);
+  assert.equal(reader([streamed], 'edit', '/repo'), files, 'an explicit turn reads the same cached files');
+  assert.equal(reader([streamed], 'missing', '/repo').length, 0);
+});
+
+test('a turn diff reader reuses the files that did not change when the diff does', () => {
+  const reader = turnDiffReader();
+  const before = reader([turn('edit', patch('a.ts') + patch('b.ts'))], undefined, '/repo');
+  const after = reader([turn('edit', patch('a.ts', 'old', 'newer') + patch('b.ts'))], undefined, '/repo');
+  assert.notEqual(after, before, 'the changed diff is read');
+  assert.notEqual(after[0], before[0], 'the edited file is drawn again');
+  assert.equal(after[1], before[1], 'the untouched file keeps its object (and its syntax colors)');
+});
+
+test('an item-only turn keeps its files across unrelated streamed items and gains a new file when an edit applies', () => {
+  const reader = turnDiffReader();
+  const editA = edit('a.ts', '@@ -1 +1 @@\n-old\n+new\n');
+  const first = turn('legacy', undefined, [editA]);
+  const files = reader([first], undefined, '/repo');
+  const chatter = { type: 'message', id: 'm', text: 'working' } as unknown as ThreadItem;
+  assert.equal(reader([turn('legacy', undefined, [chatter, editA])], undefined, '/repo'), files);
+  // a completed edit for another file is a new source: a.ts is kept, b.ts joins it
+  const editB = edit('b.ts', '@@ -0,0 +1 @@\n+extra\n');
+  const next = reader([turn('legacy', undefined, [chatter, editA, editB])], undefined, '/repo');
+  assert.deepEqual(
+    next.map((file) => file.path),
+    ['a.ts', 'b.ts'],
+  );
+  assert.equal(next[0], files[0], 'a.ts is untouched');
+});
+
+test('a turn diff reader reads an undone turn as empty and reads it again when it is restored', () => {
+  const reader = turnDiffReader();
+  const applied = turn('edit', patch('a.ts'));
+  assert.deepEqual(
+    reader([applied], undefined, '/repo').map((file) => file.path),
+    ['a.ts'],
+  );
+  assert.deepEqual(reader([{ ...applied, undone: true }], undefined, '/repo'), []);
+  assert.deepEqual(
+    reader([applied], undefined, '/repo').map((file) => file.path),
+    ['a.ts'],
+    'restoring reads it again',
+  );
+});
+
+test('a replaced completed item with the same edit keeps the file it drew', () => {
+  const reader = turnDiffReader();
+  const editA = edit('a.ts', '@@ -1 +1 @@\n-old\n+new\n');
+  const files = reader([turn('legacy', undefined, [editA])], undefined, '/repo');
+  const replaced = edit('a.ts', '@@ -1 +1 @@\n-old\n+new\n');
+  assert.equal(
+    reader([turn('legacy', undefined, [replaced])], undefined, '/repo'),
+    files,
+    'the same edit in a new item keeps the same files',
+  );
+});
+
+test('a turn diff reader forgets a turn that left the history', () => {
+  const reader = turnDiffReader();
+  const first = turn('first', patch('a.ts'));
+  const second = turn('second', patch('b.ts'));
+  const files = reader([first, second], undefined, '/repo');
+  reader([first], undefined, '/repo');
+  const again = reader([first, second], undefined, '/repo');
+  assert.notEqual(again, files, 'the last turn is read again');
+  assert.notEqual(again[0], files[0], 'its old cached objects are gone');
+});
+
+test('a turn diff reader follows the folder and finds the latest turn with files', () => {
+  const reader = turnDiffReader();
+  const edits = turn('legacy', undefined, [edit('/repo/a.ts', patch('a.ts')), edit('/elsewhere/b.ts', patch('b.ts'))]);
+  assert.deepEqual(
+    reader([edits], undefined, '/repo').map((file) => file.path),
+    ['/repo/a.ts'],
+  );
+  assert.deepEqual(
+    reader([edits], undefined, null).map((file) => file.path),
+    ['/repo/a.ts', '/elsewhere/b.ts'],
+  );
+  const empty = turn('newer', '');
+  assert.equal(reader([edits, empty], undefined, '/repo')[0].path, '/repo/a.ts', 'an empty last turn falls back');
+  const undone = { ...turn('undone', patch('undone.ts')), undone: true };
+  assert.deepEqual(
+    reader([edits, undone], undefined, '/repo').map((file) => file.path),
+    ['/repo/a.ts'],
+  );
+  assert.deepEqual(reader([edits, undone], 'undone', '/repo'), []);
 });

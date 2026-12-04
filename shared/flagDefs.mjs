@@ -65,6 +65,24 @@ export const FLAG_DEFS = Object.freeze(
       "the tools a page publishes for agents (WebMCP, #3571 G6): the page API in the built-in browser's pages, and browser_page_tools / browser_page_tool (chrome_* in the user's Chrome) on every harness",
     ),
     {
+      key: 'acp.proxy',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'ACP harness processes start with loopback kept off any proxy and, on macOS with no proxy variable set, the system HTTP and HTTPS proxy and its bypass list (electron/harness/acp/network.cjs)',
+    },
+    {
+      key: 'acp.signInMethods',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'ACP sign-in methods: agents are told this client runs terminal sign-ins, and an `env_var` method asks for its values in MoPilot, kept encrypted and set at every start (electron/harness/acp/envAuth.cjs)',
+    },
+    {
       key: 'chat.replyToMessage',
       default: false,
       owner: 'platform',
@@ -81,6 +99,15 @@ export const FLAG_DEFS = Object.freeze(
       mode: 'toggle',
       description:
         'the fallback order (#6151, Settings → General): a chat whose agent is out of usage, overloaded, signed out, will not start or lost its model goes on along the order the user saved, and goes back once the first choice recovers. Off, only the usage-limit switches run',
+    },
+    {
+      key: 'shared.compat.updateCard',
+      default: false,
+      owner: 'host',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'the compatibility card (#6151, docs/compatibility.md): a machine chat says which side must update when this Mac or the machine’s Host is below a floor the other asks for. Off, only the machine row’s own update lines show',
     },
     {
       key: 'molly',
@@ -368,6 +395,24 @@ export const FLAG_DEFS = Object.freeze(
         'New linked sessions wait while their harness has under a tenth of its usage left, with the reason on their card, and start once it has room (electron/session/orchestration/headroom.cjs)',
     },
     {
+      key: 'sessions.runningCap',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'At most four of the sessions a chat started run at once; the rest wait their turn with the reason on their card (electron/session/orchestration/runningCap.cjs)',
+    },
+    {
+      key: 'sessions.watchdog',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        'A linked session that may have stalled (a repeating call, failures in a row, long quiet, a card left unanswered) says so on its card and to the chat that started it; nothing is stopped or answered (electron/session/orchestration/watchdog.cjs)',
+    },
+    {
       key: 'chat.approvalTarget',
       default: false,
       owner: 'platform',
@@ -392,6 +437,15 @@ export const FLAG_DEFS = Object.freeze(
       mode: 'toggle',
       description:
         'The `mopilot` command line (docs/command-line.md): main listens on a private socket (a named pipe on Windows) for the commands electron/cli/policy.cjs exposes, and Settings → General offers Install command line tool; off, nothing listens and the row is hidden',
+    },
+    {
+      key: 'phone.lockScreenTriage',
+      default: false,
+      owner: 'platform',
+      remove: '2027-06-30',
+      mode: 'toggle',
+      description:
+        "Lock Screen triage of this Mac's chats (#6151): a needs-you push carries a sealed card, the phone may Allow or Deny it from the notification, and Settings > Connections offers the two switches per phone; off, pushes and notifications are as before",
     },
     kill(
       'remote.enabled',

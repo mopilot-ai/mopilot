@@ -8,6 +8,7 @@ const { proc } = require('../../../platform/ports/proc.cjs');
 const { spawnGroup, killTree, endGroup } = require('../../../platform/winbin.cjs');
 const { noteIgnored } = require('../../../ignored.cjs');
 const { StderrTail } = require('../../stderrTail.cjs');
+const { createRedactor } = require('../../acp/redact.cjs');
 
 const START_TIMEOUT_MS = 20_000;
 const KILL_AFTER_MS = 2000;
@@ -32,14 +33,16 @@ class ServeProcess extends EventEmitter {
    * @param {Record<string, string | undefined>} o.env
    * @param {string} o.cwd
    * @param {(command: string, args: string[], options: object) => any} [o.spawnFn] replaces the process (tests)
+   * @param {string[]} [o.secrets] values in its environment that its stderr may not repeat
    */
-  constructor({ command, env, cwd, spawnFn }) {
+  constructor({ command, env, cwd, spawnFn, secrets }) {
     super();
     this.command = command;
     this.env = env;
     this.cwd = cwd;
     this.spawnFn = spawnFn ?? ((c, a, opts) => spawnGroup(proc.spawn, c, a, opts));
     this.stderr = new StderrTail(2000);
+    this.redact = createRedactor(secrets);
     /** @type {any} */
     this.child = null;
     /** @type {{ code: number | null, signal: string | null, error: string | null, stderr: string } | null} */
@@ -78,8 +81,14 @@ class ServeProcess extends EventEmitter {
         const said = this.stderr.text.trim().split('\n').pop();
         reject(new Error(said ? `${why} · ${said}` : why));
       };
+      const heard = (/** @type {string} */ words) => {
+        if (!words) return;
+        this.stderr.push(words);
+        this.emit('stderr', words);
+      };
       const gone = (/** @type {number | null} */ code, /** @type {string | null} */ signal, /** @type {string | null} */ error) => {
         if (this.exited) return;
+        heard(this.redact.end());
         this.exited = { code, signal, error, stderr: this.stderr.text };
         const how = signal ?? (code === null ? null : `code ${code}`);
         fail(error ?? `opencode ended before its server started${how ? ` (${how})` : ''}`);
@@ -95,10 +104,7 @@ class ServeProcess extends EventEmitter {
         clock.clearTimeout(timer);
         resolve({ origin, authorization });
       });
-      child.stderr?.on('data', (/** @type {Buffer} */ d) => {
-        this.stderr.push(d);
-        this.emit('stderr', String(d));
-      });
+      child.stderr?.on('data', (/** @type {Buffer} */ d) => heard(this.redact.push(d)));
       child.on('error', (/** @type {Error} */ e) => gone(null, null, String(e.message)));
       child.on('exit', (/** @type {number | null} */ code, /** @type {string | null} */ signal) => {
         // whatever it started and left running goes with it

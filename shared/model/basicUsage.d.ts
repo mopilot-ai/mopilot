@@ -21,6 +21,8 @@ export interface BasicUsage {
 /** Every basic harness's plan usage: the admitted ones MoPilot can read, and what it last read. */
 export interface BasicUsagePayload {
   readable: string[];
+  /** those whose windows meter only some of their models (opencode's Go plan, Antigravity's groups): shown, never said to be the harness's own limit */
+  partial?: string[];
   usage: Record<string, BasicUsage>;
 }
 

@@ -66,7 +66,7 @@ test('through the mirror of a Host chat: the record of a queued message settles 
   await w.chats.settled(CHAT);
   w.host.fire.patch(CHAT, 1, start('t1'));
   // sent while t1 runs: the Host queues it and records it at once
-  const mine = { id: 'u-key-2', clientId: 'key-2', content: [{ type: 'text', text: 'second' }] };
+  const mine = { id: 'u-key-2', clientId: 'key-2', messageKey: 'key-2', content: [{ type: 'text', text: 'second' }] };
   w.host.fire.patch(CHAT, 2, { t: 'user', turnId: 't2', text: 'second', messageKey: 'key-2', user: mine });
   await w.chats.settled(CHAT);
   assert.deepEqual(settled, [], 'the row stays in the queue while the message waits');
@@ -74,15 +74,15 @@ test('through the mirror of a Host chat: the record of a queued message settles 
   w.host.fire.patch(CHAT, 3, end('t1'));
   w.host.fire.patch(CHAT, 4, ev({ kind: 'turnStart', turnId: 't2', user: mine, cwd: '/srv/work' }));
   await w.chats.settled(CHAT);
-  assert.deepEqual(settled, [[CHAT, 'second', 'key-2']]);
+  assert.deepEqual(settled, [[CHAT, 'second', 'key-2', { unnamed: false, empty: false }]]);
   // a record that follows its turn's start (the next message, sent to an idle chat) settles by its key at once, as before
   w.host.fire.patch(CHAT, 5, end('t2'));
-  const next = { id: 'u-key-3', clientId: 'key-3', content: [{ type: 'text', text: 'third' }] };
+  const next = { id: 'u-key-3', clientId: 'key-3', messageKey: 'key-3', content: [{ type: 'text', text: 'third' }] };
   w.host.fire.patch(CHAT, 6, ev({ kind: 'turnStart', turnId: 't3', user: next, cwd: '/srv/work' }));
   w.host.fire.patch(CHAT, 7, { t: 'user', turnId: 't3', text: 'third', messageKey: 'key-3', user: next });
   await w.chats.settled(CHAT);
   assert.deepEqual(settled.slice(1), [
-    [CHAT, 'third', 'key-3'],
+    [CHAT, 'third', 'key-3', { unnamed: false, empty: false }],
     [CHAT, undefined, 'key-3'],
   ]);
 });

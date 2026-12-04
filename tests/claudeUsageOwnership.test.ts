@@ -274,7 +274,7 @@ test('a row whose reading is another account\'s says how its own last read went,
   const theirs = { windows: [{ label: 'Weekly', usedPercent: 54, resetsAt: 9e9 }], at: 1, fetchState: 'unavailable', fetchError: 'x' };
   const row = claudeAccounts(st, logins() as any, { b: theirs } as any).accounts[1];
   assert.equal(row.left, null);
-  assert.equal(accountStatusText(row).text, 'Usage unavailable');
+  assert.equal(accountStatusText(row).text, 'Usage not available');
 });
 
 test('the refresher names the account on every note: readings, failures and live figures (#1582)', async () => {

@@ -68,7 +68,7 @@ const signedOut = find(
     node.arguments[0]?.value?.includes('signs it in in an embedded terminal'),
 );
 
-for (const failure of [undefined, 'sign-in', 'terminal-login', 'terminal', 'ready', 'arrival']) {
+for (const failure of [undefined, 'sign-in', 'terminal-login', 'run', 'terminal', 'ready', 'arrival']) {
   test(`welcome observes terminal before release and admission; finally releases on ${failure ?? 'success'}`, async () => {
     const order: string[] = [];
     let released = false;
@@ -77,8 +77,8 @@ for (const failure of [undefined, 'sign-in', 'terminal-login', 'terminal', 'read
       getByText: (name: string) => ({ kind: name === 'Connected' ? 'ready' : name }),
       getByRole: (_role: string, { name }: { name: string }) => ({
         click: async () => {
-          const step = name === 'Sign in' ? 'sign-in' : 'terminal-login';
-          assert.ok(name === 'Sign in' || name === 'Sign in in terminal');
+          const step = name === 'Sign in' ? 'sign-in' : name === 'Run' ? 'run' : 'terminal-login';
+          assert.ok(['Sign in', 'Sign in in terminal', 'Run'].includes(name));
           order.push(step);
           if (failure === step) throw error;
         },
@@ -142,7 +142,7 @@ for (const failure of [undefined, 'sign-in', 'terminal-login', 'terminal', 'read
     });
     if (failure) await assert.rejects(result, (caught) => caught === error);
     else await result;
-    const steps = ['hold', 'sign-in', 'terminal-login', 'terminal', 'release', 'ready', 'arrival'];
+    const steps = ['hold', 'sign-in', 'terminal-login', 'run', 'terminal', 'release', 'ready', 'arrival'];
     const expected = failure ? steps.slice(0, steps.indexOf(failure) + 1) : steps;
     assert.deepEqual(order, [...expected, 'release']);
     assert.equal(released, true);

@@ -9,6 +9,7 @@ import { openMachines } from '../../store/chats';
 import { useAuthBoxShown } from '../../session/machineAuthBox';
 import { useFlag } from '../../lib/flags';
 import { HostAwayStrip } from './HostAwayStrip';
+import { UpdateNeededCard } from './UpdateNeededCard';
 
 /** A link that missed its answer less than 90 s ago: the machine is not called offline yet, and the message waits for it. */
 const reconnecting = (row: { linkDroppedAt?: number } | undefined) =>
@@ -51,7 +52,13 @@ export function HostAttentionStrip({ threadId }: { threadId: string }) {
   );
 }
 
-/** The machine's line above the composer: with `host.unattended` the attention strip, with its one action; without it the offline strip it replaces. */
+/** The machine's lines above the composer: an update either side needs (UpdateNeededCard.tsx), then, with `host.unattended`, the attention strip with its one action; without it the offline strip it replaces. */
 export function HostLineStrip({ threadId }: { threadId: string }) {
-  return useFlag('host.unattended') ? <HostAttentionStrip threadId={threadId} /> : <HostAwayStrip threadId={threadId} />;
+  const unattended = useFlag('host.unattended');
+  return (
+    <>
+      <UpdateNeededCard threadId={threadId} />
+      {unattended ? <HostAttentionStrip threadId={threadId} /> : <HostAwayStrip threadId={threadId} />}
+    </>
+  );
 }

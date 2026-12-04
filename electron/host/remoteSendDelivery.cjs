@@ -10,6 +10,13 @@ const MOVED = 'The chat now belongs to another machine.';
 const NO_PLAN = "Plan mode isn't available on a machine yet. Turn it off and send again.";
 const NO_ATTACHMENTS = 'Only images, files, folders and selected text can be attached to a remote machine. Remove the rest and send again.';
 
+/** The action a Host's send receipt names, through the connection's `{ replayed, result }` wrapper. @param {unknown} reply */
+const actionOf = (reply) => {
+  const r = /** @type {any} */ (reply);
+  const result = r && typeof r === 'object' && r.result && typeof r.result === 'object' ? r.result : r;
+  return typeof result?.action === 'string' ? result.action : null;
+};
+
 async function deliverRemote(
   entry,
   owner,
@@ -110,12 +117,14 @@ async function deliverRemote(
       : item;
     const remember = () => projection.remember(chatId, entry.key, text.trim(), named, shown === true);
     const startPending = start?.sideChat && projection.has(chatId, entry.key);
+    /** What the Host said it did with it: started a turn, took it behind one, or steered it in. */
+    let action = 'started';
     try {
       if (start) {
         remember();
         if (start.sideChat) projection.project(chatId);
-        assertTaken(
-          await host.start(
+        action = await host
+          .start(
             chatId,
             {
               text,
@@ -134,8 +143,8 @@ async function deliverRemote(
               ...goal,
             },
             { key: entry.key },
-          ),
-        );
+          )
+          .then((reply) => (assertTaken(reply), actionOf(reply) ?? 'started'));
       } else {
         // A refused mode retains the input; never run it under permissions other than the selected ones.
         if (base) await host.permit({ chatId, value: base });
@@ -163,8 +172,9 @@ async function deliverRemote(
           { key: entry.key },
         );
         assertTaken(reply);
+        action = actionOf(reply) ?? 'started';
         // taken into the turn that is running: nothing starts a turn for it, so its row is retired when that turn ends (a steered message is shown as sent, never as one to send again)
-        if (reply?.action === 'steered') projection.steered?.(chatId, entry.key);
+        if (action === 'steered') projection.steered?.(chatId, entry.key);
       }
     } catch (error) {
       // A later attempt can fail before the Host looks up the original key, so it cannot resolve an existing uncertainty.
@@ -173,7 +183,10 @@ async function deliverRemote(
       if (!start?.sideChat || !uncertain) projection.forget(chatId, entry.key);
       throw error;
     }
-    return true;
+    // a message the Host took behind its running turn is kept until that turn starts (remoteSendProjection.cjs `seen`), with the machine and the
+    // text it was given: a start that names no key of this Mac's (Codex) is tied to it by that text; one the Host took now is acked by the caller
+    if (action === 'queued') outbox.annotate(chatId, entry.key, { hostQueued: true, queuedOn: owner.hostId, sentText: text });
+    return action;
   } catch (error) {
     if (error?.code === 'request_retired') return false;
     throw error;

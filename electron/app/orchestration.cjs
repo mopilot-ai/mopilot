@@ -14,6 +14,8 @@ const { proposalStatus, queuedOverOffers, releaseOffers } = require('../session/
 const { boxed } = require('../session/orchestration/turnBox.cjs');
 const { actOnChild } = require('../session/orchestration/childWork.cjs');
 const { startNow } = require('../session/orchestration/dependants.cjs');
+const { attachWatchdog } = require('../session/orchestration/watchdog.cjs');
+const { RUNNING_CAP } = require('../session/orchestration/runningCap.cjs');
 const { RUNNERS } = require('../session/orchestration/bringBack.cjs');
 const { userWordsOf } = require('../session/userWords.cjs');
 const { attachLimitContinue } = require('./limitContinue.cjs');
@@ -54,6 +56,8 @@ function orchestrationView(data, now = Date.now(), defaultWorktree = (_parentId)
       // what git says its worktree branch did (childWork.cjs), and where the user merged it
       facts: c.facts ?? null,
       merged: c.merged ?? null,
+      // what the watchdog says it may be stalled on (watchdog.cjs)
+      ...(c.stall ? { stall: { kind: c.stall.kind, at: c.stall.at, slot: c.stall.slot === true } } : {}),
     };
   }
   const proposals = {};
@@ -87,7 +91,10 @@ function orchestrationView(data, now = Date.now(), defaultWorktree = (_parentId)
       after: othersOf(w.after, id),
       held: w.held ? { by: w.held.by, how: w.held.how } : null,
       ...(w.usage ? { usage: { left: w.usage.left } } : {}),
+      ...(w.cap ? { cap: { running: w.cap } } : {}),
     };
+  // a session whose follow-up waits for a free slot waits as one not started does (runningCap.cjs)
+  for (const e of data.queue ?? []) if (e.cap) waiting[e.chatId] ??= { after: [], held: null, cap: { running: e.cap } };
   return {
     children,
     deliveries: data.deliveries,
@@ -183,6 +190,9 @@ function createOrchestration({
     quota: (kind) => quotaOf(live.identity?.instances(parseKind(kind)?.family), kind),
     // new sessions wait while their harness is nearly out of usage (session/orchestration/headroom.cjs)
     ...headroomDeps(live, isFlagEnabled, quotaResetOf),
+    // a chat's sessions run a few at a time (runningCap.cjs), and one that may have stalled is told of (watchdog.cjs)
+    runningCap: () => (isFlagEnabled('sessions.runningCap') ? RUNNING_CAP : null),
+    watchdog: () => isFlagEnabled('sessions.watchdog'),
     lacks: harnessLacks(isFlagEnabled),
     childOptions: createChildOptions({ live, prefs }),
     prepareNotes: notes.prepare,
@@ -283,6 +293,8 @@ function createOrchestration({
     'onCrash',
     quietly('note a linked chat whose harness quit', (id) => orchestrator.crashed(id)),
   );
+  // after the orchestrator's own hooks, so a turn's note is written before a stall of that turn is taken back
+  attachWatchdog({ orchestrator, controller, chatDeletion: live.chatDeletion });
   // an offer's card (proposals.cjs): the user's message queued behind the turn takes precedence over it, as one steered
   // in does, and a turn that was stopped, whose harness quit or that ended lets go of its call
   addHook(
@@ -378,7 +390,7 @@ function createOrchestration({
     fallback: { ipcMain, appWindow, userData: path.dirname(file), projectOf },
   });
   // a click on a started session's card: merge its branch here, open a pull request for it, or start one that waits for
-  // usage; the click is the authority
+  // usage or a free slot; the click is the authority
   ipcMain.handle('orchestration:child', (event, id, action) => {
     appWindow(event);
     if (action === 'detach') return orchestrator.detach(String(id));

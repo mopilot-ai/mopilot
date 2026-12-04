@@ -57,7 +57,7 @@ test.describe('admission', () => {
     },
   });
 
-  test('Other harnesses shows each state; the picker lists only admitted ones; a terminal login re-checks', async ({ page }) => {
+  test('Other harnesses shows each state; the picker lists only admitted ones; a terminal login re-checks', async ({ page }, testInfo) => {
     await expect(home(page)).toBeVisible();
     await openOtherHarnesses(page);
     await expect(page.getByRole('heading', { name: 'Other agents' })).toBeVisible();
@@ -86,6 +86,10 @@ test.describe('admission', () => {
     await openOtherHarnesses(page);
     await expect(page.getByRole('heading', { name: 'Other agents' })).toBeVisible();
     await page.getByRole('button', { name: 'Log in in terminal' }).click();
+    // the agent chose the command's arguments: it is shown, and starts only on Run
+    await expect(page.locator('.basic-login-ask code')).toContainText('gemini --login');
+    await page.screenshot({ path: testInfo.outputPath('run-command.png') });
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(state(page, 'gemini')).toHaveText('Ready', { timeout: 20_000 });
   });
 

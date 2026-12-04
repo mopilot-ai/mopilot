@@ -42,16 +42,15 @@
 //   EXT <method> a harness extension request to the client, its answer in the reply
 //   /<name>      a listed command runs: the reply is "ran /<name>"
 //   LATE         after the prompt ends: a tool call and a permission request with no prompt running
-// - session/cancel ends the running prompt with stopReason "cancelled" (profile ignoreCancel: true never does; a
-//   number ignores that many cancels of a prompt first).
-// Every message in and out, and each MCP connection, is appended to $FAKE_ACP_LOG (JSONL); the first
-// line is the argv and the env keys it started with (kind 'argv').
+// - session/cancel ends the running prompt with stopReason "cancelled" (profile ignoreCancel: true never does; a number ignores that many first).
+// Every message in and out, and each MCP connection, is appended to $FAKE_ACP_LOG (JSONL), after a first line with the argv and env keys (kind 'argv').
 import fs from 'node:fs';
 import { RpcError, errorReply } from './acpError.mjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { authMethods, authenticate, authed as isAuthed, terminalLogin } from './fake-acp-signin.mjs';
 import { children, connectHttpMcp, connectMcp, lines, mcpWords } from './fake-acp-mcp.mjs';
+import { answerOwnCommand } from './fake-acp-cli.mjs';
 import { dumpConfig, providerOptions, turnError } from './fake-acp-dsh.mjs';
 import { withoutMomoContext } from '../e2e/fixtures/fake-control-text.mjs';
 import { heldNext, released } from '../e2e/fixtures/fake-turn-details.mjs';
@@ -74,6 +73,7 @@ const PROFILE = (() => {
 const STEP_MS = 10;
 
 await terminalLogin(process.argv);
+answerOwnCommand(PROFILE, process.argv);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function log(entry) {

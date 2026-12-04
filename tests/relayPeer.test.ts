@@ -87,11 +87,15 @@ test('a request on any other path is answered 404 without checking who sent it',
 });
 
 test('the app-server reaches loopback directly, whatever proxy the shell sets', () => {
-  assert.deepEqual(loopbackDirect({ PATH: '/bin' }), { PATH: '/bin', NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost' });
+  assert.deepEqual(loopbackDirect({ PATH: '/bin' }), {
+    PATH: '/bin',
+    NO_PROXY: '127.0.0.1,localhost,::1',
+    no_proxy: '127.0.0.1,localhost,::1',
+  });
   const env = loopbackDirect({ http_proxy: 'http://127.0.0.1:7890', no_proxy: 'corp.example, localhost' });
   assert.equal(env.http_proxy, 'http://127.0.0.1:7890');
-  assert.equal(env.no_proxy, 'corp.example,localhost,127.0.0.1');
-  assert.equal(env.NO_PROXY, 'corp.example,localhost,127.0.0.1');
+  assert.equal(env.no_proxy, 'corp.example,localhost,127.0.0.1,::1');
+  assert.equal(env.NO_PROXY, 'corp.example,localhost,127.0.0.1,::1');
 });
 
 /** A fake execFile: lsof names `peer` for the connection; ps answers from `procs` (pid -> [ppid, comm]). */

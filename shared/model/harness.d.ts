@@ -1,6 +1,7 @@
 // The harness contract main and every window share, as types only: what a harness is, what it can do (its bindings,
 // negotiated features and caps), its models and accounts, and the native CLI and ACP records the windows read.
 import type { SEMANTICS } from '../caps.mjs';
+import type { AcpAuthMethod } from './acpAuthMethod';
 import type { HarnessInstallInfo } from '../harnessInstall.mjs';
 
 export type HarnessKind = HarnessId | `acp:${string}`;
@@ -405,16 +406,7 @@ export interface BasicHarnessStatus extends OffPathFields {
   reason: string | null;
   bin: string | null;
   version: string | null;
-  authMethods: {
-    id: string;
-    name: string;
-    description?: string | null;
-    /** ACP's terminal auth method: 'terminal' runs the harness's own binary with args and env to sign in */
-    type?: string;
-    args?: unknown;
-    env?: unknown;
-    _meta?: { 'terminal-auth'?: { command: string; args?: unknown; label?: string; env?: unknown } } & Record<string, unknown>;
-  }[];
+  authMethods: AcpAuthMethod[];
   /** argv for signing in in a terminal, from its quirks; with `signIn` (its primary auth method) only a fallback */
   login: string[] | null;
   signIn?: { primary: string };

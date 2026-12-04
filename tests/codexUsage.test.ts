@@ -51,7 +51,7 @@ test('95% and 3% remain attached to their accounts through notifications and swi
           [95, 3, null],
         );
         assert.equal(view.active?.left ?? null, active === 'a' || active == null ? 95 : active === 'b' ? 3 : null);
-        assert.equal(accountStatusText(view.accounts[2]).text, 'Usage unknown');
+        assert.equal(accountStatusText(view.accounts[2]).text, 'Usage not available');
       }
 });
 

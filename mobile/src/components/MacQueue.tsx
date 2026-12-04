@@ -1,4 +1,5 @@
 // The messages the Mac holds for a running turn, under the chat as the app's queue shows them: each with Edit (back into the composer) and Cancel, sent when the turn ends.
+import { updateLine } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
 import type { QueuedSend } from '../outbox';
 import { QueuedMessages } from './QueuedMessages';
@@ -74,7 +75,7 @@ export function MacQueue({
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
       // a Mac from before this call answers "Unknown request"
-      fail(/Unknown request/.test(message) ? 'Update MoPilot on your Mac to retry queued messages.' : message);
+      fail(/Unknown request/.test(message) ? updateLine('your Mac', 'retry queued messages') : message);
     }
   }
   /** Takes the message out of the Mac's queue; whether it was still there. */
@@ -93,7 +94,7 @@ export function MacQueue({
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : String(e);
       // a Mac from before this call answers "Unknown request"
-      fail(/Unknown request/.test(message) ? 'Update MoPilot on your Mac to change queued messages.' : message);
+      fail(/Unknown request/.test(message) ? updateLine('your Mac', 'change queued messages') : message);
       return false;
     }
   }

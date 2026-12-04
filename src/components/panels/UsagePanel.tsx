@@ -18,7 +18,6 @@ export function UsagePanel({ threadId }: { threadId: string }) {
       </header>
       <PlanUsage threadId={threadId} />
       <h3>This chat</h3>
-      <p>Reported for the current model session. A change of agent or a new native session starts a separate report.</p>
       <dl className="session-usage">
         <dt>Context used</dt>
         <dd>{reading ? contextTokens(reading.used) : state === 'reading' ? 'Reading…' : 'Not reported'}</dd>
@@ -29,7 +28,6 @@ export function UsagePanel({ threadId }: { threadId: string }) {
         <dt>Cost</dt>
         <dd>{cost ? money(cost) : 'Not reported'}</dd>
       </dl>
-      <p>Token totals and context size measure different things. Cost is shown only when the agent reports it.</p>
     </section>
   );
 }

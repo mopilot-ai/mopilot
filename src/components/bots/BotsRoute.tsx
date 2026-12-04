@@ -1,9 +1,15 @@
-// The Bots page: the bot picked in the sidebar (or the first one), its tabs, the groups of bots, and the first thing a person sees before any bot exists. Every bot's chat lives here rather than in the ordinary chat lists.
+// The Bots page: the bot picked in the sidebar (or the first one), opening on its Home Chat, with its other tabs, the groups of bots, and the first thing a person sees before any bot exists. Every bot's chat lives here rather than in the ordinary chat lists.
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Route } from '../../../shared/model/window';
 import type { MollyBot } from '../../../shared/model/molly';
 import { native } from '../../lib/native';
 import { navigate } from '../../store/panes';
-import { selectedBot, useMollyEnabled, useMollyState } from './useMolly';
+import { Tooltip } from '../ui/Popover';
+import { SquarePen } from '../ui/icons';
+import { useTitleBarSlot } from '../titleBar/titleBarSlot';
+import { mollyCall, selectedBot, useMollyEnabled, useMollyState } from './useMolly';
+import { BotHomeChat } from './BotHomeChat';
 import { BotHome } from './BotHome';
 import { BotChats } from './BotChats';
 import { BotActivity } from './BotActivity';
@@ -13,8 +19,10 @@ import { NewBot } from './NewBot';
 import { GroupList, GroupRoom } from './BotGroups';
 import s from './bots.module.css';
 
+// the route's 'home' tab is the bot's items (named before the Chat tab existed)
 const TABS = [
-  ['home', 'Home'],
+  ['chat', 'Chat'],
+  ['home', 'Items'],
   ['chats', 'Chats'],
   ['activity', 'Activity'],
   ['memory', 'Memory'],
@@ -25,24 +33,41 @@ type Tab = (typeof TABS)[number][0];
 
 function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: string }) {
   const here = (next: Tab) => navigate({ name: 'bots', botId: bot.id, tab: next });
-  return (
-    <div className={s.page}>
-      <header className={s.header}>
-        <span className={s.avatar} aria-hidden="true">
-          {bot.name.slice(0, 1).toUpperCase()}
-        </span>
-        <div>
-          <h1 className={s.title}>{bot.name}</h1>
-          <p className={s.purpose}>{bot.purpose || 'No purpose written yet.'}</p>
-        </div>
-        <div className={s.headerActions}>
-          {bot.paused ? <span className={s.status}>Paused</span> : null}
-          {bot.counts.needs_you ? <span className={s.badge}>{bot.counts.needs_you}</span> : null}
-          <button type="button" className={s.button} onClick={() => here('chats')}>
-            Chats
-          </button>
-        </div>
-      </header>
+  const [opening, setOpening] = useState(false);
+  // a side chat that opens after the person moved to another bot stays in its Chats list rather than pulling them back
+  const shown = useRef(true);
+  useEffect(() => {
+    // set on each mount, so a remount (StrictMode's included) navigates again
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const newChat = async () => {
+    setOpening(true);
+    try {
+      const opened = await mollyCall(() => native.molly.openChat(bot.id, 'side'), 'Could not open a new chat');
+      if (shown.current) navigate({ name: 'bots', botId: bot.id, tab: 'chats', chatId: opened.chatId });
+    } catch {
+      // mollyCall showed why
+    } finally {
+      setOpening(false);
+    }
+  };
+  // one bar with the window's own buttons: in the title band, unless a split pane's chat title holds it
+  const band = useTitleBarSlot();
+  const bar = (
+    <div className={band ? `${s.header} ${s.inBand}` : s.header}>
+      <span className={s.avatar} aria-hidden="true">
+        {bot.name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className={s.identity}>
+        <h1 className={s.title}>{bot.name}</h1>
+        <p className={s.purpose} title={bot.purpose || undefined}>
+          {bot.purpose || 'No purpose written yet.'}
+        </p>
+      </div>
+      {bot.paused ? <span className={s.status}>Paused</span> : null}
       <nav className={s.tabs} aria-label="Bot">
         {TABS.map(([value, label]) => (
           <button type="button" key={value} className={s.tab} aria-selected={tab === value && !chatId} onClick={() => here(value)}>
@@ -51,8 +76,20 @@ function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: strin
           </button>
         ))}
       </nav>
+      <Tooltip label="New chat">
+        <button type="button" className="icon-btn sm" aria-label="New chat" disabled={opening} onClick={() => void newChat()}>
+          <SquarePen size={15} strokeWidth={1.7} />
+        </button>
+      </Tooltip>
+    </div>
+  );
+  return (
+    <div className={s.page}>
+      {band ? createPortal(bar, band) : bar}
       {chatId ? (
         <BotChats bot={bot} chatId={chatId} />
+      ) : tab === 'chat' ? (
+        <BotHomeChat bot={bot} />
       ) : (
         <div className={s.body}>
           {tab === 'home' ? <BotHome bot={bot} /> : null}
@@ -111,5 +148,6 @@ export function BotsRoute({ route }: { route: Route }) {
       </div>
     );
   }
-  return <BotPage bot={bot} tab={route.tab ?? 'home'} chatId={route.chatId} />;
+  // keyed by bot, so a send or New chat still running for one bot never lands on, or holds up, another
+  return <BotPage key={bot.id} bot={bot} tab={route.tab ?? 'chat'} chatId={route.chatId} />;
 }

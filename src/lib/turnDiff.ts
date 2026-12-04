@@ -1,7 +1,7 @@
-// The files a turn changed, from its aggregate diff or its file change items, and the Changes panel's scope.
+// The files a turn changed (from its diff or file change items), a reader keeping them across renders, and the Changes scope.
 
 import type { TurnState } from '../../shared/model/store';
-import { fileChangeToDiff, parseUnifiedDiff, type DiffFile } from './diff';
+import { fileChangeToDiff, parseUnifiedDiff, reuseDiffFiles, type DiffFile } from './diff';
 import { mergeDiffFile } from './diffMerge';
 import { isAbsolutePath, isUnder } from './paths';
 
@@ -35,17 +35,69 @@ export function changedFiles(turn: Pick<TurnState, 'diff' | 'items' | 'undone'>,
   return turn.undone ? [] : turnDiffFiles(turn, cwd);
 }
 
-/** An explicit turn never falls back to an unrelated turn. */
-export function lastTurnDiffFiles(turns: TurnState[], turnId?: string, cwd?: string | null): DiffFile[] {
-  if (turnId) {
-    const turn = turns.find((t) => t.id === turnId);
-    return turn ? changedFiles(turn, cwd) : [];
-  }
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const files = changedFiles(turns[i], cwd);
-    if (files.length) return files;
-  }
-  return [];
+/** One turn's files and the source they were read from: a poll or a streamed frame that leaves the source alone keeps them. */
+type TurnFilesEntry = {
+  diff?: string;
+  undone: boolean;
+  /** The completed fileChange items an item-only turn reads (their own array, compared by item). */
+  items: readonly TurnState['items'][number][];
+  files: DiffFile[];
+};
+
+/** A reader of a chat's turn files that keeps every turn's files across renders until its source changes. */
+export type TurnDiffReader = (turns: TurnState[], turnId?: string, cwd?: string | null) => DiffFile[];
+
+const NO_FILES: DiffFile[] = [];
+
+/** Whether two lists hold the same item objects (the store patches only the items that changed). */
+const sameItems = (a: readonly TurnState['items'][number][], b: readonly TurnState['items'][number][]): boolean =>
+  a.length === b.length && a.every((item, i) => item === b[i]);
+
+/**
+ * Reads the files a turn changed, per turn, keeping the files (and so their rendered syntax colors and any
+ * selected lines) until that turn's source changes: an unrelated streamed item, a new turn object with the
+ * same diff, or a poll of another scope must not re-parse and re-render the diff. A changed source keeps
+ * each file that did not change (reuseDiffFiles), so only the edited file is drawn again.
+ *
+ * An explicit turn never falls back to an unrelated turn; without one, the latest turn still leaving changes is read.
+ * The Changes pane keeps one reader for the pane's life.
+ */
+export function turnDiffReader(): TurnDiffReader {
+  const entries = new Map<string, TurnFilesEntry>();
+  let cachedCwd: string | null = null;
+  const read = (turn: TurnState, cwd: string | null): DiffFile[] => {
+    const items = turn.diff === undefined ? turn.items.filter((item) => item.type === 'fileChange' && item.status === 'completed') : [];
+    const previous = entries.get(turn.id);
+    if (
+      previous &&
+      previous.diff === turn.diff &&
+      previous.undone === !!turn.undone &&
+      (turn.diff !== undefined || sameItems(previous.items, items))
+    )
+      return previous.files;
+    const next = changedFiles(turn, cwd);
+    const files = previous ? reuseDiffFiles(previous.files, next) : next;
+    entries.set(turn.id, { diff: turn.diff, undone: !!turn.undone, items, files });
+    return files;
+  };
+  return (turns, turnId, cwd) => {
+    const folder = cwd ?? null;
+    if (folder !== cachedCwd) {
+      cachedCwd = folder;
+      entries.clear();
+    }
+    const live = new Set(turns.map((turn) => turn.id));
+    for (const id of entries.keys()) if (!live.has(id)) entries.delete(id);
+    if (turnId) {
+      const turn = turns.find((t) => t.id === turnId);
+      return turn ? read(turn, folder) : NO_FILES;
+    }
+    for (let i = turns.length - 1; i >= 0; i--) {
+      const files = read(turns[i], folder);
+      if (files.length) return files;
+    }
+    return NO_FILES;
+  };
 }
 
 /** The ids of a chat's turns, newest first, or the one turn asked for. */

@@ -1,4 +1,5 @@
 // New chat's sign-in parts for a chat on a machine (the chip, the line naming what it will use, and the sheet): where its model access comes from, only when the machine has more than one source; Automatic leaves it to the machine's own order and says what that is now.
+import { updateLine } from '../../../shared/compat.mjs';
 import { BottomSheet } from './BottomSheet';
 import { Group, GroupItem } from './Grouped';
 import { Text } from 'react-native';
@@ -91,7 +92,7 @@ export function CredentialNote({
   if (agent?.state !== 'ready') return null;
   return (
     <Text style={styles.muted}>
-      {(source ? sourceWords(source, machineName) : using) ?? `Update MoPilot on ${machineName} to see what this chat uses.`}
+      {(source ? sourceWords(source, machineName) : using) ?? updateLine(machineName, 'see what this chat uses')}
     </Text>
   );
 }

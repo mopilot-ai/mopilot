@@ -45,7 +45,7 @@ function quickstart(type, o) {
     `- design.json: {"v": 1, "type": "${slides ? 'slides' : 'design'}", "title": "…", "pages": [${slides ? '"slides/01-<name>.html", …' : '"index.html"'}]${slides ? ', "size": {"width": 1920, "height": 1080}' : ''}, "designSystems": [{"path": "…"}]}.`,
     ...ds,
     'Pages load no remote scripts except from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com or esm.sh, and fonts only from Google Fonts; everything else is inline or in the folder.',
-    `Then call ${check} on ${at} and fix what it reports. Tell the user the folder you wrote.`,
+    `Write design.json and the first ${slides ? 'slide' : 'page'} first, then call ${check} on ${at}: it shows the first ${slides ? 'slide' : 'page'} beside the chat, so the user watches it take shape. Call it again when you are done and fix what it reports. Tell the user the folder you wrote.`,
   ].join('\n');
 }
 

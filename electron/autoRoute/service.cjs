@@ -7,7 +7,7 @@ const { autoModeOf, costTierOf, COST_WEIGHT, effortFor, tierModels } = require('
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { saveMeta } = require('../../shared/metaSave.mjs');
 const { settleTier } = require('./sticky.cjs');
-const { decideHarness } = require('./globalPolicy.cjs');
+const { decideHarness, byBilling } = require('./globalPolicy.cjs');
 const { createAcpRestore } = require('./acpRestore.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
@@ -37,7 +37,9 @@ const errorText = (/** @type {any} */ e) => String(e?.message ?? e);
  *   settingsOf(id: string): { model?: string | null, effort?: string | null } | null }} o.settings
  * @param {() => Promise<{ route(input: any): Promise<any> } | null>} o.router the loaded router, or null where it can't run
  * @param {{ score(text: string, candidates: { kind: string, models: string[] }[], weight: number): any[] } | null} [o.scorer]
- * @param {{ kinds(): string[], fit(kind: string): Promise<boolean> } | null} [o.harnesses] the harnesses a chat could move to
+ * @param {{ kinds(): string[], fit(kind: string): Promise<boolean>, billing?(kind: string): string, paid?(): boolean } | null} [o.harnesses]
+ *   the harnesses a chat could move to: whether each can take a turn now, how its login is billed (a billingOf tier), and
+ *   whether automatic switching may move a chat onto pay per use (globalPolicy.cjs byBilling)
  * @param {() => any} o.prefs
  * @param {(chatId: string) => void} o.changed the chat's saved config changed (every window reads it again)
  * @param {() => number} [o.now]
@@ -254,18 +256,25 @@ function createAutoRoute({
     const turns = Number.isInteger(saved.turns) ? saved.turns : 0;
     const m = mem(chatId);
     const wait = deadline(globalTimeoutMs);
-    const candidates = (
+    const fit = (
       await Promise.all(
         [...new Set([current, ...harnesses.kinds()])].map(async (kind) => {
-          const fit = kind === current || (await wait.within(harnesses.fit(kind), false, `check ${kind} for Global Auto`));
-          if (!fit) return null;
+          // the chat's own harness is out only once it is known to be: a check that doesn't answer in time keeps it
+          const ok = await wait.within(harnesses.fit(kind), kind === current, `check ${kind} for Global Auto`);
+          if (!ok) return null;
           const models = await wait.within(modelsOf(chatId, kind), [], `read ${kind}'s models for Global Auto`);
-          return { kind, models: models.map((/** @type {any} */ x) => x.resolved ?? x.id) };
+          const billing = harnesses.billing?.(kind) ?? 'unknown';
+          return { kind, billing, models: models.map((/** @type {any} */ x) => x.resolved ?? x.id) };
         }),
       ).finally(wait.done)
     ).filter((c) => c !== null);
+    const { candidates, leave, nowhere } = byBilling(fit, current, harnesses.paid?.() ?? true);
     const scores = scorer.score(text, candidates, COST_WEIGHT[costTierOf(prefs())]);
+    // a harness HM-Router never measured still takes a turn the chat's own can't, after every measured one
+    if (leave) for (const c of candidates) if (!scores.some((s) => s.kind === c.kind)) scores.push({ kind: c.kind, score: -Infinity });
     const verdict = decideHarness({
+      leave,
+      nowhere,
       turns,
       current,
       scores,

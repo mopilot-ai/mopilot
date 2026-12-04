@@ -18,6 +18,8 @@ mock.module('../src/components/ui/Popover.tsx', {
   namedExports: {
     SubMenu: ({ label, children }: any) => h('div', { role: 'group' }, h('span', null, label), children),
     MenuItem: ({ children, onSelect }: any) => h('button', { type: 'button', onClick: onSelect }, children),
+    // the bot page's header wraps New chat in a tooltip
+    Tooltip: ({ children }: any) => children,
   },
 });
 const linksOpened: string[] = [];
@@ -25,6 +27,7 @@ mock.module('../src/session/open.ts', {
   namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => linksOpened.push(url) },
 });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
+mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 let openThreadImpl: () => Promise<void> = async () => undefined;
 mock.module('../src/store/threads.ts', { namedExports: { openThread: () => openThreadImpl() } });
 mock.module('../src/store/core.ts', {

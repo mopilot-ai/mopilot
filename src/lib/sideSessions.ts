@@ -6,6 +6,7 @@ import { native } from './native';
 import { ignoring } from './ignored';
 import { windowReady } from './windowReady';
 import { pluralize } from './format';
+import { t } from './i18n';
 import { shareDeep } from './structuralShare';
 
 const EMPTY: OrchestrationView = { children: {}, deliveries: {}, proposals: {}, queue: [], plans: {}, wrapUps: {} };
@@ -210,11 +211,29 @@ export function nestedSummary(count: number, counts: NestedCounts, more: boolean
 export function waitingCaption(v: OrchestrationView, chatId: string): string | null {
   const w = v.waiting?.[chatId];
   if (!w) return null;
+  if (w.cap) {
+    // a stalled session holding one of the slots is what the user can act on
+    const parent = v.children[chatId]?.parentId;
+    const stalled = Object.values(v.children).find((c) => c.parentId === parent && !c.detached && c.stall?.slot);
+    return stalled ? t('Waits for {0} (stalled)', [stalled.title]) : t('Waits: {0} running', [w.cap.running]);
+  }
   const name = (id: string) => v.children[id]?.name ?? id;
   if (w.usage) return w.usage.left > 0 ? `Waits for usage: ${w.usage.left}% left` : 'Waits for usage to reset';
   if (!w.held) return `Waits for ${w.after.map(name).join(', ')}`;
   const how = { failed: 'failed', stopped: 'was stopped', lost: 'was lost', gone: 'is gone', cycle: 'waits in a loop' }[w.held.how];
   return `Held: ${name(w.held.by)} ${how}`;
+}
+
+/** What a session's card says while it may be stalled (main's watchdog), or null. */
+export function stallCaption(v: OrchestrationView, chatId: string): string | null {
+  const kind = v.children[chatId]?.stall?.kind;
+  if (!kind) return null;
+  return {
+    loop: t('Stalled: same step 6 times'),
+    failures: t('Stalled: 5 tool failures in a row'),
+    quiet: t('Stalled: no progress for 1 h'),
+    card: t('Waiting for you for 2 h'),
+  }[kind];
 }
 
 /** Tests: forget what was read. */

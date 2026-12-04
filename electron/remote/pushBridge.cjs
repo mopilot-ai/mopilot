@@ -9,10 +9,12 @@ const { chatRef } = require('../../shared/remote/ref.mjs');
  * @param {() => Record<string, boolean>} [o.getKinds] prefs.notifyKinds
  * @param {() => number | null} [o.idleMs] ms since the Mac's last input
  * @param {(chatId: string) => boolean} [o.hostPushes] true when the chat's Host sends its own approval pushes to a phone (see hostSendsPush): the Mac then sends none for it, so the phone gets one notification, not two; banners on the Mac stay
- * @param {() => ({ devices: { list(): { pairId: string }[] } | null, pushTitles?: { seal(pair: string, ref: string, title: string): string | null, sealBody(pair: string, ref: string, text: string): string | null } | null, pushRequest(req: { pair: string, kind: string, ref: string, sealed?: string, card?: string, sealedBody?: string }): Promise<string> }) | null | undefined} o.remote the live Mobile Remote (live.remote)
+ * @param {() => ({ devices: { list(): { pairId: string }[] } | null, pushTitles?: { enabled?: boolean, seal(pair: string, ref: string, title: string): string | null, sealBody(pair: string, ref: string, text: string): string | null } | null, pushRequest(req: { pair: string, kind: string, ref: string, sealed?: string, card?: string, sealedBody?: string }): Promise<string> }) | null | undefined} o.remote the live Mobile Remote (live.remote)
  * @param {(chatId: string) => string} [o.bodyOf] MoMo's push body for a notice the chat raised ('' for none; electron/app/momoBackground.cjs)
+ * @param {(chatId: string, cardId: string | undefined) => void} [o.onNeed] a card started waiting, before any push for it
+ * @param {(o: { pairId: string, ref: string, chatId: string, cardId: string, chatTitle: string, titles: boolean }) => string | null} [o.lockCard] the sealed card of a Mac chat's "needs you" (electron/app/lockScreen.cjs); it takes the sealed title's place for a phone that can open it
  */
-function createPushBridge({ remote, getKinds, idleMs, bodyOf, hostPushes = () => false }) {
+function createPushBridge({ remote, getKinds, idleMs, bodyOf, lockCard, onNeed, hostPushes = () => false }) {
   const pairs = () =>
     [
       ...new Set(
@@ -27,6 +29,21 @@ function createPushBridge({ remote, getKinds, idleMs, bodyOf, hostPushes = () =>
     idleMs,
     seal: (pair, ref, title) => remote()?.pushTitles?.seal(pair, ref, title) ?? null,
     bodyOf,
+    lockCard: ({ pair, ...card }) => {
+      try {
+        return (
+          lockCard?.({
+            pairId: pair,
+            ...card,
+            titles: remote()?.pushTitles?.enabled === true,
+          }) ?? null
+        );
+      } catch (error) {
+        // the push goes with its fixed title rather than not at all
+        noteIgnored('seal a card into a push', error);
+        return null;
+      }
+    },
     sealBody: (pair, ref, text) => remote()?.pushTitles?.sealBody(pair, ref, text) ?? null,
     sink: (req) => {
       remote()
@@ -41,6 +58,13 @@ function createPushBridge({ remote, getKinds, idleMs, bodyOf, hostPushes = () =>
   return {
     ...requests,
     onBanner(/** @type {any} */ banner) {
+      if (banner?.needs) {
+        try {
+          onNeed?.(banner.chatId, banner.cardId);
+        } catch (error) {
+          noteIgnored('note when a card started waiting', error);
+        }
+      }
       if (needsFromHost(banner)) return requests.cancel(banner.chatId);
       return requests.onBanner(banner);
     },

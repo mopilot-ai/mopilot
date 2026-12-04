@@ -107,14 +107,27 @@ mock.module('../../../src/lib/highlight.ts', {
     langFromPath: (p: string) => (({ ts: 'typescript', py: 'python', md: 'markdown' }) as any)[p.split('.').pop()!] ?? 'text',
   },
 });
+let nextFileId = 0;
+const fileIds = new WeakMap<object, number>();
+const fileId = (file: object) => {
+  let id = fileIds.get(file);
+  if (id === undefined) fileIds.set(file, (id = ++nextFileId));
+  return id;
+};
 mock.module('../../../src/components/diff/DiffView.tsx', {
   namedExports: {
     parseUnifiedDiff,
-    // the notes (review findings) render inside, each marked with the line it goes under
+    // the notes (review findings) render inside, each marked with the line it goes under; data-file-id keeps
+    // the file object's identity visible to a test (a re-read file is drawn again)
     InlineDiff: ({ file, cwd, bare, notes = [], commenting }: any) =>
-      h('div', { 'data-inline': file.path, 'data-cwd': cwd, 'data-bare': String(bare) }, noteNodes(notes), commentButton(commenting)),
+      h(
+        'div',
+        { 'data-inline': file.path, 'data-file-id': fileId(file), 'data-cwd': cwd, 'data-bare': String(bare) },
+        noteNodes(notes),
+        commentButton(commenting),
+      ),
     SplitDiff: ({ file, notes = [], commenting }: any) =>
-      h('div', { 'data-split': file.path }, noteNodes(notes), commentButton(commenting)),
+      h('div', { 'data-split': file.path, 'data-file-id': fileId(file) }, noteNodes(notes), commentButton(commenting)),
   },
 });
 const { DiffPanel, LangIcon } = await import('../../../src/components/panels/DiffPanel.tsx');

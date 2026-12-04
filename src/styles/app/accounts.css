@@ -136,10 +136,32 @@
   gap: 16px;
   margin: 12px 0 0 40px;
 }
+.acct-limit {
+  min-width: 0;
+}
 .acct-limit .limit-meta {
+  gap: 8px;
   margin: 0 0 6px;
 }
+.acct-limit .limit-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.acct-limit .limit-name.grouped {
+  display: flex;
+}
+.acct-limit .limit-name-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.acct-limit .limit-name-tail {
+  flex: none;
+}
 .acct-limit .limit-left {
+  flex: none;
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }

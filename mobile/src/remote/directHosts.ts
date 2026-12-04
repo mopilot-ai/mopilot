@@ -126,6 +126,13 @@ export function createDirectHosts(o: {
       // the app was away (or just started): frames sent to a followed chat meanwhile may have been missed, so each is read again
       for (const r of phones.records() as { machineId: string }[]) kit.chats.sessionEnded(r.machineId);
     },
+    /** What a machine's Host says of its version and the oldest phone it works with (shared/compat.mjs); rejects when it cannot be asked. @param machineId */
+    async compat(machineId: string): Promise<{ name: string; version: unknown; floors: unknown }> {
+      const session = await phones.session(machineId);
+      const status = (await session.status()) as { appVersion?: unknown; floors?: unknown };
+      const name = (phones.records() as { machineId: string; name?: string }[]).find((r) => r.machineId === machineId)?.name;
+      return { name: name || 'that machine', version: status.appVersion, floors: status.floors };
+    },
     /** A machine's session ended: its chats are read again from it when it next answers. */
     sessionEnded: ended,
     subscribe(fn: () => void) {

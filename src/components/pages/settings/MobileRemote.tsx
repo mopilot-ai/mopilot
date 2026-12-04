@@ -1,5 +1,5 @@
 // Settings → Connections → Control this Mac: the first-run card, the one opt-in and the paired phones; adding a device opens the one pairing dialog.
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { native } from '../../../lib/native';
 import { imeComposing } from '../../../lib/focus';
 import { noteIgnored, userError } from '../../../lib/ignored';
@@ -16,6 +16,12 @@ import { Group, Row, Toggle } from './Controls';
 import { phoneLine } from './phoneSeen';
 import { REFUSAL_TEXT } from '../../../../shared/remote/relayRefusal.mjs';
 import { phoneSummary } from '../../../../shared/phoneConnections.mjs';
+
+/** The two Lock Screen switches under a phone's row (behind phone.lockScreenTriage), both off until turned on. Their titles leave the name to that row, so a phone is named once; each switch's label names it. */
+const LOCK_ROWS = [
+  { key: 'pushDetails', title: 'Notification details on this phone', desc: 'Sealed on this Mac. Apple sees only “A chat needs you”.' },
+  { key: 'lockAllow', title: 'Allow from Lock Screen', desc: 'Safe commands and ordinary edits only. Anything else opens MoPilot.' },
+] as const;
 
 /**
  * Control this Mac: the one switch and the one list of devices that may control it. The phones are here; `extra` is more rows of the same list (the ChatGPT devices of Codex's Remote Control)
@@ -46,6 +52,7 @@ export function MobileRemote({
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const codePair = useFlag('host.codePair');
+  const lockTriage = useFlag('phone.lockScreenTriage');
   const [asking, setAsking] = useState<{ title: string; lines: string[]; action: string; run: () => void } | null>(null);
   const revision = useRef(0);
   const mounted = useRef(false);
@@ -220,94 +227,112 @@ export function MobileRemote({
         {phones &&
           state.enabled &&
           state.devices.map((device) => (
-            <Row
-              key={device.id}
-              title={
-                editing === device.id ? (
-                  <input
-                    className="text-input slim"
-                    aria-label={`Name for ${device.name}`}
-                    autoFocus
-                    maxLength={60}
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (imeComposing(e)) return;
-                      if (e.key === 'Enter' && draft.trim()) void saveName(device);
-                      if (e.key === 'Escape') {
-                        // this field's Escape, not the Settings page's
-                        e.stopPropagation();
-                        setEditing(null);
-                      }
-                    }}
-                  />
-                ) : (
-                  device.name
-                )
-              }
-              desc={
-                device.retired ? (
-                  'Disconnected. Revoke its access to take it off this Mac.'
-                ) : (
-                  <span title={device.lastSeenAt === null ? undefined : new Date(device.lastSeenAt).toLocaleString()}>
-                    {phoneLine(device, Date.now())}
-                  </span>
-                )
-              }
-            >
-              {!device.retired && editing === device.id && (
-                <>
-                  <button type="button" className="btn-pill soft" onClick={() => setEditing(null)}>
-                    Cancel
-                  </button>
-                  <button type="button" className="btn-pill" disabled={!draft.trim()} onClick={() => saveName(device)}>
-                    Save
-                  </button>
-                </>
-              )}
-              {!device.retired && editing !== device.id && (
-                <>
-                  <button
-                    type="button"
-                    className="btn-pill soft"
-                    onClick={() => {
-                      setDraft(device.name);
-                      setEditing(device.id);
-                    }}
-                  >
-                    Rename
-                  </button>
-                  <span className="settings-row-desc">Terminal and screen</span>
-                  <Toggle
-                    label={`Terminal and screen for ${device.name}`}
-                    on={device.mirrors}
-                    onChange={() =>
-                      action(async () => {
-                        if (!(await native.remoteSettings.setMirrors(device.id, device.pairId, !device.mirrors))) throw new Error(stale);
-                      })
-                    }
-                  />
-                </>
-              )}
-              <button
-                type="button"
-                className="btn-pill danger"
-                aria-label={`Revoke access for ${device.name}`}
-                onClick={() =>
-                  setAsking({
-                    title: `Revoke access for ${device.name}?`,
-                    lines: ['It is disconnected now, and it must be paired again to control this Mac.'],
-                    action: 'Revoke access',
-                    run: () =>
-                      void action(async () => {
-                        if (!(await native.remoteSettings.revoke(device.id, device.pairId))) throw new Error(stale);
-                      }),
-                  })
+            <Fragment key={device.id}>
+              <Row
+                title={
+                  editing === device.id ? (
+                    <input
+                      className="text-input slim"
+                      aria-label={`Name for ${device.name}`}
+                      autoFocus
+                      maxLength={60}
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (imeComposing(e)) return;
+                        if (e.key === 'Enter' && draft.trim()) void saveName(device);
+                        if (e.key === 'Escape') {
+                          // this field's Escape, not the Settings page's
+                          e.stopPropagation();
+                          setEditing(null);
+                        }
+                      }}
+                    />
+                  ) : (
+                    device.name
+                  )
+                }
+                desc={
+                  device.retired ? (
+                    'Disconnected. Revoke its access to take it off this Mac.'
+                  ) : (
+                    <span title={device.lastSeenAt === null ? undefined : new Date(device.lastSeenAt).toLocaleString()}>
+                      {phoneLine(device, Date.now())}
+                    </span>
+                  )
                 }
               >
-                Revoke access
-              </button>
-            </Row>
+                {!device.retired && editing === device.id && (
+                  <>
+                    <button type="button" className="btn-pill soft" onClick={() => setEditing(null)}>
+                      Cancel
+                    </button>
+                    <button type="button" className="btn-pill" disabled={!draft.trim()} onClick={() => saveName(device)}>
+                      Save
+                    </button>
+                  </>
+                )}
+                {!device.retired && editing !== device.id && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-pill soft"
+                      onClick={() => {
+                        setDraft(device.name);
+                        setEditing(device.id);
+                      }}
+                    >
+                      Rename
+                    </button>
+                    <span className="settings-row-desc">Terminal and screen</span>
+                    <Toggle
+                      label={`Terminal and screen for ${device.name}`}
+                      on={device.mirrors}
+                      onChange={() =>
+                        action(async () => {
+                          if (!(await native.remoteSettings.setMirrors(device.id, device.pairId, !device.mirrors))) throw new Error(stale);
+                        })
+                      }
+                    />
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="btn-pill danger"
+                  aria-label={`Revoke access for ${device.name}`}
+                  onClick={() =>
+                    setAsking({
+                      title: `Revoke access for ${device.name}?`,
+                      lines: ['It is disconnected now, and it must be paired again to control this Mac.'],
+                      action: 'Revoke access',
+                      run: () =>
+                        void action(async () => {
+                          if (!(await native.remoteSettings.revoke(device.id, device.pairId))) throw new Error(stale);
+                        }),
+                    })
+                  }
+                >
+                  Revoke access
+                </button>
+              </Row>
+              {lockTriage && !device.retired && (
+                <>
+                  {LOCK_ROWS.map((row) => (
+                    <Row key={row.key} title={row.title} desc={row.desc}>
+                      <Toggle
+                        label={`${row.title} for ${device.name}`}
+                        on={device[row.key] === true}
+                        onChange={(on) =>
+                          action(async () => {
+                            if (!(await native.remoteSettings.setLockScreen(device.id, device.pairId, row.key, on))) throw new Error(stale);
+                          })
+                        }
+                      />
+                    </Row>
+                  ))}
+                </>
+              )}
+            </Fragment>
           ))}
         {extra}
         {asking && (

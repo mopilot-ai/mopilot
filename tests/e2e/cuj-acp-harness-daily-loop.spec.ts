@@ -72,6 +72,7 @@ test('sign in, switch from Claude Code, approve, a command, a MoPilot tool, then
   await openSettingsSection(page, 'other-harnesses');
   await expect(page.locator('[data-harness-status="kimi"]')).toHaveText('Sign in to Kimi Code first', { timeout: 20_000 });
   await page.getByRole('button', { name: 'Log in in terminal' }).click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(kimiState(page)).toHaveText('Ready', { timeout: 20_000 });
   await page.locator('.side-row', { hasText: 'Back to app' }).click();
 

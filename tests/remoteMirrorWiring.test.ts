@@ -176,9 +176,27 @@ test('Settings turns mirrors on per device, shows the switch, and refuses odd in
   assert.equal((await shown()).mirrors, true, 'odd input changed nothing');
   assert.equal(await api.setMirrors(d.id, d.pairId, false), true);
   assert.equal((await shown()).mirrors, false);
+  // the Lock Screen switches (#6151): both off until the Mac turns them on
+  assert.deepEqual([(await shown()).pushDetails, (await shown()).lockAllow], [false, false]);
+  assert.equal(await api.setLockScreen(d.id, d.pairId, 'pushDetails', true), true);
+  assert.equal(await api.setLockScreen(d.id, d.pairId, 'lockAllow', true), true);
+  assert.deepEqual([(await shown()).pushDetails, (await shown()).lockAllow], [true, true]);
+  assert.equal(await api.setLockScreen(d.id, d.pairId, 'lockAllow', false), true);
+  for (const odd of [
+    [d.id, 'stale-pair', 'lockAllow', true],
+    [d.id, d.pairId, 'mirrors', true],
+    [d.id, d.pairId, 'lockAllow', 'yes'],
+    ['', d.pairId, 'lockAllow', true],
+    [d.id, '', 'lockAllow', true],
+    [7, d.pairId, 'lockAllow', true],
+  ] as any[])
+    assert.equal(await (api.setLockScreen as any)(...odd), false, JSON.stringify(odd));
+  assert.deepEqual([(await shown()).mirrors, (await shown()).lockAllow], [false, false]);
   live.remote.devices = null;
+  assert.equal(await api.setLockScreen(d.id, d.pairId, 'lockAllow', true), false, 'no device list, no switch');
   assert.equal(await api.setMirrors(d.id, d.pairId, true), false, 'no device list, no switch');
   live.remote.devices = r.devices;
   flag = false;
   assert.equal(await api.setMirrors(d.id, d.pairId, true), false, 'hidden when Mobile Remote is not available');
+  assert.equal(await api.setLockScreen(d.id, d.pairId, 'lockAllow', true), false, 'hidden when Mobile Remote is not available');
 });

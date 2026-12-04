@@ -10,6 +10,7 @@ export function InstallSignIn({ h }: { h: BasicHarness }) {
       {v.waiting && <SignInWaiting text={SIGNIN_WAITING} onCancel={() => cancelBasicSignIn(h.id)} />}
       {!v.waiting && !v.loginTerm && v.methods && v.signInButtons(true)}
       {v.loginTerm}
+      {v.savedKey}
     </div>
   );
 }

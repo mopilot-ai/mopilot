@@ -361,7 +361,7 @@ export type Route =
   | { name: 'cloud'; id: string }
   | { name: 'native'; machineId: string; chatId: string; title?: string } // a session started outside MoPilot (hosts.nativeSessions)
   | { name: 'momo'; tab?: 'chat' | 'tasks' | 'memory' | 'notes' | 'rules'; chatId?: string }
-  | { name: 'bots'; botId?: string; tab?: 'home' | 'chats' | 'activity' | 'memory' | 'settings'; chatId?: string; groupId?: string };
+  | { name: 'bots'; botId?: string; tab?: import('./molly').MollyTab; chatId?: string; groupId?: string };
 /** A split pane: one chat, its column weight, and the agent chat that opened it until the user arranges it. */
 export interface SplitPane {
   chatId: string;

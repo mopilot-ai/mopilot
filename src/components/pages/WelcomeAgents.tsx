@@ -14,6 +14,9 @@ import type { Presence } from '../../session/harness/installable';
 import { HARNESS_LABEL } from '../../harness/types';
 import { SIGNIN_WAITING, TURNED_OFF, UNSUPPORTED, cancelBasicSignIn, recheckBasic, type BasicHarness } from '../../session/harness/acp';
 import { basicKind, featuredFirst } from '../../lib/welcome';
+import { KeySignInForm } from '../harness/basic/KeySignInForm';
+import { LoginConfirm } from '../harness/basic/LoginConfirm';
+import { SavedKeyNote } from '../harness/basic/SavedKeyNote';
 import { SignInChoices } from '../harness/basic/SignInChoices';
 import { signInName } from '../../harness/signInCopy';
 import { useSignIn } from '../harness/basic/useSignIn';
@@ -180,6 +183,8 @@ export function BasicRow({ b, vendor, appFound = false }: { b: BasicHarness; ven
               )}
             </div>
           )}
+          {s.keyFor ? <KeySignInForm h={b} methodId={s.keyFor} close={s.closeKey} /> : <SavedKeyNote h={b} />}
+          {s.asked && <LoginConfirm asked={s.asked} run={s.run} cancel={s.dismiss} />}
           {login && (
             <div className="basic-login-term">
               <TermView

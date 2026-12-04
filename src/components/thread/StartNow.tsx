@@ -1,4 +1,4 @@
-// "Start now" under the card of a linked session waiting for its harness's usage (flag sessions.headroomHold): the user's click starts it, and it doesn't wait for usage again.
+// "Start now" under the card of a linked session waiting for its harness's usage (flag sessions.headroomHold) or for one of its parent's running slots (sessions.runningCap): the user's click starts it, and it doesn't wait for either again.
 import { useState } from 'react';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';

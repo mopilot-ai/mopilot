@@ -257,6 +257,56 @@ for (const Component of [DiffLines, InlineDiff]) {
   });
 }
 
+for (const Component of [DiffLines, InlineDiff]) {
+  test(`${Component.name} keeps a file’s colors while a new revision is tokenized`, async () => {
+    colourAll();
+    const v = await render(h(Component, { file: file('/repo/same.ts', '@@ -1,3 +1,3 @@\n keep\n-old\n+new') }));
+    await settle();
+    assert.ok(v.$$('span[style]').some((span) => span.style.color === '#abc'));
+    let release!: (tokens: [string, string][][]) => void;
+    impl['hl:tokenizeLines'] = () =>
+      new Promise((r) => {
+        release = r;
+      });
+    // the same file, edited: unchanged lines keep their colors until the new revision's arrive, and the
+    // changed line shows its new text (never the old revision's tokens) while those colors are pending
+    await v.rerender(h(Component, { file: file('/repo/same.ts', '@@ -1,3 +1,3 @@\n keep\n-old\n+newer') }));
+    assert.ok(text(v.$('.diff-lines, .idiff')).includes('newer'));
+    assert.ok(v.$$('span[style]').some((span) => span.style.color === '#abc'));
+    assert.ok(!v.$$('span[style]').some((span) => span.textContent === 'new' || span.textContent === 'newer'));
+    await settle(() => release([[['keep', '#f00']], [['old', '#f00']], [['newer', '#f00']]]));
+    assert.ok(v.$$('span[style]').some((span) => span.style.color === '#f00'));
+    // a failed pass for the next revision drops the kept colors instead of leaving some lines colored
+    let fail!: (error: Error) => void;
+    impl['hl:tokenizeLines'] = () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      });
+    await v.rerender(h(Component, { file: file('/repo/same.ts', '@@ -1,3 +1,3 @@\n keep\n-old\n+newest') }));
+    assert.ok(v.$$('span[style]').some((span) => span.style.color === '#f00'));
+    await settle(() => fail(new Error('tokenizer failed')));
+    assert.ok(!v.$$('span[style]').some((span) => span.style.color === '#f00'));
+    assert.ok(text(v.$('.diff-lines, .idiff')).includes('newest'));
+    // a failure that lands after the view is gone changes nothing
+    await v.rerender(h(Component, { file: file('/repo/same.ts', '@@ -1,3 +1,3 @@\n keep\n-old\n+last') }));
+    await v.unmount();
+    await settle(() => fail(new Error('late failure')));
+  });
+
+  test(`${Component.name} colors CRLF lines, whose tokens omit the trailing carriage return`, async () => {
+    // like Shiki, the stand-in splits on \r?\n, so no token carries the line's \r
+    impl['hl:tokenizeLines'] = async (code: string) => code.split(/\r?\n/).map((t) => [[t, '#c0c']]);
+    const v = await render(h(Component, { file: file('/repo/crlf.ts', '@@ -1,2 +1,2 @@\n keep\r\n-old\r\n+new\r') }));
+    await settle();
+    const colored = v
+      .$$('span[style]')
+      .filter((span) => span.style.color === '#c0c')
+      .map((span) => span.textContent?.replace(/\r$/, ''));
+    assert.ok(colored.includes('keep') && colored.includes('new'), `colored: ${JSON.stringify(colored)}`);
+    await v.unmount();
+  });
+}
+
 test('inline diff copies missing-newline markers without adding rendered rows', async () => {
   const f = file('/repo/x.txt', '@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n');
   const v = await render(h(InlineDiff, { file: f, cwd: '/repo' }));

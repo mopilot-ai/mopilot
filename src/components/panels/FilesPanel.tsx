@@ -97,6 +97,7 @@ export function FilesPanel({ cwd }: { cwd: string }) {
               endLine={ws.span.endLine}
               seq={ws.seq}
               onReveal={() => revealInFileTree(cwd, ws.active!)}
+              onGone={() => closeWorkspaceFile(cwd, ws.active!)}
             />
           ) : (
             <div className="files-empty">Show the file tree to pick a file.</div>
