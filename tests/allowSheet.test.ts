@@ -1,4 +1,4 @@
-// The Allow sheet and Add › Computer on Control this Mac (AllowSheet.tsx, ComputerCodePane.tsx, AddDeviceDialog.tsx, behind host.codePair): this Mac's code and each step in words; the sheet only with a name and a safety number (it fails closed), the name as the other device's own claim, the one grant sentence, the time left; Allow through the system prompt; Don't allow, Escape and the end of the wait close it for that offer and Escape leaves the dialog under it; a failed new code never leaves the old one shown.
+// The Allow sheet and Add › Computer on Control this Mac (AllowSheet.tsx, ComputerCodePane.tsx, and the dialog's Phone and Computer switch in ConnectPhone.tsx, behind host.codePair): this Mac's code and each step in words; the sheet only with a name and a safety number (it fails closed), the name as the other device's own claim, the one grant sentence, the time left; Allow through the system prompt; Don't allow, Escape and the end of the wait close it for that offer and Escape leaves the dialog under it; a failed new code never leaves the old one shown.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, resetCtl, responses, calls, render, click, button, text, act } from './support/settings-harness.ts';
@@ -9,7 +9,8 @@ await import('../src/lib/native/codePair.ts');
 const { createElement: h } = await import('react');
 const { AllowSheet, GRANT_TEXT, WEAK_KEY_TEXT } = await import('../src/components/pages/settings/AllowSheet.tsx');
 const { ComputerCodePane } = await import('../src/components/pages/settings/ComputerCodePane.tsx');
-const { AddDeviceDialog } = await import('../src/components/pages/settings/AddDeviceDialog.tsx');
+const { ConnectPhoneDialog } = await import('../src/components/pages/settings/ConnectPhone.tsx');
+const { openAddDevice, closeConnectPhone, isConnectPhoneOpen } = await import('../src/lib/phoneEntry.ts');
 
 let push: (e: unknown) => void = () => undefined;
 beforeEach(() => {
@@ -198,15 +199,45 @@ test('Set up says a prompt already open and a key the Host and this Mac no longe
   }
 });
 
-test('Add a device: Phone shows the phone code dialog, Computer shows this Mac’s code', async (t) => {
-  let phone = 0;
-  let closed = 0;
-  const view = await render(h(AddDeviceDialog, { onPhone: () => void phone++, onClose: () => void closed++ }));
+test('Add a device: one dialog; the phone code is made only on the Phone side, and Computer shows this Mac’s code', async (t) => {
+  let cancelled = 0;
+  responses['remoteSettings.state'] = () => ({
+    visible: true,
+    signedIn: true,
+    enabled: true,
+    running: true,
+    locked: false,
+    account: '',
+    devices: [],
+    pairing: null,
+  });
+  responses['remoteSettings.begin'] = () => true;
+  responses['remoteSettings.cancel'] = () => Promise.resolve(++cancelled);
+  const view = await render(h(ConnectPhoneDialog));
   t.after(() => view.unmount());
-  await click(button(view.host, 'Show the code'));
-  assert.deepEqual([phone, closed], [1, 1]);
-  await click(button(view.host, 'Computer'));
-  await waitFor(() => code(view.host), 'this Mac’s code');
+  await act(async () => openAddDevice());
+  await waitFor(() => text(document.body).includes('Add a device') && button(document.body, 'Computer'), 'the one dialog');
+  assert.equal(code(document.body), null);
+  await click(button(document.body, 'Computer'));
+  await waitFor(() => code(document.body), 'this Mac’s code');
+  assert.equal(cancelled, 1, 'leaving the Phone side ends its pairing');
+  await click(button(document.body, 'Phone'));
+  await waitFor(() => !code(document.body), 'back on the phone side');
+  await act(async () => closeConnectPhone());
+  assert.equal(isConnectPhoneOpen(), false);
+});
+
+test('a refusal with no code on show offers Try again, which makes the code', async (t) => {
+  let tries = 0;
+  responses['codePair.status'] = () => ({ approval: { available: true }, connections: true, offers: [] });
+  responses['codePair.offer'] = () =>
+    ++tries === 1 ? { error: { code: 'host_unreachable' } } : { offerId: 'o', code: 'ABCD-EFGH', expiresAt: Date.now() + 60_000 };
+  responses['codePair.cancel'] = () => true;
+  const view = await render(h(ComputerCodePane));
+  t.after(() => view.unmount());
+  await waitFor(() => button(view.host, 'Try again'), 'Try again');
+  await click(button(view.host, 'Try again'));
+  await waitFor(() => code(view.host), 'the code');
 });
 
 test('a quote in the name cannot end the quotation; Escape during the system prompt is not a Don’t allow; Tab stays in the sheet', async (t) => {

@@ -20,6 +20,7 @@ import { RouteNotice } from '../RouteNotice';
 import { OPTIONAL_NOTE, useBasicHarness } from './useBasicHarness';
 import { ProviderConnect } from './ProviderConnect';
 import { DefaultModel } from './DefaultModel';
+import { ADOPTABLE, TerminalChats } from './TerminalChats';
 import { useBasicUsage } from '../../../session/harness/basicUsage';
 import { LimitMeters } from '../../accounts/meters';
 import { basicAccountView } from '../../../harness/accountView';
@@ -98,6 +99,7 @@ export function BasicHarnessPage({ h }: { h: BasicHarness }) {
               {planRow}
             </Group>
           )}
+          {h.state === 'admitted' && ADOPTABLE.has(h.id) && <TerminalChats harness={h.id} />}
           <Group title="Defaults">
             <RouteNotice harness={kind} label={h.label} variant="card" />
             <DefaultModel h={h} />

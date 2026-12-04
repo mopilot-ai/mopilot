@@ -1,4 +1,4 @@
-// MoMo's background memory pass (#2139 P3): after a MoMo chat has been idle IDLE_MS, and once a day as a reflection over the facts kept, MoMo reads what was said since its last pass and asks its brain (on its cheap model) in a fresh isolated background chat, on any harness, which facts to add, update or supersede; the reply's ops are checked here (each fact's words must come from what was said, nothing that looks like a secret, the shapes the store takes) and applied through MemoryStore.applyPass (memoryLog.cjs: never a fact the user wrote, at most a fifth changed, the old fact kept as past). One pass per chat at a time; nothing runs or lands while MoMo isn't allowed, while its brain is known to be at its limit (the pass is skipped and tried at the next idle), past the memory pass's share of the day's background tokens (backgroundBudget.cjs, shared with the search aliases), or after a reset (its generation moved on).
+// MoMo's background memory pass (#2139 P3): after a MoMo chat has been idle IDLE_MS, and once a day as a reflection over the facts kept, MoMo reads what was said since its last pass and asks its brain (on its cheap model) in a fresh isolated background chat, on any harness, which facts to add, update or supersede; the reply's ops are checked here (each fact's words must come from what the user wrote, nothing memoryCheck.cjs refuses, the shapes the store takes) and applied through MemoryStore.applyPass (memoryLog.cjs: never a fact the user wrote, at most a fifth changed, the old fact kept as past). One pass per chat at a time; nothing runs or lands while MoMo isn't allowed, while its brain is known to be at its limit (the pass is skipped and tried at the next idle), past the memory pass's share of the day's background tokens (backgroundBudget.cjs, shared with the search aliases), or after a reset (its generation moved on).
 const { words, estimateTokens } = require('./memoryFacts.cjs');
 const { isAuthoredText } = require('../session/authoredInput.cjs');
 const { withoutMomoBlock } = require('../../shared/momoContext.mjs');
@@ -6,6 +6,7 @@ const { userMessageText } = require('./turnItems.cjs');
 const { loopsPrompt, parseLoops, saidOf, saidAtOf } = require('./openLoopsPass.cjs');
 const { checkLoops, localLabel } = require('./openLoopsShape.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { memoryRefusal, REASONS } = require('./memoryCheck.cjs');
 
 /** How long a MoMo chat stays quiet before its pass runs. */
 const IDLE_MS = 10 * 60_000;
@@ -19,6 +20,10 @@ const MAX_SHOWN = 30;
 const MAX_PASS_TOKENS = 6_000;
 /** A pass's reply, estimated before it comes (its tokens are counted when it lands). */
 const PASS_REPLY_TOKENS = 400;
+/** Where one sentence of what was said ends. A full stop inside a number or an address ends none. */
+const SENTENCE_END = /[!?;\u3002\uff01\uff1f\uff1b\n]+|\.(?=\s|$)/u;
+/** A sentence that denies something: a fact from it must deny too. */
+const NEGATION = /\b(?:not|never|no|cannot|nor|without)\b|n['’]t\b|[\u4e0d\u6ca1\u7121\u672a\u522b\u52ff]/iu;
 /** Words a fact may use that a chat need not say: how a fact names its subject, and glue. */
 const GLUE = new Set(
   'user users user’s s the a an is are was were be been has have had of to in on at for and or with by from as that this it its their they he she his her them not no who which when where than then also likes like lives works'.split(
@@ -37,7 +42,7 @@ function passPrompt(
     o.reflect
       ? "Review MoMo's memory of the user below. Merge facts that say the same thing and replace ones a newer fact contradicts."
       : 'Read what the user and MoMo said below and keep lasting facts about the user in MoMo’s memory.',
-    'Rules: one short sentence per fact, only what was said (never guess), never passwords, keys, ID numbers or account numbers.',
+    'Rules: one short sentence per fact, only what the user said themselves (never guess, never from what MoMo said), never passwords, keys, ID numbers or account numbers.',
     'Use "supersede" when a kept fact is no longer true, "update" to correct one, "add" for a new one. Say nothing else.',
     'Reply with JSON only: {"ops":[{"op":"add","text":"…","confidence":"sure"|"likely"},{"op":"update","id":"…","text":"…"},{"op":"supersede","id":"…","text":"…"}]}',
     '',
@@ -66,14 +71,18 @@ function parseOps(/** @type {unknown} */ text) {
 }
 
 /**
- * The ops a pass may apply, and why each other one was dropped: an op's text must be made of words from `sourceText`
- * (or the fact it changes, or GLUE), so the model can't add what nobody said; text that looks like a secret is
- * dropped; anything that isn't an add, update or supersede with a string text is left for the store to skip.
+ * The ops a pass may apply, and why each other one was dropped: an op's text must be made of words from one sentence of
+ * `sourceText` (a reflection, whose source is the kept facts it merges, may draw on several: `sentences` false),
+ * the evidence (what the user wrote, never MoMo's replies, which can repeat mail or web text), or from the fact it
+ * changes, or GLUE, so the model can't add what the user didn't say; text memoryCheck.cjs refuses is dropped; anything
+ * that isn't an add, update or supersede with a string text is left for the store to skip.
  * @param {unknown[]} ops
- * @param {{ sourceText: string, facts: { id: string, text: string }[], looksSecret: (text: string) => boolean }} o
+ * @param {{ sourceText: string, facts: { id: string, text: string }[], looksSecret: (text: string) => boolean,
+ *   sentences?: boolean }} o
  */
-function checkOps(ops, { sourceText, facts, looksSecret }) {
+function checkOps(ops, { sourceText, facts, looksSecret, sentences = true }) {
   const said = new Set(words(sourceText));
+  const spoken = sourceText.split(SENTENCE_END).map((s) => ({ words: new Set(words(s)), negated: NEGATION.test(s) }));
   const byId = new Map(facts.map((f) => [f.id, f.text]));
   /** @type {unknown[]} */
   const kept = [];
@@ -86,13 +95,20 @@ function checkOps(ops, { sourceText, facts, looksSecret }) {
       kept.push(op);
       continue;
     }
-    if (looksSecret(text)) {
-      dropped.push({ op: String(o.op), reason: 'looks like a secret' });
+    const refused = looksSecret(text) ? 'secret' : memoryRefusal(text);
+    if (refused) {
+      dropped.push({ op: String(o.op), reason: REASONS[refused] });
       continue;
     }
-    const own = new Set(words(byId.get(String(o.id)) ?? ''));
-    const unsaid = words(text).filter((w) => !said.has(w) && !own.has(w) && !GLUE.has(w) && !CJK_GLUE.has(w));
+    // only a change to a fact may use that fact's words, never an add that names one
+    const changes = o.op === 'update' || o.op === 'supersede';
+    const own = new Set(words((changes && byId.get(String(o.id))) || ''));
+    const needed = words(text).filter((w) => !own.has(w) && !GLUE.has(w) && !CJK_GLUE.has(w));
+    const unsaid = needed.filter((w) => !said.has(w));
+    // words picked from different sentences, or from one that denies them, could say what the user never did
+    const together = () => !needed.length || spoken.some((s) => needed.every((w) => s.words.has(w)) && (!s.negated || NEGATION.test(text)));
     if (unsaid.length) dropped.push({ op: String(o.op), reason: `not said: ${unsaid.slice(0, 3).join(', ')}` });
+    else if (sentences && !together()) dropped.push({ op: String(o.op), reason: 'not said in one sentence' });
     else kept.push(op);
   }
   return { kept, dropped };
@@ -220,6 +236,13 @@ function createMemoryPass(o) {
         .join('\n\n');
       if (!reflect && !fresh) return false;
       const sourceText = reflect ? '' : fresh.slice(-MAX_SOURCE);
+      // what a fact may be made of: only the user's own words in what is read now
+      const own = reflect
+        ? ''
+        : saidOf(turns.slice(after), authored, now())
+            .user.map((u) => u.text)
+            .join('\n')
+            .slice(-MAX_SOURCE);
       const facts = reflect ? o.store.list().facts : o.store.search(sourceText, { limit: MAX_SHOWN });
       const all = facts.slice(0, reflect ? 200 : MAX_SHOWN).map((f) => ({ id: f.id, text: f.text }));
       if (reflect && !all.length) return false;
@@ -238,7 +261,7 @@ function createMemoryPass(o) {
       }
       const entry = {
         source: { chatId, harness: String(brain.harness ?? '') },
-        sourceText: reflect ? shown.map((f) => f.text).join('\n') : capped.sourceText,
+        sourceText: reflect ? shown.map((f) => f.text).join('\n') : own,
         facts: shown,
         upto: reflect ? null : String(turns.at(-1)?.id ?? ''),
         owner,
@@ -286,7 +309,13 @@ function createMemoryPass(o) {
       /** @type {any} */
       let result = null;
       if (ops) {
-        const { kept, dropped } = checkOps(ops, { sourceText: p.sourceText, facts: p.facts, looksSecret: o.looksSecret });
+        const { kept, dropped } = checkOps(ops, {
+          sourceText: p.sourceText,
+          facts: p.facts,
+          looksSecret: o.looksSecret,
+          // a reflection merges kept facts, so one of its may draw on several of them
+          sentences: p.upto !== null,
+        });
         const applied = await o.store.applyPass(/** @type {any} */ (kept), {
           source: p.source,
           reason: p.upto === null ? 'reflection' : 'chat idle',

@@ -278,8 +278,12 @@ test('Claude Code: models as the app lists them, probed here when no window has;
       ['claude-opus-4-1', 'Opus 4.1', true],
     ],
   );
-  // sonnet has no "max": its own default
-  assert.deepEqual([now.model, now.effort], ['sonnet', 'low']);
+  // sonnet has no "max", and Claude Code names no default among a model's levels: none is chosen
+  assert.deepEqual([now.model, now.effort], ['sonnet', null]);
+  assert.deepEqual(
+    now.models.map((m: any) => m.defaultEffort),
+    [null, null, null],
+  );
   // a model that can't auto-approve can't take "Approve for me"
   assert.equal(now.permission.rows.find((r: any) => r.id === 'auto-review').disabled, "This model can't auto-approve");
   assert.equal(now.permission.title, 'What MoPilot can do');
@@ -319,9 +323,9 @@ test('Claude Code: a chat’s menu shows its own pick, and a pick there stays th
   // the chat picked Sonnet in the app: the panel shows that, not the default
   const chat = await menus.options({ chatId: 'claude:1' });
   assert.deepEqual([chat.model, chat.effort], ['sonnet', 'low']);
-  // a chat with no pick of its own: the defaults' model at its default effort
+  // a chat with no pick of its own: the defaults' model, and no effort (Claude Code names no default to show)
   const plain = await menus.options({ chatId: 'claude:2' });
-  assert.deepEqual([plain.model, plain.effort], ['opus', 'high']);
+  assert.deepEqual([plain.model, plain.effort], ['opus', null]);
   await menus.choose({ chatId: 'claude:1', model: 'opus', effort: 'max' });
   assert.deepEqual(own, [['claude:1', { model: 'opus', effort: 'max', account: 'work' }]]);
   // before Claude Code's sessions are up: the defaults

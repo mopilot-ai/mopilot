@@ -25,7 +25,8 @@ import { MomoEntry, type MomoFocus } from './screens/momoPhone/MomoEntry';
 import { useMomoAccess } from './momo/useMomoAccess';
 import type { MomoCache } from './momo/cache';
 import type { PagedChatCache } from './remote/pageCache';
-import { NewChat } from './screens/NewChat';
+import { NewChatRoute } from './screens/NewChatRoute';
+import { useAskedNewChat } from './useAskedNewChat';
 import { Starting } from './screens/Starting';
 import { Review } from './screens/Review';
 import { Scheduled } from './screens/Scheduled';
@@ -83,7 +84,7 @@ export function MobileApp({
   const [drafts] = useState(createDraftStore);
   const { invite, host } = usePhoneInvite(runtime, state.user?.id);
   const [creatingFor, setCreatingFor] = useState<string | undefined>(); // the account that opened New chat: another account starts at the home list
-  const creating = creatingFor !== undefined && creatingFor === state.user?.id;
+  const { creating, asked, ask: askNewChat } = useAskedNewChat(creatingFor, state.user?.id);
   const landing = useLanding(creating, () => setCreatingFor(state.user?.id)); // a computer this phone just paired lands on its new-chat page, keyboard up
   // it waits for the answer: an uninvited account has nothing to scan
   const [pairing, setPairing] = usePairingSheet(state, invite === 'invited' || invite === 'unknown', landing.arrive);
@@ -276,8 +277,8 @@ export function MobileApp({
   const nav: NavState = {
     momo: momoOpen,
     settings: settingsOpen,
-    newChat: creating && !!media && state.phase === 'online',
-    starting: starting?.id,
+    newChat: creating && (asked || (!!media && state.phase === 'online')),
+    starting: media && state.phase === 'online' ? starting?.id : undefined,
     scheduled: scheduled && state.phase === 'online',
     answer: reviewId && chats && state.phase === 'online' ? reviewId : null,
     chat: chat && (state.phase === 'online' || waiting) ? chat : null,
@@ -313,7 +314,7 @@ export function MobileApp({
       setSettings(true);
     },
     computers: () => setSettings(true),
-    createChat: setCreatingFor,
+    createChat: (id: string) => (askNewChat(id), setCreatingFor(id)),
     away: () => awayNewChat?.(),
     pair: () => setPairing(true),
     signOut: () => void run(leave),
@@ -388,13 +389,12 @@ export function MobileApp({
       );
     if (route.kind === 'newChat')
       return (
-        <NewChat
-          key={state.generation}
-          runtime={runtime}
-          media={media!}
-          back={() => setCreatingFor(undefined)}
+        <NewChatRoute
+          {...{ state, runtime, media, busy, error, run, focus: landing.focus }}
           drafts={drafts.of(newChatKey)}
-          focus={landing.focus}
+          close={() => setCreatingFor(undefined)}
+          pair={() => setPairing(true)}
+          computers={() => setSettings(true)}
           sending={(text, startId, pictures) => setStarting(text !== null && startId ? { id: startId, text, pictures } : null)}
           open={(id, sent) => {
             drafts.of(newChatKey).set('');

@@ -266,6 +266,28 @@ test("a list that cannot hold the reader's place adds nothing above it", async (
   await t.done();
 });
 
+test('a chat that is still laying out after its opening asks for nothing above, however near the top a no-finger report says the view is (#6044)', async () => {
+  quick({ rows: 0 });
+  const { request, calls } = rig(() => page(100, 10));
+  const t = await mount(request, thread(5000));
+  const before = calls.length;
+  let revealed = 0;
+  let opening = true;
+  await act(async () => t.out.api.grab());
+  await act(async () =>
+    t.out.api.scrolled(thread(5000), near, { hidden: 40, reveal: () => revealed++, holds: true, opening: () => opening }),
+  );
+  assert.equal(revealed, 0, 'no reveal while the opening is held');
+  assert.equal(calls.length, before, 'and no page asked for');
+  opening = false;
+  await act(async () =>
+    t.out.api.scrolled(thread(5000), near, { hidden: 40, reveal: () => revealed++, holds: true, opening: () => opening }),
+  );
+  await act(async () => t.out.api.release());
+  assert.equal(revealed, 1, 'once the layout is still it is the ordinary rule');
+  await t.done();
+});
+
 test('a Host chat, whose history is read whole, is asked once and the fill ends there', async () => {
   quick();
   const { request, calls } = rig(() => ({ chatId: 'c', rows: [], more: false, omitted: false }));

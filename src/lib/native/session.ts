@@ -26,6 +26,9 @@ declare module '../native' {
         item: { id?: string; text: string; attachments: Attachment[]; opts: QueuedOptions; followUp?: string; retryAtRevision?: number },
       ): Promise<SendReceipt>;
       removeQueued(chatId: string, qid: string): Promise<boolean>;
+      /** put it before `beforeId` (null: last); false when it can't (gone, or the chat runs on a machine) */
+      moveQueued(chatId: string, qid: string, beforeId: string | null): Promise<boolean>;
+      pauseQueue(chatId: string, paused: boolean): Promise<boolean>;
       sendNow(
         chatId: string,
         qid: string,
@@ -42,6 +45,8 @@ declare module '../native' {
       claudeHandover(chatId: string, on: boolean): Promise<void>;
       /** a goal button on a Claude chat; main pauses, resumes or clears it (electron/harness/claude/adapter.cjs) */
       claudeGoal(chatId: string, action: 'pause' | 'resume' | 'extend' | 'clear', human?: boolean): Promise<void>;
+      /** a goal button or /goal subcommand on an ACP chat; main manages the goal loop (electron/harness/acp/goals.cjs) */
+      acpGoal(chatId: string, action: 'pause' | 'resume' | 'extend' | 'edit' | 'clear', arg?: string): Promise<boolean | void>;
       /** Stop on a Claude chat: its goal is paused when active, then the turn is interrupted; `turnId`: only that turn */
       claudeStop(chatId: string, turnId?: string): Promise<true | 'retired' | void>;
       /** The chat was cleared (/clear): main ends the per-chat processes it can resume later (a Claude chat's idle CLI). */
@@ -69,7 +74,8 @@ declare module '../native' {
       /** this window is open: events about a message it sent come back to it */
       ready(): void;
       /** a new chat on a basic harness: the summary the harness the chat is on writes */
-      handoffNote(chatId: string, targetLabel: string): Promise<{ text: string } | { error: string }>;
+      handoffNote(chatId: string, targetLabel: string, keep?: number): Promise<{ text: string } | { error: string }>;
+      branchNative(chatId: string, keep: number | null): Promise<{ key: string } | { note: true } | { error: string }>;
       /** the switch sheet's lines: the surfaces whose controller a switch to `harness` would change (electron/session/controllerPlan.cjs) */
       controllerChanges(chatId: string, harness: string): Promise<string[]>;
     };

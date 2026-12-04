@@ -138,6 +138,7 @@ test('where the Host’s own sentence is the only specific word it is used, with
   assert.equal(words('unavailable').line, "mopilot-mini can't do that.");
   assert.equal(words('mode_unavailable', { message: 'It refused' }).line, "Codex on mopilot-mini can't change to that mode: It refused");
   assert.equal(words('mode_unavailable').line, "Codex on mopilot-mini can't change to that mode: it refused");
+  assert.equal(words('no_session').line, 'Codex on mopilot-mini has no open session for this chat yet. Send a message first.');
 });
 
 test('folders and storage: the Host says which, the machine is named, and Retry only where the person can make it right and the same message then goes', () => {

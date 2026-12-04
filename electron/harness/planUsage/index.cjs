@@ -225,6 +225,11 @@ class BasicUsageService {
     return { left: notice ? 0 : left, limited: true, ...(until ? { limitedUntil: until } : {}) };
   }
 
+  /** When harness `id`'s plan was last read (ms), or null: not read yet. @param {string} id */
+  readAt(id) {
+    return this.entries.get(id)?.at || null;
+  }
+
   /** Read on the background schedule until stopped. */
   start() {
     this.stop();

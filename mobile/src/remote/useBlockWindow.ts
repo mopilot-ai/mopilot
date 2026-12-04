@@ -2,6 +2,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Block } from '../presentation/toolRuns';
 import { perf } from '../perfLog';
+import { FOLLOW_ROWS } from '../presentation/follow';
 
 /** How many blocks are mounted when a chat opens, and how many more one reveal adds. */
 export const WINDOW = 120;
@@ -53,15 +54,31 @@ export function windowStart(
 }
 
 /**
+ * The saved blocks a chat that is still waiting for the Mac draws: the newest rows the Mac's first answer will hold (FOLLOW_ROWS). A run of steps at the tail is kept whole, so the rows drawn can overshoot FOLLOW_ROWS by the steps of that run. Drawing the whole saved page and
+ * then the Mac's shorter snapshot shrank the content under the view (17833 to 9008 points on a 300-row chat), and the native view's own deceleration took the list off the end (#6044).
+ */
+export function firstPaint(blocks: readonly Block[]): Block[] {
+  const kept = blocks.filter((b) => b.type === 'run' || !b.row.optimistic);
+  let rows = 0;
+  let at = kept.length;
+  while (at > 0 && rows < FOLLOW_ROWS) rows += kept[--at].type === 'run' ? (kept[at] as Extract<Block, { type: 'run' }>).steps.length : 1;
+  return kept.slice(at);
+}
+
+/**
  * `reset` changes when another chat is opened: the window starts again at its end. `hold`: the blocks are the rows the chat last showed, drawn
  * whole before the Mac answers. When the Mac's rows replace them the window starts at the first saved row they still have (a row the Mac no
  * longer has, a re-keyed one or a send that was waiting is walked past), so no row a reader may be looking at falls out of the list; only when
- * none is there does it start at the newest. It holds once per chat: a chat that has shown the Mac's rows is never drawn from its saved ones again.
+ * none is there does it start at the newest. `trim`: the Mac is awake, so only the newest FOLLOW_ROWS saved rows are drawn first (see {@link firstPaint}); asleep, all of them are. It holds once per chat: a chat that has shown the Mac's rows is never drawn from its saved ones again.
  */
-export function useBlockWindow(blocks: Block[], reset: string, hold = false) {
+export function useBlockWindow(blocks: Block[], reset: string, hold = false, trim = false) {
   const anchor = useRef<string | null>(null);
   const saved = useRef<string[]>([]);
   const live = useRef(false);
+  // the chat was drawn whole while the Mac was away: it is not cut down when the Mac wakes (the rows shown stay)
+  const whole = useRef(false);
+  // how many times saved rows have been replaced by the Mac's: the screen re-arms the opening hold at each (#6044)
+  const swaps = useRef(0);
   // the blocks the window was last worked out from (kept as they are: their keys are read only when the first block shown is gone): where a window whose first block is gone starts instead
   const before = useRef<readonly Block[]>([]);
   const seen = useRef(reset);
@@ -71,12 +88,16 @@ export function useBlockWindow(blocks: Block[], reset: string, hold = false) {
     anchor.current = null;
     saved.current = [];
     live.current = false;
+    whole.current = false;
+    swaps.current = 0;
     before.current = [];
   }
   const holding = hold && !live.current;
+  if (holding && !trim) whole.current = true;
+  const cut = trim && !whole.current;
   if (holding) {
     // a send still waiting for the computer is not one of the rows the Mac will have
-    saved.current = blocks.filter((b) => b.type === 'run' || !b.row.optimistic).map(blockKey);
+    saved.current = (cut ? firstPaint(blocks) : blocks.filter((b) => b.type === 'run' || !b.row.optimistic)).map(blockKey);
   } else {
     if (saved.current.length) {
       const have = new Set(blocks.map(blockKey));
@@ -86,10 +107,19 @@ export function useBlockWindow(blocks: Block[], reset: string, hold = false) {
       const at = first === null ? -1 : blocks.findIndex((b) => blockKey(b) === first);
       anchor.current = at >= 0 && at < blocks.length - WINDOW ? first : null;
       saved.current = [];
+      swaps.current += 1;
     }
     live.current = true;
   }
-  const start = holding ? { from: 0, anchor: saved.current[0] ?? null } : windowStart(blocks, anchor.current, WINDOW, before.current);
+  const start = holding
+    ? {
+        from: Math.max(
+          0,
+          blocks.findIndex((b) => blockKey(b) === saved.current[0]),
+        ),
+        anchor: saved.current[0] ?? null,
+      }
+    : windowStart(blocks, anchor.current, WINDOW, before.current);
   anchor.current = start.anchor;
   before.current = blocks;
   const from = start.from;
@@ -101,5 +131,5 @@ export function useBlockWindow(blocks: Block[], reset: string, hold = false) {
     perf.event('scroll-reveal');
     setRevealed((n) => n + 1);
   }, [blocks, from]);
-  return { shown: from === 0 ? blocks : blocks.slice(from), hidden: from, reveal };
+  return { shown: from === 0 ? blocks : blocks.slice(from), hidden: from, reveal, swaps: swaps.current };
 }

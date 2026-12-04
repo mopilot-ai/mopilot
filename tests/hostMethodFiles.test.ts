@@ -99,7 +99,14 @@ test('the Host finds its own folder: the relay handlers are there, and refuse wh
   ])
     assert.ok(found.includes(m), m);
   assert.ok(found.every((m) => typeof handlers[m] === 'function'));
-  assert.deepEqual(Object.keys(effects).sort(), ['chat.goal', 'chat.login', 'chat.rename', 'chat.switch']);
+  assert.deepEqual(Object.keys(effects).sort(), [
+    'chat.goal',
+    'chat.login',
+    'chat.rename',
+    'chat.setConfigOption',
+    'chat.setMode',
+    'chat.switch',
+  ]);
   assert.throws(() => handlers['host.relayStatus']({}), /cannot be reached through a relay/);
   const relay = { enroll: (p: any) => ['enroll', p], forget: (p: any) => ['forget', p], status: () => 'status' };
   const served = loadHandlers({ relay }).handlers;

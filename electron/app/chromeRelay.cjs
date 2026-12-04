@@ -38,6 +38,7 @@ const { syncExternalInstall, externalFile, profileFolders } = require('../capabi
 const { servedChromeKind, chromeToolsOn, codexChromeOn } = require('../capabilities/browser/chromeControl.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { chromeBrowserTabs } = require('../capabilities/browser/chromeHost.cjs');
+const { downloadsDirOf } = require('../capabilities/browser/chromeDownloadSave.cjs');
 const { registerChromeTools } = require('../capabilities/browser/chromeTools.cjs');
 const { chromeScreenshots } = require('../capabilities/browser/chromeScreenshots.cjs');
 const { ScreenshotShelf } = require('../capabilities/browser/hostScreenshots.cjs');
@@ -256,15 +257,15 @@ function chromeName(pairing) {
 }
 
 /**
- * The chat's folders as the chrome_* tools name them: its upload folder, and no downloads folder, since the user's
- * Chrome saves downloads where it always does, never in the chat's folder (#1570).
+ * The chat's folders as the chrome_* tools name them: its upload folder, and its downloads folder only where MoPilot
+ * saves the agent's downloads there (`saves`: its own extension); else Chrome saves where it always does (#1570).
  * @param {((chatId: string) => { uploads: string, downloads: string | null } | null) | null | undefined} folders
  */
-const chromeFolders = (folders) =>
+const chromeFolders = (folders, saves = false) =>
   folders
     ? (chatId) => {
         const f = folders(chatId);
-        return f && { uploads: f.uploads, downloads: null };
+        return f && { uploads: f.uploads, downloads: saves ? f.downloads : null };
       }
     : null;
 
@@ -409,7 +410,8 @@ function setupChromeRelay({
     // "Waiting for your OK" on the page: Review opens the chat, where its card is answered
     onReview: (tab) => openChat(tab.chatId),
   });
-  const tabs = chromeBrowserTabs({ relay, images, modelOf, busy, cursor });
+  const saves = kind === 'extension'; // MoPilot's own extension saves an agent's download in the chat's folder
+  const tabs = chromeBrowserTabs({ relay, images, modelOf, busy, cursor, downloadsDir: downloadsDirOf(folders, saves) });
   if (traces) {
     // the turn trace takes this host's page gates and ends with a chat's turn here too (an ended trace is not ended twice)
     tabs.traces = traces;
@@ -426,7 +428,7 @@ function setupChromeRelay({
     tabs,
     grants,
     confirm,
-    folders: chromeFolders(folders),
+    folders: chromeFolders(folders, saves),
     shelf,
     enabled: () => (toolsOn() ? true : OFF),
     pageTree: isFlagEnabled.bind(null, 'shared.browser.chromePageTree'),
@@ -436,7 +438,7 @@ function setupChromeRelay({
   const screenshots = chromeScreenshots({
     tabs,
     grants,
-    folders: chromeFolders(folders),
+    folders: chromeFolders(folders, saves),
     shelf,
     enabled: () => (toolsOn() || codexChromeOn(isFlagEnabled, { shipped: extensionShipped() }) ? true : OFF),
     toolsOn,

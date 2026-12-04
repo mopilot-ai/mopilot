@@ -51,10 +51,10 @@ test("a harness's own page shows a known account as Claude Code's does: email wi
   const v = await render(h(OtherHarnesses, { harnessId: 'kimi' }));
   const card = () => v.host.querySelector('.acct-card');
   assert.equal(card()!.querySelector('.acct-card-name')!.textContent, 'dana@x.co');
-  assert.equal(card()!.querySelector('.acct-card-sub')!.textContent, 'Starter');
+  assert.equal(card()!.querySelector('.acct-card-sub')!.textContent, 'Kimi Code Starter');
   assert.ok(!v.host.textContent!.includes('Signed in'));
   await act(async () => store.setState({ basicHarnesses: [kimi({ plan: 'Kimi Code Starter Quota' })] }));
-  assert.equal(card()!.querySelector('.acct-card-name')!.textContent, 'Starter');
+  assert.equal(card()!.querySelector('.acct-card-name')!.textContent, 'Kimi Code Starter');
   await act(async () => store.setState({ basicHarnesses: [kimi()] }));
   assert.equal(card(), null);
   await v.unmount();

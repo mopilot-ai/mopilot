@@ -116,14 +116,26 @@ test('remote sidebar badges recover saved merges and refresh live PRs from GitHu
   const tableRow = sidebar.locator(`[data-sidebar-chat="${TABLE}"]`).first();
   const branchRow = sidebar.locator(`[data-sidebar-chat="${BRANCH}"]`).first();
   const noPrRow = sidebar.locator(`[data-sidebar-chat="${NO_PR}"]`).first();
-  const retiredBadge = sidebar.locator(`[data-sidebar-chat="${RETIRED}"]`).first().locator('.thread-pr-badge');
+  const retiredRow = sidebar.locator(`[data-sidebar-chat="${RETIRED}"]`).first();
+  const retiredBadge = retiredRow.locator('.thread-pr-badge');
   const renamedRow = sidebar.locator(`[data-sidebar-chat="${RENAMED}"]`).first();
-  await expect(tableRow.locator('.thread-pr-badge')).toHaveAttribute('aria-label', /2 pull requests/, { timeout: 30_000 });
-  await expect(branchRow.locator('.thread-pr-badge')).toHaveAttribute('aria-label', /PR #9 · open/, { timeout: 30_000 });
-  await expect(retiredBadge).toHaveAttribute('aria-label', 'PR #42 · reported merged', { timeout: 30_000 });
+  // A row reads its PR once it is on screen: at this size and font the sidebar's other sections (Bots, with the dev
+  // flags these runs have on) push the last rows below the fold, so each row is scrolled to before its badge is read.
+  // The list redraws its rows while the chats load, so the scroll and the check are tried again together.
+  const badgeSays = (row: typeof tableRow, label: string | RegExp) =>
+    expect(async () => {
+      await row.scrollIntoViewIfNeeded({ timeout: 2_000 });
+      await expect(row.locator('.thread-pr-badge')).toHaveAttribute('aria-label', label, { timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+  await badgeSays(tableRow, /2 pull requests/);
+  await badgeSays(branchRow, /PR #9 · open/);
+  await badgeSays(retiredRow, 'PR #42 · reported merged');
   await expect(retiredBadge).toHaveClass(/\bmerged\b/);
-  await expect(renamedRow.locator('.thread-pr-badge')).toHaveAttribute('aria-label', 'PR #5390 · merged', { timeout: 30_000 });
-  await expect(noPrRow.locator('.host-mark')).toBeVisible();
+  await badgeSays(renamedRow, 'PR #5390 · merged');
+  await expect(async () => {
+    await noPrRow.scrollIntoViewIfNeeded({ timeout: 2_000 });
+    await expect(noPrRow.locator('.host-mark')).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
   await expect(noPrRow.locator('.thread-pr-badge')).toHaveCount(0);
   // Each row names its machine after its title; the PR glyphs share one column beside the status slot.
   for (const row of [tableRow, branchRow, noPrRow]) await expect(row.locator('.side-row-name > .host-mark')).toBeVisible();

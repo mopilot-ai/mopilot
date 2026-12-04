@@ -319,12 +319,33 @@ class PrMonitor {
     this.o.changed(chatId);
   }
 
+  /**
+   * Whether the minute's poll can leave a row alone: this process read its PR merged, which it stays, and nothing is
+   * owed on it (no follow-up, delivery or Merge when green). Auto-fix acts only on an open PR, so reading a merged one
+   * again changes nothing yet spent a GitHub read a minute for every PR ever bound. A bind, Retry or Refresh still reads,
+   * and so does the sweep while the last read failed, so its error clears itself. Merge when green cannot be set on a
+   * row already read merged (setting it clears the status); its check is defensive.
+   */
+  settled(row) {
+    const status = this.status.get(row.chatId);
+    return (
+      status?.pr?.state === 'MERGED' &&
+      !status.error &&
+      !row.continuation &&
+      row.claim === null &&
+      row.wakePending !== true &&
+      !row.mergeWhenGreen
+    );
+  }
+
   async tick() {
     if (this.disposed || this.loadError) return;
     // Serialize GitHub processes across chats to avoid an unbounded burst at startup.
     for (const row of this.rows.values()) {
       if (this.disposed) return;
-      await this.refresh(row.chatId);
+      // the row as it is now: a setting changed during the sweep counts
+      const now = this.rows.get(row.chatId);
+      if (now && !this.settled(now)) await this.refresh(row.chatId);
     }
   }
 

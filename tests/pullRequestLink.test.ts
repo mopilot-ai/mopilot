@@ -17,6 +17,7 @@ autoMock('src/session/pullRequestReader.ts', 'prr', {
 const { PullRequestLink, REFRESH_MS } = await import('../src/components/markdown/PullRequestLink.tsx');
 const { Markdown } = await import('../src/components/markdown/Markdown.tsx');
 const { PullRequestReferenceTime } = await import('../src/components/markdown/prReferenceTime.ts');
+const { lastAnswers } = await import('../src/lib/prLastAnswer.ts');
 
 const url = 'https://github.com/mopilot-ai/mopilot-internal/pull/1585';
 const opened: unknown[] = [];
@@ -25,6 +26,7 @@ const chip = (props: Record<string, unknown> = {}) =>
 const flush = () => act(async () => {});
 
 beforeEach(() => {
+  lastAnswers.clear();
   reads.length = 0;
   opened.length = 0;
   moduleCalls.length = 0;
@@ -150,6 +152,25 @@ test('a read for an earlier link never shows on a later one, and a failed read k
   await act(async () => window.dispatchEvent(new window.Event('focus')));
   assert.equal(v.$('.md-pr-chip-title')!.textContent, 'New');
   await v.unmount();
+});
+
+test('a read GitHub could not answer (a rate limit) keeps the last full status, not "status unavailable"', async () => {
+  const failing = { checks: 'failing', mergeable: 'MERGEABLE', mergeState: 'BLOCKED' };
+  respond = async (u) => ({ url: u, number: 1585, state: 'open', title: 'Fix it', details: failing });
+  const v = await render(chip());
+  try {
+    await flush();
+    respond = async (u) => ({ url: u, number: 1585, state: 'unknown' });
+    await act(async () => window.dispatchEvent(new window.Event('focus')));
+    assert.equal(reads.length, 2);
+    assert.equal(v.$('a')!.className, 'md-pr-chip open');
+    assert.match(v.$('a')!.title, /^open · checks failing · /);
+    respond = async (u) => ({ url: u, number: 1585, state: 'merged', title: 'Fix it' });
+    await act(async () => window.dispatchEvent(new window.Event('focus')));
+    assert.equal(v.$('a')!.className, 'md-pr-chip merged', 'the next answer replaces it');
+  } finally {
+    await v.unmount();
+  }
 });
 
 test('the status is read again on focus and each minute while the window is visible, and not after unmount', async () => {

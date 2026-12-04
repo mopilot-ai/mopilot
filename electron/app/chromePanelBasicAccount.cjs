@@ -1,4 +1,4 @@
-// The account a basic (ACP) harness is signed in as, for the Chrome side panel's model menu: its email, else its plan without the harness's name, as the app's picker names it.
+// The account a basic (ACP) harness is signed in as, for the Chrome side panel's model menu: its email, else its plan with the product name in front, as the app's picker names it.
 const { shortPlan } = require('../../shared/shortPlan.mjs');
 
 /**

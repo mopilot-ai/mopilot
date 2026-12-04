@@ -17,7 +17,8 @@ const STOP = {
     await c.claudeTurns.stop(chatId);
     return true;
   },
-  acp: async (c, _chatId, ref) => {
+  acp: async (c, chatId, ref) => {
+    await c.acpTurns?.stop?.(chatId);
     await c.acpCancel(ref.key);
     return true;
   },

@@ -56,6 +56,7 @@ function setup(t: any) {
       logs.set(key, [...(logs.get(key) ?? []), { t: 'session', cwd: opts.cwd, sessionId: 'replacement' }]);
       return chat;
     },
+    close: (key: string) => sessions.delete(key),
     emitEvent: (e: any) => events.push(e),
   };
   const runner = new SwitchRunner({
@@ -207,6 +208,7 @@ test('ACP startup failure and a refused segment write retain the old owner and r
   assert.equal((await s.runner.perform('chat', target('acp:opencode'))).ready, false);
   assert.equal(s.ref('chat').kind, 'codex');
   assert.equal(s.claims.size, 0);
+  assert.equal(s.acpHost.chats.size, 0, 'the session the refused switch started is let go');
   s.chats.commit = commit;
   assert.equal((await s.runner.perform('chat', target('acp:opencode'))).ready, true);
 });

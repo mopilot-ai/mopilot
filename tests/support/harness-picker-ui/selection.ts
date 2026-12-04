@@ -470,8 +470,9 @@ export function registerSelection() {
     );
     assert.equal(last('toast'), undefined);
     assert.ok($('.effort-pop'));
-    await click($('[aria-label="Reset to default"]'));
+    // an effort picked next is the chat's too, and says nothing about scope either
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: 'low' }, 'c']);
     assert.equal(events.filter((e) => e[0] === 'toast').length, 0);
     await m.unmount();
   });

@@ -54,7 +54,7 @@ test('ssh hosts: add with validation, connect in a terminal, and remove', async 
   assert.deepEqual(lastPrefs(), { sshHosts: ['me@box'] });
   await click(button(row(host, 'me@box'), 'Connect'));
   assert.deepEqual(calls.slice(-2), [
-    ['openPaneTab', 'terminal', { title: 'me@box', cwd: '/Users/me', command: ['/usr/bin/ssh', 'me@box'] }],
+    ['openPaneTab', 'terminal', { title: 'me@box', cwd: '/Users/me', command: ['/usr/bin/ssh', '--', 'me@box'] }],
     ['navigate', { name: 'home' }],
   ]);
   useStore.setState({ home: null });

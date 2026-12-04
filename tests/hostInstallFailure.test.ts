@@ -369,12 +369,16 @@ test('MoPilot’s key comes off the machine: only its own line, a file with noth
 
 test('revokeKey runs the removal with the key’s own public half and says whether it worked', async (t) => {
   const dir = tmp(t);
-  const identity = path.join(dir, 'mopilot_ed25519');
+  const identity = path.join(dir, '.ssh', 'mopilot_ed25519');
+  fs.mkdirSync(path.dirname(identity), { recursive: true });
   fs.writeFileSync(`${identity}.pub`, 'ssh-ed25519 AAAAmine mopilot@mac\n');
   const ran: string[] = [];
-  assert.equal(await revokeKey({ identity, run: async (c: string) => (ran.push(c), { code: 0, stdout: 'removed\n', stderr: '' }) }), true);
+  assert.equal(
+    await revokeKey({ identity, home: dir, run: async (c: string) => (ran.push(c), { code: 0, stdout: 'removed\n', stderr: '' }) }),
+    true,
+  );
   assert.match(ran[0], /AAAAmine/);
-  assert.equal(await revokeKey({ identity, run: async () => ({ code: 255, stdout: '', stderr: 'unreachable' }) }), false);
+  assert.equal(await revokeKey({ identity, home: dir, run: async () => ({ code: 255, stdout: '', stderr: 'unreachable' }) }), false);
 });
 
 test('removing a machine that signed in with MoPilot’s key takes the key off it; one that used its own setup is left alone', async (t) => {
@@ -448,7 +452,12 @@ class Child extends EventEmitter {
 }
 test('IPC: the app takes the key off over a connection signed in with that key', async (t) => {
   const dir = tmp(t);
-  const identity = path.join(dir, 'mopilot_ed25519');
+  // MoPilot's own key is the one at ~/.ssh: this test's home
+  const home = process.env.HOME;
+  process.env.HOME = dir;
+  t.after(() => (process.env.HOME = home));
+  const identity = path.join(dir, '.ssh', 'mopilot_ed25519');
+  fs.mkdirSync(path.dirname(identity), { recursive: true });
   fs.writeFileSync(`${identity}.pub`, 'ssh-ed25519 AAAAmine mopilot@mac\n');
   let opts: any;
   const handlers = new Map<string, any>();

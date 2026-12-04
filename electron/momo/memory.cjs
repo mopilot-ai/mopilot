@@ -20,6 +20,7 @@ const {
   estimateTokens,
   clipTokens,
 } = require('./memoryFacts.cjs');
+const { memoryRefusal, REASONS } = require('./memoryCheck.cjs');
 const { CHANGES_FILE, isChange, changed, appended, current, applyPass, undoChange } = require('./memoryLog.cjs');
 
 /** The two documents the user edits, by the name the API takes. */
@@ -285,7 +286,8 @@ class MemoryStore extends EventEmitter {
   /**
    * Saves a fact, unless one with the same text is kept already: that one is returned (an expired one comes back with
    * this save's source, time, confidence and expiry).
-   * @param {{ text: unknown, source: FactSource, confidence?: unknown, expiresAt?: unknown }} input
+   * @param {{ text: unknown, source: FactSource, confidence?: unknown, expiresAt?: unknown, confirmed?: boolean }} input
+   * `confirmed`: the owner said yes to these words on a card (memoryCheck.cjs).
    * `saved`: false when the same text was kept already and nothing was written.
    * @returns {Promise<{ fact: Fact, saved: boolean }>}
    */
@@ -294,6 +296,9 @@ class MemoryStore extends EventEmitter {
     const confidence = confidenceOf(input?.confidence);
     const expiresAt = expiryOf(input?.expiresAt) ?? undefined;
     const source = sourceOf(input?.source, this.isMomoChat);
+    // what a model writes passes the one check (memoryCheck.cjs); what the user types is theirs
+    const refused = source === 'user' ? null : memoryRefusal(String(input?.text), { confirmed: input?.confirmed === true });
+    if (refused) throw new MemoryError(`MoMo doesn't keep this as memory: it ${REASONS[refused]}.`, 'bad_args');
     this.#requireAvailable();
     return this.#queue(() => {
       const lines = this.#lines();

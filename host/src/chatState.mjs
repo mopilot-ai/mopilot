@@ -56,7 +56,9 @@ export function chatStateOf(e) {
   if (e.patch.promptSuggestion === null || typeof e.patch.promptSuggestion === 'string') patch.promptSuggestion = e.patch.promptSuggestion;
   // the mode the chat is in and whether its agent is planning, as the Host holds them: what a client shows and compares with before it sends (a client keeps no copy of its own)
   if (typeof e.patch.plan === 'boolean') patch.plan = e.patch.plan;
-  if (typeof e.patch.permission === 'string' && MODES.has(e.patch.permission)) patch.permission = e.patch.permission;
+  // null: the agent is in a mode of its own the permission menu has no word for
+  if (e.patch.permission === null || (typeof e.patch.permission === 'string' && MODES.has(e.patch.permission)))
+    patch.permission = e.patch.permission;
   // the agent the chat runs on after a switch, and the agent a held choice moves it to (null: none held): both only ever the wire's harness ids
   if (typeof e.patch.harness === 'string' && HARNESS.test(e.patch.harness)) patch.harness = e.patch.harness;
   if (Object.hasOwn(e.patch, 'pendingSwitch')) {

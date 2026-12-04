@@ -11,8 +11,9 @@ export function registerHarness() {
       setStore({ segments: { [T]: [{ nativeId: T, harness, start: 0 }] } });
       const v = await render(view());
       t.after(() => v.unmount());
-      // nothing running yet: the status line under the task list, its thinking word after the clock
-      assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), '· Thinking…');
+      // nothing running yet: the status line under the task list, its thinking word with no clock until this stretch is 2 s old
+      assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), 'Thinking…');
+      assert.equal(v.$('.turn-status-slot .claude-activity-time'), null);
       assert.equal(v.$('.turn-status-slot .working-mark')?.getAttribute('data-activity'), 'think');
       const waiting = (items: any[], itemTimes = {}) =>
         chat([turn('t1', [user('u1', 'Go'), ...items], { status: 'inProgress', startedAt: (now - 3000) / 1000, itemTimes })], {
@@ -28,7 +29,7 @@ export function registerHarness() {
       assert.equal(v.$$('.claude-activity').length, 1);
       assert.equal(v.$('.work .claude-activity'), null);
       await settle(() => waiting([reply('r', 'Checking the result', { phase: 'commentary' })], { r: { start: 1, end: 2 } }));
-      assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), '· Thinking…', 'waiting after commentary');
+      assert.equal(text(v.$('.turn-status-slot .claude-activity-thinking')), 'Thinking…', 'waiting after commentary');
       await settle(() => waiting([reply('r', 'Still writing', { phase: 'commentary' })], { r: { start: 1 } }));
       assert.equal(v.$('.turn-status-slot .claude-activity-thinking'), null, 'streaming a reply is distinct from waiting on the model');
       assert.equal(v.$('.turn-status-slot .working-mark')?.getAttribute('data-activity'), 'default');
@@ -67,7 +68,8 @@ export function registerHarness() {
     assert.equal(v.$('.thread-column > .turn-status-slot .claude-activity-label'), null);
     // the placeholder waits before it fades in (#1511), so a quick first token never flashes it
     assert.ok(v.$('.turn-status-slot > .placeholder-reveal > .claude-activity'));
-    assert.match(text(v.$('.turn-status-slot .claude-activity-time')), /^[34]s$/);
+    // the clock is this thinking stretch: the turn's own three seconds are not shown beside a stretch that just began
+    assert.equal(v.$('.turn-status-slot .claude-activity-time'), null);
     // the running-tasks count follows the clock on the same line
     assert.equal(v.$('.turn-status-slot .claude-activity [data-stub="InlineTasksCount"]')?.dataset.chatid, T);
     assert.ok(!v.$('.worked-for'), 'a running Claude turn has no header');

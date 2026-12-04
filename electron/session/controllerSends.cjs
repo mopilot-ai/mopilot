@@ -13,6 +13,7 @@ const { sendReceipt } = require('../../shared/sendReceipt.mjs');
 const { buildClaudeMessage, claudeMessage, hasImages, withMomoMessage, messageText } = require('../harness/claude/message.cjs');
 const { busy } = require('./controllerEvents.cjs');
 const { momoContextFor, forgetMomoSent } = require('../momo/contract/context.cjs');
+const { botContextFor, forgetBotSent } = require('../molly/contract/context.cjs');
 const { ControllerQueue } = require('./controllerQueue.cjs');
 const { assertInputCurrent, guardSend, inputIsGuarded } = require('./contract/inputGuard.cjs');
 const { holdCompaction, retireCompaction } = require('./compactionQueue.cjs');
@@ -47,6 +48,7 @@ class ControllerSends extends ControllerQueue {
     if (item.attachments?.some((a) => a.kind === 'audio') && !adapter.audioInput)
       return Promise.resolve({ started: false, error: 'This chat does not accept audio messages. Use Dictate to send text.' });
     const traits = traitsOf(ref.kind);
+    const steers = this.steersInto(chatId);
     const rt = this.rt(chatId);
     const attempt = { token: rt.token, startAttempt: rt.startAttempt };
     const active = this.state.get(chatId).activeTurn;
@@ -89,10 +91,12 @@ class ControllerSends extends ControllerQueue {
           },
         );
       }
-      if (kind === 'steer' && traits.steers) return adapter.steer(chatId, ref, item, origin);
+      if (kind === 'steer' && steers) return adapter.steer(chatId, ref, item, origin);
       if (item.opts.goal && traits.nativeGoal) return adapter.startGoal(chatId, ref, item, origin);
       return adapter.startTurn(chatId, ref, traits.nativeGoal ? item : asGoalCommand(item), origin);
     };
+    // words an earlier turn left behind (one cut short never takes them) are never this turn's reply
+    if (kind !== 'steer') rt.lastText = null;
     const delivery = { chatId, kind, item, ref };
     return (async () => {
       let result;
@@ -172,14 +176,11 @@ class ControllerSends extends ControllerQueue {
     if (item?.retryAtRevision !== undefined) q.opts.retainInMain = true;
     this.audioPending?.admit(chatId, q);
     const steering =
-      item?.followUp === 'steer' &&
-      traitsOf(this.ref(chatId).kind).steers &&
-      !q.opts.compact &&
-      !q.opts.plan &&
-      !q.opts.goal &&
-      !s.pendingSwitch;
+      item?.followUp === 'steer' && this.steersInto(chatId) && !q.opts.compact && !q.opts.plan && !q.opts.goal && !s.pendingSwitch;
     // a message waiting in the queue is still the user's word to the chat's turn (orchestration: an offer's card)
     const queued = () => {
+      // no window sent it (a paired phone, the Chrome panel), so its sender sees no pause: it goes next
+      if (origin == null && q.opts.human) this.releaseQueued(chatId, q.id);
       this.onQueued?.(chatId, q);
       const receipt = /** @type {SendIntent} */ ({ action: 'queued', id: q.id });
       return waitForDelivery ? Promise.resolve(receipt) : receipt;
@@ -190,7 +191,7 @@ class ControllerSends extends ControllerQueue {
       return queued();
     }
     if (voiceWriter(this, chatId) || busy(s)) {
-      // a harness that can't steer (ACP has no way into a running prompt): follow-ups always queue
+      // a harness that can't steer (an ACP harness without its agent's own steering extension): follow-ups always queue
       if (steering && !voiceWriter(this, chatId)) {
         // steer() keeps a message the harness didn't take; only its own bookkeeping can fail here
         const sending = this.steer(chatId, q, origin);
@@ -228,6 +229,8 @@ class ControllerSends extends ControllerQueue {
       return Promise.resolve({ started: false });
     }
     if (holdCompaction(this, chatId, item)) return Promise.resolve({ started: false, compactionQueued: true });
+    if (!item.opts?.compact) this.onStarting({ chatId, item });
+    const unstopped = this.stopCheck(chatId);
     return this.start(chatId, item)
       .catch((error) => ({ started: false, error: messageOf(error) }))
       .then((result) => {
@@ -246,6 +249,8 @@ class ControllerSends extends ControllerQueue {
           !state.queue.some((x) => x.id === item.id)
         )
           this.queueFirst(chatId, result?.retryItem ?? item, true);
+        if (!result?.started && !result?.held)
+          this.onStartFailed({ chatId, item: result?.retryItem ?? item, error: result?.error, unstopped });
         return result;
       });
   }
@@ -349,14 +354,18 @@ class ControllerSends extends ControllerQueue {
     let gave = false;
     const momo = () => {
       if (meta.compact || (priority === 'now' && busy(this.state.get(chatId)))) return null;
-      const block = momoContextFor(chatId, { session: key, query: built ? messageText(input) : String(input?.text ?? '') });
+      const query = built ? messageText(input) : String(input?.text ?? '');
+      const block = botContextFor(chatId, { session: key, query }) ?? momoContextFor(chatId, { session: key, query });
       gave = !!block;
       return block;
     };
     const build = () => (built ? withMomoMessage(input, momo()) : { ...(input ?? { text: '' }), momo: momo() });
     const deliver = (/** @type {any} */ message) =>
       this.claudeDeliver(chatId, key, opts, message, priority, meta).catch((e) => {
-        if (gave) forgetMomoSent(chatId, key);
+        if (gave) {
+          forgetMomoSent(chatId, key);
+          forgetBotSent(chatId, key);
+        }
         throw e;
       });
     if (!r.claudeSending && (built || !hasImages(input))) return deliver(built ? build() : buildClaudeMessage(build()));

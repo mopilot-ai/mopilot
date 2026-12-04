@@ -20,7 +20,7 @@ const {
   waitEvent,
   oneLine,
 } = require('./hostUtil.cjs');
-const { saveAgentDownload, isDownloadOutcome } = require('./agentDownloads.cjs');
+const { saveAgentDownload, isDownloadOutcome, downloadNames } = require('./agentDownloads.cjs');
 const { unresponsiveNote } = require('../../../shared/browserNotice.mjs');
 const { chatState, used, reveal, tabOf, addTab, tabGone, setSelected, missingTab, letGo } = require('./hostTabState.cjs');
 const { samePage, setLayer } = require('./hostTabState.cjs');
@@ -500,7 +500,7 @@ class HostTabs extends HostEvents {
       if (t.fileChooser)
         lines.push(`file chooser open in ${t.id} — use browser_file_upload, or browser_handle_dialog with accept=false to cancel`);
       const active = t.downloads.filter((d) => d.state === 'progressing');
-      if (active.length) lines.push(`downloading in ${t.id}: ${active.map((d) => d.name).join(', ')}`);
+      if (active.length) lines.push(`downloading in ${t.id}: ${downloadNames(active)}`);
     }
     if (c?.changes.length) {
       lines.push(`changes: ${c.changes.join('; ')}`);

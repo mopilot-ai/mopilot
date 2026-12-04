@@ -14,6 +14,7 @@ const { coreCall } = require('../platform/core.cjs');
 const { sameText } = require('../platform/timingSafe.cjs');
 const { noteIgnored, messageOf } = require('../ignored.cjs');
 const { CliError, plan } = require('./policy.cjs');
+const { sendAndWait } = require('./wait.cjs');
 const { Admission, inspectPeer, sessionKey, NOT_ASKED } = require('./admission.cjs');
 
 /** The wire's version: a client that speaks another is told to update. */
@@ -167,6 +168,7 @@ class CommandLineServer {
    * @param {(peer: { chain: number[], signal: AbortSignal }) => Promise<boolean>} [o.approve] asks the user, in the app, whether a terminal session
    *   may use the command line (an agent can't answer it, as it can't answer a card); none: every connection is refused
    * @param {(pid: number) => Promise<unknown>} [o.started] when a process started (the core's proc.started)
+   * @param {() => ReturnType<typeof import('./wait.cjs').turnWatch> | null | undefined} [o.turns] the controller's turn ends (./wait.cjs)
    * @param {() => string | null} [o.canAsk] why the user can't be asked now, else null (./admission.cjs)
    */
   constructor(o) {
@@ -386,7 +388,8 @@ class CommandLineServer {
     try {
       const step = plan(command, args);
       if (step.via === 'tool') entry.chat = step.chatId;
-      const result = step.via === 'remote' ? await this.#remote(step) : await this.#tool(step, signal);
+      const result =
+        step.via === 'tool' ? await this.#tool(step, signal) : step.wait ? await this.#waited(step, signal) : await this.#remote(step);
       this.audit({ ...entry, outcome: 'ok', ms: this.now() - started });
       return result;
     } catch (error) {
@@ -399,6 +402,13 @@ class CommandLineServer {
     const remote = this.o.remote();
     if (!remote) throw new CliError('starting', 'MoPilot is still starting. Try again in a moment.');
     return remote.call(CLI_CLIENT, step.method, step.params);
+  }
+
+  /** `chat send --wait` (./wait.cjs). */
+  async #waited(/** @type {{ method: string, params: Record<string, unknown> }} */ step, /** @type {AbortSignal | undefined} */ signal) {
+    const turns = this.o.turns?.();
+    if (!turns || !this.o.remote()) throw new CliError('starting', 'MoPilot is still starting. Try again in a moment.');
+    return sendAndWait({ turns, send: (params) => this.#remote({ method: step.method, params }), params: step.params, signal });
   }
 
   async #tool(

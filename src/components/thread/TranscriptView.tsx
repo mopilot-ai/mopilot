@@ -43,6 +43,7 @@ import { KeepAnchor, placeholderProps, useTurnWindow } from './view/turnWindow';
 import { useThreadEntries } from './view/threadEntries';
 import { WokenTurns } from './view/WokenTurns';
 import { useMessageJumps } from './view/messageJumps';
+import { useQuoteJumps } from '../../session/replyToMessage';
 import { ChatFind, useChatFindRequest } from './view/ChatFind';
 import { addedTurn, latestMessage, useResponseSpace } from './view/responseSpace';
 import { UnfoldedTurns } from './view/keptUnfold';
@@ -105,6 +106,7 @@ export const TranscriptView = memo(function TranscriptView({
   const jumps = useMessageJumps({ scrollRef, turns, follow, onJump: leftBottom });
   const navigationTarget = jumps.target;
   const navigateTo = jumps.navigateTo;
+  useQuoteJumps(threadId, turns, navigateTo);
   const space = useResponseSpace(threadId);
   const find = useChatFindRequest(threadId, scrollRef);
   // each turn gets only its own questions' answers, so answering one re-renders that turn alone

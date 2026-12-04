@@ -7,11 +7,12 @@ const { hostAccess, onHostAccess } = require('../../host/access.cjs');
 const { registerLocalHost, LOCAL_ID } = require('../../host/localHost.cjs');
 const { createAllowConnections } = require('../../host/allowConnections.cjs');
 const { createHostReturned } = require('../../host/hostReturned.cjs');
-const { macDefaultOf } = require('../../host/remotePicks.cjs');
+const { macDefaultOf, hostPickOf } = require('../../host/remotePicks.cjs');
 const { createMachines, chatCapabilities, hostOwnership } = require('../../host/machines.cjs');
 const { createHostFolders } = require('../../host/folders.cjs');
 const { createGitSignInRead } = require('../../host/gitSignInRead.cjs');
 const { registerHostSignin } = require('./hostSignin.cjs');
+const { registerHostChatActions } = require('./hostChatActions.cjs');
 const { bindHostCapabilityRelay } = require('../hostCapabilityRelay.cjs');
 const { createSshChannel, createSshProbe } = require('../../host/sshChannel.cjs');
 const { ensureKey, revokeKey, identityArgs } = require('../../host/sshKey.cjs');
@@ -212,7 +213,7 @@ function register(
     state: () => deps?.live.controller.state,
     tray: queueItem,
     kindOf: (chatId) => kindOfChat(deps?.live, chatId),
-    permissionOf: (chatId) => deps?.live.chats?.get(chatId)?.meta?.config?.hostPermission,
+    permissionOf: (chatId) => hostPickOf(deps?.live, chatId),
     userDefaultOf: macDefaultOf(deps?.readState),
     taken: () => deps?.live.machineChats,
     selectionOf: (chatId) => deps?.live.chats?.get(chatId)?.meta?.config?.hostSelection,
@@ -492,8 +493,7 @@ function register(
   };
   handle('host:codePlan', planHandler({ remote, nameOf, plan: codePlanOf }));
   registerHostSignin({ handle, service });
-  handle('host:chatSwitch', (chatId, pick) => require('../../host/remoteSwitch.cjs').switchChat(deps?.live, chatId, pick)); // the Host holds the pick until the chat's next message
-  handle('host:chatGoal', (chatId, what) => require('../../host/remoteGoal.cjs').goalChat(deps?.live, chatId, what)); // the goal bar's action, run by the chat's agent on its machine
+  registerHostChatActions({ handle, deps, service });
 }
 
 module.exports = { register };

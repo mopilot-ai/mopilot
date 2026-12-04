@@ -101,11 +101,13 @@ export function registerIpc() {
     sessions.patch = mock.fn();
     assert.deepEqual(await h.invoke('session:snapshot', 'c'), { snap: 'c' });
     assert.deepEqual(calls(sessions.patch), [['c', { goal: { restored: { g: 1 }, id: 'c' } }]]);
-    // only a harness whose goal MoPilot holds gets one back: Codex keeps its own, a basic harness has none
+    // only a harness whose goal MoPilot holds gets one back: Codex keeps its own; Claude and ACP restore held goals
     ctl.ref = () => ({ kind: 'codex' });
     await h.invoke('session:snapshot', 'c');
+    assert.equal(sessions.patch.mock.callCount(), 1);
     ctl.ref = () => ({ kind: 'acp:kimi' });
     await h.invoke('session:snapshot', 'c');
+    assert.equal(sessions.patch.mock.callCount(), 2);
     chats.record = () => ({ meta: {} });
     await h.invoke('session:snapshot', 'c');
     chats.record = () => {
@@ -114,7 +116,7 @@ export function registerIpc() {
     await h.invoke('session:snapshot', 'c');
     sessions.get = () => ({ goal: { g: 2 }, approvals: [1] });
     await h.invoke('session:snapshot', 'c');
-    assert.equal(sessions.patch.mock.callCount(), 1);
+    assert.equal(sessions.patch.mock.callCount(), 2);
     // chats waiting on a card
     sessions.all = () => ['a', 'b'];
     sessions.get = (id: string) => ({ approvals: id === 'a' ? [1] : [] });
@@ -203,6 +205,20 @@ export function registerIpc() {
     assert.equal(await h.invoke('session:removeQueued', 'c', 'q'), false);
     await h.invokeFrom(w.webContents, 'session:sendNow', 'c', 'q');
     assert.deepEqual(calls(ctl.sendNow), [['c', 'q', w.webContents.id, true]]);
+    ctl.moveQueued = mock.fn(() => true);
+    await h.invoke('session:moveQueued', 'c', 'q', 'r');
+    await h.invoke('session:moveQueued', 'c', 'q', { not: 'an id' });
+    assert.deepEqual(calls(ctl.moveQueued), [
+      ['c', 'q', 'r'],
+      ['c', 'q', null],
+    ]);
+    ctl.setQueuePaused = mock.fn(() => true);
+    await h.invoke('session:pauseQueue', 'c', true);
+    await h.invoke('session:pauseQueue', 'c', 'yes');
+    assert.deepEqual(calls(ctl.setQueuePaused), [
+      ['c', true],
+      ['c', false],
+    ]);
     await h.invoke('session:claudeNew', 1, null);
     await h.invoke('session:claudeNew', 'k', { a: 1 });
     assert.deepEqual(calls(turns.registerSession), [
@@ -215,6 +231,12 @@ export function registerIpc() {
     assert.deepEqual(calls(turns.setHandover), [['1', true]]);
     await h.invoke('session:claudeGoal', 1, 2, 0);
     assert.deepEqual(calls(turns.goalAction), [['1', '2', false]]);
+    await h.invoke('session:acpGoal', 1, 'pause');
+    await h.invoke('session:acpGoal', 'c1', 'edit', 'new objective');
+    assert.deepEqual(calls(acpTurns.goalAction), [
+      ['1', 'pause', ''],
+      ['c1', 'edit', 'new objective'],
+    ]);
     // a Stop for the turn a button showed: main stops only while that turn runs, else answers 'retired' (#1866)
     ctl.turnIs = mock.fn((_chat: string, turnId?: string) => turnId !== 'old');
     ctl.ref = () => ({ kind: 'claude' });
@@ -239,7 +261,9 @@ export function registerIpc() {
     const sw = h.one('SwitchRunner');
     sw.summaryNote = mock.fn(async () => 'summary');
     assert.deepEqual(await h.invoke('session:handoffNote', 1, 2), { text: 'summary' });
-    assert.deepEqual(calls(sw.summaryNote), [['1', '2']]);
+    assert.deepEqual(calls(sw.summaryNote), [['1', '2', undefined]]);
+    await h.invoke('session:handoffNote', 'c', 'B', 3);
+    assert.deepEqual(calls(sw.summaryNote).at(-1), ['c', 'B', 3]);
     sw.summaryNote = async () => {
       throw new Error('no harness');
     };

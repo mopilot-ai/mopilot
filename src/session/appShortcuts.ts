@@ -54,6 +54,7 @@ import { momoRouteOf } from '../lib/momoRoute';
 import { focusedChat, focusedThread, sameView, viewToken } from '../store/split';
 import { isEnabled } from '../lib/flags';
 import { openNewChatLink } from './newChatLink';
+import { offerConnectionLink } from '../lib/connectionLink';
 
 /** A terminal tab's split, close and focus actions (src/components/panels/TerminalSplit.tsx). */
 const PANE_KEYS = /^(split-terminal-|close-terminal-pane$|(next|prev)-terminal-pane$)/;
@@ -304,6 +305,9 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           openNewChat(false, false);
           if (typeof arg === 'string') setTimeout(() => giveBackToComposer(null, arg));
           return;
+        // a mopilot://settings/connections… link: ConnectionLinks.tsx fills in what it asks for
+        case 'connections-link':
+          return offerConnectionLink(arg);
         // a mopilot:// link (the macOS Quick Actions): a new chat in a folder and/or with text drafted, never sent
         case 'new-chat-link': {
           const view = viewToken(s);

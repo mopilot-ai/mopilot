@@ -106,6 +106,27 @@
 .machine-group .machine-note {
   color: var(--text-3);
 }
+/* the note's row takes no pointer (.side-row.empty-note): its links do (Manage, Try again) */
+.machine-group .machine-note .link-btn {
+  pointer-events: auto;
+}
+.machine-group .machine-note > button.link-btn {
+  margin-left: 6px;
+}
+/* a connection the person gave a colour (connection-colors.css) draws its mark in it, over a row's own quiet colour */
+.host-mark[class*='conn-color-'],
+.thread-row .side-row-name > .host-mark[class*='conn-color-'] {
+  color: var(--conn-color);
+}
+/* the colour menu's None: an empty swatch */
+.conn-color-dot.none {
+  border: 1px solid var(--hairline-strong);
+}
+/* a chat on a machine that does not answer */
+.thread-row.machine-away .side-row-label,
+.thread-row.machine-away .thread-harness {
+  opacity: 0.55;
+}
 .machine-chat-row[aria-busy='true'] {
   opacity: 0.6;
 }

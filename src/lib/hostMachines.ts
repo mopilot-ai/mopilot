@@ -2,6 +2,8 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { machineModels, type MachineModel } from '../../shared/host/models.mjs';
 import { loginsOf, type HostLogin } from '../../shared/host/agentReadiness.mjs';
+import { HOST_PERMISSIONS } from '../../shared/host/permissions.mjs';
+import type { PermissionMode } from '../../shared/model/store';
 import { native } from './native';
 import { ignoring } from './ignored';
 import { createLatestLoader } from './latestLoader';
@@ -20,6 +22,8 @@ export type MachineAgent = {
   models?: MachineModel[];
   /** the machine's Host takes Plan for this agent (`chat.permit plan`); an older Host does not say it */
   planMode?: boolean;
+  /** the permission anchors its Host can set on this agent's own modes; absent from a Host that cannot translate them */
+  permissions?: PermissionMode[];
   /** what a chat started now would use: the machine's own login, a key this Mac lends, or an organization's access */
   using?: 'own' | 'key' | 'org';
   /** the agent's logins on the machine (Claude Code today): the account, its standing and usage */
@@ -50,6 +54,10 @@ export type HostMachineRow = {
   linkDroppedAt?: number;
   /** ssh answers and nobody waits to sign in, yet its Host does not: it is not running (the row offers Start Host) */
   hostStopped?: true;
+  /** how far this Mac's ask of a machine it does not count online has got, while the row shows it (electron/host/connectPhases.cjs) */
+  connecting?: 'connecting' | 'waiting' | 'confirming';
+  /** an offline machine whose last ask reached it and then failed */
+  connectFailed?: true;
   /** a machine paired by code whose Host removed this Mac: its relay pair is gone, and the row offers Remove (#5747) */
   peerRemoved?: true;
   /** whether the machine's Host may reach its local network (macOS Local Network privacy); 'unknown' while offline or from an older Host */
@@ -101,6 +109,7 @@ const cloudPart = (v: unknown): Pick<HostMachineRow, 'cloud'> => {
   };
 };
 const WAITS = new Set(['restarted', 'signed-out', 'locked']);
+const STEPS = new Set(['connecting', 'waiting', 'confirming']);
 /** `v` when it is one of `allowed`, else `fallback`. */
 const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 export type HostMachineList = { machines: HostMachineRow[]; resolved: boolean; registryUnreadable?: boolean };
@@ -110,6 +119,13 @@ const PENDING: HostMachineList = { machines: [], resolved: false };
 const NONE: HostMachineList = { machines: [], resolved: true };
 const STATUSES = new Set(['online', 'offline', 'attention']);
 const AGENT_STATES = new Set(['ready', 'signin', 'missing']);
+
+/** The permission anchors an agent's row advertises: the known ones only, in the composer's order. */
+function permissionsOf(v: unknown): PermissionMode[] {
+  if (!Array.isArray(v)) return [];
+  const set = new Set(v.filter((p): p is string => typeof p === 'string'));
+  return HOST_PERMISSIONS.filter((p) => set.has(p));
+}
 
 let list = PENDING;
 let refs = 0;
@@ -159,30 +175,33 @@ export function parseMachineList(v: unknown): HostMachineList | null {
       capabilities: { iab: caps?.iab === true, cu: caps?.cu === true, desktop: caps?.desktop === true },
       ...(typeof row.repositoryScope === 'string' && row.repositoryScope ? { repositoryScope: row.repositoryScope } : {}),
       agents: Array.isArray(agents)
-        ? agents.flatMap((a) =>
-            typeof a?.id === 'string' && typeof a?.label === 'string'
-              ? [
-                  {
-                    id: a.id,
-                    label: a.label,
-                    state: AGENT_STATES.has(a.state) ? a.state : null,
-                    reason: typeof a.reason === 'string' ? a.reason : '',
-                    ...(a.lent === true ? { lent: true } : {}),
-                    ...(a.unsure === true ? { unsure: true } : {}),
-                    ...(Array.isArray(a.models) ? { models: machineModels(a.models) } : {}),
-                    ...(a.planMode === true ? { planMode: true } : {}),
-                    ...(a.using === 'own' || a.using === 'key' || a.using === 'org' ? { using: a.using } : {}),
-                    ...(Array.isArray(a.logins) ? { logins: loginsOf(a.logins) } : {}),
-                    ...loginAccountOf(a.loginAccount),
-                  },
-                ]
-              : [],
-          )
+        ? agents.flatMap((a) => {
+            if (typeof a?.id !== 'string' || typeof a?.label !== 'string') return [];
+            const permissions = permissionsOf(a.permissions);
+            return [
+              {
+                id: a.id,
+                label: a.label,
+                state: AGENT_STATES.has(a.state) ? a.state : null,
+                reason: typeof a.reason === 'string' ? a.reason : '',
+                ...(a.lent === true ? { lent: true } : {}),
+                ...(a.unsure === true ? { unsure: true } : {}),
+                ...(Array.isArray(a.models) ? { models: machineModels(a.models) } : {}),
+                ...(a.planMode === true ? { planMode: true } : {}),
+                ...(permissions.length ? { permissions } : {}),
+                ...(a.using === 'own' || a.using === 'key' || a.using === 'org' ? { using: a.using } : {}),
+                ...(Array.isArray(a.logins) ? { logins: loginsOf(a.logins) } : {}),
+                ...loginAccountOf(a.loginAccount),
+              },
+            ];
+          })
         : [],
       installable: Array.isArray(installable) ? installable.filter((h): h is string => typeof h === 'string' && !!h) : [],
       lastSeen: Number.isFinite(row.lastSeen) ? (row.lastSeen as number) : null,
       ...(Number.isFinite(row.linkDroppedAt) && { linkDroppedAt: row.linkDroppedAt as number }),
       ...(row.hostStopped === true && { hostStopped: true }),
+      ...(STEPS.has(row.connecting as string) && { connecting: row.connecting as NonNullable<HostMachineRow['connecting']> }),
+      ...(row.connectFailed === true && { connectFailed: true }),
       ...(row.peerRemoved === true && { peerRemoved: true }),
       localNetwork: row.localNetwork === 'allowed' || row.localNetwork === 'denied' ? row.localNetwork : 'unknown',
       waitingForLogin: WAITS.has(row.waitingForLogin as string) ? (row.waitingForLogin as HostMachineRow['waitingForLogin']) : null,

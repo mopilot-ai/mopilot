@@ -6,6 +6,7 @@ const { switchesInPlace } = require('../session/switch.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { authoredInput } = require('../session/authoredInput.cjs');
+const { fallbackFor } = require('./fallbackMoves.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
 const { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } = require('../../shared/limitPolicy.mjs');
 
@@ -15,10 +16,20 @@ const { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } = requi
  * @param {any} o.orchestrator what chooseHarness reads (the harnesses that can run now)
  * @param {() => import('../../shared/limitPolicy.mjs').LimitPreferences | null | undefined} o.prefs the independent reset and harness-switch prefs
  * @param {(channel: string, payload: unknown) => void} o.broadcastAll to every window
+ * @param {{ ipcMain: any, appWindow: (event: any) => void, userData: string, projectOf?: (chatId: string) => Promise<string | null> }} [o.fallback] the user's fallback order (./fallbackMoves.cjs)
  */
-function attachLimitContinue({ live, orchestrator, prefs, broadcastAll }) {
+function attachLimitContinue({ live, orchestrator, prefs, broadcastAll, fallback }) {
   const controller = live.controller;
+  const order = fallback
+    ? fallbackFor({ live, orchestrator, prefs, broadcastAll, userData: fallback.userData, projectOf: fallback.projectOf })
+    : null;
+  fallback?.ipcMain.handle('fallback:options', (/** @type {any} */ event) => (fallback.appWindow(event), order?.options()));
+  fallback?.ipcMain.handle('fallback:switchBack', (/** @type {any} */ event, /** @type {unknown} */ chatId) => {
+    fallback.appWindow(event);
+    return order?.switchBack(String(chatId));
+  });
   return new LimitContinuation({
+    chain: order?.chain,
     controller,
     prefs,
     resumeEnabled: () => resumeAfterQuotaReset(prefs()),

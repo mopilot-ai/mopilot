@@ -17,6 +17,7 @@ export type FlagKey =
   | 'shared.computerUse.parityTools'
   | 'shared.computerUse.hideBeforeAction'
   | 'app.update.stealth'
+  | 'shared.fallback.chain'
   | 'shared.computerAccess.enabled'
   | 'shared.browser.extension'
   | 'shared.browser.panelCdp'
@@ -38,6 +39,7 @@ export type FlagKey =
   | 'channel.claude.sdkMcp'
   | 'channel.codex.threadConfigMcp'
   | 'channel.acp.sessionMcp'
+  | 'chat.replyToMessage'
   | 'plugins.claude'
   | 'plugins.codex'
   | 'plugins.acp'
@@ -51,11 +53,17 @@ export type FlagKey =
   | 'shared.browser.chromePageTree'
   | 'shared.browser.chromePageText'
   | 'data.legacyMirror'
+  | 'remote.folderPicker'
   | 'shared.perf.probe'
   | 'momo.enabled'
   | 'momo.hostLink'
   | 'superagent'
+  | 'molly'
+  | 'molly.asks'
+  | 'molly.slack'
   | 'remote.enabled'
+  | 'chat.approvalTarget'
+  | 'ui.emptyHints'
   | 'cli.enabled'
   | 'host.cloud';
 
@@ -75,8 +83,9 @@ export function useEnabledHarnesses(): ('codex' | 'claude')[] {
 
 /** A flag in a component: re-renders when main pushes a changed snapshot. */
 export function useFlag(key: FlagKey): boolean {
+  // a test's or a partial preload's bridge may have no flags: the switch reads as off rather than failing the window
   return useSyncExternalStore(
-    (cb) => native.flags.onChanged(cb),
-    () => native.flags.isEnabled(key),
+    (cb) => (native.flags?.onChanged ? native.flags.onChanged(cb) : () => undefined),
+    () => native.flags?.isEnabled?.(key) === true,
   );
 }

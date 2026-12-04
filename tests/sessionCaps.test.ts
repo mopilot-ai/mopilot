@@ -392,9 +392,10 @@ test('a basic harness: only what its command catalog and modes declare, no polyf
     acpQuirks: () => ({ agentModes: ['a'] }),
   });
   assert.equal((await own.get('k1')).caps.permissions.state, 'absent');
-  // nothing pushed yet: a bare harness only has the shared capabilities
+  // nothing pushed yet: a bare harness gets MoPilot's shared capabilities including managed goals, and no undeclared commands
   const bare = await service({ chats: { k1: { kind: 'acp:dsh', key: 'k' } } }).get('k1');
-  assert.equal(bare.caps.goal.state, 'absent');
+  assert.equal(bare.caps.goal.state, 'sage');
+  assert.equal(bare.caps.review.state, 'absent');
   assert.equal(bare.caps.browser.state, 'sage');
 });
 

@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/hostAcpTurn.test.ts": {
+      "maxLines": 560,
+      "reason": "One Host ACP suite: the runtime's socket and turn edges and its no-progress watchdog share the same real createAcpRuntime and fake-agent harness. The watchdog cases (silent tools, open and answered cards, late updates) must run against that one runtime; splitting them would duplicate the fixture and couple the halves that are edited together."
+    }
+  }
+}

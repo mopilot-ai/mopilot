@@ -260,7 +260,7 @@ export interface BasicAccountView {
   signedOut: boolean;
   /** the account's email when the harness or its logs name one */
   email: string | null;
-  /** its plan, short ("Starter"), when it named one */
+  /** its plan with the product name ("Antigravity Starter"), when it named one */
   plan: string | null;
 }
 

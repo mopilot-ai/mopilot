@@ -61,7 +61,8 @@ function fromLegacySegment(s) {
  *             account: { id: string, pinned: boolean } | null, config: object | null, continueModel: {owner: string, model: string | null} | null, goalHeld: unknown, notes: unknown[],
  *             computerGrants: unknown[], navigationBookmarks: unknown[], forkOf: string | null, controllerPlan: object | null, activeAt: number | null,
  *             momo: string | null, routineId: string | null, topicId: string | null, authored: Record<string, object> | null, momoModel: string | null,
- *             momoEffort: string | null, initialTitle: string | null, rewoundAt: number | null, nativeSideFork?: string }}
+ *             momoEffort: string | null, initialTitle: string | null, rewoundAt: number | null, bot: string | null, botRole: string | null,
+ *             botItem: number | null, botApart: boolean | null, fallback: object | null, nativeSideFork?: string }}
  */
 function emptyMeta() {
   return {
@@ -89,6 +90,14 @@ function emptyMeta() {
     activeAt: null,
     /** MoMo's own chat ('main', or 'previous' once a brain change replaced it): main sets it, and no list of chats shows it (shared/momoChat.mjs) */
     momo: null,
+    /** the bot whose chat this is (shared/molly/chat.mjs): main sets it, and no list of chats shows it */
+    bot: null,
+    /** the chat's place under that bot: 'home', 'side' or 'worker' */
+    botRole: null,
+    /** the item number a worker chat is for, or null */
+    botItem: null,
+    /** whether a bot's request chat works in a folder of its own (electron/molly/chats.cjs) */
+    botApart: null,
     /** a MoMo background chat's routine (meta.momo 'routine', the run's task id) or topic ('topic'): main sets them with the tag */
     routineId: null,
     topicId: null,
@@ -98,6 +107,8 @@ function emptyMeta() {
     momoEffort: null,
     /** how windows show each input main sent no human wrote, by its client id (electron/session/authoredInput.cjs) */
     authored: null,
+    /** where the chat's fallback order moved it, and why (electron/session/fallbackMoves.cjs): main sets it, windows show it */
+    fallback: null,
   };
 }
 

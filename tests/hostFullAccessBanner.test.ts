@@ -16,8 +16,7 @@ mockSource('src/store/session/useSession.ts', {
   useSessionField: (_: any, f: any) => f({ permission: told, acp, pendingSwitch: null, switching }),
 });
 mockSource('src/session/pendingPermission.ts', { usePendingPermission: () => carried });
-let pending = false;
-mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending }) });
+mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending: false }) });
 const { createElement: h } = await import('react');
 const { set } = await import('../src/store/core.ts');
 const { FullAccessBanner } = await import('../src/components/composer/ComposerBars.tsx');
@@ -166,43 +165,37 @@ test('while a switch settles the banner speaks for the destination, never for th
   }
 });
 
-test("another agent's chat on a machine warns while its own pick, or the row its Host said, is Full access", async () => {
+test('a machine chat follows its Host-reported agent and a continued first-tier chat reads its Host permission', async () => {
   reset();
-  const modes = { plan: 'read-only', 'mopilot-ask': 'default', 'mopilot-full': 'full-access' };
-  set({
-    basicHarnesses: [{ id: 'opencode', state: 'unsupported', permissionModes: modes }] as any,
-    chatConfig: { c: pick('full-access', 'opencode') },
-  });
-  const banner = () => h(HostFullAccessBanner, { threadId: 'c', basic: 'opencode' });
-  const m = await mount(banner());
+  // started as ACP opencode, switched to Claude Code on the machine: shows Claude's Full access banner
+  set({ chatConfig: { 'acp:opencode:1': { hostAgent: 'claude', ...pick('full-access', 'claude') } } } as any);
+  const m = await mount(h(HostFullAccessBanner, { threadId: 'acp:opencode:1', basic: 'opencode' }));
   try {
-    assert.match($('.fa-banner')!.textContent!, /opencode can edit any file/);
-    // any other row, and a pick for another agent of the machine, show none
-    set({ chatConfig: { c: pick('default', 'opencode') } });
-    await m.render(banner());
-    assert.equal($('.fa-banner'), null);
-    set({ chatConfig: { c: pick('full-access', 'claude') } });
-    await m.render(banner());
-    assert.equal($('.fa-banner'), null);
-    // nothing picked in this window: the row the Host says the chat is in
-    set({ chatConfig: {} });
-    told = 'full-access';
-    await m.render(banner());
     assert.ok($('.fa-banner'));
-    // while the app has not read which machine the chat is on, there is no machine to read a pick for
-    machine = null;
-    pending = true;
-    await m.render(banner());
+    assert.match(m.host.textContent!, /Claude Code/);
+    // switched to ACP opencode: hides the first-tier banner even if an old Claude pick stays saved
+    set({ chatConfig: { 'acp:host-claude:1': { hostAgent: 'acp:opencode', ...pick('full-access', 'claude') } } } as any);
+    await m.render(h(HostFullAccessBanner, { threadId: 'acp:host-claude:1', basic: 'host-claude' }));
     assert.equal($('.fa-banner'), null);
-    machine = { id: 'box', name: 'Box', away: false };
-    pending = false;
-    // an agent whose modes map onto no rows never has Full access to warn of
-    set({ basicHarnesses: [] });
-    await m.render(banner());
+    // switched from Claude Code to Codex: reads Codex's pick, not Claude's
+    set({ chatConfig: { 'acp:host-claude:1': { hostAgent: 'codex', ...pick('full-access', 'claude') } } } as any);
+    await m.render(h(HostFullAccessBanner, { threadId: 'acp:host-claude:1', basic: 'host-claude' }));
     assert.equal($('.fa-banner'), null);
+    set({ chatConfig: { 'acp:host-claude:1': { hostAgent: 'codex', ...pick('full-access', 'codex') } } } as any);
+    await m.render(h(HostFullAccessBanner, { threadId: 'acp:host-claude:1', basic: 'host-claude' }));
+    assert.ok($('.fa-banner'));
+    assert.match(m.host.textContent!, /Codex/);
+    // continued local first-tier chat on a machine reads useHostPermission, not local prefs
+    set((s: any) => ({
+      prefs: { ...s.prefs, permission: 'full-access' },
+      chatConfig: { 'claude:1': { hostAgent: 'claude', ...pick('default', 'claude') } },
+    }));
+    await m.render(h(FullAccessBanner, { threadId: 'claude:1', harness: 'claude', basic: null }));
+    assert.equal($('.fa-banner'), null, 'machine pick overrides local full-access pref');
+    set({ chatConfig: { 'claude:1': { hostAgent: 'claude', ...pick('full-access', 'claude') } } } as any);
+    await m.render(h(FullAccessBanner, { threadId: 'claude:1', harness: 'claude', basic: null }));
+    assert.ok($('.fa-banner'));
   } finally {
-    pending = false;
-    set({ basicHarnesses: [] });
     await m.unmount();
   }
 });

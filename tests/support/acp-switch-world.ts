@@ -31,6 +31,8 @@ export function setup(
     modes?: any;
     livePermission?: string;
     unlabeled?: boolean;
+    ceiling?: () => string | undefined;
+    changed?: () => void;
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-switch-lifecycle-'));
@@ -105,8 +107,8 @@ export function setup(
     claim: (key: string, id: string) => controller.claim(key, id),
     unclaim: (key: string, id: string) => controller.unclaim(key, id),
     invalidate: () => controller.invalidate(),
-    changed() {},
-    prefs: () => ({ permission: 'default' }),
+    changed: o.changed ?? (() => undefined),
+    prefs: () => ({ permission: 'default', permissionMax: o.ceiling?.() }),
     home: '/home/me',
     emit: (e: any) => events.push(e),
     permissionParams: () => ({}),

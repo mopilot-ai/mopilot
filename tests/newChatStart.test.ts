@@ -31,6 +31,8 @@ const fixture = {
   },
   draftPicked: () => picked,
   rememberChatSelection: (id: string) => calls.push(['rememberChatSelection', id]),
+  rememberAcpSelection: (id: string, kind: string, switchedConfig?: unknown) =>
+    calls.push(['rememberAcpSelection', id, kind, switchedConfig]),
   selectionFor: (h: string) => selections[h],
   setSelection: (h: string, patch: any, threadId: unknown) => {
     calls.push(['setSelection', h, patch, threadId]);
@@ -91,10 +93,11 @@ test('a message sent here makes its harness and its own model and effort the las
   calls.length = 0;
   M.rememberUsedChat('c2', 'claude');
   assert.deepEqual(calls, [['rememberChatSelection', 'c2']]);
-  // a basic harness counts too
+  // a basic harness counts too, and syncs its ACP selection
   calls.length = 0;
-  M.rememberUsedChat('c3', 'acp:opencode');
+  M.rememberUsedChat('c3', 'acp:opencode', { model: 'anthropic/claude-sonnet-4' });
   assert.equal(state.prefs.lastHarness, 'acp:opencode');
+  assert.deepEqual(calls.at(-1), ['rememberAcpSelection', 'c3', 'acp:opencode', { model: 'anthropic/claude-sonnet-4' }]);
   // with a fixed default only the harness is remembered: the open draft keeps the default's model and effort
   state.prefs.newChatStart = 'default';
   calls.length = 0;

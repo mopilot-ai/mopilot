@@ -16,6 +16,7 @@ const family = (v) => (v === undefined || v === null ? undefined : String(v));
  * @param {Pick<ReturnType<typeof pluginDelivery>, 'skillsFor'>} [o.delivery]
  * @param {() => ReturnType<typeof nativePlugins>} [o.native] the plugins Claude Code and Codex installed themselves
  * @param {() => Record<string, object>} [o.codexStates] what the Codex mirror did with each plugin
+ * @param {() => Pick<ReturnType<typeof codexPluginMirror>, 'consentView' | 'decide'>} [o.mirror]
  * @param {() => Promise<unknown>} [o.ready] settles once MoPilot's own plugin is in the store (else the one main seeds)
  */
 function register(_ipcMain, deps, o = {}) {
@@ -31,6 +32,12 @@ function register(_ipcMain, deps, o = {}) {
         codexHome: deps.shellEnv?.childEnv().CODEX_HOME || path.join(os.homedir(), '.codex'),
       }));
   const codexStates = o.codexStates ?? (() => codexPluginMirror().states);
+  const mirror = o.mirror ?? codexPluginMirror;
+  /** Codex's settings file as the card names it. */
+  const codexConfig = () => {
+    const file = path.join(deps.shellEnv?.childEnv().CODEX_HOME || path.join(os.homedir(), '.codex'), 'config.toml');
+    return file.startsWith(os.homedir() + path.sep) ? `~${file.slice(os.homedir().length)}` : file;
+  };
   /** A plugin a harness installed itself, by id: only those can be copied in from outside the store. */
   const nativeOne = (id) => {
     const found = native().find((p) => p.id === id);
@@ -60,6 +67,9 @@ function register(_ipcMain, deps, o = {}) {
     return service.store.install(p.path, { marketplace: p.marketplace, trust: text(trust), origin: p.harness });
   });
   handle('plugins:codexStates', () => codexStates());
+  // whether MoPilot may add plugins to Codex: what waits on the answer, and the answer itself
+  handle('plugins:codexConsent', () => ({ ...mirror().consentView(), file: codexConfig() }));
+  handle('plugins:codexConsentSet', (decision) => mirror().decide(decision));
   // the optional built-in connectors (GitHub): the list, and the switch that installs or removes one
   handle('plugins:builtinList', () => service.builtinConnectors().list());
   handle('plugins:builtinSet', (id, on) => service.builtinConnectors().set(text(id), on === true));

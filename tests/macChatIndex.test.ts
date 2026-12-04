@@ -210,6 +210,30 @@ test('a Host without the list says feature_missing: the machine is unsupported a
   await waitFor(() => asked === 2, 'asked again after it was away');
 });
 
+test('an unsupported machine whose Host build changed (it was updated without ever going away) is asked again; a version refusal counts as unsupported too', async (t) => {
+  useFakeClock(t, 0);
+  let asked = 0;
+  let build = 'old';
+  const idx = createChatIndex({
+    machines: () => [{ id: 'm', online: true, build, record: {} }],
+    open: async () => ({
+      close: () => undefined,
+      call: async () => {
+        asked++;
+        throw Object.assign(new Error('apart'), { code: 'version_refused' });
+      },
+    }),
+  });
+  t.after(() => idx.dispose());
+  idx.sync();
+  await waitFor(() => idx.snapshot()[0]?.state === 'unsupported', 'unsupported');
+  idx.sync();
+  assert.equal(asked, 1);
+  build = 'new';
+  idx.sync();
+  await waitFor(() => asked === 2, 'the new build is asked');
+});
+
 test('the registry’s machines decide who is followed: Host access closed follows nobody, an online machine is followed with its record', async (t) => {
   useFakeClock(t, 0);
   const { createMachineChatIndex } = require('../electron/host/chatIndexWiring.cjs');

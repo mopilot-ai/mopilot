@@ -11,11 +11,19 @@ export const FAMILY_LABEL: Record<ReachFamily, string> = { codex: HARNESS_LABEL.
 /** How a family's own install went, where MoPilot installs into the harness (the Codex mirror). */
 export type Installs = Partial<Record<ReachFamily, CodexMirrorState>>;
 
+/** A plugin Codex doesn't have for lack of a yes: what the agent still gets there, and what doesn't run. */
+function notAdded(spec: PluginSpec) {
+  const taught = spec.skills.length + spec.commands.length + spec.agents.length > 0;
+  const runs = Object.keys(spec.mcpServers).length + spec.hooks.length > 0;
+  return `Not added to Codex.${taught ? ' The agent can still use its skills.' : ''}${runs ? ' Its MCP servers and hooks don’t run there.' : ''}`;
+}
+
 /** One family's line: a short state and, for partial reach, what doesn't arrive and why. */
 export function reachLine(spec: PluginSpec, family: ReachFamily, o: { off?: boolean; install?: CodexMirrorState } = {}) {
   if (o.off) return { state: 'off', text: 'Off' };
   if (o.install?.state === 'failed') return { state: 'failed', text: `Couldn't install: ${o.install.error ?? 'unknown error'}` };
   if (o.install?.state === 'alreadyOn') return { state: 'full', text: 'Uses its own copy' };
+  if (o.install?.state === 'waiting' || o.install?.state === 'off') return { state: 'off', text: notAdded(spec) };
   // which MCP transports a basic-tier harness takes differs per harness: remote servers are said to depend on it
   const r = pluginReach(spec, family, { stdio: true, http: true });
   const remoteVaries = pluginReach(spec, family, { stdio: true, http: false }).summary !== r.summary;

@@ -36,8 +36,11 @@ function mainWorld(o: { broker?: boolean } = {}) {
       records: new Map<string, any>([
         ['chat-1', { meta: {}, segments: [{ kind: 'codex', nativeId: 'thread-1' }] }],
         ['momo', { meta: { [MOMO_META_KEY]: 'main' }, segments: [{ kind: 'codex', nativeId: 'thread-1' }] }],
+        ['bot', { meta: { bot: 'b1', botRole: 'home' }, segments: [{ kind: 'codex', nativeId: 'thread-1' }] }],
       ]),
     },
+    // a bot's chats get only the servers its owner chose for it (electron/molly/service.cjs botUsesServer)
+    molly: { chosen: new Set<string>(), botUsesServer: (botId: string, key: string) => botId === 'b1' && live.molly.chosen.has(key) },
     computerUse: o.broker === false ? null : { broker },
     controller: { ref: (chatId: string) => ({ kind: chatId === 'chat-1' ? 'codex' : 'claude' }) },
   };
@@ -74,6 +77,13 @@ test('a server added over IPC runs, offers its tools to every chat but MoMo’s,
   const names = m.live.capabilities.list({ chatId: 'chat-1' }).map((t: any) => t.name);
   assert.deepEqual(names, ['mcp_team_' + names[0].split('_')[2] + '_post', 'mcp_team_' + names[0].split('_')[2] + '_whoami']);
   assert.deepEqual(m.live.capabilities.list({ chatId: 'momo' }), []);
+  // a bot's chat sees a server only once its owner chose it for that bot
+  assert.deepEqual(m.live.capabilities.list({ chatId: 'bot' }), []);
+  m.live.molly.chosen.add(added.key);
+  assert.deepEqual(
+    m.live.capabilities.list({ chatId: 'bot' }).map((t: any) => t.name),
+    names,
+  );
   // a read-only tool runs with no card
   const read = await m.live.capabilities.invoke('chat-1', m.seg, names[1], {});
   assert.equal(read.ok, true, JSON.stringify(read));

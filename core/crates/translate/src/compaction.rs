@@ -2,7 +2,12 @@
 //! templates of harnesses that report a compaction only as an agent message. The rule reads the text, never the harness's
 //! name: a reply is a summary only by its shape.
 
-use crate::reads::text_from;
+use crate::agents::child_session_of;
+use crate::emit::{Item, TurnId};
+use crate::reads::{is, string, text_from};
+use crate::translator::Translator;
+use crate::Thrown;
+use jsvalue::js::join;
 use jsvalue::value::{Object, Text, Value};
 use jsvalue::{trim, trim_end, trim_start, unit_length};
 
@@ -101,9 +106,86 @@ pub fn is_compaction_summary(text: &[u8]) -> bool {
     SUMMARY_TEMPLATES.iter().any(|heads| heads_matched(text, heads) >= SUMMARY_MIN_HEADS)
 }
 
+impl Translator {
+    /// A session-level update: only opencode 2.x's own compaction notice is shown (the rest is state, not a turn's). An item
+    /// says a compaction happened, so none is made while it runs: a completed one is the item with its summary, a failed one
+    /// a note with the harness's reason, and a cancelled one leaves the chat as it was.
+    pub(crate) fn state_update(&mut self, u: &Object, turn: TurnId) -> Result<(), Thrown> {
+        // a sub-agent compacting its own session says nothing about the chat's
+        if !is(u.get("sessionUpdate"), "compaction_update") || child_session_of(Some(u)).is_some() {
+            return Ok(());
+        }
+        let failed = is(u.get("status"), "failed");
+        let Some(id) = string(u.get("compactionId")).cloned() else { return Ok(()) };
+        if !failed && !is(u.get("status"), "completed") {
+            return Ok(());
+        }
+        if !self.is_running() {
+            let id = turn.filter(|id| *id != Value::Null).unwrap_or_else(|| self.next_auto());
+            self.begin_turn(Some(id), None)?;
+        }
+        self.close_stream();
+        let item = if failed {
+            let mut text = Text::from("Couldn\u{2019}t compact");
+            if let Some(reason) = string(u.get("error")).filter(|reason| !reason.as_bytes().is_empty()) {
+                text.push_str(": ");
+                text.push_text(reason);
+            }
+            Object::of([
+                ("type", Value::text("statusNote")),
+                ("id", Value::String(id)),
+                ("kind", Value::text("compaction")),
+                ("text", Value::String(text)),
+            ])
+        } else {
+            let summary = match u.get("summary") {
+                Some(Value::Array(blocks)) => {
+                    let texts = blocks.iter().filter(|block| is(block.field("type"), "text"));
+                    Some(join(&texts.map(|block| block.field("text").cloned().unwrap_or(Value::Null)).collect::<Vec<_>>(), "")?)
+                }
+                _ => None,
+            };
+            compaction_item(id, Some(if self.manual { "manual" } else { "auto" }), summary.as_ref())
+        };
+        let turn = self.turn_id.clone();
+        self.emit_item(false, turn, Item::Plain(item));
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn object(text: &str) -> Object {
+        jsvalue::json::parse(text).and_then(|value| value.as_object().cloned()).expect("an object")
+    }
+
+    fn started() -> Translator {
+        let mut translator = Translator::new(&object(r#"{"threadId":"chat","cwd":"/w","auto":"a"}"#));
+        translator.begin_turn(Some(Value::text("t1")), None).expect("a turn");
+        translator
+    }
+
+    fn send(translator: &mut Translator, update: &str) {
+        let update = jsvalue::json::parse(update).expect("an update");
+        translator.on_update(Some(update), Some(Value::text("t1")), None).expect("an update");
+    }
+
+    fn items(translator: &Translator) -> Vec<Value> {
+        translator
+            .out
+            .iter()
+            .filter_map(|emit| match emit {
+                crate::emit::Emit::Item { item, .. } => {
+                    let mut out = Vec::new();
+                    crate::emit::write_item(&mut out, item);
+                    jsvalue::json::parse(std::str::from_utf8(&out).expect("utf-8"))
+                }
+                _ => None,
+            })
+            .collect()
+    }
 
     const SUMMARY: &str =
         "## Objective\n- Ship\n\n## Important Details\n- x\n\n## Work State\n- y\n\n## Next Move\n1. z\n\n## Relevant Files\n- a.ts\n";
@@ -168,5 +250,77 @@ mod tests {
         // the limit counts units, as the JS's length does: 1100 of these are 2200 units in 4400 bytes
         assert_eq!(shape(&format!("## Objective\n{}", "\u{1f600}".repeat(1100))), Shape::Reply);
         assert_eq!(shape(&format!("## Objective\n{}", "\u{4e2d}".repeat(1000))), Shape::Open);
+    }
+
+    #[test]
+    fn a_compaction_update_is_the_compaction_item_once_it_is_done() {
+        let mut translator = started();
+        send(&mut translator, r#"{"sessionUpdate":"compaction_update","compactionId":"k1","status":"in_progress"}"#);
+        // an item reads as "Context compacted", so nothing is made before it is
+        assert!(items(&translator).is_empty());
+        send(
+            &mut translator,
+            r#"{"sessionUpdate":"compaction_update","compactionId":"k1","status":"completed","summary":[{"type":"text","text":"was "},{"type":"image"},{"type":"text","text":"here"}]}"#,
+        );
+        let made = items(&translator);
+        assert_eq!(made.len(), 1);
+        assert_eq!(made[0].field("type"), Some(&Value::text("contextCompaction")));
+        assert_eq!(made[0].field("id"), Some(&Value::text("k1")));
+        assert_eq!(made[0].field("summary"), Some(&Value::text("was here")));
+        assert_eq!(made[0].field("trigger"), Some(&Value::text("auto")));
+        // no summary is still a compaction; a cancelled, unnamed or statusless one leaves the chat as it was
+        for update in [
+            r#"{"sessionUpdate":"compaction_update","compactionId":"k2","status":"completed","summary":null}"#,
+            r#"{"sessionUpdate":"compaction_update","compactionId":"k3","status":"cancelled","summary":null}"#,
+            r#"{"sessionUpdate":"compaction_update","status":"completed"}"#,
+            r#"{"sessionUpdate":"compaction_update","compactionId":"k5"}"#,
+        ] {
+            send(&mut translator, update);
+        }
+        let all = items(&translator);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[1].field("summary"), None);
+        // one that arrives with no turn running opens a turn of its own
+        let mut idle = Translator::new(&object(r#"{"threadId":"chat","cwd":"/w","auto":"a"}"#));
+        send(&mut idle, r#"{"sessionUpdate":"compaction_update","compactionId":"k6","status":"completed"}"#);
+        assert!(idle.is_running());
+        assert_eq!(items(&idle).len(), 1);
+    }
+
+    #[test]
+    fn a_compaction_that_failed_says_why_and_never_reads_as_done() {
+        let mut translator = started();
+        send(
+            &mut translator,
+            r#"{"sessionUpdate":"compaction_update","compactionId":"k1","status":"failed","error":"Nothing to compact yet"}"#,
+        );
+        send(&mut translator, r#"{"sessionUpdate":"compaction_update","compactionId":"k2","status":"failed","error":""}"#);
+        let made = items(&translator);
+        assert_eq!(made[0].field("type"), Some(&Value::text("statusNote")));
+        assert_eq!(made[0].field("kind"), Some(&Value::text("compaction")));
+        assert_eq!(made[0].field("text"), Some(&Value::text("Couldn\u{2019}t compact: Nothing to compact yet")));
+        assert_eq!(made[1].field("text"), Some(&Value::text("Couldn\u{2019}t compact")));
+    }
+
+    #[test]
+    fn a_sub_agents_compaction_is_not_the_chats() {
+        let mut translator = started();
+        for status in ["completed", "failed"] {
+            send(
+                &mut translator,
+                &format!(
+                    r#"{{"sessionUpdate":"compaction_update","compactionId":"k","status":"{status}","_meta":{{"opencode/child-session":{{"id":"c"}}}}}}"#
+                ),
+            );
+        }
+        assert!(items(&translator).is_empty());
+    }
+
+    #[test]
+    fn a_compaction_the_person_asked_for_says_so() {
+        let mut translator = started();
+        translator.manual = true;
+        send(&mut translator, r#"{"sessionUpdate":"compaction_update","compactionId":"k1","status":"completed"}"#);
+        assert_eq!(items(&translator)[0].field("trigger"), Some(&Value::text("manual")));
     }
 }

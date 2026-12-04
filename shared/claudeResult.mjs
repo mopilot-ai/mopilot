@@ -12,6 +12,9 @@ export function claudeResultErrors(m) {
   return Array.isArray(m?.errors) ? m.errors.filter((e) => typeof e !== 'string' || !DIAGNOSTIC.test(e)).map(String) : [];
 }
 
+/** A failed result's words: its errors, else the text it carries. */
+export const claudeResultText = (m) => claudeResultErrors(m).join('\n') || (typeof m?.result === 'string' ? m.result : '');
+
 /** Whether a `result` reports a failure: not a success, unless every error it lists is one of the CLI's diagnostics. */
 export function claudeResultFailed(m) {
   if (m?.subtype === 'success') return m.is_error === true;

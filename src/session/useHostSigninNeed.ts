@@ -1,10 +1,15 @@
 // Whether the chat's agent needs a sign-in on the machine the chat runs on (or the new chat was pointed at): the one answer the sign-in card above the composer and the Send button both follow, so they never disagree.
-import { hostFamilyOfHarness } from '../../shared/host/chatIds.mjs';
+import { machineChatAgent } from '../../shared/host/permissions.mjs';
+import { currentFamily, firstTierOf } from '../harness/family';
+import { currentNativeId } from '../harness/ownership';
+import { acpHarnessOf } from '../harness/types';
 import { useHostAccess } from '../lib/host';
 import { type HostMachineRow, type MachineAgent, useHostMachines } from '../lib/hostMachines';
 import { useChatOwner } from '../lib/hostOwner';
 import { useStore } from '../store/core';
 import { newChatHostPick } from '../store/projects';
+import { useSessionField } from '../store/session/useSession';
+import { switchTargetOf } from './switchTarget';
 import { useHostAgentChoice } from './useHostAgentChoice';
 
 /** The machine and the agent on it; `standIn`: a new chat starts on another agent that is ready there, so sending is not blocked by this one, and `standInLabel` names it. */
@@ -18,11 +23,22 @@ export function useHostAgentThere(threadId: string | null, agent: string | null)
   const allowed = useHostAccess();
   const { ownerId } = useChatOwner(threadId);
   const picked = useStore((s) => (threadId ? null : (newChatHostPick(s)?.id ?? 'local')));
+  const pending = useSessionField(threadId, (s) => !!switchTargetOf(s));
+  const startedAgent = useStore((s) => {
+    if (!threadId) return null;
+    const segments = s.segments?.[threadId];
+    return machineChatAgent({
+      hostAgent: s.chatConfig?.[threadId]?.hostAgent,
+      ownBasic: acpHarnessOf(currentNativeId(segments, threadId)),
+      basic: agent,
+      pending,
+      currentFirstTier: firstTierOf(currentFamily(segments, threadId)),
+    });
+  });
   const { machines } = useHostMachines();
   const choice = useHostAgentChoice();
   const machineId = picked ?? ownerId;
-  const asked = (threadId ? null : choice?.want) ?? agent;
-  const agentId = asked ? (hostFamilyOfHarness(asked) ?? asked) : null;
+  const agentId = threadId ? startedAgent : machineChatAgent({ basic: choice?.want ?? agent });
   const machine = machineId === 'local' ? undefined : machines.find((m) => m.id === machineId);
   const there = machine?.status === 'offline' ? undefined : machine?.agents?.find((a) => a.id === agentId);
   if (!allowed || !machine || !there) return null;

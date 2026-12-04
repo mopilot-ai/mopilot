@@ -25,12 +25,8 @@ const { applySettings, catalogOf, announceSession } = require('./acp/settings.cj
 const { recordSessionUpdate } = require('./acp/sessionUpdates.cjs');
 const { AcpTitleSessions } = require('./acp/titleSessions.cjs');
 const { renameTitle } = require('./acp/rename.cjs');
-
-const parseKey = (key) => {
-  const m = /^acp:([^:]+):(.+)$/.exec(String(key ?? ''));
-  return m ? { harness: m[1], id: m[2] } : null;
-};
-const keyOf = (harness, id) => `acp:${harness}:${id}`;
+const { parseKey, keyOf } = require('./acp/keys.cjs');
+const { steer } = require('./acp/steering.cjs');
 
 /**
  * Events ('event', e), each with the chat's key:
@@ -48,6 +44,7 @@ const { audioEnd, audioHistory } = require('./acp/audio.cjs');
 const hooks = require('./acp/quirkHooks.cjs');
 const { unattended } = require('./acp/unattended.cjs');
 const { runEnd, clearRunTimers, stopRun } = require('./acp/providerErrors.cjs');
+const { nativeOptions, withDegraded } = require('./acp/native.cjs');
 
 class AcpHost extends EventEmitter {
   /**
@@ -67,6 +64,8 @@ class AcpHost extends EventEmitter {
    * @param [o.signedOut] (harness, stage, reason) => void: a chat's session/new or session/prompt (stage) asked for a sign-in
    * @param [o.signedIn] (harness) => void: a chat's prompt went through
    * @param [o.admission] runtime admission (signedOut, signedIn, noteCatalog): stands in for signedOut and signedIn
+   * @param [o.flags] the app's flags (key) => boolean
+   * @param [o.nativeSpawnFn] replaces a harness's own server's spawn (tests)
    * @param [o.defaults] (harness) => { mode?, config? } | null: what a new chat on it starts with
    * @param [o.mcpEnv] (harness, env) => the env layer turning the user's own MCP servers off for its process (acp/ownMcp.cjs)
    * @param [o.remoteRename] (key, name) => Promise | null: the person's name for a chat to its machine (null: the chat runs here)
@@ -100,6 +99,7 @@ class AcpHost extends EventEmitter {
     this.admission = o.admission ?? null;
     this.signedOutFn = o.signedOut ?? ((h, stage, reason) => this.admission?.signedOut(h, stage, reason) ?? null);
     this.signedInFn = o.signedIn ?? ((h) => this.admission?.signedIn(h) ?? null);
+    Object.assign(this, nativeOptions(o));
     /** (harness) => { mode, config } new chats on it start with (prefs basicDefaults) */
     this.defaultsOf = o.defaults ?? (() => null);
     this.mcpEnvOf = o.mcpEnv ?? (() => ({}));
@@ -120,6 +120,8 @@ class AcpHost extends EventEmitter {
     this.isolated = null;
     /** key -> chat runtime */
     this.chats = new Map();
+    // a message into the running prompt, where the agent takes one (acp/steering.cjs)
+    this.steer = (key, blocks, user) => steer(this, key, blocks, user);
     /** chat key -> a send still starting the agent or its session: a Stop then keeps its prompt from going */
     this.starting = new Map();
     /** agent instance -> native session id -> chat runtime */
@@ -253,7 +255,7 @@ class AcpHost extends EventEmitter {
     this.assertChatCurrent(chat);
     // agent() resolves once initialize() negotiated the caps
     const caps = /** @type {NonNullable<InstanceType<typeof AcpAgent>['caps']>} */ (agent.caps);
-    /** @type {{ sessionId?: unknown, modes?: unknown, configOptions?: unknown, models?: unknown } | null} */
+    /** @type {{ sessionId?: unknown, modes?: unknown, configOptions?: unknown, models?: unknown, _meta?: any } | null} */
     let res = null;
     /** @type {string | null} */
     let note = null;
@@ -261,9 +263,9 @@ class AcpHost extends EventEmitter {
       chat.sessionId = prev.sessionId;
       this.bindSession(chat, prev.sessionId);
       try {
-        // session/load replays the history as updates; the thread already shows it from the transcript
-        chat.loading = caps.loadSession;
-        res = await agent.request(caps.loadSession ? 'session/load' : 'session/resume', { sessionId: prev.sessionId, cwd, mcpServers });
+        const method = hooks.reopenMethod(this, chat, caps);
+        chat.loading = method === 'session/load'; // the history it replays is dropped: the thread shows the transcript's
+        res = await agent.request(method, { sessionId: prev.sessionId, cwd, mcpServers });
       } catch (e) {
         this.unbindSession(chat, prev.sessionId);
         chat.sessionId = null;
@@ -293,6 +295,7 @@ class AcpHost extends EventEmitter {
       modes: res?.modes ?? chat.state?.modes ?? null,
       configOptions: res?.configOptions ?? chat.state?.configOptions ?? null,
       models: res?.models ?? agent.initialModels ?? chat.state?.models ?? null,
+      rewind: res?._meta?.mopilotRewind ?? null,
     };
     // a new session shows what the harness offers new chats; a new chat starts on the defaults chosen for them
     // (an isolated session is on MoMo's mode instead: not what new chats are offered, nor started on)
@@ -303,6 +306,7 @@ class AcpHost extends EventEmitter {
     this.assertChatCurrent(chat);
     if (failed.length)
       note = [note, `${this.label(chat.harness)} didn't take ${failed.join(', ')}; it keeps its own`].filter(Boolean).join(' · ');
+    note = withDegraded(note, agent);
     // quirks' anchors per mode (readOnly, ask, auto, full) for the computer-use authorization table
     const anchors = this.quirksOf(chat.harness)?.anchors ?? {};
     announceSession(this, chat, { sessionId: chat.sessionId, caps, note, anchors, fresh });
@@ -474,7 +478,7 @@ class AcpHost extends EventEmitter {
     if (!chat || chat.agent !== agent) throw new RpcError(-32602, `Unknown session: ${params?.sessionId}`);
     switch (method) {
       case 'session/request_permission':
-        return this.requestPermission(chat, params);
+        return this.requestPermission(chat, params, context);
       case 'fs/read_text_file':
         return readTextFile(params);
       case 'fs/write_text_file':
@@ -497,8 +501,8 @@ class AcpHost extends EventEmitter {
     }
   }
 
-  requestPermission(chat, params) {
-    return requestPermission(this, chat, params);
+  requestPermission(chat, params, context) {
+    return requestPermission(this, chat, params, context);
   }
 
   /** Change the session's mode (session/set_mode); takes effect from its next turn. */

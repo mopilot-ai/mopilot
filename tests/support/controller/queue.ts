@@ -17,10 +17,10 @@ export function registerQueueCases() {
     assert.equal(sent.item.text, '/goal ship it');
     // the provenance it was queued with: no human wrote it, so it is not the user's word (#2249)
     assert.deepEqual(sent.item.opts, { model: 'm' });
-    // an ACP harness gets it the same way
+    // an ACP harness routes goals through AcpTurns.startGoal (native /goal passthrough or MoPilot-managed loop)
     c.send('acp:kimi:g1', { text: 'k', attachments: [], opts: { goal: 'k' } }, 1);
     await tick();
-    assert.equal(execs.find((e: any) => e.kind === 'acp-turn')!.item.text, '/goal k');
+    assert.equal(execs.find((e: any) => e.kind === 'acp-goal')!.item.opts.goal, 'k');
     // on Codex it stays a Codex goal
     c.send('t9', { text: 'g', attachments: [], opts: { goal: 'g' } }, 1);
     await tick();

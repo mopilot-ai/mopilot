@@ -1,15 +1,14 @@
-// Connect your phone: the one dialog every entry opens. Sign-in when it is missing (choosing Connect is the consent), the pairing QR with its code to copy, one Connect / Decline prompt with the safety number folded beside it, then it closes itself with a toast.
+// Connect your phone, and Add a device (the same dialog with a Phone and Computer switch): the one dialog every entry opens. Sign-in when it is missing (choosing Connect is the consent), the pairing QR with its code to copy, one Connect / Decline prompt with the safety number folded beside it, then it closes itself with a toast.
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import QRCode from 'qrcode';
 import { native } from '../../../lib/native';
 import { ignoring, userError } from '../../../lib/ignored';
-import { closeConnectPhone, useConnectPhoneOpen } from '../../../lib/phoneEntry';
+import { closeConnectPhone, usePairingDialog } from '../../../lib/phoneEntry';
 import type { RemoteSettingsState } from '../../../lib/native/remoteSettings';
-import { copyText } from '../../../session/clipboard';
 import { groupSafety } from '../../../../shared/remote/safetyNumber.mjs';
 import { REFUSAL_TEXT } from '../../../../shared/remote/relayRefusal.mjs';
 import { Modal } from '../../ui/Modal';
-import { GetTheApp } from './GetTheApp';
+import { PairingQr } from './PairingQr';
 
 /** Pairing states after which the next QR starts by itself; a failure or a recovery state waits for the user. */
 const RENEW = ['expired', 'declined', 'cancelled'];
@@ -42,11 +41,14 @@ function phoneName(shown: string): string {
 
 // loaded when it is needed: the dialog is part of the app's first load, and these settings controls are not
 const Connected = lazy(() => import('./ConnectPhoneConnected').then((m) => ({ default: m.Connected })));
+const ComputerCodePane = lazy(() => import('./ComputerCodePane').then((m) => ({ default: m.ComputerCodePane })));
 
 function Panel({ held }: { held: { current: boolean } }) {
   const [state, setState] = useState<RemoteSettingsState | null>(null);
   const [error, setError] = useState('');
   const [image, setImage] = useState('');
+  const fullView = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [renewals, setRenewals] = useState(0);
   const revision = useRef(0);
   const mounted = useRef(true);
@@ -96,6 +98,10 @@ function Panel({ held }: { held: { current: boolean } }) {
   if (pairing?.device) device.current = phoneName(pairing.device);
   else if (phase === 'waiting') device.current = '';
   // the gate closed while it was open: there is nothing left to show
+  // a phone that scanned ends the full view: its prompt is what shows next
+  useEffect(() => {
+    if (HELD.includes(phase ?? '')) fullView.current = false;
+  }, [phase]);
   const gone = state?.visible === false;
   useEffect(() => {
     if (gone) closeConnectPhone();
@@ -121,7 +127,7 @@ function Panel({ held }: { held: { current: boolean } }) {
     let active = true;
     setImage('');
     if (pairing?.qr)
-      void QRCode.toDataURL(pairing.qr, { margin: 2, width: 280 }).then(
+      void QRCode.toDataURL(pairing.qr, { margin: 2, width: 720 }).then(
         (url) => {
           if (active) setImage(url);
         },
@@ -275,29 +281,68 @@ function Panel({ held }: { held: { current: boolean } }) {
       </Body>
     );
   if (!pairing?.qr) return <Body text="Starting…" />;
+  // a new code on request: the one on show is withdrawn first, and the renewals count starts over. One at a time: the button is off while it works
+  const refresh = () => {
+    setRenewals(0);
+    setRefreshing(true);
+    void action(async () => {
+      // main withdraws the code only while nobody has scanned it: a phone that just did keeps its prompt
+      if (await native.remoteSettings.cancel(true)) await native.remoteSettings.begin();
+    }).finally(() => mounted.current && setRefreshing(false));
+  };
   return (
-    <div className="mobile-remote-qr">
-      {image && <img src={image} width={200} height={200} alt="Pairing QR code" />}
-      <div className="settings-row-desc">Scan with MoPilot on your phone. Only connect devices you own.</div>
-      {visible.account && <div className="settings-row-desc">Signed in as {visible.account}</div>}
-      <button type="button" className="btn-pill soft" onClick={() => copyText(pairing.qr as string, 'Code copied')}>
-        Copy code
-      </button>
-      <GetTheApp />
-    </div>
+    <PairingQr
+      image={image}
+      code={pairing.qr}
+      account={visible.account ?? undefined}
+      fullView={fullView}
+      refreshing={refreshing}
+      onRefresh={refresh}
+    />
+  );
+}
+
+/** The two kinds of device that may control this Mac. The phone's code is made only while its side shows; a computer gets this Mac's own code to type. */
+function DeviceSwitch({ held }: { held: { current: boolean } }) {
+  const [kind, setKind] = useState<'phone' | 'computer'>('phone');
+  return (
+    <>
+      <div className="conn-tabs" role="tablist" aria-label="Kind of device">
+        {(['phone', 'computer'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={kind === k}
+            className={`ps-tab ${kind === k ? 'on' : ''}`}
+            // a phone waiting on Connect or Decline is answered first
+            onClick={() => !held.current && setKind(k)}
+          >
+            {k === 'phone' ? 'Phone' : 'Computer'}
+          </button>
+        ))}
+      </div>
+      {kind === 'phone' ? (
+        <Panel held={held} />
+      ) : (
+        <Suspense fallback={null}>
+          <ComputerCodePane />
+        </Suspense>
+      )}
+    </>
   );
 }
 
 export function ConnectPhoneDialog() {
-  const open = useConnectPhoneOpen();
+  const dialog = usePairingDialog();
   const held = useRef(false);
   const close = useCallback(() => {
     if (!held.current) closeConnectPhone();
   }, []);
-  if (!open) return null;
+  if (dialog === 'closed') return null;
   return (
-    <Modal title="Connect your phone" onClose={close}>
-      <Panel held={held} />
+    <Modal title={dialog === 'device' ? 'Add a device' : 'Connect your phone'} onClose={close}>
+      {dialog === 'device' ? <DeviceSwitch held={held} /> : <Panel held={held} />}
     </Modal>
   );
 }

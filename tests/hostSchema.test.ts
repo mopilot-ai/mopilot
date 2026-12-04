@@ -16,6 +16,8 @@ const valid: Record<string, any> = {
   'chat.switch': { ...scope, key, harness: 'codex' },
   'chat.goal': { ...scope, key, action: 'pause' },
   'chat.rename': { ...scope, key, name: 'Mine' },
+  'chat.setMode': { ...scope, key, modeId: 'plan' },
+  'chat.setConfigOption': { ...scope, key, configId: 'effort', value: 'high' },
   'host.hello': S.helloParams(),
   'host.status': {},
   'host.login': { harness: 'gemini', methodId: 'oauth-personal' },

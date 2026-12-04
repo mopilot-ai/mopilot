@@ -186,7 +186,9 @@ export const BlockItem = memo(function BlockItem({
       return (
         <div className={`step-row status-note ${item.kind ?? ''}`}>
           <span className="step-icon">
-            {item.kind === 'peer' ? (
+            {item.kind === 'compaction' ? (
+              <Minimize2 size={16} strokeWidth={1.6} />
+            ) : item.kind === 'peer' ? (
               <MessagesSquare size={16} strokeWidth={1.6} />
             ) : item.kind === 'model' ? (
               <Repeat size={16} strokeWidth={1.6} />

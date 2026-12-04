@@ -200,7 +200,7 @@ test('an ssh:// address is a machine too', async (t) => {
   await click(button(view.host, 'Add'));
   assert.deepEqual(
     calls.filter((c) => c[0] === 'host.add'),
-    [['host.add', 'ssh://me@box:2222']],
+    [['host.add', 'me@box:2222']],
   );
   assert.equal(calls.filter((c) => c[0] === 'toast').length, 0);
 });

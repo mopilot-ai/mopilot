@@ -13,7 +13,8 @@
 //   - "/goal <condition>" as Claude Code runs it: a synthetic "Goal set: <condition>", then two
 //     unmet checks ("Stop hook feedback" synthetic user messages), then the condition is met (a
 //     goal_status record in the transcript) and the turn ends. A condition containing "SLOW" keeps
-//     checking until interrupted, and the goal stays set, as in the CLI. A condition containing "CRASH"
+//     checking until interrupted, and the goal stays set, as in the CLI; "BGWAIT" ends the turn at once
+//     with a background agent still running and the goal unmet, as a goal that yields to a CI watch does. A condition containing "CRASH"
 //     makes the process die after its first round (SIGKILL-like, no result), the goal staying set in
 //     the session, which a reopened process (--resume) still holds. "/goal" and "/goal clear"
 //     answer with local command output;
@@ -449,6 +450,14 @@ async function runGoal(msg, args, started) {
   synthetic(`Goal set: ${args}`);
   // the goal stays set; the first round needs a model call this login can't make
   if (LIMITED || expired()) return (LIMITED ? limitReached : authFailed)(started);
+  // BGWAIT: the goal's turn yields while a background agent still runs (the CI watch that wakes it later), so the app
+  // must keep the goal active rather than report it stopped before the agent's notification resumes it.
+  if (args.includes('BGWAIT')) {
+    startBackgroundAgent('goal wait');
+    status(false, 'waiting on the background task');
+    result(started, false, '', usage);
+    return;
+  }
   let stopped = false;
   const stop = new Promise((resolve) => (interrupted = resolve)).then(() => (stopped = true));
   for (let round = 1; !stopped && (args.includes('SLOW') || round <= 2); round++) {

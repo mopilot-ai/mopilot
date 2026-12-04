@@ -1,8 +1,8 @@
-// A machine chat on opencode or Antigravity reads as a local one: its effort levels are named "Thinking off" / "Auto" and a model without effort has no slider (shared/host/basicEffort.mjs), and the account the Host reports shows as the account row.
+// A machine chat on opencode or Antigravity reads as a local one: its effort levels are named "Thinking off" and the model's own, its no-variant Default is the bar's first stop, and a model without effort has no slider (shared/host/basicEffort.mjs); the account the Host reports shows as the account row.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { $, $$, click, mockTsx, mount } from './support/composer-kit.ts';
+import { $, $$, click, fire, mockTsx, mount, setRect } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 import { fakeNative } from './support/ports/native.ts';
 import { installNative } from '../src/lib/native.ts';
@@ -14,7 +14,13 @@ const pick = { id: 'box', name: 'Box', path: '/remote' };
 let state: any = { newChatHost: pick, chatConfig: {} };
 let machines: any[] = [];
 let want = 'opencode';
-mockSource('src/store/core.ts', { toast: () => undefined, useStore: (sel: any) => sel(state), set: () => undefined });
+mockSource('src/store/core.ts', {
+  toast: () => undefined,
+  useStore: (sel: any) => sel(state),
+  set: (next: any) => {
+    state = typeof next === 'function' ? next(state) : { ...state, ...next };
+  },
+});
 mockSource('src/store/chats.ts', { chatBasicHarness: () => null });
 mockSource('src/store/projects.ts', { setChatConfig: () => undefined });
 mockSource('src/store/panes.ts', { navigate: () => undefined });
@@ -47,9 +53,9 @@ const open = async () => {
   return m;
 };
 
-test('basicMachineModel orders levels off, auto, then the model’s own, defaults to auto, and drops a lone no-variant level', () => {
+test('basicMachineModel orders the levels off then the model’s own, keeps a no-variant Default apart as its default, and drops a lone one', () => {
   const m = basicMachineModel(model(['high', 'default', 'none'], 'high'));
-  assert.deepEqual(m.efforts, ['none', 'default', 'high']);
+  assert.deepEqual(m.efforts, ['none', 'high']);
   assert.equal(m.defaultEffort, 'default');
   assert.deepEqual(basicMachineModel(model(['default'])).efforts, []);
   assert.equal(basicMachineModel(model(['default'])).defaultEffort, null);
@@ -57,18 +63,75 @@ test('basicMachineModel orders levels off, auto, then the model’s own, default
   assert.equal(basicMachineModel(model(['low', 'high'], null)).defaultEffort, 'low');
 });
 
-test('opencode on a machine names its levels as a local chat does and the chip shows no word at Auto', async () => {
+test('opencode on a machine names its levels as a local chat does, with Default its first stop and no word on the chip', async () => {
   reset({ id: 'opencode', models: [model(['none', 'default', 'high'])], loginAccount: { email: 'a@b.co', plan: 'Pro' } });
-  const m = await open();
+  const tree = () =>
+    h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  const m = await mount(tree());
   try {
-    assert.equal($('.model-btn .model-effort'), null, 'Auto names nothing on the chip');
+    await click($('button[aria-label="Select model"]'));
+    assert.equal($('.model-btn .model-effort'), null, 'Default names nothing on the chip');
     const text = $('.effort-pop')!.textContent!;
-    assert.equal($('.effort-name')!.textContent, 'Auto', 'the no-variant level is Auto, never Default');
-    assert.equal($$('.effort-dot').length, 3, 'off, auto and high');
-    assert.equal($('[role="slider"]')!.getAttribute('aria-valuenow'), '1', 'at Auto, between off and high');
+    // the no-variant choice is a stop of its own before the levels, never one of them
+    const zone = $('.effort-zone.lead');
+    assert.equal(zone.textContent, 'Default');
+    assert.ok(zone.classList.contains('on'));
+    assert.equal($$('.effort-dot').length, 2, 'off and high are the levels');
+    assert.equal($('.effort-thumb'), null, 'no level has the thumb at Default');
+    const slider = $('[role="slider"]');
+    assert.equal(slider.getAttribute('aria-valuenow'), '0');
+    assert.equal(slider.getAttribute('aria-valuetext'), 'Default');
+    assert.equal($('.effort-name'), null, 'the head names the model only');
+    // the zone and a level are picked from the bar: left of the levels is Default, inside them a level
+    setRect($('.effort-levels'), { left: 20, width: 200, height: 28 });
+    const down = async (clientX: number) => {
+      const e = new (window as any).MouseEvent('pointerdown', { bubbles: true, clientX, buttons: 1 });
+      Object.assign(e, { pointerId: 1 });
+      await fire($('[role="slider"]'), e);
+      await m.render(tree());
+    };
+    await down(220);
+    assert.equal(state.newChatHost.selection.effort, 'high');
+    assert.equal($('.effort-thumb').textContent, 'High');
+    // from a level, the zone is the way back to the agent's own default
+    await down(4);
+    assert.equal(state.newChatHost.selection.effort, 'default');
+    // a saved Default is a choice the model offers, not an effort it lost: the chip keeps the model and the bar stays reachable
+    assert.doesNotMatch($('.model-btn')!.textContent!, /unavailable/);
+    assert.ok($('.effort-zone.lead').classList.contains('on'));
+    assert.equal($('.effort-thumb'), null);
+    // from Default, the arrows begin at the first level (thinking off)
+    await fire($('.effort-pop')!, new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert.equal(state.newChatHost.selection.effort, 'none');
     assert.equal($('.hp-account-name')!.textContent, 'a@b.co');
     assert.equal($('.hp-account-note')!.textContent, 'Pro');
     assert.equal(text.includes('Signed in'), false);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a Default the agent lists as "Default" is saved as it gave it, and is no unavailable effort', async () => {
+  reset({ id: 'opencode', models: [model(['low', 'Default'], 'low')] });
+  const tree = () =>
+    h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  const m = await mount(tree());
+  try {
+    await click($('button[aria-label="Select model"]'));
+    // the agent lists a Default: the machine starts there, whatever level its Host reports
+    assert.ok($('.effort-zone.lead').classList.contains('on'));
+    // a level, then the zone again: the saved Default is the agent's own string, not the lowercase constant
+    await fire($('.effort-pop')!, new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await m.render(tree());
+    assert.equal(state.newChatHost.selection.effort, 'low');
+    setRect($('.effort-levels'), { left: 20, width: 200, height: 28 });
+    const e = new (window as any).MouseEvent('pointerdown', { bubbles: true, clientX: 4, buttons: 1 });
+    Object.assign(e, { pointerId: 1 });
+    await fire($('[role="slider"]'), e);
+    await m.render(tree());
+    assert.equal(state.newChatHost.selection.effort, 'Default');
+    assert.ok($('.effort-zone.lead').classList.contains('on'));
+    assert.doesNotMatch($('.model-btn')!.textContent!, /unavailable/);
   } finally {
     await m.unmount();
   }

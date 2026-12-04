@@ -18,6 +18,14 @@ export const RUNTIME_DIRS = ['electron', 'shared', 'host/src'];
  */
 export const SHIPPED = ['dist', 'electron', 'host', 'node_modules', 'package.json', 'shared', 'LICENSE', 'NOTICE'];
 
+/**
+ * Packages in node_modules that no artifact carries, as tests on `/node_modules/...` paths: the packager's ignore list
+ * (scripts/package.mjs) and the shipped notices (scripts/third-party-shipped.mjs) read the same two.
+ * The Agent SDK's bundled Claude Code binaries (~230 MB): MoPilot always runs the user's own `claude`. ripgrep ships
+ * from Resources, not from its platform packages.
+ */
+export const LEFT_OUT = [/^\/node_modules\/@anthropic-ai\/claude-agent-sdk-(darwin|linux|win32)/, /^\/node_modules\/@vscode\/ripgrep-/];
+
 const SCRIPT = /\.[cm]?js$/;
 // import x from '…', import '…', export … from '…', import('…'), require('…'), require.resolve('…')
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire(?:\.resolve)?\s*\(\s*)['"]([^'"\s]+)['"]/g;

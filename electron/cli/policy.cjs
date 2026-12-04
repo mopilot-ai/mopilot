@@ -96,8 +96,8 @@ const COMMANDS = Object.freeze({
   },
   'chat.send': {
     via: 'remote',
-    summary: 'Send a message to a chat (queued while it works)',
-    keys: ['chat', 'text', 'model', 'effort'],
+    summary: 'Send a message to a chat (queued while it works); with --wait, answer with the reply once its turn ends',
+    keys: ['chat', 'text', 'model', 'effort', 'wait'],
     method: 'chat.send',
     params: (a) =>
       defined({
@@ -209,7 +209,7 @@ const NEVER = Object.freeze({
 /**
  * What one command does, checked: the remote request or the tool call it stands for.
  * @param {unknown} command @param {unknown} rawArgs
- * @returns {{ via: 'remote', command: string, method: string, params: Record<string, unknown> }
+ * @returns {{ via: 'remote', command: string, method: string, params: Record<string, unknown>, wait?: boolean }
  *   | { via: 'tool', command: string, chatId: string, tool: string, args: Record<string, unknown> }}
  */
 function plan(command, rawArgs) {
@@ -220,7 +220,8 @@ function plan(command, rawArgs) {
   const def = COMMANDS[command];
   const allowed = def.via === 'tool' ? new Set(['chat', ...def.keys]) : new Set(def.keys);
   for (const k of Object.keys(args)) if (!allowed.has(k)) throw new CliError('bad_args', `${command} takes no --${k}.`);
-  if (def.via === 'remote') return { via: 'remote', command, method: def.method, params: def.params(args) };
+  if (def.via === 'remote')
+    return { via: 'remote', command, method: def.method, params: def.params(args), ...(flag(args, 'wait') === true && { wait: true }) };
   const chatId = chatOf(args);
   return { via: 'tool', command, chatId, tool: def.tool(args), args: def.args(args) };
 }

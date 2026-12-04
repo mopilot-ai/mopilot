@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/app/sessions.cjs": {
-      "maxLines": 648,
-      "reason": "Composes session services, adapters and their shared ports. Wires the selected ACP discovery policy to both admission and process launch for one startup lifetime. Goal status, peer gating and optional observations keep their logic in their respective modules. The capabilities read which chats run on a machine from the controller's remote routes, as its sends do, and follow moves and Host's gate (host/wiring.cjs capsFollowHost). Queued messages outlive a restart through one journal hook per patch and one restore at startup; their rules live in session/queueJournal.cjs. The controller is given the chat-name carry from app/chatTitles.cjs (one import and one option, #5929)."
+      "maxLines": 629,
+      "reason": "Composes session services, adapters and their shared ports. Wires the selected ACP discovery policy to both admission and process launch for one startup lifetime. Goal status, peer gating and optional observations keep their logic in their respective modules. The capabilities read which chats run on a machine from the controller's remote routes, as its sends do, and follow moves and Host's gate (host/wiring.cjs capsFollowHost). Queued messages outlive a restart through one journal hook per patch and one restore at startup; their rules live in session/queueJournal.cjs. The controller is given the chat-name carry from app/chatTitles.cjs (one import and one option, #5929). ACP managed goals pass the session store, goal writer, current ref, queue and cancel into AcpTurns: that one constructor is the composition root the loop and controller share, and extracting it would split the wiring. The per-harness steering callbacks passed to AcpTurns (the quirk lookup and the host's steer request) sit beside those options, as the adapter's other wiring does."
     }
   }
 }

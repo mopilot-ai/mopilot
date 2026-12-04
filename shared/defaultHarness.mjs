@@ -10,6 +10,16 @@ const FIRST_TIER = new Set(['codex', 'claude']);
 /** Whether `v` names a harness: 'codex', 'claude' or 'acp:<id>'. */
 export const isHarnessKind = (v) => FIRST_TIER.has(v) || (typeof v === 'string' && ACP_KIND.test(v));
 
+/**
+ * The harness new chats start on as saved now: a valid `defaultHarness`, else Codex. The one main-side read of the pref,
+ * beside the renderer's resolver (src/harness/defaultHarness.ts) and the store's accessors.
+ * @param {unknown} prefs
+ */
+export function savedHarnessKind(prefs) {
+  const p = prefs && typeof prefs === 'object' && !Array.isArray(prefs) ? /** @type {Record<string, unknown>} */ (prefs) : {};
+  return isHarnessKind(p.defaultHarness) ? p.defaultHarness : 'codex';
+}
+
 /** The two prefs `defaultHarness` replaced; nothing reads them but the migration below. */
 export const RETIRED_DEFAULT_HARNESS_PREFS = ['harness', 'basicHarness'];
 

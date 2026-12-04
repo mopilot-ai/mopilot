@@ -386,6 +386,8 @@ export const FlatList = ({ data, renderItem, keyExtractor, keyboardShouldPersist
 /** The system's Reduce Motion: read once, then changes arrive through the listener a test fires with `__phoneReduceMotionChange(value)`. */
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async () => !!(globalThis as any).__phoneReduceMotion,
+  // VoiceOver on or off, as a test says it (`__phoneScreenReader`)
+  isScreenReaderEnabled: async () => !!(globalThis as any).__phoneScreenReader,
   // what a screen said aloud to VoiceOver, for a test to read
   announceForAccessibility: (text: string) => void ((globalThis as any).__announced ??= []).push(text),
   addEventListener: (_event: string, listener: (value: boolean) => void) => {

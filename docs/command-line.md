@@ -13,7 +13,7 @@ listens and Settings shows no Command line tool row.
 ```text
 mopilot chat new --harness <codex|claude|acp:id> [--project <id>] [--model m] [--effort e] [--worktree] <message>
 mopilot chat list [--limit n] [--offset n] [--archived]
-mopilot chat send <chat> [--model m] [--effort e] <message>      # "-" as the message reads stdin
+mopilot chat send <chat> [--model m] [--effort e] [--wait] <message>  # "-" as the message reads stdin
 mopilot chat stop <chat>
 mopilot chat archive <chat> [--restore]
 mopilot session list --chat <chat>
@@ -28,8 +28,8 @@ mopilot open <chat>
 Every command takes `--json`, which prints one object on stdout: `{"ok":true,"result":…}` or
 `{"ok":false,"error":{"code":…,"message":…}}`. Without `--json` the command prints a person-readable form. A chat list
 prints one `id<TAB>state<TAB>title` row per chat. Text prints as text. Anything else prints as indented JSON.
-`--timeout <seconds>` gives up waiting after that long. By default the command waits as long as the app does, for
-example while a card waits for the user.
+`--timeout <seconds>` gives up waiting after that long (`0`: no limit). By default the command waits as long as the
+app does, for example while a card waits for the user; `chat send --wait` alone gives up after 30 minutes.
 
 Commands that run for a chat (`session`, `worktree`, `terminal`, `pr`) take `--chat <id>`, or read `MOPILOT_CHAT` when
 `--chat` is left out. `mopilot chat list` shows the ids.
@@ -41,6 +41,25 @@ Commands that run for a chat (`session`, `worktree`, `terminal`, `pr`) take `--c
 | 2 | Usage: an unknown command or option, or a missing argument |
 | 3 | MoPilot is not running, or its command line is off |
 | 4 | Refused: the token is wrong, or the command and the app speak different protocol versions |
+
+`chat send --wait` waits for the app's own end of the turn your message starts and prints the agent's reply, its last
+message (`--json`: `result.reply`). A queued message is waited for behind the turns ahead of it, and a card the turn
+asks waits for you in the app. It exits 0 only for a turn that completed with its whole reply and left no card open.
+Once the message is sent, its exit code says whether sending it again is safe (`--json` names the exact `error.code`);
+giving up never stops the turn. A chat on another machine is refused before anything is sent (`wait_unsupported`).
+
+| `--wait` exit | Meaning | `error.code` | Send it again? |
+| --- | --- | --- | --- |
+| 0 | Completed, with its whole reply and no card left open | | |
+| 1 | Failed, stopped or cut off at a length, step or usage limit; or the app refused the send | `turn_not_finished`, `turn_cut_off`, `turn_failed`, `wait_unsupported`, the send's own refusal | Read the chat first |
+| 20 | MoPilot never took the message: the time ran out before it did | `timeout` ("Nothing was sent") | Yes |
+| 21 | MoPilot has the message and how it ends is not known: it is still queued or not started and can still run, the time ran out or the app was lost after it took it, or its turn was shared | `still_queued`, `not_started`, `timeout`, `closed`, `joined_turn`, `turn_shared` | No |
+| 22 | The turn ended with an approval or question still waiting for you in MoPilot | `awaiting_approval` | No: answer it in MoPilot |
+
+Usage (2), MoPilot not running (3) and refused (4) keep their codes: with those, nothing was sent.
+
+Known limit: if Claude Code starts a turn of its own (a background task finishing) at the very moment your message is
+sent, before MoPilot hears of it, the reply `--wait` prints may be that turn's.
 
 ## What each command reuses
 

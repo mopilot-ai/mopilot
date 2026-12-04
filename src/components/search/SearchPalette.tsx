@@ -53,6 +53,7 @@ function SearchPaletteBody() {
   const archivedAt = useStore((s) => s.claudeArchived);
   const segments = useStore((s) => s.segments);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const cwd = useStore(() => currentCwdForNewChat());
   const ownerCwd = mode === 'files' ? cwd : '';
   const [result, setResult] = useState<{
@@ -124,6 +125,7 @@ function SearchPaletteBody() {
       knownChats: threads,
       excluded: (id) => deletionVisibility.has(id),
       momoChats,
+      botChats,
       titleOf: (thread) => threadTitle(thread, initialTitles),
       term: ql,
       limit: ql ? 20 : 5,

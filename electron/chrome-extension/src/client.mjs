@@ -11,6 +11,8 @@ import {
   MEMBERSHIP_CAPABILITY,
   hasMembershipCapability,
   hasPanelTabCapability,
+  hasDownloadSaveCapability,
+  DOWNLOAD_SAVED,
   SOCKET_PATH,
   nonce,
   parsePairingCode,
@@ -80,8 +82,10 @@ export class Client {
    *           sessions: { handle: (m: any, reply?: (message: any) => void, memberships?: boolean) => unknown, peerGone: () => unknown }, version: string, ready?: Promise<void>,
    *           timers?: { setTimeout: typeof setTimeout, clearTimeout: typeof clearTimeout, setInterval: typeof setInterval, clearInterval: typeof clearInterval },
    *           onStatus?: (status: Status) => void, log?: (what: string, error: unknown) => void,
-   *           policy?: () => Promise<{ blockedUrlPatterns: string[] }>, panel?: (m: any) => void }} o policy: the administrator's
-   *   (policy.mjs); panel: MoPilot's answers and updates for the side panel (panelLink.mjs)
+   *           policy?: () => Promise<{ blockedUrlPatterns: string[] }>, panel?: (m: any) => void,
+   *           downloadSaved?: (chat: string, word: any) => void }} o policy: the administrator's
+   *   (policy.mjs); panel: MoPilot's answers and updates for the side panel (panelLink.mjs); downloadSaved: MoPilot's
+   *   word on a download it was sent in full (downloads.mjs verdict)
    */
   constructor(o) {
     this.o = o;
@@ -94,6 +98,7 @@ export class Client {
     this.disposed = false;
     this.authed = false;
     this.panelTabs = false;
+    this.downloadSaves = false;
     this.retries = 0;
     /** @type {'extension' | 'app' | null} the side to update while the status is update-required */
     this.update = null;
@@ -134,7 +139,7 @@ export class Client {
     this.ws = ws;
     this.authed = false;
     /** the handshake's nonces (MoPilot's, then ours), and its messages in order */
-    const hs = { theirs: '', mine: '', memberships: false, panelTabs: false, queue: Promise.resolve() };
+    const hs = { theirs: '', mine: '', memberships: false, panelTabs: false, downloadSaves: false, queue: Promise.resolve() };
     // an update the user still has to make stays on screen through the retries
     if (this.status !== 'update-required') this.#set('connecting');
     // until the handshake is done each message waits for the one before (checking a proof takes a moment, and
@@ -163,6 +168,7 @@ export class Client {
         hs.theirs = m.nonce;
         hs.memberships = hasMembershipCapability(m.capabilities);
         hs.panelTabs = hasPanelTabCapability(m.capabilities);
+        hs.downloadSaves = hasDownloadSaveCapability(m.capabilities);
         hs.mine = nonce(c);
         const p = await proof(c, secret, 'extension', hs.theirs, hs.mine);
         // the administrator's blocked sites (policy.mjs), which MoPilot refuses for every agent
@@ -193,6 +199,7 @@ export class Client {
         hs.memberships = hs.memberships && hasMembershipCapability(m.capabilities);
         this.authed = true;
         this.panelTabs = hs.panelTabs;
+        this.downloadSaves = hs.downloadSaves;
         this.retries = 0;
         this.update = null;
         this.pinger = this.timers.setInterval(() => this.send({ type: 'ping' }), KEEPALIVE_MS);
@@ -210,20 +217,28 @@ export class Client {
       this.o.panel?.(m);
       return;
     }
-    if (typeof m.chat === 'string')
-      await this.o.sessions.handle(
-        m,
-        (message) => {
-          // Request ids restart on a new connection: late results and errors belong only to this socket.
-          if (this.ws === ws) this.send(message);
-        },
-        hs.memberships,
-      );
+    const reply = (/** @type {any} */ message) => {
+      // Request ids restart on a new connection: late results and errors belong only to this socket.
+      if (this.ws === ws) this.send(message);
+    };
+    // MoPilot's word on a download of the chat's it read in full (downloads.mjs verdict): not a tab's command, so no
+    // session or turn decides it; the downloads check it is that chat's
+    if (typeof m.chat === 'string' && m.method === DOWNLOAD_SAVED) {
+      this.o.downloadSaved?.(m.chat, Array.isArray(m.params) ? m.params[0] : undefined);
+      reply({ chat: m.chat, id: m.id, result: {} });
+      return;
+    }
+    if (typeof m.chat === 'string') await this.o.sessions.handle(m, reply, hs.memberships);
   }
 
   /** A message to MoPilot, once the handshake is done; dropped otherwise. */
   send(message) {
     if (this.authed && this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(message));
+  }
+
+  /** Bytes sent to MoPilot not yet on the wire (a download being saved paces itself by it). */
+  buffered() {
+    return Number(this.ws?.bufferedAmount) || 0;
   }
 
   #closed(ws) {
@@ -236,6 +251,7 @@ export class Client {
     this.authed = false;
     if (was) this.#letGo();
     this.panelTabs = false;
+    this.downloadSaves = false;
     if (this.status !== 'unauthorized' && this.status !== 'update-required') this.#set('offline');
     this.#retry(generation);
   }
@@ -279,6 +295,7 @@ export class Client {
     this.authed = false;
     if (was && releaseSessions) this.#letGo();
     this.panelTabs = false;
+    this.downloadSaves = false;
     if (ws) {
       ws.onclose = null;
       ws.onmessage = null;

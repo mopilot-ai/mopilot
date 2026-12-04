@@ -79,6 +79,8 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
   let nextId = 1;
   /** @type {{ minor: number, features: string[] } | null} */
   let negotiated = null;
+  /** The Host ended the stream of a session that is still up: nothing more is heard on it, and only a new connect says why (#5750). */
+  let lost = false;
 
   const session = createRelaySession({
     prim,
@@ -169,11 +171,16 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
   async function connect() {
     // always a fresh session: a connect that finds one open or opening replaces it, and its requests fail
     session.close(REPLACED);
+    lost = false;
     await session.start();
     const s = session.openStream();
     s.onData = onData;
-    s.onEnd = () => endStream('The Host closed the connection.');
-    s.onReset = (reason) => endStream(reason);
+    const ended = (/** @type {string} */ reason) => {
+      if (stream === s) lost = true;
+      endStream(reason);
+    };
+    s.onEnd = () => ended('The Host closed the connection.');
+    s.onReset = ended;
     stream = s;
     try {
       const c = await request('host.challenge');
@@ -197,6 +204,7 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     } catch (e) {
       if (stream === s) {
         stream = null;
+        lost = true;
         s.reset();
       }
       throw e;
@@ -220,6 +228,9 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     },
     get negotiated() {
       return negotiated;
+    },
+    get lost() {
+      return lost;
     },
     supportsCards,
     supportsChatList,

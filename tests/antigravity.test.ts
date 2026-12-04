@@ -258,7 +258,7 @@ test('two Antigravity chats own separate processes and tool channels; reopening 
     }
     t.items.append('acp:antigravity:reopened', { t: 'session', sessionId: 'native-retained', cwd: dir });
     await t.host.ensure('acp:antigravity:reopened');
-    const loaded = t.sp.procs[2].received.find((m: any) => m.method === 'session/load');
+    const loaded = t.sp.procs[2].received.find((m: any) => m.method === 'session/resume');
     assert.equal(loaded.params.sessionId, 'native-retained');
   } finally {
     t.host.closeAll();

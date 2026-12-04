@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
 import './support/dom.ts';
-import { $, $$, click, mockTsx, mount } from './support/composer-kit.ts';
+import { $, $$, click, fire, key, mockTsx, mount, setRect } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 import { fakeNative } from './support/ports/native.ts';
 import { installNative } from '../src/lib/native.ts';
@@ -102,21 +102,33 @@ function reset() {
   ];
 }
 
-test('new chat picks from its machine, changes effort and resets it; another harness stays draft-local', async () => {
+/** The levels' room measured as 228px wide from 0 (14px insets), and the bar that takes the pointer. */
+function measuredBar() {
+  setRect($('.effort-levels'), { left: 0, width: 228, height: 28 });
+  return $('[role=slider]');
+}
+const pointerDown = (el: Element, clientX: number) => {
+  const e = new (window as any).MouseEvent('pointerdown', { bubbles: true, clientX, buttons: 1 });
+  Object.assign(e, { pointerId: 1 });
+  return fire(el, e);
+};
+
+test('new chat picks from its machine and changes effort, with no reset button; another harness stays draft-local', async () => {
   reset();
   const m = await mount(h(HostModelPicker, { threadId: null, hostId: 'box' }));
   try {
     assert.match(button().textContent!, /Remote model/);
     await click(button());
     const panel = $('.effort-pop');
-    await import('react').then(({ act }) =>
-      act(async () => {
-        panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-      }),
-    );
+    assert.equal($('.effort-thumb').textContent, 'Low');
+    await key(panel, 'ArrowRight');
     assert.equal(state.newChatHost.selection.effort, 'high');
     await m.render(h(HostModelPicker, { threadId: null, hostId: 'box' }));
-    await click($('button[aria-label="Reset to default"]'));
+    assert.equal($('.effort-thumb').textContent, 'High');
+    // the bar is the only way back to a level: nothing resets it
+    assert.equal($('button[aria-label="Reset to default"]'), null);
+    assert.equal($('.effort-zone'), null, 'a model without Ultra has only its levels');
+    await key(panel, 'ArrowLeft');
     assert.equal(state.newChatHost.selection.effort, 'low');
     await click($('button[aria-label="Select harness and model"]'));
     await click($$('.hp-row').find((r) => r.textContent?.includes('Claude Code'))!);
@@ -129,6 +141,65 @@ test('new chat picks from its machine, changes effort and resets it; another har
     assert.equal(state.newChatHost.agent, 'custom');
   } finally {
     await m.unmount();
+  }
+});
+
+test('a model that lists Ultra: the levels leave it out, and it is the zone after them; the zone saves ultra, a level saves that level', async () => {
+  reset();
+  machines[0].agents[0].models = [{ ...MODEL, efforts: ['low', 'medium', 'high', 'ultra'], defaultEffort: 'medium' }];
+  const draftChat = await mount(h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  try {
+    await click(button());
+    const bar = measuredBar();
+    assert.equal($$('.effort-levels .effort-dot').length, 3, 'low, medium and high are the levels');
+    assert.equal($('.effort-thumb').textContent, 'Medium');
+    const zone = $('.effort-zone.end');
+    // off, it is a plain stop: its name shows on the thumb once it is chosen
+    assert.equal(zone.textContent, '');
+    assert.equal(zone.classList.contains('on'), false);
+    assert.equal($('.effort-zone.lead'), null);
+    // three levels and the zone: four stops
+    assert.equal(bar.getAttribute('aria-valuemax'), '3');
+    assert.equal($('button[aria-label="Reset to default"]'), null);
+    // past the levels' right end is the zone
+    await pointerDown(bar, 260);
+    assert.deepEqual(state.newChatHost.selection, { hostId: 'box', harness: 'claude', model: 'remote', effort: 'ultra' });
+    await draftChat.render(h(HostModelPicker, { threadId: null, hostId: 'box' }));
+    assert.ok($('.effort-zone.end').classList.contains('on'));
+    assert.equal($('.effort-zone.end .effort-thumb').textContent, 'Ultra', 'the thumb is on the last stop, with its name');
+    assert.equal($('.effort-levels .effort-thumb'), null, 'and on no level');
+    assert.equal(bar.getAttribute('aria-valuetext'), 'Ultra');
+    assert.equal(bar.getAttribute('aria-valuenow'), '3');
+    assert.equal(button().querySelector('.model-effort')!.textContent, 'Ultra');
+    assert.doesNotMatch(button().textContent!, /unavailable/);
+    // a level picked from the bar replaces it: the last level sits 14px inside the room's right end
+    await pointerDown(measuredBar(), 214);
+    assert.equal(state.newChatHost.selection.effort, 'high');
+    await draftChat.render(h(HostModelPicker, { threadId: null, hostId: 'box' }));
+    assert.equal($('.effort-zone.end').classList.contains('on'), false);
+    assert.equal($('.effort-thumb').textContent, 'High');
+  } finally {
+    await draftChat.unmount();
+  }
+  // a started chat: the zone and a level are that chat's own pick
+  reset();
+  machines[0].agents[0].models = [{ ...MODEL, efforts: ['low', 'medium', 'high', 'ultra'], defaultEffort: 'medium' }];
+  state.chatConfig.c = { hostSelection: { hostId: 'box', harness: 'claude', model: 'remote', effort: 'low' } };
+  const started = await mount(h(HostModelPicker, { threadId: 'c', hostId: 'box' }));
+  try {
+    await click(button());
+    await pointerDown(measuredBar(), 260);
+    await pointerDown(measuredBar(), 114);
+    assert.deepEqual(
+      patches.map(([id, p]) => [id, p.hostSelection.model, p.hostSelection.effort]),
+      [
+        ['c', 'remote', 'ultra'],
+        ['c', 'remote', 'medium'],
+      ],
+    );
+    assert.equal(state.newChatHost.selection, undefined, 'the new-chat pick is not touched');
+  } finally {
+    await started.unmount();
   }
 });
 
@@ -493,6 +564,28 @@ test('C56: Check again on the offline note asks the machines again, once at a ti
     assert.equal(toasts.at(-1)?.[1], 'error');
     assert.equal(again().textContent, 'Check again');
   } finally {
+    await m.unmount();
+  }
+});
+
+test('HostModelPicker normalizes non-canonical hostAgent and reads segmented continued first-tier chats', async () => {
+  reset();
+  state.chatConfig = { c: { hostAgent: 'acp:host-claude' } };
+  basic = 'opencode';
+  let m = await mount(h(HostModelPicker, { threadId: 'c', hostId: 'box' }));
+  try {
+    assert.equal(button().querySelector('.harness-icon')?.getAttribute('data-h'), 'claude');
+  } finally {
+    await m.unmount();
+  }
+  state.chatConfig = {};
+  state.segments = { c: [{ nativeId: 'claude:1', harness: 'claude' }] };
+  basic = null;
+  m = await mount(h(HostModelPicker, { threadId: 'c', hostId: 'box' }));
+  try {
+    assert.equal(button().querySelector('.harness-icon')?.getAttribute('data-h'), 'claude');
+  } finally {
+    state.segments = undefined;
     await m.unmount();
   }
 });

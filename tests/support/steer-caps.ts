@@ -17,6 +17,8 @@ export function mainCapsFor(kind: string, { onMachine = false, hostAgent }: Chat
     onMachine: () => onMachine,
     record: () => ({ meta: { config }, segments: [{ kind }] }),
     session: () => session,
+    // as app/sessions.cjs: opencode's own ACP extension, and no other basic harness
+    acpQuirks: (id: string) => (id === 'acp:opencode' ? { steering: true } : null),
     isEnabled: () => true,
     codex: async () => ({ version: '0.162.0', models: [], negotiated: { probes: {}, flags: {} } }),
     claude: { version: () => '2.1.295', probeInfo: () => ({ models: [], fastBlocked: null }), appliedOf: () => null },

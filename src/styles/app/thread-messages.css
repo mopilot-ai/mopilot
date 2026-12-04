@@ -24,6 +24,15 @@
   border-left: 3px solid rgba(var(--ink), 0.2);
   opacity: 0.8;
 }
+.user-quote-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.user-quote-row > .user-quote {
+  flex: 1;
+  min-width: 0;
+}
 .user-actions {
   display: flex;
   gap: 2px;

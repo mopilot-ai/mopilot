@@ -86,6 +86,10 @@ class CodexDriver {
   chatLimits(threadId) {
     return this.accounts.servingLogin(threadId)?.limits ?? null;
   }
+  /** When an account's usage windows were read (ms), or null. */
+  readAt(account) {
+    return this.accounts.get(account)?.limits?.at ?? null;
+  }
   /** Usage windows for one account, read again when stale. */
   async usage(account, reason = LIMITS_STALE_MS) {
     const a = this.accounts.get(account);

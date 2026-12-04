@@ -42,10 +42,8 @@ export function MachineSheet({
             detail={m.line}
             icon={<ToneDot tone={m.tone} />}
             end={m.id === picked ? 'check' : 'none'}
-            onPress={() => {
-              pick(m.id);
-              close();
-            }}
+            // a machine only the phone knows has no pick until the Mac has said how it is
+            {...(m.checking ? {} : { onPress: () => (pick(m.id), close()) })}
           />
         ))}
       </Group>

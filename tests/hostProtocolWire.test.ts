@@ -25,7 +25,7 @@ import { SIDE_CHAT_FEATURE } from '../shared/host/sideChats.mjs';
 const quiet = { report: () => undefined };
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'host-wire-'));
 
-function setup() {
+function setup(extra: object = {}) {
   const dir = tmp();
   const host: any = new EventEmitter();
   const cancelled: string[] = [];
@@ -37,7 +37,7 @@ function setup() {
   };
   const epochs = createEpochStore(path.join(dir, 'e.json'), quiet);
   const guard = createGuard({ epochs, ledger: createLedger(path.join(dir, 'l'), quiet) });
-  const protocol = createProtocol({ runtime, epochs, guard, status: () => ({ running: true }) });
+  const protocol = createProtocol({ runtime, epochs, guard, status: () => ({ running: true }), ...extra });
   const out: any[] = [];
   const conn = protocol.connection((m: object) => out.push(m));
   return { dir, host, runtime, sends, cancelled, protocol, conn, out, epochs };
@@ -126,6 +126,41 @@ test('B7: chat.send twice with one key runs once; both callers get the first res
   const dup = await conn.call('chat.send', { ...send(2) });
   assert.deepEqual([again.replayed, dup.replayed, dup.result], [false, true, again.result]);
   assert.equal(sends.length, 2);
+});
+
+test('a new ACP chat carries the picked permission to the Host before its first message', async () => {
+  const folders: string[] = [];
+  const { conn, runtime } = setup({ existingFolder: async (cwd: string) => void folders.push(cwd) });
+  const order: string[] = [];
+  const send = runtime.send;
+  runtime.send = async (p: any) => (order.push('send'), send(p));
+  runtime.setMode = async (p: any) => order.push(`mode:${p.value}:${p.open === true}:${p.cwd}`);
+  await hello(conn);
+  await conn.call('chat.start', {
+    chatId: 'acp:kimi:c1',
+    epoch: 1,
+    harness: 'acp:kimi',
+    key: key(1),
+    text: 'hi',
+    permission: 'default',
+    cwd: '/tmp/chat',
+  });
+  assert.deepEqual(order, ['mode:default:true:/tmp/chat', 'send'], 'the session opens under the pick before the prompt goes');
+  assert.deepEqual(
+    folders,
+    ['/tmp/chat', '/tmp/chat'],
+    'the folder is checked before the agent session opens, and again before the message is taken',
+  );
+  // a start with no folder of its own still carries the pick; the Host opens it where its own rule says
+  await conn.call('chat.start', {
+    chatId: 'acp:kimi:c2',
+    epoch: 1,
+    harness: 'acp:kimi',
+    key: key(2),
+    text: 'hi',
+    permission: 'default',
+  });
+  assert.deepEqual(order.slice(2), ['mode:default:true:undefined', 'send']);
 });
 
 test('A2: a request from an older epoch is refused with the current one and runs nothing', async () => {

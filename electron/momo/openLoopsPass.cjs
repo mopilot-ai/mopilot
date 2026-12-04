@@ -1,6 +1,13 @@
 // The open-loop half of MoMo's memory pass (#2139 P4): what a pass over MoMo's main chat is asked about promises, dates and to-dos, how its reply's `loops` are read, and what it read split into the user's own messages (with when each was said) and everything else the chat holds (MoMo's replies, its own messages, tool calls and their results), which openLoopsShape.cjs checks each quote against.
 const { isAuthoredText } = require('../session/authoredInput.cjs');
 const { withoutMomoBlock } = require('../../shared/momoContext.mjs');
+const { parseUserText } = require('../../shared/userText.mjs');
+
+/** What the user typed in a message, their comments on quoted text included, without the blocks, context sections and quotes around it. @param {string} words */
+const typedOf = (words) => {
+  const parsed = parseUserText(withoutMomoBlock(words));
+  return [parsed.text, ...parsed.annotations.map((a) => a.annotation)].filter(Boolean).join('\n');
+};
 const { userMessageText } = require('./turnItems.cjs');
 
 /** The loop instructions of a pass: the open loops to renew or close, the time now, and the reply's shape. */
@@ -58,8 +65,9 @@ function saidOf(turns, authored, fallback) {
         !authored.has(String(it.clientId ?? '')) &&
         !authored.has(String(it.id ?? '')) &&
         !isAuthoredText(words);
-      // MoMo's block ahead of the message (its memory, the nudges it showed) is never the user's words
-      if (own) said.user.push({ text: withoutMomoBlock(words), at: saidAtOf(it, turn, fallback), turnId: String(turn?.id ?? '') });
+      // what MoPilot put ahead of or around the message (MoMo's memory and nudges, a harness switch's handoff with MoMo's
+      // replies in it, referenced chats, selected text) is never the user's words: only what they typed
+      if (own) said.user.push({ text: typedOf(words), at: saidAtOf(it, turn, fallback), turnId: String(turn?.id ?? '') });
       else if (it?.type === 'userMessage') said.other.push(words);
       else said.other.push(typeof it?.text === 'string' ? it.text : JSON.stringify(it ?? null));
     }

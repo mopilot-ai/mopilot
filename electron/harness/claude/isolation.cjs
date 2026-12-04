@@ -49,7 +49,7 @@ function withoutMachineRules(options) {
   options.env = { ...options.env, ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
 }
 
-const DENIED = "MoMo's chats use only MoMo's own tools.";
+const DENIED = 'This chat can use only the tools MoPilot gave it.';
 /** canUseTool's answer, in an isolated session, for a tool that isn't one of MoPilot's own it was given. */
 const ISOLATED_DENIAL = Object.freeze({ behavior: /** @type {const} */ ('deny'), message: DENIED });
 /** The same refusal from a PreToolUse hook, which the CLI runs in every permission mode (canUseTool isn't asked under Full access). */
@@ -74,4 +74,32 @@ function confineTools(options, given) {
   options.hooks = { ...hooks, PreToolUse: [{ hooks: [gate] }, ...(hooks.PreToolUse ?? [])] };
 }
 
-module.exports = { isolateOptions, confineTools, withoutMachineRules, ISOLATED_ENV, ISOLATED_DENIAL, HOOK_DENIAL };
+/**
+ * The adapter's setters for chats kept apart, on its `state`: `setIsolated` (MoMo's chats), `alsoIsolate` (one more kind of
+ * chat held the same way, a bot's request chat) and `setApart` (state.cjs `apart`).
+ * @param {{ isolated?: ((chatId: string) => boolean) | null, apart?: ((chatId: string) => boolean) | null }} state
+ */
+function apartSetters(state) {
+  /** @type {((chatId: string) => boolean) | null} */
+  let first = null;
+  /** @type {((chatId: string) => boolean)[]} */
+  const more = [];
+  const apply = () => {
+    state.isolated = (chatId) => first?.(chatId) === true || more.some((rule) => rule(chatId) === true);
+  };
+  return {
+    setIsolated(/** @type {(chatId: string) => boolean} */ rule) {
+      first = rule;
+      apply();
+      return rule;
+    },
+    alsoIsolate(/** @type {(chatId: string) => boolean} */ rule) {
+      more.push(rule);
+      apply();
+      return rule;
+    },
+    setApart: (/** @type {(chatId: string) => boolean} */ rule) => (state.apart = rule),
+  };
+}
+
+module.exports = { apartSetters, isolateOptions, confineTools, withoutMachineRules, ISOLATED_ENV, ISOLATED_DENIAL, HOOK_DENIAL };

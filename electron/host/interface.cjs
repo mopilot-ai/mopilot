@@ -4,7 +4,7 @@
 const HOST_METHODS = Object.freeze(['chats', 'send', 'stop', 'permit', 'subscribe', 'hostInfo', 'dispose']);
 
 class HostError extends Error {
-  /** @param {'not-owned' | 'disposed' | 'invalid' | 'no_mac_signin' | 'host_outdated'} code @param {string} message */
+  /** @param {'not-owned' | 'disposed' | 'invalid' | 'no_mac_signin' | 'host_outdated' | 'bad_identity'} code @param {string} message */
   constructor(code, message) {
     super(message);
     this.name = 'HostError';

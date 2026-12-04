@@ -11,16 +11,17 @@ const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 
 /**
  * The effort the target model runs at: the same level when it has it, else the nearest one (the
- * lighter of two equally near), else its default.
+ * lighter of two equally near), else its default; none where it names no default, and the harness decides.
  */
 export function mapEffort(from: string | null, targetEfforts: string[], targetDefault: string | null): string | null {
   const levels = targetEfforts.filter((e) => e !== 'ultra');
   if (!levels.length) return null;
-  if (!from || from === 'ultra') return targetDefault && levels.includes(targetDefault) ? targetDefault : levels[0];
+  const own = targetDefault && levels.includes(targetDefault) ? targetDefault : null;
+  if (!from || from === 'ultra') return own;
   if (levels.includes(from)) return from;
   const rank = (e: string) => EFFORT_ORDER.indexOf(e);
   const r = rank(from);
-  if (r < 0) return targetDefault && levels.includes(targetDefault) ? targetDefault : levels[0];
+  if (r < 0) return own;
   return [...levels].sort((a, b) => Math.abs(rank(a) - r) - Math.abs(rank(b) - r) || rank(a) - rank(b))[0];
 }
 
@@ -34,7 +35,7 @@ export function permissionChange(permission: string, targetAutoMode: boolean | u
 export const multiAgentIsOn = (from: HarnessId, effort: string | null, ultracodeOn: boolean): boolean =>
   from === 'codex' ? effort === 'ultra' : ultracodeOn;
 
-/** Carrying it over works where it is an effort level (Codex); Claude Code's ultracode is a live-session switch set from its / menu. */
+/** Carrying it over works where it is an effort level (Codex); Claude Code's ultracode is a live-session setting (the effort bar's last stop and its / menu). */
 export const canCarryMultiAgent = (to: HarnessId, targetEfforts: string[]): boolean => to === 'codex' && targetEfforts.includes('ultra');
 
 /** "Continue this goal" starts ticked when the harness stays and only the provider changes. */

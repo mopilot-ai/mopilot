@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/composerModeChips.test.ts": {
+      "maxLines": 555,
+      "reason": "The composer's mode-chip fixture owns one mounted composer over the mocked Host list, agent choice and chat store. This change adds the switched-chat and held-switch permission cases, and the merge into main keeps main's ACP permission-anchor cases beside them; both read the same mutable store and machine list, so a second fixture would duplicate the mocks and could hide which agent the chip follows. Review this change at exactly 555 lines."
+    }
+  }
+}

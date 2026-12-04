@@ -9,6 +9,7 @@ import { Group, Row, Segmented } from '../pages/Settings';
 import { usePluginStore } from './usePluginStore';
 import { useFlag } from '../../lib/flags';
 import { FAMILY_LABEL } from './ReachStrip';
+import { CodexConsentCard, useCodexConsent } from '../harness/codex/PluginConsent';
 import { TrustDialog } from './TrustDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { AddMarketplaceDialog } from './AddMarketplaceDialog';
@@ -44,6 +45,7 @@ export function StorePage() {
   const [busy, setBusy] = useState(false);
   // with plugins.codex off, nothing goes to Codex (electron/plugins/codexMirror.cjs)
   const codexOn = useFlag('plugins.codex');
+  const allowed = useCodexConsent()?.decision === 'granted';
 
   const q = query.trim().toLowerCase();
   const matches = (...text: (string | undefined)[]) => !q || text.join(' ').toLowerCase().includes(q);
@@ -130,6 +132,7 @@ export function StorePage() {
 
       {view === 'installed' && (
         <>
+          <CodexConsentCard onPage />
           {!store.plugins ? (
             <Group>
               <Row title="Loading…" />
@@ -251,7 +254,9 @@ export function StorePage() {
         <TrustDialog
           preview={review.preview}
           busy={busy}
-          sharedInstall={codexOn ? "Also appears in Codex's own app and CLI." : undefined}
+          sharedInstall={
+            !codexOn ? undefined : allowed ? "Also appears in Codex's own app and CLI." : 'Not added to Codex until you allow it.'
+          }
           onInstall={() => void confirmInstall(review)}
           onClose={() => setReview(null)}
         />

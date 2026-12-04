@@ -23,6 +23,7 @@ test('Claude module exports the real delete helper and registers no window delet
   };
   const factories: Record<string, unknown> = {
     './delete.cjs': { createDeleteSession },
+    './isolation.cjs': { apartSetters: () => ({}) },
     './linkedFork.cjs': {
       createLinkedClaudeFork: (options: any) => {
         forkBoundaries.push(options);

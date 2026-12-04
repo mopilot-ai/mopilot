@@ -189,8 +189,12 @@ export function createChatEffects({
     p.checkImages?.();
     if (p.harness.startsWith('acp:')) {
       if (!p.chatId.startsWith(`${p.harness}:`)) throw new SchemaError('That chat id does not belong to the harness it starts on.');
-      // the permission row the chat starts in rides with its first prompt, since the agent has no session before it (./sessions.mjs startMode); `plan` is not a row
-      if (p.permission && p.permission !== 'plan') runtime.startMode?.(p.chatId, p.permission);
+      // the first turn runs in the mode the person picked, not whatever the agent starts in: its session opens here so the mode is set before the prompt
+      // (the folder is checked first, so a folder that is gone says so instead of failing inside the agent)
+      if (p.permission && runtime.setMode) {
+        if (existingFolder && typeof p.cwd === 'string') await folderThere(p.cwd);
+        await runtime.setMode({ chatId: p.chatId, value: p.permission, open: true, ...(p.cwd ? { cwd: p.cwd } : {}) });
+      }
     } else {
       // a harness that names its own sessions (Codex) is given the chat id the client chose; an id that names another family's session is not one
       if (!runtime.prepare) throw new UnsupportedError('This host cannot run that harness yet.');

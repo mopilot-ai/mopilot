@@ -1,4 +1,5 @@
 // What the serve entry plugs into the protocol for approvals: the push notifier on the relay links, gated by the owner's notification settings, and the approval timings from the owner's policy.
+import fs from 'node:fs';
 import os from 'node:os';
 import { createPushNotifier } from './pushNotifier.mjs';
 import { createRelayLinks } from './relayLink.mjs';
@@ -131,9 +132,13 @@ export function pushWiringFor({ policy, relay, machineName, now = Date.now, repo
   return { ...wiring, options: { notify: wiring.notify, approvalTimes: wiring.approvalTimes } };
 }
 
-/** The relay path (each enrolled app's link pipes its streams into this Host's own socket, so it starts once the socket is up) and the approval push on its links. @param {{ configDir: string, socketPath: string, policy: any, report?: (m: string) => void }} o */
-export function relayWithPush({ configDir, socketPath, policy, report }) {
-  const relayLinks = createRelayLinks({ configDir, socketPath, report });
+/** The relay path (each enrolled app's link pipes its streams into this Host's own socket, so it starts once the socket is up) and the approval push on its links. A client removed from the pairing takes its link with it. @param {{ configDir: string, socketPath: string, policy: any, pairing: { knows: (fingerprint: string) => boolean, onForgotten: (fn: (fingerprint: string) => void) => void }, report?: (m: string) => void, createSocket?: Parameters<typeof createRelayLinks>[0]['createSocket'] }} o */
+export function relayWithPush({ configDir, socketPath, policy, pairing, report, createSocket }) {
+  // a Host with no pairing record at all remembers no removal (it lost its pairing): its links are left for the phones to repair
+  const clientKnown = (/** @type {string} */ fingerprint) =>
+    !fs.existsSync(path.join(configDir, 'pairing.json')) || pairing.knows(fingerprint);
+  const relayLinks = createRelayLinks({ configDir, socketPath, report, createSocket, clientKnown });
+  pairing.onForgotten((fingerprint) => relayLinks.retireClient(fingerprint));
   return { relayLinks, approvalPush: pushWiringFor({ policy, relay: relayLinks, machineName: os.hostname, report }) };
 }
 

@@ -24,8 +24,9 @@ test('claudeModels: the CLI\'s list without "default", with efforts, fast and pi
   assert.deepEqual(
     models.map((m) => [m.id, m.efforts, m.defaultEffort, m.fast, m.autoMode, m.isDefault, m.more]),
     [
-      ['opus', ['low', 'high'], 'high', true, true, true, false],
-      ['sonnet[1m]', ['low', 'medium'], 'low', false, false, false, false],
+      // the CLI names no default among a model's levels, so neither does the list
+      ['opus', ['low', 'high'], null, true, true, true, false],
+      ['sonnet[1m]', ['low', 'medium'], null, false, false, false, false],
       // a pinned Opus while "opus" is listed: under More versions
       ['claude-opus-4-1', [], null, false, false, false, true],
       // no "haiku" alias listed: the pinned one is the only Haiku, so it stays in the main list

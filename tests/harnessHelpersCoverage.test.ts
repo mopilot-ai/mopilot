@@ -190,5 +190,6 @@ test('acpBindings: command names or objects, compact or compress, plan by mode o
   assert.equal(acpBindings({ ...own, agentModes: ['build'] }).permissions.via, 'config');
   assert.equal(acpBindings({ ...own, agentModes: 'build' }).permissions.via, 'config');
   const d = acpBindings(null);
-  for (const s of ['goal', 'review', 'compact', 'init', 'plan', 'permissions', 'model', 'effort']) assert.equal(d[s].via, 'none', s);
+  assert.deepEqual(d.goal, { via: 'polyfill', engine: 'goal' });
+  for (const s of ['review', 'compact', 'init', 'plan', 'permissions', 'model', 'effort']) assert.equal(d[s].via, 'none', s);
 });

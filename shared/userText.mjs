@@ -10,6 +10,7 @@ const HIDDEN_BLOCK_TAGS = [
   'sage-chat-context',
   'sage-computer-history',
   'momo-context',
+  'bot-context',
   'sage-browser-handoff',
   'sage-linked-sessions',
   'sage-routine-hint',

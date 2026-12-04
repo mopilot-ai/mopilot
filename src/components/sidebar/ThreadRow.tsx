@@ -80,6 +80,8 @@ export const ThreadRow = memo(function ThreadRow({
     startedBy === undefined ? null : `Started by the agent from ${startedBy}`,
     machineLine && onMachineHint(machineLine.name),
     word,
+    // the row looks offline; this says it, unless its attention word already does
+    machineLine?.away && word !== 'Offline' && 'Offline',
   ]
     .filter(Boolean)
     .join('. ');
@@ -116,7 +118,14 @@ export const ThreadRow = memo(function ThreadRow({
     <div
       ref={rowRef}
       data-sidebar-chat={thread.id}
-      className={['side-row thread-row', depth && 'linked-child', active && 'selected', word && 'has-sub', more.open && 'menu-open']
+      className={[
+        'side-row thread-row',
+        depth && 'linked-child',
+        active && 'selected',
+        word && 'has-sub',
+        machineLine?.away && 'machine-away',
+        more.open && 'menu-open',
+      ]
         .filter(Boolean)
         .join(' ')}
       style={depth ? ({ '--depth': depth } as CSSProperties) : undefined}

@@ -20,7 +20,7 @@ import { createChatLog, assistantItem, recoverTurn } from './chatLog.mjs';
 import { createChatRemoval } from './chatRemoval.mjs';
 import { createJournalFaults } from './journalFaults.mjs';
 import { createLiveOutput } from './liveOutput.mjs';
-import { chatStateOf } from './chatState.mjs';
+import { createStateLane } from './chatAcpState.mjs';
 import { HelloRequiredError } from './helloRequired.mjs';
 
 export { HelloRequiredError };
@@ -48,7 +48,7 @@ const INTERRUPTED = 'The host stopped while this turn was running.';
 
 /**
  * @param {object} o
- * @param {{ host: import('node:events').EventEmitter & { cancel: (key: string) => unknown }, send: (p: { key: string, text: string, cwd?: string, pick?: { model?: string, effort?: string }, clientId?: string, attachments?: any[] }) => Promise<{ turnId: string }>, setMode?: (p: { chatId: string, value: string }) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./chatPreparation.mjs').createChatPreparation>>[0]) => Promise<void | boolean>, familyOf?: (chatId: string) => string, discardQueued?: (chatId: string) => void, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean }} o.runtime what the chats run on (./sessions.mjs chatRuntime): turn events on `host`, a send that goes through the shared controller, Stop as `host.cancel`
+ * @param {{ host: import('node:events').EventEmitter & { cancel: (key: string) => unknown }, send: (p: { key: string, text: string, cwd?: string, pick?: { model?: string, effort?: string }, clientId?: string, attachments?: any[] }) => Promise<{ turnId: string }>, setMode?: (p: { chatId: string, value: string, cwd?: string, open?: boolean }) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./chatPreparation.mjs').createChatPreparation>>[0]) => Promise<void | boolean>, familyOf?: (chatId: string) => string, discardQueued?: (chatId: string) => void, permit: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean }} o.runtime what the chats run on (./sessions.mjs chatRuntime): turn events on `host`, a send that goes through the shared controller, Stop as `host.cancel`
  * @param {ReturnType<typeof import('./epochs.mjs').createEpochStore>} o.epochs
  * @param {ReturnType<typeof import('./guard.mjs').createGuard>} o.guard
  * @param {ReturnType<typeof import('./spend.mjs').createSpend>} [o.spend] the spend counter (./spend.mjs): a turn over a limit does not start, each ended turn's usage is added
@@ -120,6 +120,7 @@ export function createProtocol(options) {
   const { hub, finish, check } = log;
   // a chat's owner moved (another client's continue): the list row carries its epoch
   epochs.onAdvance((chatId) => log.index.observe(chatId, { t: 'epoch' }));
+  const stateLane = createStateLane();
   const faults = createJournalFaults({ hub, cancel: (chatId) => runtime.host.cancel(chatId), report });
   const output = createLiveOutput(hub);
   const approvals = approvalsFor({ record, hub, runtime, epochs, familyOf, report, skipped: (c) => schedules?.needsApproval(c) }, options);
@@ -184,8 +185,7 @@ export function createProtocol(options) {
     (/** @type {any} */ e) => {
       const owner = e.key ?? e.chatId ?? turns.get(e.turnId)?.key;
       if ((owner && log.deleted(owner)) || log.repeats(owner, e, turns)) return;
-      const changed = chatStateOf(e);
-      if (changed) hub.state(changed.chatId, changed.patch);
+      for (const changed of stateLane.read(e)) hub.state(changed.chatId, changed.patch);
       if (e.kind === 'turnStart') {
         turns.set(e.turnId, { key: e.key, text: '' });
         journal?.begin(e.turnId, e.key);

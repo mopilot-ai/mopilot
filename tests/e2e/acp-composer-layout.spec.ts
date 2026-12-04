@@ -1,5 +1,5 @@
 // ACP composer density in the real renderer: provider-qualified labels, one mode menu and reachable actions in narrow panes.
-// e2e-covers: src/components/composer/ContextRing.tsx src/styles/app/composer.css
+// e2e-covers: src/components/composer/ContextRing.tsx src/styles/app/composer.css src/styles/app/usage-ring.css
 import { test, expect } from './fixtures/app';
 import { controlsAreSeparate } from '../support/layoutBounds';
 

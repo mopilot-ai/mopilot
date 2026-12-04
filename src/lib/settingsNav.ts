@@ -57,6 +57,11 @@ export const ROWS_MAX_GROWTH = 10;
  */
 export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[] = [
   {
+    pr: 6175,
+    rows: 2,
+    why: 'Settings › General › Fallback order and its first place: the switch and the order of agents or logins a failing chat goes through, shown only while shared.fallback.chain is on (docs/acp-chat-switching.md)',
+  },
+  {
     pr: 5973,
     rows: 2,
     why: "Settings › a harness's Advanced › Runtime › config.toml, and All agents › Accounts & billing: rows in place of a floating link and a list-footer pill, so each page's actions sit in rows like every other setting",
@@ -297,6 +302,7 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   { pr: 5390, rows: 1, why: 'Harnesses › All harnesses: choose the highest installed version for automatically selected executables' },
   { pr: 5781, rows: 1, why: 'General › Chats: how much price counts when Auto (all harnesses) picks a harness and model' },
   { pr: 5914, rows: 1, why: 'General › Chats: whether automatic harness switching may use pay-per-use after subscriptions' },
+  { pr: 6042, rows: 1, why: 'opencode and Antigravity › Terminal chats: one row for each chat started in their own terminal, with Add' },
 ];
 /** The `<Row` total the Settings source may reach. */
 export const ROWS_BUDGET = ROWS_BEFORE + ROWS_MAX_GROWTH + ROWS_ACCEPTED.reduce((n, a) => n + a.rows, 0);

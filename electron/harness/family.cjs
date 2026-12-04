@@ -37,12 +37,13 @@ const MAIN_TRAITS = {
     nativePlanApproval: true,
     reportsFindings: true,
   },
-  // a basic harness: ACP has no way into a running prompt, and its goal is a command it lists
+  // a basic harness: ACP has no standard way into a running prompt (opencode adds its own steering extension, declared
+  // per chat by the adapter); native /goal passes through and others use MoPilot's goal loop
   acp: {
     steers: false,
-    nativeGoal: false,
+    nativeGoal: true,
     namesTurnLate: false,
-    holdsGoal: false,
+    holdsGoal: true,
     nativeChrome: false,
     nativePlanApproval: false,
     reportsFindings: false,

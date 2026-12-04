@@ -1,6 +1,7 @@
 // A chat whose turn ended on its harness's usage limit follows two independent preferences (Settings → General): switch
-// to another harness that takes it over in place, or resume when its quota resets. Main owns it on every harness, so it
-// works with no window open and two windows cannot both send the Continue.
+// to another harness that takes it over in place, or resume when its quota resets. With the user's fallback order on
+// (fallbackMoves.cjs), the other failures it names are taken up here too, and that order decides where the chat goes. Main
+// owns it on every harness, so it works with no window open and two windows cannot both send the Continue.
 const { addHook, addGuard } = require('./hookChain.cjs');
 const { guardInput } = require('./contract/inputGuard.cjs');
 const crypto = require('node:crypto');
@@ -9,6 +10,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { authoredOr } = require('./authoredInput.cjs');
 const { configuredSwitchModel } = require('../../shared/switchModel.mjs');
 const { modelLabel } = require('../../shared/modelLabels.mjs');
+const { failureReason } = require('../../shared/failureReason.mjs');
 
 /** What the chat sends to pick up the turn the limit cut off. */
 const CONTINUE_TEXT = 'Continue';
@@ -23,7 +25,8 @@ const ACCEPTED = new Set(['started', 'dispatched']);
 const SHOWN = Object.freeze({ by: 'mopilot', title: 'Continuing after the usage limit' });
 
 /**
- * @typedef {{ chatId: string, turnId: string | null, kind: string, afterSwitch: boolean, timer: unknown, itemId: string | null }} Owner
+ * @typedef {{ chatId: string, turnId: string | null, kind: string, afterSwitch: boolean, timer: unknown, itemId: string | null,
+ *   reason: string, resetsAt: number | null, attempted?: boolean }} Owner
  */
 
 class LimitContinuation {
@@ -40,6 +43,7 @@ class LimitContinuation {
    * @param {(kind: string) => number | null} o.resetAt when `kind`'s usage is back (ms), null when unknown or not out
    * @param {(chatId: string, item: object) => Promise<{ action?: string } | undefined>} o.send
    * @param {((chatId: string, text: string, show: { by: string, title: string }) => object) | null} [o.make] an authored input (authoredInput.cjs)
+   * @param {InstanceType<typeof import('./fallbackMoves.cjs').FallbackMoves> | null} [o.chain] the user's fallback order
    */
   constructor({
     controller,
@@ -52,6 +56,7 @@ class LimitContinuation {
     send,
     make = null,
     prefs = () => ({}),
+    chain = null,
   }) {
     this.controller = controller;
     this.signal = signal;
@@ -63,16 +68,37 @@ class LimitContinuation {
     this.resetAt = resetAt;
     this.send = send;
     this.make = make;
+    this.chain = chain;
     /** @type {Map<string, string>} chat → the kind of harness whose turn hit the limit, until that turn ends */
     this.hits = new Map();
+    /** @type {Map<string, { reason: string, resetsAt: number | null }>} what else the running turn failed of */
+    this.failures = new Map();
     /** @type {Map<string, Owner>} */
     this.owners = new Map();
     /** chats whose Continue the app sent after a switch: a limit in that turn means both harnesses are out */
     this.switched = new Set();
     /** @type {Set<string>} ids of the Continue items this sends, which are not a newer input */
     this.own = new Set();
-    addHook(controller, 'onLimit', (/** @type {string} */ chatId) => this.hit(chatId));
-    addHook(controller, 'onFinished', (/** @type {{ chatId: string, turnId?: string | null }} */ e) => this.finished(e));
+    addHook(controller, 'onLimit', (/** @type {string} */ chatId, /** @type {{ resetsAt?: number | null }} */ limit) =>
+      this.hit(chatId, limit),
+    );
+    addHook(controller, 'onFailure', (/** @type {string} */ chatId, /** @type {object} */ failure) => this.failed(chatId, failure));
+    addHook(controller, 'onFinished', (/** @type {{ chatId: string, turnId?: string | null, completed?: boolean }} */ e) =>
+      this.finished(e),
+    );
+    if (chain) {
+      addHook(controller, 'onStartFailed', (/** @type {{ chatId: string, item: any, error?: string }} */ e) => {
+        if (!this.own.has(e.item?.id)) void chain.startFailed(e).catch((x) => noteIgnored('move a message that did not start', x));
+      });
+      // a hook of its own, run without a wait: with the order off a start is exactly as before
+      addHook(controller, 'onStarting', (/** @type {{ chatId: string, item: any }} */ start) => {
+        try {
+          chain.beforeStart(start);
+        } catch (error) {
+          noteIgnored('ready the fallback order for a message', error);
+        }
+      });
+    }
     addGuard(controller, 'beforeDispatch', (/** @type {{ chatId: string, item: { id?: string } }} */ e) => {
       if (!e.item?.id || !this.own.has(e.item.id)) this.retire(e.chatId);
     });
@@ -81,9 +107,14 @@ class LimitContinuation {
     signal.addEventListener('abort', () => [...this.owners.keys()].forEach((id) => this.retire(id)), { once: true });
   }
 
-  /** Either independent preference can take up a limited turn. */
-  enabled() {
-    return this.resumeEnabled() || this.switchEnabled();
+  /** Either independent preference, or the fallback order, can take up a failed turn. */
+  enabled(chatId = '') {
+    return this.resumeEnabled() || this.switchEnabled() || this.chained(chatId);
+  }
+
+  /** Whether the user's fallback order moves this chat. */
+  chained(chatId) {
+    return !!chatId && !!this.chain?.active(chatId);
   }
 
   /** A source-account failover may still be running after the settlement delay. */
@@ -91,9 +122,13 @@ class LimitContinuation {
     return this.switchEnabled() && this.exhausted(kind);
   }
 
-  /** The chat's running turn is ending on its harness's usage limit. */
-  hit(chatId) {
+  /**
+   * The chat's running turn is ending on its harness's usage limit.
+   * @param {string} chatId @param {{ resetsAt?: number | null }} [limit]
+   */
+  hit(chatId, limit) {
     if (this.signal.aborted) return;
+    if (limit?.resetsAt && this.chained(chatId)) this.failures.set(chatId, { reason: 'usage-limit', resetsAt: limit.resetsAt });
     try {
       this.hits.set(chatId, this.controller.ref(chatId).kind);
     } catch (error) {
@@ -101,9 +136,17 @@ class LimitContinuation {
     }
   }
 
+  /** The chat's running turn failed with the harness's own signal or words. */
+  failed(chatId, failure) {
+    if (this.signal.aborted || !this.chained(chatId)) return;
+    const reason = failureReason(failure);
+    if (reason !== 'other') this.failures.set(chatId, { reason, resetsAt: this.failures.get(chatId)?.resetsAt ?? null });
+  }
+
   /** Drops what the chat waits to do: its user's message, a Stop, a crash or a newer limit replaced it. */
   retire(chatId) {
     this.hits.delete(chatId);
+    this.failures.delete(chatId);
     this.switched.delete(chatId);
     const owner = this.owners.get(chatId);
     if (!owner) return;
@@ -112,17 +155,22 @@ class LimitContinuation {
   }
 
   /** A turn ended: one that ended on the limit is taken up, once. */
-  /** @param {{ chatId: string, turnId?: string | null }} e */
-  finished({ chatId, turnId = null }) {
-    const kind = this.hits.get(chatId);
+  /** @param {{ chatId: string, turnId?: string | null, completed?: boolean }} e */
+  finished({ chatId, turnId = null, completed = false }) {
+    const failure = this.failures.get(chatId);
+    this.failures.delete(chatId);
+    const kind = this.hits.get(chatId) ?? (failure && this.chained(chatId) ? this.controller.ref(chatId).kind : undefined);
     this.hits.delete(chatId);
     const afterSwitch = this.switched.delete(chatId);
-    if (!kind || this.signal.aborted || !this.enabled()) return;
+    if (!kind && completed && !this.signal.aborted)
+      void this.chain?.succeeded(chatId).catch((e) => noteIgnored('keep a chat on its fallback order', e));
+    if (!kind || this.signal.aborted || !this.enabled(chatId)) return;
     // every harness reports a limit more than once
     if (this.owners.get(chatId)?.turnId === turnId) return;
     this.retire(chatId);
+    const { reason = 'usage-limit', resetsAt = null } = failure ?? {};
     /** @type {Owner} */
-    const owner = { chatId, turnId, kind, afterSwitch, timer: null, itemId: null };
+    const owner = { chatId, turnId, kind, afterSwitch, timer: null, itemId: null, reason, resetsAt };
     this.owners.set(chatId, owner);
     owner.timer = clock.setTimeout(
       () => void this.settle(owner).catch((e) => noteIgnored('continue a chat at its usage limit', e)),
@@ -132,14 +180,17 @@ class LimitContinuation {
 
   /** The chat is still where the limit left it: nothing runs, queues or waits to run. */
   stopped(owner) {
-    if (this.signal.aborted || !this.enabled() || this.owners.get(owner.chatId) !== owner) return false;
+    if (this.signal.aborted || !this.enabled(owner.chatId) || this.owners.get(owner.chatId) !== owner) return false;
     const c = this.controller;
     const s = c.state.get(owner.chatId);
-    return s.turn === 'idle' && !s.activeTurn && !s.queue.length && !s.pendingSwitch && c.ref(owner.chatId).kind === owner.kind;
+    // a step of the order that did not start leaves the chat showing that failure: the next step may still go
+    const rest = s.turn === 'idle' || (owner.attempted && s.turn === 'crashed');
+    return rest && !s.activeTurn && !s.queue.length && !s.pendingSwitch && c.ref(owner.chatId).kind === owner.kind;
   }
 
   async settle(owner) {
     if (!this.stopped(owner)) return;
+    if (this.chained(owner.chatId)) return this.follow(owner);
     // one automatic switch per limit: a limit in the Continue it sent means the other harness is out too
     const to = !owner.afterSwitch && this.canSwitch(owner.kind) ? await this.choose(owner.chatId, owner.kind) : null;
     if (!this.stopped(owner)) return;
@@ -148,8 +199,40 @@ class LimitContinuation {
     this.wait(owner);
   }
 
-  /** Readies the switch and sends Continue, which settles it; `billing` is said in its divider (switch.cjs). */
-  async switchTo(owner, harness, billing) {
+  /** The failed turn goes along the user's order; with no step left, a used-up quota is waited for. */
+  async follow(owner) {
+    const chain = /** @type {InstanceType<typeof import('./fallbackMoves.cjs').FallbackMoves>} */ (this.chain);
+    // an account pool that moves a used-up chat to another login by itself goes first
+    if (owner.reason === 'usage-limit' && !this.exhausted(owner.kind) && chain.o.poolMoves(owner.kind)) return this.wait(owner);
+    const outcome = await chain.move(owner.chatId, {
+      reason: owner.reason,
+      resetsAt: owner.resetsAt,
+      owned: () => this.stopped(owner),
+      go: (step, billing, cause) => this.go(owner, step, billing, cause),
+    });
+    if (outcome === 'none' && owner.reason === 'usage-limit') this.wait(owner);
+  }
+
+  /** Sends Continue on one step of the order: another harness, or another login of this one. */
+  async go(owner, step, billing, cause) {
+    owner.attempted = true;
+    const chain = /** @type {InstanceType<typeof import('./fallbackMoves.cjs').FallbackMoves>} */ (this.chain);
+    const title = `${cause} · continuing on ${chain.o.label(step)}`;
+    if (step.harness !== owner.kind)
+      return this.switchTo(owner, step.harness, billing, { mode: 'chain', title, cause, account: step.account });
+    const before = chain.here(owner.chatId);
+    if (step.account) chain.o.pin(owner.chatId, step.harness, step.account);
+    const sent = await this.sendContinue(owner, 'chain', title, chain.loginNote(cause, step));
+    if (!sent.started && step.account) chain.restore(owner.chatId, before);
+    return sent;
+  }
+
+  /**
+   * Readies the switch and sends Continue, which settles it; `billing` is said in its divider (switch.cjs).
+   * @param {Owner} owner @param {string} harness @param {string} [billing]
+   * @param {{ mode?: string, title?: string, cause?: string, account?: string | null }} [o]
+   */
+  async switchTo(owner, harness, billing, { mode = 'switch', title = SHOWN.title, cause, account = null } = {}) {
     const { chatId } = owner;
     const model = configuredSwitchModel(harness, null, this.prefs());
     this.controller.state.patch(chatId, {
@@ -159,15 +242,22 @@ class LimitContinuation {
         modelLabel: model ? modelLabel(model) : '',
         mode: 'auto',
         ...(billing ? { billing } : {}),
+        ...(cause ? { cause } : {}),
+        ...(account ? { account } : {}),
       },
     });
-    const ps = this.controller.state.get(chatId).pendingSwitch;
+    // the session store hands back copies, so this switch is known by what it says
+    const chosen = JSON.stringify(this.controller.state.get(chatId).pendingSwitch);
     this.switched.add(chatId);
-    const started = await this.sendContinue(owner, 'switch');
-    if (started) return;
+    const sent = await this.sendContinue(owner, mode, title);
+    if (sent.started) return sent;
     this.switched.delete(chatId);
+    // a switch that settled before its message failed moved the chat: it is where this turn's failure now sits
+    if (mode === 'chain' && this.controller.ref(chatId).kind === harness) owner.kind = harness;
     // the switch the failed send left is not the user's choice
-    if (this.controller.state.get(chatId).pendingSwitch === ps) this.controller.state.patch(chatId, { pendingSwitch: null });
+    if (JSON.stringify(this.controller.state.get(chatId).pendingSwitch) === chosen)
+      this.controller.state.patch(chatId, { pendingSwitch: null });
+    return sent;
   }
 
   /** Sends Continue when the registry says the quota is back; a time it does not know leaves the note's button. */
@@ -192,17 +282,24 @@ class LimitContinuation {
     );
   }
 
-  /** @returns {Promise<boolean>} whether the harness took the message */
-  async sendContinue(owner, mode) {
-    const made = /** @type {{ id?: string }} */ (authoredOr(this.make, owner.chatId, CONTINUE_TEXT, SHOWN));
+  /**
+   * @param {Owner} owner @param {string} mode @param {string} [title]
+   * @param {object | null} [note] the divider of a move no switch settles (another login of the same harness)
+   * @returns {Promise<{ started: boolean, error?: string }>} whether the harness took the message
+   */
+  async sendContinue(owner, mode, title = SHOWN.title, note = null) {
+    const made = /** @type {{ id?: string }} */ (authoredOr(this.make, owner.chatId, CONTINUE_TEXT, { ...SHOWN, title }));
     const item = { ...made, id: made.id ?? crypto.randomUUID() };
+    if (note) Object.assign(item, { opts: { .../** @type {any} */ (item).opts, note } });
     this.own.add(item.id);
-    guardInput(
-      item,
-      () => this.owners.get(owner.chatId) === owner && (mode === 'switch' ? this.canSwitch(owner.kind) : this.resumeEnabled()),
-    );
+    const still = () => {
+      if (mode === 'chain') return this.chained(owner.chatId);
+      return mode === 'switch' ? this.canSwitch(owner.kind) : this.resumeEnabled();
+    };
+    guardInput(item, () => this.owners.get(owner.chatId) === owner && still());
     try {
-      return ACCEPTED.has((await this.send(owner.chatId, item))?.action ?? '');
+      const receipt = /** @type {{ action?: string, error?: string } | undefined} */ (await this.send(owner.chatId, item));
+      return { started: ACCEPTED.has(receipt?.action ?? ''), error: receipt?.error };
     } finally {
       this.own.delete(item.id);
     }

@@ -30,6 +30,8 @@ const BASIC_CAPS = {
         ...(c.session?.acp ?? c.opened?.acp ?? {}),
         plan: q?.plan ?? null,
         agentModes: q?.agentModes ?? null,
+        // its agent takes a message into the prompt that is running (opencode's _session/steering)
+        steering: q?.steering === true,
       },
     }),
   },

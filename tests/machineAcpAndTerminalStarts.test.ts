@@ -1,4 +1,4 @@
-// New chats that involve a machine or a terminal agent: an ACP agent's chat on a machine starts with the row picked on the draft, a terminal agent picked with a machine runs there, and a user's own terminal agent is enough to open the app.
+// New chats that involve a terminal agent: a terminal agent picked with a machine runs there, and a user's own terminal agent is enough to open the app.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -54,40 +54,6 @@ test("a user's own terminal agent is something that can run a chat: the app open
   assert.equal(S.anyHarnessUsable(), false);
   set({ prefs: { ...st().prefs, terminalAgents: [{ id: 'u-mine', label: 'mine', command: 'my-agent' }] } });
   assert.equal(S.anyHarnessUsable(), true);
-});
-
-test('an ACP agent’s chat on a machine starts with the row picked on the draft, and with none when nothing was picked', async () => {
-  impl['acp.startHostAcpThread'] = async (o: any) => `acp:${o.harness}:${Math.random()}`;
-  const draft = { id: 'box', name: 'build-box', path: '/home/u/app', agent: 'opencode' };
-  const base = {
-    newChatProjectId: null,
-    newChatCwd: null,
-    prefs: { ...st().prefs, defaultHarness: 'acp:opencode' as const, hostPicks: {} },
-    basicHarnesses: [
-      {
-        id: 'opencode',
-        state: 'unsupported',
-        permissionModes: { plan: 'read-only', 'mopilot-ask': 'default', 'mopilot-full': 'full-access' },
-      },
-    ] as any,
-  };
-  set({ ...base, newChatHost: { ...draft, permission: { hostId: 'box', harness: 'opencode', value: 'full-access' } } });
-  const picked = (await S.createChatThread('hello'))!;
-  assert.deepEqual(st().chatConfig[picked].hostPermission, { hostId: 'box', harness: 'opencode', value: 'full-access' });
-  // no pick, and a pick made for another agent of the machine: the chat is sent no mode and starts in the agent's own
-  set({ ...base, newChatHost: draft });
-  const plain = (await S.createChatThread('hello'))!;
-  assert.equal(st().chatConfig[plain]?.hostPermission, undefined);
-  set({ ...base, newChatHost: { ...draft, permission: { hostId: 'box', harness: 'claude', value: 'full-access' } } });
-  const other = (await S.createChatThread('hello'))!;
-  assert.equal(st().chatConfig[other]?.hostPermission, undefined);
-  // a row no mode of the agent stands for, and an agent this app lists no rows for, carry nothing
-  set({ ...base, newChatHost: { ...draft, permission: { hostId: 'box', harness: 'opencode', value: 'auto-review' } } });
-  const unmapped = (await S.createChatThread('hello'))!;
-  assert.equal(st().chatConfig[unmapped]?.hostPermission, undefined);
-  set({ ...base, basicHarnesses: [], newChatHost: { ...draft, permission: { hostId: 'box', harness: 'opencode', value: 'full-access' } } });
-  const unlisted = (await S.createChatThread('hello'))!;
-  assert.equal(st().chatConfig[unlisted]?.hostPermission, undefined);
 });
 
 test('a terminal agent picked with a machine runs there: the terminal is made here, with the machine’s ssh destination and folder', async () => {

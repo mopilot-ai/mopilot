@@ -195,7 +195,6 @@ function openMomo({
   // a background chat that answers with data (the memory pass, search aliases) reads what the user said: it never writes
   // memory itself, and its turns carry no memory context (shared/momoChat.mjs isMomoDataMeta)
   const passChat = (/** @type {string} */ chatId) => isMomoDataMeta(live.chats?.records.get(chatId)?.meta);
-  if (live.capabilities) registerMemoryTools(live.capabilities, { store: memory, allowed, isMomoChat, owner, passChat });
   // the user's open loops: the Memory tab, a nudge's card and MoMo's tool change them the same way (dismissing one also
   // spaces out its kind, through the nudge check made below)
   const loopAct = createLoopActs({ loops, dismissed: (kind) => background?.nudges?.dismissed(kind) });
@@ -243,6 +242,8 @@ function openMomo({
   const trust = createTrustGate({ sentinel, audit, identity });
   // every call of a MoMo chat goes through it, on every harness's channel (#2283)
   live.capabilities?.setChatGate(createMomoCallGate({ trust, sentinel, identity, pageOf: momoPageOf(live) }));
+  // memory's tools, made with the trust layer: a save in a chat that read private data asks first
+  if (live.capabilities) registerMemoryTools(live.capabilities, { store: memory, allowed, isMomoChat, owner, passChat, trust, sentinel });
   // E2E runs: a MoMo tool whose change asks, for the fake harnesses
   if (live.capabilities && process.env.SAGE_DEBUG_TOOLS === '1')
     registerMomoDebugAction(live.capabilities, { trust, sentinel, allowed, isMomoChat, owner, harnessOf });

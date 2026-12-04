@@ -1,5 +1,5 @@
 // A second client of a Host, as another device would be (the phone, another Mac): paired with the Host's own code over its socket, so a test can change a chat's mode from "somewhere else" while the app under test has its own picks. VM only.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,6 +61,22 @@ export function permissionSets(host: RemoteHost): string[] {
  * @param {RemoteHost} host @param {[string, object][]} calls
  */
 export function asOtherClient(host: RemoteHost, calls: [string, object][]): unknown[] {
+  const { args, options } = otherClientProcess(host, calls);
+  return JSON.parse(execFileSync(process.execPath, args, options));
+}
+
+/** `asOtherClient` without blocking this process: for a call the Host answers only after the test has done something else meanwhile. VM only. */
+export function asOtherClientAsync(host: RemoteHost, calls: [string, object][]): Promise<unknown[]> {
+  const { args, options } = otherClientProcess(host, calls);
+  return new Promise((resolve, reject) =>
+    execFile(process.execPath, args, options, (error, stdout, stderr) =>
+      error ? reject(new Error(`${error.message}\n${stderr}`)) : resolve(JSON.parse(stdout)),
+    ),
+  );
+}
+
+/** The Node process that makes those calls. */
+function otherClientProcess(host: RemoteHost, calls: [string, object][]) {
   const script = `
 import net from 'node:net';
 import fs from 'node:fs';
@@ -92,10 +108,8 @@ process.stdout.write(JSON.stringify(out));
 process.exit(0);
 `;
   const env = { ...process.env, OTHER_CLIENT: JSON.stringify({ socketPath: host.socketPath, code: host.code(), calls }) };
-  const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: path.resolve(__dirname, '../../..'),
-    env,
-    encoding: 'utf8',
-  });
-  return JSON.parse(stdout);
+  return {
+    args: ['--input-type=module', '-e', script],
+    options: { cwd: path.resolve(__dirname, '../../..'), env, encoding: 'utf8' as const },
+  };
 }

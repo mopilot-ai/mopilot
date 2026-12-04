@@ -1,5 +1,5 @@
 // The sidebar organized By machine (#5576): a machine's group lists every chat its Host holds, the ones this Mac started and the ones another client started there, five and Show more; a chat that is running there shows its dot, opens in the one chat view with its live state, and continues on that machine; a machine that does not answer says so, and a chat deleted here does not come back from it. A fake resident Host that lists and watches its chats. Both themes.
-// e2e-covers: src/components/sidebar/MachineGroups.tsx src/components/sidebar/MachineChatRow.tsx src/components/sidebar/machineGroupData.ts src/lib/hostChatIndex.ts src/session/openMachineChat.ts
+// e2e-covers: src/components/sidebar/ConnectionColorMenu.tsx src/components/sidebar/MachineGroups.tsx src/components/sidebar/MachineChatRow.tsx src/components/sidebar/machineGroupData.ts src/lib/hostChatIndex.ts src/session/openMachineChat.ts
 import fs from 'node:fs';
 import { once } from 'node:events';
 import { connectSocket } from '../support/connectSocket';
@@ -179,8 +179,18 @@ test('the machine heading starts a chat on the machine and opens its settings', 
   await expect(page.locator('.ctxbar')).toContainText('box', { timeout: 15_000 });
   await group.locator('.project-row').hover();
   await group.getByRole('button', { name: 'Actions for box' }).click();
-  await page.getByRole('menuitem', { name: 'Edit machine…' }).click();
-  await expect(page.getByRole('heading', { name: /connections/i }).first()).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('menuitem', { name: 'Color' }).hover();
+  await page.getByRole('menuitemcheckbox', { name: 'Purple' }).click();
+  await expect(group.locator('.project-row .host-mark')).toHaveClass(/conn-color-purple/);
+  await group.locator('.project-row').hover();
+  await group.getByRole('button', { name: 'Actions for box' }).click();
+  await page.getByRole('menuitem', { name: 'Color' }).hover();
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Purple' })).toBeChecked();
+  await shootBoth(page, harness.app, 'host-by-machine-menu');
+  await page.getByRole('menuitem', { name: 'Manage connection' }).click();
+  const row = page.locator('.machine-item[data-machine="ssh:me@box"]');
+  await expect(row).toHaveClass(/settings-row-found/, { timeout: 15_000 });
+  await shootBoth(page, harness.app, 'host-by-machine-manage');
 });
 
 test('a machine that does not answer: its chats are the last it said, opening one says why and where to fix it, and a chat deleted here does not come back', async ({
@@ -201,8 +211,13 @@ test('a machine that does not answer: its chats are the last it said, opening on
   await expect(second).toHaveClass(/not-live/);
   await second.click();
   await expect(page.getByText(/box is offline\. Reconnect it to open this chat/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit machine' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Manage connection' })).toBeVisible();
+  await expect(group.locator('[data-sidebar-chat="acp:kimi:away-1"]')).toHaveClass(/machine-away/);
   await shootBoth(page, harness.app, 'host-by-machine-offline');
+  // a real pointer reaches the note's link, though its row takes none
+  await group.locator('.machine-note').getByRole('button', { name: 'Manage', exact: true }).click();
+  await expect(page.locator('.machine-item[data-machine="ssh:me@box"]')).toHaveClass(/settings-row-found/, { timeout: 15_000 });
+  await page.locator('.side-row', { hasText: 'Back to app' }).click();
 
   // deleted here while the machine is away: the machine still lists it, and it does not come back as a row
   const taken = group.locator('[data-sidebar-chat="acp:kimi:away-1"]');

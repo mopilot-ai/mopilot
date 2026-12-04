@@ -415,6 +415,33 @@ test('advanced: run with, environment, new chat, model, effort, computer control
   await v.unmount();
 });
 
+test('changing the model leaves no effort the new model does not offer behind', async () => {
+  fx.list = [task('x', { harness: 'claude', model: 'opus', reasoning_effort: 'max' })];
+  store.setState({
+    claude: {
+      models: [
+        { id: 'opus', label: 'Opus', efforts: ['low', 'high', 'max'], isDefault: true, defaultEffort: null },
+        { id: 'haiku', label: 'Haiku', efforts: ['low', 'high'], isDefault: false, defaultEffort: null },
+      ],
+    },
+  });
+  const v = await render(both());
+  await flush();
+  await click(byText(v.host, 'Task x', '.sched-row'));
+  await click(v.host.querySelector('[aria-label="Task actions"]'));
+  await click(byText(v.host, 'Edit', '[role=menuitem]'));
+  const d = dialog(v.host)!;
+  await click(byText(d, 'Advanced'));
+  assert.equal(sel(d, 'Model'), 'Opus');
+  assert.equal(sel(d, 'Reasoning'), 'E:max');
+  // the new model offers no max: the dialog starts unset, and the stale level is not saved with it
+  await pick(d, 'Model', 'Haiku');
+  assert.equal(sel(d, 'Reasoning'), 'Not set');
+  await click(byText(d, 'Save'));
+  assert.deepEqual([savedTask().model, savedTask().reasoning_effort], ['haiku', undefined]);
+  await v.unmount();
+});
+
 test('a codex task with no models known starts with no model or effort', async () => {
   store.setState({ models: [], config: null });
   fx.list = [task('m')];
@@ -436,6 +463,22 @@ test('a codex task with no models known starts with no model or effort', async (
   await pick(dialog(v.host)!, 'Run with', 'Claude Code');
   await click(byText(dialog(v.host)!, 'Save'));
   assert.equal(savedTask().reasoning_effort, undefined, 'no effort is left out');
+  // a Claude model that names no default starts on Not set, lets the user pick a level, and lets them return to Not set
+  store.setState({
+    claude: { models: [{ id: 'opus', label: 'Opus', efforts: ['low', 'high'], isDefault: true, defaultEffort: null }] },
+  });
+  await click(v.host.querySelector('[aria-label="Task actions"]'));
+  await click(byText(v.host, 'Edit', '[role=menuitem]'));
+  const dc = dialog(v.host)!;
+  await click(byText(dc, 'Advanced'));
+  await pick(dc, 'Run with', 'Claude Code');
+  assert.equal(sel(dc, 'Reasoning'), 'Not set');
+  await pick(dc, 'Reasoning', 'E:high');
+  assert.equal(sel(dc, 'Reasoning'), 'E:high');
+  await pick(dc, 'Reasoning', 'Not set');
+  assert.equal(sel(dc, 'Reasoning'), 'Not set');
+  await click(byText(dc, 'Save'));
+  assert.equal(savedTask().reasoning_effort, undefined);
   store.setState({
     models: [
       { model: 'gpt-5', displayName: 'GPT-5', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },

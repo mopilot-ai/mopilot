@@ -2,8 +2,10 @@
 import { reviewParsers } from './reviewSchema.mjs';
 import { credentialOf } from '../host/logins.mjs';
 import { momoParsers } from './momoSchema.mjs';
+import { botsParsers } from './botsSchema.mjs';
 import { phoneEnrollParsers } from './phoneEnrollSchema.mjs';
 import { phoneAgentParsers } from './phoneAgentsSchema.mjs';
+import { folderParsers } from './folderSchema.mjs';
 import { PUSH_SETTINGS, readQuietHours } from './pushSettings.mjs';
 
 export const MAX_TEXT = 100_000;
@@ -213,9 +215,10 @@ const folderOf = (/** @type {unknown} */ v) => {
   if (typeof v !== 'string' || !v.startsWith('/') || v.length > 4096 || v.includes('\0')) throw bad('Pick a folder on that machine.');
   return v;
 };
-/** Where a new chat runs: a machine and its folder, or this Mac (none, or 'local'). */
+const folders = folderParsers((message) => bad(message));
+/** Where a new chat runs: a machine and its folder, or this Mac (none, or 'local'), in a picked folder when there is one. */
 function startHostOf(/** @type {any} */ p) {
-  if (p.hostId == null || p.hostId === 'local') return {};
+  if (p.hostId == null || p.hostId === 'local') return folders.localStart(p);
   return { hostId: machineOf(p.hostId), folder: folderOf(p.folder) };
 }
 
@@ -312,6 +315,7 @@ export const PARSERS = {
   // the Mac's Side chat: a temporary fork of the chat (the phone puts what it selected into the fork's composer itself)
   'chat.sideChat': (p) => ({ chatId: chatOf(p) }),
   'projects.list': () => ({}),
+  ...folders.parsers,
   'scheduled.list': () => ({}),
   'harnesses.list': (p) => ({ states: p.states === true }),
   'usage.get': (p) => ({ refresh: p.refresh === true }),
@@ -477,6 +481,8 @@ export const PARSERS = {
   ...momoParsers({ bad, queryOf, audioStreamOf, MAX_TEXT, MAX_FOLLOW_ITEMS, DEFAULT_FOLLOW_ITEMS }),
   // MoMo's routine runs and errands (electron/app/momoActivity.cjs): no params
   'momo.activity.list': () => ({}),
+  // the bots (designs/molly B9): phone only, while bots are on
+  ...botsParsers({ bad }),
   ...PUSH_PARSERS,
   ...HOST_PARSERS,
 };

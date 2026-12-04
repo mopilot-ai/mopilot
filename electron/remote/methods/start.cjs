@@ -2,6 +2,7 @@
 const { requireAttachments } = require('../attachmentOwners.cjs');
 const { capPermission } = require('../permissionCap.cjs');
 const { createOnce } = require('../onceById.cjs');
+const { startFolderIn } = require('../folders.cjs');
 const { RemoteError, asRefusal } = require('../serviceErrors.cjs');
 
 /** A start that asked for something else under the same id is a different request, not a retry. */
@@ -71,9 +72,22 @@ async function startOnMachine(
   }
 }
 
+/**
+ * The folder of this Mac a start was given, checked again as it is used: only from a client that may list folders (a phone,
+ * while the picker is offered and the Mac allows it), instead of a project (whose own folder it would replace) and without
+ * a worktree of one.
+ * @param {any} svc @param {any} client @param {any} message
+ */
+function pickedFolder(svc, client, message) {
+  if (!svc.offered('folders.list') || !svc.permitted(client, 'folders.list'))
+    throw new RemoteError('forbidden', 'Pick a project for a chat on this Mac.');
+  if (message.projectId !== null || message.worktree) throw new RemoteError('invalid', 'Pick a project or a folder, not both.');
+  return startFolderIn(svc.folders.home(), message.folder, svc.folders.own?.());
+}
+
 module.exports = {
   'chat.start': (svc, client, p) => {
-    const { permission, startId: _startId, ...message } = p;
+    const { permission, startId: _startId, folder, ...message } = p;
     // refused before any chat exists: a permission above the Mac's ceiling, and full access from a phone
     if (permission !== undefined && client.kind === 'phone') capPermission(permission, svc.policy.permissionCeiling?.() ?? 'auto-review');
     return once(svc, client, p, async () => {
@@ -83,7 +97,7 @@ module.exports = {
         svc.assertPaired(client);
         // the permission goes with the start: it is the chat's mode before its first message is kept, and that message carries it to the machine
         // (the panel's menus know nothing of a machine's chat, so nothing is asked of them)
-        return startOnMachine(svc, client, { ...message, permission });
+        return startOnMachine(svc, client, { ...message, folder, permission });
       }
       // a chat on this Mac has one credential path of its own: the choice belongs to a machine's chat
       if (message.credential !== undefined)
@@ -91,7 +105,12 @@ module.exports = {
       if (!(await svc.ops.usable(message.harness))) throw new Error("That harness can't start a chat now.");
       // the read above awaited: a phone the Mac removed meanwhile starts no chat
       svc.assertPaired(client);
-      const result = await svc.ops.start({ ...message, ...(permission !== undefined ? { permission } : {}) });
+      const result = await svc.ops.start({
+        ...message,
+        // a folder of this Mac is a phone's pick alone: from the side panel it is dropped, and the chat starts as it did without one
+        ...(folder === undefined || client.kind !== 'phone' ? {} : { folder: pickedFolder(svc, client, { ...message, folder }) }),
+        ...(permission !== undefined ? { permission } : {}),
+      });
       const started = typeof result === 'string' ? { chatId: result } : result;
       return started;
     });

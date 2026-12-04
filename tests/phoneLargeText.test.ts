@@ -119,6 +119,7 @@ const FIXED_HEIGHTS = new Set([
   'screens/MomoVoice.tsx:44', // MoMo's round microphone, Cancel and Stop buttons: glyphs that do not scale
   'screens/NewChat.tsx:8', // the computer chip's state dot
   'components/MachineSheets.tsx:8', // a machine's state dot
+  'components/HomeSections.tsx:4', // the floating New session pill's shadow offset, not a box
   'components/Segmented.tsx:1', // the selected pill's shadow offset, not a box
   'remote/useEndMeasure.ts:0', // the list's end marker: a view with no content that only says where the rows end, so no text to grow
 ]);

@@ -1,6 +1,6 @@
-// CUJ model-effort-fast on both harnesses: pick a model, move the effort slider, Fast where the model has it
-// (the reason where it does not, none on an account without Fast), reset to the default, see the model change in the chat, and read the
-// context and model in /status.
+// CUJ model-effort-fast on both harnesses: pick a model, move along the effort bar (Codex's Ultra is its end zone), Fast where
+// the model has it (the reason where it does not, none on an account without Fast), see the model change in the chat, and read
+// the context and model in /status.
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 
@@ -22,7 +22,7 @@ async function pickModel(page: Page, harness: 'Codex' | 'Claude Code', model: st
   await page.locator('.hp-models .menu-item', { hasText: model }).click();
   await expect(modelButton(page)).toContainText(model);
 }
-/** The model menu with its effort slider (still open right after picking a model). */
+/** The model menu with its effort bar (still open right after picking a model). */
 async function openEffort(page: Page) {
   if (!(await page.locator('.effort-pop').isVisible())) await modelButton(page).click();
   await expect(page.locator('.effort-pop')).toBeVisible();
@@ -39,16 +39,22 @@ const turnStart = (h: Harness, text: string) =>
 
 test.use({ harnesses: 'both' });
 
-test('model-effort-fast on Codex: model, effort, Fast, reset, /status', async ({ page, harness }) => {
+test('model-effort-fast on Codex: model, effort, Fast, /status', async ({ page, harness }) => {
   await expect(home(page)).toBeVisible();
   await send(page, 'first', 'fake-codex');
   await pickModel(page, 'Codex', 'Fake Model Two');
   await openEffort(page);
-  // this model lists Ultra: the slider has three stops, and Fast is off for it with its reason
-  await expect(page.locator('.effort-dot')).toHaveCount(3);
+  // this model lists Ultra: the bar has its two levels and one more stop after them, and Fast is off for it with its reason
+  await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(2);
+  const ultra = page.locator('.effort-zone.end');
+  await expect(ultra).toHaveCount(1);
   await page.locator('.effort-pop').press('ArrowRight');
   await page.locator('.effort-pop').press('ArrowRight');
-  await expect(page.locator('.effort-name')).toHaveText('Ultra');
+  // Ultra is in effect: the thumb rests on that last stop and names it, on no level
+  await expect(ultra).toHaveClass(/\bon\b/);
+  await expect(page.locator('.effort-thumb')).toHaveText('Ultra');
+  await expect(page.locator('.effort-levels .effort-thumb')).toHaveCount(0);
+  await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Ultra');
   await expect(page.getByRole('button', { name: 'Toggle fast mode' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await send(page, 'second', 'fake-codex');
@@ -56,10 +62,10 @@ test('model-effort-fast on Codex: model, effort, Fast, reset, /status', async ({
   // a per-chat model pick is marked in the chat, as on Claude
   await expect(transcript(page).locator('.status-note')).toContainText('Model changed to Fake Model Two');
 
-  // Reset to default: only the effort, back to Automatic (the model's default); the model stays
+  // Automatic: only the effort, back to the model's own default; the model stays
   await openEffort(page);
-  await page.getByRole('button', { name: 'Reset to default' }).click();
-  await expect(page.locator('.effort-name')).toHaveText('Automatic · Medium');
+  await page.locator('.hp-effort-auto').click();
+  await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Automatic · Medium');
   await page.keyboard.press('Escape');
   await expect(modelButton(page)).toContainText('Fake Model Two');
   // the first model has the priority tier: Fast on
@@ -112,19 +118,24 @@ test('switching Claude Code models over a full context names no window the new m
   expect(await page.evaluate(() => (window as any).__toasts)).toEqual([]);
 });
 
-test('model-effort-fast on Claude Code: model, effort, no Fast on an account without it, reset, the change shown in the chat, /status', async ({
+test('model-effort-fast on Claude Code: model, effort, no Fast on an account without it, the change shown in the chat, /status', async ({
   page,
   harness,
 }) => {
   await expect(home(page)).toBeVisible();
   await pickModel(page, 'Claude Code', 'Fake Opus');
   await send(page, 'first', 'fake-claude');
-  // a model other than the harness default (Fake Opus): Reset to default must keep it
+  // a model other than the harness default (Fake Opus): an effort pick must keep it
   await pickModel(page, 'Claude Code', 'Fake Sonnet');
   await openEffort(page);
-  await expect(page.locator('.effort-dot')).toHaveCount(3);
+  // the model's three levels (the chat's ultracode, where its session reports it, is a stop of its own after them)
+  await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(3);
+  // no effort chosen yet: no level carries the thumb, Automatic is checked, and the right arrow starts on the first one
+  await expect(page.locator('.effort-thumb')).toHaveCount(0);
+  await expect(page.locator('.hp-effort-auto')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Automatic');
   await page.locator('.effort-pop').press('ArrowRight');
-  const effort = await page.locator('.effort-name').innerText();
+  const effort = await page.locator('.effort-levels .effort-thumb').innerText();
   // the fake's account has extra usage off: no Fast toggle at all (fast-ineligible-account.spec.ts covers it on a Fast model)
   await expect(page.getByRole('button', { name: 'Toggle fast mode' })).toHaveCount(0);
   await page.keyboard.press('Escape');
@@ -144,10 +155,7 @@ test('model-effort-fast on Claude Code: model, effort, no Fast on an account wit
     .toEqual(expect.arrayContaining([expect.stringContaining('sonnet')]));
   expect(effort.length).toBeGreaterThan(0);
 
-  // Reset to default resets only the effort: the model stays Fake Sonnet
-  await openEffort(page);
-  await page.getByRole('button', { name: 'Reset to default' }).click();
-  await page.keyboard.press('Escape');
+  // the effort pick changed only the effort: the model stays Fake Sonnet
   await expect(modelButton(page)).toContainText('Fake Sonnet');
   await expect(modelButton(page)).not.toContainText('Fake Opus');
 

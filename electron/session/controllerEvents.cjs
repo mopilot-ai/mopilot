@@ -3,7 +3,7 @@ const { clock } = require('../platform/ports/clock.cjs');
 const { acpSessionState, acpStateUpdate } = require('../../shared/acpSessionState.mjs');
 const { leaveLinkedPlan } = require('./linkedPlan.cjs');
 const { noteIgnored } = require('../ignored.cjs');
-const { ControllerNames } = require('./controllerNames.cjs');
+const { ControllerFailures } = require('./turnFailures.cjs');
 const { claudeTurnOver } = require('../../shared/claudeTurnOver.mjs');
 const { claudeResultFailed } = require('../../shared/claudeResult.mjs');
 const { ownTable } = require('../../shared/ownTable.mjs');
@@ -37,7 +37,7 @@ const textOfUser = (user) =>
 const CODEX_SOURCE = Object.freeze({ kind: 'codex' });
 
 // This layer owns no state: every event uses the controller instance and its current session/turn.
-class ControllerEvents extends ControllerNames {
+class ControllerEvents extends ControllerFailures {
   /**
    * What a turn's notification says: the harness's note when it gave one (a reply cut off, a usage limit), else for a
    * finished turn its last words, else "Task complete"; a failed turn says it failed, with its cause when it had one
@@ -116,7 +116,7 @@ class ControllerEvents extends ControllerNames {
     if (!pending(s) && id && s.activeTurn?.id !== id) return;
     if (p.turn?.status === 'interrupted') r.interrupted = true;
     // rateLimitExceeded is a pause, not an end of quota: only the toast says it
-    else if (p.turn?.error?.codexErrorInfo === 'usageLimitExceeded') this.onLimit(chatId);
+    else this.codexTurnReported(chatId, p.turn);
     this.end(chatId, { outcome: p.turn?.status === 'completed' ? 'completed' : 'failed' });
   }
 
@@ -243,12 +243,14 @@ class ControllerEvents extends ControllerNames {
         // as the chat reads it (shared/acpStop.mjs): a cut-off reply is complete, with a note the notification repeats
         const stop = acpStop(e.stopReason, stopErrorText(e.error));
         const limit = acpLimit(e, r.lastText, clock.now());
-        if (limit) this.onLimit(chatId, limit);
-        return void this.end(chatId, {
+        this.acpTurnReported(chatId, limit, stop, e);
+        this.end(chatId, {
           outcome: stop.status === 'completed' && !stop.error ? 'completed' : 'failed',
           summary: stop.note?.text ?? null,
           error: stop.error,
         });
+        this.acpTurns?.onEvent?.(chatId, limit ? { ...e, limit } : e);
+        return;
       }
       case 'permission':
         return void this.addApproval(chatId, {
@@ -266,6 +268,7 @@ class ControllerEvents extends ControllerNames {
         if (!turnSource(this, chatId, { kind: 'acp', key: e.key }))
           return void this.clearSourceApprovals(chatId, { kind: 'acp', key: e.key });
         retirePromptSuggestion(this, chatId);
+        this.acpTurns?.onEvent?.(chatId, e);
         return void this.crash(chatId, e.error ?? 'The harness exited', { kind: 'acp', key: e.key });
       case 'session': {
         if (!this.isCurrentSource(chatId, { kind: 'acp', key: e.key })) return;
@@ -297,6 +300,7 @@ class ControllerEvents extends ControllerNames {
           const before =
             typeof e.replaces === 'string' && kept.endsWith(e.replaces) ? kept.slice(0, kept.length - e.replaces.length) : kept;
           r.lastText = before + String(normalizeContentBlock(e.update.content)?.text ?? '');
+          this.acpTurns?.onEvent?.(chatId, e);
         }
         if (next) this.patchAcp(chatId, next);
         return;
@@ -355,7 +359,7 @@ class ControllerEvents extends ControllerNames {
             .map((b) => b.text)
             .join('')
             .trim();
-          if (text && ours) r.lastText = text;
+          if (ours) this.claudeReplied(r, m, text);
         }
         if (m.type === 'system' && m.subtype === 'init' && m.permissionMode)
           this.state.patch(chatId, {
@@ -383,7 +387,7 @@ class ControllerEvents extends ControllerNames {
           const failed = claudeResultFailed(m);
           if (--r.outstanding > 0 && !r.interrupted && (m.subtype === 'success' || !failed)) return;
           if (m.subtype === 'success' && !m.is_error && typeof m.result === 'string') r.lastText = m.result;
-          return void this.end(chatId, { outcome: failed ? 'failed' : 'completed' });
+          return void this.claudeResulted(chatId, r, m, failed);
         }
         // Claude Code started work on its own (a background task finished)
         const starts = m.type === 'assistant' || (m.type === 'stream_event' && m.event?.type === 'message_start');

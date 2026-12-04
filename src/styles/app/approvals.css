@@ -126,6 +126,11 @@
   color: var(--text-4);
   margin: 6px 4px 0;
 }
+/* the target line: a long path wraps whole, so its tail is never cut off by the card */
+.approval-runs-on {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .approval-why {
   /* under the title, at its inset (.approval-top pads 16px) */
   margin: -4px 16px 10px;

@@ -36,10 +36,11 @@ function createMachineCall({ pool, targetOf, relay, connect }) {
     }
     return held;
   }
-  /** One request to a machine; the tunnel stays up only while the request does. @param {{ id: string, address: string, socketPath: string }} record @param {string} method @param {object} [params] */
-  async function call(record, method, params) {
+  /** One request to a machine; the tunnel stays up only while the request does. @param {{ id: string, address: string, socketPath: string }} record @param {string} method @param {object} [params] @param {() => void} [reached] told once the tunnel is up, before the request goes */
+  async function call(record, method, params, reached) {
     const held = await lease(record);
     try {
+      reached?.();
       return await requestOverSocket(held, method, params, connect);
     } finally {
       held.release();

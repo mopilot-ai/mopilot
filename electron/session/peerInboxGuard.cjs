@@ -22,14 +22,30 @@ const LIMITS = Object.freeze({
  * @param {string | null} [turnId] the sender's current native turn id
  */
 function hopsFor(messages, source, turnToken, turnId = null) {
+  const causes = causesOf(messages, source, turnToken, turnId);
+  if (!causes.length) return [source];
+  return [...causes.map(chainOf).reduce((a, b) => (b.length > a.length ? b : a)), source];
+}
+
+const chainOf = (/** @type {any} */ m) => (Array.isArray(m.hops) ? m.hops : [m.sourceChatId]);
+
+/**
+ * The peer messages the sender's current turn took.
+ * @param {any[]} messages @param {string} source @param {string | null} turnToken @param {string | null} [turnId]
+ */
+function causesOf(messages, source, turnToken, turnId = null) {
   const id = typeof turnToken === 'string' && turnToken.startsWith('pending-') ? turnToken.slice('pending-'.length) : null;
-  const chain = (/** @type {any} */ m) => (Array.isArray(m.hops) ? m.hops : [m.sourceChatId]);
-  const causes = messages.filter(
+  return messages.filter(
     (m) => m.targetChatId === source && (m.id === id || (turnId != null && m.delivery === 'delivered' && m.targetTurnId === turnId)),
   );
-  if (!causes.length) return [source];
-  return [...causes.map(chain).reduce((a, b) => (b.length > a.length ? b : a)), source];
 }
+
+/**
+ * Every chat whose words may be in a new message: those of all the chains the sender's turn took, not only the longest
+ * (hopsFor, which counts loops), kept through replies and the user's Retry.
+ * @param {any[]} causes @param {string} source
+ */
+const throughOf = (causes, source) => [...new Set([...causes.flatMap((m) => [...chainOf(m), ...(m.through ?? [])]), source])];
 
 /** Why the chain to `target` is cut as a relay loop, or null. */
 function loopReason(hops, target, limits = LIMITS) {
@@ -64,4 +80,4 @@ function createInboxGuard(limits = LIMITS) {
   };
 }
 
-module.exports = { LIMITS, hopsFor, loopReason, createInboxGuard };
+module.exports = { LIMITS, hopsFor, causesOf, throughOf, loopReason, createInboxGuard };

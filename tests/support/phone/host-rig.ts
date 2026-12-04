@@ -30,6 +30,7 @@ export function rig(
   o: {
     features?: string[];
     answer?: (m: any, n: number) => any;
+    challenge?: () => any;
     pending?: () => any;
     status?: () => any;
     gate?: Promise<void>;
@@ -66,7 +67,7 @@ export function rig(
           buf = buf.slice(i + 1);
           seen.push(m);
           let reply: any = { result: {} };
-          if (m.method === 'host.challenge') reply = { result: { nonce: 'n', hostId: HOST_KEY } };
+          if (m.method === 'host.challenge') reply = o.challenge?.() ?? { result: { nonce: 'n', hostId: HOST_KEY } };
           if (m.method === 'host.hello')
             reply = { result: { protocol: { ...PROTOCOL }, features: o.features ?? [...FEATURES, ...CARD_FEATURES] } };
           if (m.method === 'host.pending') reply = o.pending ? o.pending() : { result: { cards: [CARD], attention: [] } };
@@ -178,6 +179,8 @@ export function rig(
     gone,
     events,
     hostWrite: (line: object) => hostStream.write(enc.encode(`${JSON.stringify(line)}\n`)),
+    /** The Host cuts the stream the phone talks on, its session left up (what retiring a link does). */
+    hostResets: () => hostStream.reset(),
     phones,
     cards,
     seen,

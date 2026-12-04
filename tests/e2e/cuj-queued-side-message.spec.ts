@@ -28,7 +28,8 @@ test('a queued message from a session the chat started shows who sent it, and it
   await page.screenshot({ path: testInfo.outputPath('queued-side-message-preview.png') });
   await page.getByRole('button', { name: 'Close preview' }).click();
   await row.getByRole('button', { name: 'Queued message actions' }).click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Copy']);
+  // another session's message has no Edit; pausing is the whole queue's (the one row has nowhere to move)
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy', 'Pause queue']);
   await page.keyboard.press('Escape');
 
   // removing it before it ran is recorded as removed, once

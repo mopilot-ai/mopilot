@@ -6,8 +6,8 @@ export const RESOLVED_MAX = 60;
 export const RESOLVED_ID_MAX = 120;
 
 /**
- * The effort an agent runs at when none is chosen, for a model that takes `efforts`: the level the agent itself names when it is one of them, else `high` when the model has it, else its first level; null for a model without levels.
- * This Mac's menu and the Host's report both use this function, so they agree.
+ * The effort a Host agent runs at when none is chosen, for a model that takes `efforts`: the level the agent itself names when it is one of them, else `high` when the model has it, else its first level; null for a model without levels.
+ * The Host's report and its picker fallback both use this function, so they agree.
  * @param {unknown} efforts
  * @param {unknown} [preferred] the level the agent reports as its own default
  * @returns {string | null}

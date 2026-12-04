@@ -6,6 +6,7 @@ const { provisionalTitle, titlePrompt } = require('../../shared/title.mjs');
 const { landTitle, TITLE_MS } = require('./autoTitle.cjs');
 const { permissionParams, buildInput, turnParams, chatPrefs, historyParams, withMomoParams } = require('./codexParams.cjs');
 const { momoContextFor, forgetMomoSent } = require('../momo/contract/context.cjs');
+const { botContextFor, forgetBotSent } = require('../molly/contract/context.cjs');
 const { ThreadLocked } = require('./codexLeases.cjs');
 const { CodexApi, modelDefaults } = require('./codexApi.cjs');
 const { noteIgnored, ignoring, messageOf } = require('../ignored.cjs');
@@ -207,7 +208,7 @@ class CodexTurns extends CodexApi {
       }
       assertInputCurrent(item);
       // a MoMo chat's memory rides along with a new turn when the thread wasn't given this one yet, never with a steer
-      momo = momoContextFor(chatId, { session: nid, query: item.text });
+      momo = botContextFor(chatId, { session: nid, query: item.text }) ?? momoContextFor(chatId, { session: nid, query: item.text });
       const params = withMomoParams(turnParams(nid, clientId, item, prefs, meta.cwd, defaults), momo);
       const r = await this.request('turn/start', carryInputGuard(item, params));
       const turnId = r.turn.id;
@@ -229,7 +230,10 @@ class CodexTurns extends CodexApi {
       return { started: true, turnId, ...(item.peer ? { itemId: clientId } : {}) };
     } catch (e) {
       // a turn that didn't start gives its memory back, so the next one carries it
-      if (momo) forgetMomoSent(chatId, nid);
+      if (momo) {
+        forgetMomoSent(chatId, nid);
+        forgetBotSent(chatId, nid);
+      }
       this.turnChanges?.abort(nid);
       this.emit({ kind: 'turnFailed', chatId, clientId, error: String(e?.message ?? e) });
       return { started: false, error: String(e?.message ?? e) };

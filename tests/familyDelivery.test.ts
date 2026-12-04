@@ -136,10 +136,20 @@ test('compaction, voice and failed-dispatch outcomes of Send now map to the rece
   }
 });
 
-test('a chat whose family cannot steer keeps the message queued even if its adapter declares a steer', async () => {
-  const { c, state, s } = setup({ ids: ['acp1'] });
+test('a running ACP chat steers when its adapter declares the capability, as opencode does', async () => {
+  const { c, state, log, s } = setup({ ids: ['acp1'], acpKind: 'acp:opencode' });
   c.acpTurns.peerCapabilities = () => ({ messaging: true, read: true, steer: true });
   state.patch('acp1', { turn: 'running', activeTurn: { id: 't' } });
+  assert.deepEqual(await c.deliverFamily('acp1', item('m1')), { started: true, steered: true });
+  assert.deepEqual(log.at(-1)?.slice(0, 3), ['acp-steer', 'acp1', 'm1']);
+  assert.deepEqual(ids(s('acp1')), []);
+});
+
+test('a chat admitted for a peer message still queues when its own steer capability is gone', async () => {
+  const { c, state, s } = setup({ ids: ['acp1'], acpKind: 'acp:opencode' });
+  c.acpTurns.peerCapabilities = () => ({ messaging: true, read: true, steer: true });
+  state.patch('acp1', { turn: 'running', activeTurn: { id: 't' } });
+  c.steersInto = () => false;
   assert.equal((await c.deliverFamily('acp1', item('m1'))).waitingFor, 'no_steer');
   assert.deepEqual(ids(s('acp1')), ['m1']);
 });

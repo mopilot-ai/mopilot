@@ -7,6 +7,7 @@
     "acpLogin.ts",
     "acpSessions.ts",
     "basicEffort.ts",
+    "effortBar.ts",
     "basicUsageView.ts",
     "signInCopy.ts",
     "acpTranslate.ts",

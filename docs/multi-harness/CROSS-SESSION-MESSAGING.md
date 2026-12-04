@@ -24,11 +24,11 @@ Route by stable MoPilot chat id. Resolve the current native segment immediately 
 | Idle | Start through the current adapter after durable preflight |
 | Running | FIFO queue by default |
 | Explicit immediate delivery | Codex/Claude native steer when available; preserve queue and reason otherwise |
-| ACP running | Queue; native steer is unavailable |
+| ACP running | Queue; native steer is unavailable, except opencode, whose `_session/steering` takes the message into the running prompt |
 | Awaiting approval or a question | Queue without answering or bypassing approval |
 | Pending harness switch | Queue and dispatch through the receiving adapter after the switch |
 | User stopped/paused | Block until explicit recovery; never wake automatically after restart |
-| Linked-session message (`send_message`, a parent's follow-up) to a running chat | Steered into the current turn where the recipient's harness can steer (`traitsOf(kind).steers` and its declared peer steer capability); the sender's receipt is `delivered`. Otherwise queued with the reason in the receipt note: ACP (cannot steer), a turn awaiting the user, a pending switch, compaction, a voice conversation, or an older message from another session still waiting. It never steers past that older message (`electron/session/familyDelivery.cjs`) |
+| Linked-session message (`send_message`, a parent's follow-up) to a running chat | Steered into the current turn where the recipient's harness can steer (its adapter's per-chat peer steer capability, `steersInto`); the sender's receipt is `delivered`. Otherwise queued with the reason in the receipt note: an ACP harness other than opencode (cannot steer), a turn awaiting the user, a pending switch, compaction, a voice conversation, or an older message from another session still waiting. It never steers past that older message (`electron/session/familyDelivery.cjs`) |
 | Linked-session message already steered | It has left the queue, so there is no Remove row; removal and the sender's `removed_messages` apply only while it is queued |
 | Archived, missing login, disabled harness, external owner, crashed | Retain an accurate blocked/failed state and recovery action |
 | Target deleted | Reject new sends; do not report successful delivery |

@@ -41,9 +41,9 @@ export const targetLabel = (t: NewChatTarget) => ('basic' in t ? basicLabel(t.ba
  * the record now, a first-tier harness as its own note, a basic harness's chat from its transcript; it goes out with
  * the new chat's first message.
  */
-export async function newChatWithSummary(chatId: string, target: NewChatTarget): Promise<string | null> {
+export async function newChatWithSummary(chatId: string, target: NewChatTarget, keep?: number): Promise<string | null> {
   toast(`Preparing a summary of this chat from ${chatHarnessLabel(chatId)}…`);
-  const r = await chatProxy.handoffNote(chatId, targetLabel(target));
+  const r = await chatProxy.handoffNote(chatId, targetLabel(target), keep);
   if ('error' in r) {
     toast(`Couldn't write the handoff note: ${r.error}`, 'error');
     return null;

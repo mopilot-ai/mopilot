@@ -57,6 +57,7 @@ export const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
     'Apply code review fixes automatically',
     'Resume after quota resets',
     'Switch harness at a usage limit',
+    'Fallback order',
     'Automatic switching may use',
     'Follow-up behavior: Queue or Steer',
     'Notifications',

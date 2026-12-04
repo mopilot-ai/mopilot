@@ -81,6 +81,14 @@ The model only proposes add, update and retire; code applies or rejects each op.
 
 A task is an ordinary MoPilot session on the machine you chose, wrapped in a record with a `done_means` line. It runs on Claude Code, Codex or an admitted ACP agent. States: working, needs you, watching, done, failed, stopped. A finished task is checked read-only against `done_means`; a not-done or unreadable check puts it in needs you, never done. One run plus up to two retries, one more round once if moved to another machine (hard ceiling six runs); the same session failure twice stops offering Retry on that machine; interrupted work is never restarted automatically; at most five tasks work at once; a task cannot create tasks, routines or rules. Unprompted work may only read.
 
+## What becomes memory on the Mac
+
+- Every text a model writes passes one check (`electron/momo/memoryCheck.cjs`, with the Host's own rules in `shared/momoCore/textChecks.mjs`): nothing secret-looking, no hidden characters, nothing that reads as an order to the assistant. It covers the background pass, `momo_memory_save` and the store itself. What the user types in the Memory tab is not checked.
+- The background pass takes a fact only when its words come from one sentence the user wrote (or the fact it changes), a sentence that denies something only for a fact that denies too; the daily reflection merges facts already kept and may draw on several, never from MoMo's replies, which can repeat mail or web text. What MoPilot puts into a user message (a harness switch's handoff, referenced chats, selected text) does not count; text the user pasted does.
+- A fact that names where something could be sent (an email address or handle, a link, a phone, account or wallet number, a person after "to" or "cc", or after 给 and the like) is kept only on the owner's yes on a card, however it is worded: `momo_memory_save` asks in any chat, and the background pass, which has no card, drops it. A Host's gate asks for such a save or note line, unless an Always allow rule of yours lets that write through. The wording patterns above stay as a second layer. A name with no such word beside it is not recognised, and some harmless facts ("moved to Berlin") ask too.
+- `momo_memory_save` in a chat that read private data asks on MoMo's approval card first, with the whole fact on it (at most 180 characters there); while the remembered approvals cannot be read, every chat counts as one. A Host asks through its own gate.
+- Open loops keep their own rule (the quote must be the user's) and refuse secrets and hidden characters.
+
 ## Gate, cards, learning, rules
 
 **Core landed** (`shared/momoCore/`, see [momo-core](momo-core.md)). The gate on a Host, cards on every device and the Rules page are **not landed** (#5494, #5487).

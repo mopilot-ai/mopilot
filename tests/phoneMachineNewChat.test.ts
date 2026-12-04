@@ -89,7 +89,7 @@ test('the machine page lists the chats this phone started there, with the Mac’
   assert.doesNotMatch(page, /Started and listed/);
 });
 
-test('with the Mac away Home offers New session when a machine is reachable and has an agent ready; with the flag off or no machine it does not', async () => {
+test('with the Mac away Home offers New session when a machine is reachable and has an agent ready; with the flag off or no machine its tap opens the waiting page instead', async () => {
   const k = kit();
   const p = path({ enrolled: true });
   await p.direct.phones.load();
@@ -113,17 +113,23 @@ test('with the Mac away Home offers New session when a machine is reachable and 
   await flush();
   assert.doesNotMatch(document.querySelector('[data-screen="settings"]')!.textContent!, /Agent on/);
   (p.direct.phones as any).records = records;
-  // the machine is down
+  // the machine is down, no agent of its Host is ready, or the flag is off: the pill is still there, and its tap opens New chat's waiting page (no machine chat)
+  const waits = async (why: string) => {
+    await open({ direct: p.direct, machines: null, snap: away, home: true });
+    await click('New session');
+    await flush();
+    assert.ok(document.querySelector('[data-screen="newChat"]'), why);
+    assert.equal(document.querySelector('[data-screen="settings"]'), null, why);
+    await click('Back');
+  };
   (p.direct.phones as any).reachable = () => false;
-  assert.doesNotMatch((await open({ direct: p.direct, machines: null, snap: away, home: true })).textContent!, /New session/);
-  // no agent of its Host is ready
+  await waits('the machine is down');
   (p.direct.phones as any).reachable = () => true;
   (p.direct.phones as any).agents = () => [agents[1]];
-  assert.doesNotMatch((await open({ direct: p.direct, machines: null, snap: away, home: true })).textContent!, /New session/);
-  // the flag is off
+  await waits('no agent of its Host is ready');
   (p.direct.phones as any).agents = () => agents;
   (p.direct as any).chat = { ...k.chat, enabled: () => false };
-  assert.doesNotMatch((await open({ direct: p.direct, machines: null, snap: away, home: true })).textContent!, /New session/);
+  await waits('the flag is off');
   void act;
 });
 

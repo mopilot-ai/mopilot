@@ -117,9 +117,8 @@ test('opaque titled choice is reviewed before explicit submit, including an empt
   await click(el, 'Submit');
   assert.deepEqual(sent[0].slice(0, 2), ['chat', q.id]);
   assert.equal(sent[0][2].content.choice, '');
-  assert.match(el.textContent!, /Response written/);
-  assert.equal(disabledFooterButtons(el), 3);
-  assert.equal(el.querySelectorAll('[role=radio]:disabled').length, 2);
+  // an answered question leaves at once, as the app's question card does
+  assert.equal(el.querySelector('.acp-form-card'), null);
 });
 
 test('free text, numeric zero, optional empty number, explicit false and multi-select remain typed', async () => {
@@ -232,6 +231,8 @@ test('IPC rejection consults authoritative state before retry; missing or unread
       return recovery === 'missing' ? null : { questions: [{ ...q, status: recovery }] };
     };
     await click(el, 'Submit');
+    // the authoritative state says the answer went: the card leaves
+    if (recovery === 'written' && !el.querySelector('.acp-form-card')) continue;
     assert.equal((el.querySelector('input') as HTMLInputElement).value, 'draft');
     assert.equal(el.querySelectorAll('button:disabled').length, recovery === 'pending' ? 0 : 3);
     if (recovery === 'unreadable') assert.match(el.textContent!, /could not be confirmed/);
@@ -249,19 +250,18 @@ test('remount restores this request draft; replacement IDs and read-only/termina
   const replacement = question({ x: { type: 'string' } });
   const next = await render(replacement);
   assert.equal((next.el.querySelector('input') as HTMLInputElement).value, '');
-  for (const extra of [
-    { status: 'cancelled' },
-    { status: 'retired' },
-    { status: 'answered' },
-    { status: 'failed', error: 'Disconnected' },
-  ]) {
+  // a withdrawn question with a cause stays to say why; an answered or withdrawn one leaves, as the question card does
+  const closed = { status: 'cancelled', error: 'Connection closed.' };
+  for (const extra of [{ status: 'retired' }, { status: 'failed', error: 'Disconnected' }, closed]) {
     const r = await render({ ...q, ...extra });
-    assert.equal(r.el.querySelectorAll('button:disabled').length, 3);
+    assert.equal(disabledFooterButtons(r.el), 3);
   }
-  // a question the machine's Host took says so in one word, not that the receipt is unconfirmed
-  const taken = await render({ ...q, status: 'answered' });
-  assert.match(taken.el.textContent!, /Answered\./);
-  assert.doesNotMatch(taken.el.textContent!, /Receipt is not confirmed/);
+  assert.match(
+    (await render({ ...q, ...closed })).el.textContent!,
+    /Connection closed\..*no longer available|no longer available.*Connection closed\./s,
+  );
+  for (const status of ['written', 'answered', 'cancelled'])
+    assert.equal((await render({ ...q, status })).el.querySelector('.acp-form-card'), null, status);
   const read = await render(q, true);
   await click(read.el, 'Submit');
   assert.equal(sent.length, 0);

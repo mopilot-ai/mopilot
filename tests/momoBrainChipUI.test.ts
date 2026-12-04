@@ -27,6 +27,8 @@ let noModels = false;
 /** what useBrainEffort answers (its own tests: momoBrainEffortUI.test.ts); null: no effort control */
 let effortView: any = null;
 const effortAsks: any[] = [];
+/** the props the chip last gave the effort panel */
+let panelProps: any = null;
 const store: any = { runtime: {} };
 
 installNativeStub({
@@ -64,16 +66,26 @@ mock.module('../src/components/momo/brainEffort.ts', {
 mock.module('../src/components/harnessPicker/EffortPanel.tsx', {
   namedExports: {
     MoreRow: ({ desc, onClick }: any) => h('button', { onClick }, `more ${desc}`),
-    EffortPanel: (p: any) =>
-      h(
+    EffortPanel: (p: any) => {
+      panelProps = p;
+      return h(
         'div',
-        { 'data-panel': p.effort ?? '', 'data-open': String(p.open), 'data-label': p.labelOf?.('x') ?? '' },
+        {
+          'data-panel': p.effort ?? '',
+          'data-open': String(p.open),
+          'data-label': p.labelOf?.('x') ?? '',
+          'data-efforts': p.efforts.join(','),
+        },
         p.model,
         h('button', { onClick: () => p.onEffort('max') }, 'effort max'),
-        p.onReset ? h('button', { onClick: p.onReset }, 'reset effort') : null,
+        // the zone after the levels (several agents), where the panel is given one
+        p.after ? h('button', { 'data-zone-on': String(p.after.on), onClick: p.after.onPick }, `zone ${p.after.label}`) : null,
+        // Automatic (no effort set), where the panel is offered it
+        p.onAutomatic ? h('button', { 'data-auto': String(!!p.automatic), onClick: p.onAutomatic }, 'automatic effort') : null,
         h('button', { onClick: p.onBack }, 'panel back'),
         p.children,
-      ),
+      );
+    },
   },
 });
 mock.module('../src/lib/flags.ts', { namedExports: { useEnabledHarnesses: () => ['codex', 'claude'] } });
@@ -169,6 +181,7 @@ const reset = () => {
   noModels = false;
   effortView = null;
   effortAsks.length = 0;
+  panelProps = null;
   store.runtime = {};
   brain = { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: null };
   reply = async (next) => ({ brain: { modelLabel: null, ...next }, chatId: 'c', applied: 'now', warning: null });
@@ -446,8 +459,11 @@ test('effort: More opens the effort panel; a level keeps the brain’s harness, 
   assert.deepEqual(sets.at(-1), { harness: 'claude', account: 'du@work', model: 'opus', modelLabel: null, effort: 'max' });
   // still open on the panel: a slider moves through levels
   assert.ok(r.host.querySelector('[data-panel]'));
-  await click(byText(r.host, 'reset effort'));
-  assert.equal(sets.at(-1).effort, 'high');
+  // the bar is the whole control: every level the model lists, nothing that resets it, and no zone without Ultra
+  assert.equal(panel.dataset.efforts, 'low,high,max');
+  assert.equal('onReset' in panelProps, false);
+  assert.equal(panelProps.after, undefined);
+  assert.equal(maybeText(r.host, 'zone Ultra'), null);
   // back to the harness list, and closing the menu starts the next open there
   await click(byText(r.host, 'panel back'));
   assert.ok(maybeText(r.host, 'row claude'));
@@ -458,7 +474,60 @@ test('effort: More opens the effort panel; a level keeps the brain’s harness, 
   await r.unmount();
 });
 
-test('effort: during a turn the panel says when it applies; a harness without a default has no reset; none: no More row', async () => {
+test('effort: Automatic is the row that leaves the brain no effort, where the agent has no default of its own', async () => {
+  reset();
+  effortView = { efforts: ['low', 'high'], effort: 'high', defaultEffort: 'high', automatic: true, clear: () => sets.push('clear') };
+  const r = await open();
+  await click(byText(r.host, 'more High'));
+  const auto = r.host.querySelector<HTMLElement>('[data-auto]')!;
+  assert.equal(auto.dataset.auto, 'true');
+  await click(auto);
+  assert.equal(sets.at(-1), 'clear');
+  await r.unmount();
+  // with no level and Automatic on, the More row itself names Automatic; with no such choice it says Effort
+  reset();
+  effortView = { efforts: ['low', 'high'], effort: null, defaultEffort: 'high', automatic: true, clear: () => undefined };
+  const a = await open();
+  assert.ok(maybeText(a.host, 'more Automatic'));
+  await a.unmount();
+  reset();
+  effortView = { efforts: ['low', 'high'], effort: null, defaultEffort: 'high', automatic: false, clear: () => undefined };
+  const e = await open();
+  assert.ok(maybeText(e.host, 'more Effort'));
+  await e.unmount();
+});
+
+test('effort: a model that lists Ultra has it as the zone after the levels, on when it is the brain’s effort; picking it picks ultra', async () => {
+  reset();
+  brain = { harness: 'codex', account: null, model: 'gpt-x', modelLabel: null };
+  effortView = { efforts: ['low', 'high', 'ultra'], effort: 'high', defaultEffort: 'high' };
+  const r = await open();
+  await click(byText(r.host, 'more High'));
+  const panel = () => r.host.querySelector<HTMLElement>('[data-panel]')!;
+  // Ultra is no level: the bar's levels leave it out, and it is the zone after them
+  assert.equal(panel().dataset.efforts, 'low,high');
+  assert.equal(panel().dataset.panel, 'high');
+  assert.equal(panelProps.after.label, 'Ultra');
+  assert.equal(panelProps.after.disabled, undefined);
+  assert.equal(byText(r.host, 'zone Ultra').dataset.zoneOn, 'false');
+  await click(byText(r.host, 'zone Ultra'));
+  assert.deepEqual(sets.at(-1), { harness: 'codex', account: null, model: 'gpt-x', modelLabel: null, effort: 'ultra' });
+  assert.ok(panel(), 'the panel stays open, as for a level');
+  // a level picked from the bar is that level, as before
+  await click(byText(r.host, 'effort max'));
+  assert.equal(sets.at(-1).effort, 'max');
+  await r.unmount();
+  // the brain on Ultra: the zone is on, and the chip names it
+  effortView = { ...effortView, effort: 'ultra' };
+  const u = await open();
+  assert.equal(chip(u.host).textContent, 'Codex · GPT XUltra');
+  await click(byText(u.host, 'more Ultra'));
+  assert.equal(byText(u.host, 'zone Ultra').dataset.zoneOn, 'true');
+  assert.equal(u.host.querySelector<HTMLElement>('[data-panel]')!.dataset.efforts, 'low,high');
+  await u.unmount();
+});
+
+test('effort: during a turn the panel says when it applies; levels without Ultra have no zone after them; none: no More row', async () => {
   reset();
   store.runtime = { 'momo-chat': { activeTurnId: 't1' } };
   brain = { harness: 'acp:kimi', account: null, model: null, modelLabel: null };
@@ -478,7 +547,10 @@ test('effort: during a turn the panel says when it applies; a harness without a 
   assert.equal(panel.dataset.label, 'Level x');
   assert.match(panel.textContent!, /Basic kimi/);
   assert.match(panel.textContent!, /Applies from the next message/);
-  assert.equal(maybeText(r.host, 'reset effort'), null);
+  // the harness's own levels, all of them on the bar; none is Ultra, so nothing follows them
+  assert.equal(panel.dataset.efforts, 'quick,deep');
+  assert.equal(panelProps.after, undefined);
+  assert.equal(maybeText(r.host, 'zone Ultra'), null);
   await r.unmount();
   // a named level goes by the harness's own name
   effortView = { ...effortView, effort: 'deep' };
@@ -486,6 +558,24 @@ test('effort: during a turn the panel says when it applies; a harness without a 
   await flush();
   assert.equal(chip(n.host).textContent, 'Basic kimiLevel deep');
   await n.unmount();
+  // a basic harness's own default stays off the chip, names itself on More, and passes as the before zone
+  let pickedDefault = 0;
+  effortView = {
+    efforts: ['quick', 'deep'],
+    effort: 'default',
+    defaultEffort: null,
+    before: { label: 'Default', on: true, onPick: () => pickedDefault++ },
+    labelOf: (id: string) => `Level ${id}`,
+    pick: () => undefined,
+  };
+  const def = await open();
+  assert.equal(chip(def.host).textContent, 'Basic kimi');
+  await click(byText(def.host, 'more Default'));
+  assert.equal(panelProps.before.label, 'Default');
+  assert.equal(panelProps.before.on, true);
+  panelProps.before.onPick();
+  assert.equal(pickedDefault, 1);
+  await def.unmount();
   reset();
   const none = await open();
   assert.equal(maybeText(none.host, 'more Effort'), null);

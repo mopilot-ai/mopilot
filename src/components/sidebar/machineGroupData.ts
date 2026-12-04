@@ -48,6 +48,7 @@ export const STATE_NOTES = {
   partial: 'Some chats may be missing',
   failed: "Couldn't load its chats",
   stale: 'Offline · showing its last chats',
+  offline: 'Offline',
   unsupported: 'Update its Host to list chats',
 } as const;
 
@@ -144,9 +145,12 @@ export function machineGroups(o: {
     // an offline machine's rows are the last it listed, whatever state its index was left in
     const state = !index ? (o.answered ? null : 'loading') : m.status === 'offline' && index.state === 'ready' ? 'stale' : index.state;
     if (state && state !== 'ready') g.note = STATE_NOTES[state];
+    // a machine that does not answer says so, whether or not its list ever reached this Mac
+    else if (m.status === 'offline') g.note = STATE_NOTES.offline;
     g.loading = state === 'loading' && g.rows.length === 0;
     g.truncated = index?.truncated === true;
-    failing.set(m.id, state === 'failed' || state === 'unsupported');
+    // an offline machine that never listed its chats may well have some
+    failing.set(m.id, state === 'failed' || state === 'unsupported' || (!index && m.status === 'offline'));
     addNative(g, m.id, o.native?.get(m.id), o.harnessLabel);
   }
 

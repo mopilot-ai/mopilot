@@ -10,7 +10,7 @@
     },
     "tests/e2e/fixtures/fake-claude.mjs": {
       "maxLines": 1068,
-      "reason": "Implements the fake Claude CLI protocol and session lifecycle used by E2E specs. Tool responses, foreground-task details and the CLI's local-command rule (fake-claude-local.mjs) remain in helper modules."
+      "reason": "Implements the fake Claude CLI protocol and session lifecycle used by E2E specs. Tool responses, foreground-task details and the CLI's local-command rule (fake-claude-local.mjs) remain in helper modules; BGWAIT adds one goal marker that reuses the same goal loop and background-task table."
     },
     "tests/store-boot.test.ts": {
       "maxLines": 914,

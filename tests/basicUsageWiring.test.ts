@@ -153,6 +153,11 @@ test("the identity registry's ACP driver reads each basic harness's plan usage t
   live.basicUsage = { instanceFields: (id: string) => ({ left: id === 'kimi' ? 42 : null, limited: false }) };
   assert.equal(signIns.identity.instances('acp')[0].left, 42);
   assert.equal(signIns.identity.instances('acp')[0].limited, false);
+  // and when it was read
+  live.basicUsage.readAt = () => 77;
+  assert.equal(signIns.identity.driver('acp').readAt('kimi'), 77);
+  live.basicUsage = null;
+  assert.equal(signIns.identity.driver('acp').readAt('kimi'), null);
   live.acpAdmission = null;
   assert.deepEqual(signIns.identity.instances('acp'), []);
 });

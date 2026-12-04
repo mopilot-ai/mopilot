@@ -16,6 +16,8 @@ module.exports = {
   previewNative: call('plugins:previewNative'),
   importNative: call('plugins:importNative'),
   codexStates: call('plugins:codexStates'),
+  codexConsent: call('plugins:codexConsent'),
+  setCodexConsent: call('plugins:codexConsentSet'),
   // the optional built-in connectors (GitHub), turned on or off from Settings
   builtin: { list: call('plugins:builtinList'), set: call('plugins:builtinSet') },
   onChanged: on('plugins:changed'),

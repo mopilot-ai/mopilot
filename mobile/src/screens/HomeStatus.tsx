@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
-import { NewSessionRow } from '../components/HomeSections';
 import { Button, ErrorLine, Title, useStyles } from '../components/ui';
 import { ErrorRecovery } from '../components/ErrorRecovery';
 import { DevHostTag } from '../components/DevHostTag';
@@ -39,7 +38,6 @@ export function HomeStatus({
   pair,
   signOut,
   listed = false,
-  newSession,
   uninvited = false,
 }: {
   state: MobileSnapshot;
@@ -55,8 +53,6 @@ export function HomeStatus({
   signOut: () => void;
   /** The chat list is drawn under this (online, or kept from before the Mac went away). */
   listed?: boolean;
-  /** Starts a chat on a machine the phone reaches itself, while the Mac is away and there is no list to hang the New session row on. */
-  newSession?: () => void;
   /** The account service says this account has no Mobile Remote. */
   uninvited?: boolean;
 }) {
@@ -197,10 +193,7 @@ export function HomeStatus({
         </Text>
       )}
       {away && !state.refusal && !listed && (
-        <>
-          <Text style={[styles.muted, { paddingTop: 8 }]}>Your computer is offline. Your chats show here once it reconnects.</Text>
-          {newSession && <NewSessionRow onPress={newSession} />}
-        </>
+        <Text style={[styles.muted, { paddingTop: 8 }]}>Your computer is offline. Your chats show here once it reconnects.</Text>
       )}
       <UnsentMessages state={state} runtime={runtime} queue={queueCalls(runtime)} />
     </View>

@@ -24,6 +24,6 @@ test('ssh connects with ssh.exe on Windows', async () => {
   useStore.setState({ prefs: { ...useStore.getState().prefs, sshHosts: ['me@box'] } });
   const { host, unmount } = await render(h(SshConnections));
   await click(button(row(host, 'me@box'), 'Connect'));
-  assert.deepEqual(defined(calls.find((c) => c[0] === 'openPaneTab'))[2].command, ['ssh.exe', 'me@box']);
+  assert.deepEqual(defined(calls.find((c) => c[0] === 'openPaneTab'))[2].command, ['ssh.exe', '--', 'me@box']);
   await unmount();
 });

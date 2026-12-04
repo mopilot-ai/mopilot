@@ -55,6 +55,9 @@ for (const where of ['hidden', 'window', 'split'] as const) {
     page,
     harness,
   }) => {
+    // the agent's 12-round journey and the person's 24 typing rounds take 24-48 s on a runner, close to the default 60 s:
+    // on a slow stretch of a main shard both window variants ran out of time mid-typing with no assertion failed (#6113)
+    test.setTimeout(120_000);
     await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
     // chat A: the long browser journey; its site card is answered before the person goes to chat B
     await composer(page).fill(journey().join('\n'));

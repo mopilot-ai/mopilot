@@ -31,7 +31,7 @@ import type { ReviewStartResponse } from '../protocol/v2/ReviewStartResponse';
 import type { ThreadBackgroundTerminalsTerminateResponse } from '../protocol/v2/ThreadBackgroundTerminalsTerminateResponse';
 import { notify, threadTitle, get, toast, set, upsertThread, setDraft, patchRuntime } from './core';
 import { chatTurnIndex } from './turnPages';
-import { chatFamily, nativeOf, blockedReason, harnessBlocked, newChatHarness } from './chats';
+import { chatBasicHarness, chatFamily, nativeOf, blockedReason, harnessBlocked, newChatHarness } from './chats';
 import { loadThreads } from './connection';
 import { archivedCodexThreads } from './archivedCodex';
 import { mutateArchive } from './archiveOwnership';
@@ -312,9 +312,12 @@ export async function forkThread(chatId: string, turnId?: string) {
   // a message's button forks from its turn, read at the click: one no longer here (rewound, or not started yet) is
   // refused, never taken as a fork of the whole chat while the button said "from here"
   if (turnId !== undefined && !forkPointHere(chatId, turnId)) return void toast(MESSAGE_GONE);
-  // a chat that switched harness forks every segment, so the fork is the whole conversation (#1941)
+  // a chat that switched harness forks every segment, so the fork is the whole conversation (#1941); a basic chat's
+  // segments on one harness are its own restarts and rewinds, which its harness's branch covers
+  const segs = get().segments[chatId] ?? [];
+  const switched = segs.length > 1 && !(chatBasicHarness(chatId) && segs.every((g) => g.harness === segs[0].harness));
   return forkWithWorkspace(chatId, () =>
-    (get().segments[chatId]?.length ?? 0) > 1
+    switched
       ? runtime().forkSwitchedChat(chatId, turnId, renameThread)
       : (viaSemantic(chatId, 'fork', turnId ?? '') as Promise<string | undefined>),
   );

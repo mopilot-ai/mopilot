@@ -97,14 +97,19 @@ test.describe('approval cards and a new file', () => {
     await page.screenshot({ path: test.info().outputPath('new-file-diff.png') });
   });
 
-  test('the picker: terminal rows use the registry label; Auto shows only Auto', async ({ page }) => {
+  test('terminal agents start from the + menu with the registry label, not the harness list; Auto names the harness', async ({ page }) => {
+    // the + menu of the new chat: its terminal section names the agent as the harness list spells it
+    await page.getByRole('button', { name: 'Add files and more' }).click();
+    const panel = page.locator('.add-panel');
+    await expect(panel.locator('.add-panel-label', { hasText: 'Start in a terminal' })).toBeVisible();
+    await expect(panel.locator('.add-panel-item', { hasText: /^opencode$/ })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('add-menu-terminal-rows.png') });
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    // the harness list lists harnesses only
     await openHarnessList(page);
-    const terminal = page.locator('[data-terminal-agent="opencode"]');
-    await expect(terminal.first()).toBeVisible();
-    // just the agent's name: no second line about its terminal or hooks
-    await expect(terminal.first()).toHaveText('opencode');
-    await expect(page.getByText('In its own terminal')).toHaveCount(0);
-    await page.screenshot({ path: test.info().outputPath('picker-terminal-rows.png') });
+    await expect(page.getByText('In a terminal', { exact: true })).toHaveCount(0);
 
     // Auto: pick it in the opencode flyout, then read the effort popover
     await page.locator('.hp-harnesses .hp-row', { hasText: 'opencode' }).first().hover();
@@ -114,11 +119,15 @@ test.describe('approval cards and a new file', () => {
     await page.getByRole('button', { name: 'Select model' }).first().click();
     const pop = page.locator('.effort-pop');
     await expect(pop).toBeVisible();
-    await expect(pop.locator('.effort-name')).toHaveText('Auto');
-    await expect(pop.locator('.effort-model')).not.toContainText('Fast one');
-    await expect(pop.getByRole('button', { name: 'Reset to default' })).toHaveCount(0);
+    // the head names the harness Auto runs on, not "Auto" again under a button that says it, nor a model
+    await expect(pop.locator('.effort-model-text')).toHaveText('opencode');
+    await expect(pop.locator('.effort-title')).not.toContainText('Fast one');
+    await expect(pop.locator('.hp-no-effort')).toHaveText('Auto picks the model and effort for each message');
     // one line: the name and its chevron sit side by side
-    const [name, chevron] = await Promise.all([pop.locator('.effort-name').boundingBox(), pop.locator('.effort-title svg').boundingBox()]);
+    const [name, chevron] = await Promise.all([
+      pop.locator('.effort-model-text').boundingBox(),
+      pop.locator('.effort-title > svg').last().boundingBox(),
+    ]);
     expect(Math.abs(name!.y + name!.height / 2 - (chevron!.y + chevron!.height / 2))).toBeLessThan(6);
     await page.screenshot({ path: test.info().outputPath('auto-effort-popover.png') });
   });

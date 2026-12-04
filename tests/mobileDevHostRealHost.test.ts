@@ -128,14 +128,14 @@ test('machines.enroll runs the Mac’s own courier against the Host: client adde
   assert.deepEqual([answer.hostPub, answer.hostKey, answer.name, answer.features], [key('P'), 'hostkey1', VM, ['clients', 'relay']]);
   assert.deepEqual(
     f.hostCalls.slice(setUp).map((c) => c[0]),
-    ['host.hello', 'host.challenge', 'host.clientAdd', 'host.relayEnroll', 'close'],
+    ['host.hello', 'host.challenge', 'host.clients', 'host.clientAdd', 'host.relayEnroll', 'close'],
   );
   const relayCall = f.hostCalls.find((c) => c[0] === 'host.relayEnroll')![1];
   assert.deepEqual([relayCall.hostId, relayCall.client, relayCall.pairId], [RELAY.hostId, 'fp1', RELAY.pairId]);
   assert.equal(real.direct.stateOf(`ssh:${VM}`, 'p1'), 'on');
   ok(await p.ask('machines.forget', { hostId: `ssh:${VM}` }));
   assert.deepEqual(
-    f.hostCalls.slice(setUp + 5).map((c) => c[0]),
+    f.hostCalls.slice(setUp + 6).map((c) => c[0]),
     ['host.hello', 'host.clientRemove', 'host.relayForget', 'close'],
   );
   assert.equal(real.direct.stateOf(`ssh:${VM}`, 'p1'), 'off');

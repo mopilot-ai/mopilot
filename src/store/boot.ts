@@ -115,6 +115,7 @@ const chatMaps = (s: AppState): ChatMaps => ({
   chatForkOf: s.chatForkOf,
   chatInitialTitles: s.chatInitialTitles,
   chatRewoundAt: s.chatRewoundAt,
+  chatFallback: s.chatFallback,
   momoChats: s.momoChats,
   momoModels: s.momoModels,
   authoredInputs: s.authoredInputs,

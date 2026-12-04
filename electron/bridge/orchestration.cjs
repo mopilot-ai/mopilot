@@ -7,4 +7,7 @@ module.exports = {
   child: invoke('orchestration:child', 2),
   archiveFamily: invoke('orchestration:archiveFamily', 3),
   onChanged: on('orchestration:changed'),
+  // the user's fallback order (electron/app/fallbackMoves.cjs): what Settings offers, and a chat's "Switch back"
+  fallbackOptions: invoke('fallback:options', 0),
+  fallbackSwitchBack: invoke('fallback:switchBack', 1),
 };

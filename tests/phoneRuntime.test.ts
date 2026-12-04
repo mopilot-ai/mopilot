@@ -373,18 +373,18 @@ test('a cold start with nothing to resume, or with the app busy, does not connec
   await none.start();
   await settle();
   assert.equal(none.snapshot().phase, 'ready');
-  assert.equal(none.snapshot().reconnect, null);
+  assert.deepEqual([none.snapshot().reconnect, !!none.snapshot().resuming], [null, false]);
   lastPair = 'gone';
   const stale = createMobileRuntime(TEST_RELAY);
   await stale.start();
   await settle();
-  assert.equal(stale.snapshot().phase, 'ready', 'a computer that is no longer paired is not resumed');
+  assert.deepEqual([stale.snapshot().phase, !!stale.snapshot().resuming], ['ready', false]);
   assert.equal(lastPair, null, 'and is forgotten');
   lastPairFails = true;
   const unreadable = createMobileRuntime(TEST_RELAY);
   await unreadable.start();
   await settle();
-  assert.equal(unreadable.snapshot().phase, 'ready', 'a vault that cannot say leaves the app waiting for a tap');
+  assert.deepEqual([unreadable.snapshot().phase, !!unreadable.snapshot().resuming], ['ready', false]);
   lastPairFails = false;
   // the user connected before the saved computer was read: that connection stays
   lastPair = 'p_second';

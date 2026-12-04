@@ -251,7 +251,7 @@ test('a basic harness: ready, sign in through its own login, set up or re-check;
   assert.equal(row().querySelector('.hrow-sub'), null);
   // with a plan (and an email once admission reads it), or the sources its models run on, the line a first-class row has
   await r.render(h(BasicRow, { b: basic({ plan: 'opencode Go Plan', email: 'me@x.com' }) }));
-  assert.equal(text(row().querySelector('.hrow-sub')), 'me@x.com · Go');
+  assert.equal(text(row().querySelector('.hrow-sub')), 'me@x.com · opencode Go');
   providerModels = new Map([
     ['f', { providerName: 'OpenCode Zen', free: true }],
     ['a', { providerName: 'Anthropic', free: false }],

@@ -133,6 +133,7 @@ test('describe: what the window needs, with defaults; null for unknown harnesses
     anchors: cursor.anchors,
     plan: { mode: 'plan' },
     agentModes: ['agent', 'ask', 'plan'],
+    steering: false,
     modalities: null,
     hasResumeCommand: false,
     instructionsFiles: ['AGENTS.md'],
@@ -146,6 +147,7 @@ test('describe: what the window needs, with defaults; null for unknown harnesses
       anchors: {},
       plan: null,
       agentModes: [],
+      steering: false,
       modalities: null,
       hasResumeCommand: true,
       instructionsFiles: [],
@@ -279,6 +281,7 @@ test('opencode asks for its background sub-agents’ child sessions and maps the
   // notifications; without them a subagent's page has no transcript (core/crates/translate/src/agents.rs)
   const q = Q.quirks('opencode');
   assert.deepEqual(q.clientMeta, { 'opencode/child-session-updates': true });
+  assert.deepEqual(q.clientSession, { compaction: {} });
   const map = q.extensions['opencode/session/child_update'];
   const update = { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done' } };
   assert.deepEqual(map({ type: 'update', update, childSessionId: 'c', parentSessionId: 'p', depth: 1, title: 'capture' }), { update });

@@ -5,7 +5,7 @@ import { createManagedFile } from './managedPolicyFile.mjs';
 
 /**
  * @param {{ dataDir: string, report: (line: string) => void, audit?: { governed: (e: any) => boolean, note: (e: any) => void } }} o
- * @returns {{ managedFile: ReturnType<typeof createManagedFile>, policy: ReturnType<typeof createPolicy>, spend: ReturnType<typeof createSpend>, attach: (late: { leases?: { hasOrg: (harness: string) => boolean }, protocol?: { chatState: (chatId: string, patch: Record<string, unknown>) => void }, sessions?: { drainChat: (chatId: string) => void, holdBy: (fn: (chatId: string) => boolean) => void } }) => void }}
+ * @returns {{ managedFile: ReturnType<typeof createManagedFile>, policy: ReturnType<typeof createPolicy>, spend: ReturnType<typeof createSpend>, attach: (late: { leases?: { hasOrg: (harness: string) => boolean }, protocol?: { chatState: (chatId: string, patch: Record<string, unknown>) => void }, sessions?: { drainChat: (chatId: string) => void, holdBy: (fn: (chatId: string) => boolean) => void, chatRuntime?: { familyOf: (chatId: string) => string } } }) => void }}
  */
 export function createOwnerRules({ dataDir, report, audit }) {
   // a root-owned managed policy, watched for the life of the Host (the caller stops it)
@@ -20,6 +20,8 @@ export function createOwnerRules({ dataDir, report, audit }) {
     audit,
     // `hosts.credentials.orgOnly`: a chat needs an organization lease (the credentials are made after the rules, so they are given later)
     hasOrgLease: (harness) => late.leases?.hasOrg(harness) ?? false,
+    // which agent a chat runs on now decides whether the policy re-checks its mode or the family clamps it
+    familyOf: (chatId) => late.sessions?.chatRuntime?.familyOf(chatId),
     // a raised limit frees what it held: the chats' attention clears and each one's next waiting message goes
     onChange: () => {
       for (const chatId of spend.reevaluate()) late.sessions?.drainChat(chatId);

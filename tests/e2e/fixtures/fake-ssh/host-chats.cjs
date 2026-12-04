@@ -12,6 +12,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { fakeAcpModes } = require('./acp-modes.cjs');
 
 const sock = process.env.FAKE_HOST_CHATS_SOCK;
 const GENERATION = `fake-${process.pid}`;
@@ -337,14 +338,14 @@ function startTurn(p) {
     });
   const seen = names.length ? ` [files: ${names.join(', ')}; ${held} bytes]` : '';
   if (c.state?.attention) state(p.chatId, { attention: null });
+  acpModes.start(p.chatId, c.state, p.permission);
   const turnId = `t${++c.turns}`;
   durable(p.chatId, { t: 'user', turnId, text: p.text });
   event(p.chatId, {
     kind: 'turnStart',
     turnId,
     user: {
-      id: `u-${turnId}`,
-      clientId: turnId,
+      ...acpModes.ids(p.chatId, p.key, turnId),
       content: [{ type: 'text', text: p.text, text_elements: [] }, ...names.map((name) => ({ type: 'mention', name }))],
     },
   });
@@ -353,6 +354,8 @@ function startTurn(p) {
   void running.finally(() => touch(p.chatId, 'turnEnded'));
   return { turnId };
 }
+
+const acpModes = fakeAcpModes(state);
 
 function answer(method, p, subscribe) {
   switch (method) {
@@ -403,8 +406,11 @@ function answer(method, p, subscribe) {
       if (!['default', 'read-only', 'auto-review', 'full-access'].includes(p.value))
         return { error: { code: 'mode_unavailable', message: 'Mode unavailable' } };
       state(p.chatId, { permission: p.value });
+      acpModes.permit(p.chatId, p.value);
       return { result: { replayed: false, result: { changed: true } } };
     }
+    case 'chat.setConfigOption':
+      return acpModes.set(p);
     case 'chat.stop': {
       chat(p.chatId).turn?.resolve('stop');
       return { result: { replayed: false, result: { stopped: true } } };

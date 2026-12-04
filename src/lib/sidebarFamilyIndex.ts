@@ -1,7 +1,7 @@
 // One shared, identity-memoized sidebar family index, so a row's selector costs a lookup instead of a rebuild per store write.
 import type { OrchestrationView } from '../../shared/orchestration';
 import { byActivity, byCreated, withChatRewinds } from './chatActivity';
-import { isMomoChat } from './momoChats';
+import { isOwnChat } from './botChats';
 import { sidebarFamilies } from './sidebarFamilies';
 
 type Families = ReturnType<typeof sidebarFamilies>;
@@ -14,6 +14,7 @@ type Entry = {
   order: readonly string[];
   threads: Record<string, ChatRow>;
   momo: unknown;
+  bot: unknown;
   rewoundAt?: Record<string, number>;
   value: Families;
 };
@@ -23,15 +24,16 @@ const cache: Partial<Record<FamilyOrder | 'activity:rewinds', Entry>> = {};
 export const familyBuilds = { count: 0 };
 
 /**
- * Families of the listed, non-Momo chats. Recomputed only when one of its inputs changes identity;
- * `orderBy` sorts a copy by last activity or date created, while `listed` keeps the stored order. Every row
- * shares the result.
+ * Families of the listed chats that belong to no assistant (MoMo or a bot). Recomputed only when one of its inputs
+ * changes identity; `orderBy` sorts a copy by last activity or date created, while `listed` keeps the stored order.
+ * Every row shares the result.
  */
 export function familiesOf(
   view: OrchestrationView,
   order: readonly string[],
   threads: Record<string, ChatRow>,
-  momoChats: Parameters<typeof isMomoChat>[0],
+  momoChats: Readonly<Record<string, string>> | undefined,
+  botChats: Readonly<Record<string, string>> | undefined,
   orderBy: FamilyOrder,
   rewoundAt?: Record<string, number>,
 ): Families {
@@ -39,15 +41,23 @@ export function familiesOf(
   const activity = orderBy === 'activity' ? rewoundAt : undefined;
   const key = activity ? 'activity:rewinds' : orderBy;
   const hit = cache[key];
-  if (hit && hit.view === view && hit.order === order && hit.threads === threads && hit.momo === momoChats && hit.rewoundAt === activity)
+  if (
+    hit &&
+    hit.view === view &&
+    hit.order === order &&
+    hit.threads === threads &&
+    hit.momo === momoChats &&
+    hit.bot === botChats &&
+    hit.rewoundAt === activity
+  )
     return hit.value;
-  const ids = order.filter((id) => !!threads[id] && !isMomoChat(momoChats, id));
+  const ids = order.filter((id) => !!threads[id] && !isOwnChat(momoChats, botChats, id));
   if (orderBy !== 'listed') {
     const rows = withChatRewinds(threads, activity);
     ids.sort(orderBy === 'created' ? (a, b) => byCreated(rows[a], rows[b]) : (a, b) => byActivity(rows[a], rows[b]));
   }
   familyBuilds.count += 1;
   const value = sidebarFamilies(view, ids);
-  cache[key] = { view, order, threads, momo: momoChats, rewoundAt: activity, value };
+  cache[key] = { view, order, threads, momo: momoChats, bot: botChats, rewoundAt: activity, value };
   return value;
 }

@@ -75,3 +75,8 @@ test('acpSessionState: names the session it came from; a switched or fresh one s
   }
   assert.equal(acpSessionState({ key: 'k' }, null).commands, null);
 });
+
+test('a session that rewinds itself says so, and one that does not says nothing', () => {
+  assert.deepEqual(acpSessionState({ key: 'k', rewind: { files: true } }).rewind, { files: true });
+  assert.equal('rewind' in acpSessionState({ key: 'k', rewind: null }), false);
+});

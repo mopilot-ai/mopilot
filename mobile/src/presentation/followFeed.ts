@@ -12,7 +12,7 @@ const MAX_PENDING_BYTES = 1_000_000;
 export const RESYNC_MS = 300;
 /** After a failed quiet re-read: 1 s, 2 s, 4 s; then the person is told. */
 export const RETRY_MS = [1000, 2000, 4000];
-/** After a first read that failed (nothing shown yet): read again after 2, 4 and 8 s, then every 15 s while the chat is open, so a chat whose relay or computer answers again comes back by itself (the Retry is still there meanwhile). */
+/** After a first read that failed (nothing shown yet): read again after 2, 4 and 8 s, then every 15 s while the chat is open, so a chat whose relay or computer answers again, or that a computer still starting did not have yet, comes back by itself. */
 export const FIRST_RETRY_MS = [2000, 4000, 8000, 15000];
 /** First-read failures a read again cannot cure: an answer this phone cannot read, and a computer that changed (the page then follows the new one). */
 const NO_CURE = new Set([UNREADABLE, COMPUTER_CHANGED]);
@@ -51,8 +51,6 @@ export function createFollowFeed(o: {
   timers?: Timers;
   /** Opts into the safety net under the live events (see liveWatch.ts); a chat whose live events never come is read again while its turn runs. */
   watch?: WatchOptions;
-  /** A failure no read again can cure (the chat does not exist): a first read that fails so is not tried again by itself. */
-  final?: (message: string) => boolean;
 }): FollowFeed {
   const timers: Timers = o.timers ?? {
     set: (fn, ms) => setTimeout(fn, ms),
@@ -78,6 +76,10 @@ export function createFollowFeed(o: {
         signature: () => (current ? `${current.rev}:${current.feedSeq}` : ''),
         size: () => (current ? current.history.length + current.items.length : 0),
         reread: () => net.netRead(),
+        // with nothing shown there is no read of the net's to make: back in front, or connected again, the first read is tried at once
+        back: () => {
+          if (current === null) net.refresh();
+        },
         timers,
         options: o.watch,
       })
@@ -179,7 +181,8 @@ export function createFollowFeed(o: {
       // a quiet re-read retries and, after the last try, says so; a read with nothing shown yet says why at once, every time, and is tried again until one answers
       if (current !== null) return retryOrGiveUp();
       o.on.failed(message, false);
-      if (NO_CURE.has(message) || o.final?.(message)) return;
+      // a refresh asked while this read was out is still owed: what it knew of may have come after the answer
+      if (NO_CURE.has(message) && !again) return;
       failures += 1;
       schedule(FIRST_RETRY_MS[Math.min(failures, FIRST_RETRY_MS.length) - 1]!);
     } finally {

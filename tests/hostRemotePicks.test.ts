@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { hostPermissionOf, isHostMode, isHostPermission } from '../shared/host/permissions.mjs';
 const require = createRequire(import.meta.url);
-const { remotePicks } = require('../electron/host/remotePicks.cjs');
+const { remotePicks, picksFor } = require('../electron/host/remotePicks.cjs');
 test('permission scope and accepted anchors exclude arbitrary modes and other identities', () => {
   for (const value of ['default', 'read-only', 'auto-review', 'full-access']) assert.equal(isHostPermission(value), true);
   for (const p of [
@@ -48,18 +48,70 @@ test('native picks are snapshot once, strip unscoped/internal input, and preserv
 });
 
 test('continued native ids and current adapter kinds resolve the permission scope without borrowing another harness', () => {
-  for (const [chatId, kind, harness] of [
-    ['claude:native', undefined, 'claude'],
-    ['native', undefined, 'codex'],
-    ['old-id', 'claude', 'claude'],
-    ['old-id', 'codex', 'codex'],
-    ['old-id', 'acp:host-claude', 'claude'],
-    ['old-id', 'acp:kimi', 'kimi'],
-  ]) {
-    assert.deepEqual(remotePicks({ chatId, kind, hostId: 'box', opts: {}, permission: { hostId: 'box', harness, value: 'read-only' } }), {
-      hostMode: 'read-only',
-    });
+  for (const [chatId, kind, harness, expected] of [
+    ['claude:native', undefined, 'claude', { hostMode: 'read-only' }],
+    ['native', undefined, 'codex', { hostMode: 'read-only' }],
+    ['old-id', 'claude', 'claude', { hostMode: 'read-only' }],
+    ['old-id', 'codex', 'codex', { hostMode: 'read-only' }],
+    ['old-id', 'acp:host-claude', 'claude', { hostMode: 'read-only' }],
+    // an agent whose machine said nothing about its modes keeps its own start mode, never an anchor it may not know
+    ['old-id', 'acp:kimi', 'kimi', {}],
+  ] as const) {
+    assert.deepEqual(
+      remotePicks({ chatId, kind, hostId: 'box', opts: {}, permission: { hostId: 'box', harness, value: 'read-only' } }),
+      expected,
+    );
   }
+});
+
+test('an ACP agent takes a permission only when its machine advertises that anchor, and starts on default when it says so', () => {
+  const permissionsOf = (h: string) => (h === 'opencode' ? ['read-only', 'default', 'full-access'] : undefined);
+  const pick = (value: string) => ({ hostId: 'box', harness: 'opencode', value });
+  assert.deepEqual(remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, permissionsOf }), { hostMode: 'default' });
+  assert.deepEqual(remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, permission: pick('full-access'), permissionsOf }), {
+    hostMode: 'full-access',
+  });
+  assert.deepEqual(
+    remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, permission: pick('auto-review'), permissionsOf }),
+    { hostMode: 'default' },
+    'a mode the agent has no own mode for is not sent; the chat runs on the Host default instead',
+  );
+  assert.deepEqual(
+    remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, chat: { permission: 'read-only' }, permissionsOf }),
+    { hostMode: 'read-only' },
+    'a mode another client set on the machine is carried while this agent takes it',
+  );
+  assert.deepEqual(remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, chat: { permission: 'auto-review' }, permissionsOf }), {
+    hostMode: 'default',
+  });
+  assert.deepEqual(remotePicks({ chatId: 'acp:kimi:c', hostId: 'box', opts: {}, permission: pick('read-only'), permissionsOf }), {});
+  assert.deepEqual(remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, permissionsOf: () => [] }), {});
+  assert.deepEqual(
+    remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, permissionsOf: () => ['read-only', 'full-access'] }),
+    { hostMode: 'read-only' },
+    'an agent with no own mode for default starts on the first anchor its Host offers',
+  );
+  assert.deepEqual(
+    remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, userDefault: 'auto-review', starting: true, permissionsOf }),
+    { hostMode: 'default' },
+    'a Mac default the agent has no own mode for starts it on default',
+  );
+});
+
+test('picksFor reads the anchors from the machine row the chat runs on, and none from a row that is gone or names no such agent', () => {
+  const picks = (row: unknown) =>
+    picksFor({
+      ownerOf: () => ({ hostId: 'box' }),
+      selectionOf: () => null,
+      permissionOf: () => null,
+      userDefaultOf: () => undefined,
+      taken: () => undefined,
+      state: () => ({ get: () => undefined }),
+      kindOf: () => undefined,
+      rowOf: () => row,
+    })('acp:opencode:c', {}, undefined, true);
+  assert.deepEqual(picks({ harnesses: [{ id: 'opencode', permissions: ['read-only', 'default'] }] }), { hostMode: 'default' });
+  for (const row of [undefined, {}, { harnesses: [{ id: 'kimi', permissions: ['default'] }] }]) assert.deepEqual(picks(row), {});
 });
 
 test('a recognized first-tier chat freezes its displayed default while ACP keeps its own modes', () => {

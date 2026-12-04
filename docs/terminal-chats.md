@@ -51,10 +51,10 @@ the [harness matrix](harness-matrix.md#terminal-tier).
 
 ## Lifecycle
 
-- **New chat.** The harness picker's "In a terminal" section lists the presets whose binary is on the login shell's
-  PATH, plus the user's own commands (Settings → Harnesses → Terminal agents). Picking one makes the chat in the
-  draft's folder, project or worktree and starts its agent at once. A terminal chat needs no first message, and it
-  refuses a temporary draft, saying why.
+- **New chat.** A new chat's + menu has a "Start in a terminal" section. It lists the presets whose binary is on the
+  login shell's PATH, plus the user's own commands (Settings → Harnesses → Terminal agents). The harness picker lists
+  no terminal agents. Picking one makes the chat in the draft's folder, project or worktree and starts its agent at
+  once. A terminal chat needs no first message, and it refuses a temporary draft, saying why.
 - **On a machine.** With a machine picked for the draft (the Run on chip), the agent runs there: the terminal stays on
   this computer and runs `ssh -t` to the machine, whose login shell changes into the folder picked there and runs the
   agent's command (`shared/terminalAgents.mjs` `machineLaunch`). The launch is fixed in the chat's record like any

@@ -144,6 +144,8 @@ const real = [
   'src/components/thread/approvals/elicitationCards.tsx',
   'src/components/thread/approvals/browserCards.tsx',
   'src/components/thread/approvals/toolCards.tsx',
+  // the folder context every card is drawn inside
+  'src/components/thread/approvals/RunsOn.tsx',
   'src/components/thread/Items.tsx',
   'src/components/thread/items/stepModel.ts',
   // the shimmering label's span (Shimmer in presentation.tsx renders through it)

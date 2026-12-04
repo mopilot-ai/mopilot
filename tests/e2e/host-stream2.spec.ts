@@ -151,9 +151,9 @@ test('an MCP server’s form question is a card in the chat, and the values go t
   await expect(main(page).getByText('fake-host: elicit please', { exact: true })).toBeVisible({ timeout: 45_000 });
   const answered = (readJsonLineLog(LOG) as { method: string; params: Record<string, any> }[]).find((c) => c.method === 'chat.answer');
   expect(answered?.params.form).toEqual({ action: 'accept', content: { who: 'Ada' } });
-  // the card stays as the receipt, and says the machine's Host took the answer (#4694), not that the receipt is unconfirmed
-  await expect(card).toContainText('Answered.');
-  await expect(card).not.toContainText('Receipt is not confirmed');
+  // the answered card leaves, as the question card does (never claiming an unconfirmed receipt, #4694); a machine
+  // that cannot take the answer brings it back with the cause (tests/acpFormsUI.test.ts)
+  await expect(card).toHaveCount(0);
 });
 
 test('a compaction the machine tells is recorded and the chat goes on', async ({ harness }) => {

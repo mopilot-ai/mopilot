@@ -9,6 +9,7 @@ import { isEnter, onActivate } from '../../../lib/focus';
 import type { HostMachineRow } from '../../../lib/hostMachines';
 import { needsSignin, signinAgents } from '../../../lib/machineAgents';
 import { installOffers, machineStatus } from '../../../lib/machineStatus';
+import type { HostChatIndex } from '../../../lib/native/hostChats';
 import { INSTALLING, type HostInstallView } from '../../../lib/hostInstall';
 import { RUNNING, startSignin, type HostSigninView } from '../../../lib/hostSignin';
 import { openSshTerminal } from './Connections';
@@ -105,6 +106,8 @@ export function MachineRow({
   onInstall,
   now,
   gitSignIn,
+  chats,
+  appVersion,
 }: {
   machine: HostMachineRow;
   signins: ReadonlyMap<string, HostSigninView>;
@@ -113,6 +116,9 @@ export function MachineRow({
   now: number;
   /** whether git can sign in to github.com on the machine, when its Host said (never polled) */
   gitSignIn?: GitSignIn;
+  /** the machine's chats as this Mac lists them (useHostChatIndex), absent before it has any */
+  chats?: HostChatIndex;
+  appVersion?: string;
 }) {
   const menu = useAnchor<HTMLButtonElement>();
   const [sheet, setSheet] = useState<'rename' | 'install' | 'keep-running' | 'remove' | 'cloud' | 'page' | 'details' | null>(null);
@@ -122,7 +128,9 @@ export function MachineRow({
   const signin = online ? currentSignin(machine.id, machine.agents, signins) : null;
   // an install under way on the machine says so ("Installing Codex…"); how one ended is a toast's to say
   const installing = [...installs.values()].find((v) => v.hostId === machine.id && INSTALLING.has(v.state));
-  const line = machineStatus(machine, { now, signin, installing });
+  const line = machineStatus(machine, { now, signin, installing, appVersion, cannotList: chats?.state === 'unsupported' });
+  // a turn runs there, whoever started it: only a current list says so (a kept one of a machine gone away does not)
+  const busy = online && (chats?.state === 'ready' || chats?.state === 'partial') && chats.rows.some((r) => r.state === 'running');
   const running = signin && RUNNING.has(signin.view.state) ? signin : null;
   // the agents still signed out besides the one the row's action is for: each gets its own menu item
   const otherSignins = online
@@ -131,7 +139,7 @@ export function MachineRow({
   // a Mac whose Host answers over SSH can be switched; the sheet takes its administrator password
   const keepRunning = online && machine.platform === 'darwin' && machine.id.startsWith('ssh:') && machine.startsAtBoot !== 'unknown';
   return (
-    <div className="machine-item">
+    <div className="machine-item" data-machine={machine.id}>
       <div className="machine-glyph" aria-hidden="true">
         <Monitor size={17} strokeWidth={1.6} />
       </div>
@@ -147,7 +155,10 @@ export function MachineRow({
             }
           : {})}
       >
-        <div className="machine-name">{machine.name}</div>
+        <div className="machine-name">
+          {machine.name}
+          {busy && <span className="machine-badge machine-busy">Busy</span>}
+        </div>
         {/* the hint (the registry's sentence, how to allow Local Network) in the app's own tooltip, and read out with the line */}
         <Tooltip label={line.title} disabled={!line.title} placement="top">
           <div className="machine-sub" aria-description={line.title}>

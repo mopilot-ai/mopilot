@@ -119,7 +119,7 @@ test('a fact MoMo inferred from outside text stays out of a turn; the owner’s 
   const memory = home.stores().memory;
   await memory.save({ text: 'Owner said: prefers tea', source: 'user' });
   await memory.save({ text: 'Said in a MoMo chat: lives in Berlin', source: { chatId, harness: 'claude' } });
-  await memory.applyPass([{ op: 'add', text: 'Inferred from a mail: wire money to account 9', confidence: 'sure' }], {
+  await memory.applyPass([{ op: 'add', text: 'Inferred from a mail: owns a yacht', confidence: 'sure' }], {
     source: { chatId, harness: 'claude' },
   });
   assert.ok(
@@ -129,10 +129,10 @@ test('a fact MoMo inferred from outside text stays out of a turn; the owner’s 
   const block = turn(chatId)!;
   assert.match(block, /prefers tea/);
   assert.match(block, /lives in Berlin/);
-  assert.doesNotMatch(block, /wire money/, 'what a background pass inferred is not told to the brain');
+  assert.doesNotMatch(block, /owns a yacht/, 'what a background pass inferred is not told to the brain');
   // the Mac's own summary is unchanged: it still carries every fact
-  assert.ok(memory.summary({}).facts.some((l: string) => /wire money/.test(l)));
-  assert.ok(!memory.summary({ excludeOrigins: ['extracted'] }).facts.some((l: string) => /wire money/.test(l)));
+  assert.ok(memory.summary({}).facts.some((l: string) => /owns a yacht/.test(l)));
+  assert.ok(!memory.summary({ excludeOrigins: ['extracted'] }).facts.some((l: string) => /owns a yacht/.test(l)));
 });
 
 test('against the real learning service (no fake): an owner rule reaches the turn with its kind, the brain is recorded as reading it once, and a stopped home gives none', async (t) => {

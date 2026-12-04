@@ -11,6 +11,7 @@
 // claudeAuth (credential and environment), claudeCli (the binary), claudeQueries (bounded helper queries),
 // claudeCatalog (slash commands), claudeSessionOptions (what a process starts with), claudeSessions (the live
 // processes), claudeChromeSessions (Claude in Chrome across them) and claudeTranscripts (the files on disk).
+const { apartSetters } = require('./isolation.cjs');
 const { clock } = require('../../platform/ports/clock.cjs');
 const { createDeleteSession } = require('./delete.cjs');
 const { createForks } = require('./forks.cjs');
@@ -42,7 +43,7 @@ const {
 const { createSessions } = require('./sessions.cjs');
 const { createClaudeGovernor } = require('./governor.cjs');
 const { createWarm } = require('./warm.cjs');
-const { readTaskOutput, keepAlive, hasActivity } = require('./tasks.cjs');
+const { readTaskOutput, keepAlive, hasActivity, pendingWork } = require('./tasks.cjs');
 const { claudeProcesses } = require('../routeProcesses.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { claudeLedgerAccount } = require('../../ledger/accounts.cjs');
@@ -201,6 +202,8 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     /** The name the chat was given (not its CLI's own title, which getSessionInfo counts too), or null. */
     userTitle: createUserTitle(findTranscript),
     goalStatus: (sessionId) => goalStatus(sessionId),
+    /** A live session's running background tasks or a future ScheduleWakeup, or null: what still owns the turn after its result. */
+    backgroundWork: (key) => pendingWork(state.sessions.get(key)),
     /** A session's folder from its transcript, read without blocking the main process (a Promise). */
     sessionCwd: (sessionId) => findSessionCwd(sessionId),
     sessionSettings,
@@ -424,9 +427,8 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
   const identity = createIdentityApi({ state, auth, cli, usageSchedule });
 
   return {
-    /** (chatId) => boolean, state.cjs `isolated` and `apart`: MoMo's own chat; a task MoMo's home on another machine started here. */
-    setIsolated: (/** @type {(chatId: string) => boolean} */ fn) => (state.isolated = fn),
-    setApart: (/** @type {(chatId: string) => boolean} */ fn) => (state.apart = fn),
+    // which chats run kept apart (isolation.cjs): MoMo's, bots' request chats, a task another machine's home started here
+    ...apartSetters(state),
     Channel,
     setChromeLinkListener,
     setChromeScope,

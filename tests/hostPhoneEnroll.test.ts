@@ -22,7 +22,9 @@ const P = {
 };
 const FP = 'f'.repeat(64);
 
-function rig(o: { features?: string[] | null; on?: boolean; fail?: string; gate?: Promise<void>; away?: boolean } = {}) {
+function rig(
+  o: { features?: string[] | null; on?: boolean; fail?: string; gate?: Promise<void>; away?: boolean; clients?: object[] } = {},
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-enroll-'));
   const file = path.join(dir, 'direct.json');
   const calls: [string, any][] = [];
@@ -36,6 +38,7 @@ function rig(o: { features?: string[] | null; on?: boolean; fail?: string; gate?
         if (method === o.fail) throw new Error('refused');
         if (method === 'host.hello') return o.features === null ? {} : { features: o.features ?? ['clients', 'relay'] };
         if (method === 'host.challenge') return { nonce: 'n', hostId: 'a'.repeat(32) };
+        if (method === 'host.clients') return { clients: o.clients ?? [] };
         if (method === 'host.clientAdd') return { fingerprint: FP };
         if (method === 'host.relayEnroll') {
           await o.gate;
@@ -105,6 +108,7 @@ test('a Host that refuses the enrollment loses the client again', async () => {
       call: async (m: string) => {
         if (m === 'host.hello') return { features: ['clients', 'relay'] };
         if (m === 'host.challenge') return { hostId: 'a'.repeat(32), nonce: 'n' };
+        if (m === 'host.clients') return { clients: [] };
         if (m === 'host.clientAdd') return { fingerprint: FP };
         throw new Error(m === 'host.relayEnroll' ? 'first' : 'second');
       },
@@ -112,6 +116,19 @@ test('a Host that refuses the enrollment loses the client again', async () => {
     }),
   });
   await assert.rejects(failRemove.enroll('m', 'p', P, 'x'), /first/);
+});
+
+test('a phone the Host already had keeps its client when enrolling it again fails: removing it would retire the link it uses (#5750)', async () => {
+  const r = rig({ fail: 'host.relayEnroll', clients: [{ fingerprint: FP }] });
+  await assert.rejects(r.enroll.enroll('m', 'p', P, 'x'), /refused/);
+  assert.equal(
+    r.calls.some(([m]) => m === 'host.clientRemove'),
+    false,
+  );
+  // another phone's record says nothing of this one
+  const other = rig({ fail: 'host.relayEnroll', clients: [{ fingerprint: 'e'.repeat(64) }] });
+  await assert.rejects(other.enroll.enroll('m', 'p', P, 'x'), /refused/);
+  assert.deepEqual(other.calls.at(-1), ['host.clientRemove', { fingerprint: FP }]);
 });
 
 test('a switch off while the enrollment runs discards the late reply and the Host side', async () => {

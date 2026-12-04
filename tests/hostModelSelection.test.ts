@@ -31,6 +31,25 @@ test("the agent's own line about a model rides along, cut short; an empty or mis
   assert.equal(c.description!.length, 400);
 });
 
+test("a model's own default choice stands beside its levels: a pick of it is valid, another unknown value is not", () => {
+  const models = machineModels([{ id: 'b', efforts: ['none', 'default', 'high'], defaultEffort: 'default' }]);
+  assert.deepEqual(hostModelSelection(models, { hostId: 'box', harness: 'opencode', model: 'b', effort: 'default' }, 'box', 'opencode'), {
+    model: models[0],
+    effort: 'default',
+    unavailable: false,
+  });
+  assert.equal(
+    hostModelSelection(models, { hostId: 'box', harness: 'opencode', model: 'b', effort: 'gone' }, 'box', 'opencode').unavailable,
+    true,
+  );
+  // a model without such a choice keeps the old rule
+  const plain = machineModels([{ id: 'p', efforts: ['low', 'high'], defaultEffort: 'high' }]);
+  assert.equal(
+    hostModelSelection(plain, { hostId: 'box', harness: 'opencode', model: 'p', effort: 'default' }, 'box', 'opencode').unavailable,
+    true,
+  );
+});
+
 test('draft and chat picks keep their own machine/harness and never substitute a removed model', () => {
   const models = machineModels([{ id: 'm', default: true, efforts: ['low', 'high'], defaultEffort: 'low' }]);
   assert.deepEqual(hostModelSelection(models, null, 'box', 'claude'), { model: models[0], effort: 'low', unavailable: false });

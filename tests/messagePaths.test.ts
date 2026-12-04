@@ -45,6 +45,9 @@ test('inline code that may be a path: rooted, with a slash, or a bare file name;
   const cases: [string, ReturnType<typeof pathCandidate>][] = [
     ['~/Downloads/MoPilot_film_v2/', { path: '~/Downloads/MoPilot_film_v2/', line: undefined }],
     ['MoPilot_film_9x16.mp4', { path: 'MoPilot_film_9x16.mp4', line: undefined }],
+    ['九州行程方案汇总.html', { path: '九州行程方案汇总.html', line: undefined }],
+    ['résumé_v2.pdf', { path: 'résumé_v2.pdf', line: undefined }],
+    ['旅行。html', null],
     ['src/a.ts:12', { path: 'src/a.ts', line: 12 }],
     ['src/a.ts:12:5', { path: 'src/a.ts', line: 12 }],
     ['b/server/index.js#L10', { path: 'b/server/index.js', line: 10 }],

@@ -1,6 +1,7 @@
 // A chat's `steer` capability (electron/harness/bindings.cjs, resolved by electron/session/caps.cjs) says what main does
 // with a steer request: native exactly where main takes a message into the running turn, for a chat of this Mac by its
-// family (controllerSends.cjs) and for a chat on a machine by the agent its Host runs (remotePicks.cjs `steersInto`).
+// adapter (controllerSends.cjs `steersInto`: opencode's own ACP extension) and for a chat on a machine by the agent its
+// Host runs (remotePicks.cjs `steersInto`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -13,7 +14,8 @@ const { kindOfChat } = require('../electron/host/wiring.cjs');
 
 /** What main does with a steer request for the chat: This Mac's send path, or the Host's for a chat its remote route owns. */
 function mainSteers(kind: string, { onMachine = false, hostAgent }: ChatPlace) {
-  if (!onMachine) return traitsOf(kind).steers;
+  // the per-chat adapter capability: opencode adds its own steering extension to the ACP family's base
+  if (!onMachine) return traitsOf(kind).steers || kind === 'acp:opencode';
   const live = {
     chats: { get: () => ({ meta: { config: hostAgent === undefined ? {} : { hostAgent } } }) },
     controller: { ref: () => ({ kind }) },
@@ -25,7 +27,8 @@ const machine = (hostAgent?: unknown): ChatPlace => ({ onMachine: true, hostAgen
 for (const [chat, kind, place, steers] of [
   ['Codex', 'codex', {}, true],
   ['Claude Code', 'claude', {}, true],
-  ['local ACP', 'acp:opencode', {}, false],
+  ['local opencode', 'acp:opencode', {}, true],
+  ['local ACP without its own steering extension', 'acp:kimi', {}, false],
   ["a machine's Claude Code chat", 'acp:host-claude', machine(), true],
   ["a machine's Codex chat", 'acp:host-codex', machine(), true],
   ["a machine's basic-agent chat", 'acp:kimi', machine(), false],

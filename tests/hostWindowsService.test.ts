@@ -164,14 +164,18 @@ function earlierRun() {
   const dataDir = tmp('wsl-run-');
   fs.mkdirSync(path.join(dataDir, 'service'));
   const script = path.join(dataDir, 'service', 'run.sh');
-  fs.writeFileSync(script, 'exec sleep 30\n');
+  // stays a shell running the script (never `exec`s away, which would change its /proc cmdline) and says when it is up, so the start script
+  // finds it as the run it is whatever the machine's load
+  fs.writeFileSync(script, "trap 'kill $c 2>/dev/null; exit 0' TERM\necho ready\nsleep 30 >/dev/null 2>&1 &\nc=$!\nwait\n");
   const run = spawn('/bin/sh', [script]);
+  const ready = new Promise((r) => run.stdout.once('data', r));
   // after a WSL restart the same pid can be anything: here an unrelated process
   const other = spawn('sleep', ['30']);
   return {
     dataDir,
     run,
     other,
+    ready,
     gone: (p: any) => new Promise((r) => (p.exitCode !== null || p.signalCode ? r(undefined) : p.once('exit', r))),
   };
 }
@@ -185,6 +189,7 @@ test('WSL start: stops the run an earlier install left (never a process its pid 
   const unit = path.join(e.dataDir, 'mopilot-host.service');
   fs.writeFileSync(unit, '[Unit]\n');
   fs.writeFileSync(path.join(e.dataDir, 'service', 'run.pid'), String(e.run.pid));
+  await e.ready;
   const r = w.sh(
     wslStartScript({ name: "MoPilot Host (WSL Te'st)", dataDir: e.dataDir, taskFile: '\\\\wsl.localhost\\Test\\t.xml', systemdUnit: unit }),
   );

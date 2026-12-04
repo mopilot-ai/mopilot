@@ -98,7 +98,7 @@ test('the target shows the folder with its machine and no path of this Mac, so n
   assert.deepEqual(newChatTarget(), { name: 'else', path: '/else', projectId: null });
 });
 
-const machineAgents = (...agents: [string, string, string?][]) => {
+const machineAgents = (...agents: [string, string, string?, string[]?][]) => {
   impl['host.machines'] = async () => ({
     machines: [
       {
@@ -107,7 +107,13 @@ const machineAgents = (...agents: [string, string, string?][]) => {
         note: '',
         signin: null,
         capabilities: {},
-        agents: agents.map(([id, state, reason = '']) => ({ id, label: id, state, reason })),
+        agents: agents.map(([id, state, reason = '', permissions]) => ({
+          id,
+          label: id,
+          state,
+          reason,
+          ...(permissions ? { permissions } : {}),
+        })),
       },
     ],
     resolved: true,
@@ -253,6 +259,37 @@ test('new machine permissions belong to the captured draft and first-tier agent,
   impl['acp.startHostAcpThread'] = async () => 'acp:kimi:permissions';
   await S.createChatThread('ACP');
   assert.equal(st().chatConfig['acp:kimi:permissions']?.hostPermission, undefined);
+});
+
+test('a new machine ACP chat keeps the permission its Host advertises, or the default it offers; one that advertises none keeps no pick', async () => {
+  const permissions = ['default', 'read-only', 'full-access'];
+  set({
+    newChatProjectId: null,
+    newChatCwd: null,
+    newChatHost: { ...PICK, agent: 'opencode', permission: { hostId: 'box', harness: 'opencode', value: 'full-access' } },
+  });
+  machineAgents(['opencode', 'ready', '', permissions]);
+  impl['acp.startHostAcpThread'] = async () => 'acp:opencode:perm';
+  await S.createChatThread('permissions');
+  assert.deepEqual(st().chatConfig['acp:opencode:perm'].hostPermission, { hostId: 'box', harness: 'opencode', value: 'full-access' });
+  // a pick the machine's Host does not take falls to the default it does, never onto the agent's own mode
+  set({ newChatHost: { ...PICK, agent: 'opencode', permission: { hostId: 'box', harness: 'opencode', value: 'auto-review' } } });
+  machineAgents(['opencode', 'ready', '', permissions]);
+  impl['acp.startHostAcpThread'] = async () => 'acp:opencode:auto';
+  await S.createChatThread('permissions');
+  assert.deepEqual(st().chatConfig['acp:opencode:auto'].hostPermission, { hostId: 'box', harness: 'opencode', value: 'default' });
+  // an agent that offers no default starts on the first anchor it does offer
+  set({ newChatHost: { ...PICK, agent: 'opencode', permission: { hostId: 'box', harness: 'opencode', value: 'full-access' } } });
+  machineAgents(['opencode', 'ready', '', ['read-only']]);
+  impl['acp.startHostAcpThread'] = async () => 'acp:opencode:only';
+  await S.createChatThread('permissions');
+  assert.deepEqual(st().chatConfig['acp:opencode:only'].hostPermission, { hostId: 'box', harness: 'opencode', value: 'read-only' });
+  // a Host that says nothing about the agent's modes starts it as the agent itself does, and offers the locked chip
+  set({ newChatHost: { ...PICK, agent: 'kimi', permission: { hostId: 'box', harness: 'kimi', value: 'full-access' } } });
+  machineAgents(['kimi', 'ready']);
+  impl['acp.startHostAcpThread'] = async () => 'acp:kimi:none';
+  await S.createChatThread('permissions');
+  assert.equal(st().chatConfig['acp:kimi:none']?.hostPermission, undefined);
 });
 
 test('C3: a machine picked with no folder says what is true: offline says so with Check again, online is asked for a folder', async () => {

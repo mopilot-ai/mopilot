@@ -9,6 +9,8 @@ const { forgetHandoffs } = require('../../capabilities/browser/handoffPages.cjs'
 const { checkHandoffContinuation, installHandoffContinuationGuard } = require('../../capabilities/browser/handoffContinuation.cjs');
 const { preparePlanInput, takePlanInput } = require('../../session/orchestration/planAcceptance.cjs');
 const { removeQueuedForUser } = require('../../session/orchestration/userRemoval.cjs');
+const { branchNative } = require('../../session/switchRestart.cjs');
+const { userError } = require('../../../shared/userError.mjs');
 const { voiceWriter } = require('../../session/voice.cjs');
 const { assertRetryAdmission } = require('../../session/retryAdmission.cjs');
 const { pickPendingModel } = require('../../session/pendingModel.cjs');
@@ -163,6 +165,11 @@ function register(ipcMain, deps) {
     'session:removeQueued',
     (_e, chatId, qid) => live.remoteSend?.()?.remove(chatId, qid) ?? removeQueuedForUser(live, chatId, qid),
   );
+  // reorder and pause are this Mac's queue's own (controllerQueue.cjs refuses a machine's)
+  ipcMain.handle('session:moveQueued', (_e, chatId, qid, beforeId) =>
+    live.controller.moveQueued(String(chatId), String(qid), typeof beforeId === 'string' ? beforeId : null),
+  );
+  ipcMain.handle('session:pauseQueue', (_e, chatId, paused) => live.controller.setQueuePaused(String(chatId), paused === true));
   ipcMain.handle(
     'session:sendNow',
     async (e, chatId, qid) => (await live.remoteSend?.()?.sendNow(chatId, qid)) ?? live.controller.sendNow(chatId, qid, e.sender.id, true),
@@ -180,6 +187,7 @@ function register(ipcMain, deps) {
   ipcMain.handle('session:claudeOwn', (_e, chatId, own) => live.claudeTurns.setOwn(String(chatId), own));
   ipcMain.handle('session:claudeHandover', (_e, chatId, on) => live.claudeTurns.setHandover(String(chatId), !!on));
   ipcMain.handle('session:claudeGoal', (_e, chatId, action, human) => live.claudeTurns.goalAction(String(chatId), String(action), !!human));
+  ipcMain.handle('session:acpGoal', (_e, chatId, action, arg) => live.acpTurns.goalAction(String(chatId), String(action), arg ?? ''));
   // Stop on a Claude chat: pauses its goal when one is active, then interrupts; only the turn a button showed (turnId)
   ipcMain.handle('session:claudeStop', (_e, chatId, turnId) => live.host.stop(String(chatId), turnId));
   // a chat cleared (/clear starts a new chat): its idle Claude CLIs end gracefully, so Claude in Chrome's exit
@@ -200,11 +208,21 @@ function register(ipcMain, deps) {
   });
   ipcMain.handle('session:acpCancel', (_e, key, turnId) => live.controller.acpCancel(String(key), turnId));
   // a new chat started from this one (on any harness) carries its handoff record
-  ipcMain.handle('session:handoffNote', async (_e, chatId, targetLabel) => {
+  // `keep`: only the chat's first turns go with it (a branch from a message)
+  ipcMain.handle('session:handoffNote', async (_e, chatId, targetLabel, keep) => {
     try {
-      return { text: await live.switchRunner.summaryNote(String(chatId), String(targetLabel)) };
+      return { text: await live.switchRunner.summaryNote(String(chatId), String(targetLabel), Number.isInteger(keep) ? keep : undefined) };
     } catch (e) {
       return { error: String(e?.message ?? e) };
+    }
+  });
+  // a branch where the chat's session can fork at that message itself: the new chat's key, else `note` (a handoff starts it)
+  ipcMain.handle('session:branchNative', async (_e, chatId, keep) => {
+    try {
+      const key = await branchNative(live.switchRunner, String(chatId), Number.isInteger(keep) ? keep : null);
+      return key ? { key } : { note: true };
+    } catch (e) {
+      return { error: userError(e) };
     }
   });
   // the switch sheet: what a switch to `harness` would change about who controls each surface

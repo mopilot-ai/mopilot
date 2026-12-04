@@ -1,0 +1,23 @@
+/* The colours a connection may be given (shared/connectionColors.mjs): `.conn-color-<token>` sets --conn-color, which a dot, mark or tint draws with. Each reads a theme token, so light, dark and presets follow. */
+.conn-color-red { --conn-color: var(--red); }
+.conn-color-orange { --conn-color: var(--orange); }
+.conn-color-yellow { --conn-color: var(--yellow); }
+.conn-color-green { --conn-color: var(--green); }
+.conn-color-blue { --conn-color: var(--toggle-on); }
+.conn-color-purple { --conn-color: var(--purple); }
+.conn-color-pink { --conn-color: color-mix(in srgb, var(--red) 55%, var(--purple)); }
+.conn-color-gray { --conn-color: var(--text-3); }
+
+.conn-color-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--conn-color, transparent); flex: none; }
+
+/* the colour picker (ColorSwatches.tsx) and the SSH options under an address field (SshOptionsFields.tsx) */
+.conn-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-swatch { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; background: var(--conn-color); cursor: pointer; }
+.conn-swatch.none { background: transparent; border: 1px dashed var(--text-3); }
+.conn-swatch.on { outline: 2px solid var(--text); outline-offset: 2px; }
+.ssh-options { display: flex; flex-direction: column; gap: 8px; }
+.ssh-option { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.ssh-options-open { align-self: flex-start; }
+button.conn-color-dot { width: 14px; height: 14px; padding: 0; border: 0; cursor: pointer; }
+button.conn-color-dot.none { border: 1px dashed var(--text-3); }
+.ssh-options-row { display: flex; flex-direction: column; padding: 8px 16px 12px; }

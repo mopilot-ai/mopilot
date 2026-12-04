@@ -19,7 +19,7 @@ import { useFamilyLineage } from '../../session/harness/claude/desktopLineage';
 import { useProjectPaths } from '../../lib/useProjectPaths';
 import { byActivity, byCreated, withChatRewinds } from '../../lib/chatActivity';
 import { sidebarFamilies } from '../../lib/sidebarFamilies';
-import { isMomoChat, momoOwned } from '../../lib/momoChats';
+import { isOwnChat, ownOwned } from '../../lib/botChats';
 import { useChatStarts, type ChatStart } from '../../lib/chatStarts';
 import { useLoadingEmpty } from '../../store/sidebarSnapshot';
 import { folderPrefsPatch } from './folderPrefs';
@@ -107,6 +107,7 @@ export function useProjectGroups(withRepositories = false) {
   const projectOrder = useStore((s) => s.prefs.sidebarProjectOrder ?? EMPTY_IDS);
   const segments = useStore((s) => s.segments);
   const momoChats = useStore((s) => s.momoChats);
+  const botChats = useStore((s) => s.botChats);
   const home = useStore((s) => s.home);
   const hiddenFolders = useStore((s) => s.prefs.hiddenFolders ?? EMPTY_IDS);
   const folderNames = useStore((s) => s.prefs.folderNames ?? EMPTY_NAMES);
@@ -137,10 +138,10 @@ export function useProjectGroups(withRepositories = false) {
   // Private MoMo chats and their switched native sessions never supply local folders or worktree origins.
   const localPaths = [
     ...Object.values(threads)
-      .filter((t) => thisMac(t.id) && !momoOwned(momoChats, segments, t.id))
+      .filter((t) => thisMac(t.id) && !ownOwned(momoChats, botChats, segments, t.id))
       .map((t) => t.cwd || ''),
     ...Object.entries(worktreeOf)
-      .filter(([id]) => thisMac(id) && !momoOwned(momoChats, segments, id))
+      .filter(([id]) => thisMac(id) && !ownOwned(momoChats, botChats, segments, id))
       .map(([, p]) => p),
   ];
   // Legacy prefs may remember a machine folder as a bare path. Every remote/unknown owner, including a private
@@ -174,13 +175,13 @@ export function useProjectGroups(withRepositories = false) {
     const hidden = segmentNatives(segments);
     const shown = order
       .map((id) => threads[id])
-      .filter((t): t is Thread => !!t && !t.parentThreadId && !t.ephemeral && !hidden.has(t.id) && !isMomoChat(momoChats, t.id));
+      .filter((t): t is Thread => !!t && !t.parentThreadId && !t.ephemeral && !hidden.has(t.id) && !isOwnChat(momoChats, botChats, t.id));
     // The chat order places a whole family where its first listed member would appear, with the head first.
     return sidebarFamilies(
       linked,
       (chatSort === 'created' ? shown.sort(byCreated) : shown.sort(byActivity)).map((t) => t.id),
     );
-  }, [threads, order, segments, momoChats, linked, chatSort]);
+  }, [threads, order, segments, momoChats, botChats, linked, chatSort]);
   const machinePathOf = useMachineCheckouts(
     [
       ...sidebarFolders,

@@ -161,7 +161,9 @@ test('a new chat on a Host that reports no default effort starts on High and kee
     assert.equal($('.model-effort')!.textContent, 'High');
     assert.deepEqual(state.newChatHost.selection, { hostId: 'box', harness: 'claude', model: 'remote', effort: 'high' });
     await click($('button[aria-label="Select model"]'));
-    assert.equal($('.effort-name')!.textContent, 'High');
+    // the bar's thumb names the level in effect
+    assert.equal($('.effort-thumb')!.textContent, 'High');
+    assert.equal($('[role=slider]')!.getAttribute('aria-valuetext'), 'High');
   } finally {
     await m.unmount();
   }
@@ -193,7 +195,7 @@ test('a new chat starts on the effort a new local chat remembers when the model 
     assert.equal($('.model-effort')!.textContent, 'Medium');
     assert.equal(state.newChatHost.selection.effort, 'medium');
     await click($('button[aria-label="Select model"]'));
-    assert.equal($('.effort-name')!.textContent, 'Medium');
+    assert.equal($('.effort-thumb')!.textContent, 'Medium');
   } finally {
     await m.unmount();
   }

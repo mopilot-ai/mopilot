@@ -369,3 +369,21 @@ test('a change is a row with its name, folder and counts; the bar names Changes 
   await act(async () => root.unmount());
   host.remove();
 });
+
+test('a last turn that changed nothing says so, as the computer does, with no Retry', async () => {
+  const { runtime } = scripted((m) => (m === 'diff.list' ? { files: [], total: 0 } : undefined));
+  const { host } = await mount(runtime);
+  has(host, /No changes here yet/);
+  await click('Last turn');
+  has(host, /No changes in this turn/);
+  assert.doesNotMatch(host.textContent!, /No changes here yet/);
+  assert.equal(buttons(host, 'Retry').length, 0);
+});
+
+test('a last turn whose changed files are all hidden says how many, not that nothing changed', async () => {
+  const { runtime } = scripted((m) => (m === 'diff.list' ? { files: [], total: 0, omitted: 2 } : undefined));
+  const { host } = await mount(runtime);
+  await click('Last turn');
+  has(host, /Showing 0 of 2 changed files/);
+  assert.doesNotMatch(host.textContent!, /No changes/);
+});

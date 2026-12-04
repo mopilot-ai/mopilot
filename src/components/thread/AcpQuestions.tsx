@@ -93,6 +93,8 @@ export function AcpFormCard({ question: q, threadId, readOnly }: { question: Acp
   const soloPrompt = solo?.description?.trim() ?? '';
   const headingRequired = Boolean(solo?.required && soloPrompt && solo.title === solo.key && soloPrompt === heading);
   const errorText = result?.error || q.error;
+  // an answered or withdrawn question leaves, as the app's question card does; only a cause still worth reading stays
+  if ((status === 'written' || status === 'answered' || status === 'cancelled') && !errorText) return null;
   return (
     <section className="approval-card acp-form-card" aria-label={`${q.harness} question`}>
       <div className="approval-top acp-form-head">
@@ -137,16 +139,6 @@ export function AcpFormCard({ question: q, threadId, readOnly }: { question: Acp
           </p>
         )}
         {readOnly && <p className="acp-form-note">Answer from the main chat. Drafts stay in the window where you type them.</p>}
-        {status === 'written' && (
-          <p className="acp-form-status" role="status">
-            Response written to the agent. Receipt is not confirmed.
-          </p>
-        )}
-        {status === 'answered' && (
-          <p className="acp-form-status" role="status">
-            Answered.
-          </p>
-        )}
         {(status === 'cancelled' || status === 'retired') && (
           <p className="acp-form-status" role="status">
             This question is no longer available.

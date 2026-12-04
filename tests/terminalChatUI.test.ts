@@ -1,4 +1,4 @@
-// The terminal chat's view, its picker rows and its Settings section (src/components/terminalChat), and ThreadView
+// The terminal chat's view, the + menu's terminal agents and its Settings section (src/components/terminalChat), and ThreadView
 // showing a chat's terminal while its current segment is one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,7 +24,7 @@ autoMock('src/components/thread/TranscriptView.tsx', 'transcript', {
 });
 
 const { TerminalChat, terminalStatusText, startChoices } = await import('../src/components/terminalChat/TerminalChat.tsx');
-const { TerminalRows, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
+const { useTerminalOffers, terminalRowLabel } = await import('../src/components/terminalChat/TerminalRows.tsx');
 const { TerminalAgents, addedAgent } = await import('../src/components/terminalChat/TerminalAgents.tsx');
 const { ThreadView } = await import('../src/components/thread/ThreadView.tsx');
 
@@ -139,12 +139,31 @@ test('ThreadView shows the terminal while the chat’s current segment is one, e
   await c.unmount();
 });
 
-test('the picker lists installed terminal agents and the user’s own, and picking one starts it', async () => {
+/** The + menu's use of the hook: each offer as a row, by its id and title. */
+function Offers({ open, enabled }: { open: boolean; enabled: boolean }) {
+  return h(
+    'div',
+    null,
+    useTerminalOffers(open, enabled).map((o) => h('button', { key: o.id, 'data-terminal-agent': o.id, onClick: o.start }, o.title)),
+  );
+}
+
+test('a new chat is offered installed terminal agents and the user’s own, asked again as the menu opens; picking one starts it', async () => {
   agents = null;
-  const none = await render(h(TerminalRows, { onPicked: () => undefined }));
+  const refreshes = () => callsTo('terminal:refreshTerminalAgents').length;
+  const before = refreshes();
+  const none = await render(h(Offers, { open: true, enabled: true }));
   assert.equal(none.$('[data-terminal-agent]'), null);
   await none.unmount();
-  assert.ok(callsTo('terminal:refreshTerminalAgents').length >= 1);
+  assert.equal(refreshes(), before + 1);
+  // closed, or not a new chat: nothing is asked, and an existing chat is offered none
+  const closed = await render(h(Offers, { open: false, enabled: true }));
+  await closed.unmount();
+  agents = [{ id: 'aider', label: 'Aider', preset: true, command: 'aider', found: true, hooks: null, resume: false }];
+  const chat = await render(h(Offers, { open: true, enabled: false }));
+  assert.equal(chat.$('[data-terminal-agent]'), null);
+  await chat.unmount();
+  assert.equal(refreshes(), before + 1);
   resetStore({ basicHarnesses: [{ id: 'opencode', label: 'opencode' }] });
   agents = [
     { id: 'aider', label: 'Aider', preset: true, command: 'aider', found: true, hooks: null, resume: false },
@@ -152,23 +171,18 @@ test('the picker lists installed terminal agents and the user’s own, and picki
     { id: 'codex', label: 'Codex', preset: true, command: 'codex', found: true, hooks: 'codex', resume: true },
     { id: 'amp', label: 'Amp', preset: true, command: 'amp', found: false, hooks: null, resume: false },
   ];
-  const picked: any[] = [];
-  const r = await render(h(TerminalRows, { onPicked: () => picked.push('closed') }));
+  const r = await render(h(Offers, { open: true, enabled: true }));
   const rows = r.$$('[data-terminal-agent]');
   assert.deepEqual(
     rows.map((el: Element) => el.getAttribute('data-terminal-agent')),
     ['aider', 'opencode', 'codex'],
   );
-  // just the agent's name (the harness list's spelling, "opencode"), with no second line
+  // just the agent's name (the harness list's spelling, "opencode")
   assert.deepEqual(
-    rows.map((el: Element) => el.querySelector('.menu-title')!.textContent),
+    rows.map((el: Element) => el.textContent),
     ['Aider', 'opencode', 'Codex'],
   );
-  assert.equal(rows[0].getAttribute('aria-label'), 'Aider in a terminal');
-  assert.equal(rows[0].classList.contains('hp-row'), false);
-  assert.equal(rows[0].querySelector('.menu-desc'), null);
   await settle(() => (rows[0] as HTMLElement).click());
-  assert.deepEqual(picked, ['closed']);
   assert.deepEqual(callsTo('store:startTerminalChat').at(-1), ['aider', 'Aider']);
   await r.unmount();
 });

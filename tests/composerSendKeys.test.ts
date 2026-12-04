@@ -56,11 +56,13 @@ test("the hint names the submit chord with the Follow-up setting first, and only
   assert.ok(composerSendHint('enter', 'queue', true).includes('to send now'));
 });
 
-// a machine's Claude Code or Codex chat is basic-tier here (`acp:host-claude:…`) and steers on its Host; a local ACP chat can't
+// a machine's Claude Code or Codex chat is basic-tier here (`acp:host-claude:…`) and steers on its Host; local opencode
+// steers through its own ACP extension, and the other local ACP chats can't
 for (const [chat, kind, place, steers] of [
   ['Codex', 'codex', {}, true],
   ['Claude Code', 'claude', {}, true],
-  ['local ACP', 'acp:opencode', {}, false],
+  ['local opencode', 'acp:opencode', {}, true],
+  ['local ACP', 'acp:kimi', {}, false],
   ['host-claude', 'acp:host-claude', { onMachine: true }, true],
   ['host-codex', 'acp:host-codex', { onMachine: true }, true],
   ['host-claude switched to Codex', 'acp:host-claude', { onMachine: true, hostAgent: 'codex' }, true],
@@ -81,7 +83,7 @@ for (const [chat, kind, place, steers] of [
 for (const [family, chat, turnKind, steerKind] of [
   ['Codex', 't1', 'turn', 'steer'],
   ['Claude Code', 'claude:s1', 'claude-turn', 'claude-steer'],
-  ['ACP', 'acp:opencode:s1', 'acp-turn', null],
+  ['ACP without its own steering extension', 'acp:kimi:s1', 'acp-turn', null],
 ] as const) {
   test(`${family}: with the default Queue setting, Enter waits for turn completion and Cmd+Enter's steer request ${steerKind ? 'goes into the turn' : 'waits too, as main decides'}`, async () => {
     const { c, execs, s } = setup();

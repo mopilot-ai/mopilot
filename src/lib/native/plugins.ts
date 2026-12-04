@@ -39,8 +39,19 @@ export type NativePlugin = { id: string; name: string; marketplace: string; path
 export type CodexMirrorState = {
   codexId: string;
   path: string;
-  state: 'installed' | 'alreadyOn' | 'failed' | 'removeFailed';
+  /** waiting: the user hasn't been asked, or hasn't answered, whether it may be added; off: they said no */
+  state: 'installed' | 'alreadyOn' | 'failed' | 'removeFailed' | 'waiting' | 'off';
   error?: string;
+};
+
+/** The user's answer to adding plugins to Codex, and what isn't in Codex for lack of a yes. */
+export type CodexConsent = {
+  decision: 'granted' | 'declined' | null;
+  plugins: { name: string; displayName?: string }[];
+  /** one of them brings an MCP server */
+  servers: boolean;
+  /** Codex's settings file, which an install is recorded in */
+  file: string;
 };
 
 /** What installing a plugin would bring, what it lets run, and the digest the install must be given back. */
@@ -72,9 +83,11 @@ declare module '../native' {
       importNative(id: string, trust: string): Promise<{ id: string }>;
       /** by store id, what the Codex mirror did */
       codexStates(): Promise<Record<string, CodexMirrorState>>;
+      codexConsent(): Promise<CodexConsent>;
+      setCodexConsent(decision: 'granted' | 'declined'): Promise<void>;
       /** the optional built-in connectors (GitHub); on downloads (first time, checksum-verified) and installs for every harness, and rejects with why it couldn't */
       builtin: { list(): Promise<BuiltinConnector[]>; set(id: string, on: boolean): Promise<BuiltinConnector[]> };
-      onChanged(cb: (e: { ids?: string[]; marketplaces?: boolean }) => void): () => void;
+      onChanged(cb: (e: { ids?: string[]; marketplaces?: boolean; codex?: boolean }) => void): () => void;
     };
   }
 }

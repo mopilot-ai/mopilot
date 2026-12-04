@@ -3,6 +3,7 @@
 import { memo, type ReactNode } from 'react';
 import { Composer } from '../composer/Composer';
 import { AcpQuestions } from './AcpQuestions';
+import { FallbackBanner } from './FallbackBanner';
 import { PrMonitorAlerts } from './PrMonitorAlerts';
 import { Approvals } from './Approvals';
 import { DockedQuestions } from './DockedQuestions';
@@ -12,6 +13,7 @@ import { StatusStrip } from './StatusStrip';
 import { TaskPolling } from '../tasks/TaskPolling';
 import { WorkingInStack } from './WorkingIn';
 import { ClaudeInChromeNote } from '../browser/ClaudeInChromeNote';
+import { CodexConsentNotice } from '../harness/codex/PluginConsent';
 import { Lock } from '../ui/icons';
 import { HarnessDownNotice, useDownHarness } from './HarnessDownNotice';
 import { useMomoChat } from '../momo/useMomoChat';
@@ -62,6 +64,7 @@ export const ComposerArea = memo(function ComposerArea({
           <WorkingInStack threadId={threadId} />
           <ElsewhereNotice threadId={threadId} />
           <ClaudeInChromeNote threadId={threadId} />
+          {composer && !hasApproval && <CodexConsentNotice threadId={threadId} />}
           <TaskPolling chatId={threadId} />
           <PrMonitorAlerts key={threadId} chatId={threadId} />
           {hasApproval ? (
@@ -75,6 +78,7 @@ export const ComposerArea = memo(function ComposerArea({
             <>
               {/* docked above the composer, as Claude Code docks its question card: the user can still write instead */}
               {question && <DockedQuestions threadId={threadId} cwd={cwd} item={question} />}
+              <FallbackBanner threadId={threadId} />
               <Composer threadId={threadId} variant="thread" inPane={inPane} />
             </>
           ) : null}

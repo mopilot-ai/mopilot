@@ -15,7 +15,8 @@ export default ({ hostFs, audit }) => {
   return {
     handlers: {
       [GIT_BRANCHES_METHOD]: (/** @type {any} */ p) => need().read.branches(p),
-      [GIT_SWITCH_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind) => need().write.switchBranch(p, kind),
+      [GIT_SWITCH_METHOD]: (/** @type {any} */ p, /** @type {string} */ kind, /** @type {any} */ who = undefined) =>
+        need().write.switchBranch(p, who?.principal?.() ?? kind),
     },
   };
 };

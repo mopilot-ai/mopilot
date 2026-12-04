@@ -102,4 +102,20 @@ test('a chat the store knows no agent or settings of asks about nothing', async 
   } finally {
     await m.unmount();
   }
+  // non-canonical hostAgent and segmented continued first-tier chats still resolve their agent
+  state = { threads: { c1: { cwd: '/srv' } }, chatConfig: { c1: { hostAgent: 'acp:host-claude' } }, newChatHost: null };
+  const n = await mount(createElement(Probe, { id: 'c1' }));
+  try {
+    assert.deepEqual(asked.at(-1), ['box', 'claude', '/srv', false, 'c1']);
+    state = {
+      threads: { c1: { cwd: '/srv' } },
+      chatConfig: {},
+      segments: { c1: [{ nativeId: 'claude:1', harness: 'claude' }] },
+      newChatHost: null,
+    };
+    await n.render(createElement(Probe, { id: 'c1' }));
+    assert.deepEqual(asked.at(-1), ['box', 'claude', '/srv', false, 'c1']);
+  } finally {
+    await n.unmount();
+  }
 });

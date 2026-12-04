@@ -73,11 +73,15 @@ test('the chat proxy sends intents to main; new-session failures resolve false',
     send: rec('send', async () => ({ action: 'started', id: 'send-request' })),
     removeQueued: s('removeQueued'),
     sendNow: s('sendNow'),
+    moveQueued: s('moveQueued'),
+    pauseQueue: s('pauseQueue'),
     claudeStop: s('claudeStop'),
     acpCancel: s('acpCancel'),
     claudeGoal: s('claudeGoal'),
+    acpGoal: s('acpGoal'),
     claudeOwn: s('claudeOwn'),
     handoffNote: s('handoffNote'),
+    branchNative: s('branchNative'),
     claudeHandover: s('claudeHandover'),
     claudeNew: rec('claudeNew', async () => {
       throw new Error('x');
@@ -90,28 +94,36 @@ test('the chat proxy sends intents to main; new-session failures resolve false',
   await chatProxy.send('c', 'hi', [{ type: 'image' } as any], { human: true }, 'steer', 'r1');
   await chatProxy.removeQueued('c', 'q');
   await chatProxy.sendNow('c', 'q');
+  await chatProxy.moveQueued('c', 'q', null);
+  await chatProxy.pauseQueue('c', true);
   await chatProxy.stopClaude('c', 'm1');
   await chatProxy.stopAcp('k', 'm2');
   await chatProxy.claudeGoal('c', 'pause');
   await chatProxy.claudeGoal('c', 'clear', true);
+  await chatProxy.acpGoal('c', 'edit', 'new objective');
   assert.equal(await chatProxy.newClaudeSession('k', { cwd: '/w' }), false);
   assert.equal(await chatProxy.newAcpSession('k', { cwd: '/w' }), false);
   await chatProxy.claudeOwn('c', null);
-  await chatProxy.handoffNote('c', 'Kimi');
+  await chatProxy.handoffNote('c', 'Kimi', 2);
+  await chatProxy.branchNative('c', 1);
   await chatProxy.claudeHandover('c', true);
   assert.deepEqual(log, [
     ['send', 'c', { text: 'hi', attachments: [], opts: {} }],
     ['send', 'c', { text: 'hi', attachments: [{ type: 'image' }], opts: { human: true }, id: 'r1', followUp: 'steer' }],
     ['removeQueued', 'c', 'q'],
     ['sendNow', 'c', 'q'],
+    ['moveQueued', 'c', 'q', null],
+    ['pauseQueue', 'c', true],
     ['claudeStop', 'c', 'm1'],
     ['acpCancel', 'k', 'm2'],
     ['claudeGoal', 'c', 'pause', false],
     ['claudeGoal', 'c', 'clear', true],
+    ['acpGoal', 'c', 'edit', 'new objective'],
     ['claudeNew', 'k', { cwd: '/w' }],
     ['acpNew', 'k', { cwd: '/w' }],
     ['claudeOwn', 'c', null],
-    ['handoffNote', 'c', 'Kimi'],
+    ['handoffNote', 'c', 'Kimi', 2],
+    ['branchNative', 'c', 1],
     ['claudeHandover', 'c', true],
   ]);
 });

@@ -194,10 +194,17 @@ export function fakeChromeApi({ id = EXTENSION_ID } = {}) {
       items: new Map<number, any>(),
       onCreated: fakeEvent(),
       onChanged: fakeEvent(),
+      onDeterminingFilename: fakeEvent(),
       async search(q: any) {
         call('downloads.search', q);
         const d = chrome.downloads.items.get(q.id);
         return d ? [d] : [];
+      },
+      async cancel(id: number) {
+        call('downloads.cancel', id);
+      },
+      async erase(q: any) {
+        call('downloads.erase', q);
       },
     },
     alarms: {

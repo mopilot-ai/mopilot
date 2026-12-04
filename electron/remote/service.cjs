@@ -4,6 +4,7 @@
 // through call(): its method must be one the Mac allows this client, its params are checked by the schema the panel and
 // the phones share (shared/remote/schema.mjs), then the method (electron/remote/methods) runs against the same operations
 // the panel always used. A phone's request id is its idempotency id: the last REPLAYS replies per pair are replayed instead of acting twice.
+const { botsForPhones } = require('../molly/contract/phone.cjs'); // null while bots are off, which hides every `bots.*`
 const { ownedMessageParams } = require('./messageIdentity.cjs');
 const { randomUUID } = require('node:crypto');
 const os = require('node:os');
@@ -21,6 +22,8 @@ const METHODS = require('./methods/index.cjs');
 const { placed, WaitingCards } = require('./phoneCards.cjs');
 const { CardUpdates, FollowedChats } = require('./cardUpdates.cjs');
 const { CLI_METHODS } = require('./cliMethods.cjs');
+const { PANEL_ONLY, PHONE_ONLY } = require('./audience.cjs');
+const { folderPicker } = require('./folders.cjs');
 
 /** What a phone reads when its answer did not fit in one frame. */
 const TOO_LARGE = 'That answer is too large to send to your phone.';
@@ -34,28 +37,6 @@ const EVENT_BYTES = 200_000;
 const REPLAYS = 1000;
 /** The panel: always allowed what a phone may not be. */
 const PANEL = Object.freeze({ kind: /** @type {const} */ ('panel') });
-/** Methods that only the panel makes (they act on the Mac's own windows and Chrome). */
-const PANEL_ONLY = new Set(['panel.browserSettings', 'chat.open', 'dictation.begin', 'dictation.end']);
-/** Methods that only a phone makes. */
-const PHONE_ONLY = new Set([
-  'chat.follow',
-  'chat.unfollow',
-  'device.unpair',
-  'diff.list',
-  'diff.read',
-  'file.read',
-  'mentions.list',
-  'mentions.start',
-  'push.settings.get',
-  'push.settings.set',
-  'steps.thumbnail',
-  'messages.image',
-  'surface.current',
-  ...HOST_METHODS,
-  'chats.rename',
-  'chat.sideChat',
-  'chats.archive',
-]);
 
 /**
  * @typedef {{ kind: 'panel' } | { kind: 'cli' } | { kind: 'phone', pairId: string, follows: Set<string> }} Client
@@ -90,6 +71,7 @@ class RemoteService {
    * @param {Policy} [o.policy]
    * @param {() => boolean} [o.momoAllowed] whether MoMo is allowed for the signed-in account (momo/access.cjs)
    * @param {() => object | null} [o.momo] MoMo's operations for phones (remote/momoOps.cjs), once main has made them
+   * @param {() => object | null} [o.bots] the bots for phones; by default what main's wiring set (molly/contract/phone.cjs)
    * @param {{ api: () => { view: () => Promise<unknown>, intent: (raw: unknown) => Promise<unknown>, hostCall?: (method: string, params: object) => Promise<unknown> } | null, flagOn: () => boolean, on: (fn: (payload: object) => void) => () => void } | null} [o.momoHome] MoMo's home for phones (app/homeChannel.cjs): its API once main has one, the `momo.home` flag (off: `momo.home.*` and the hello's `momoHome` are absent) and its changes
    * @param {(pairId: string) => boolean} [o.phoneAbsent] whether the relay says that pair's phone is not connected (no live stream is sent to it)
    * @param {() => any} [o.host] the user's remote machines for phones (app/hostPhone.cjs), once Host's IPC has made them
@@ -98,12 +80,14 @@ class RemoteService {
    * @param {() => string} [o.machineName] this computer's name as a phone shows it (machine.hello); the host name's first label by default
    * @param {string} [o.goneText] the message a read of a chat that is gone fails with (it replies with the code 'gone')
    * @param {() => number} [o.now]
+   * @param {{ on: () => boolean, home: () => string, own?: () => string[] }} [o.folders] whether a phone may browse this Mac's folders, where home is and which are MoPilot's own (remote/folders.cjs)
    */
   constructor({
     ops,
     policy = {},
     momoAllowed = () => false,
     momo = () => null,
+    bots = botsForPhones,
     momoHome = null,
     host = () => null,
     pushSettings = null,
@@ -112,12 +96,15 @@ class RemoteService {
     phoneAbsent = () => false,
     goneText = '',
     now = Date.now,
+    folders = folderPicker,
   }) {
+    this.folders = folders;
     this.goneText = goneText;
     this.ops = ops;
     this.policy = policy;
     this.momoAllowed = momoAllowed;
     this.momo = momo;
+    this.bots = bots;
     this.momoHome = momoHome;
     /** @type {(() => void) | null} */
     this.stopHome = null;
@@ -159,8 +146,8 @@ class RemoteService {
   permitted(/** @type {Client} */ client, /** @type {string} */ method) {
     // the command line: only its own list, MoMo's methods included (none is on it)
     if (client.kind === 'cli') return CLI_METHODS.has(method);
-    // MoMo's methods are a phone's: the panel never reaches MoMo
-    if (method.startsWith('momo.')) return client.kind === 'phone' && this.policy.allow?.(client.pairId, method) !== false;
+    // MoMo's and the bots' methods are a phone's: the panel never reaches them
+    if (/^(?:momo|bots)\./.test(method)) return client.kind === 'phone' && this.policy.allow?.(client.pairId, method) !== false;
     if (client.kind === 'panel') return !PHONE_ONLY.has(method);
     if (PANEL_ONLY.has(method)) return false;
     if (method === 'device.unpair' && !this.policy.onUnpair) return false;
@@ -187,17 +174,16 @@ class RemoteService {
     if (!this.paired(client)) throw new RemoteError('forbidden', 'This device is no longer paired.');
   }
 
+  /** Whether a method's family is offered now: MoMo's for an allowed account, its home with its flag, the bots while on. */
+  offered(/** @type {string} */ m) {
+    if (m.startsWith('momo.') && this.momoAllowed() !== true) return false;
+    if (m === 'folders.list' && !this.folders.on()) return false;
+    return (this.homeOffered() || !m.startsWith('momo.home.')) && (this.bots() !== null || !m.startsWith('bots.'));
+  }
   /** The methods the client may call, for machine.hello. */
   methodsFor(/** @type {Client} */ client) {
-    const momo = this.momoAllowed() === true;
     const host = this.hostAllowed();
-    return Object.keys(PARSERS).filter(
-      (m) =>
-        (momo || !m.startsWith('momo.')) &&
-        (this.homeOffered() || !m.startsWith('momo.home.')) &&
-        (host || !HOST_METHODS.includes(m)) &&
-        this.permitted(client, m),
-    );
+    return Object.keys(PARSERS).filter((m) => this.offered(m) && (host || !HOST_METHODS.includes(m)) && this.permitted(client, m));
   }
 
   /**
@@ -206,9 +192,7 @@ class RemoteService {
    */
   async call(client, method, params) {
     // an account MoMo isn't allowed for gets no momo.* at all, whatever the method: answered exactly as an unknown method, before the schema or the operations
-    const hidden =
-      typeof method === 'string' &&
-      ((method.startsWith('momo.') && this.momoAllowed() !== true) || (method.startsWith('momo.home.') && !this.homeOffered()));
+    const hidden = typeof method === 'string' && !this.offered(method);
     if (hidden || !knownMethod(method)) throw new SchemaError(`Unknown request: ${method}`);
     // an account without Host gets no machine: refused before the schema or the operations
     if (HOST_METHODS.includes(method) && !this.hostAllowed())

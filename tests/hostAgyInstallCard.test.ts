@@ -1,4 +1,4 @@
-// A machine that lacks Antigravity (agy) offers its one-click Install in the machine picker, as for any agent the Host installs itself (6024); one it cannot install has none.
+// A machine that lacks Antigravity (agy) offers its one-click Install in the machine picker when the person runs agy on This Mac, as for any agent the Host installs itself (6024); one it cannot install has none, and an agent the person does not run is left to Settings' Install an agent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -53,8 +53,9 @@ const { HostModelPicker } = await import('../src/components/composer/HostModelPi
 
 const rowOf = (label: string) => $$('.hp-row').find((r) => r.textContent?.includes(label))!;
 const withShell = (child: any) => h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, child);
-const setMachines = (installable: string[]) => {
-  state = { newChatHost: pick, chatConfig: {} };
+const AGY = { id: 'antigravity', label: 'Antigravity', state: 'admitted' };
+const setMachines = (installable: string[], basicHarnesses: object[] = [AGY]) => {
+  state = { newChatHost: pick, chatConfig: {}, basicHarnesses };
   machines = [
     {
       id: 'box',
@@ -89,6 +90,22 @@ test('a missing Antigravity the machine installs has Install on its row, and the
     await click($('button[aria-label="Select model"]'));
     await click($('button[aria-label="Select harness and model"]'));
     assert.equal($$('.hp-mini', rowOf('Antigravity')).length, 0);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('an agent the Host could install but the person does not run on This Mac is not listed in the menu', async () => {
+  setMachines(['antigravity', 'cline'], []);
+  machines[0].agents.push({ id: 'cline', label: 'Cline', state: 'missing', reason: 'Not installed on Box' });
+  const m = await mount(withShell(h(HostModelPicker, { threadId: 'c', hostId: 'box' })));
+  try {
+    await click($('button[aria-label="Select model"]'));
+    await click($('button[aria-label="Select harness and model"]'));
+    assert.deepEqual(
+      $$('.hp-row').map((r) => ['Claude Code', 'Antigravity', 'Cline'].find((l) => r.textContent?.includes(l))),
+      ['Claude Code'],
+    );
   } finally {
     await m.unmount();
   }

@@ -207,6 +207,8 @@ export interface ModelPick {
   id: string;
   label: string;
   efforts: string[];
+  /** the model's own default effort; null when the harness names none (Claude Code) */
+  defaultEffort?: string | null;
   /** a basic harness's own names for its thought levels; the others are named by effortLabel */
   effortNames?: Record<string, string>;
 }
@@ -241,7 +243,12 @@ const MODELS: Record<
     };
   },
   claude: (s) => {
-    const picks = s.claudeModels.map((m) => ({ id: m.id, label: m.label, efforts: m.efforts }));
+    const picks = s.claudeModels.map((m) => ({
+      id: m.id,
+      label: m.label,
+      efforts: m.efforts,
+      defaultEffort: m.defaultEffort ?? null,
+    }));
     const d = s.claudeModels.find((m) => m.isDefault) ?? s.claudeModels[0];
     return { picks, model: d?.id ?? '', effort: d?.defaultEffort ?? '' };
   },
@@ -255,7 +262,7 @@ const NO_MODELS = { picks: [] as ModelPick[], model: '', effort: '' };
  * catalog declares, starting on the values new chats on it start with (else the agent's own). The run sets them on
  * its session before the prompt (electron/harness/acp/initialConfig.cjs).
  */
-function basicModels(h: RunWith, s: ModelSources) {
+function basicModels(h: RunWith, s: ModelSources): { picks: ModelPick[]; model: string; effort: string } {
   const id = /^acp:(.+)$/.exec(h)?.[1] ?? '';
   const options = s.basics?.find((b) => b.id === id)?.catalog?.configOptions ?? [];
   const chosen = s.basicDefaults?.[id]?.config ?? {};

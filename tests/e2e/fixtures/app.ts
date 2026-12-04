@@ -217,6 +217,9 @@ async function launch(
   const codexHome = path.join(home, '.codex');
   const claudeHome = path.join(home, '.claude');
   for (const d of [home, userData, codexHome, claudeHome]) fs.mkdirSync(d, { recursive: true });
+  // a profile that already said yes to MoPilot's plugins in Codex, so only the spec about asking meets the question
+  fs.mkdirSync(path.join(home, '.mopilot', 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.mopilot', 'plugins', 'agent-consent.json'), '{"codex":"granted"}\n');
   seed?.files?.({ home, userData, codexHome, claudeHome });
   const log = path.join(dir, 'fake-codex.jsonl');
   const claudeLogFile = path.join(dir, 'fake-claude.jsonl');

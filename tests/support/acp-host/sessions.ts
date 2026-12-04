@@ -133,6 +133,8 @@ export function registerSessionsCases() {
     const cases: [any, any, RegExp | null, string][] = [
       [{ loadSession: true }, {}, null, 'session/load'],
       [{ sessionCapabilities: { resume: {} } }, {}, null, 'session/resume'],
+      // both offered: a harness is loaded, as before, unless its quirks prefer resume (antigravityChatJourney)
+      [{ loadSession: true, sessionCapabilities: { resume: {} } }, {}, null, 'session/load'],
       [
         { loadSession: true },
         {

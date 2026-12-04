@@ -87,6 +87,19 @@ test('the reported message: the file reads as a link with its @, opens in the ch
   await v.unmount();
 });
 
+test('a file named in Chinese (an HTML page) reads as a link too and opens beside the conversation', async () => {
+  answers['九州行程方案汇总.html'] = { path: '/repo/九州行程方案汇总.html', kind: 'file' };
+  const v = await render(message('@九州行程方案汇总.html 阅读一下当前的方案'));
+  await settle();
+  const link = v.$('.user-bubble a.bubble-file-link') as HTMLAnchorElement;
+  assert.ok(link, 'a link, not plain text');
+  assert.equal(link.textContent, '@九州行程方案汇总.html');
+  assert.deepEqual(asked, [['九州行程方案汇总.html', '/repo']]);
+  await settle(() => link.click());
+  assert.deepEqual(callsTo('open:openMessagePath'), [['九州行程方案汇总.html', '/repo', { line: undefined, endLine: undefined }, false]]);
+  await v.unmount();
+});
+
 test('a mention of nothing there stays text; a name or mail is never looked up', async () => {
   const v = await render(message('@gone.pdf and @john.doe at me@x.com'));
   await settle();

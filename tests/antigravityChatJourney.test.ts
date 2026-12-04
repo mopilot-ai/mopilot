@@ -86,6 +86,8 @@ function rig(t: any, o: { replay?: boolean } = {}) {
       if (o.replay) chunk(proc, p.sessionId, 'replayed old answer');
       return { models: MODELS, modes: MODES, configOptions: CONFIG };
     },
+    // agy serves both; resume reopens it with no replay (acp.cjs prefers it)
+    'session/resume': () => ({ models: MODELS, modes: MODES, configOptions: CONFIG }),
     'session/close': () => ({}),
     'session/prompt': async (p: any, proc: any) => {
       const said = text(p);
@@ -95,6 +97,10 @@ function rig(t: any, o: { replay?: boolean } = {}) {
         return new Promise((r) => (released = r));
       }
       chunk(proc, sid, 'par');
+      if (said.includes('ASK')) {
+        const q = { toolCallId: 'interaction_1', title: 'Proceed with this plan?', kind: 'other' };
+        answers.push((await proc.request('session/request_permission', { sessionId: sid, toolCall: q, options: OPTIONS })).result);
+      }
       if (said.includes('TOOLS')) {
         proc.notify('session/update', { sessionId: sid, update: { sessionUpdate: 'tool_call', ...OWN, status: 'pending' } });
         answers.push((await proc.request('session/request_permission', { sessionId: sid, toolCall: OWN, options: OPTIONS })).result);
@@ -224,6 +230,23 @@ test("in agy's auto mode (Full access) a request the agent still makes is allowe
   );
 });
 
+test("in agy's auto mode a question it asks as a permission (interaction_*) waits for the user's answer", async (t) => {
+  const r = rig(t);
+  const key = 'acp:antigravity:c-ask';
+  await r.host.ensure(key, { cwd: '/repo', chatId: 'c-ask' });
+  await r.host.setMode(key, 'auto');
+  const n = await r.turn(key, 'ASK please');
+  const ask = await r.card();
+  assert.equal(ask.toolCall.toolCallId, 'interaction_1');
+  assert.deepEqual(r.answers, [], 'nothing answered it for the user');
+  assert.equal(r.host.permission(ask.requestId, 'allow'), true);
+  assert.equal((await r.ended(n)).stopReason, 'end_turn');
+  assert.deepEqual(
+    r.answers.map((a: any) => a.outcome),
+    [{ outcome: 'selected', optionId: 'allow' }],
+  );
+});
+
 test('Stop mid-turn ends it cancelled, and the next message goes', async (t) => {
   const r = rig(t);
   const key = 'acp:antigravity:c2';
@@ -238,7 +261,7 @@ test('Stop mid-turn ends it cancelled, and the next message goes', async (t) => 
   assert.equal(r.host.chats.get(key).prompting, null);
 });
 
-test('reopening from history loads the native session and ignores its replay; closing closes the session', async (t) => {
+test('reopening from history resumes the native session (no replay to ignore); closing closes the session', async (t) => {
   const r = rig(t, { replay: true });
   const key = 'acp:antigravity:c3';
   const n = await r.turn(key, 'first');
@@ -247,12 +270,16 @@ test('reopening from history loads the native session and ignores its replay; cl
   assert.ok(r.sp.procs[0].received.some((m: any) => m.method === 'session/close' && m.params.sessionId === 'agy-1'));
   await r.items.drain();
   const again = await r.host.ensure(key, { cwd: '/repo' });
-  const loaded = r.sp.procs[1].received.find((m: any) => m.method === 'session/load');
+  assert.equal(
+    r.sp.procs[1].received.some((m: any) => m.method === 'session/load'),
+    false,
+  );
+  const loaded = r.sp.procs[1].received.find((m: any) => m.method === 'session/resume');
   assert.deepEqual([loaded.params.sessionId, loaded.params.cwd], ['agy-1', '/repo']);
   assert.equal(loaded.params.mcpServers.length, 1);
   assert.equal(again.sessionId, 'agy-1');
   assert.equal(again.state.modes.currentModeId, 'default');
-  // the replayed answer is the transcript's already: nothing was added by the load
+  // the replayed answer is the transcript's already: nothing was added by the reopen
   const rows = await r.items.readAsync(key);
   assert.equal(JSON.stringify(rows).includes('replayed old answer'), false);
   assert.equal(rows.filter((x: any) => x.t === 'session').length, 1);

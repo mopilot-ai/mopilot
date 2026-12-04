@@ -6,6 +6,8 @@ const os = require('node:os');
 const { noteIgnored } = require('../../ignored.cjs');
 const { recordedSettings } = require('../../harness/acp/settings.cjs');
 const { SignIns } = require('../../harness/acp/signin.cjs');
+const { createAdopter } = require('../../harness/acp/adopt.cjs');
+const { userError } = require('../../../shared/userError.mjs');
 const { codexRollouts } = require('../../harness/codexRollout.cjs');
 const { refreshTools } = require('../../platform/userTools.cjs');
 const { windowMethod, windowRequest } = require('../../harness/codexApi.cjs');
@@ -111,6 +113,18 @@ function register(ipcMain, deps) {
     live.acpOwnMcp.status(String(id), readOnly === true, typeof cwd === 'string' && cwd ? cwd : undefined),
   );
   ipcMain.handle('acp:recordedSettings', async (_e, key) => recordedSettings(await live.acpHost.items.readAsync(String(key))));
+  // chats started in a terminal agent's own CLI (opencode, Antigravity), listed and added to the sidebar with their messages
+  /** @type {ReturnType<typeof createAdopter> | null} */
+  let adopter = null;
+  const adopting = () => (adopter ??= createAdopter({ items: live.acpHost.items, chats: () => live.acpHost.list() }));
+  ipcMain.handle('acp:nativeList', (_e, harness) => adopting().list(String(harness)));
+  ipcMain.handle('acp:adopt', async (_e, harness, id) => {
+    try {
+      return { key: await adopting().adopt(String(harness), String(id)) };
+    } catch (e) {
+      return { error: userError(e) };
+    }
+  });
   ipcMain.handle('codex:watchRollout', (_e, threadId, file) => watchRollout(threadId, file));
   ipcMain.handle('codex:unwatchRollout', (_e, threadId) => unwatchRollout(threadId));
   // a thread's history from its rollout file, for while the app-server that reads it is down

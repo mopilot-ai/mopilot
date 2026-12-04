@@ -85,21 +85,23 @@ function promptingChat(host, agent, sessionId) {
  * @param {((line: string) => { sessionId?: string | null, text: string } | null) | undefined} parse the quirk's reader
  */
 function watchProviderErrors(host, agent, parse) {
+  const report = (/** @type {{ sessionId?: string | null, text: string } | null} */ found) => {
+    if (!found || typeof found.text !== 'string') return;
+    const text = found.text.trim();
+    if (!text) return;
+    const chat = promptingChat(host, agent, found.sessionId ?? null);
+    // a prompt already stopped is ending: what its harness still logs is not shown or charged
+    if (!chat || chat.prompting.cancelled) return;
+    chat.prompting.providerError = text;
+    host.emitEvent({ key: chat.key, kind: 'providerError', turnId: chat.prompting.turnId, error: text });
+    watchLimit(host, chat, chat.prompting, text);
+  };
+  // an agent that is told of a provider's failure says so itself (opencode's own server, harness/opencode/native)
+  agent.on('providerError', report);
   if (typeof parse !== 'function') return;
   agent.on(
     'stderr',
-    lineReader((line) => {
-      const found = parse(line);
-      if (!found || typeof found.text !== 'string') return;
-      const text = found.text.trim();
-      if (!text) return;
-      const chat = promptingChat(host, agent, found.sessionId ?? null);
-      // a prompt already stopped is ending: what its harness still logs is not shown or charged
-      if (!chat || chat.prompting.cancelled) return;
-      chat.prompting.providerError = text;
-      host.emitEvent({ key: chat.key, kind: 'providerError', turnId: chat.prompting.turnId, error: text });
-      watchLimit(host, chat, chat.prompting, text);
-    }),
+    lineReader((line) => report(parse(line))),
   );
 }
 

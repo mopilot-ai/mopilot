@@ -79,6 +79,8 @@ export function createPhoneHosts({
   const up = new Map();
   /** One live session at a time per machine. @type {Map<string, ReturnType<typeof createPhoneHost>>} */
   const sessions = new Map();
+  /** The machines whose last failed read was on a session already open: it says nothing of what a new connect would hear. @type {Set<string>} */
+  const unproven = new Set();
   /** The idempotency key of a tap, kept until the Host answered so a retry is the same request. @type {Map<string, string>} */
   const keys = new Map();
   /** A set-up that was given up on while it ran. @type {Map<string, number>} */
@@ -169,13 +171,48 @@ export function createPhoneHosts({
 
   /** The machine's session, open: the lane first, then the session on it. @param {string} machineId */
   async function opened(machineId) {
-    const s = await sessionFor(machineId);
+    const h = hosts[machineId];
+    if (h?.removed) {
+      await removedByHost(machineId, h);
+      throw Object.assign(new Error('That machine removed this phone.'), { code: 'unknown_client', details: { linkRemoved: true } });
+    }
+    let s = await sessionFor(machineId);
+    // a stream the Host cut leaves its session up with nothing on it: the session goes (the chats followed through it hear), and a new one is made
+    if (s.state === 'open' && s.lost) {
+      s.close('The Host closed the connection.');
+      s = await sessionFor(machineId);
+    }
     if (s.state !== 'open') {
       const l = theLane();
       if (!l.connected()) await l.connect();
-      await s.connect();
+      try {
+        await s.connect();
+      } catch (error) {
+        if (/** @type {any} */ (error)?.details?.linkRemoved === true) await removedByHost(machineId, h);
+        throw error;
+      }
     }
     return s;
+  }
+
+  /**
+   * The Host removed this phone (its relay link answers only that, #5750): no repair brings it back, and the record says so from here on, so
+   * an app killed midway or a relay answer that was lost still knows. The relay pair is this phone's, so it gives it back and then gives
+   * direct access up as the person's own Remove does; a relay that does not take it is asked again at the next read.
+   * @param {string} machineId @param {any} h the enrollment the Host answered on
+   */
+  async function removedByHost(machineId, h) {
+    if (hosts[machineId]?.hostId !== h.hostId) return;
+    const marked = { ...hosts[machineId], removed: true };
+    hosts = { ...hosts, [machineId]: marked };
+    // a repair on its way is given up
+    epochs.set(machineId, (epochs.get(machineId) ?? 0) + 1);
+    setup.delete(machineId);
+    await vault.putHost(machineId, marked);
+    const l = theLane();
+    if (!l.connected()) await l.connect();
+    if (!(await tried(() => l.request({ t: 'host.revoke', host: h.hostId })))) return;
+    if (hosts[machineId]?.hostId === h.hostId) await api.forget(machineId);
   }
 
   /**
@@ -211,6 +248,8 @@ export function createPhoneHosts({
   async function readHost(machineId) {
     const h = hosts[machineId];
     if (!h) return false;
+    const before = sessions.get(machineId);
+    const wasOpen = before?.state === 'open' && !before.lost;
     try {
       const s = await opened(machineId);
       up.set(machineId, true);
@@ -226,6 +265,8 @@ export function createPhoneHosts({
     } catch {
       sessions.get(machineId)?.close('The Host could not be read.');
       up.set(machineId, false);
+      if (wasOpen) unproven.add(machineId);
+      else unproven.delete(machineId);
       if (!downSince.has(machineId)) downSince.set(machineId, timers.now());
       changed();
       // a Host that stays down while the Mac reaches the machine has lost its side of the link: the phone enrols it again by itself
@@ -271,6 +312,8 @@ export function createPhoneHosts({
     async heal(machineId) {
       const since = downSince.get(machineId);
       if (!hosts[machineId] || up.get(machineId) !== false || since === undefined || !macUp.has(machineId)) return false;
+      // only a new connect can say the Host lost the enrollment rather than removed this phone
+      if (unproven.has(machineId) || hosts[machineId].removed) return false;
       const now = timers.now();
       if (now - since < HEAL_AFTER_MS || setup.get(machineId) === 'working') return false;
       const last = healed.get(machineId);
@@ -326,6 +369,7 @@ export function createPhoneHosts({
         sessions.get(machineId)?.close('Direct access was set up again.');
         up.delete(machineId);
         downSince.delete(machineId);
+        unproven.delete(machineId);
         agents.delete(machineId);
         if (previous && previous.hostId !== hosts[machineId]?.hostId)
           await tried(() => l.request({ t: 'host.revoke', host: previous.hostId }));

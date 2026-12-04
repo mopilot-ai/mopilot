@@ -56,8 +56,8 @@ test('permissions menu and model picker on a Claude chat; model defaults', async
 
   // Model changes automatically become defaults, with no separate scope action.
   await modelButton(page).click();
-  await expect(page.locator('.effort-model')).toContainText('Claude Code');
-  await expect(page.locator('.effort-model')).toContainText('Fake Sonnet');
+  await expect(page.locator('.effort-model-text')).toContainText('Claude Code');
+  await expect(page.locator('.effort-model-text')).toContainText('Fake Sonnet');
   await expect(page.getByRole('button', { name: 'Make default for new chats' })).toHaveCount(0);
 });
 
@@ -73,13 +73,16 @@ test('harness list: moving from Codex onto Auto or Manage harnesses closes the C
   await codexRow.hover();
   await expect(codexFlyout).toBeVisible();
   await expect(codexRow).toHaveAttribute('aria-expanded', 'true');
-  // the cross-harness row and the harness's own model row never share a name, and neither has a description
-  await expect(list.locator('.menu-item', { hasText: /^Auto$/ })).toHaveCount(1);
+  // the cross-harness row and the harness's own model row never share a name; only the cross-harness one says it picks
+  // the harness, so it reads apart from each harness's own Auto model
+  const autoRow = list.locator('.menu-item').filter({ has: page.locator('.menu-title', { hasText: /^Auto$/ }) });
+  await expect(autoRow).toHaveCount(1);
+  await expect(autoRow.locator('.menu-desc')).toHaveText('Picks the harness for each message');
   await expect(codexFlyout.getByRole('menuitemradio', { name: /^Auto model$/ })).toBeVisible();
-  await expect(page.locator('.menu-desc', { hasText: /^Picks / })).toHaveCount(0);
+  await expect(codexFlyout.locator('.menu-desc', { hasText: /^Picks / })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('picker-auto-rows.png') });
 
-  await list.locator('.menu-item', { hasText: /^Auto$/ }).hover();
+  await autoRow.hover();
   await expect(codexFlyout).toHaveCount(0);
   await expect(codexRow).toHaveAttribute('aria-expanded', 'false');
   await expect(codexRow).not.toHaveClass(/\bopen\b/);

@@ -1,6 +1,6 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { window } from './support/dom.ts';
+import { window } from './support/dom-flags-off.ts';
 import { sessionToken } from '../src/lib/sessionMentions.ts';
 import { tabToken } from '../shared/tabMentions.mjs';
 import type { Attachment } from '../src/store/types.ts';

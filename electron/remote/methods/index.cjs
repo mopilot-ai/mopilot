@@ -12,8 +12,10 @@ module.exports = {
   ...require('./frames.cjs'),
   ...require('./momo.cjs'),
   ...require('./momoChannels.cjs'),
+  ...require('./bots.cjs'),
   ...require('./push.cjs'),
   ...require('./steps.cjs'),
   ...require('./host.cjs'),
   ...require('./chatsManage.cjs'),
+  ...require('./folders.cjs'),
 };

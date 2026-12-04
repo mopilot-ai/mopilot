@@ -1,0 +1,202 @@
+// The Bots page: the first bot card, one bot's header and tabs, an item's Needs-you answer, and a failed store with its fresh-start action.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import './support/dom.ts';
+import { createElement as h } from 'react';
+import { render, click, byText, type, flush } from './support/shell-chrome-kit.ts';
+import { useFakeNative } from './support/ports/native.ts';
+import type { MollyBot, MollyState } from '../shared/model/molly';
+
+const navigations: any[] = [];
+const toasts: any[] = [];
+mock.module('../src/lib/flags.ts', {
+  namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex', 'claude'] },
+});
+mock.module('../src/session/open.ts', { namedExports: { openLink: () => undefined } });
+mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
+mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
+const storeState: any = { route: { name: 'home' } };
+mock.module('../src/store/core.ts', {
+  namedExports: { toast: (...args: any[]) => toasts.push(args), useStore: (sel: (s: any) => unknown) => sel(storeState) },
+});
+mock.module('../src/components/thread/ThreadView.tsx', {
+  namedExports: { ThreadView: ({ threadId }: any) => h('div', { 'data-chat': threadId }, `chat ${threadId}`) },
+});
+
+function bot(patch: Partial<MollyBot> = {}): MollyBot {
+  return {
+    id: 'b1',
+    name: 'Molly',
+    slug: 'molly',
+    purpose: 'Your coding work, delegated.',
+    harness: 'codex',
+    model: null,
+    effort: null,
+    permission: 'default',
+    paused: false,
+    settings: {
+      lookAround: { on: false, everyHours: 4, from: 8, to: 20, weekdaysOnly: true, focus: '' },
+      tidyUp: { on: true, hour: 3 },
+      asks: { mode: 'off', github: [], linear: [], slack: [], fullAccess: false },
+      events: [],
+      tools: [],
+    },
+    createdAt: 1,
+    updatedAt: 1,
+    home: '/tmp/molly',
+    folder: 'molly',
+    soul: '# Molly\n\nFinds bugs.',
+    soulDescription: 'Finds bugs.',
+    memoryLines: 2,
+    memoryOmitted: 0,
+    memoryFacts: [{ line: '- ', date: '2026-12-01', text: 'Likes tests' }],
+    counts: { needs_you: 0, working: 0, waiting: 0, planned: 0, done: 0, canceled: 0 },
+    items: [],
+    closed: [],
+    chats: [],
+    activity: [],
+    suggestions: [],
+    waits: [],
+    memoryHistory: [],
+    runs: [],
+    asks: [],
+    ...patch,
+  };
+}
+
+const item: MollyBot['items'][number] = {
+  uid: 'i1',
+  number: 1,
+  botId: 'b1',
+  chatId: 'c1',
+  source: 'chat',
+  title: 'Fix it',
+  description: 'The thing',
+  doneMeans: 'green',
+  status: 'needs_you',
+  ask: { text: 'Which way?', options: ['Left', 'Right'], recommended: 0 },
+  closeNote: null,
+  version: 2,
+  lastEventId: 1,
+  lastActivityAt: 2,
+  snoozedUntil: null,
+  createdAt: 1,
+  updatedAt: 2,
+  closedAt: null,
+  events: [{ id: 1, kind: 'comment', actor: 'bot', data: { text: 'Ready to pick' }, at: 2 }],
+  links: [{ kind: 'session', ref: 'w1', at: 2 }],
+};
+
+const { BotsRoute } = await import('../src/components/bots/BotsRoute.tsx');
+const { BotsSection } = await import('../src/components/bots/BotsSection.tsx');
+const { refreshMolly } = await import('../src/components/bots/useMolly.ts');
+
+test('an empty store offers the first bot, and creating it opens that bot', async (t) => {
+  let state: MollyState = { ok: true, dir: '/tmp', bots: [] };
+  const native = useFakeNative(t, {
+    molly: {
+      state: async () => state,
+      create: async (input: any) => {
+        state = { ok: true, dir: '/tmp', bots: [bot({ name: input.name })] };
+        return state.bots[0];
+      },
+      onChanged: () => () => undefined,
+    },
+  });
+  await refreshMolly();
+  const view = await render(h(BotsRoute, { route: { name: 'bots' } }));
+  assert.match(view.host.textContent ?? '', /Meet your first bot/);
+  const name = view.host.querySelector<HTMLInputElement>('#first-bot-name')!;
+  await type(name, '');
+  assert.match(view.host.textContent ?? '', /Create the bot/);
+  await type(name, 'Scout');
+  await type(view.host.querySelector('#first-bot-purpose'), 'Find bugs');
+  await click(byText(view.host, 'Create Scout'));
+  assert.deepEqual(native.callsTo('molly.create')[0][0], { name: 'Scout', purpose: 'Find bugs' });
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1' });
+  await view.unmount();
+});
+
+test('one bot shows its items, answers a Needs-you question and opens a worker chat', async (t) => {
+  const state: MollyState = {
+    ok: true,
+    dir: '/tmp',
+    bots: [
+      bot({
+        items: [item],
+        counts: { ...bot().counts, needs_you: 1 },
+        chats: [{ chatId: 'w1', role: 'worker', item: 1, at: 2, kind: 'codex' }],
+      }),
+    ],
+  };
+  const native = useFakeNative(t, {
+    molly: {
+      state: async () => state,
+      itemUpdate: async () => item,
+      itemClose: async () => item,
+      itemAdd: async () => item,
+      onChanged: () => () => undefined,
+    },
+  });
+  await refreshMolly();
+  const view = await render(h(BotsRoute, { route: { name: 'bots' } }));
+  assert.match(view.host.textContent ?? '', /Molly/);
+  assert.match(view.host.textContent ?? '', /Fix it/);
+  assert.match(view.host.textContent ?? '', /Which way\?/);
+  await click(byText(view.host, 'Left'));
+  const answer = native.callsTo('molly.itemUpdate')[0];
+  assert.deepEqual(answer.slice(0, 2), ['b1', 1]);
+  assert.equal((answer[2] as any).status, 'working');
+  assert.match((answer[2] as any).comment, /Owner chose: Left/);
+  await click(byText(view.host, 'Open worker'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' });
+  await view.unmount();
+  const settings = await render(h(BotsRoute, { route: { name: 'bots', tab: 'settings' } }));
+  await click(byText(settings.host, 'Delete Molly'));
+  await click(byText(settings.host, 'Delete Molly'));
+  assert.equal(native.callsTo('molly.remove').length, 1);
+  await settings.unmount();
+});
+
+test('a damaged store tells the person and offers a fresh database', async (t) => {
+  const state: MollyState = { ok: false, error: { code: 'damaged', message: 'the database could not be read' } };
+  const native = useFakeNative(t, { molly: { state: async () => state, acknowledge: async () => true, onChanged: () => () => undefined } });
+  await refreshMolly();
+  const view = await render(h(BotsRoute, { route: { name: 'bots' } }));
+  assert.match(view.host.textContent ?? '', /could not open/);
+  assert.match(view.host.textContent ?? '', /could not be read/);
+  await click(byText(view.host, 'Start a new database'));
+  await flush();
+  assert.equal(native.callsTo('molly.acknowledge').length, 1);
+  await view.unmount();
+});
+
+test('the sidebar section lists the bots and their chats under the selected one', async (t) => {
+  const state: MollyState = {
+    ok: true,
+    dir: '/tmp',
+    bots: [
+      bot({
+        counts: { ...bot().counts, needs_you: 2 },
+        chats: [
+          { chatId: 'c1', role: 'home', item: null, at: 1, kind: 'codex' },
+          { chatId: 'w1', role: 'worker', item: 3, at: 2, kind: 'codex' },
+        ],
+      }),
+    ],
+  };
+  useFakeNative(t, { molly: { state: async () => state, onChanged: () => () => undefined } });
+  await refreshMolly();
+  storeState.route = { name: 'bots', botId: 'b1', tab: 'home' };
+  const view = await render(h(BotsSection));
+  assert.match(view.host.textContent ?? '', /Bots/);
+  assert.match(view.host.textContent ?? '', /Molly/);
+  assert.match(view.host.textContent ?? '', /Home Chat/);
+  assert.match(view.host.textContent ?? '', /Worker #3/);
+  await click(byText(view.host, 'Molly'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'home' });
+  await click(byText(view.host, 'Worker #3'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' });
+  await view.unmount();
+  storeState.route = { name: 'home' };
+});

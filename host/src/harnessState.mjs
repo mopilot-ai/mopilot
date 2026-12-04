@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { acpKeyed } from '../../shared/host/credentials.mjs';
+import { boundedModes, boundedOptions } from './chatAcpState.mjs';
 
 const require = createRequire(import.meta.url);
 const { parseClaudeStatus } = require('../../electron/harness/claude/status.cjs');
@@ -189,7 +190,7 @@ export function acpAccountRecord(id, env, quirksOf = (x) => harnessQuirks.quirks
  * Claude Code, Codex and the ACP agents that sign in with an env key say they take a key and an organization lease the app lends (`takesKey`, `takesOrg`); with a key lent they can run signed out here too (./credentialLease.mjs).
  * @template {{ id: string, detected: boolean, signedIn: boolean }} H
  * @param {H} h
- * @param {{ codex: { models: () => Promise<unknown[]> }, sessions: { modelsOf: (id: string) => unknown, loginsOf?: (id: string) => object[], loginRefusedOf?: (id: string) => boolean, settlingOf?: (id: string) => boolean }, leases: { has: (harness: string) => boolean }, env?: NodeJS.ProcessEnv, credentials?: { stateOf: (harness: string, signedIn: boolean) => { sources: { own: boolean, key: boolean, org: boolean }, using: 'own' | 'key' | 'org' } } | null }} o
+ * @param {{ codex: { models: () => Promise<unknown[]> }, sessions: { modelsOf: (id: string) => unknown, acpOf?: (id: string) => { modes?: any, configOptions?: any } | null, permissionAnchorsOf?: (id: string) => string[], loginsOf?: (id: string) => object[], loginRefusedOf?: (id: string) => boolean, settlingOf?: (id: string) => boolean }, leases: { has: (harness: string) => boolean }, env?: NodeJS.ProcessEnv, credentials?: { stateOf: (harness: string, signedIn: boolean) => { sources: { own: boolean, key: boolean, org: boolean }, using: 'own' | 'key' | 'org' } } | null }} o
  */
 export async function reportedHarness(h, { codex, sessions, leases, credentials, env = process.env }) {
   const reported = await reportedModels(h, { codex, sessions, leases });
@@ -217,7 +218,18 @@ export async function reportedHarness(h, { codex, sessions, leases, credentials,
   };
 }
 
-/** @template {{ id: string, detected: boolean, signedIn: boolean }} H @param {H} h @param {{ codex: { models: () => Promise<unknown[]> }, sessions: { modelsOf: (id: string) => unknown }, leases: { has: (harness: string) => boolean } }} o */
+/** The advertised modes and settings a row carries, bounded: null when the agent advertised none. @param {{ modes?: unknown, configOptions?: unknown } | null | undefined} a @returns {{ modes?: object, configOptions?: object[] } | null} */
+function acpAdvertised(a) {
+  const modes = boundedModes(a?.modes);
+  const configOptions = boundedOptions(a?.configOptions);
+  return modes || configOptions ? { ...(modes ? { modes } : {}), ...(configOptions ? { configOptions } : {}) } : null;
+}
+
+/** Whether the agent has a plan mode that is a mode of its own (not a setting): the one `chat.permit plan` sets. @param {any} modes as `boundedModes` keeps them: never without a list */
+const planModeOf = (modes) =>
+  modes.availableModes.some((/** @type {{ id?: unknown }} */ m) => typeof m.id === 'string' && /^plan$/i.test(m.id));
+
+/** @template {{ id: string, detected: boolean, signedIn: boolean }} H @param {H} h @param {{ codex: { models: () => Promise<unknown[]> }, sessions: { modelsOf: (id: string) => unknown, acpOf?: (id: string) => { modes?: any, configOptions?: any } | null, permissionAnchorsOf?: (id: string) => string[] }, leases: { has: (harness: string) => boolean } }} o */
 async function reportedModels(h, { codex, sessions, leases }) {
   if (h.id === 'codex')
     return {
@@ -229,12 +241,20 @@ async function reportedModels(h, { codex, sessions, leases }) {
       ...(h.detected && (h.signedIn || leases.has('codex')) ? { models: await codex.models() } : {}),
     };
   // an ACP agent that runs on a key in its env (Gemini, Grok, dsh) takes the user's key too
-  if (h.id !== 'claude')
+  if (h.id !== 'claude') {
+    const acp = h.detected ? acpAdvertised(sessions.acpOf?.(h.id)) : null;
+    // the permission anchors its own modes map onto: a client offers only those, and `chat.permit` translates them on this Host
+    const permissions = sessions.permissionAnchorsOf?.(h.id) ?? [];
     return {
       ...h,
       ...(acpKeyed(h.id) ? { takesKey: true } : {}),
+      // the agent's own modes and settings as it last advertised them, raw (feature `acpModes`); Plan is offered when it has a plan mode `chat.permit` can enter
+      ...(acp ? { acp } : {}),
+      ...(acp?.modes && planModeOf(acp.modes) ? { planMode: true } : {}),
       ...(h.detected && (h.signedIn || leases.has(h.id)) ? { models: sessions.modelsOf(h.id) } : {}),
+      ...(permissions.length ? { permissions } : {}),
     };
+  }
   return {
     ...h,
     takesKey: true,

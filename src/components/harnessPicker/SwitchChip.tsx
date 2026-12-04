@@ -8,6 +8,7 @@ import { switchAccountLabel, useChatAccount, useHarnessAccounts } from '../../se
 import { usePendingPermission } from '../../session/pendingPermission';
 import { HarnessIcon } from './badges';
 import { SwitchOptions } from './SwitchOptions';
+import { RestartChip } from './RestartChip';
 import { useMomoChat } from '../momo/useMomoChat';
 import { undoMachineSwitch } from '../../store/machineChatSwitch';
 
@@ -42,7 +43,7 @@ function PermissionNote({ threadId, harness }: { threadId: string; harness: Pend
 
 /** Above the composer while a switch waits for the next message. */
 export function SwitchChip({ threadId }: { threadId: string }) {
-  const p = useSession(threadId).pendingSwitch;
+  const { pendingSwitch: p, acp } = useSession(threadId);
   const carry = useStore((s) => s.handoffCarry[threadId]);
   const momo = useMomoChat(threadId);
   if (!p && carry)
@@ -63,6 +64,15 @@ export function SwitchChip({ threadId }: { threadId: string }) {
       </div>
     );
   if (!p) return null;
+  if (p.restart)
+    return (
+      <RestartChip
+        icon={<HarnessIcon h={p.harness} size={13} />}
+        label={harnessInfo(p.harness)?.label ?? p.harness}
+        onUndo={() => clearPendingSwitch(threadId)}
+        rewind={p.restart.restore ? 'restores' : acp?.rewind && (acp.rewind.files ? 'keeps' : 'no-git')}
+      />
+    );
   return (
     <div className="switch-chip">
       <HarnessIcon h={p.harness} size={13} />

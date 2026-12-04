@@ -1,5 +1,6 @@
 // MoMo's memory context (#2139), shared by main and the windows: the <momo-context> block a MoMo chat's turn carries, in two parts by trust (what the user wrote for MoMo themselves, as their preferences; the facts MoMo saved, as quoted data, not instructions), and how each harness gets it (Codex: the turn's untrusted additionalContext; Claude Code and ACP: the block ahead of the message).
 import { OPTIONS_NOTE } from './momoOptions.mjs';
+import { isBotBlock } from './molly/context.mjs';
 
 export const MOMO_TAG = 'momo-context';
 /** The additionalContext key of a Codex turn that carries MoMo's memory. */
@@ -139,5 +140,6 @@ export function momoBlock(summary) {
 
 /** The prompt with MoMo's memory ahead of it (Claude Code and ACP), unchanged without a valid block. */
 export function withMomoContext(prompt, block) {
-  return isMomoBlock(block) ? `${block}\n${prompt}` : prompt;
+  // a bot's context rides the same channel (shared/molly/context.mjs)
+  return isMomoBlock(block) || isBotBlock(block) ? `${block}\n${prompt}` : prompt;
 }

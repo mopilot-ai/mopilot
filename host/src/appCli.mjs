@@ -35,10 +35,10 @@ export const SPECS = {
   },
   'chat send': {
     command: 'chat.send',
-    summary: 'mopilot chat send <chat> [--model m] [--effort e] <message>',
+    summary: 'mopilot chat send <chat> [--model m] [--effort e] [--wait] <message>',
     positional: ['chat'],
     rest: 'text',
-    options: { model: 'string', effort: 'string' },
+    options: { model: 'string', effort: 'string', wait: 'bool' },
   },
   'chat stop': { command: 'chat.stop', summary: 'mopilot chat stop <chat>', positional: ['chat'] },
   'chat archive': {
@@ -84,6 +84,30 @@ export const SPECS = {
 
 const GLOBAL = { json: 'bool', timeout: 'int', help: 'bool' };
 
+/** How long `chat send --wait` waits unless `--timeout` says otherwise (0: no limit). */
+export const WAIT_SECONDS = 30 * 60;
+/**
+ * `chat send --wait` tells a script where its message got to, in codes of its own beside the general ones (0 completed,
+ * 1 failed, stopped or cut off). 20: MoPilot never took the message, so sending it again is safe. 21: MoPilot has it and
+ * how it ends is not known, one still queued or not started among these, since it can still run. 22: the turn ended with
+ * a card waiting for the user.
+ */
+export const WAIT_EXIT = Object.freeze({
+  nothingTaken: 20,
+  outcomeUnknown: 21,
+  awaitingApproval: 22,
+});
+/** The exit code of each error the app's wait answers with (electron/cli/wait.cjs); any other keeps the general one. */
+const WAIT_OUTCOMES = /** @type {Record<string, number>} */ ({
+  still_queued: WAIT_EXIT.outcomeUnknown,
+  not_started: WAIT_EXIT.outcomeUnknown,
+  joined_turn: WAIT_EXIT.outcomeUnknown,
+  turn_shared: WAIT_EXIT.outcomeUnknown,
+  awaiting_approval: WAIT_EXIT.awaitingApproval,
+});
+/** What is said when a wait loses the app after the message was handed to it. */
+const SENT = "The message was sent; the turn may still be running. Don't resend.";
+
 export const HELP = [
   'mopilot: drive the running MoPilot app.',
   '',
@@ -92,6 +116,8 @@ export const HELP = [
   'Every command takes --json (one JSON object on stdout) and --timeout <seconds>.',
   'Commands that run for a chat take --chat <id> (or MOPILOT_CHAT); `mopilot chat list` shows the ids.',
   'Exit codes: 0 done, 1 the command failed, 2 usage, 3 MoPilot is not running, 4 refused.',
+  'chat send --wait waits 30 minutes unless --timeout says otherwise (0: no limit), and exits 0 completed, 1 failed,',
+  'stopped or cut off, 20 not taken (safe to send again), 21 taken with the outcome unknown, 22 waiting for your approval.',
   '',
 ].join('\n');
 
@@ -215,9 +241,11 @@ export function pidAlive(/** @type {number} */ pid) {
 /**
  * Sends one command to the app and resolves with its result; rejects with a CliFailure.
  * @param {{ address: string, token: string }} endpoint @param {string} command @param {Record<string, unknown>} args
- * @param {{ connect?: typeof net.connect, timeoutMs?: number | null }} [o]
+ * @param {{ connect?: typeof net.connect, timeoutMs?: number | null, wait?: boolean }} [o] `wait`: the command waits for a
+ * turn, so losing the app once it holds the command leaves the outcome unknown (exit 21), and a time that runs out before
+ * that took nothing (exit 20)
  */
-export function request(endpoint, command, args, { connect = net.connect, timeoutMs = null } = {}) {
+export function request(endpoint, command, args, { connect = net.connect, timeoutMs = null, wait = false } = {}) {
   return new Promise((resolve, reject) => {
     const socket = connect(endpoint.address);
     // a character split across two reads is joined, never replaced
@@ -236,16 +264,28 @@ export function request(endpoint, command, args, { connect = net.connect, timeou
     };
     const fail = (/** @type {number} */ exit, /** @type {string} */ code, /** @type {string} */ message) =>
       finish(() => reject(new CliFailure(exit, code, message)));
-    if (timeoutMs) timer = setTimeout(() => fail(EXIT.failed, 'timeout', 'MoPilot did not answer in time.'), timeoutMs);
+    /** The command line lost the app (not an answer of its own): once a waiting command is handed over, it may be running. */
+    const lost = (/** @type {number} */ exit, /** @type {string} */ code, /** @type {string} */ message) =>
+      wait && welcomed ? fail(WAIT_EXIT.outcomeUnknown, code, SENT) : fail(exit, code, message);
+    if (timeoutMs)
+      timer = setTimeout(
+        () =>
+          lost(
+            wait ? WAIT_EXIT.nothingTaken : EXIT.failed,
+            'timeout',
+            wait ? 'MoPilot did not answer in time. Nothing was sent.' : 'MoPilot did not answer in time.',
+          ),
+        timeoutMs,
+      );
     socket.on('connect', () => {
       socket.write(`${JSON.stringify({ type: 'hello', token: endpoint.token, version: PROTOCOL })}\n`);
     });
     socket.on('error', (/** @type {NodeJS.ErrnoException} */ error) =>
       ['ENOENT', 'ECONNREFUSED', 'EPIPE'].includes(String(error.code))
-        ? fail(EXIT.notRunning, 'not_running', NOT_RUNNING)
-        : fail(EXIT.failed, 'failed', error.message),
+        ? lost(EXIT.notRunning, 'not_running', NOT_RUNNING)
+        : lost(EXIT.failed, 'failed', error.message),
     );
-    socket.on('close', () => fail(EXIT.failed, 'closed', 'MoPilot closed the connection before it answered.'));
+    socket.on('close', () => lost(EXIT.failed, 'closed', 'MoPilot closed the connection before it answered.'));
     socket.on('data', (/** @type {string | Buffer} */ chunk) => {
       buffered += String(chunk);
       for (let i = buffered.indexOf('\n'); i !== -1; i = buffered.indexOf('\n')) {
@@ -256,7 +296,7 @@ export function request(endpoint, command, args, { connect = net.connect, timeou
         try {
           m = JSON.parse(line);
         } catch {
-          return fail(EXIT.failed, 'bad_reply', 'MoPilot sent an answer this command could not read.');
+          return lost(EXIT.failed, 'bad_reply', 'MoPilot sent an answer this command could not read.');
         }
         if (m.type === 'error') {
           const refused = m.error?.code === 'unauthorized' || m.error?.code === 'version';
@@ -281,6 +321,8 @@ export function humanText(/** @type {string} */ command, /** @type {any} */ resu
     const rows = result.chats.map((/** @type {any} */ c) => `${c.id}\t${c.state ?? ''}\t${c.title ?? ''}`);
     return [...rows, ...(result.more ? ['(more: use --offset)'] : [])].join('\n');
   }
+  // --wait: the reply is what was asked for
+  if (command === 'chat.send' && typeof result?.reply === 'string') return result.reply;
   if (typeof result === 'string') return result;
   return JSON.stringify(result, null, 2);
 }
@@ -311,9 +353,14 @@ export async function main({ argv, env, stdout, stderr, stdin = process.stdin, s
     return EXIT.ok;
   }
   const { command, args, json, timeout } = parsed;
+  const waits = command === 'chat.send' && args.wait === true;
   try {
     if (parsed.stdin) args[parsed.stdin] = (await readAll(stdin)).replace(/\n$/, '');
-    const result = await send(endpoint(endpointFile(env)), command, args, { timeoutMs: timeout ? timeout * 1000 : null });
+    const seconds = timeout ?? (waits ? WAIT_SECONDS : null);
+    const result = await send(endpoint(endpointFile(env)), command, args, {
+      timeoutMs: seconds ? seconds * 1000 : null,
+      ...(waits && { wait: true }),
+    });
     stdout.write(`${json ? JSON.stringify({ ok: true, result }) : humanText(command, result)}\n`);
     return EXIT.ok;
   } catch (error) {
@@ -321,6 +368,6 @@ export async function main({ argv, env, stdout, stderr, stdin = process.stdin, s
       error instanceof CliFailure ? error : new CliFailure(EXIT.failed, 'failed', String(/** @type {any} */ (error)?.message ?? error));
     if (json) stdout.write(`${JSON.stringify({ ok: false, error: { code: f.code, message: f.message } })}\n`);
     else stderr.write(`mopilot: ${f.message}\n`);
-    return f.exit;
+    return (waits && WAIT_OUTCOMES[f.code]) || f.exit;
   }
 }

@@ -184,9 +184,8 @@ test('a connection that is online before any computer is selected still draws th
   await none.done();
 });
 
-test('New session is offered with media only, and the computer’s card opens Settings', async () => {
+test('the computer’s card opens Settings, and New session opens the sheet', async () => {
   const bare = await mount();
-  assert.equal(bare.host.querySelector('button[aria-label="New session"]'), null);
   await click('Studio Mac');
   assert.match(bare.text(), /DanaMoPilot account/);
   await bare.done();
@@ -252,7 +251,7 @@ test('a waiting row opens its quick review, then its chat; New session waits whi
   await click('Swipe back');
   assert.equal(v.host.querySelector('button[aria-label="Refreshing"]'), null, 'another action holding the screen is not a refresh');
   const disabled = (label: string) => (v.host.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement).disabled;
-  assert.equal(disabled('New session'), true);
+  assert.equal(disabled('New session'), false, 'the pill is never a dead tap');
   await act(async () => release());
   await flush();
   assert.ok(v.host.querySelector('button[aria-label="Pull to refresh"]'));

@@ -10,8 +10,8 @@ Sending uses the current typed capability binding through the existing main-proc
 
 - Codex: native goal request via the existing `goal` send option.
 - Claude Code: native `/goal` command.
-- ACP: the advertised Goal passthrough template, when the harness declares a Goal command.
-- An absent, disabled, routed, or unusable Goal binding: disabled menu entry with a reason; a pending selection cannot send until the capability becomes usable again. MoPilot does not invent a goal loop for harnesses that do not offer one.
+- ACP: the advertised Goal passthrough template when the harness declares a native `/goal` command, or MoPilot's managed ACP goal loop (`via: 'polyfill', engine: 'goal'`) when it does not (such as OpenCode).
+- An absent, disabled, routed, or unusable Goal binding: disabled menu entry with a reason; a pending selection cannot send until the capability becomes usable again.
 
 Compatibility and chat-reference failures keep the draft and pending selection. Existing send-service error reporting and queue behavior remain in effect after dispatch. Current capabilities determine dispatch after a harness switch. Literal objective content is preserved, including multiline text and replacement-pattern characters.
 

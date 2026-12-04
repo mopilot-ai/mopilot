@@ -71,8 +71,8 @@ test("a ready basic harness's account line: email and plan, else its model sourc
   const free = { providerName: 'OpenCode Zen', free: true };
   const paid = (providerName: string) => ({ providerName, free: false });
   const a = { label: 'Antigravity' };
-  assert.equal(basicWho({ ...a, email: 'me@x.com', plan: 'Antigravity Starter Quota' }, []), 'me@x.com · Starter');
-  assert.equal(basicWho({ ...a, plan: 'Antigravity Starter Quota' }, [free]), 'Starter');
+  assert.equal(basicWho({ ...a, email: 'me@x.com', plan: 'Antigravity Starter Quota' }, []), 'me@x.com · Antigravity Starter');
+  assert.equal(basicWho({ ...a, plan: 'Antigravity Starter Quota' }, [free]), 'Antigravity Starter');
   assert.equal(basicWho({ label: 'opencode' }, [free, paid('Anthropic'), paid('Anthropic')]), 'Free · Anthropic');
   assert.equal(basicWho({ label: 'opencode' }, [paid('A'), paid('B'), paid('C'), paid('D'), free]), 'Free · A · B · +2');
   assert.equal(basicWho({ label: 'Kimi Code', email: null, plan: null }, []), undefined);

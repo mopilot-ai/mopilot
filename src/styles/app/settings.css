@@ -111,8 +111,9 @@
 .settings-row.clickable:hover .settings-row-title {
   text-decoration: underline;
 }
-/* the row a Settings search hit landed on */
-.settings-row.settings-row-found {
+/* the row a Settings search hit, or a link to a machine, landed on */
+.settings-row.settings-row-found,
+.machine-item.settings-row-found {
   animation: settings-row-found 1.8s ease-out;
 }
 @keyframes settings-row-found {
@@ -125,7 +126,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .settings-row.settings-row-found {
+  .settings-row.settings-row-found,
+  .machine-item.settings-row-found {
     animation: none;
     background: var(--accent-soft);
   }

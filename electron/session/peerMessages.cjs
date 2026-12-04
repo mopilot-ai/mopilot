@@ -8,7 +8,8 @@ const { noteIgnored } = require('../ignored.cjs');
 const { writePrivate } = require('../platform/fsutil.cjs');
 const { HOLD_MS, holdReason } = require('./peerHold.cjs');
 const { validJournal } = require('./peerJournal.cjs');
-const { createInboxGuard, hopsFor, loopReason } = require('./peerInboxGuard.cjs');
+const { waitForMessage } = require('./peerWait.cjs');
+const { createInboxGuard, hopsFor, causesOf, throughOf, loopReason } = require('./peerInboxGuard.cjs');
 
 const fail = (code) => {
   throw Object.assign(new Error(code), { code });
@@ -31,6 +32,7 @@ class PeerMessageService {
    * @param [o.titles] () => Promise of a Map of chat titles, kept on each message: an archived chat still reads by name
    * @param [o.permission] (chatId) => the chat's app permission now (peerHold.cjs chatPermission), or null
    * @param [o.inbox] the sender → receiver flood guard (peerInboxGuard.cjs createInboxGuard)
+   * @param [o.bars] (through, targetChatId) => boolean: words from these chats may never reach the target, replies included
    */
   constructor({
     file,
@@ -47,6 +49,7 @@ class PeerMessageService {
     titles = async () => new Map(),
     permission = (_chatId) => null,
     inbox = createInboxGuard(),
+    bars = (_through, _targetChatId) => false,
   }) {
     this.file = file;
     this.controller = controller;
@@ -59,6 +62,7 @@ class PeerMessageService {
     this.titles = titles;
     this.permission = permission;
     this.inbox = inbox;
+    this.bars = bars;
     this.listeners = new Set();
     this.completions = new Map();
     this.write =
@@ -177,6 +181,18 @@ class PeerMessageService {
           grant.sourceTurnId ?? null,
           this.controller.state.get(sourceChatId)?.activeTurn?.id ?? null,
         );
+    const turn = this.controller.state.get(sourceChatId)?.activeTurn?.id ?? null;
+    // a reply carries its request's chats and those of whatever else the answering turn took: the one the request went
+    // into (an automatic final answer is sent after it ended) and the one running now
+    const causes = parent
+      ? [
+          parent,
+          ...causesOf(this.data.messages, sourceChatId, null, parent.targetTurnId ?? null),
+          ...causesOf(this.data.messages, sourceChatId, null, turn),
+        ]
+      : causesOf(this.data.messages, sourceChatId, grant.sourceTurnId ?? null, turn);
+    const through = throughOf(causes, sourceChatId);
+    if (this.bars(through, targetChatId)) fail('send_not_authorized');
     const loop = parent ? null : loopReason(hops, targetChatId);
     const message = {
       id: crypto.randomUUID(),
@@ -192,6 +208,7 @@ class PeerMessageService {
       conversationId: parent?.conversationId ?? crypto.randomUUID(),
       replyTo,
       hops,
+      through,
       // a relay loop is kept, not dropped: both chats show it, and the sender's user can still send it on
       delivery: loop ? 'blocked' : 'accepted',
       reply: requestReply && !parent ? 'awaiting' : 'notRequested',
@@ -467,39 +484,9 @@ class PeerMessageService {
     return this.get(sourceChatId, id);
   }
 
-  /**
-   * @param {string} sourceChatId
-   * @param {string} id
-   * @param {{ timeoutMs?: number, signal?: AbortSignal }} [opts]
-   */
-  wait(sourceChatId, id, { timeoutMs = 30000, signal } = {}) {
-    const initial = this.get(sourceChatId, id);
-    if (signal?.aborted) return Promise.reject(Object.assign(new Error('aborted'), { code: 'aborted' }));
-    const timeout = Math.max(0, Math.min(30000, Number.isFinite(timeoutMs) ? timeoutMs : 30000));
-    return new Promise((resolve, reject) => {
-      let timer;
-      const cleanup = () => {
-        clock.clearTimeout(timer);
-        this.listeners.delete(changed);
-        signal?.removeEventListener('abort', aborted);
-      };
-      const changed = () => {
-        const current = this.get(sourceChatId, id);
-        if (JSON.stringify(current) === JSON.stringify(initial)) return;
-        cleanup();
-        resolve({ message: current, timedOut: false });
-      };
-      const aborted = () => {
-        cleanup();
-        reject(Object.assign(new Error('aborted'), { code: 'aborted' }));
-      };
-      this.listeners.add(changed);
-      signal?.addEventListener('abort', aborted, { once: true });
-      timer = clock.setTimeout(() => {
-        cleanup();
-        resolve({ message: this.get(sourceChatId, id), timedOut: true });
-      }, timeout);
-    });
+  /** Resolves when the message changes, or after `timeoutMs` (peerWait.cjs). */
+  wait(sourceChatId, id, opts) {
+    return waitForMessage(this, sourceChatId, id, opts);
   }
 }
 

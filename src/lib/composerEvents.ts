@@ -81,16 +81,23 @@ export function dispatchComposerText(
   return detail.handled;
 }
 
+/** Quote a message in a chat's composer, after the quotes already there and ahead of what is typed. False: no composer took it. */
+export function dispatchComposerQuote(target: EventTarget, threadId: string, words: string): boolean {
+  const detail = { threadId, text: words, quote: true, handled: false };
+  target.dispatchEvent(new CustomEvent('composer-insert', { detail }));
+  return detail.handled;
+}
+
 /** Commit accepted chat-targeted input before acknowledgement, so unmount cannot discard queued React updates. */
 export function receiveComposerText(
   event: Event,
   threadId: string | null,
   main: boolean,
-  insert: (text: string, attachments: Attachment[], prepend: boolean) => { committed: boolean },
+  insert: (text: string, attachments: Attachment[], prepend: boolean, quote?: boolean) => { committed: boolean },
 ) {
   const detail = (event as CustomEvent).detail as
     | string
-    | { threadId: string; text: string; attachments?: Attachment[]; prepend?: boolean; handled?: boolean };
+    | { threadId: string; text: string; attachments?: Attachment[]; prepend?: boolean; quote?: boolean; handled?: boolean };
   // an untargeted insert (a starter prompt, a plugin's) goes to the focused pane's composer alone
   if (typeof detail === 'string') {
     if (main) insert(detail, [], false);
@@ -99,7 +106,7 @@ export function receiveComposerText(
   if (detail.threadId !== threadId) return;
   let receipt: { committed: boolean };
   flushSync(() => {
-    receipt = insert(detail.text, detail.attachments ?? [], !!detail.prepend);
+    receipt = insert(detail.text, detail.attachments ?? [], !!detail.prepend, ...(detail.quote ? [true] : []));
   });
   if (receipt!.committed) detail.handled = true;
 }

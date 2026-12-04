@@ -15,19 +15,21 @@ for (const harness of ['codex', 'claude', 'acp:opencode']) {
     setStore({ segments: { [T]: [{ nativeId: T, harness, start: 0 }] }, prefs: { showReasoning: true } });
     const v = await render(view());
     t.after(() => v.unmount());
-    const one = () => {
+    const one = (clock = true) => {
       const place = '.turn-status-slot';
       assert.equal(v.$('.work .claude-activity'), null, 'no live transcript copy');
       assert.equal(v.$$('.claude-activity').length, 1, 'the whole chat has one activity row');
-      assert.equal(v.$$('.claude-activity-time').length, 1, 'the whole chat has one turn clock');
+      assert.ok(v.$$('.claude-activity-time').length <= 1, 'the whole chat has at most one clock');
       const row = v.$(`${place} .claude-activity`)!;
       assert.ok(row, `the activity belongs in ${place}`);
-      assert.match(text(row.querySelector('.claude-activity-time')), /^3[01]s$/);
+      if (clock) assert.match(text(row.querySelector('.claude-activity-time')), /^3[01]s$/);
+      else assert.equal(row.querySelector('.claude-activity-time'), null, 'a fresh thinking stretch has no clock yet');
       assert.equal(v.$$('.claude-activity .working-mark').length, 1, 'the same turn never has two working marks');
       assert.equal(v.$$('[data-stub="InlineTasksCount"]').length, 1, 'the single row retains the task count');
       return row;
     };
-    one();
+    // before the first step the line is a fresh thinking stretch on a turn that has already run 30 s: no 30 s beside "Thinking…"
+    one(false);
     const read = (id: string, status = 'completed') => ({
       id,
       type: 'commandExecution',
@@ -130,6 +132,7 @@ test('before the first tool one row below the task list says "Thinking…", with
   t.after(() => v.unmount());
   assert.equal(v.$$('.claude-activity').length, 1, 'one running line in the chat');
   assert.equal(text(v.$('.turn-status-slot .claude-activity-label')), 'Thinking…');
+  // a running group's row keeps the turn's clock, as Claude Desktop's running row does
   assert.match(text(v.$('.turn-status-slot .claude-activity-time')), /^[67]s$/);
   assert.equal(v.$('.work .claude-activity'), null);
 });

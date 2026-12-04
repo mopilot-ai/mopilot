@@ -124,9 +124,21 @@ test('the single ring tracks the plan arc and opens every window for the account
     assert.equal(ring.getAttribute('aria-label'), 'Context: 10% used, 20k of 200k tokens. Plan usage: Weekly · Fable, 95% used');
     const arc = one(r.host, '.context-ring-fill');
     assert.ok(Math.abs(Number(arc.getAttribute('stroke-dashoffset')) / Number(arc.getAttribute('stroke-dasharray')) - 0.05) < 0.001);
+    // the context keeps its own arc inside the plan's, in its own tone
+    const inner = one(r.host, '.context-ring-inner');
+    assert.equal(inner.dataset.level, 'ok');
+    assert.ok(Math.abs(Number(inner.getAttribute('stroke-dashoffset')) / Number(inner.getAttribute('stroke-dasharray')) - 0.9) < 0.001);
+    // the window running low is named beside the ring
+    assert.equal(ring.dataset.alert, '');
+    assert.equal(one(r.host, '.context-ring-alert').textContent, 'Wk Fable 95% used');
     await act(() => ring.parentElement!.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })));
     await settle(act, 500);
-    assert.match(one(document.body, '.context-tip').textContent!, /10% used.*Plan usage: Weekly · Fable, 95% used/);
+    // a row per figure: the context, then the tightest window first, each with its reset, then what to do next
+    assert.match(
+      one(document.body, '.context-tip').textContent!,
+      /^Context 10% used · 20k \/ 200kWeekly · Fable 95% used5-hour limit 45% used · Resets in 1h 0m · [^W]+Weekly · All models 10% usedClick for usage$/,
+    );
+    assert.equal((one(document.body, '.context-tip-plan') as HTMLElement).dataset.level, 'warn');
 
     await act(() => ring.click());
     await settle(act);
@@ -178,6 +190,14 @@ test('a draft can open plan usage before a context reading, and expired windows 
     assert.equal(ring.dataset.level, 'full');
     assert.equal(ring.getAttribute('aria-label'), 'Plan usage: Weekly, 100% used');
     assert.equal(Number(one(r.host, '.context-ring-fill').getAttribute('stroke-dashoffset')), 0);
+    // no context yet: no inner arc; the window that is out is named beside the ring, and the tooltip says to wait for it
+    assert.equal(r.host.querySelector('.context-ring-inner, .context-ring-inner-track'), null);
+    assert.equal(one(r.host, '.context-ring-alert').textContent, 'Wk 100% used');
+    await act(() => ring.parentElement!.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body })));
+    await settle(act, 500);
+    assert.match(one(document.body, '.context-tip').textContent!, /^Weekly 100% used · Resets in 1m · .+Weekly reached · Resets in 1m · /);
+    assert.equal((one(document.body, '.context-tip-plan') as HTMLElement).dataset.level, 'full');
+    await act(() => ring.parentElement!.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
     await act(() => ring.click());
     assert.match(panel().textContent!, /Signed-in account · ChatGPT Plus.*Updated just now/);
     assert.equal(panel().querySelector('.ctx-summary, .ctx-limits-foot button'), null);

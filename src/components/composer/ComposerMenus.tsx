@@ -1,4 +1,4 @@
-// The composer's add menu (files, images, plugins, sketch, a message to another chat, Computer History), the sketch pad, and the mode and permission pickers.
+// The composer's add menu (files, images, plugins, sketch, a message to another chat, Computer History, a new chat's terminal agents), the sketch pad, and the mode and permission pickers.
 import { ownsComposerCommand } from '../../lib/shortcutFocus';
 
 import { useEffect, useState } from 'react';
@@ -24,7 +24,8 @@ import { useFittedMenuWidth } from './menuFit';
 import { WebLink } from '../ui/WebLink';
 import { isEnter, listKey } from '../../lib/focus';
 import { errorText } from '../../lib/ignored';
-import { Plus, PenLine, Paperclip, Folder, Check, Target, Lightbulb, Send, Mic } from '../ui/icons';
+import { Plus, PenLine, Paperclip, Folder, Check, Target, Lightbulb, Send, Mic, SquareTerminal } from '../ui/icons';
+import { useTerminalOffers } from '../terminalChat/TerminalRows';
 import { SketchPad } from './SketchPad';
 import { Circle, History } from 'lucide-react';
 import type { Attachment } from '../../store/types';
@@ -35,7 +36,7 @@ import { RecordSkill } from './RecordSkill';
 /* ------------------------------------------------------------------ */
 /* Add (+) panel: full-width list above the composer                   */
 /* ------------------------------------------------------------------ */
-/** A row of the add menu: a built-in action or an installed plugin. */
+/** A row of the add menu: a built-in action, a terminal agent a new chat can start in, or an installed plugin. */
 type AddItem = {
   key: string;
   icon: React.ReactNode;
@@ -43,8 +44,12 @@ type AddItem = {
   desc?: string | null;
   disabled?: string;
   run: () => void;
-  plugin?: boolean;
+  /** the label of the section it heads when the row before it is in another one (none: the Add section) */
+  section?: string;
 };
+
+/** The add menu's section of terminal agents, on a new chat only. */
+export const TERMINAL_SECTION = 'Start in a terminal';
 
 /** The + menu's items that belong to the coding side, left out of a MoMo chat's menu. */
 const CODING_ONLY = new Set(['project', 'goal', 'plan', 'peer', 'record']);
@@ -103,6 +108,7 @@ export function AttachMenu({
   const [share, setShare] = useState(false);
   const [recording, setRecording] = useState(false);
   const proj = useAnchor();
+  const terminals = useTerminalOffers(a.open, !threadId && !momo);
   useEffect(() => {
     // /sketch reaches the focused pane's composer alone
     const sk = (event: Event) => {
@@ -231,13 +237,21 @@ export function AttachMenu({
     ? available.filter((item) => !CODING_ONLY.has(item.key))
     : [
         ...available,
+        // a new chat only: an existing chat moves to its agent's terminal through the harness switch
+        ...terminals.map((t) => ({
+          key: 'terminal:' + t.id,
+          icon: <SquareTerminal size={16} strokeWidth={1.7} />,
+          title: t.title,
+          run: t.start,
+          section: TERMINAL_SECTION,
+        })),
         ...plugins.map((p) => ({
           key: 'plugin:' + p.id,
           icon: <PluginLogo p={p} size={16} />,
           title: p.interface?.displayName ?? p.name.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
           desc: p.interface?.shortDescription,
           run: () => onMention(p.name, `plugin://${p.id}`),
-          plugin: true,
+          section: 'Plugins',
         })),
       ];
   useEffect(() => {
@@ -280,7 +294,7 @@ export function AttachMenu({
           <div className="add-panel-label">Add</div>
           {all.map((it, i) => (
             <div key={it.key}>
-              {it.plugin && !all[i - 1]?.plugin && <div className="add-panel-label">Plugins</div>}
+              {it.section && it.section !== all[i - 1]?.section && <div className="add-panel-label">{it.section}</div>}
               <button
                 className={`add-panel-item ${i === idx ? 'sel' : ''} ${it.disabled ? 'disabled' : ''}`}
                 aria-disabled={!!it.disabled}

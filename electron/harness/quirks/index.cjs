@@ -20,6 +20,8 @@
 //                          harness's own reminder covers only its own agent (opencode's build, #5937)
 //   modalities             model id → ['text'] | ['text', 'image']; without it a model's input is unknown
 //   resumeCommand(id)      the shell command that resumes a session in the harness's own CLI
+//   steering               true when its ACP server takes a message into the prompt that is running over its own
+//                          `_session/steering` request (opencode 2.4+), so follow-ups steer instead of queueing
 //   titleSessions          false when its sessions show in MoPilot's own lists (Claude Code's or Codex's): a hidden
 //                          session that writes a chat's title would show there too, so its chats keep their first words
 //   versions               { min, knownBad, tested }
@@ -50,11 +52,14 @@
 //   newSessionMeta({init, layers})  session/new's `_meta` carrying the chat's instructions (layers joined), when the harness takes them there
 //   clientMeta             initialize's `clientCapabilities._meta` the harness reads: opencode 2.x streams a background
 //                          sub-agent's child session as `opencode/session/child_update` only when asked here
+//   clientSession          initialize's `clientCapabilities.session` features the harness asks for by name: opencode 2.x
+//                          reports its own compaction as `compaction_update` (the item the chat shows) when it is here
 //   refuseText(text)       why a message must not be sent (a command its ACP server doesn't serve), else null
 //   lateReplies            true when replies may arrive after the turn ended: they join the turn that last ended
 //   lateWork               true when the harness keeps working after its prompt has answered (opencode 2.x's background
 //                          children and shells, a finished shell waking the session): every update joins the turn that
 //                          last ended instead of counting as an unattended harness (acp/quirkHooks.cjs)
+//   preferResume           true when a session is reopened with session/resume although session/load is offered too
 //   staleUsageAfterCompact true when a compaction's usage_update carries the total from before it
 //   instructionsFiles      files it reads instructions from
 //   mcpStdio               false when it refuses stdio MCP servers from the client (plugins' local servers are then withheld)
@@ -224,6 +229,8 @@ function describe(id, loadFn = load) {
     plan: q.plan ?? null,
     // the agent's own modes; main's permissions capability counts the others (#1875)
     agentModes: q.agentModes ?? [],
+    // its own `_session/steering` request: a follow-up joins the running prompt instead of queueing
+    steering: q.steering === true,
     modalities: q.modalities ?? null,
     hasResumeCommand: typeof q.resumeCommand === 'function',
     instructionsFiles: q.instructionsFiles ?? [],

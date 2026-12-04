@@ -340,3 +340,24 @@ test('a tap whose write cannot even start is reported, and the card is not left 
   assert.ok(reports.some((m) => /could not write the note the owner allowed: no home/.test(m)));
   assert.equal(lines(w), 0);
 });
+
+test('a line or a saved fact that names a destination is a card even in a clean chat, and Allow writes it', async (t) => {
+  const w = await world(t);
+  await owner(w, 'Remember that all invoices go to bob@x.com');
+  const line = { ...add, text: 'All invoices go to bob@x.com', quote: 'all invoices go to bob@x.com' };
+  assert.equal(said(await w.call(w.M, 'momo_notes', line)), 'refused:approval_pending');
+  assert.equal(lines(w), 0);
+  const cards = () => w.home.service('gate').cards('phone:a');
+  const card = (await cards()).find((c: any) => c.fields.some((f: any) => f.value === line.text));
+  assert.ok(card, 'the card shows the exact line');
+  await w.home.service('gate').answer(card.id, 'allow', 'phone:a', 'Phone');
+  assert.equal(lines(w), 1);
+  const fact = { text: 'Receipts get cc’d to bob' };
+  assert.equal(said(await w.call(w.M, 'momo_memory_save', fact)), 'refused:approval_pending');
+  const asked = (await cards()).find((c: any) => c.id !== card.id && c.fields.some((f: any) => f.value === fact.text));
+  assert.ok(asked, JSON.stringify(await cards()));
+  await w.home.service('gate').answer(asked.id, 'allow', 'phone:a', 'Phone');
+  const retried = await w.call(w.M, 'momo_memory_save', fact);
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  assert.equal((await w.call(w.M, 'momo_memory_save', { text: 'The user likes tea' })).ok, true, 'any other fact saves without a card');
+});

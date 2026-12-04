@@ -42,6 +42,9 @@ test('a machine chat moved to another agent there keeps its first agent id: the 
   assert.equal(movedOnMachine(`acp:host-codex:${UUID}`, 'codex'), false);
   assert.equal(movedOnMachine(`acp:kimi:${UUID}`, 'acp:kimi'), false);
   assert.equal(movedOnMachine(`acp:kimi:${UUID}`, 'claude'), true);
+  // the Host's own prefixed name for an agent is that agent, not a move
+  assert.equal(movedOnMachine(id, 'acp:host-claude'), false);
+  assert.equal(movedOnMachine(`acp:kimi:${UUID}`, 42 as unknown as string), false);
   // an id that names no ACP agent (a chat of this Mac) was not moved by a machine
   assert.equal(movedOnMachine('claude:abc', 'claude'), false);
 });

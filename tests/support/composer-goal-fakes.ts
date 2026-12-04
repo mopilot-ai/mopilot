@@ -19,8 +19,7 @@ export const f: any = {
   notices: [],
   refs: [],
   blocked: null,
-  // the harness list is always there in the real store; a test's own state may leave it out
-  useStore: Object.assign((select: any) => select({ basicHarnesses: [], ...f.state }), { getState: () => f.state }),
+  useStore: Object.assign((select: any) => select(f.state), { getState: () => f.state }),
   getState: () => f.state,
   // the store slice's own name for the barrel's getState (a component importing core gets it as get)
   get: () => f.state,
@@ -104,6 +103,8 @@ export const f: any = {
   listsCodexPlugins: () => false,
   // the @ menu: its "Browser tabs" section (src/components/composer/BrowserTabMentions.tsx) as a test sets it
   useBrowserTabMentions: (...a: any[]) => f.tabs?.(...a) ?? [],
+  // the + menu's terminal agents (a new chat's): none here
+  useTerminalOffers: () => [],
   BrowserTabRows: (p: any) => f.tabRows?.(p) ?? null,
   tabToken: (t: any) => `<${t.key}>`,
   threadTitle: (t: any) => t.title,

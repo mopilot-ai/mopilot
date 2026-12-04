@@ -28,7 +28,7 @@ test('a pulled-in package without a license field says so in both files', () => 
   fs.writeFileSync(path.join(root, notices[0].key, 'LICENSE'), 'License one\r\n');
   fs.writeFileSync(path.join(root, notices[0].key, 'NOTICE'), 'Notice one');
   fs.writeFileSync(path.join(root, notices[1].key, 'LICENSE'), 'License two');
-  const text = gen.buildNotices({ packages, root, notices, featureNotices: [] });
+  const text = gen.buildNotices({ packages, root, notices, featureNotices: [], inventory: null });
   assert.ok(text.includes(`| \`${dep.name}\` | ${dep.version} | not stated |`));
   assert.ok(text.includes('#### LICENSE\n\n```text\nLicense one\n```\n\n#### NOTICE\n\n```text\nNotice one\n```'));
   assert.equal(text.split('#### NOTICE').length, 2);
@@ -38,11 +38,12 @@ test('a pulled-in package without a license field says so in both files', () => 
 test('a notices package missing from the lockfile or without a LICENSE file is an error', () => {
   const packages = lock();
   assert.throws(
-    () => gen.buildNotices({ packages, root: tempDir(), notices: [{ title: 'x', key: 'node_modules/nope', license: 'MIT' }] }),
+    () =>
+      gen.buildNotices({ packages, root: tempDir(), notices: [{ title: 'x', key: 'node_modules/nope', license: 'MIT' }], inventory: null }),
     /node_modules\/nope is not in package-lock\.json/,
   );
   assert.throws(
-    () => gen.buildNotices({ packages, root: tempDir(), notices: [gen.NOTICE_PACKAGES[0]] }),
+    () => gen.buildNotices({ packages, root: tempDir(), notices: [gen.NOTICE_PACKAGES[0]], inventory: null }),
     /node_modules\/@playwright\/mcp has no LICENSE file/,
   );
 });

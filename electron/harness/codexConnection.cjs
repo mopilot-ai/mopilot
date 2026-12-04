@@ -358,8 +358,9 @@ class CodexConnection {
       this.tools?.observe(evt.msg);
       return this.onMessage(evt.msg);
     }
-    // the process is gone: nothing it held is held any more, its threads' sage-mcp included
+    // the process is gone: nothing it held is held any more, its threads' sage-mcp and sub-agent links included
     this.tools?.exited();
+    this.parents?.clear?.();
     // its Remote Control link went with it
     this.remoteControl.reset();
     for (const [, p] of this.pending) p.reject(new RpcError(-1, 'Codex app-server exited'));

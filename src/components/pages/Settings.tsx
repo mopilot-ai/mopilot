@@ -42,7 +42,7 @@ import { isEnabled } from '../../lib/flags';
 import { NAV, GROUPS, GROUP_LABEL, resolveSection, splitTab, type SettingsGroup } from '../../lib/settingsNav';
 import { highlight, KEYWORDS, searchSettings, tabOfWord } from '../../lib/settingsSearch';
 import { withKeys } from '../../lib/listKeys';
-import { focusSettingRow } from '../../lib/settingsFocus';
+import { focusSettingRow, windowFocusEnv } from '../../lib/settingsFocus';
 import { General } from './settings/General';
 import { Appearance } from './settings/Appearance';
 import { Shortcuts } from './settings/Shortcuts';
@@ -264,12 +264,7 @@ export function Settings({ section: rawSection = 'general' }: { section?: string
   useEffect(() => {
     const find = route.name === 'settings' ? route.find : undefined;
     if (!find || !inner.current) return;
-    return focusSettingRow(inner.current, find, {
-      frame: requestAnimationFrame,
-      cancelFrame: cancelAnimationFrame,
-      later: (run, ms) => window.setTimeout(run, ms),
-      cancelLater: (id) => window.clearTimeout(id),
-    });
+    return focusSettingRow(inner.current, find, windowFocusEnv);
   }, [route]);
   const s = SECTIONS.find((x) => x.id === section) ?? SECTIONS[0];
   const basics = useStore((s) => s.basicHarnesses);

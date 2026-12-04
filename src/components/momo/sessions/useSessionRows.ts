@@ -29,7 +29,7 @@ export function useSessionRows(show: boolean): SessionRow[] {
   const hostChats = useHostChats();
   const { machines } = useHostMachines();
   // the sidebar's roots (cached: the same array until the list changes); a chat this window never opened has no session yet, so its card is asked for
-  const roots = show ? familiesOf(lineage, listed, threads, momoChats, 'activity', rewoundAt).roots : NONE;
+  const roots = show ? familiesOf(lineage, listed, threads, momoChats, {}, 'activity', rewoundAt).roots : NONE;
   useEffect(() => {
     for (const id of roots) ensureSession(id);
   }, [roots]);

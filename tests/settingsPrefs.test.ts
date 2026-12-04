@@ -94,25 +94,30 @@ test('projects default to stable placement for new and existing profiles without
   assert.equal(loadPrefs({ chatSort: 'manual', sidebarProjectOrder: ['older', 'newer'] }).projectSort, 'custom');
 });
 
-test('chats keep the order they were created in unless the user chose otherwise', () => {
-  assert.equal(DEFAULT_PREFS.chatSort, 'created');
-  assert.equal(loadPrefs(undefined).chatSort, 'created');
+test('chats follow their last activity, as Claude Code sessions do, unless the user chose otherwise', () => {
+  assert.equal(DEFAULT_PREFS.chatSort, 'updated');
+  assert.equal(loadPrefs(undefined).chatSort, 'updated');
   for (const chatSort of ['updated', 'created', 'manual'] as const) assert.equal(loadPrefs({ chatSort }).chatSort, chatSort);
   // a hand-edited or older file's unknown value falls back to the default rather than becoming a fourth order
-  for (const chatSort of [null, '', 'recent', 3, {}, []]) assert.equal(loadPrefs({ chatSort }).chatSort, 'created');
+  for (const chatSort of [null, '', 'recent', 3, {}, []]) assert.equal(loadPrefs({ chatSort }).chatSort, 'updated');
 });
 
-test('version 5 moves the old saved Last updated default to Date created once, while a manual order or a later choice stays', () => {
-  const old = { prefsVersion: 4, chatSort: 'updated', chatOrder: {} };
-  assert.deepEqual(defaultsPatch(old, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
-  // a profile that ordered chats by hand keeps its current choice; a later explicit Last updated is not migrated again
-  assert.deepEqual(defaultsPatch({ ...old, chatOrder: { p: ['a'] } }, legacy), { prefsVersion: PREFS_VERSION });
-  // a malformed saved order is not a manual order
-  assert.deepEqual(defaultsPatch({ ...old, chatOrder: [] }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
-  assert.deepEqual(defaultsPatch({ ...old, chatOrder: 'x' }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'created' });
-  assert.deepEqual(defaultsPatch({ prefsVersion: 4, chatSort: 'manual' }, legacy), { prefsVersion: PREFS_VERSION });
-  assert.equal(defaultsPatch({ ...old, prefsVersion: PREFS_VERSION }, legacy), null);
-  assert.equal(defaultsPatch({ prefsVersion: PREFS_VERSION, chatSort: 'updated' }, legacy), null);
+test('version 6 returns version 5 Date created to Last updated once, while a manual order, older profiles and a later choice stay', () => {
+  const moved = { prefsVersion: 5, chatSort: 'created', chatOrder: {} };
+  assert.deepEqual(defaultsPatch(moved, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'updated' });
+  assert.deepEqual(defaultsPatch({ prefsVersion: 5, chatSort: 'created' }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'updated' });
+  // a profile that ordered chats by hand keeps its current choice; a malformed saved order is not a manual order
+  assert.deepEqual(defaultsPatch({ ...moved, chatOrder: { p: ['a'] } }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.deepEqual(defaultsPatch({ ...moved, chatOrder: [] }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'updated' });
+  assert.deepEqual(defaultsPatch({ ...moved, chatOrder: 'x' }, legacy), { prefsVersion: PREFS_VERSION, chatSort: 'updated' });
+  // version 5's other choices and every older profile keep what they saved: version 5 never moved them
+  assert.deepEqual(defaultsPatch({ prefsVersion: 5, chatSort: 'manual' }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.deepEqual(defaultsPatch({ prefsVersion: 5, chatSort: 'updated' }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.deepEqual(defaultsPatch({ prefsVersion: 4, chatSort: 'updated', chatOrder: {} }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.deepEqual(defaultsPatch({ prefsVersion: 4, chatSort: 'created' }, legacy), { prefsVersion: PREFS_VERSION });
+  assert.deepEqual(defaultsPatch({ chatSort: 'created' }, legacy), { prefsVersion: PREFS_VERSION });
+  // a later explicit Date created is not migrated again
+  assert.equal(defaultsPatch({ ...moved, prefsVersion: PREFS_VERSION }, legacy), null);
 });
 
 test('explicit project sort choices survive loading independently of chat sort', () => {

@@ -95,6 +95,7 @@ test('with the flag on the service reads the kept switch: no code before the app
       forget: () => undefined,
       retire: () => undefined,
       retireLive: () => undefined,
+      retireTogether: (_links: string[], commit: () => any) => commit(),
       onTombstone: () => undefined,
       close: () => undefined,
     },

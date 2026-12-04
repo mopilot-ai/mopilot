@@ -19,7 +19,6 @@ import { ChatCards } from '../components/ChatCards';
 import { useCards } from '../remote/useCards';
 import { savedCount } from '../presentation/heldRows';
 import { displayRows, keyedRows, type Data, type Thread as ThreadState } from '../presentation/thread';
-import { tick, type Clock } from '../presentation/toolRuns';
 import { createFollowFeed } from '../presentation/followFeed';
 import { expectReply, watchFor } from '../presentation/liveWatchDevice';
 import { FOLLOW_ROWS, followRequest } from '../presentation/follow';
@@ -30,7 +29,9 @@ import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { notesIn, useChatControls } from '../remote/useChatControls';
 import { useSurface } from '../remote/useSurface';
 import { ChatModelSheets, type ModelSheetOpen } from '../components/ChatModelSheet';
-import { forgetIfGone, isGone } from '../remote/useChatRows';
+import { forgetIfGone } from '../remote/useChatRows';
+import { unlessGone, useGoneChat } from '../remote/useGoneChat';
+import { useTurnClock } from '../remote/useTurnClock';
 import { LoadFailure } from '../components/LoadFailure';
 import type { PagedChatCache } from '../remote/pageCache';
 import { useAttachments } from '../remote/useAttachments';
@@ -38,6 +39,7 @@ import { useEarlier } from '../remote/useEarlier';
 import { useChangeCounts } from '../remote/useChangeCounts';
 import { useCatchUpWhenBack } from '../catchUp';
 import { useBlockWindow } from '../remote/useBlockWindow';
+import { useRearmOnSwap } from '../remote/useOpenHold';
 import { useShownRows } from '../remote/useShownRows';
 import { useSwapPhase } from '../remote/useSwapPhase';
 import { useFollowEnd } from '../remote/useFollowEnd';
@@ -53,7 +55,6 @@ import { useSavedLine } from '../components/SavedLine';
 import { lostInFlight, unconfirmedNotice, type Unconfirmable } from '../remote/unconfirmed';
 import { useUnconfirmed } from '../remote/useUnconfirmed';
 import type { QueuedSend } from '../outbox';
-import { tailOf } from '../presentation/workingLine';
 import { copyText } from '../platform/clipboard';
 import { kitQueued, machineQueuedLine, macScreens } from '../remote/hostChat';
 import { explain } from '../remote/client';
@@ -85,6 +86,7 @@ export function Thread({
   hostId,
   first,
   askChanges = null,
+  listed,
 }: {
   runtime: MobileRuntime;
   chatId: string;
@@ -126,6 +128,8 @@ export function Thread({
   first?: FirstMessage;
   /** Opened from the quick review's "Ask for changes" on the plan card of this key: that plan waits while the field asks what should change in it. */
   askChanges?: string | null;
+  /** The chat's row in the computer's list, as text; absent while the list does not name it. */
+  listed?: string;
 }) {
   const styles = useStyles();
   // a machine's chat while the Mac is away: read from and written to the machine itself (X4)
@@ -157,8 +161,11 @@ export function Thread({
   // a control takes back the line it set, and only that one: another control's line stays (`lost`: the follow's own failure)
   const dropLine = lineDropper(setError);
   const { lost, reconnecting, connected, failed } = useReconnecting();
-  const gone = isGone(lost ?? error);
   const [refresh, setRefresh] = useState<() => void>(() => () => undefined);
+  const recheck = () => (refresh(), setError(unlessGone));
+  // a chat that is back: what it could not give while gone is read again
+  const returned = () => (settings.reload(), listed ?? changed?.());
+  const gone = useGoneChat({ chatId, message: lost ?? error, queued, listed, recheck, returned, loaded: thread !== null });
   const onScreen = useRef(0);
   const [busy, setBusy] = useState(false);
   const cards = useCards(thread?.session.cards, (params, handled) => action('card.answer', params, 'answer', handled), askChanges);
@@ -195,7 +202,6 @@ export function Thread({
         );
       },
       watch: watchFor(runtime, chatId), // the net under the live events (liveWatch.ts)
-      final: isGone, // a first read that failed is read again by itself, unless the chat is gone
       subscribe: (handle) =>
         runtime.onEvent((event) => {
           if (event.chatId !== chatId) return;
@@ -206,7 +212,8 @@ export function Thread({
         thread: (value, reread) => {
           markChat('rows-shown');
           connected();
-          if (reread || !threadRef.current) earlier.reread(threadRef.current, value);
+          // a read that answered also takes back an action's line saying there is no such chat
+          if (reread || !threadRef.current) earlier.reread(threadRef.current, value), setError(unlessGone);
           setThread(value);
         },
         // a chat read before keeps its rows; the first read that fails says why, unless only the connection is down
@@ -312,28 +319,16 @@ export function Thread({
     setAdding,
   });
   const quiet = useQuiet(thread);
-  // what the phone saw of the turn: when it began and how long it took, which the Mac does not send. It is set after the status changes, so in the commit where a turn has just ended it still says the turn ran: the end line is kept on `clock.active`, or it would leave for a commit and the chat dip by its height (#4826)
-  const [clock, setClock] = useState<Clock>(null);
   const loaded = thread !== null;
-  useEffect(() => {
-    setClock((old) => (loaded ? tick(old, status, Date.now()) : null));
-  }, [loaded, status]);
-  // what ends the transcript names the working line's activity; the thinking copy grows from when it last changed
-  const tail = useMemo(() => tailOf(rows), [rows]);
-  // a step the transcript leaves out (the wrap-up) still ends the turn's reply: what follows it is not the reply
   const tailKey = all.at(-1)?.key ?? '';
-  const [since, setSince] = useState(() => Date.now());
-  useEffect(() => {
-    void tailKey; // a new row ends the transcript
-    void running; // or the turn starts or resumes
-    setSince(Date.now());
-  }, [tailKey, running]);
+  const { clock, tail, since } = useTurnClock({ loaded, status: status as string | undefined, running, rows, tailKey });
   const lines = useChangeCounts(runtime, request, chatId, !!review, loaded && !running);
   const pending = [...queued, ...held];
   const shownRows = useShownRows({ rows, loaded, running, historyKey, rowCache, counts: lines, linked, pending });
   const { saved, shown, changes, turn, waiting, list, folded, toggle } = shownRows;
   rowsRef.current = shown;
-  const win = useBlockWindow(list.blocks, chatId, !thread);
+  const win = useBlockWindow(list.blocks, chatId, !thread, !offline);
+  useRearmOnSwap(follow.hold, win.swaps);
   const savedLine = useSavedLine(chatId, !thread && !!rowCache?.pages && shown.length > 0 && (offline || !!lost));
   const phase = useSwapPhase(thread !== null);
   const canPageBack = !!thread && !!earlier.cursor(thread);
@@ -386,7 +381,7 @@ export function Thread({
           keyboardDismissMode="on-drag"
           scrollEventThrottle={32}
           {...follow.props}
-          {...earlier.listProps(thread, follow.props, { ...win, holds: follow.reserve === undefined })}
+          {...earlier.listProps(thread, follow.props, { ...win, holds: follow.reserve === undefined, opening: follow.hold.holding })}
           // a page joined above keeps the row being read where it is; the control above the rows (with its error) is the first child
           maintainVisibleContentPosition={follow.pinArmed ? undefined : { minIndexForVisible: 1 }}
         >

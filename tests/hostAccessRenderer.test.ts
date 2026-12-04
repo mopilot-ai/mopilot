@@ -125,6 +125,7 @@ test('the IPC answers with the gate and the bridge names its channels', async ()
     'onCloud',
     'switchChat',
     'goalChat',
+    'chatMode',
     'installAgent',
     'cancelInstallAgent',
     'onAgentInstall',

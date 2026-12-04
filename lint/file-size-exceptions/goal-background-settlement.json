@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "host/src/codexFamily.mjs": {
+      "maxLines": 505,
+      "reason": "Constructs the Host's Codex adapter, app-server lanes and permission bridge. The sub-agent map it now passes to the adapter belongs to that construction: a Host without the app's tool injection still needs the same parent links so a running sub-agent keeps its parent's writer lease."
+    },
+    "tests/goalBackgroundWait.test.ts": {
+      "maxLines": 503,
+      "reason": "One suite for goal settlement while background work outlives the turn (Claude Code's deferred settle, wake and crash, Codex's lease retention). Every scenario shares the real ClaudeAdapter, SessionStore and task table fixture; splitting would duplicate that state machine setup."
+    }
+  }
+}

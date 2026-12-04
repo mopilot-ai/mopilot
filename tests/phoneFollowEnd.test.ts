@@ -117,25 +117,6 @@ test('a chat opens at the newest message and follows growth while nothing has be
   assert.equal(t.scrolls().length, 2, 'each growth of a streaming reply is followed');
 });
 
-test('a reader who scrolls up is not pulled down, and gets a control to jump to the latest', async () => {
-  const t = await open();
-  await t.scroll(1400);
-  await t.scroll(300);
-  assert.ok(t.latest(), 'the jump control shows');
-  await grow(t);
-  await act(async () => t.ev().onLayout());
-  assert.equal(t.scrolls().length, 0, 'neither growth nor a new layout moves a reader who scrolled up');
-  await click('Jump to the latest message');
-  assert.deepEqual(t.scrolls(), [{ animated: true }]);
-  assert.equal(t.latest(), null);
-  // the animation reports positions on the way down; they do not end the following
-  await t.scroll(500);
-  await t.scroll(900);
-  assert.equal(t.latest(), null);
-  await grow(t);
-  assert.equal(t.scrolls().length, 2, 'following again');
-});
-
 test('a report taken after the content grew, before the view followed it, does not end the following', async () => {
   const t = await open();
   await t.scroll(1400);

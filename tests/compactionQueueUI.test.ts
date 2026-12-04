@@ -4,13 +4,9 @@ import assert from 'node:assert/strict';
 import { window } from './support/dom.ts';
 import { act, createElement as h } from 'react';
 import { iconStubs, mockSource, popoverStubs, stubStore } from './support/stubs.ts';
+import './support/queue-tray-stubs.ts';
 
 const f: any = { queue: [], calls: [], result: { status: 'sent' } };
-mockSource('src/components/pages/settings/Connections.tsx', {
-  openSshTerminal: () => {
-    throw new Error('The queue renderer must not open a terminal.');
-  },
-});
 mockSource('src/store/session/useSession.ts', {
   useSession: () => ({ queue: f.queue }),
   useSessionField: (id: any, pick: any) => pick(((() => ({ queue: f.queue })) as (id: any) => any)(id)),

@@ -59,12 +59,29 @@ function runGit(
   });
 }
 
+/** @typedef {{ id: string, diff?: string, sourceSession?: string, items?: { type?: string, status?: string }[] }} ReadTurn a turn read back; `sourceSession` names its native session */
+
+/** Whether a turn read back applied a file edit. @param {ReadTurn} turn */
+const edited = (turn) => !!turn.items?.some((item) => item.type === 'fileChange' && item.status === 'completed');
+
+/**
+ * The latest turn with a diff; null when no turn changed anything; undefined when a later one applied an edit whose diff was
+ * not kept, so an older diff is not the last turn's. @param {ReadTurn[]} turns
+ */
+function latestChange(turns) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (typeof turns[i].diff === 'string') return turns[i];
+    if (edited(turns[i])) return undefined;
+  }
+  return null;
+}
+
 /**
  * @param {object} o
  * @param {(chatId: string) => Promise<string | null>} o.cwdOf the chat's folder (session/chatProject.cjs), on any harness
- * @param {{ chats: { records: Map<string, unknown> }, controller: { turnSnapshots?: { liveDiff: (chatId: string) => Promise<{ turnId: string, diff: string } | undefined> } } }} o.live
+ * @param {{ chats: { records: Map<string, unknown> }, controller: { turnSnapshots?: { liveDiff: (chatId: string) => Promise<{ turnId: string, diff: string } | undefined>, restore?: (key: string, turns: ReadTurn[]) => ReadTurn[] } } }} o.live
  *   the app's live objects: the saved chats (one not in it has no turns) and the running turns' snapshots, read when asked
- * @param {(chatId: string, record: unknown) => Promise<{ turns: { id: string, diff?: string }[] }>} o.history the chat's turns with their saved diffs
+ * @param {(chatId: string, record: unknown) => Promise<{ turns: ReadTurn[] }>} o.history the chat's turns (Codex's carry their saved diffs)
  * @param {Parameters<typeof createChanges>[0]['run']} [o.run]
  */
 function createReviewOps({ cwdOf, live, history, run = runGit }) {
@@ -76,17 +93,29 @@ function createReviewOps({ cwdOf, live, history, run = runGit }) {
     statsFor: stats.statsFor,
     files: changes.filesOf,
     /**
+     * The chat's turns, each with the diff main saved for it: a Claude Code or ACP transcript carries none, so it is laid on
+     * by the turn's native session, as on a window's page. @param {string} chatId @returns {Promise<ReadTurn[]>}
+     */
+    async savedTurns(chatId) {
+      const record = live.chats.records.get(chatId);
+      if (record === undefined) return [];
+      const { turns } = await history(chatId, record);
+      const snapshots = live.controller.turnSnapshots;
+      return turns.map((turn) => (turn.sourceSession && snapshots?.restore?.(turn.sourceSession, [turn])[0]) || turn);
+    },
+    /**
      * A turn's diff and which turn it is: the running turn's so far when it is the one named (or none is named), else the
-     * saved diff of the named turn, or of the latest turn that has one; undefined when there is none.
-     * @returns {Promise<{ turnId: string, diff: string, live: boolean } | undefined>}
+     * saved diff of the named turn, or of the latest turn that has one. With none named, a chat none of whose turns saved a
+     * diff or applied an edit changed nothing: an empty diff of no turn. Undefined when the diff asked for can't be had (latestChange).
+     * @returns {Promise<{ turnId?: string, diff: string, live: boolean } | undefined>}
      */
     async turnDiff(/** @type {string} */ chatId, /** @type {string | null} */ turnId) {
       const running = await live.controller.turnSnapshots?.liveDiff(chatId);
       if (running && (turnId === null || turnId === running.turnId)) return { ...running, live: true };
-      const record = live.chats.records.get(chatId);
-      const turns = (record === undefined ? [] : (await history(chatId, record)).turns).filter((t) => typeof t.diff === 'string');
-      const found = turnId === null ? turns.at(-1) : turns.find((t) => t.id === turnId);
-      return found ? { turnId: found.id, diff: /** @type {string} */ (found.diff), live: false } : undefined;
+      const turns = await this.savedTurns(chatId);
+      const found = turnId === null ? latestChange(turns) : turns.find((t) => t.id === turnId && typeof t.diff === 'string');
+      if (found === null) return { diff: '', live: false };
+      return found && { turnId: found.id, diff: /** @type {string} */ (found.diff), live: false };
     },
   };
 }

@@ -106,6 +106,7 @@ function client(o: any = {}) {
     crypto: webcrypto,
     pairing: async () => pairing,
     sessions: sess,
+    downloadSaved: o.downloadSaved,
     version: '0.3.0',
     timers,
     onStatus: (s: string) => statuses.push(s),

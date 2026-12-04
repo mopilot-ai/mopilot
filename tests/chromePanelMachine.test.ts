@@ -27,13 +27,26 @@ const ROW = {
 };
 
 /** What main holds for the panel: the machines, where each chat runs, the Host's connection and the chat's session state. */
-function world(o: { owner?: string; sent?: any; row?: any; noService?: boolean; gate?: boolean } = {}) {
+function world(
+  o: {
+    owner?: string;
+    sent?: any;
+    row?: any;
+    noService?: boolean;
+    gate?: boolean;
+    hostAgent?: string;
+    refKind?: string;
+    chatId?: string;
+  } = {},
+) {
   const asked: any[] = [];
   const sessions = new Map<string, any>();
   const patches: any[] = [];
+  const target = o.chatId ?? CLAUDE_CHAT;
   const live: any = {
+    chats: { get: () => (o.hostAgent !== undefined ? { meta: { config: { hostAgent: o.hostAgent } } } : undefined) },
     hostPhone: {
-      hostOf: (chatId: string) => (o.gate === false || chatId !== CLAUDE_CHAT ? 'local' : (o.owner ?? 'ssh:box')),
+      hostOf: (chatId: string) => (o.gate === false || chatId !== target ? 'local' : (o.owner ?? 'ssh:box')),
       rows: () => [o.row ?? ROW],
     },
     remoteSend: () =>
@@ -48,6 +61,7 @@ function world(o: { owner?: string; sent?: any; row?: any; noService?: boolean; 
             },
           },
     controller: {
+      ...(o.refKind ? { ref: () => ({ kind: o.refKind }) } : {}),
       state: {
         get: (id: string) => sessions.get(id),
         patch: (id: string, p: any) => (patches.push([id, p]), sessions.set(id, { ...sessions.get(id), ...p })),
@@ -86,6 +100,18 @@ test("A: the options add the machine's agents by the names the wire moves a chat
   w.sessions.set(CLAUDE_CHAT, { pendingSwitch: { harness: 'codex' } });
   const held = w.machine.options({ chatId: CLAUDE_CHAT }, {});
   assert.deepEqual([held.harnessId, held.harness, held.current, held.switching], ['codex', 'label:codex', 'claude', true]);
+  // after a switch settled on the Host, hostAgent overrides the chat's initial id and normalizes non-canonical/malformed forms
+  const moved = world({ hostAgent: 'codex' }).machine.options({ chatId: CLAUDE_CHAT }, {});
+  assert.deepEqual([moved.harnessId, moved.harness, moved.current, moved.switching], ['codex', 'label:codex', 'codex', false]);
+  const nonCanon = world({ hostAgent: 'acp:host-claude' }).machine.options({ chatId: CLAUDE_CHAT }, {});
+  assert.equal(nonCanon.current, 'claude');
+  const bareBasic = world({ hostAgent: 'opencode' }).machine.options({ chatId: CLAUDE_CHAT }, {});
+  assert.equal(bareBasic.current, 'acp:opencode');
+  const emptyAcp = world({ hostAgent: 'acp:' }).machine.options({ chatId: CLAUDE_CHAT }, {});
+  assert.equal(emptyAcp.current, 'claude', 'malformed acp: falls back to the chat id');
+  // a continued local first-tier chat without hostAgent reads controller.ref().kind
+  const continued = world({ chatId: 'claude:1', refKind: 'claude' }).machine.options({ chatId: 'claude:1' }, {});
+  assert.equal(continued.current, 'claude');
 });
 
 test('I: a chat of this Mac, a new chat, a gate that is closed and a machine that is not listed are returned as they were', () => {
@@ -246,4 +272,17 @@ test('A: an agent the app has no name for is shown by its own id', () => {
   };
   const out = createPanelMachine({ live, labelOf: () => null }).options({ chatId: 'unnamed' }, { models: [] });
   assert.deepEqual([out.harnessId, out.harness, out.switching], ['acp:odd', 'acp:odd', true]);
+});
+
+test("I: what a chat's computer is called: its machine's name, none for a machine that cannot be named, never an id; null here", () => {
+  assert.equal(world().machine.nameOf(CLAUDE_CHAT), 'Box');
+  assert.equal(world({ owner: 'ssh:gone' }).machine.nameOf(CLAUDE_CHAT), '', 'a machine no longer listed');
+  assert.equal(world({ gate: false }).machine.nameOf(CLAUDE_CHAT), '', "a Host's chat by its id, with the gate closed");
+  assert.equal(world().machine.nameOf('cx1'), null);
+  const owned = createPanelMachine({
+    live: { hostPhone: { hostOf: () => 'local', rows: () => [], runsElsewhere: (id: string) => id === 'acp:gemini:1' } },
+    labelOf: () => null,
+  });
+  assert.equal(owned.nameOf('acp:gemini:1'), '', 'a chat a machine owns, with the gate closed');
+  assert.equal(owned.nameOf('acp:gemini:2'), null);
 });
