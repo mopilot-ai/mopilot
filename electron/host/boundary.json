@@ -1,23 +1,6 @@
 {
   "layer": "L5",
-  "public": [
-    "access.cjs",
-    "continueAssembly.cjs",
-    "continueInbox.cjs",
-    "folders.cjs",
-    "interface.cjs",
-    "local.cjs",
-    "ownership.cjs",
-    "patchLog.cjs",
-    "registry.cjs",
-    "install.cjs",
-    "machines.cjs",
-    "remote.cjs",
-    "remoteBrowser.cjs",
-    "sshTunnel.cjs",
-    "toolRelay.cjs",
-    "wiring.cjs"
-  ],
+  "public": [],
   "mayImport": [
     "L0",
     "L1",

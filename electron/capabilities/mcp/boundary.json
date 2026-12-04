@@ -2,7 +2,6 @@
   "layer": "L3",
   "public": [
     "peerWindows.cjs",
-    "sageMcpReady.cjs",
     "sdkMcp.cjs",
     "socket.cjs"
   ],

@@ -2,6 +2,7 @@
 // imports only its own layer or the layers its domain may import, another domain only through that domain's public
 // entries, the platform (fs, child_process, electron) only from L1, and no two domains import each other. Counted per
 // domain, so tests/moduleBoundaries.invariant.test.ts can fail a change that adds a violation without a hand-kept list.
+// A public entry is one another domain imports through the list: one that none does is named, and fails.
 //
 //   node scripts/module-boundaries.mjs [--base=origin/main]   (each domain's count, here and on the merge base)
 import { execFileSync } from 'node:child_process';
@@ -128,9 +129,10 @@ const excused = (/** @type {Boundary} */ b, /** @type {string} */ from, /** @typ
  * today's rules), and the code files no domain holds. `placed` (a tree path -> where that file is now) judges a file the
  * change moved, and each import of it, where it is now, so a move adds and removes nothing by itself, even a file that
  * moves into a domain from outside every one (whose imports were never counted).
+ * `reached` is every public entry an import of another domain came through: the ones the lists are there for.
  * @param {Map<string, Boundary>} boundaries
  * @param {Map<string, string>} [placed]
- * @returns {{ violations: Violation[], unassigned: string[] }}
+ * @returns {{ violations: Violation[], unassigned: string[], reached: Set<string> }}
  */
 export function violationsIn(
   boundaries,
@@ -142,6 +144,8 @@ export function violationsIn(
   /** @type {Violation[]} */
   const violations = [];
   const unassigned = [];
+  /** @type {Set<string>} */
+  const reached = new Set();
   /** @type {Map<string, Set<string>>} domain -> the domains it imports */
   const graph = new Map();
   for (const tree of TREES) {
@@ -167,14 +171,14 @@ export function violationsIn(
         }
         if (!graph.has(own.dir)) graph.set(own.dir, new Set());
         graph.get(own.dir)?.add(other.dir);
-        if (other.layer !== own.layer && !own.mayImport.includes(other.layer))
+        if (other.layer !== own.layer && !own.mayImport.includes(other.layer)) {
           violations.push({ domain: own.dir, kind: 'upward', from: file, to: target });
-        else if (
-          !(own.layer === COMPOSITION && other.layer !== COMPOSITION) &&
-          !other.public.includes('*') &&
-          !other.public.includes(path.posix.relative(other.dir, target))
-        )
-          violations.push({ domain: own.dir, kind: 'internal', from: file, to: target });
+          continue;
+        }
+        // the composition layer builds a lower domain from any of its files, and a domain open with '*' lists none
+        if ((own.layer === COMPOSITION && other.layer !== COMPOSITION) || other.public.includes('*')) continue;
+        if (other.public.includes(path.posix.relative(other.dir, target))) reached.add(target);
+        else violations.push({ domain: own.dir, kind: 'internal', from: file, to: target });
       }
     }
   }
@@ -182,7 +186,25 @@ export function violationsIn(
   for (const group of cyclesOf(graph))
     for (const domain of group)
       for (const other of group) if (other !== domain) violations.push({ domain, kind: 'cycle', from: domain, to: other });
-  return { violations, unassigned };
+  return { violations, unassigned, reached };
+}
+
+/**
+ * The public entries no import needs, sorted: a file a boundary.json lists that no other domain reaches through the
+ * list. The composition layer reaches a lower domain's files without it, a named exception is its own permission, an
+ * entry beside `*` adds nothing, and a file that is gone is reached by no one. Such an entry only lets a later import
+ * reach into the domain unreviewed, so it is removed with the last import that needed it.
+ * @param {Map<string, Boundary>} boundaries
+ * @param {Set<string>} reached `violationsIn`'s, of the same boundaries
+ */
+export function unusedPublic(boundaries, reached) {
+  const out = [];
+  for (const b of new Set(boundaries.values()))
+    for (const entry of b.public) {
+      const file = path.posix.join(b.dir, entry);
+      if (entry !== '*' && !reached.has(file)) out.push(file);
+    }
+  return out.sort();
 }
 
 /**
@@ -304,20 +326,23 @@ export function main(
     const domains = [...new Set([...boundaries.values()].map((b) => b.dir))];
     for (const domain of [...new Set([...domains, OUTSIDE, ...Object.keys(now), ...Object.keys(was)])].sort())
       log(`${domain}\t${now[domain] ?? 0}\t(base ${was[domain] ?? 0})`);
-    return { now, was, grown: grown(now, was), unassigned: here.unassigned.length };
+    const unused = unusedPublic(boundaries, here.reached);
+    for (const entry of unused) log(`public entry no other domain imports: ${entry}`);
+    return { now, was, grown: grown(now, was), unassigned: here.unassigned.length, unused };
   } finally {
     tree.cleanup();
   }
 }
 
-/** The command's exit code: 1 when a domain gained a violation or the comparison failed (its reason to `error`). */
+/** The command's exit code: 1 when a domain gained a violation, lists a public entry no import needs, or the comparison failed (its reason to `error`). */
 /**
  * @param {string[]} args
  * @param {{ error?: (message: string) => void } & Parameters<typeof main>[1]} [options]
  */
 export function run(args, { error = console.error, ...deps } = {}) {
   try {
-    return main(args, deps).grown.length ? 1 : 0;
+    const { grown: more, unused } = main(args, deps);
+    return more.length || unused.length ? 1 : 0;
   } catch (e) {
     error(/** @type {Error} */ (e).message);
     return 1;
