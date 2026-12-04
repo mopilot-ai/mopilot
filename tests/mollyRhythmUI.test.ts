@@ -21,7 +21,9 @@ mock.module('../src/components/ui/Popover.tsx', {
   },
 });
 const linksOpened: string[] = [];
-mock.module('../src/session/open.ts', { namedExports: { openLink: (url: string) => linksOpened.push(url) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => linksOpened.push(url) },
+});
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
 let openThreadImpl: () => Promise<void> = async () => undefined;
 mock.module('../src/store/threads.ts', { namedExports: { openThread: () => openThreadImpl() } });

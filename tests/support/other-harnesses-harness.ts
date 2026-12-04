@@ -92,7 +92,9 @@ mock.module('../../src/components/harness/HarnessUpdate.tsx', {
     UpdatePill: ({ u }: any) => h('b', { 'data-update-pill': u.kind }),
   },
 });
-mock.module('../../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
+mock.module('../../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
+});
 mock.module('../../src/components/harnessPicker/HarnessPicker.tsx', {
   namedExports: {
     BasicHarnessIcon: ({ id }: any) => h('i', { 'data-icon': id }),

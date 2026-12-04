@@ -210,3 +210,15 @@ test('a session is resumable when the agent’s own record of it is in the folde
   assert.equal(chats.o.resumable('codex', 'x2'), false);
   assert.equal(chats.o.resumable('opencode', 'c1'), false);
 });
+
+test('a terminal chat’s state also reaches the attention feed, when there is one; its output does not', () => {
+  const f = fixture();
+  const view = { chatId: 'terminal:aider:a', status: 'waiting' };
+  // before the feed exists, a state change is only broadcast
+  f.chats.o.broadcast('terminalChats:state', view);
+  const told: unknown[] = [];
+  f.live.attention = { onTerminal: (v: unknown) => told.push(v) };
+  f.chats.o.broadcast('terminalChats:data', { key: 'k', data: 'x', end: 1 });
+  f.chats.o.broadcast('terminalChats:state', view);
+  assert.deepEqual(told, [view]);
+});

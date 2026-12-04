@@ -31,7 +31,8 @@ import {
 } from './projectGroups';
 import { ProjectGroup } from './ProjectGroup';
 import { EMPTY_MAP, EMPTY_SECTIONS, SectionLabel, SidebarOptions, sectionedGroups } from './SidebarSections';
-import { CloudSection, OneList, PinnedSection, PrioritySection, RecentsSection, newStandaloneChat } from './ChatLists';
+import { CloudSection, OneList, PinnedSection, RecentsSection, newStandaloneChat } from './ChatLists';
+import { ActivityMark, PrioritySection } from './PrioritySection';
 import { SidebarNav } from './SidebarNav';
 import { MachineGroups } from './MachineGroups';
 import { useSidebarOrganize } from './useSidebarOrganize';
@@ -152,7 +153,7 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
               aria-label="View activity"
             >
               <Bell size={16} strokeWidth={1.7} />
-              <ActivityDot />
+              <ActivityMark />
             </button>
           </Tooltip>
         </div>
@@ -250,11 +251,4 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
     </aside>
   );
   return <SidebarShortcutContext.Provider value={hints}>{sidebar}</SidebarShortcutContext.Provider>;
-}
-
-function ActivityDot() {
-  // MoMo's chats have their own dot on MoMo's row
-  const pending = useStore((s) => s.pending.some((p) => !isOwnChat(s.momoChats, s.botChats, p.threadId)));
-  const unread = useStore((s) => Object.keys(s.unread).some((id) => s.unread[id] && !isOwnChat(s.momoChats, s.botChats, id)));
-  return pending || unread ? <span className="bell-dot" /> : null;
 }

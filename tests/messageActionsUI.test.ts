@@ -113,6 +113,15 @@ test('the thumbs stay on with usage data sharing off: the click is the consent t
   await v.unmount();
 });
 
+test('with Reply off, a reply has the four actions it had before: copy, both ratings and fork', async () => {
+  const v = await render(actions());
+  assert.deepEqual(
+    v.$$('.message-actions button').map((b) => b.getAttribute('aria-label')),
+    ['Copy', 'Good response', 'Bad response', 'Fork chat from here'],
+  );
+  await v.unmount();
+});
+
 test('with Reply on, a reply of MoPilot’s own offers Reply, which quotes it; a session started outside offers none', async () => {
   const { native } = await import('../src/lib/native.ts');
   const was = native.flags.isEnabled;

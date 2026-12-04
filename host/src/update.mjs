@@ -179,7 +179,7 @@ async function readSource(source, fetchFn, max) {
 }
 
 /** The newest build this Host has taken. @param {string} dataDir @returns {{ seq: number, sha256: string } | null} */
-function readFloor(dataDir) {
+export function readFloor(dataDir) {
   try {
     const f = JSON.parse(fs.readFileSync(updatePaths(dataDir).floor, 'utf8'));
     return Number.isSafeInteger(f?.seq) && SHA256.test(f?.sha256) ? { seq: f.seq, sha256: f.sha256 } : null;

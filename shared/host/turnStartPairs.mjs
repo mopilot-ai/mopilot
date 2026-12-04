@@ -41,6 +41,11 @@ function createStartPairs(/** @type {{ unasked?: (key?: string) => string | unde
       filled.clear();
     },
     /**
+     * Whether a recorded input settles its message's row in the chat's queue now: one the window keyed, unless it was recorded ahead of its turn (the Host queued it behind the turn that is running), which that turn's start settles. Asked after `take` saw the item.
+     * @param {any} item
+     */
+    settles: (item) => item?.t === 'user' && typeof item.messageKey === 'string' && !said.has(item.turnId),
+    /**
      * The events to apply for one item of the Host's stream, in order: a turn start that carries its user message as it is, one without it once the Host says what was asked (at once when it already did), and every other event as it is.
      * An event of a turn whose start is still held means the turn was not asked by anyone (the agent began it): the start goes first, with no user message.
      * @param {any} item the stream item @param {any} event the event it carries, or null

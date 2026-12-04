@@ -56,6 +56,7 @@ class ControllerNames {
       this.say('turn', chatId, {
         title: this.chatTitle(chatId) || this.labelOf(this.kindOf(chatId)),
         body: this.endBody(text, outcome, summary, error),
+        failed: outcome !== 'completed',
       }),
     );
   }

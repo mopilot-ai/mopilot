@@ -15,14 +15,15 @@
 // The no-go list is MoPilot's on every executor (#1319): a program that binds an app computer use never controls
 // (the built-in list) or one the user blocked in Settings → Computer use stops its turn, as MoPilot's own tools
 // refuse it. Sky runs the program itself, so the stop follows the program's start: at once for a bundle id or an app
-// already looked up, after the helper's lookup (apps.resolve) for a name seen the first time.
+// already looked up, after the helper's lookup (apps.resolve) for a name seen the first time. A program whose source
+// presses a shortcut refused by default (./contract/desktopBlockedKeys.cjs) is stopped the same way.
 const { identityKey } = require('../../shared/identityKey.mjs');
-const { CuaKernels, cuaAppQueries } = require('../../shared/cuaProgram.mjs');
+const { CuaKernels, cuaAppQueries, cuaKeyPresses } = require('../../shared/cuaProgram.mjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { guarded, mayAct, checkAct } = require('./contract/actionGuard.cjs');
 const { denied } = require('./contract/policy.cjs');
 const { BUILT_IN_DENY } = require('./computerContract.cjs');
-const { HOST_BUNDLES, SELF_PANE_HINT, anyMatch, isHostName } = require('./contract/desktopPolicy.cjs');
+const { HOST_BUNDLES, SELF_PANE_HINT, anyMatch, isHostName, blockedInText } = require('./contract/desktopPolicy.cjs');
 const { SELF_NAME } = require('./contract/controlRefusals.cjs');
 
 const SERVER = 'cua_repl';
@@ -103,8 +104,20 @@ class NativeDesktopHolds {
     const use = this.kernels.use(threadId, it.arguments?.code);
     if (!use.desktop) return;
     this.take(threadId, p.turnId, use.app);
+    this.checkKeys(threadId, p.turnId, it.arguments?.code);
     // the app it binds, and every app a getApp call of it names: one never bound to a variable is acted on too (#1362)
     for (const app of new Set([use.app, ...cuaAppQueries(it.arguments?.code)])) if (app) this.checkApp(threadId, p.turnId, app);
+  }
+
+  /** Stops the native turn when its program presses a shortcut computer use refuses by default (quit, log out, lock). */
+  checkKeys(threadId, turnId, code) {
+    for (const keys of cuaKeyPresses(code)) {
+      // Sky runs on macOS only, whatever this module runs on
+      const hit = blockedInText(keys.replace(/[^\t\n\r\x20-\x7e]/g, ''), 'darwin');
+      if (!hit) continue;
+      const why = `${hit.combo} would ${hit.effect}, which computer use refuses by default`;
+      return void this.refuse(threadId, turnId, this.chatOf(threadId), null, why, { reason: 'keys', ...hit });
+    }
   }
 
   /** Stops the native turn when the app its program binds is on the no-go list (the built-in one or the user's). */

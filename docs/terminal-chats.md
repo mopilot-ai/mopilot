@@ -54,7 +54,12 @@ the [harness matrix](harness-matrix.md#terminal-tier).
 - **New chat.** A new chat's + menu has a "Start in a terminal" section. It lists the presets whose binary is on the
   login shell's PATH, plus the user's own commands (Settings → Harnesses → Terminal agents). The harness picker lists
   no terminal agents. Picking one makes the chat in the draft's folder, project or worktree and starts its agent at
-  once. A terminal chat needs no first message, and it refuses a machine or a temporary draft, saying why.
+  once. A terminal chat needs no first message, and it refuses a temporary draft, saying why.
+- **On a machine.** With a machine picked for the draft (the Run on chip), the agent runs there: the terminal stays on
+  this computer and runs `ssh -t` to the machine, whose login shell changes into the folder picked there and runs the
+  agent's command (`shared/terminalAgents.mjs` `machineLaunch`). The launch is fixed in the chat's record like any
+  other, with no hooks and no resume, since neither reaches a machine. Only a machine added over ssh can have one; the
+  chat's row and scrollback are this computer's.
 - **Restart.** After MoPilot restarts, a terminal chat shows its saved scrollback and reads Not running. Nothing starts
   by itself. Start again runs the same launch, signed in as a new run is.
 - **Resume.** Resume leads the choices only when the agent still has the conversation (`resumable`): Claude Code's

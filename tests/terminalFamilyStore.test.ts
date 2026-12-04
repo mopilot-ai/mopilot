@@ -58,13 +58,15 @@ test('a terminal id reads as the terminal family, never as Codex, with its agent
   assert.equal(S.blockedReason(KEY, 'goal'), null);
 });
 
-test('a new terminal chat starts in the draft’s folder on this Mac, and refuses a machine or a temporary chat', async () => {
+test('a new terminal chat starts in the draft’s folder on this Mac, and refuses a temporary chat and a machine it has no ssh to', async () => {
   const { startTerminalChat } = await import('../src/store/send.ts');
   init({ newChatTemporary: true });
   assert.equal(await startTerminalChat('aider', 'Aider'), null);
-  assert.match(toasts(), /runs on this Mac/);
+  assert.match(toasts(), /turn off Temporary/);
+  // a machine added over ssh runs the agent there (tests/machineAcpAndTerminalStarts.test.ts); one reached another way cannot
   init({ newChatHost: { id: 'm1', name: 'Box', path: '/srv' } });
   assert.equal(await startTerminalChat('aider', 'Aider'), null);
+  assert.match(toasts(), /needs ssh to Box/);
   init({ newChatCwd: '/repo', newChatProjectId: 'none' });
   impl['terminalChats.create'] = async (key: string) => ({ ok: true, view: view({ key, chatId: key, process: 'idle' }) });
   impl['terminalChats.start'] = async (key: string) => ({ ok: true, view: view({ key, chatId: key }) });

@@ -29,7 +29,9 @@ installNativeStub({
     apply: async (id: string, dir: string) => (calls.push(['apply', id, dir]), applyResult),
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
+});
 mock.module('../src/components/diff/DiffView.tsx', {
   namedExports: {
     parseUnifiedDiff: (d: string) => d.split(',').map((path) => ({ path })),

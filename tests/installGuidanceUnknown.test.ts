@@ -5,7 +5,9 @@ import './support/dom.ts';
 import { render, click, byText } from './support/pages-kit.ts';
 
 const { createElement: h } = await import('react');
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => assert.fail('no invented vendor link') } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => assert.fail('no invented vendor link') },
+});
 const { InstallGuidance } = await import('../src/components/harness/InstallGuidance.tsx');
 
 test('missing development harnesses without registry entries still offer manual executable selection', async () => {

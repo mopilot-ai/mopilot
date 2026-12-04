@@ -57,7 +57,9 @@ export const clipboard = {
   },
 };
 installNativeStub({ prMonitor: api, clipboard });
-mock.module('../../src/session/open.ts', { namedExports: { openLink: (link: string) => calls.push(['openLink', link]) } });
+mock.module('../../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (link: string) => calls.push(['openLink', link]) },
+});
 mock.module('../../src/components/ui/Popover.tsx', { namedExports: popoverStubs({ item: 'button' }) });
 export const { PrMonitorRows, prChecks, prRows, VISIBLE_ROWS } = await import('../../src/components/thread/PrMonitor.tsx');
 export const { usePrMonitor, prNumber } = await import('../../src/components/thread/usePrMonitor.ts');

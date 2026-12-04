@@ -20,7 +20,9 @@ mock.module('../src/lib/hostMachines.ts', {
   },
 });
 const opened: string[] = [];
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => void opened.push(u) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => void opened.push(u) },
+});
 const { createElement: el, useEffect } = await import('react');
 // an ssh question under way: the real sheet calls onOpen from an effect on [prompt, onOpen]
 let prompting = false;

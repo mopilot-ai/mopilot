@@ -3,7 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { noteIgnored } = require('../../ignored.cjs');
 const { stopLoading, STOP_LOADING } = require('./loadInterruption.cjs');
 const { readHistory, restoreHistory } = require('./historyCopy.cjs');
-const { isWebUrl } = require('../../../shared/browser.mjs');
+const { isPaneAddress } = require('./localPages.cjs');
 const COPY_MS = 30_000;
 const unavailable = () => new Error('This browser tab is no longer available. Try Duplicate again.');
 
@@ -158,7 +158,8 @@ function registerPaneNavigation(ipcMain, deps) {
     const wc = deps.page(e.sender, id);
     if (!['loadURL', 'goBack', 'goForward', 'reload', 'reloadIgnoringCache'].includes(action))
       throw new Error('This browser navigation is not available.');
-    if (action === 'loadURL' && url !== 'about:blank' && !isWebUrl(url)) throw new Error('This browser supports http and https pages.');
+    if (action === 'loadURL' && url !== 'about:blank' && !isPaneAddress(url))
+      throw new Error('This browser supports http and https pages.');
     wc.emit(STOP_LOADING);
     if (action === 'goBack' || action === 'goForward') return wc.navigationHistory[action]();
     return action === 'loadURL' ? wc.loadURL(url) : wc[action]();

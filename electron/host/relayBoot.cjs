@@ -86,6 +86,7 @@ const httpBase = (wsUrl) => {
  * @param {() => string | null} o.url the relay's WebSocket URL; null when this build names none
  * @param {(build: string) => { file: string, sha256: string, version: string } | Promise<{ file: string, sha256: string, version: string }>} o.bundle the app's Host bundle for a core build (bundle.cjs)
  * @param {() => string | null} [o.updateKeyPem] the key the Host takes updates from
+ * @param {() => boolean} [o.relayUpdate] whether the new Host lets this app update it over the relay
  * @param {(view: BootView) => void} [o.onChange]
  * @param {import('../../shared/remote/crypto.mjs').Primitives} [o.prim]
  */
@@ -95,6 +96,7 @@ function createRelayBoot({
   url,
   bundle,
   updateKeyPem = () => null,
+  relayUpdate = () => false,
   onChange = () => undefined,
   prim = createSodiumPrimitives(),
 }) {
@@ -254,6 +256,7 @@ function createRelayBoot({
             bundles,
             enrollment: { relayUrl, hostId: b.hostId, secret: b.secret, pairId: b.pairId },
             updateKeyPem: updateKeyPem(),
+            relayUpdate: relayUpdate(),
             reportUrl: `${base}/v1/boot/${b.bootId}/report`,
           }),
         );

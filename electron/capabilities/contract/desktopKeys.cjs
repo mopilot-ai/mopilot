@@ -1,4 +1,5 @@
-// Desktop keyboard combo normalization, key sequences and reserved system-shortcut detection.
+// Desktop keyboard combo normalization, key sequences, reserved system-shortcut detection and why one is refused.
+const { blockedCombo, writtenCombos, unreadableKeys, UNREADABLE_KEYS } = require('./desktopBlockedKeys.cjs');
 
 /* -- keys --------------------------------------------------------- */
 const KEY_ALIASES = {
@@ -93,10 +94,35 @@ const SYSTEM_COMBOS = new Set(
   ].map(comboKey),
 );
 function isSystemCombo(combo) {
+  if (blockedCombo(combo)) return true;
   const parts = combo.split('+');
   if (parts.length < 2 || !parts.slice(0, -1).every((m) => MODS.has(m))) return false;
   return SYSTEM_COMBOS.has(comboKey(combo));
 }
 const hasEscape = (combo) => combo.split('+').pop() === 'escape';
 
-module.exports = { normalizeCombo, keySequence, isSystemCombo, hasEscape };
+/** Why a system combination isn't pressed for a chat without the systemKeyCombos grant. */
+function systemRefusal(combo) {
+  const hit = blockedCombo(combo);
+  return hit
+    ? `${combo} would ${hit.effect}, so computer use refuses it by default. Do it another way (a button in the app). Only if the user asked for this exact shortcut, call desktop_request_access with systemKeyCombos: true.`
+    : `${combo} acts on the whole Mac; it needs systemKeyCombos: call desktop_request_access with systemKeyCombos: true`;
+}
+
+/**
+ * Why a tool with no system-shortcut grant never presses a key text, or null when it may. Each combination is read as
+ * written (the helper gets it that way) and as normalizeCombo spells it.
+ */
+function neverPressed(text) {
+  if (unreadableKeys(text)) return UNREADABLE_KEYS;
+  for (const written of writtenCombos(text)) {
+    const combo = normalizeCombo(written);
+    const hit = blockedCombo(written) ?? blockedCombo(combo);
+    if (!hit && !isSystemCombo(combo)) continue;
+    const why = hit ? `would ${hit.effect}` : 'acts on the whole Mac';
+    return `${written} ${why}, so this tool never presses it. Do it another way (a button in the app), or ask the user to do it.`;
+  }
+  return null;
+}
+
+module.exports = { normalizeCombo, keySequence, isSystemCombo, hasEscape, systemRefusal, neverPressed };

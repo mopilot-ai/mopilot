@@ -21,11 +21,11 @@ final class PhoneLinksUITests: XCTestCase {
   }
 
   /// Taps a link's own glyphs: a link is inline text, so the centre of its wide paragraph (where `tap()` lands) is empty space.
-  /// `y` picks the paragraph in a reply of several, as a fraction of the reply's height.
-  func tapLink(_ prefix: String, y: CGFloat = 0.5) {
+  /// A reply's blocks are read one by one as their rendered text (#4259), so `prefix` is the link's own paragraph.
+  func tapLink(_ prefix: String) {
     let node = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     requireExists(node, prefix)
-    node.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: y)).withOffset(CGVector(dx: 30, dy: 0)).tap()
+    node.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 30, dy: 0)).tap()
   }
 
   func requireExists(_ node: XCUIElement, _ label: String, timeout: TimeInterval = 20) {
@@ -51,15 +51,16 @@ final class PhoneLinksUITests: XCTestCase {
 
   func testReplyLinksAndCyclicBackStack() {
     tap("Open chat Link origin")
-    tapLink("MoPilot: [Open linked target]")
+    tapLink("Open linked target")
     requireExists(element("Back to Link origin"), "Back to Link origin")
     shot("reply-link-target")
-    tapLink("MoPilot: Native target reply.", y: 0.8)
+    requireExists(element("Native target reply."), "Native target reply.")
+    tapLink("Return to origin")
     tap("Back to chats")
     requireExists(element("Open chat Link origin"), "Open chat Link origin")
     // Repeat the journey, exercising Back to the source rather than a cycle.
     tap("Open chat Link origin")
-    tapLink("MoPilot: [Open linked target]")
+    tapLink("Open linked target")
     tap("Back to Link origin")
     tap("Back to chats")
     shot("reply-links-back-home")
@@ -75,7 +76,7 @@ final class PhoneLinksUITests: XCTestCase {
     XCTAssertFalse(approve.exists && approve.isHittable, "The old approval sheet still covers the target")
     shot("plan-link-dismissed-sheet")
     tap("Back to Waiting child")
-    requireExists(element("MoPilot: Waiting child transcript."), "MoPilot: Waiting child transcript.")
+    requireExists(element("Waiting child transcript."), "Waiting child transcript.")
     // A chat that waits on a plan shows it in a sheet whose scrim covers the header: it is closed before leaving, as a person does.
     tap("Close plan")
     tap("Back to chats")

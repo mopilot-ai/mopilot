@@ -39,6 +39,7 @@ Start with the [README](../README.md) for what MoPilot is, then the guide for wh
 - [Keyboard shortcuts](keyboard-shortcuts.md) and the [Files pane editor](file-editor.md).
 - [The `mopilot` command line](command-line.md): drive the running app from scripts and outside agents.
 - [Terminal split panes and restore](terminal.md).
+- [Chats that need you](attention.md): approvals, questions and unwatched results in one list.
 
 ## Hosts and the phone
 

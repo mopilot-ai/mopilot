@@ -9,6 +9,7 @@ import { linkTarget } from '../lib/linkTarget';
 import { parseRemoteCwd, remoteCwd, remotePathOf } from '../lib/remoteFolder';
 import { type LineSpan } from '../lib/lineSpan';
 import { modKey } from '../lib/platform';
+import { filePreviewKind } from '../../shared/filePreview.mjs';
 
 /**
  * Why main couldn't open it, or '': shell.openPath answers an error text ('' when it opened), and an app
@@ -71,6 +72,17 @@ export function openUrl(url: string, external = false): void {
   else openLink(url);
 }
 
+/** Files with no preview in the file pane: archives, installers, binaries and the office formats it cannot render. */
+const NO_PREVIEW = /\.(zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|pkg|iso|key|numbers|pages|rtf|odt|ods|odp|exe|dll|so|dylib|bin)$/i;
+
+/** Where a plain click on a local file goes (ChatGPT's routing): a page in the browser, no preview in Finder, the rest in the file pane. */
+export function fileOpenRoute(path: string, span: LineSpan = {}): 'browser' | 'finder' | 'pane' {
+  if (NO_PREVIEW.test(path)) return 'finder';
+  // a page cited at a line is read as source
+  if (filePreviewKind(path) === 'html' && span.line === undefined) return 'browser';
+  return 'pane';
+}
+
 /**
  * Open a path a reply names, checked again at the click since it may be gone by now: a folder in Finder, a file beside
  * the conversation (Cmd-click, Ctrl elsewhere: in the preferred app). "~" is the home folder and a relative path is in
@@ -102,6 +114,17 @@ export async function openMessagePath(path: string, cwd?: string | null, span: L
   if (!found) return toast(`Couldn't find ${basename(path)}`, 'error');
   if (found.kind === 'dir') return showInFinder(found.path);
   if (external) return openPath(found.path);
+  const route = fileOpenRoute(found.path, span);
+  // a page opens as a page, in the browser tab main allows for that one file; a file with no preview is shown in Finder
+  if (route === 'finder') return revealPath(found.path);
+  if (route === 'browser') {
+    try {
+      const url = await native.browser.allowLocalPage(found.path);
+      if (url) return openPaneTab('browser', { url, title: basename(found.path) });
+    } catch (e) {
+      return toastFailure(`Couldn't open ${basename(found.path)}`)(e);
+    }
+  }
   openPaneTab('file', { path: found.path, line: span.line, endLine: span.endLine, cwd: cwd ?? undefined, title: basename(found.path) });
 }
 

@@ -17,12 +17,13 @@ const NEEDS_DATA_DIR = [
 /** Features only a Host built to find native sessions (`hosts.nativeSessions`, #5576) offers. */
 const NEEDS_NATIVE = ['nativeList', 'nativeEvents', 'nativeRead'];
 
-/** @param {string[]} features @param {{ dataDir?: string, commands?: unknown, codePair?: unknown, nativeSessions?: unknown }} has */
-export const offeredFeatures = (features, { dataDir, commands, codePair, nativeSessions }) =>
+/** @param {string[]} features @param {{ dataDir?: string, commands?: unknown, codePair?: unknown, nativeSessions?: unknown, selfUpdate?: unknown }} has */
+export const offeredFeatures = (features, { dataDir, commands, codePair, nativeSessions, selfUpdate }) =>
   features.filter(
     (f) =>
       (dataDir || !NEEDS_DATA_DIR.includes(f)) &&
       (commands || f !== 'commands') &&
       (codePair || f !== 'codePair') &&
+      (selfUpdate || f !== 'selfUpdate') &&
       (nativeSessions || !NEEDS_NATIVE.includes(f)),
   );

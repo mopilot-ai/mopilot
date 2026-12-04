@@ -62,7 +62,9 @@ mock.module('../src/session/clipboard.ts', {
     },
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
+});
 mock.module('../src/components/panels/TerminalPanel.tsx', {
   namedExports: {
     TermView: ({ tab, transport, onExit }: any) =>

@@ -23,6 +23,7 @@ import { CloudMachineSheet } from './CloudMachineSection';
 import { cloudOn } from '../../../lib/hostCloud';
 import { GIT_HOST, GIT_SIGNIN_HINT, gitSignInRowNote, type GitSignIn } from '../../../lib/hostGitSignIn';
 import { userError } from '../../../../shared/userError.mjs';
+import { copyText } from '../../../session/clipboard';
 import { useMachinePageFlag } from '../../../lib/machinePageData';
 import { MachinePage } from './MachinePage';
 import { InstallByHand } from '../../host/InstallByHand';
@@ -180,6 +181,15 @@ export function MachineRow({
           <SigninRunning machine={machine} agent={running.agent} view={running.view} />
         ) : (
           line.action && <ActionButton machine={machine} action={line.action} onInstall={onInstall} />
+        )}
+        {line.copy && (
+          <button
+            className="btn-pill soft small"
+            onClick={() => copyText(line.copy!.text, 'Copied')}
+            aria-label={`${line.copy.label} for ${machine.name}`}
+          >
+            {line.copy.label}
+          </button>
         )}
         {line.update && <UpdateButton machine={machine} label={line.update.label} />}
         {line.reinstall && <ReinstallButton machine={machine} label={line.reinstall.label} by={line.reinstall.by} />}

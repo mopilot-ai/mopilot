@@ -28,7 +28,9 @@ installNativeStub({
     },
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openPath: () => {}, revealPath: () => {} } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openPath: () => {}, revealPath: () => {} },
+});
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: () => {} } });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStubs() });
 mock.module('../src/components/markdown/Markdown.tsx', { namedExports: markdownStub({ dark: false }) });

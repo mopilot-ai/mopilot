@@ -14,6 +14,10 @@ const ENTRY = 'host/bin/mopilot-host.mjs';
 const NOTICES_FILE = 'host/THIRD_PARTY_NOTICES.md';
 /** Where an archive records its build id (host/src/status.mjs reads it). */
 const BUILD_ID_FILE = 'host/BUILD_ID';
+/** The sequence number of the release an archive belongs to: a Host takes no older release over the relay from then on (host/src/sessionUpdate.mjs). */
+const RELEASE_SEQ_FILE = 'host/RELEASE_SEQ';
+/** Where a release's app records that number (scripts/release-seq.mjs), relative to its root. */
+const RELEASE_SEQ_RECORD = 'electron/host/release-seq.json';
 /** The version of the app that built the archive, which the Host reports so an app can tell an older Host from a newer one (a build id is a hash and has no order). */
 const APP_VERSION_FILE = 'host/APP_VERSION';
 /** A string literal naming a file next to the one that reads it (the keywords count only as code: a `'from'` inside a list of strings is not an import): an import (with or without bindings), a require (also `createRequire(import.meta.url)('…')`), an `import()` or `new URL(…, import.meta.url)`. */
@@ -199,7 +203,7 @@ const tarball = (entries) => gzip(Buffer.concat([tarRecords(entries), END_OF_ARC
  * The compressed part every platform's archive starts with: what follows it is one more gzip member (`tar -xz` reads them as one stream), so Add by command, which needs the checksum of every build at once, compresses the Host one time and not six.
  * @param {string} root
  */
-function hostPart(root) {
+function hostPart(root, releaseSeq = releaseSeqOf(root)) {
   const code = hostEntries(root);
   // the Host reads this file to say which build it runs (status.build); the app compares it with its own to see an older Host
   const buildId = buildIdOf(code);
@@ -207,8 +211,15 @@ function hostPart(root) {
     ...code,
     { path: BUILD_ID_FILE, data: Buffer.from(`${buildId}\n`) },
     { path: APP_VERSION_FILE, data: Buffer.from(`${appHostVersion(root)}\n`) },
+    ...(releaseSeq > 0 ? [{ path: RELEASE_SEQ_FILE, data: Buffer.from(`${releaseSeq}\n`) }] : []),
   ];
   return { bytes: gzip(tarRecords(entries)), files: entries.length, buildId };
+}
+
+/** The release sequence the app at `root` was built for, 0 for one built outside a release. @param {string} root */
+function releaseSeqOf(root) {
+  const file = path.join(root, RELEASE_SEQ_RECORD);
+  return fs.existsSync(file) ? Number(JSON.parse(fs.readFileSync(file, 'utf8')).seq) || 0 : 0;
 }
 
 /** The files every archive carries, before the build id: the root shim and what the Host reaches. @param {string} root */
@@ -345,6 +356,8 @@ function bundleOnce(o) {
 
 module.exports = {
   buildBundle,
+  hostPart,
+  releaseSeqOf,
   bundleOnce,
   hostFiles,
   hostEntries,
@@ -354,4 +367,5 @@ module.exports = {
   appHostVersion,
   ENTRY,
   HOST_CORE_HASH_FILE,
+  RELEASE_SEQ_RECORD,
 };

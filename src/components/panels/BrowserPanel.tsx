@@ -27,7 +27,7 @@ import { isEnabled } from '../../lib/flags';
 import { ViewSurface, type WebviewElement, type DidFailLoadEvent } from './browserPanel/ViewSurface';
 import { RemoteStage } from './browserPanel/RemoteStage';
 import { hostOfTabKey } from '../../lib/hostTabKey';
-import { AgentBar, AgentResultBar, ViewBadges, NavPill, NewTabTools, displayHost } from './browserPanel/auxiliary';
+import { AgentBar, AgentResultBar, ViewBadges, NavPill, NewTabTools, displayHost, isLocalPage } from './browserPanel/auxiliary';
 import { FindBar, usePageFind } from './browserPanel/FindBar';
 import { BrowserDownloads, NOTICE_SLOT } from './browserPanel/Downloads';
 import { PageDialogBar, PageNoticeBar, shownNotice, type PaneError } from './browserPanel/PageNotices';
@@ -248,7 +248,7 @@ export function BrowserPanel({
   }, [source, tab?.url]);
 
   const go = (raw: string) => {
-    const url = browserUrl(raw);
+    const url = raw === tab?.url && isLocalPage(raw) ? raw : browserUrl(raw); // a typed file: address never loads
     if (!url) {
       setPageError('Enter a web address or search term.', 'input');
       return;
@@ -407,7 +407,7 @@ export function BrowserPanel({
         >
           <input
             ref={inputRef}
-            value={focused || fullUrl ? addr : displayHost(addr)}
+            value={isLocalPage(addr) || !(focused || fullUrl) ? displayHost(addr) : addr}
             placeholder="Search or enter a URL"
             aria-label="Browser address"
             onChange={(e) => {

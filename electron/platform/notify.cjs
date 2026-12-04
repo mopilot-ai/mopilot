@@ -5,6 +5,7 @@
 const { noteIgnored } = require('../ignored.cjs');
 const { identityKey } = require('../../shared/identityKey.mjs');
 const { createQuietHold } = require('./quietHold.cjs');
+const { AWAY_MS } = require('../../shared/attention.mjs');
 
 /** OS notification failures must not interrupt the task or state change being reported. */
 function notificationIO(action) {
@@ -73,6 +74,7 @@ class Notifier {
    * @param {(b: { kind: string, chatId: string, needs: boolean, chatTitle: string, cardId?: string, channelId?: string }) => void} [o.onBanner] called when an OS banner is about to be shown (`cardId`: the card a "needs you" banner is for, when its caller named one; `channelId`: the channel a MoMo banner's chat is the journal of)
    * @param {(chatId: string) => boolean} [o.isLinkedChild] whether the chat is a session another chat started and still reports to; its "done" says nothing (the parent's wake-up turn reports for the family), its "needs you" still does
    * @param {{ hold(chatId: string, needs: boolean, kind?: string): boolean, retract(chatId: string): void, check(): Promise<void> } | null} [o.quietHold] keeps back the banners of the quiet hours (quietHold.cjs); MoMo's keep their own
+   * @param {(kind: string, chatId: string, opts: object) => void} [o.onHeard] told of every notice as it is raised, before the setting decides (the attention feed)
    */
   constructor({
     show,
@@ -84,7 +86,9 @@ class Notifier {
     onBanner = () => undefined,
     isLinkedChild = () => false,
     quietHold = null,
+    onHeard = () => undefined,
   }) {
+    this.onHeard = onHeard;
     this.isLinkedChild = isLinkedChild;
     this.onBanner = onBanner;
     /** @type {(chatId: string) => void} a chat's need is answered or opened: a push still waiting for the person to leave the Mac is dropped (notifyPush.cjs) */
@@ -130,7 +134,7 @@ class Notifier {
     }
     const waited = this.deferred;
     this.deferred = null;
-    for (const [kind, chatId, opts] of waited?.values() ?? []) this.notify(kind, chatId, opts);
+    for (const [kind, chatId, opts] of waited?.values() ?? []) this.deliver(kind, chatId, opts);
   }
 
   /**
@@ -142,6 +146,20 @@ class Notifier {
   notice(n) {
     if (this.getMode() === 'never' || this.deferred) return;
     this.showNotice(n);
+  }
+
+  /** The Mac has had no input for AWAY_MS: a chat on screen is not being watched. Unknown idle time counts as present. */
+  away() {
+    const idle = this.idleMs();
+    return typeof idle === 'number' && idle >= AWAY_MS;
+  }
+
+  heard(kind, chatId, opts) {
+    try {
+      this.onHeard(kind, chatId, opts);
+    } catch (error) {
+      noteIgnored('list a notice in the attention feed', error);
+    }
   }
 
   settled(chatId) {
@@ -164,6 +182,12 @@ class Notifier {
   /** Returns what was shown ({title, body, chats}), or null when nothing was. */
   notify(kind, chatId, opts = {}) {
     if (!ALL_KINDS.includes(kind) || typeof chatId !== 'string' || !chatId) return null;
+    this.heard(kind, chatId, opts);
+    return this.deliver(kind, chatId, opts);
+  }
+
+  /** The Notifications setting's decision for a notice already heard; also how one held back is shown later. */
+  deliver(kind, chatId, opts) {
     if (this.quiet(kind, chatId, opts)) return null;
     if (this.getKinds()?.[kind] === false) return null;
     const needs = needsYou(kind, opts.status);
@@ -176,7 +200,7 @@ class Notifier {
       this.deferred.set(k, [kind, chatId, opts]);
       return null;
     }
-    const seen = !!opts.viewing && this.isFocused();
+    const seen = !!opts.viewing && this.isFocused() && !this.away();
     if (!allowed(this.getMode(), needs, seen)) return null;
     // a linked child finishing is the parent's news (its wake-up turn notifies once for the family), as Claude's background agents don't push on their own
     if (!needs && (kind === 'turn' || kind === 'goal') && this.childOf(chatId)) return null;
@@ -339,13 +363,14 @@ function showNotice({ Notification }, { title, body }) {
  * @param {(chatId: string) => unknown} [o.onClick]
  * @param {(b: { kind: string, chatId: string, needs: boolean, chatTitle: string }) => void} [o.onBanner]
  * @param {(chatId: string) => boolean} [o.isLinkedChild] a session another chat started and still reports to
+ * @param {(kind: string, chatId: string, opts: object) => void} [o.onHeard] told of every notice as it is raised
  * @param {() => unknown} [o.getQuietHours] the quiet hours setting (prefs.notifyQuietHours); with quietFile, banners wait through them (quietHold.cjs)
  * @param {string} [o.quietFile] where what waited is kept
  * @param {{ on(event: string, fn: () => void): unknown, getSystemIdleTime?(): number }} [o.powerMonitor] looks at the clock again when the Mac wakes; its idle time tells whether the person is at the Mac
  */
 function registerNotify(
   ipcMain,
-  { Notification, getMode, getKinds, isFocused, isLinkedChild, onClick, onBanner, getQuietHours, quietFile, powerMonitor },
+  { Notification, getMode, getKinds, isFocused, isLinkedChild, onClick, onBanner, onHeard, getQuietHours, quietFile, powerMonitor },
 ) {
   /** @type {Notifier} */
   let notifier;
@@ -362,6 +387,7 @@ function registerNotify(
   notifier = new Notifier({
     quietHold,
     onBanner,
+    onHeard,
     isLinkedChild,
     getMode,
     getKinds,

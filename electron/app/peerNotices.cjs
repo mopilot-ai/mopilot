@@ -32,6 +32,8 @@ function createPeerNotices({ broadcastAll, chatInView, chats, notifier, chatName
           body: prefixUnits(message.body, 180),
           chatTitle: message.targetTitle || chatName(message.targetChatId) || undefined,
           viewing: chatInView(message.targetChatId),
+          // a message arriving is not how a turn ended (electron/session/attentionFeed.cjs)
+          feed: false,
         });
       }
     },

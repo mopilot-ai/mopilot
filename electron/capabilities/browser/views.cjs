@@ -21,7 +21,7 @@ const { wasDownload } = require('./downloadNavigations.cjs');
 const { keyOf } = require('./pageKey.cjs');
 const { stopLoading, STOP_LOADING } = require('./loadInterruption.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
-const { isWebUrl } = require('../../../shared/browser.mjs');
+const { isPaneAddress } = require('./localPages.cjs');
 const { restoreHistory } = require('./historyCopy.cjs');
 const { PageZoom, hostOf, allowPinch } = require('./pageZoom.cjs');
 const { webMcpPrefs } = require('./webmcp.cjs');
@@ -266,7 +266,7 @@ class PaneViews {
     if (!entry && chatId) entry = this.entryOf(this.o.agentView?.(chatId, typeof req.tabKey === 'string' ? req.tabKey : null));
     if (!entry) {
       const url = typeof req.url === 'string' ? req.url : '';
-      if (url !== 'about:blank' && !isWebUrl(url)) return null;
+      if (url !== 'about:blank' && !isPaneAddress(url)) return null;
       entry = this.create({ partition: req.partition, url, chat });
     }
     if (chatId) entry.keep = true;
@@ -467,7 +467,7 @@ class PaneViews {
         return void wc.stopFindInPage('clearSelection');
       case 'load':
         // about:blank as bind takes it: the only address a tab that never had a web page can recover from a crash at
-        if (url !== 'about:blank' && !isWebUrl(url)) throw new Error('This browser supports http and https pages.');
+        if (url !== 'about:blank' && !isPaneAddress(url)) throw new Error('This browser supports http and https pages.');
         // a URL that downloads ends the load with an error: the download is the answer, not a failure (#1484)
         return Promise.resolve(this.#load(entry, url)).then(
           () => undefined,

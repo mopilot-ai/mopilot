@@ -11,7 +11,7 @@ const navigations: any[] = [];
 const toasts: any[] = [];
 let route: any = { name: 'bots', groupId: 'all' };
 mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex'] } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => undefined } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (r: any) => navigations.push(r) } });
 mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
 mock.module('../src/store/core.ts', {

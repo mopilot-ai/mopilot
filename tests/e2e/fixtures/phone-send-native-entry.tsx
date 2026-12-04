@@ -1,5 +1,6 @@
 // Scratch native repro uses production navigation/screens/outbox; only account, media and Mac transport are fake.
 import { registerRootComponent } from 'expo';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MobileApp } from './src/MobileApp';
 import { sha256 } from '@noble/hashes/sha256';
 import { createOutbox, sendParams } from './src/outbox';
@@ -121,4 +122,9 @@ const media: Media = {
   cancelRecording: async () => {},
   level: () => null,
 };
-registerRootComponent(() => <MobileApp runtime={runtime} media={media} />);
+// the home's drawer, the sheets and the image viewer need the root the production App.tsx draws around the app
+registerRootComponent(() => (
+  <GestureHandlerRootView style={{ flex: 1 }}>
+    <MobileApp runtime={runtime} media={media} />
+  </GestureHandlerRootView>
+));

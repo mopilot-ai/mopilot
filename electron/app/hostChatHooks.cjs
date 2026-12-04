@@ -20,10 +20,9 @@ const plain = (v, max) =>
 function chatIndexHooks({ deps, allowed, service }) {
   return {
     onChange: () => {
-      deps.broadcastAll(
-        'host:chatIndex',
-        allowed() ? withoutPendingDeletions(service().chatIndex(), deps.live?.machineChats?.pendingDeletions?.() ?? []) : [],
-      );
+      const index = allowed() ? withoutPendingDeletions(service().chatIndex(), deps.live?.machineChats?.pendingDeletions?.() ?? []) : [];
+      deps.broadcastAll('host:chatIndex', index);
+      deps.live?.attention?.hostRows(index.map((e) => ({ ...e, machine: plain(service().row(e.machineId)?.name, 60) || 'a machine' })));
       // a message waiting for a newer epoch of a chat taken in goes when the list has it
       if (allowed()) deps.live?.machineChats?.indexChanged?.();
     },

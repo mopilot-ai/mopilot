@@ -18,7 +18,9 @@ stubStore({
   toastFailure: (what: string) => (e: Error) => calls.push(['failed', what, e.message]),
   toast: (text: string, kind: string) => calls.push(['toast', text, kind]),
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
+});
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (command: string) => calls.push(['copy', command]) } });
 mock.module('../src/session/harness/select.ts', { namedExports: { useHarnessStatus: (h: string) => (calls.push(['status', h]), status) } });
 mock.module('../src/harness/registry.ts', {

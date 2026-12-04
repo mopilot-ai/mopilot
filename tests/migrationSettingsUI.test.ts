@@ -20,7 +20,7 @@ const navigate = (route: any) => {
   listeners.forEach((cb) => cb());
 };
 stubStore({ useStore, navigate, restoreMigration: async () => {}, retryMigration: async () => {}, toastFailure: () => () => {} });
-mock.module('../src/session/open.ts', { namedExports: { revealPath: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, revealPath: () => {} } });
 installNativeStub({ chats: { migrationReport: async () => null } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: { Group: (p: any) => p.children } });
 const { MigrationBanner } = await import('../src/components/sidebar/MigrationBanner.tsx');

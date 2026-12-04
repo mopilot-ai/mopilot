@@ -32,7 +32,7 @@ mock.module('../src/session/harness/claude.ts', {
 mock.module('../src/session/harness/acp.ts', { namedExports: { recheckBasic: async () => undefined } });
 mock.module('../src/lib/platform.ts', { namedExports: { platform: 'darwin' } });
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: () => undefined } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => undefined } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/components/panels/TerminalPanel.tsx', {
   namedExports: {
     TermView: ({ tab, onTerminal }: any) => {

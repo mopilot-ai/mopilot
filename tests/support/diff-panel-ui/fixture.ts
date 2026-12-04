@@ -93,6 +93,8 @@ stubStore(store.exports);
 installNativeStub(native);
 mock.module('../../../src/session/open.ts', {
   namedExports: {
+    openFile: () => {},
+    openMessagePath: () => {},
     openPath: (p: string) => calls.push(['openPath', p]),
     openInApp: (app: string, p: string) => calls.push(['openIn', app, p]),
     revealPath: (p: string) => calls.push(['reveal', p]),

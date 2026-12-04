@@ -46,7 +46,17 @@ declare module '../native' {
     terminalChats: {
       agents(): Promise<TerminalAgentOffer[]>;
       list(): Promise<TerminalView[]>;
-      create(key: string, opts: { chatId?: string; cwd: string; title?: string | null; resumeId?: string | null }): Promise<TerminalStart>;
+      /** `machine`: the agent runs on that machine over ssh, in its folder there */
+      create(
+        key: string,
+        opts: {
+          chatId?: string;
+          cwd: string;
+          title?: string | null;
+          resumeId?: string | null;
+          machine?: { name: string; target: string; folder: string };
+        },
+      ): Promise<TerminalStart>;
       /** start its agent; one running is joined. `resume`: reopen the agent's own session its hooks named */
       start(key: string, size?: { cols?: number; rows?: number; resume?: boolean }): Promise<TerminalStart>;
       attach(key: string): Promise<{ view: TerminalView; output: string; end: number } | null>;

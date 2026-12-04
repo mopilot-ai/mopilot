@@ -1,7 +1,7 @@
 // What a device row adds from this Mac's other sources (#5576 row 9): Busy while its chat list shows a running turn, Update required for an outdated Host that cannot list its chats, and the connecting and failed states main sends.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, resetCtl, responses, useStore, defaultState, render, text, flush, act } from './support/settings-harness.ts';
+import { setup, resetCtl, responses, useStore, defaultState, render, text, flush, act, click } from './support/settings-harness.ts';
 
 await setup();
 await import('../src/lib/native/host.ts');
@@ -74,5 +74,28 @@ test('a machine with a running turn, whoever started it, is Busy; a stale Host t
   assert.equal(status(), 'Waiting for device');
   await machine({ status: 'offline', connectFailed: true });
   assert.match(status(), /^Connection failed/);
+  await unmount();
+});
+
+test('a machine that has to allow the update there offers the line to copy, and another try', async () => {
+  const copied: string[] = [];
+  Object.assign(responses, { 'clipboard.write': (text: string) => (copied.push(text), Promise.resolve()) });
+  const { host: root, unmount } = await render(h(HostMachines));
+  await flush();
+  const failed = {
+    ...MINI,
+    hostStale: true,
+    update: 'failed',
+    updateError: 'Off there.',
+    updateByCommand: true,
+    updateCommand: 'run this there',
+  };
+  await act(async () => pushMachines({ machines: [failed], resolved: true }));
+  await flush();
+  const button = root.querySelector('[aria-label="Copy command for mini"]')!;
+  assert.equal(text(button), 'Copy command');
+  await click(button);
+  await flush();
+  assert.deepEqual(copied, ['run this there']);
   await unmount();
 });

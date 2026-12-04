@@ -9,7 +9,14 @@ const { capScrollback } = require('./store.cjs');
 const { EVENTS_ENV, hookArgs, readEvents } = require('./hooks.cjs');
 const { printedSession } = require('./sessions.cjs');
 const { viewOf, exitBody } = require('./view.cjs');
-const { hookStatus, launchFor, parseTerminalKey, terminalPreset, userAgents } = require('../../../shared/terminalAgents.mjs');
+const {
+  hookStatus,
+  launchFor,
+  machineLaunch,
+  parseTerminalKey,
+  terminalPreset,
+  userAgents,
+} = require('../../../shared/terminalAgents.mjs');
 
 /** How often a running terminal's events file is read for its hooks' news. */
 const EVENTS_POLL_MS = 500;
@@ -114,15 +121,17 @@ class TerminalChats {
    * Make a terminal for a new segment: what it runs is fixed now (a later edit of the preset or command doesn't change
    * it). `resumeId` reopens one of the agent's own sessions (a structured chat's, docs/terminal-chats.md). Throws a
    * sentence when the agent is not one MoPilot knows or the record can't be saved; makes nothing then.
-   * @param {string} key @param {{ chatId?: string, cwd: string, title?: string | null, resumeId?: string | null }} opts
+   * `machine`: the agent runs on that machine over ssh, in its folder there, while the terminal stays here (machineLaunch).
+   * @param {string} key @param {{ chatId?: string, cwd: string, title?: string | null, resumeId?: string | null, machine?: { name: string, target: string, folder: string } | null }} opts
    * @returns {TerminalView}
    */
   create(key, opts) {
     const parsed = parseTerminalKey(key);
     if (!parsed) throw new Error('That is not a terminal chat.');
     if (this.entry(key)) throw new Error('That terminal chat already exists.');
-    const launch = launchFor(parsed.agent, userAgents(this.o.users()), opts.resumeId ?? null);
-    if (!launch) throw new Error('That terminal agent is no longer set up. Add it again in Settings.');
+    const here = launchFor(parsed.agent, userAgents(this.o.users()), opts.machine ? null : (opts.resumeId ?? null));
+    if (!here) throw new Error('That terminal agent is no longer set up. Add it again in Settings.');
+    const launch = opts.machine ? machineLaunch(here, opts.machine) : here;
     if (typeof opts.cwd !== 'string' || !opts.cwd) throw new Error('A terminal chat needs a folder.');
     const now = this.o.now();
     /** @type {TerminalRecord} */
@@ -132,7 +141,7 @@ class TerminalChats {
       launch,
       cwd: opts.cwd,
       title: opts.title ?? null,
-      session: opts.resumeId ?? null,
+      session: opts.machine ? null : (opts.resumeId ?? null),
       createdAt: now,
       updatedAt: now,
       lastExit: null,
@@ -317,7 +326,7 @@ class TerminalChats {
     this.saveRecord(t);
     void this.o.store.writeScrollback(t.rec.key, t.output, () => this.live.get(t.rec.key) === t);
     this.publish(t);
-    if (!this.closed) this.finished(t, exitBody(t));
+    if (!this.closed) this.finished(t, exitBody(t), !!t.exitCode);
   }
 
   /** Start again as a new conversation, after a resume found none. @param {Live} t */
@@ -339,12 +348,12 @@ class TerminalChats {
     }
   }
 
-  /** Unread and the turn notification, for a chat no window shows. @param {Live} t @param {string} body */
-  finished(t, body) {
+  /** Unread and the turn notification, for a chat no window shows. @param {Live} t @param {string} body @param {boolean} [failed] */
+  finished(t, body, failed = false) {
     const chatId = t.rec.chatId;
     const viewing = !!this.o.viewing?.(chatId);
     if (!viewing) this.o.markUnread?.(chatId);
-    this.o.notify?.('turn', chatId, { title: t.rec.title || t.rec.launch.label, body, viewing });
+    this.o.notify?.('turn', chatId, { title: t.rec.title || t.rec.launch.label, body, viewing, ...(failed && { failed }) });
   }
 
   /** Read what the hooks appended since the last read, and apply each event. @param {Live} t */

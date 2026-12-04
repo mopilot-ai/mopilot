@@ -34,6 +34,7 @@
     "openChat.ts",
     "pendingPermission.ts",
     "openMachineChat.ts",
+    "openNeededChat.ts",
     "profileAttention.ts",
     "pullRequestReader.ts",
     "refusalAction.ts",

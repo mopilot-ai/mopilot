@@ -9,7 +9,7 @@ let acp: any = null;
 let switching: any = null;
 let carried: any = null;
 let machine: any = { id: 'box', name: 'Box', away: false };
-mockSource('src/session/open.ts', { openLink: () => {} });
+mockSource('src/session/open.ts', { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} });
 const realSession = await import('../src/store/session/useSession.ts');
 mockSource('src/store/session/useSession.ts', {
   ...realSession,

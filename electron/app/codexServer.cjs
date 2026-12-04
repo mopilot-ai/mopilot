@@ -13,6 +13,7 @@ const { IsolatedServer } = require('../harness/codexIsolatedServer.cjs');
 const { prepareMomoHome, adoptRollout, setThreadHomes } = require('../harness/codexMomoHome.cjs');
 const { momoDir } = require('../momo/stores.cjs');
 const { isolatedLogin } = require('../identity/accounts/isolatedLogin.cjs');
+const { isEnabled } = require('../platform/flags.cjs');
 
 /**
  * @param {import('../main.cjs').CodexServerDeps} deps what main.cjs passes in; `live` reads main's late-bound telemetry
@@ -164,8 +165,13 @@ function createCodexServer({ app, APP_NAME, isWin, shellEnv, readState, preferHi
     return { candidates, current, ...offPathFields(current, ['codex']) };
   }
 
+  /** Whether the Codex switch (`harness.codex.enabled`) is off. */
+  const codexOff = () => !isEnabled('harness.codex.enabled');
+
   const server = new AppServer({
     findBin: codexBinary,
+    // with the Codex switch off no app-server is started: not at launch, for a prewarm or for a scheduled check
+    off: codexOff,
     // a default copy that keeps quitting before it answers gives way to the next installed one (codexConnection.cjs)
     copies: { copyOf, fallBack },
     // GUI apps launched from Finder get a minimal env; codex gets the login shell's.
@@ -185,6 +191,7 @@ function createCodexServer({ app, APP_NAME, isWin, shellEnv, readState, preferHi
     main: server,
     server: new AppServer({
       findBin: codexBinary,
+      off: codexOff,
       env: () => ({ ...loopbackDirect(shellEnv.childEnv()), CODEX_HOME: momoHome() }),
       onCrashReport: (code, signal, stderr) =>
         live.telemetry?.error({

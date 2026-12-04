@@ -14,3 +14,9 @@ export const recorded = (file) => {
 
 /** The version of the app that built this Host's archive ('' for one that was not unpacked from one, or from before archives recorded it): a build id has no order, a version does. */
 export const hostAppVersion = recorded('APP_VERSION');
+
+/** Whether this Host was unpacked from a build (every archive records its build id): such a Host trusts only the release keys baked into it. */
+export const hostPackaged = recorded('BUILD_ID') !== '';
+
+/** The sequence number of the release this Host's archive belongs to, 0 for one that records none. */
+export const hostReleaseSeq = Number(recorded('RELEASE_SEQ')) || 0;

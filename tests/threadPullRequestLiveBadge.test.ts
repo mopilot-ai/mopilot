@@ -41,7 +41,9 @@ installNativeStub({
     },
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (url: string) => opened.push(url) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => opened.push(url) },
+});
 mock.module('../src/harness/adapters/codexApi.ts', {
   namedExports: { codexApi: { threadAttachments: async () => ({ data: [], nextCursor: null }) } },
 });

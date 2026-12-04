@@ -7,7 +7,7 @@ import { sessionToken } from '../src/lib/sessionMentions.ts';
 import type { Attachment } from '../src/store/types.ts';
 
 mock.module('../src/components/markdown/SkillLink.tsx', { namedExports: { openSkill: () => {} } });
-mock.module('../src/session/open.ts', { namedExports: { openPath: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openPath: () => {} } });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { ComposerInput } = await import('../src/components/composer/ComposerInput.tsx');

@@ -14,6 +14,7 @@ import { lastCodeBlock } from '../lib/lastCodeBlock';
 import { threadHash } from '../lib/deepLink';
 import { logoutRoute } from './harness/select';
 import { openBugReport } from '../lib/bugReportEvent';
+import { openNeededChat } from './openNeededChat';
 import {
   navigate,
   goBack,
@@ -379,7 +380,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'toggle-files':
           return togglePaneTab('files');
         case 'open-chat':
-          return typeof arg === 'string' && s.threads[arg] ? navigate({ name: 'thread', id: arg }) : undefined;
+          return typeof arg === 'string' ? openNeededChat(arg) : undefined;
         case 'momo':
           // an account MoMo is not allowed for (or not yet known) gets nothing: the command is a no-op
           return momoAllowedNow() ? navigate(momoRouteOf(arg)) : undefined;

@@ -7,7 +7,9 @@ import { render, click, byText } from './support/pages-kit.ts';
 
 const { createElement: h } = await import('react');
 const calls: any[] = [];
-mock.module('../src/session/open.ts', { namedExports: { openMessageLink: (url: string) => calls.push(['open', url]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openMessageLink: (url: string) => calls.push(['open', url]) },
+});
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (t: string, done: string) => calls.push(['copy', t, done]) } });
 const { ArtifactCard } = await import('../src/components/thread/ArtifactCard.tsx');
 

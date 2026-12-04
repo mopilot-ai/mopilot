@@ -1,0 +1,16 @@
+// Opening a chat named by a notification or the attention feed: one of this window's chats opens at once; one only a machine's Host lists is taken in first, and one this window has not listed yet opens by its id.
+import type { AttentionItem } from '../../shared/attention.mjs';
+import { attentionNow, readAttention } from '../lib/attention';
+import { get } from '../store/core';
+import { navigate } from '../store/panes';
+import { openMachineChat } from './openMachineChat';
+
+export async function openNeededChat(chatId: string, item?: AttentionItem) {
+  if (get().threads[chatId]) return navigate({ name: 'thread', id: chatId });
+  const named = (i: AttentionItem) => i.chatId === chatId;
+  const found = item ?? attentionNow().find(named) ?? (await readAttention()).find(named);
+  // a name nothing lists (a deleted chat's old notification) opens nothing
+  if (!found) return undefined;
+  if (!found.host) return navigate({ name: 'thread', id: chatId });
+  return openMachineChat(found.host.machineId, found.host.chatId, 'here', { title: found.title, machineName: found.machine ?? undefined });
+}

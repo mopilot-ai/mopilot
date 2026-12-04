@@ -9,7 +9,11 @@ import { iconStubs, mockSource, popoverStubs } from './support/stubs.ts';
 const menuCalls: unknown[][] = [];
 mockSource('src/components/ui/icons.tsx', iconStubs());
 mockSource('src/components/ui/Popover.tsx', popoverStubs());
-mockSource('src/session/open.ts', { revealPath: (p: string) => menuCalls.push(['reveal', p]) });
+mockSource('src/session/open.ts', {
+  openFile: () => {},
+  openMessagePath: () => {},
+  revealPath: (p: string) => menuCalls.push(['reveal', p]),
+});
 mockSource('src/session/clipboard.ts', { copyText: (t: string) => menuCalls.push(['copy', t]) });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');

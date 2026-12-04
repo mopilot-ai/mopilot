@@ -4,9 +4,20 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { mount, click, byText, popoverStubs, iconStubs } from './support/harness-ui-kit.ts';
 import { mockSource } from './support/stubs.ts';
+import { fakeNative, installNativeStub } from './support/ports/native.ts';
 
 const calls: unknown[][] = [];
-mockSource('src/session/open.ts', { revealPath: (p: string) => calls.push(['reveal', p]) });
+let fileText: string | null | Error = 'hello';
+mockSource('src/session/open.ts', {
+  revealPath: (p: string) => calls.push(['reveal', p]),
+  openMessagePath: (p: string) => calls.push(['open:openMessagePath', p]),
+  openFile: (p: string) => calls.push(['default', p]),
+});
+installNativeStub(fakeNative({ fs: { readText: async () => (fileText instanceof Error ? Promise.reject(fileText) : fileText) } }));
+mockSource('src/store/core.ts', {
+  toast: (text: string, kind?: string) => calls.push(['toast', text, kind]),
+  toastFailure: (what: string) => (e: unknown) => calls.push(['toast', `${what}: ${(e as Error).message}`, 'error']),
+});
 mockSource('src/session/clipboard.ts', { copyText: (text: string, done: unknown) => calls.push(['copy', text, done]) });
 mockSource('src/components/ui/icons.tsx', iconStubs());
 mockSource('src/components/ui/Popover.tsx', popoverStubs);
@@ -16,6 +27,7 @@ const { MenuItem } = await import('../src/components/ui/Popover.tsx');
 
 beforeEach(() => {
   calls.length = 0;
+  fileText = 'hello';
 });
 
 /** A surface with no room for a menu button: the path's own element carries `target`. */
@@ -145,6 +157,78 @@ test('a surface adds its own items below the shared ones, and its button re-anch
     assert.deepEqual(calls, [['discard']]);
     await click(v.host.querySelector('button'));
     assert.equal(menu(v.host)!.getAttribute('data-placement'), 'bottom-end', 'the button anchors its own menu again');
+  } finally {
+    await v.unmount();
+  }
+});
+
+function Kinded({ path, kind }: { path: string; kind: 'file' | 'dir' }) {
+  const m = useFileMenu(path, { kind });
+  return h('div', null, h('button', { ...m.trigger }, 'x'), m.menu);
+}
+const labels = (host: ParentNode) => [...host.querySelectorAll('[role=menuitem]')].map((e) => e.textContent);
+async function open(host: ParentNode) {
+  await click(host.querySelector('button'));
+}
+
+test('a file menu follows ChatGPT: open, default app, path, contents, Finder', async () => {
+  const v = await mount(h(Kinded, { path: '/r/a.ts', kind: 'file' }));
+  try {
+    await open(v.host);
+    assert.deepEqual(labels(v.host), ['Open file', 'Open with default app', 'Copy path', 'Copy file contents', 'Reveal in Finder']);
+    await click(item(v.host, 'Open file'));
+    await open(v.host);
+    await click(item(v.host, 'Open with default app'));
+    assert.deepEqual(calls, [
+      ['open:openMessagePath', '/r/a.ts'],
+      ['default', '/r/a.ts'],
+    ]);
+  } finally {
+    await v.unmount();
+  }
+});
+
+test('an html file is viewed in the browser; a folder has no contents or default app', async () => {
+  let v = await mount(h(Kinded, { path: '/r/a.HTML', kind: 'file' }));
+  try {
+    await open(v.host);
+    assert.equal(labels(v.host)[0], 'View in browser');
+    await click(item(v.host, 'View in browser'));
+    assert.deepEqual(calls, [['open:openMessagePath', '/r/a.HTML']]);
+  } finally {
+    await v.unmount();
+  }
+  v = await mount(h(Kinded, { path: '/r/dir', kind: 'dir' }));
+  try {
+    await open(v.host);
+    assert.deepEqual(labels(v.host), ['Open folder', 'Copy path', 'Reveal in Finder']);
+    await click(item(v.host, 'Open folder'));
+    assert.deepEqual(calls.slice(1), [['open:openMessagePath', '/r/dir']]);
+  } finally {
+    await v.unmount();
+  }
+});
+
+test('Copy file contents copies text and says why when it cannot', async () => {
+  const v = await mount(h(Kinded, { path: '/r/a.ts', kind: 'file' }));
+  const pick = async () => {
+    await open(v.host);
+    await click(item(v.host, 'Copy file contents'));
+  };
+  try {
+    await pick();
+    fileText = 'a\0b';
+    await pick();
+    fileText = null;
+    await pick();
+    fileText = new Error('File is too large to open');
+    await pick();
+    assert.deepEqual(calls, [
+      ['copy', 'hello', 'Copied file contents'],
+      ['toast', "Couldn't copy a.ts: not a text file", 'error'],
+      ['toast', "Couldn't copy a.ts: the file is gone", 'error'],
+      ['toast', "Couldn't copy a.ts: File is too large to open", 'error'],
+    ]);
   } finally {
     await v.unmount();
   }

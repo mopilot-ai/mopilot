@@ -204,14 +204,15 @@ class DesktopActions extends DesktopGate {
     /** @type {string[]} */
     let combos = [];
     if (action === 'key' || action === 'hold_key') {
+      if (P.unreadableKeys(args.text)) throw new ToolError(P.UNREADABLE_KEYS, 'bad_args');
       combos = P.keySequence(args.text);
       if (!combos.length) throw new ToolError('Name a key, e.g. "Return" or "cmd+a"', 'bad_args');
       const sys = combos.find(P.isSystemCombo);
-      if (sys && !s.systemKeyCombos)
-        throw new ToolError(
-          `${sys} acts on the whole Mac; it needs systemKeyCombos: call desktop_request_access with systemKeyCombos: true`,
-          'denied',
-        );
+      if (sys && !s.systemKeyCombos) throw new ToolError(P.systemRefusal(sys), 'denied');
+    }
+    if (action === 'type' && given(args.text)) {
+      const problem = P.pasteTextProblem(args.text);
+      if (problem) throw new ToolError(problem, 'bad_args');
     }
     await this.stage(chatId);
     // letting go of the left button is never refused: holding it down any longer would be worse

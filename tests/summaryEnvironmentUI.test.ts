@@ -22,7 +22,9 @@ const base = {
   set: (on: boolean) => void sets.push(on),
 };
 mock.module('../src/session/useRemoteControlRow.ts', { namedExports: { useRemoteControlRow: () => row } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => opened.push(u) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => opened.push(u) },
+});
 const { SummaryMachine, SummaryRemoteControl } = await import('../src/components/panels/SummaryEnvironment.tsx');
 
 beforeEach(() => {

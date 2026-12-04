@@ -27,7 +27,7 @@ stubStore({
   refreshRateLimits: rec('refreshRateLimits'),
   toast: rec('toast'),
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: rec('open') } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: rec('open') } });
 // the reset-card sections are their own components (tests/resetCardsUI.test.ts)
 mock.module('../src/components/harness/ResetCards.tsx', {
   namedExports: {
