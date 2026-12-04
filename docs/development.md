@@ -58,6 +58,7 @@ executables for one run.
 | `npm run format` | Formats with Biome. Pass files to format only those. |
 | `npm run lint` | Biome's error rules and the lint ratchet, which fails on new bug-class warnings. |
 | `npm run typecheck` | The root, Node and phone TypeScript projects. |
+| `npm run typecheck:changes` | The lines a change adds have no `any`, implicit or in JSDoc ([typed changes](code-quality.md#typed-changes)). |
 | `npm run module-map -- --check` | Every source file starts with a one-line ownership comment. |
 | `npm run i18n:check` | Interface text is ready for translation ([interface languages](i18n.md)). |
 | `npm run test:related -- --direct <files>` | Lists the unit tests that reach the files you changed. |
