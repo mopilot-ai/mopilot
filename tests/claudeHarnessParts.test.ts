@@ -49,7 +49,7 @@ installNativeStub({
     setRemoteControlDefault: (on: boolean) => (calls.push(['setRemoteControlDefault', on]), remoteSet(on)),
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: rec('open') } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: rec('open') } });
 mock.module('../src/lib/mopilot.ts', { namedExports: { formatCredits: (m: number) => `$${m}`, useMoPilot: () => mp } });
 mock.module('../src/session/harness/claude.ts', {
   namedExports: {

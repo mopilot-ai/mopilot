@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 
 const opened: string[] = [];
-mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => opened.push(u) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => opened.push(u) },
+});
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { PullRequestList, pullRequestLabel, pullRequestRepository } = await import('../src/components/markdown/PullRequestList.tsx');

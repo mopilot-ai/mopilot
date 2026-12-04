@@ -32,6 +32,8 @@ export type MachineStatusLine = {
   /** the Host is not where the app installed it: reinstall it over ssh (the Add install), or by command where there is no ssh */
   reinstall?: { label: string; by: 'ssh' | 'command' };
   check?: { label: string };
+  /** a line to run on the machine, copied by a press */
+  copy?: { label: string; text: string };
   /** the row's own Remove, when removing the machine here is the fix */
   remove?: { label: string };
 };
@@ -130,8 +132,14 @@ export const MACHINE_STATES: readonly MachineState[] = [
   // a Host so old this Mac cannot even list its chats: the update is needed, not just offered (one of another build whose age cannot be told keeps its own line)
   {
     id: 'update-required',
-    match: (m, c) => c.cannotList === true && m.hostStale === true && !m.hostDiffers && !m.update,
+    match: (m, c) => c.cannotList === true && m.hostStale === true && !m.hostDiffers && !m.update && m.pairedBy !== 'code',
     line: (m, c) => updateHere(m, 'Update required', versions(m, c.appVersion) || undefined),
+  },
+  // a Mac this one only controls updates itself: its old Host is said, with no button that could only be refused
+  {
+    id: 'host-update-there',
+    match: (m) => m.pairedBy === 'code' && (m.hostStale === true || m.update === 'failed'),
+    line: (m) => ({ dot: 'warn', text: 'Host is out of date', title: `Update MoPilot on ${m.name}.` }),
   },
   // the machine's Host updating from the app, and an old one that can be (the machine answers: an offline one is a state above)
   {
@@ -139,7 +147,11 @@ export const MACHINE_STATES: readonly MachineState[] = [
     match: (m) => m.update === 'running' || m.update === 'waiting' || m.update === 'failed' || m.hostStale === true || m.hostNewer === true,
     line: (m, c) => {
       if (m.update === 'running')
-        return { dot: 'warn', text: 'Updating Host…', ...(m.updateError && { title: `Last try: ${m.updateError}` }) };
+        return {
+          dot: 'warn',
+          text: m.updatePercent === undefined ? 'Updating Host…' : `Updating Host… ${m.updatePercent}%`,
+          ...(m.updateError && { title: `Last try: ${m.updateError}` }),
+        };
       if (m.update === 'waiting') return { dot: 'warn', text: 'Updates when idle', title: `Waiting for ${m.name} to finish its work.` };
       if (m.update === 'failed' && m.updateNeedsPair)
         return {
@@ -160,6 +172,16 @@ export const MACHINE_STATES: readonly MachineState[] = [
             }
           : { dot: 'warn', text: 'Host missing', title: cause, reinstall: { label: 'Reinstall Host', by: 'ssh' } };
       }
+      // the machine itself has to allow it, or be given a newer Host: the line to run there, then another try
+      if (m.update === 'failed' && m.updateByCommand)
+        return {
+          dot: 'warn',
+          text: 'Update failed',
+          title: m.updateError || undefined,
+          ...(m.updateCommand
+            ? { copy: { label: 'Copy command', text: m.updateCommand }, update: { label: 'Try again' } }
+            : { reinstall: { label: 'Get the command', by: 'command' as const } }),
+        };
       if (m.update === 'failed')
         return { dot: 'warn', text: 'Update failed', title: m.updateError || undefined, update: { label: 'Try again' } };
       // Update would replace a Host newer than this app with the app's older build (#4923)

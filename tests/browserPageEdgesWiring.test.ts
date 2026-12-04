@@ -5,6 +5,9 @@
 import { test, mock, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import nodePath from 'node:path';
 import { loadMain, unloadMain, flush } from './support/electron-main-harness.ts';
 import { bindActualControllerPlans } from './support/main-controller-plan.ts';
 import { browserPartition } from '../shared/browserStorage.mjs';
@@ -188,4 +191,23 @@ test("the hand-off route reads whether Your Chrome's extension is in Chrome", as
   tools.toolsOf = () => [];
   assert.equal(await h.invoke('browser:handoffRoute', 'chat'), 'none');
   assert.equal(migration.installedExtensionVersion.mock.callCount(), reads);
+});
+
+test('a page may not steer a tab to a file: address, but the local page the user clicked loads', async () => {
+  const { h, page } = await main();
+  const wc = page();
+  const html = nodePath.join(os.tmpdir(), `edge-${process.pid}.html`);
+  fs.writeFileSync(html, '<p>x</p>');
+  try {
+    const href = await h.invoke('browser:allowLocalPage', html);
+    const refused = mock.fn();
+    wc.emit('will-navigate', { preventDefault: refused }, 'file:///etc/hosts');
+    assert.equal(refused.mock.callCount(), 1);
+    wc.emit('will-redirect', { preventDefault: refused }, 'file:///etc/passwd');
+    assert.equal(refused.mock.callCount(), 2);
+    wc.emit('will-navigate', { preventDefault: refused }, href);
+    assert.equal(refused.mock.callCount(), 2);
+  } finally {
+    fs.rmSync(html, { force: true });
+  }
 });

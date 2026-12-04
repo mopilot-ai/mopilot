@@ -1,0 +1,26 @@
+/* Chats that need you: the sidebar bell's count and an entry's first word (components/sidebar/PrioritySection.tsx). */
+.bell-count {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  min-height: 14px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--on-color);
+  font-size: var(--fs-micro);
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.priority-word.approval,
+.priority-word.question {
+  color: var(--accent);
+}
+.priority-word.failed {
+  color: var(--red-text);
+}

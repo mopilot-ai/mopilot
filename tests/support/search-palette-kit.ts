@@ -69,7 +69,9 @@ export async function searchPaletteKit({ dynamicCwd = true, captureFileHits = tr
     },
     dialog: { openFolder: async () => (calls.push(['openFolder']), kit.folder) },
   });
-  mock.module('../../src/session/open.ts', { namedExports: { openFile: (p: string) => calls.push(['openFile', p]) } });
+  mock.module('../../src/session/open.ts', {
+    namedExports: { openMessagePath: () => {}, openFile: (p: string) => calls.push(['openFile', p]) },
+  });
   mock.module('../../src/components/pages/Settings.tsx', {
     namedExports: {
       SECTIONS: [

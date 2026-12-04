@@ -25,7 +25,7 @@ installNativeStub({
     snapshot: async (id: string) => (snapshots.push(id), id === 'claude-bound' ? { chatId: id, url: BOUND } : null),
   },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} } });
 mock.module('../src/harness/adapters/codexApi.ts', {
   namedExports: { codexApi: { threadAttachments: async () => ({ data: [], nextCursor: null }) } },
 });

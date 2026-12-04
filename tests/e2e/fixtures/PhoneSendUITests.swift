@@ -124,6 +124,14 @@ final class PhoneSendUITests: XCTestCase {
     requireExists(element("Folder, work"), "Folder, work")
   }
 
+  /// Starts the app again against a Mac already in these modes. The home asks for the Mac's machines as soon as it connects
+  /// and is told of a later change only by an event, so a mode set after launch would race that first read.
+  func relaunch(_ modes: String...) {
+    app.terminate()
+    modes.forEach { control($0) }
+    app.launch()
+  }
+
   func shot(_ name: String) {
     let attachment = XCTAttachment(screenshot: app.screenshot())
     attachment.name = name
@@ -146,9 +154,30 @@ final class PhoneSendUITests: XCTestCase {
     XCTAssertTrue(exists, "Missing \(label)")
   }
 
+  /// A run's first request can outlast `control`'s limit while the new simulator's network stack comes up (#6079), so the
+  /// fake Mac is asked until it answers before any command that must succeed.
+  func awaitMac() {
+    let deadline = Date().addingTimeInterval(60)
+    var answered = false
+    while !answered && Date() < deadline {
+      let done = expectation(description: "fake Mac")
+      var request = URLRequest(url: URL(string: "\(origin)/control/state")!)
+      request.httpMethod = "POST"
+      request.timeoutInterval = 5
+      URLSession.shared.dataTask(with: request) { data, _, _ in
+        answered = data != nil
+        done.fulfill()
+      }.resume()
+      wait(for: [done], timeout: 7)
+      if !answered { Thread.sleep(forTimeInterval: 0.5) }
+    }
+    XCTAssertTrue(answered, "The fake Mac never answered")
+  }
+
   override func setUpWithError() throws {
     continueAfterFailure = false
     app.terminate()
+    awaitMac()
     control("reset")
     app.launch()
   }
@@ -254,7 +283,7 @@ final class PhoneSendUITests: XCTestCase {
   }
 
   func testHostPictureOnlyStartUploadsAndShowsOnePicture() {
-    control("hosts")
+    relaunch("hosts")
     step("choose the Host and its folder") { chooseHostFolder() }
     var uploaded = ""
     step("attach the photo with no text") { uploaded = attachPhoto() }
@@ -288,8 +317,7 @@ final class PhoneSendUITests: XCTestCase {
   }
 
   func testLegacyHostPictureStartFailsVisiblyAndKeepsAttachment() {
-    control("hosts")
-    control("legacy")
+    relaunch("hosts", "legacy")
     step("choose the Host and its folder") { chooseHostFolder() }
     step("attach the photo with no text") { _ = attachPhoto() }
     step("Start chat says to update the computer and sends nothing") {

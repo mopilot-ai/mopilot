@@ -42,17 +42,16 @@ const native = {
 };
 const highlight = async (code: string, lang: string, dark: boolean) => {
   calls.push(['highlight', lang, dark]);
-  return code
-    .split('\n')
-    .map((l) => `<span class="line">${l}</span>`)
-    .join('\n');
+  return code.replace(/^.*$/gm, '<span class="line">$&</span>');
 };
 installNativeStub(native);
 mock.module('../src/lib/highlight.ts', {
   namedExports: { highlight, langFromPath: (p: string) => (p.endsWith('.ts') ? 'typescript' : 'text') },
 });
 mock.module('../src/session/open.ts', {
-  namedExports: { openPath: (p: string) => calls.push(['openPath', p]), revealPath: (p: string) => calls.push(['revealPath', p]) },
+  namedExports: Object.fromEntries(
+    ['openFile', 'openMessagePath', 'openPath', 'revealPath'].map((n) => [n, (p: string) => calls.push([n, p])]),
+  ),
 });
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (t: string) => calls.push(['copyText', t]) } });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStubs() });

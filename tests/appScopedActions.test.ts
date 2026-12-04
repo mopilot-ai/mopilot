@@ -222,7 +222,8 @@ test('key: the AX route or a keystroke to the app; refusals for menu shortcuts a
   const nothing = await r.record('desktop_app_key', { app: 'Notes', coordinate: [990, 790], combo: 'tab' });
   assert.deepEqual([nothing.effect, nothing.route, r.last('app.key').id], ['ineffective', 'pid', undefined]);
   await rejects(r.call('desktop_app_key', { app: 'Notes', combo: 'cmd+s' }), 'unsupported', /desktop_app_menu/);
-  await rejects(r.call('desktop_app_key', { app: 'Notes', combo: 'cmd+q' }), 'unsupported', /whole Mac/);
+  await rejects(r.call('desktop_app_key', { app: 'Notes', combo: 'cmd+q' }), 'unsupported', /would quit the app/);
+  await rejects(r.call('desktop_app_key', { app: 'Notes', combo: 'cmd+tab' }), 'unsupported', /whole Mac/);
   await rejects(r.call('desktop_app_key', { app: 'Notes', combo: ' ' }), 'bad_args', /Name a key/);
 });
 

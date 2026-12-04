@@ -95,6 +95,7 @@ module.exports = {
   // what the browser remembers: the address bar's suggestions, history and bookmarks (electron/capabilities/browser/data.cjs)
   suggest: invoke('browser:suggest', 1),
   removeHistory: invoke('browser:removeHistory', 1),
+  allowLocalPage: invoke('browser:allowLocalPage', 1),
   bookmarks: invoke('browser:bookmarks'),
   bookmarked: invoke('browser:bookmarked', 1),
   toggleBookmark: invoke('browser:toggleBookmark', 1),

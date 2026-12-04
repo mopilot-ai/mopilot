@@ -18,7 +18,7 @@ mock.module('../src/session/harness/harnessRuns.ts', {
   },
 });
 mock.module('../src/session/harness/basicBin.ts', { namedExports: { pickBasicBin() {} } });
-mock.module('../src/session/open.ts', { namedExports: { openLink() {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink() {} } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: settingsExports });
 mock.module('../src/components/harnessPicker/badges.tsx', { namedExports: { HarnessIcon: () => null, BasicHarnessIcon: () => null } });
 mock.module('../src/components/harness/InstallSignIn.tsx', { namedExports: { InstallSignIn: () => null } });

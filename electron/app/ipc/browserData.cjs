@@ -1,5 +1,7 @@
 // IPC for what the built-in browser remembers (history, bookmarks): the address bar's suggestions and the bookmark star and menu.
+const fs = require('node:fs');
 const { prefixCodePoints } = require('../../../shared/textPrefix.mjs');
+const { allowLocalPage } = require('../../capabilities/browser/localPages.cjs');
 const MAX_TEXT = 300;
 const text = (v, max = MAX_TEXT) => (typeof v === 'string' ? prefixCodePoints(v, max) : '');
 
@@ -10,6 +12,8 @@ const text = (v, max = MAX_TEXT) => (typeof v === 'string' ? prefixCodePoints(v,
 function register(ipcMain, { data, broadcastAll }) {
   ipcMain.handle('browser:suggest', (_e, typed) => data.suggest(text(typed, 200)));
   ipcMain.handle('browser:removeHistory', (_e, url) => data.history().remove(text(url, 4096)));
+  // a click on a local .html file: main allows that one address in a tab and answers it (capabilities/browser/localPages.cjs)
+  ipcMain.handle('browser:allowLocalPage', (_e, file) => allowLocalPage(file, (f) => fs.statSync(f).isFile()));
   ipcMain.handle('browser:bookmarks', () => data.bookmarks().list());
   ipcMain.handle('browser:bookmarked', (_e, url) => data.bookmarks().find(text(url, 4096)).length > 0);
   ipcMain.handle('browser:toggleBookmark', (_e, req) => {

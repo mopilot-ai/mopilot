@@ -8,6 +8,7 @@
     "voice.cjs",
     "harnessCaps.cjs",
     "viewing.cjs",
+    "attentionFeed.cjs",
     "queueItem.cjs",
     "quickChat.cjs",
     "authoredInput.cjs",

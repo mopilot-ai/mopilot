@@ -77,7 +77,7 @@ mock.module('../src/session/harness/select.ts', {
 /** a basic chat's session: its config options name the model it runs on */
 const sessions: Record<string, any> = {};
 // the context card's memory files open through the shared opener
-mock.module('../src/session/open.ts', { namedExports: { openFile: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openMessagePath: () => {}, openFile: () => {} } });
 mock.module('../src/store/session/useSession.ts', {
   namedExports: {
     flushSessionPatches: () => {},

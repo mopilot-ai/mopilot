@@ -6,6 +6,7 @@
 const crypto = require('node:crypto');
 const { clock } = require('../platform/ports/clock.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { relayUpdateOn } = require('./releaseSource.cjs');
 const { helloParams } = require('../../shared/host/schema.mjs');
 const { createRelayBoot } = require('./relayBoot.cjs');
 
@@ -51,6 +52,7 @@ function createMachineBoot({
       paths: relay,
       url: relay.url,
       bundle,
+      relayUpdate: () => relayUpdateOn(),
       updateKeyPem: () =>
         crypto
           .createPublicKey({ key: Buffer.from(updateKey(), 'base64'), format: 'der', type: 'spki' })

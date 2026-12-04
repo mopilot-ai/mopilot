@@ -59,6 +59,8 @@ installNativeStub({
 });
 mock.module('../src/session/open.ts', {
   namedExports: {
+    openFile: () => {},
+    openMessagePath: () => {},
     openLink: (u: string) => calls.push(['openLink', u]),
     openMoPilotPage: (p: string) => calls.push(['openMoPilotPage', p]),
   },

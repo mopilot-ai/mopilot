@@ -140,6 +140,8 @@ declare module '../native' {
       suggest(text: string): Promise<BrowserSuggestion[]>;
       /** Forgets one visited page (Shift+Delete on a suggestion). */
       removeHistory(url: string): Promise<void>;
+      /** Lets a tab show one local .html file; answers its file: address, or null for anything else. */
+      allowLocalPage(file: string): Promise<string | null>;
       bookmarks(): Promise<BrowserBookmark[]>;
       bookmarked(url: string): Promise<boolean>;
       /** The star: adds a bookmark for the page, or removes it; ok is false for a page that cannot be bookmarked. */

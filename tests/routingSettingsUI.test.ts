@@ -34,7 +34,7 @@ installNativeStub({
   },
   mopilot: { signIn: async () => ({ ok: true }) },
 });
-mock.module('../src/session/open.ts', { namedExports: { openMoPilotPage: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openMoPilotPage: () => {} } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: settingsExports });
 const { BillingRow } = await import('../src/components/pages/settings/BillingRow.tsx');
 const { ProvidersModels } = await import('../src/components/pages/settings/ProvidersModels.tsx');

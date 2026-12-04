@@ -53,7 +53,7 @@ mock.module('../src/lib/ignored.ts', {
   namedExports: { errorText: String, noteIgnored: (...args: any[]) => ignored.push(args), ignoring: () => () => {} },
 });
 // the context card's memory files open through the shared opener
-mock.module('../src/session/open.ts', { namedExports: { openFile: () => {} } });
+mock.module('../src/session/open.ts', { namedExports: { openMessagePath: () => {}, openFile: () => {} } });
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: () => {} } });
 mock.module('../src/components/ui/Modal.tsx', {
   namedExports: {

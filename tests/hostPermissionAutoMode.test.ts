@@ -17,7 +17,7 @@ mockSource('src/store/core.ts', {
 });
 mockSource('src/store/projects.ts', { setChatConfig: (id: string, p: any) => void changes.push([id, p]) });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => null });
-mockSource('src/session/open.ts', { openLink: () => {} });
+mockSource('src/session/open.ts', { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines }) });
 const { createElement: h } = await import('react');
 const { HostPermissionPicker } = await import('../src/components/composer/HostPermissionPicker.tsx');

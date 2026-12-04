@@ -93,7 +93,9 @@ export function mockContextModules(store: ReturnType<typeof fakeStore>, { mockAc
       return ctx.compactReceipt;
     },
   });
-  mock.module('../../src/session/open.ts', { namedExports: { openFile: (p: string) => void ctx.opened.push(p) } });
+  mock.module('../../src/session/open.ts', {
+    namedExports: { openMessagePath: () => {}, openFile: (p: string) => void ctx.opened.push(p) },
+  });
   return ctx;
 }
 

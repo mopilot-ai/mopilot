@@ -90,6 +90,13 @@ export type HostMachineRow = {
   updateNeedsPair?: true;
   /** the update found no Host where the app installed it: removing the machine and adding it again installs it (#5840) */
   updateHostMissing?: true;
+  /** how much of the archive a machine updated over the relay has, in percent */
+  updatePercent?: number;
+  /** a Mac this one only controls: its MoPilot updates its Host, not this one */
+  pairedBy?: 'code';
+  /** the Host cannot be updated from here until something is done on the machine: `updateCommand` is the line to run there, none when Add by command installs a new enough Host */
+  updateByCommand?: true;
+  updateCommand?: string;
   /** how this Mac reaches it (the machine page's second line): the path in use and the relay's round trip */
   path?: { mode: 'auto' | 'ssh' | 'relay'; path: 'ssh' | 'relay' | null; latencyMs: number | null };
 };
@@ -214,6 +221,7 @@ export function parseMachineList(v: unknown): HostMachineList | null {
       ...cloudPart(row.cloud),
       // only an old Host or an update under way adds fields
       ...(Number.isInteger(row.pushSkipped) && (row.pushSkipped as number) > 0 && { pushSkipped: row.pushSkipped as number }),
+      ...(row.pairedBy === 'code' && { pairedBy: 'code' as const }),
       ...(row.hostStale === true && { hostStale: true }),
       ...(row.hostNewer === true && { hostNewer: true }),
       ...(row.hostDiffers === true && { hostDiffers: true }),
@@ -222,6 +230,13 @@ export function parseMachineList(v: unknown): HostMachineList | null {
         updateError: typeof row.updateError === 'string' ? row.updateError : '',
         ...(row.updateNeedsPair === true ? { updateNeedsPair: true as const } : {}),
         ...(row.updateHostMissing === true ? { updateHostMissing: true as const } : {}),
+        ...(Number.isInteger(row.updatePercent) && { updatePercent: Math.min(100, Math.max(0, row.updatePercent as number)) }),
+        ...(row.updateByCommand === true
+          ? {
+              updateByCommand: true as const,
+              ...(typeof row.updateCommand === 'string' && row.updateCommand ? { updateCommand: row.updateCommand } : {}),
+            }
+          : {}),
       }),
     });
   }

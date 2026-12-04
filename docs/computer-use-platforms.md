@@ -11,6 +11,18 @@ MoPilot's computer use runs on macOS, and on Windows behind a switch that ships 
 
 The tools are hidden where it is unavailable, and a brief that needs computer use is not given to a harness there (`harnessLacks` reads the system only, so this holds even while a fake helper is connected). A helper that is already listening (`connectTo`, the e2e tests' fake helper) is still used by the tools on any system and judged on what it reports: that is the seam a Windows helper plugs into. A Host's own desktop (docs/host.md, "The Host's own desktop") keeps its own macOS gate in `host/src/helperClient.mjs`, and a Host without its helper reports `desktop: false`, so the app offers nothing there.
 
+## Shortcuts refused by default
+
+`electron/capabilities/contract/desktopBlockedKeys.cjs` (ported from Orca, notice beside it) lists, per platform, the shortcuts that quit or close an app, log out, lock, force quit, empty the Trash, power off or leave the session. Extra modifiers still match. Every harness reaches the same handlers:
+
+- `desktop_key`, `desktop_hold_key` and `desktop_batch` refuse them, and the other whole-Mac shortcuts, unless the chat holds the user's `systemKeyCombos` grant.
+- `desktop_app_key` and `computer_key` have no such grant and never press them, and `desktop_app_menu` never presses a menu item (by its English title) that quits, force quits, logs out, locks, shuts down or restarts.
+- A key text holding anything but printable ASCII and plain white space is refused whole: a helper may trim an invisible character the policy would read as part of a name.
+- Codex Computer Use presses its own keys, so MoPilot stops a turn whose program names a refused shortcut in a key call, and tells the model why. The program has already started, and a combination it builds, or writes behind a regular expression or inside a template's `${}`, is not seen.
+- Not covered: `desktop_app_script`, and a click on a menu item or button on the display.
+
+Text for the clipboard or a field must be a string of at most 16 MB (`desktopPasteText.cjs`).
+
 ## The Windows helper
 
 `native/windows-helper` is a C#/.NET 8 helper, `MoPilotComputerUse.exe`, speaking the macOS helper's protocol. It runs

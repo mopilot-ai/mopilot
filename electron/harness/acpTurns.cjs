@@ -226,7 +226,7 @@ class AcpTurns {
    * running prompt to take it, or when its agent refuses the steer.
    * @returns {Promise<{ started: boolean, error?: string }>}
    */
-  async steer(chatId, ref, item, origin = null) {
+  async steer(chatId, ref, item) {
     if (!this.steers(ref.kind) || !this.steerTo)
       return { started: false, error: 'This chat’s agent can’t take a message into a running turn.' };
     const key = ref.key;
@@ -245,7 +245,8 @@ class AcpTurns {
           ...(receipt?.reason === 'noRunningTurn' ? { error: 'The turn ended before the message could join it.' } : {}),
         };
       try {
-        this.emit({ kind: 'steered', key, chatId, user }, origin ?? 'any');
+        // to every window, never one: only a broadcast event is translated into the message the running turn shows
+        this.emit({ kind: 'steered', key, chatId, user });
       } catch (error) {
         // the agent already has the message: a window that could not be told must not make it send again
         noteIgnored('publish an accepted ACP steer', error);

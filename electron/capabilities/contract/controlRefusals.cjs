@@ -13,7 +13,8 @@ const { ToolError } = require('./registry.cjs');
 const SELF_NAME = 'MoPilot';
 
 /**
- * @typedef {{ reason: 'self' | 'builtIn' | 'blocked', app: string, name: string } | { reason: 'busy', holder: string | null, chat?: boolean }} Refusal
+ * @typedef {{ reason: 'self' | 'builtIn' | 'blocked', app: string, name: string } | { reason: 'busy', holder: string | null, chat?: boolean }
+ *   | { reason: 'keys', combo: string, effect: string }} Refusal
  *   `app`: the app as the agent named it (a bundle id or a name); `name`: what a person reads; `holder`: the title of
  *   the chat holding the desktop (null when it has none); `chat`: a chat holds it (else another app or MoPilot profile)
  */
@@ -26,11 +27,14 @@ function refusalText(r) {
   if (r.reason === 'self') return "Computer use can't control MoPilot itself.";
   if (r.reason === 'blocked') return `${r.name} is blocked in Settings → Computer use.`;
   if (r.reason === 'builtIn') return `Computer use can't control ${r.name}.`;
+  if (r.reason === 'keys') return `Computer use stopped: it won't press ${r.combo} (${r.effect}).`;
   return `Computer use stopped: ${holderOf(r)} is using this Mac.`;
 }
 
 /** What the model is told after MoPilot stopped its computer use, so its next turn answers another way. */
 function modelNote(r) {
+  if (r.reason === 'keys')
+    return `MoPilot stopped your last turn because ${r.combo} would ${r.effect}, which computer use refuses by default. Do not press it again; use a button in the app, or ask the user to do it.`;
   const why =
     r.reason === 'busy'
       ? `${holderOf(r)} was controlling this Mac`
@@ -114,7 +118,7 @@ class ControlRefusals {
       id: `control-${at}-${++this.seq}`,
       kind: 'control',
       text,
-      ...(r.reason === 'busy' ? {} : { refused: { app: r.app, name: r.name } }),
+      ...(r.reason === 'busy' || r.reason === 'keys' ? {} : { refused: { app: r.app, name: r.name } }),
       turnId: turn,
       // no turn id: the chat's latest turn shows it (src/lib/chatMeta.ts withChatNotes)
       turn: Number.MAX_SAFE_INTEGER,

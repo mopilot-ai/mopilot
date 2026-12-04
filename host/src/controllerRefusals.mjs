@@ -108,6 +108,11 @@ export const CONTROLLER_DENIED = Object.freeze([
   'host.relayEnroll',
   'host.relayForget',
   'host.relayStatus',
+  // replacing the Host's own code is its owner's computer's alone, like `update` below
+  'host.updateInfo',
+  'host.updateBegin',
+  'host.updateChunk',
+  'host.updateCommit',
   'update',
   'login',
   'loginStatus',

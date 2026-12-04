@@ -54,7 +54,9 @@ export const f: any = {
   },
 };
 installNativeStub(f.native);
-mock.module('../../src/session/open.ts', { namedExports: { openLink: (u: string) => f.calls.push(['openLink', u]) } });
+mock.module('../../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => f.calls.push(['openLink', u]) },
+});
 mock.module('../../src/session/nativeAvailability.ts', { namedExports: { useChromeLinks: (on: boolean) => f.useChromeLinks(on) } });
 stubStore({ toast: (text: string, kind: string) => f.toast(text, kind) });
 mock.module('../../src/components/pages/Settings.tsx', {

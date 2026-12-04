@@ -21,7 +21,7 @@ stubStore({
   toast: rec('toast'),
   toastFailure: (what: string) => (e: any) => calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
 });
-mock.module('../../src/session/open.ts', { namedExports: { openLink: rec('open') } });
+mock.module('../../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: rec('open') } });
 mock.module('../../src/harness/adapters/codex.ts', {
   namedExports: {
     codexRequest: async (m: string, p?: any) => {

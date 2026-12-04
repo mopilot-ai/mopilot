@@ -19,7 +19,12 @@ installNativeStub({
 });
 stubStore({ openPaneTab: (kind: string, tab: unknown) => calls.push(['tab', kind, tab]) });
 mock.module('../src/session/open.ts', {
-  namedExports: { openPath: (p: string) => calls.push(['open', p]), revealPath: (p: string) => calls.push(['reveal', p]) },
+  namedExports: {
+    openFile: () => {},
+    openMessagePath: () => {},
+    openPath: (p: string) => calls.push(['open', p]),
+    revealPath: (p: string) => calls.push(['reveal', p]),
+  },
 });
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (t: string) => calls.push(['copy', t]) } });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverStubs() });

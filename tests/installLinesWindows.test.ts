@@ -21,7 +21,9 @@ mock.module('../src/session/harness/claude.ts', {
 mock.module('../src/session/harness/acp.ts', { namedExports: { recheckBasic: async () => undefined } });
 mock.module('../src/lib/platform.ts', { namedExports: { platform: 'win32' } });
 mock.module('../src/session/clipboard.ts', { namedExports: { copyText: (command: string) => copied.push(command) } });
-mock.module('../src/session/open.ts', { namedExports: { openLink: (url: string) => calls.push(url) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (url: string) => calls.push(url) },
+});
 mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: { TermView: () => null } });
 const { InstallLines } = await import('../src/components/harness/InstallLines.tsx');
 

@@ -328,6 +328,15 @@ export const FLAG_DEFS = Object.freeze(
         'A phone follows, sends to, stops and starts a chat on a Host directly, with the Mac asleep (Remote Run X4, #2709); on since the real-iPhone checks with the Mac asleep passed (2026-11-16); off, a machine chat is read through the Mac only',
     },
     {
+      key: 'host.relayUpdate',
+      default: false,
+      owner: 'host',
+      remove: '2027-05-31',
+      mode: 'toggle',
+      description:
+        "Updating a machine with no ssh (added by command) from its row, over its paired relay session (#6151): the app sends MoPilot's published Host release of its version with its release signature and the app's own manifest for that Host, and the Host takes it only when both verify; it does nothing until MoPilot's release public key is in shared/host/releaseKeys.mjs; the new Add by command line also turns the Host's own switch on (`mopilot-host relay-update on`). Off, such a machine's Update says to run the command there",
+    },
+    {
       key: 'host.codePair',
       default: false,
       owner: 'host',

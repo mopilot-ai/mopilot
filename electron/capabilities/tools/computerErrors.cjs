@@ -1,5 +1,6 @@
-// Computer-helper error normalization and missing-permission identification.
+// Computer-tool errors: refused input, helper error normalization and missing-permission identification.
 const { ToolError } = require('../contract/registry.cjs');
+const { neverPressed, pasteTextProblem } = require('../contract/desktopPolicy.cjs');
 const { TRY_AGAIN } = require('../../../shared/uiLabels.mjs');
 
 const PERMISSION_IDS = ['accessibility', 'screenRecording', 'inputMonitoring'];
@@ -84,4 +85,12 @@ function helperError(e) {
   }
 }
 
-module.exports = { missingPermission, helperError, PERMISSION_IDS, SCHEDULED_OFF };
+/** Throws for computer_* input no grant covers (../contract/desktopKeys.cjs): a system shortcut, or text that can't be typed. */
+function checkInput(tool, args) {
+  const refused = tool === 'computer_key' ? neverPressed(args.key) : null;
+  if (refused) throw new ToolError(refused, 'refused');
+  const problem = tool === 'computer_type' ? pasteTextProblem(args.text) : null;
+  if (problem) throw new ToolError(problem, 'bad_args');
+}
+
+module.exports = { checkInput, missingPermission, helperError, PERMISSION_IDS, SCHEDULED_OFF };

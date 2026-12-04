@@ -10,7 +10,7 @@ let told: string | null = null;
 mockSource('src/store/core.ts', { useStore: (f: any) => f(state), set: () => {}, toast: () => {} });
 mockSource('src/store/projects.ts', { setChatConfig: () => {} });
 mockSource('src/store/session/useSession.ts', { useSessionField: () => told });
-mockSource('src/session/open.ts', { openLink: () => {} });
+mockSource('src/session/open.ts', { openFile: () => {}, openMessagePath: () => {}, openLink: () => {} });
 mockSource('src/lib/hostMachines.ts', {
   useHostMachines: () => ({ machines: [{ id: 'box', name: 'Box', agents: [{ id: 'claude', models: [] }] }] }),
 });

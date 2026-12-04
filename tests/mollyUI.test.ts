@@ -12,7 +12,7 @@ const toasts: any[] = [];
 mock.module('../src/lib/flags.ts', {
   namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex', 'claude'] },
 });
-mock.module('../src/session/open.ts', { namedExports: { openLink: () => undefined } });
+mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
 mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
 const storeState: any = { route: { name: 'home' } };

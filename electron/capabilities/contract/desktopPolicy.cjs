@@ -2,7 +2,9 @@
 // apps that are never granted, broad-reach warnings for the access card, key-name normalization and
 // screenshot sizing. Pure functions only; tools/desktop.cjs does the asking and the acting.
 
-const { normalizeCombo, keySequence, isSystemCombo, hasEscape } = require('./desktopKeys.cjs');
+const { normalizeCombo, keySequence, isSystemCombo, hasEscape, systemRefusal, neverPressed } = require('./desktopKeys.cjs');
+const { pasteTextProblem } = require('./desktopPasteText.cjs');
+const { blockedCombo, blockedInText, blockedMenuItem, unreadableKeys, UNREADABLE_KEYS } = require('./desktopBlockedKeys.cjs');
 const {
   MAX_LONG_EDGE,
   MAX_PIXELS,
@@ -383,6 +385,14 @@ module.exports = {
   keySequence,
   isSystemCombo,
   hasEscape,
+  systemRefusal,
+  neverPressed,
+  pasteTextProblem,
+  blockedCombo,
+  blockedInText,
+  blockedMenuItem,
+  unreadableKeys,
+  UNREADABLE_KEYS,
   MAX_LONG_EDGE,
   MAX_PIXELS,
   HIGH_RES_LONG_EDGE,

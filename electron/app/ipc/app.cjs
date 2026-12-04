@@ -70,6 +70,7 @@ function register(ipcMain, deps) {
     const view = parseView(raw);
     // a window on Home or a page reports no chat: a known, empty view, not an unknown one (its chats' deltas go slow)
     viewedBy.set(e.sender.id, view ?? { visible: [], primary: null, focused: null });
+    live.attention?.viewed();
     // each chat that came on screen: one paused for a computer-use grant nobody was there to give gets its card now
     for (const chatId of view?.visible ?? [])
       if (!before?.visible.includes(chatId)) {

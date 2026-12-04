@@ -155,11 +155,16 @@ const isGoToFolderKey = (mods, key) => key === 'g' && [...new Set(mods)].sort().
  */
 function keyVerdict(combo) {
   if (!combo) return { code: 'bad_args', message: 'Name a key, e.g. "return" or "tab"' };
-  if (P.isSystemCombo(combo))
+  if (P.unreadableKeys(combo)) return { code: 'bad_args', message: P.UNREADABLE_KEYS };
+  if (P.isSystemCombo(combo)) {
+    const hit = P.blockedCombo(combo);
     return {
       code: 'unsupported',
-      message: `unsupported(system_combo): ${combo} acts on the whole Mac, not on one app in the background; use the display-scope desktop_key (it needs systemKeyCombos from desktop_request_access).`,
+      message: hit
+        ? `unsupported(system_combo): ${combo} would ${hit.effect}, so an app in the background never gets it. Do it another way (a button in the app), or ask the user.`
+        : `unsupported(system_combo): ${combo} acts on the whole Mac, not on one app in the background; use the display-scope desktop_key (it needs systemKeyCombos from desktop_request_access).`,
     };
+  }
   const parts = combo.split('+');
   const key = parts[parts.length - 1];
   const mods = parts.slice(0, -1);
@@ -184,7 +189,9 @@ function keyVerdict(combo) {
  * selection deletes it (a model "selecting" a document to read it erased it, #1381 f2), so it goes only with replace.
  */
 function assertTypeText(args, max) {
-  const text = String(args.text ?? '');
+  const text = args.text ?? '';
+  const problem = P.pasteTextProblem(text);
+  if (problem) throw new ToolError(problem, 'bad_args');
   if (text === '' && args.mode !== 'replace')
     throw new ToolError(
       'text is empty, so there is nothing to type (over a selection it would delete it). To read a field, use desktop_app_ax_find; to clear one, pass mode: "replace" with text "".',

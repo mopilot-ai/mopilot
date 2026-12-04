@@ -5,6 +5,7 @@
 const { browserShortcuts } = require('./browserShortcuts.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { isWebUrl, isIdentityProvider, restartUrl } = require('../../../shared/browser.mjs');
+const { isPaneAddress } = require('./localPages.cjs');
 const { isFailedLoad } = require('./downloadNavigations.cjs');
 const { assertCdpTarget } = require('./cdp.cjs');
 const { isViewTab } = require('./views.cjs');
@@ -241,7 +242,7 @@ class BrowserWindows {
     // Block local/app protocols, including redirects. about:blank is needed for window.open('', ...).
     const navigation = (event, url) => {
       const destination = event.url || url;
-      if (destination !== 'about:blank' && !isWebUrl(destination)) {
+      if (destination !== 'about:blank' && !isPaneAddress(destination)) {
         event.preventDefault();
         this.blocked(page, destination);
       }

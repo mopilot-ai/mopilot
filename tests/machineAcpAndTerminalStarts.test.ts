@@ -1,4 +1,4 @@
-// New chats that involve a terminal agent: a terminal agent picked with a machine runs there, and a user's own terminal agent is enough to open the app.
+// New chats that involve a machine or a terminal agent: a terminal agent picked with a machine runs there, and a user's own terminal agent is enough to open the app.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';

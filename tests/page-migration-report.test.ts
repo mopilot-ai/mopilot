@@ -23,7 +23,9 @@ stubStore({
   restoreMigration: async () => calls.push(['restore']),
   toastFailure: (what: string) => (e: any) => calls.push(['toast', `${what}: ${e?.message ?? e}`, 'error']),
 });
-mock.module('../src/session/open.ts', { namedExports: { revealPath: (p: string) => calls.push(['reveal', p]) } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, revealPath: (p: string) => calls.push(['reveal', p]) },
+});
 installNativeStub({
   chats: {
     migrationReport: () => (calls.push(['report']), report instanceof Error ? Promise.reject(report) : Promise.resolve(report)),

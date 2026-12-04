@@ -18,7 +18,7 @@ const WAIT_MS = 60_000;
 const POLL_MS = 1000;
 const { IDENTITY, elementList, elementAt, toView, toPoints } = require('./computerElements.cjs');
 const { SPECS, VISION_SPECS, TOOL_NAMES } = require('./computerSpecs.cjs');
-const { missingPermission, helperError, SCHEDULED_OFF } = require('./computerErrors.cjs');
+const { missingPermission, helperError, checkInput, SCHEDULED_OFF } = require('./computerErrors.cjs');
 const { ComputerPermissions } = require('./computerPermissions.cjs');
 const { DesktopTakeover, stoppedWaiting } = require('./takeoverWait.cjs');
 /** @typedef {import('./computerElements.cjs').AXElement} AXElement */
@@ -228,6 +228,7 @@ class ComputerUse extends ComputerPermissions {
   async runCall(tool, args, ctx, chatId) {
     // a scheduled task runs with computer control only when its settings allow it
     if (this.session(chatId)?.scheduled?.computer === false) throw new ToolError(SCHEDULED_OFF, 'refused');
+    checkInput(tool, args);
     const seeing = tool === 'computer_locate' || tool === 'computer_describe';
     if (seeing && !(await this.plan(chatId)).locate) throw new ToolError(NO_VISION, 'unavailable');
     const helper = await this.ready();
@@ -256,15 +257,6 @@ class ComputerUse extends ComputerPermissions {
     } finally {
       this.glow(false, app);
     }
-  }
-
-  /** Starts or stops the helper's glow around an app's window. Best effort: a helper without it, or a stopped one, is fine. */
-  glow(on, app) {
-    if (!this.helper.running) return;
-    if (on && !app.pid) return;
-    (on ? this.helper.glowStart(app.pid) : this.helper.glowStop())?.catch?.(() => {
-      /* the glow is cosmetic; a helper without it is fine */
-    });
   }
 
   /** The call itself, once it is allowed. */

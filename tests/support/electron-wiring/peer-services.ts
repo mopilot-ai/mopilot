@@ -204,8 +204,8 @@ export function registerPeerServicesCases() {
     assert.deepEqual(calls(chats.patchMeta), [['t', { unread: true }]]);
     assert.deepEqual(w.webContents.on_('chats:changed').at(-1), [{ id: 't', chat: { chat: 't' } }]);
     assert.deepEqual(calls(notifier.notify), [
-      ['turn', 't', { title: 'Message from Source', body: 'early', chatTitle: undefined, viewing: false }],
-      ['turn', 'missing', { title: 'Message from another chat', body: 'body gone', chatTitle: undefined, viewing: false }],
+      ['turn', 't', { title: 'Message from Source', body: 'early', chatTitle: undefined, viewing: false, feed: false }],
+      ['turn', 'missing', { title: 'Message from another chat', body: 'body gone', chatTitle: undefined, viewing: false, feed: false }],
     ]);
     // announced once
     o.publish({ messages: [early] });

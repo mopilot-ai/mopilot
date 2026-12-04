@@ -89,7 +89,7 @@ test("a message steers into the prompt that is running, with its own blocks and 
   assert.equal(event.kind, 'steered');
   assert.equal(event.key, KEY);
   assert.equal(event.chatId, KEY);
-  assert.equal(target, 4);
+  assert.equal(target, undefined, 'broadcast: a targeted event is never translated into the message');
   assert.deepEqual(event.user.content, [
     { type: 'text', text: 'and check the flash', text_elements: [] },
     { type: 'mention', name: 'b.txt', path: '/a/b.txt' },
@@ -102,6 +102,24 @@ test("a message steers into the prompt that is running, with its own blocks and 
     throw new Error('window gone');
   };
   assert.deepEqual(await throwing.turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [] }, null), { started: true });
+});
+
+test('a steered message is drawn in the running turn of the open windows, whichever window sent it', async () => {
+  const { acpSender } = require('../electron/harness/items/acp.cjs');
+  for (const origin of [null, 4]) {
+    const heard: [string, any, any][] = [];
+    const live = { controller: { chatOf: () => KEY, nativeOf: () => KEY } };
+    const { send, items } = acpSender(live, (channel: string, event: any, target: any) => (heard.push([channel, event, target]), true));
+    send({ key: KEY, kind: 'turnStart', turnId: 't', user: null });
+    const turns = new AcpTurns({ emit: send, steers: () => true, steerTo: async () => ({ outcome: 'injected' }) });
+    assert.deepEqual(await turns.steer(KEY, ref, { id: 's1', text: 'also', attachments: [] }, origin), { started: true });
+    const drawn = heard.filter(([, e]) => e.method === 'item/completed' && e.params.item.type === 'userMessage');
+    assert.deepEqual(
+      drawn.map(([channel, e, target]) => [channel, e.params.turnId, e.params.item.content[0].text, target]),
+      [['acp:items', 't', 'also', undefined]],
+    );
+    items.get(KEY).close();
+  }
 });
 
 test('without its steering extension, or once the turn ended, a message is left for the queue', async () => {

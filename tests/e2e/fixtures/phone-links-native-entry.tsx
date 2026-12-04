@@ -1,5 +1,6 @@
 // Isolated native link/Needs-input repro: production screens and stack, with only the computer transport replaced.
 import { registerRootComponent } from 'expo';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MobileApp } from './src/MobileApp';
 
 const parent = 'claude:11111111-1111-4111-8111-111111111111';
@@ -36,6 +37,7 @@ const plan = {
 const runtime: any = {
   snapshot: () => snapshot,
   subscribe: () => () => {},
+  features: async () => ['phone'],
   start: async () => {},
   connect: async () => {},
   onEvent: () => () => {},
@@ -62,4 +64,9 @@ const runtime: any = {
     return {};
   },
 };
-registerRootComponent(() => <MobileApp runtime={runtime} />);
+// gestures (the home's drawer, sheets) need the root the production App.tsx draws around the app
+registerRootComponent(() => (
+  <GestureHandlerRootView style={{ flex: 1 }}>
+    <MobileApp runtime={runtime} />
+  </GestureHandlerRootView>
+));

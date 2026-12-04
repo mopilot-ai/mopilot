@@ -106,6 +106,7 @@ function createAppState({ app, isFlagEnabled, claude, live, broadcast, dialog })
       onChange: (id, v) => {
         live.controller?.invalidate();
         metaHeard.changed(id, v);
+        live.attention?.chatChanged(id, v);
         // a paired phone's list changes with it
         live.chromePanel?.service?.onChatsChanged();
         const key = permissionKey(v?.meta);
