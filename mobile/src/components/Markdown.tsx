@@ -1,5 +1,5 @@
 // A reply's Markdown (CommonMark) as native text: paragraphs, headings, lists, quotes, code blocks, inline code, emphasis and links.
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
@@ -18,6 +18,8 @@ import { nativeSelectableText } from '../platform/selectableText';
 import { nativeGate } from '../presentation/nativeGate';
 import { SelectableRun } from './SelectableRun';
 import { SelectableCell } from './SelectableCell';
+import { MarkdownV2 } from './MarkdownV2';
+import { chatV2 } from '../ui/chatFlag';
 
 type Node = {
   type: string;
@@ -368,7 +370,7 @@ function useFadeClock(steps: readonly Step[], on: boolean): number {
  * does: each word of `steps` fades over 400 ms from the moment its step showed (none under Reduce Motion), text already
  * shown never fades again, and code blocks and rules that arrive fade in whole.
  */
-export const Markdown = memo(function Markdown({
+const ClassicMarkdown = memo(function ClassicMarkdown({
   text,
   serif = false,
   fade = false,
@@ -473,4 +475,10 @@ export const Markdown = memo(function Markdown({
       })}
     </View>
   );
+});
+
+/** The reply renderer of this launch: the classic one above, or the rebuilt one behind the chat flag, which takes the same props. */
+export const Markdown = memo(function Markdown(props: ComponentProps<typeof ClassicMarkdown>) {
+  const plainLinks = useContext(PlainLinks);
+  return chatV2() ? <MarkdownV2 {...props} plainLinks={plainLinks} /> : <ClassicMarkdown {...props} />;
 });

@@ -69,8 +69,8 @@ export function registerBasicOptions() {
       await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       await flush();
       // nor Automatic, which would otherwise land on the default or a session not yet open
-      assert.ok($('.hp-effort-auto'));
-      await click($('.hp-effort-auto'));
+      assert.equal($('.effort-zone.lead')!.textContent, 'Auto');
+      await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
       await flush();
       assert.equal(configEvents().length, 0, 'no session of the target to set yet');
       assert.deepEqual(store.get().prefs.basicDefaults, defaults, 'and not the default new chats start with');
@@ -166,7 +166,8 @@ export function registerBasicOptions() {
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     await click(btn);
     assert.equal($('.effort-thumb').textContent, 'Low');
-    assert.equal($('.effort-track').getAttribute('aria-valuenow'), '0');
+    // its first level, after Auto
+    assert.equal($('.effort-track').getAttribute('aria-valuenow'), '1');
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await flush();
     assert.equal(configEvents().length, 0);
@@ -217,15 +218,15 @@ export function registerBasicOptions() {
     const m = await mount(createElement(ModelPicker, { threadId: null }));
     const btn = $('[aria-label="Select model"]');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
-    // the effort's Automatic row is in the slider's panel, as on Codex and Claude Code
+    // the effort's Automatic is the bar's first stop, as on Codex and Claude Code
     await click(btn);
-    const automaticEffort = () => $('.hp-effort-auto')!;
-    assert.equal(automaticEffort().getAttribute('aria-pressed'), 'false');
-    await click(automaticEffort());
+    const automaticEffort = () => $('.effort-zone.lead')!;
+    assert.ok(!automaticEffort().classList.contains('on'));
+    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     await flush();
     assert.equal(configEvents().length, 0);
     assert.deepEqual(store.get().prefs.basicDefaults, { kimi: { config: { model: 'p/m3', effort: null } } });
-    assert.equal(automaticEffort().getAttribute('aria-pressed'), 'true');
+    assert.ok(automaticEffort().classList.contains('on'));
     // the bar names the level the harness's own choice gives it while the effort is Automatic
     assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
     // the model's Automatic is in its flyout; its row says what it runs now, and no value row is checked
@@ -279,10 +280,13 @@ export function registerBasicOptions() {
     const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
     // the session says the effort is Automatic: the slider says so, and names the model's own level
     await click($('[aria-label="Select model"]'));
-    assert.equal($('.hp-effort-auto')!.getAttribute('aria-pressed'), 'true');
+    assert.ok($('.effort-zone.lead.on'));
     assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
-    // a level picked on the slider pins it
+    // a level picked on the slider pins it: from Auto, the right arrow lands on the first level, End on the last
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await flush();
+    assert.deepEqual(configEvents().at(-1), ['acpConfig', 'c', 'effort', 'low']);
+    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     await flush();
     assert.deepEqual(configEvents().at(-1), ['acpConfig', 'c', 'effort', 'high']);
     // a model pick the harness refuses changes neither the chat nor the default

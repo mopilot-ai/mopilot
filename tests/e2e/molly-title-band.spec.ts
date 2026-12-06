@@ -11,8 +11,11 @@ for (const fontSize of [14, 24]) {
 
     test('one row beside the side pane button at the narrowest window', async ({ page }, testInfo) => {
       await page.setViewportSize({ width: 1024, height: 682 });
-      const bots = page.getByRole('complementary').locator('.sidebar-section[aria-label="Bots"]');
-      await bots.getByRole('button', { name: /Molly/ }).first().click();
+      // the sidebar's one Bots row opens the page on the first bot; the page's own nav lists each bot
+      await page.getByRole('complementary').getByRole('button', { name: 'Bots', exact: true }).click();
+      await expect(
+        page.locator('.page-nav-column .sidebar-section[aria-label="Bots"]').getByRole('button', { name: /Molly/ }),
+      ).toBeVisible();
       const band = page.locator('.titlebar .tb-page');
       const tabs = band.getByRole('navigation', { name: 'Bot' });
       await expect(tabs).toBeVisible();

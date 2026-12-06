@@ -151,6 +151,9 @@
 }
 /* Codex's user-message rail: a 36px column of 10px rows, each a 2px marker 6px long at rest and 26px when hovered. */
 .turn-navigation {
+  /* the full mark length, and the 6px rest length as a fraction of it */
+  --mark-length: 26px;
+  --mark-rest: .2308;
   position: absolute;
   left: 16px;
   top: 50%;
@@ -227,7 +230,7 @@
   --mark-progress: 0;
   position: relative;
   display: flex;
-  width: 26px;
+  width: var(--mark-length);
   height: 2px;
   color: var(--text-3);
   opacity: var(--bookmarked-opacity, .4);
@@ -241,7 +244,7 @@
 .turn-navigation-marker-line {
   width: 100%;
   height: 100%;
-  transform: scaleX(calc(.2308 + .7692 * var(--mark-progress)));
+  transform: scaleX(calc(var(--mark-rest) + (1 - var(--mark-rest)) * var(--mark-progress)));
   transform-origin: left;
   transition-property: transform;
 }
@@ -255,7 +258,7 @@
   width: 2px;
   height: 2px;
   border-radius: 50%;
-  transform: translateX(calc(26px * (.2308 + .7692 * var(--mark-progress))));
+  transform: translateX(calc(var(--mark-length) * (var(--mark-rest) + (1 - var(--mark-rest)) * var(--mark-progress))));
   transition-property: transform;
 }
 .turn-navigation-mark[data-neighbor-distance="3"] .turn-navigation-marker {
@@ -375,19 +378,21 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A narrow pane keeps the rail inset from its edge, so its marks read as part of the conversation rather than of the
+   sidebar beside it. Its 24px column (a 20px full mark, still 6px at rest, and the bookmark dot) ends 8px before the
+   transcript column, clear of transcript controls that reach 6px left of it with a negative margin. */
 @container conversation (max-width: 480px) {
   .turn-navigation {
-    --mark-length: 20;
-    left: 4px;
-    width: 28px;
+    --mark-length: 20px;
+    --mark-rest: .3;
+    left: 12px;
+    width: 24px;
+  }
+  .turn-navigation-mark {
+    width: 24px;
   }
   .thread-scroll-wrap:has(.turn-navigation) .thread-column {
     width: calc(100% - 88px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .turn-navigation-mark > span {
-    transition: none;
   }
 }
 .scroll-bottom {

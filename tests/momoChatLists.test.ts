@@ -167,6 +167,7 @@ const ALLOWED: [string, string, string][] = [
   ['electron/app/ipc/molly.cjs', 'ownerOf(live.chats?.records', OWNER],
   ['electron/molly/chats.cjs', 'return [...chats.records]', "the Bots page lists one bot's own chats under that bot"],
   ['electron/molly/service.cjs', 'chats.records?.get(chatId)', "reads one chat's meta to tell whose chat it is, and lists nothing"],
+  ['electron/molly/homeRestore.cjs', 'chats.records?.get(chatId)', "reads one chat's meta to find its bot's folder, and lists nothing"],
   ['electron/capabilities/tools/agentUiWiring.cjs', 'ownerOf(live.chats?.records', OWNER],
   [
     'electron/capabilities/tools/agentUiWiring.cjs',

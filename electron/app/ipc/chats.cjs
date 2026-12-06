@@ -99,6 +99,8 @@ function register(ipcMain, deps) {
       live.momo?.prefsChanged(prefs);
       // and paired phones hear when what they show of MoMo's settings changed (remote/momoOps.cjs)
       live.momoRemote?.prefsChanged(prefs);
+      // Auto preferring a subscription (or the mode new chats start in) can move Codex's sign-in (identity/accounts/autoPlan.cjs)
+      live.codexReplan?.();
       if (prefs?.notifyOnComplete) live.notifyMode = prefs.notifyOnComplete;
       if (prefs?.notifyKinds) live.notifyKinds = prefs.notifyKinds;
       // new quiet hours may have ended the ones in force: what waited is said now

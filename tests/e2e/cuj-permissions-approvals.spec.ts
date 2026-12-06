@@ -35,6 +35,30 @@ const codexDecisions = (h: Harness) =>
 
 test.use({ harnesses: 'both' });
 
+test('Codex saves Full access during a turn without changing that turn or requiring another send', async ({ page, harness }) => {
+  await expect(home(page)).toBeVisible();
+  await pickPermission(page, 'default');
+  await send(page, 'keep running SLOW');
+  await expect(transcript(page).getByText('fake-codex: keep running SLOW', { exact: true })).toBeVisible();
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  await expect(stop).toBeVisible();
+  await pickPermission(page, 'full-access');
+  await expect(permButton(page)).toContainText('Ask for approval');
+  await permButton(page).click();
+  const menu = page.locator('.perm-menu');
+  await expect(menu.locator('.perm-item.full-access')).toHaveAttribute('aria-checked', 'true');
+  await expect(menu).toContainText('The current turn keeps Ask for approval. Later turns use Full access.');
+  await permButton(page).click();
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(permButton(page)).toContainText('Full access');
+  const turn = harness.codexLog().find((event) => event.method === 'turn/start' && event.params.input?.[0]?.text === 'keep running SLOW');
+  expect(turn?.params.threadId).toBeTruthy();
+  // Title generation is a separate background thread, not a second message in this chat.
+  const starts = harness.codexLog().filter((event) => event.method === 'turn/start' && event.params.threadId === turn?.params.threadId);
+  expect(starts.map((event) => event.params.input?.[0]?.text)).toEqual(['keep running SLOW']);
+});
+
 test('permissions-approvals on Codex: Full access banner, approve and deny a command, approve and deny a file edit', async ({
   page,
   harness,

@@ -94,6 +94,39 @@ function claudeLoginFor(pick, { active, autoSwitch, accounts, same = {} }, marks
 }
 
 /**
+ * The subscription login an Auto chat's turns run on, or null when the chat keeps the billing Claude Code is set to.
+ * Only a chat in Auto, with the preference on (Settings → General, on by default), moves: when Claude Code pays per use
+ * (a key, MoPilot credits or a cloud account: `keyPaid`) or the login the chat runs on is a Console login, a claude.ai
+ * login that is signed in and not at its limit takes the turn. The chat's own login goes first, then the one with the most left.
+ * @param {object} o
+ * @param {boolean} o.on the preference (shared/autoRoute.mjs prefersSubscription)
+ * @param {boolean} o.auto the chat is in Auto
+ * @param {boolean} o.keyPaid Claude Code's key setting pays per use whatever the login (harness/claude/turnBilling.cjs)
+ * @param {string | null} o.pick the login the chat picked, null for the active one
+ * @param {{ active?: string, accounts?: any[], same?: Record<string, string> } | null | undefined} o.view the logins
+ * @param {any} o.marks see claudeLoginFor
+ * @param {number} o.now ms
+ * @returns {string | null}
+ */
+function autoPlanLogin({ on, auto, keyPaid, pick, view, marks, now }) {
+  if (!on || !auto) return null;
+  const accounts = view?.accounts ?? [];
+  const same = view?.same ?? {};
+  const held = foldMarks(marks && 'snapshot' in marks ? marks.snapshot() : (marks ?? new Map()), same);
+  const own = pick ?? view?.active;
+  const ownId = own ? (same[own] ?? own) : null;
+  const row = accounts.find((a) => a.id === ownId);
+  // under the subscription setting only a Console login is paid per use; a claude.ai one already runs on its plan
+  if (!keyPaid && (!row || claudeInstance(row, held, now).billing === 'subscription')) return null;
+  const plans = accounts.filter((a) => {
+    const i = claudeInstance(a, held, now);
+    return i.status === 'ok' && !i.limited && i.billing === 'subscription';
+  });
+  if (plans.some((a) => a.id === ownId)) return /** @type {string} */ (ownId);
+  return mostLeft(plans, view?.active, held, now)[0]?.id ?? null;
+}
+
+/**
  * What to do when the login a Claude chat runs on can't serve it.
  * @param {object} o
  * @param o.account the login the chat ran on
@@ -165,4 +198,14 @@ function decideClaudeSwitch({
   return { action: 'switch', from: account, to: d.to.id, note, carried, recent: [...keep, now] };
 }
 
-module.exports = { ...shared, decideClaudeSwitch, claudeInstance, claudeLoginFor, planName, LIMIT_HOLD_MS, RECENT_MS, RECENT_MAX };
+module.exports = {
+  ...shared,
+  decideClaudeSwitch,
+  claudeInstance,
+  claudeLoginFor,
+  autoPlanLogin,
+  planName,
+  LIMIT_HOLD_MS,
+  RECENT_MS,
+  RECENT_MAX,
+};

@@ -30,7 +30,7 @@ import { createOutboxStore } from './outboxStore';
 import { createOutbox, MAX_QUEUED, sendActions, sendCall, sendExtras, sendLost } from './outbox';
 import { trackResuming } from './resumeTracking';
 import { pairRemembering } from './pairRemembering';
-import { phoneSnapshot, type MobileState } from './snapshot';
+import { phoneSnapshot, snapshotUpdates, type MobileState } from './snapshot';
 import type { MobileRuntime } from './contracts';
 import type { RemoteMessage } from '../../shared/remote/transport.mjs';
 import { PRODUCTION } from './endpoints';
@@ -71,11 +71,13 @@ export function createMobileRuntime(
   let direct: DirectHosts | null = null;
   const channels = new Map<string, ReturnType<typeof createPhoneSession>>();
   const guard = createInboxGuard(); // sized to the relay's 5000 frames per pair
-  const catchUp = createCatchUp(guard, ensureRelay, connectionLost, () => generation);
+  const idle = () => !inbox.length && !processing;
+  const retryOverflow = () => guard.tripped() && idle();
+  const catchUp = createCatchUp({ delayMs: guard.delayMs, retryOverflow }, ensureRelay, connectionLost, () => generation);
   const comeBack = createReturnReopen(
-    catchUp,
+    (owner) => liveness.foreground(owner),
     () => state.phase === 'online' && !reconnector.pair(),
-    () => !inbox.length && !processing,
+    idle,
     () => generation,
   );
   let heardAt = Date.now();
@@ -96,9 +98,12 @@ export function createMobileRuntime(
   let ownPairOwner: string | null = null;
   let cleanupTask: Promise<void> | null = null;
   let stopForeground: (() => void) | null = null;
+  const updates = snapshotUpdates(() => {
+    for (const fn of listeners) fn();
+  });
   const publish = (patch: Partial<MobileState>) => {
     state = { ...state, ...patch };
-    for (const fn of listeners) fn();
+    updates.changed();
   };
   const fail = (error: unknown) => publish({ phase: 'error', error: errorLine(error), refusal: refusalIn(error), resuming: false });
   /** Whether each computer answers a repeated send id once (its hello says so); read again on every connection. */
@@ -168,14 +173,7 @@ export function createMobileRuntime(
       outbox.drop(pair);
       void unpairing.forget(pair).catch(fail);
     },
-    interrupt: (error, phase) => {
-      // a computer that went away is waited for; an error (a removed pair) is not
-      const pair = phase === 'offline' ? state.selectedPair : null;
-      // a computer that went away leaves the relay up, which is where its return is announced
-      teardown(phase === 'offline');
-      publish({ phase, error });
-      if (pair) reconnector.start(pair);
-    },
+    interrupt: (error, phase) => linkDown({ phase, error }, phase === 'offline' ? state.selectedPair : null, phase === 'offline'),
     probe: () => runtime.request('machine.hello', {}),
     presence: (pair, presenceState, at) => {
       publish({ presence: connectPresence.event(state.presence, pair, presenceState, at, Date.now()) });
@@ -225,12 +223,16 @@ export function createMobileRuntime(
     onClose: (refusal?: RelayRefusal | null) => connectionLost(...closedBy(refusal)), // also the computer being brought back, whose socket closed before it was up
   });
   function connectionLost(error: string, delayMs?: number, refusal: RelayRefusal | null = null) {
-    const pair = state.selectedPair ?? reconnector.pair();
-    teardown();
-    publish({ phase: 'offline', error, refusal });
-    if (pair) reconnector.start(pair, delayMs);
+    linkDown({ phase: 'offline', error, refusal }, state.selectedPair ?? reconnector.pair(), false, delayMs);
   }
-  /** Ends everything, including a wait to reconnect: the user, a sign-out, an unpair or an error asked for it. */
+  function linkDown(patch: Partial<MobileState>, pair: string | null, keepRelay: boolean, delayMs?: number) {
+    // An intermediate offline snapshot without the reconnect target would pop the open chat.
+    updates.batch(() => {
+      teardown(keepRelay);
+      publish(patch);
+      if (pair) reconnector.start(pair, delayMs);
+    });
+  }
   function disconnect() {
     reconnector.stop();
     teardown();
@@ -361,9 +363,9 @@ export function createMobileRuntime(
       if (processing === processOwner) processing = null;
     }
     const current = drainOwner === generation;
-    if (guard.tripped() && current && !inbox.length)
+    if (current && retryOverflow())
       void catchUp(drainOwner); // the rest comes again, on a fresh socket, unseen
-    else if (current && !inbox.length) comeBack.drained(drainOwner);
+    else if (current && idle()) comeBack.drained(drainOwner);
     if (justPaired && current) reconnector.start(justPaired, 0); // just paired in order to use it: it connects by the path a cold start takes
   }
   async function ensureRelay(owner: number) {
@@ -395,11 +397,8 @@ export function createMobileRuntime(
   /** The connection failed: a computer or network that is away is waited for, anything else ends it visibly. */
   function lose(error: unknown) {
     const pair = state.selectedPair;
-    if (pair && isTransient(error)) {
-      teardown();
-      publish({ phase: 'offline', error: (error as Error).message });
-      reconnector.start(pair);
-    } else {
+    if (pair && isTransient(error)) linkDown({ phase: 'offline', error: (error as Error).message }, pair, false);
+    else {
       disconnect();
       fail(error);
     }
@@ -418,7 +417,7 @@ export function createMobileRuntime(
       const peer = joinedPeer(hello, pairId);
       // a pair the relay does not list as joined will not come back by waiting; a listed pair whose computer is away will
       if (!peer) throw new NotJoined('Computer is offline');
-      if (!peer.peerOnline || state.presence[pairId]?.state !== 'online') throw new Unreachable('Computer is offline');
+      if (state.presence[pairId]?.state !== 'online') throw new Unreachable('Computer is offline');
       session = channels.get(pairId) ?? null;
       if (!session) throw new Error('Pair relay does not match');
       publish({ selectedPair: pairId, phase: 'online', error: null, refusal: null });
@@ -515,8 +514,7 @@ export function createMobileRuntime(
           });
           if (owner !== generation) return;
           const account = await auth.restore();
-          // asked only once the sign-in is restored: a probe that came first would read every machine as away
-          if (account) void direct.probe();
+          if (account) await direct.restore();
           await updatePairs(owner);
           if (owner !== generation) return;
           publish({
@@ -572,6 +570,7 @@ export function createMobileRuntime(
       if (!auth) throw new Error('Secure storage unavailable');
       rememberPair(null);
       await auth.signOut();
+      await direct?.afterSignOut();
       await updatePairs(owner);
       if (owner === generation) publish({ user: null, phase: 'signedOut', error: null });
     },
@@ -738,7 +737,6 @@ export function createMobileRuntime(
       return answer;
     },
   };
-  /** The app is in front again: a computer being waited for is tried now rather than at the next backoff, and after a real absence an online socket is replaced. */
   function resumeConnection(awayMs = 0) {
     reconnector.kick();
     comeBack.returned(awayMs);

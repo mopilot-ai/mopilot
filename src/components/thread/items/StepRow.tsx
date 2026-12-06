@@ -174,6 +174,7 @@ export function StepRow({
     !interrupted &&
     ((step.item as WithStatus).status === 'failed' ||
       (step.item as WithStatus).status === 'declined' ||
+      !!stepControl(step)?.failure ||
       skillState === 'failed' ||
       skillState === 'declined');
   // a browser or desktop failure the turn got past reads calmly; its error stays in the details

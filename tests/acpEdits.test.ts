@@ -2,10 +2,14 @@
 // real patch in rawOutput.metadata.diff), and edits a spec-following agent sends as whole-file diff blocks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { AcpRecord } from '../shared/acpItems/records.d.mts';
 import { AcpTranslator, buildAcpTurns } from '../electron/harness/items/acpTranslator.cjs';
 import { toolItem as toolItemTyped } from '../src/harness/acpTranslate.ts';
-import { editChanges, patchChanges } from '../shared/acpItems/editChanges.mjs';
+import { editChanges, fileDiff, patchChanges } from '../shared/acpItems/editChanges.mjs';
 import { turnDiffFiles } from '../src/lib/turnDiff.ts';
 import { fileChangePatch } from '../src/lib/fileChangePatch.ts';
 
@@ -143,6 +147,49 @@ test('#1942: whole-file diff blocks (spec ACP agents) keep their mapping when no
     { path: '/p/a', kind: { type: 'update', move_path: null }, diff: '@@ -1,1 +1,1 @@\n-a\n+b' },
     { path: '/p/n', kind: { type: 'add' }, diff: 'n' },
   ]);
+});
+
+/** `file` holding `now`, the edit `block` made reverted by Undo's own patch through `git apply -R`; what the file holds then. */
+function undone(t: any, now: string, block: { oldText: string; newText: string }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acp-undo-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'f.txt'), now);
+  const [change] = editChanges({ kind: 'edit' }, [{ type: 'diff', path: path.join(dir, 'f.txt'), ...block }]);
+  fs.writeFileSync(path.join(dir, 'undo.patch'), `${fileChangePatch(change, dir)}\n`);
+  execFileSync('git', ['apply', '--whitespace=nowarn', '--unidiff-zero', '-R', 'undo.patch'], { cwd: dir });
+  return fs.readFileSync(path.join(dir, 'f.txt'), 'utf8');
+}
+
+test('#6260: a whole-file diff block counts the lines it changed, not every line of the file, and Undo reverts it', (t) => {
+  const old = Array.from({ length: 20 }, (_, i) => `line ${i + 1}\n`).join('');
+  const now = old.replace('line 10\n', 'line 10\nadded\n').replace('line 16\n', 'LINE 16\n');
+  const item = toolItem({
+    toolCallId: 'w',
+    kind: 'edit',
+    status: 'completed',
+    content: [{ type: 'diff', path: '/p/f.txt', oldText: old, newText: now }],
+  });
+  const [file] = turnDiffFiles({ items: [item] } as any, '/p');
+  assert.deepEqual([file.added, file.removed], [2, 1]);
+  assert.match(
+    item.changes[0].diff,
+    /^@@ -8,12 \+8,13 @@\n line 8\n/,
+    'real line numbers, three lines of context, one hunk for changes five lines apart',
+  );
+  assert.equal(undone(t, now, { oldText: old, newText: now }), old);
+  // a file that lost its final newline gets it back
+  assert.equal(undone(t, 'a\nB', { oldText: 'a\nb\n', newText: 'a\nB' }), 'a\nb\n');
+  // a fragment (Claude Code's blocks hold only the replaced text) marks no line as the file's last, so Undo still finds it mid-file
+  assert.equal(fileDiff('b', 'B'), '@@ -1,1 +1,1 @@\n-b\n+B');
+  assert.equal(undone(t, 'a\nB\nc\n', { oldText: 'b', newText: 'B' }), 'a\nb\nc\n');
+  assert.equal(fileDiff('same\n', 'same\n'), '', 'alike makes no hunk');
+  // a fragment that removed text (Claude Code's block, empty new text) keeps the one replacing hunk: Undo never puts it back
+  // at the top of the file, and a fragment without a final newline is restored where it was
+  const doc = 'h1\nh2\nX\nY\nt1\n';
+  assert.equal(undone(t, 'h1\nh2\n\nt1\n', { oldText: 'X\nY', newText: '' }), doc);
+  const [removed] = editChanges({ kind: 'edit' }, [{ type: 'diff', path: '/p/f', oldText: 'a\nb\nc\n', newText: '' }]);
+  assert.equal(removed.diff, '@@ -1,4 +1,1 @@\n-a\n-b\n-c\n-\n+');
+  assert.equal(fileDiff('', 'a\n'), '@@ -0,0 +1,1 @@\n+a', 'a file that was empty has no old line to number from');
 });
 
 test('#1942: a multi-file patch maps each file, new and deleted ones included', () => {

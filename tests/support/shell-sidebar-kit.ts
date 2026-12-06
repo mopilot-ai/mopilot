@@ -329,8 +329,8 @@ mock.module('../../src/components/sidebar/ThreadPullRequestBadge.tsx', {
 mock.module('../../src/components/thread/GoalBar.tsx', { namedExports: { GoalMark: () => null } });
 mock.module('../../src/components/sidebar/MigrationBanner.tsx', { namedExports: { MigrationBanner: () => null } });
 mock.module('../../src/components/sidebar/MoreChats.tsx', { namedExports: { MoreChats: () => span({ 'data-more-chats': true }) } });
-// the Bots section has its own tests (tests/mollySectionCoverage.test.ts); here only its place matters
-mock.module('../../src/components/bots/BotsSection.tsx', { namedExports: { BotsSection: () => span({ 'data-bots-section': true }) } });
+// the Bots row has its own tests (tests/botsRowUI.test.ts); here only its place matters
+mock.module('../../src/components/bots/BotsRow.tsx', { namedExports: { BotsRow: () => span({ 'data-bots-row': true }) } });
 // the account footer has its own test (tests/sidebarFooterUI.test.ts); here it only has to be there
 mock.module('../../src/components/sidebar/SidebarFooter.tsx', {
   namedExports: { SidebarFooter: () => span({ 'data-sidebar-footer': true }) },
@@ -432,6 +432,16 @@ export const named = (name: string) => calls.filter((c) => c[0] === name).map((c
 export const prefsCalls = () => named('setPrefs').map(([p]) => p);
 export const mountSidebar = () =>
   render(h(Sidebar.Sidebar, { width: 280, onWidthChange: (w: number) => void calls.push(['width', w]) as any } as any));
+/** Opens the header's MoPilot menu, where All projects, Code Review and Activity view (with its count) are. */
+export const openHeaderMenu = async (view: { $: (sel: string) => any }) => {
+  if (!view.$('[data-menu]')) await click(view.$('.sidebar-title'));
+  return view.$('[data-menu]') as HTMLElement;
+};
+/** Turns the activity view on or off from the header menu, as the person does. */
+export const toggleActivity = async (view: { $: (sel: string) => any }) => {
+  const menu = await openHeaderMenu(view);
+  await click([...menu.querySelectorAll('button')].find((b) => b.textContent!.startsWith('Activity view'))!);
+};
 export const byText = (root: ParentNode, sel: string, text: string) => {
   const el = [...root.querySelectorAll(sel)].find((e) => e.textContent!.trim() === text);
   assert.ok(el, `no ${sel} with text ${text}`);

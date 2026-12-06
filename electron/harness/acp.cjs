@@ -43,6 +43,8 @@ const { prepareSessionTools, releasePlugins } = require('./acpSessionTools.cjs')
 const { audioEnd, audioHistory } = require('./acp/audio.cjs');
 const hooks = require('./acp/quirkHooks.cjs');
 const { unattended } = require('./acp/unattended.cjs');
+const { endLate } = require('./acp/lateWork.cjs');
+const { escalate } = require('./acp/escalation.cjs');
 const { runEnd, clearRunTimers, stopRun } = require('./acp/providerErrors.cjs');
 const { nativeOptions, withDegraded } = require('./acp/native.cjs');
 
@@ -165,6 +167,7 @@ class AcpHost extends EventEmitter {
       this.endTools(key, chat);
       this.cancelPermissions(key);
       if (chat.prompting) this.finish(chat, null, error);
+      endLate(this, chat, 'error', error);
       this.emitEvent({ key, kind: 'closed', error });
     }
   }
@@ -362,7 +365,43 @@ class AcpHost extends EventEmitter {
     };
     // usage: what the agent's prompt response counted, for the request ledger (electron/ledger/acpTap.cjs)
     this.emitEvent(usage ? { ...end, usage } : end);
+    // the turn may have left work running (a background shell, a sub-agent): say so for chats no window is polling yet
+    this.refreshWork(chat);
     if (chat.retireAfterTurn && this.chats.get(chat.key) === chat) this.close(chat.key);
+  }
+
+  /**
+   * The chat's background work, when its harness lists it (a native server's running shells and child sessions):
+   * `{ shells, agents }`, or null for a harness with no list.
+   * @param {string} key
+   */
+  backgroundTasks(key) {
+    const chat = this.chats.get(key);
+    return chat?.agent?.backgroundTasks ? chat.agent.backgroundTasks() : null;
+  }
+
+  /** Stop one piece of a chat's background work; false for a harness with no such list or an unknown kind. */
+  stopBackgroundTask(key, kind, id) {
+    const chat = this.chats.get(key);
+    return chat?.agent?.stopBackgroundTask ? chat.agent.stopBackgroundTask(kind, id) : false;
+  }
+
+  /** Read the chat's background count after a turn and tell main, so a window that opens later polls for its tasks. */
+  refreshWork(chat) {
+    if (!chat.agent?.backgroundTasks) return;
+    chat.agent
+      .backgroundTasks()
+      .then((tasks) => {
+        if (this.chats.get(chat.key) !== chat) return;
+        const shells = tasks.shells.length;
+        const agents = tasks.agents.length;
+        this.emitEvent({
+          key: chat.key,
+          kind: 'work',
+          work: shells + agents ? { source: { kind: 'acp', key: chat.key }, shells, agents } : null,
+        });
+      })
+      .catch((error) => noteIgnored("read opencode's background work", error));
   }
 
   /**
@@ -385,31 +424,14 @@ class AcpHost extends EventEmitter {
     }
     this.cancelPermissions(key);
     chat.agent.notify('session/cancel', { sessionId: chat.sessionId });
+    // a Stop ends the harness's own work after its prompt too
+    endLate(this, chat, 'cancelled');
     return true;
   }
 
+  /** A Stop the agent ignores: asked again, then the turn ends here (acp/escalation.cjs). */
   escalate(chat, run) {
-    const live = () => chat.prompting === run && chat.agent && this.chats.get(chat.key) === chat;
-    const retry = clock.setTimeout(() => {
-      if (!live()) return;
-      this.cancelPermissions(chat.key);
-      chat.agent.notify('session/cancel', { sessionId: chat.sessionId });
-    }, this.cancelRetryMs);
-    const force = clock.setTimeout(() => {
-      if (!live()) return;
-      this.cancelPermissions(chat.key);
-      // its late answer to the prompt, if one ever comes, is ignored: the turn is over here
-      this.finish(
-        chat,
-        'error',
-        `${this.label(chat.harness)} did not stop when asked. The turn was ended here; anything it was still doing may keep running.`,
-        run,
-        { forced: true },
-      );
-    }, this.cancelForceMs);
-    retry.unref?.();
-    force.unref?.();
-    run.escalation = [retry, force];
+    escalate(this, chat, run);
   }
 
   cancelPermissions(key) {
@@ -614,6 +636,7 @@ class AcpHost extends EventEmitter {
       // the controller and the windows see the turn end (as a Stop), so nothing waits on a chat that is gone
       this.emitEvent({ key, kind: 'turnEnd', turnId: run.turnId, stopReason: 'cancelled', error: null });
     }
+    endLate(this, chat, 'cancelled');
     if (chat.sessionId) {
       this.unbindSession(chat, chat.sessionId);
       if (chat.agent?.caps?.close)

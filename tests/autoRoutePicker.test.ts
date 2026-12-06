@@ -33,7 +33,7 @@ const {
   EMPTY_SESSION,
 } = f;
 storeRef = store;
-const { autoButtonLabel, autoModelRow } = await import('../src/session/harness/autoRoute.ts');
+const { autoButtonLabel, autoModelRow, autoRunsOnPlan, codexRunsOnPlan } = await import('../src/session/harness/autoRoute.ts');
 
 const modelsList = () => $$('.hp-models .menu-item').map((x) => x.textContent);
 const globalRow = () => $$('.menu-item').find((x) => x.querySelector('.menu-title')?.textContent === 'Auto')!;
@@ -99,8 +99,8 @@ test('Auto leads the harness list, and cancels a waiting switch', async () => {
   const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
   await openHarnesses();
   assert.equal(globalRow().getAttribute('aria-checked'), 'false');
-  // the switch target's models offer no Auto: Auto belongs to the harness the chat is on
-  assert.ok(!modelsList().includes('Auto model'));
+  // the switch target's models lead with Auto too: every harness offers its own
+  assert.equal(modelsList()[0], 'Auto model');
   await mouse(row('Codex'), 'mousemove');
   await flush();
   assert.equal(modelsList()[0], 'Auto model');
@@ -118,7 +118,7 @@ test('Auto leads the harness list, and cancels a waiting switch', async () => {
   assert.equal(globalRow().getAttribute('aria-checked'), 'true');
   // set apart from each harness's own Auto model: its own mark and line, like the harness rows
   assert.ok(globalRow().querySelector('.hp-icon svg'));
-  assert.equal(globalRow().querySelector('.menu-desc')!.textContent, 'Picks the harness for each message');
+  assert.equal(globalRow().querySelector('.menu-desc')!.textContent, 'Picks the harness, model and effort for each message');
   assert.equal(label(), 'Auto');
   // its effort panel names no harness, and says Auto picks the harness too
   await click($('.hp-back'));
@@ -133,6 +133,37 @@ test('Auto leads the harness list, and cancels a waiting switch', async () => {
   await click(globalRow());
   assert.equal(last('session'), undefined);
   await n.unmount();
+});
+
+test('in a chat, another harness offers its Auto: picking it confirms the switch, which turns Auto on there', async () => {
+  configs.length = 0;
+  events.length = 0;
+  store.set({ harnessOf: { c: 'codex' }, chatConfig: {}, sessions: {} });
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  await openHarnesses();
+  await mouse(row('Claude Code'), 'mousemove');
+  await flush();
+  assert.equal(modelsList()[0], 'Auto model');
+  await click(item('Auto model'));
+  // asked first, on the model the harness would start on (unpinned), and nothing changes until it is confirmed
+  assert.equal($('#ss-confirm').textContent, 'switch to claude');
+  assert.equal($('#ss-confirm').getAttribute('data-model'), '');
+  assert.equal(lastConfig(), undefined);
+  await click($('#ss-cancel'));
+  assert.equal(lastConfig(), undefined, 'a cancelled switch leaves Auto off');
+  await openHarnesses();
+  await mouse(row('Claude Code'), 'mousemove');
+  await flush();
+  await click(item('Auto model'));
+  await click($('#ss-confirm'));
+  await flush();
+  const ps = last('session')?.[2].pendingSwitch;
+  assert.equal(ps.harness, 'claude');
+  assert.equal(ps.model, null);
+  assert.equal(ps.modelLabel, 'Auto model', 'the switch chip names Auto');
+  assert.deepEqual(lastConfig(), ['c', { autoRoute: 'harness' }]);
+  assert.equal(last('selection'), undefined, 'Auto saves no model of its own');
+  await m.unmount();
 });
 
 test('for new chats Auto is a pref, and picking it on another harness picks that harness for the draft', async () => {
@@ -282,10 +313,59 @@ test('a chat waiting on a switch to a basic harness: Auto cancels the switch', a
   store.set({ sessions: {} });
 });
 
+test('a Claude Code chat in Auto drops the API chip while it runs on a signed-in subscription login', async () => {
+  const { publishClaudeKey } = await import('../src/harness/claudeKeyState.ts');
+  // the fixture's live state (beforeEach replaces it, so it is read through the module)
+  f.fx.status = { claude: { state: 'apikey' } };
+  const plan = { active: 'k', autoSwitch: true, login: null, accounts: [{ id: 'a', loggedIn: true, authMethod: 'claude.ai' }] };
+  store.set({ harnessOf: { c: 'claude' }, chatConfig: { c: { autoRoute: 'harness' } }, claudeAccounts: plan });
+  publishClaudeKey({ set: true, hint: '1', mode: 'apiKey', baseUrl: null, cloudEnv: false, cloudDetected: false } as any);
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  assert.ok(!$('.api-chip'));
+  // turned off in Settings: the chat pays as Claude Code is set to
+  store.set((s: any) => ({ prefs: { ...s.prefs, autoPreferSubscription: false } }));
+  await flush();
+  assert.equal($('.api-chip')?.textContent, 'API');
+  // chosen by hand: the chip stays
+  store.set((s: any) => ({ prefs: { ...s.prefs, autoPreferSubscription: true }, chatConfig: { c: { autoRoute: null } } }));
+  await flush();
+  assert.equal($('.api-chip')?.textContent, 'API');
+  await m.unmount();
+});
+
+test('a Codex chat in Auto drops the API chip while main holds a ChatGPT login for Auto chats beside the key', async () => {
+  f.fx.status = { codex: { state: 'apikey' } };
+  store.set({ harnessOf: { x: 'codex' }, chatConfig: { x: { autoRoute: 'global' } }, accounts: { accounts: [], planMain: 's1' } });
+  const m = await mount(createElement(ModelPicker, { threadId: 'x' }));
+  assert.ok(!$('.api-chip'));
+  // no ChatGPT login to hold (or the preference off): the key pays, and the chip says so
+  store.set((s: any) => ({ accounts: { ...s.accounts, planMain: null } }));
+  await flush();
+  assert.equal($('.api-chip')?.textContent, 'API');
+  store.set((s: any) => ({ accounts: { ...s.accounts, planMain: 's1' }, prefs: { ...s.prefs, autoPreferSubscription: false } }));
+  await flush();
+  assert.equal($('.api-chip')?.textContent, 'API');
+  await m.unmount();
+  assert.equal(codexRunsOnPlan({}, null), false);
+});
+
+test('which billing an Auto chat on Claude Code shows: a signed-in claude.ai login, not the user’s own provider', () => {
+  const pool = { accounts: [{ loggedIn: true, authMethod: 'claude.ai' }] };
+  assert.equal(autoRunsOnPlan({}, 'apiKey', pool), true);
+  assert.equal(autoRunsOnPlan(null, 'subscription', pool), true, 'a Console login in use, a claude.ai one signed in');
+  assert.equal(autoRunsOnPlan({ autoPreferSubscription: false }, 'apiKey', pool), false);
+  assert.equal(autoRunsOnPlan({}, null, pool), false, 'the key setting not read yet');
+  assert.equal(autoRunsOnPlan({}, 'routed', pool), false);
+  assert.equal(autoRunsOnPlan({}, 'apiKey', { accounts: [{ loggedIn: true, authMethod: 'console' }, { loggedIn: false }] }), false);
+  assert.equal(autoRunsOnPlan({}, 'apiKey', { accounts: [{ loggedIn: true }] }), true, 'a login with no method read is a claude.ai one');
+  assert.equal(autoRunsOnPlan({}, 'apiKey', null), false);
+});
+
 test('the Auto row and button label', () => {
   assert.deepEqual(autoModelRow(), { id: '@auto', label: 'Auto model', efforts: [], defaultEffort: null, fast: false, more: false });
   assert.equal(autoButtonLabel(null), 'Auto');
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'gpt-5.5-mini', at: 1 }), 'Auto · GPT-5.5 Mini');
+  assert.equal(autoButtonLabel({ mode: 'harness', model: 'g4', modelLabel: 'Gemini 4 Neon', at: 1 }), 'Auto · Gemini 4 Neon');
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'old', at: 1 }, [{ id: 'old', label: 'Old' } as any]), 'Auto · Old');
   void fx;
 });

@@ -296,6 +296,24 @@ test('the account view names the account in use and keeps each plan whole', () =
   assert.equal(harnessAccountView(st, claude).active?.name, 'c@example.com');
   assert.equal(harnessAccountView(st, claude).accounts[0].plan, 'Claude Max 20×');
   assert.equal(harnessAccountView(ready, { ...codex, active: null, accounts: [] }).active, null);
+  // when both 5h and weekly are exhausted, limited carries the later reset so the window and reset agree
+  const soon = Math.floor(Date.now() / 1000) + 3600;
+  const later = soon + 86400 * 3;
+  const dual = claudeAccounts({
+    ...st,
+    usage: {
+      windows: [
+        { label: '5h', usedPercent: 100, resetsAt: soon },
+        { label: 'Weekly', usedPercent: 100, resetsAt: later },
+      ],
+      at: Date.now(),
+    },
+  }).active!;
+  assert.deepEqual(dual.limited, { resetsAt: later });
+  assert.equal(
+    harnessAccountView(st, claudeAccounts({ ...st, usage: { windows: dual.usage.windows, at: Date.now() } })).active?.short,
+    'Limit reached (weekly)',
+  );
 });
 
 test("the picker's usage is the chat account's own short status and never borrows another account quota", () => {

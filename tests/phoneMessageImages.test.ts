@@ -99,6 +99,7 @@ async function mount(node: any) {
   await act(async () => root.render(node));
   return {
     host,
+    render: (next: any) => act(async () => root.render(next)),
     done: async () => {
       await act(async () => root.unmount());
       host.remove();
@@ -132,6 +133,43 @@ test('tiles read their picture from the Mac, open full screen on a tap with the 
   await click('Close image');
   assert.equal(document.querySelector('[role=dialog]'), null);
   await v.done();
+});
+
+test('only the same message owner keeps an open viewer across transport changes, and retired replies cannot replace its image', async () => {
+  let settleOld!: (image: string) => void;
+  let settleNew!: (image: string) => void;
+  let newReads = 0;
+  const old = async (_id: string, _index: number, side: number) =>
+    side === THUMB_SIDE ? THUMB : new Promise<string>((resolve) => (settleOld = resolve));
+  const next = async (_id: string, _index: number, side: number) => {
+    if (side === THUMB_SIDE) return THUMB;
+    newReads++;
+    return new Promise<string>((resolve) => (settleNew = resolve));
+  };
+  const images = (owner: string, load?: typeof old) =>
+    createElement(MessageImageProvider, { owner, load }, createElement(MessageImages, { itemId: 'same-message-id', count: 1 }));
+  const v = await mount(images('first chat', old));
+  const dialog = () => document.querySelector<HTMLElement>('[role=dialog]');
+  try {
+    await click('Open picture');
+    const opened = dialog();
+    assert.ok(opened);
+    await v.render(images('first chat'));
+    assert.equal(dialog(), opened);
+    await v.render(images('first chat', next));
+    await act(async () => settleOld(FULL));
+    assert.deepEqual(srcs(dialog()!), [THUMB], 'the old response cannot replace the working preview');
+    await act(async () => settleNew(FULL));
+    assert.deepEqual(srcs(dialog()!), [FULL]);
+    await v.render(images('first chat', old));
+    assert.deepEqual(srcs(dialog()!), [FULL], 'settled data survives subsequent link changes');
+    assert.equal(newReads, 1);
+    await v.render(images('other chat', next));
+    assert.equal(dialog(), null, 'an identical item id is not the same message in another chat');
+    assert.deepEqual(srcs(v.host), [THUMB]);
+  } finally {
+    await v.done();
+  }
 });
 
 test('a picture the Mac could not give shows a tile that asks again on a tap; pictures held here are drawn without asking', async () => {

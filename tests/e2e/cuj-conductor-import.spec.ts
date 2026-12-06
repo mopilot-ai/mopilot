@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import type { Page } from '@playwright/test';
 import { test, expect, type Dirs } from './fixtures/app';
 import { settingsEntry } from './fixtures/settings';
+import { pickSidebarMenuItem } from './fixtures/sidebar';
 
 const CONDUCTOR_TOML = `[scripts]
 setup = "echo setup"
@@ -82,7 +83,7 @@ test.describe('Import from Conductor', () => {
     await expect.poll(() => savedProjects(harness.dir)).toEqual([['acme', fs.realpathSync(repo), 'sage']]);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('complementary').locator('.project-row.selected[aria-label="acme"]')).toBeVisible();
-    await page.getByRole('complementary').getByRole('button', { name: 'All projects', exact: true }).click();
+    await pickSidebarMenuItem(page, 'All projects');
     await expect(page.getByRole('main').getByRole('button', { name: 'acme', exact: true })).toBeVisible();
 
     // adopted in place: the marker sits in the worktree's own git folder; branch, commit and files are as Conductor left them

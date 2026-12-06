@@ -3,19 +3,26 @@
 
 import { useEffect } from 'react';
 import { accountStatusText, type Account } from './accounts';
-import { tightestWindow, windowSuffix } from './usageWindows';
+import { limitedWindow, tightestWindow, windowSuffix } from './usageWindows';
 import { noteIgnored } from '../lib/ignored';
 
 /** Below this much left, an account's usage reads as a warning. */
 export const LOW_LEFT = 15;
 
 /**
- * An account's status with the window its "x% left" is about ("12% left (weekly)"), warning when little is
- * left. Every other status (signed out, limit reached, billed per token, credits) is accountStatusText's.
+ * An account's status with the window its "x% left" or "Limit reached" is about ("12% left (weekly)",
+ * "Limit reached (5h)"), warning when little is left. Every other status (signed out, billed per token, credits) is
+ * accountStatusText's.
  */
 export function accountLimitText(a: Account): { text: string; tone: 'ok' | 'warn' | 'muted' } {
   const t = accountStatusText(a);
-  if (a.left == null || a.limited || a.status !== 'ok' || !t.text.startsWith(`${a.left}% left`)) return t;
+  if (a.status !== 'ok') return t;
+  if (a.limited) {
+    if (!t.text.startsWith('Limit reached')) return t;
+    const suffix = windowSuffix(limitedWindow(a.usage.windows));
+    return suffix ? { ...t, text: t.text.replace('Limit reached', `Limit reached${suffix}`) } : t;
+  }
+  if (a.left == null || !t.text.startsWith(`${a.left}% left`)) return t;
   const text = t.text.replace('% left', `% left${windowSuffix(tightestWindow(a.usage.windows))}`);
   return { text, tone: t.tone === 'ok' && a.left < LOW_LEFT ? 'warn' : t.tone };
 }

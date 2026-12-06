@@ -106,6 +106,47 @@ test('a stale reading keeps its age and stays muted, even when little is left', 
   assert.deepEqual(accountLimitText(a as any), { text: '5% left (5h) · updated 30m ago', tone: 'muted' });
 });
 
+test('a limited account names the exhausted window when known, and leaves unverified or unnamed limits alone', () => {
+  const future = Math.floor(Date.now() / 1000) + 7200;
+  const later = future + 86400 * 2;
+  const both = {
+    windows: [
+      { label: '5h', usedPercent: 100, resetsAt: future },
+      { label: 'Weekly', usedPercent: 100, resetsAt: later },
+    ],
+    source: 'polled',
+    at: null,
+  };
+  assert.deepEqual(accountLimitText(acct({ left: 0, limited: { resetsAt: null }, usage: both }) as any), {
+    text: 'Limit reached (weekly)',
+    tone: 'warn',
+  });
+  assert.deepEqual(
+    accountLimitText(
+      acct({
+        left: 0,
+        limited: { resetsAt: future },
+        usage: { windows: [{ label: '5h', usedPercent: 100, resetsAt: future }], source: 'polled', at: null },
+      }) as any,
+    ).text,
+    accountStatusText(
+      acct({
+        left: 0,
+        limited: { resetsAt: future },
+        usage: { windows: [{ label: '5h', usedPercent: 100, resetsAt: future }], source: 'polled', at: null },
+      }) as any,
+    ).text.replace('Limit reached', 'Limit reached (5h)'),
+  );
+  // unverified prefix keeps accountStatusText unchanged
+  const unv = acct({
+    unverified: true,
+    left: 0,
+    limited: { resetsAt: null },
+    usage: { windows: [win('5h', 100)], source: 'polled', at: null },
+  }) as any;
+  assert.deepEqual(accountLimitText(unv), accountStatusText(unv));
+});
+
 test('every other status is the account status as it was', () => {
   for (const p of [
     { status: 'expired' },

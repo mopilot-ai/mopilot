@@ -9,6 +9,7 @@ import {
   calls,
   ctl,
   resetCtl,
+  responses,
   defaultState,
   useStore,
   render,
@@ -118,6 +119,65 @@ test('profile menu row: an active account without usage shows no shortcut', asyn
   assert.equal(text(host.querySelector('.submenu-label')), 'Codexme@x.com');
   assert.equal(text(host.querySelector('.menu-item')), 'MEme@x.comUsage not available');
   await unmount();
+});
+
+test('profile menu row: Codex on MoPilot credits shows its balance where a plan shows what is left', async () => {
+  const usage = { windows: [], at: null, balanceMicros: 12_340_000 };
+  const credits = acct({ id: 'mp', email: null, plan: 'MoPilot credits', left: null, usage });
+  ctl.harnessAccounts.codex = { active: credits, accounts: [credits], multi: true };
+  let r = await render(h(HarnessAccountsMenu, { h: 'codex' }));
+  assert.equal(text(r.host.querySelector('.submenu-label')), 'CodexMoPilot credits$12.34 left');
+  await r.unmount();
+  // before the balance is read it says so, as the picker does
+  const unread = acct({ ...credits, usage: { windows: [], at: null, balanceMicros: null } });
+  ctl.harnessAccounts.codex = { active: unread, accounts: [unread], multi: true };
+  r = await render(h(HarnessAccountsMenu, { h: 'codex' }));
+  assert.equal(text(r.host.querySelector('.submenu-label')), 'CodexMoPilot creditsBalance unknown');
+  await r.unmount();
+});
+
+test("profile menu row: a ready basic harness shows its plan's figure where Claude Code and Codex show theirs", async () => {
+  const window = { label: '5h', usedPercent: 38, resetsAt: null };
+  responses['acp.usage'] = { readable: ['oc'], usage: { oc: { fetchState: 'success', at: Date.now(), plan: 'Go', windows: [window] } } };
+  let r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  await until('the plan figure', () => text(r.host.querySelector('.submenu-label')) === 'opencodeReady62% left (5h)');
+  // opening the menu asks main for this harness's reading (main decides whether one is due)
+  assert.deepEqual(
+    calls.find((c) => c[0] === 'acp.usage'),
+    ['acp.usage', 'oc', 'surface'],
+  );
+  await r.unmount();
+  // a grouped window (Antigravity) keeps only its window name in the narrow slot, not the model-group prefix
+  responses['acp.usage'] = {
+    readable: ['oc'],
+    usage: {
+      oc: {
+        fetchState: 'success',
+        at: Date.now(),
+        plan: 'Go',
+        windows: [{ label: 'Gemini models · Weekly', usedPercent: 62, resetsAt: null }],
+      },
+    },
+  };
+  r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  await until('the grouped plan figure', () => text(r.host.querySelector('.submenu-label')) === 'opencodeReady38% left (weekly)');
+  assert.ok(!text(r.host.querySelector('.submenu-label')).includes('Gemini models'));
+  await r.unmount();
+  // one that isn't ready shows its state alone and asks for no reading
+  calls.length = 0;
+  r = await render(h(BasicHarnessMenuRow, { b: basic('signin') as any }));
+  assert.equal(text(r.host.querySelector('.menu-item')), 'opencodeNot signed in');
+  assert.equal(
+    calls.find((c) => c[0] === 'acp.usage'),
+    undefined,
+  );
+  await r.unmount();
+  // nothing read: no figure, never a zero
+  responses['acp.usage'] = { readable: [], usage: {} };
+  r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
+  await flush();
+  assert.equal(text(r.host.querySelector('.submenu-label')), 'opencodeReady');
+  await r.unmount();
 });
 
 test('profile menu row: warnings, signed-out states and the sign-in action', async () => {

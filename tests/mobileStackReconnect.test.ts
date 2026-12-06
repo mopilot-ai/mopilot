@@ -23,10 +23,21 @@ test('a Mac that restarts is found again without a tap, and the followed chat ke
   const safe = fakeSafe();
   const { mac, phone, pairId } = await connected(relay, { safe });
   assert.equal(phone.snap().presence[pairId].state, 'online');
+  const drops: (string | undefined)[] = [];
+  const off = phone.runtime.subscribe(() => {
+    const snap = phone.snap();
+    if (snap.phase === 'offline') drops.push(snap.reconnect?.pairId);
+  });
   mac.stop();
   await until(() => phone.snap().phase === 'offline', 'the phone to see the Mac leave');
   assert.equal(phone.snap().presence[pairId]?.state ?? 'gone', 'gone', 'the Mac is not reachable');
   await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to start waiting for the Mac');
+  off();
+  assert.ok(drops.length);
+  assert.ok(
+    drops.every((pair) => pair === pairId),
+    'the UI never sees a detached chat between the drop and automatic retry',
+  );
   const tries = phone.opened();
   await until(() => phone.opened() > tries + 1, 'the phone to keep trying while the Mac is away');
   assert.equal(phone.snap().phase, 'offline');
@@ -80,8 +91,15 @@ test('a relay restart is waited out: the phone reconnects on its own and the ses
 test('a phone that lost its network backs off, does not storm, and returns when the network does', async () => {
   const relay = await startRelay();
   const { phone, pairId } = await connected(relay);
+  const drops: (string | undefined)[] = [];
+  const off = phone.runtime.subscribe(() => {
+    const snap = phone.snap();
+    if (snap.phase === 'offline') drops.push(snap.reconnect?.pairId);
+  });
   phone.goOffline();
   await until(() => phone.snap().reconnect?.pairId === pairId, 'the phone to start waiting');
+  off();
+  assert.ok(drops.length && drops.every((pair) => pair === pairId), 'the socket close keeps the reconnect target on its first publish');
   const start = phone.opened();
   await sleep(600);
   const tries = phone.opened() - start;

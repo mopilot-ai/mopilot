@@ -4,7 +4,7 @@ import { userError } from '../../../shared/userError.mjs';
 import type { HostMachineRow, MachineAgent } from '../../lib/hostMachines';
 import { RUNNING, signinKey, startSignin, useHostSigninReadSettled, useHostSignins, type HostSigninView } from '../../lib/hostSignin';
 import { signinStatus } from '../../lib/hostSigninCopy';
-import { accountSigninAction, reportedCliLoginState } from '../../lib/machinePicker';
+import { accountSigninAction, reportedCliLoginState } from '../../harness/machinePicker';
 import { native } from '../../lib/native';
 import { SigninRunning } from '../pages/settings/MachineAgentActions';
 import { useFocusWhileOpen } from '../ui/MenuList';

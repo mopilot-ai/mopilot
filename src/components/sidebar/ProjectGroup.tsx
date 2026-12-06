@@ -20,6 +20,7 @@ import { type ProjectGroupData, type ReorderChat, groupKey } from './projectGrou
 import { folderEntryOf } from './folderPrefs';
 import { folderOnMachine, machineFolderKey, onMachineHint } from '../../lib/machineFolder';
 import { DraggableChat, ThreadRow } from './ThreadRow';
+import { useFlag } from '../../lib/flags';
 import { useRowDrag } from '../../lib/rowDrag';
 import { ChildRows, NestedAllItem } from './ChildRows';
 import { SectionSubmenu } from './SidebarSections';
@@ -71,7 +72,10 @@ export function ProjectGroup({
   const order = useStore((s) => s.prefs.chatOrder?.[key]);
   const { machines } = useHostMachines();
   const sharedHost = group.sessionHostId;
-  const sharedHostName = sharedHost && (machines.find((machine) => machine.id === sharedHost)?.name ?? sharedHost);
+  const sharedMachine = sharedHost ? machines.find((machine) => machine.id === sharedHost) : undefined;
+  const sharedHostName = sharedHost && (sharedMachine?.name ?? sharedHost);
+  // the heading says once that the Host every chat here runs on is offline; its rows say it no more (ThreadMachineLine.tsx)
+  const hostOffline = useFlag('host.unattended') && sharedMachine?.status === 'offline';
   const entries = projectRows(group.threads, group.cloudTasks);
   const rows = manual
     ? sortProjectRows(entries, order ?? group.threads.map((thread) => thread.id))
@@ -154,7 +158,7 @@ export function ProjectGroup({
         className={`side-row project-row ${activeHome ? 'selected' : ''} ${menu.open ? 'menu-open' : ''} ${dragOver ? 'drag-over' : ''} ${dragOver && dragAfter ? 'drag-after' : ''}`}
         role="button"
         aria-label={rowName}
-        aria-description={description}
+        aria-description={[description, hostOffline && 'Offline'].filter(Boolean).join('. ') || undefined}
         tabIndex={0}
         aria-expanded={expanded}
         onClick={toggle}
@@ -213,6 +217,7 @@ export function ProjectGroup({
             {headingMarks.map(({ kind, label }) => (
               <LocationMark key={kind} kind={kind} label={label} size={16} color={markColor} />
             ))}
+            {hostOffline && <span className="project-row-state">Offline</span>}
             <ChevronRight className="project-disclosure" size={14} aria-hidden="true" />
           </span>
         )}

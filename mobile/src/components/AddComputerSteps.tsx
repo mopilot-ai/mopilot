@@ -1,4 +1,4 @@
-// Add a computer, as Claude for iOS draws it: a laptop, the title and where to do it, a Mac | Host switch, the numbered steps in a card, and one button at the bottom. On the Mac tab the button opens the camera; on the Host tab it waits for the Mac to list the new machine.
+// Add a computer via the Mac's camera code, a direct Host code, or the legacy pushed machine list when direct pairing is unavailable.
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -8,6 +8,8 @@ import { Icon } from './Icon';
 import { Segmented } from './Segmented';
 import { Swap } from './Swap';
 import { typo } from '../typography';
+import type { DirectHosts } from '../remote/directHosts';
+import { StandaloneHostPair } from './StandaloneHostPair';
 
 const MAC_STEPS = (account: string | null | undefined) => [
   account ? `Open MoPilot on your Mac, signed in as ${account}.` : 'Open MoPilot on your Mac, signed in with this account.',
@@ -88,6 +90,7 @@ export function AddComputerSteps({
   host,
   lookForMac,
   done,
+  direct,
 }: {
   account?: string | null;
   /** The account can run chats on its own machines: the Host tab is offered. */
@@ -95,6 +98,7 @@ export function AddComputerSteps({
   /** The Mac tab's button: the camera opens, to scan the Mac's code. */
   lookForMac: () => void;
   done: () => void;
+  direct?: DirectHosts | null;
 }) {
   const theme = useTheme();
   const [tab, setTab] = useState<'mac' | 'host'>('mac');
@@ -102,6 +106,7 @@ export function AddComputerSteps({
   // a reconnect reads the list again: started while away, an old machine would read as new
   const { online } = useMacLink();
   const onHost = host && tab === 'host';
+  const standalone = direct?.phones.beginStandalonePair ? direct : null;
   return (
     <View style={{ flex: 1, gap: 22 }}>
       <View style={{ alignItems: 'center', gap: 6, paddingTop: 12 }}>
@@ -116,27 +121,38 @@ export function AddComputerSteps({
           selected={tab}
           items={[
             { key: 'mac', label: 'Mac', onPress: () => setTab('mac') },
-            { key: 'host', label: 'Host', name: 'Host, a machine your Mac runs chats on', onPress: () => setTab('host') },
+            {
+              key: 'host',
+              label: 'Host',
+              name: standalone ? 'Host, connect directly' : 'Host, a machine your Mac runs chats on',
+              onPress: () => setTab('host'),
+            },
           ]}
         />
       )}
-      <Swap id={onHost ? 'host' : 'mac'}>
-        <StepsCard steps={onHost ? HOST_STEPS : MAC_STEPS(account)} />
-      </Swap>
-      <View style={{ flex: 1 }} />
-      {onHost && looking && (
-        <Text accessibilityLiveRegion="polite" style={{ ...typo.subhead, color: theme.ink2, textAlign: 'center' }}>
-          {found ? `${found.name} is ready.` : 'Waiting for you to allow it on your Mac…'}
-        </Text>
-      )}
-      {onHost ? (
-        found ? (
-          <Primary title="Done" onPress={done} />
-        ) : (
-          <Primary title="Look for my machine" disabled={looking || !online} onPress={look} />
-        )
+      {onHost && standalone ? (
+        <StandaloneHostPair direct={standalone} done={done} />
       ) : (
-        <Primary title="Look for my computer" onPress={lookForMac} />
+        <>
+          <Swap id={onHost ? 'host' : 'mac'}>
+            <StepsCard steps={onHost ? HOST_STEPS : MAC_STEPS(account)} />
+          </Swap>
+          <View style={{ flex: 1 }} />
+          {onHost && looking && (
+            <Text accessibilityLiveRegion="polite" style={{ ...typo.subhead, color: theme.ink2, textAlign: 'center' }}>
+              {found ? `${found.name} is ready.` : 'Waiting for you to allow it on your Mac…'}
+            </Text>
+          )}
+          {onHost ? (
+            found ? (
+              <Primary title="Done" onPress={done} />
+            ) : (
+              <Primary title="Look for my machine" disabled={looking || !online} onPress={look} />
+            )
+          ) : (
+            <Primary title="Look for my computer" onPress={lookForMac} />
+          )}
+        </>
       )}
     </View>
   );

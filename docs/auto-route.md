@@ -70,7 +70,7 @@ row pins that model.
   credits is pay per use; an ACP harness's own sign-in may be billing MoPilot can't see). Of the harnesses that can take
   the turn, only those of the best billing are scored. Under "subscriptions only" (Settings → General, "Automatic
   switching may use", the default) a harness other than the chat's own that isn't a subscription is never a candidate.
-  The chat's own harness is out when its check says it can't take the turn now (not available, or at its usage limit; a
+  The chat's own harness is out when its check says it can't take the turn now (not available, signed out, or out of usage or credits; a
   check that doesn't answer in time keeps it), or when another is billed better.
   - Words pick the benchmarks: the request's words are compared with each benchmark's query centroid, giving
     benchmark weights.
@@ -88,6 +88,12 @@ row pins that model.
   - Never within four turns of the last move.
   - At once, past any lead or cooldown, when the chat's own harness is out (Billing): to the best-scoring candidate. With
     none, the chat stays and the decision says why.
+- **A limit during a turn** (`electron/app/limitContinue.cjs`): a Global Auto chat whose turn ends on its harness's usage
+  limit continues on another harness with `Continue`, as "Switch harness at a usage limit" does, even with that setting
+  off: Global Auto is the chat's consent to change harness. Account failover within the current harness goes first.
+  If Claude Code reports that this chat has no automatic account fallback, a harness-wide quota or an active API key
+  does not keep the chat on Claude Code. The "Automatic switching may use" billing applies, one switch per limit, and
+  a fallback order the user set decides first. Harness Auto keeps the user's harness and follows the setting.
 - **Bounded wait**: the harnesses are read in parallel under one 500 ms deadline, and each model list is reused for a
   minute. A harness that does not answer in time is left out, or scored by its measured models. A Stop during the
   reads keeps the chat where it is.

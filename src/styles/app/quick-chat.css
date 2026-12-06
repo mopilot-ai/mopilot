@@ -32,7 +32,8 @@ html.mini-root:not([data-platform="darwin"]) .quick-chat { border: 1px solid var
 .quick-chat .thread-composer-area:empty { display: none; }
 .quick-chat .thread-composer-area { padding: 0 12px; }
 /* no composer column here: the working-in stack keeps to the compose box's 12px edge */
-.quick-chat .working-in-stack { right: 12px; }
+/* one class more than the message rail's rule (control-cards.css), so it holds in a long quick chat too */
+.quick-chat .thread-view .thread-scroll-wrap ~ .thread-composer-area .working-in-stack { margin-right: 0; }
 .quick-chat .thread-composer-area .ctx-btn { font-size: var(--fs-small); }
 .quick-chat-compose { padding: 8px 12px 12px; }
 .quick-chat-input-row { display: flex; align-items: flex-end; gap: 8px; background: var(--composer-bg); border: 1px solid var(--composer-border); border-radius: 18px; padding: 8px; }

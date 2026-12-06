@@ -13,7 +13,7 @@ import { useMachineAgent } from '../../../session/machineAgent';
 import { limitResetNote, otherModel } from './machineModels';
 import { setChatConfig } from '../../../store/projects';
 import { hostModelSelection } from '../../../../shared/host/models.mjs';
-import { activeLogin } from '../../../lib/machinePicker';
+import { activeLogin } from '../../../harness/machinePicker';
 import { codeOfText } from '../../../../shared/host/turnErrorCode.mjs';
 import { isLoginRefused } from '../../../../shared/loginRefused.mjs';
 

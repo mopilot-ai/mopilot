@@ -92,7 +92,7 @@ async function typeArea(el: Element | null, value: string) {
 }
 
 const { BotsRoute } = await import('../src/components/bots/BotsRoute.tsx');
-const { BotsSection } = await import('../src/components/bots/BotsSection.tsx');
+const { BotsNav } = await import('../src/components/bots/BotsNav.tsx');
 const { refreshMolly } = await import('../src/components/bots/useMolly.ts');
 
 async function page(t: any, state: MollyState, extra: any = {}, r: any = { name: 'bots', groupId: 'all' }) {
@@ -208,7 +208,7 @@ test('the sidebar has a Groups row with how many there are', async (t) => {
     molly: { state: async () => ({ ok: true, dir: '/', bots: [bot('a', 'Molly')], groups: [room()] }), onChanged: () => () => undefined },
   });
   await refreshMolly();
-  const view = await render(h(BotsSection));
+  const view = await render(h(BotsNav));
   const row = byText(view.host, 'Groups');
   assert.match(row.className, /selected/);
   assert.equal(row.getAttribute('aria-current'), 'page');
@@ -222,11 +222,11 @@ test('the sidebar has a Groups row with how many there are', async (t) => {
   useFakeNative(t, { molly: { state: async () => ({ ok: true, dir: '/', bots: [bot('a', 'Molly')] }), onChanged: () => () => undefined } });
   route = { name: 'home' };
   await refreshMolly();
-  const plain = await render(h(BotsSection));
-  // no group yet: no row, so the section takes no room for it
+  const plain = await render(h(BotsNav));
+  // no group yet: no row, so the nav takes no room for it
   assert.doesNotMatch(plain.host.textContent ?? '', /Groups/);
   assert.ok(plain.host.querySelector('[aria-label="New bot"]'));
-  assert.doesNotMatch(plain.host.querySelector('.side-label-actions')!.className, /visible/);
+  assert.equal(plain.host.querySelector('[aria-label="New bot"]')!.getAttribute('aria-current'), null);
 });
 
 test('the Bots header has a New bot action, and that route shows the New bot page even when bots exist', async (t) => {
@@ -234,12 +234,12 @@ test('the Bots header has a New bot action, and that route shows the New bot pag
   route = { name: 'bots', botId: 'new' };
   useFakeNative(t, { molly: { state: async () => ({ ok: true, dir: '/', bots: [bot('a', 'Molly')] }), onChanged: () => () => undefined } });
   await refreshMolly();
-  const side = await render(h(BotsSection));
+  const side = await render(h(BotsNav));
   const row = side.host.querySelector<HTMLElement>('button[aria-label="New bot"]')!;
   assert.match(row.className, /on-tile/);
   assert.equal(row.getAttribute('aria-current'), 'page');
-  // kept shown while its page is open, not only on hover
-  assert.match(side.host.querySelector('.side-label-actions')!.className, /visible/);
+  // the column's header always shows it, not only on hover
+  assert.ok(side.host.querySelector('.sidebar-header-actions [aria-label="New bot"]'));
   await click(row);
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'new' });
   const view = await render(h(BotsRoute, { route }));

@@ -31,6 +31,8 @@ import { SidePaneSlot } from './components/panels/SidePaneSlot';
 import { useShortcuts } from './session/appShortcuts';
 import { MomoRoute } from './components/momo/MomoRoute';
 import { BotsRoute } from './components/bots/BotsRoute';
+import { BotsNav } from './components/bots/BotsNav';
+import { useMollyEnabled } from './components/bots/useMolly';
 import { NativeSessionRoute } from './components/thread/NativeSessionRoute';
 import { MomoNav } from './components/momo/MomoNav';
 import { useMomoAllowed } from './lib/momo';
@@ -210,6 +212,7 @@ export function App() {
   const momoPrefs = useMomoPrefs();
   const momoAllowed = useMomoAllowed();
   const momoRail = momoRailOn(route, momoPrefs);
+  const mollyEnabled = useMollyEnabled();
   const pageNav =
     route.name === 'scheduled' ? (
       <ScheduledNav />
@@ -217,6 +220,8 @@ export function App() {
       <PluginsNav tab={route.tab} plugin={route.plugin} />
     ) : route.name === 'review' ? (
       <ReviewNav />
+    ) : route.name === 'bots' && mollyEnabled ? (
+      <BotsNav />
     ) : route.name === 'momo' && momoAllowed && !momoRail ? (
       <MomoNav tab={route.tab} chatId={route.chatId} />
     ) : null;

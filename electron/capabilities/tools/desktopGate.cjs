@@ -101,6 +101,23 @@ class DesktopGate extends DesktopAccess {
   }
 
   /**
+   * The docked panel gets out of the way of the points an action is about to touch, before the gate checks who is there.
+   * @param {({ x: number, y: number } | null)[]} points
+   * @this {DesktopControl}
+   */
+  clearHost(points) {
+    const at = points.filter((p) => p !== null);
+    // taken over: the panel is the user's to point at, and the action is checked again after they hand it back
+    if (!this.screen?.hostHidden || !at.length || this.cu.takeover.is(this.screen.chatId)) return;
+    try {
+      /** @type {DesktopHost} */ (this.host).avoid?.(at);
+    } catch (error) {
+      // the panel stays put; the gate still refuses a point it covers
+      noteIgnored("move MoPilot's panel off the point of a desktop action", error);
+    }
+  }
+
+  /**
    * A card is about to ask the user something: the docked panel comes forward with the keyboard, or (nothing docked)
    * MoPilot's windows come back (the next input hides them again).
    * @this {DesktopControl}
@@ -355,8 +372,11 @@ class DesktopGate extends DesktopAccess {
     let atGrant = null;
     if (point) {
       const at = await lookup(point);
-      if (at?.refused)
-        throw noGoError(`That point is on ${at.name || at.refused}, which MoPilot never controls`, 'refused', helperRefusal(at));
+      if (at?.refused) {
+        // `name` is the first window found there: when that one is granted, another one at the point is what's refused
+        const no = at.refused === 'MoPilot' && grantOf(at) ? { refused: at.refused, name: at.refused } : at;
+        throw noGoError(`That point is on ${no.name || no.refused}, which MoPilot never controls`, 'refused', helperRefusal(no));
+      }
       atGrant = grantOf(at);
       if (!atGrant)
         throw new ToolError(

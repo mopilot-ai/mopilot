@@ -63,5 +63,5 @@ test('this Mac has no Claude login: the machine with Claude Code ready offers it
   await page.keyboard.press('Escape');
   // the saved default here is Codex, which box lacks: the note says so, and never that Claude Code isn't signed in (that was this Mac)
   // (the note also carries the vendor's install command, Docs and Check again for an agent the Host cannot install: InstallByHand)
-  await expect(page.locator('[data-host-agent-note]')).toContainText('Codex: Not installed on box; new chats start in Claude Code');
+  await expect(page.locator('[data-host-agent-note]')).toContainText('Codex isn’t installed on box; new chats start in Claude Code');
 });

@@ -4,6 +4,7 @@ const { latestAcpSessionRecords } = require('../../shared/acpSessionRecords.mjs'
 const { selectValues } = require('../../shared/acpMode.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { HARNESS_LABEL, SUMMARY_PROMPT } = require('../../shared/handoff.mjs');
+const { autoModeOf } = require('../../shared/autoRoute.mjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { ISOLATED_THREAD } = require('../harness/codexIsolation.cjs');
@@ -20,8 +21,10 @@ const ADAPTERS = {
     start: async (r, cwd, model, claim, chatId) => {
       const prefs = r.prefs();
       const isolated = r.isolated(chatId) ? { [ISOLATED_THREAD]: true } : {};
+      // a chat in Auto runs its thread on the plan login; a kept-apart chat never does (harness/codex.cjs threadProvider)
+      const auto = !r.isolated(chatId) && autoModeOf(r.chats?.record?.(chatId)?.meta?.config) ? { autoChat: true } : {};
       const started = await r.codex.startThread(
-        { ...isolated, cwd, model, ...r.permissionParams(prefs.permission), serviceTier: prefs.serviceTier },
+        { ...isolated, ...auto, cwd, model, ...r.permissionParams(prefs.permission), serviceTier: prefs.serviceTier },
         { onThread: claim },
       );
       return { nativeId: started.thread.id, fresh: false };

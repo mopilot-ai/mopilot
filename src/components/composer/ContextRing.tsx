@@ -1,4 +1,4 @@
-// The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the harness (for Codex and Claude Code, the login) its next message uses.
+// The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the harness (for Codex and Claude Code, the login; on a machine, the login there) its next message uses.
 import { useId, useRef } from 'react';
 import { identityKey } from '../../../shared/identityKey.mjs';
 import type { HarnessKind } from '../../harness/adapter';
@@ -7,7 +7,7 @@ import { contextLevel, contextShare, contextTokens } from '../../lib/contextForm
 import { contextPercent, contextTip, type ContextReading } from '../../store/contextUsage';
 import { useNewChatContext } from '../../store/prewarm';
 import { withKeys } from '../../lib/listKeys';
-import { type ComposerPlanUsage, refreshComposerUsage, useComposerPlan } from '../../session/harness/composerPlan';
+import { type ComposerPlanUsage, refreshComposerUsage, useComposerPlan, useMachinePlan } from '../../session/harness/composerPlan';
 import { useChatContext } from '../../session/useChatContext';
 import { useComposerLocation } from '../../session/useComposerLocation';
 import { useContextOwner, useContextSnapshot } from '../../session/useContextSnapshot';
@@ -42,7 +42,10 @@ export function ContextRing({
   const warmed = useNewChatContext(!threadId && !momo && !machineId && !locating);
   const context = threadId ? chatContext : warmed;
   const autoThreshold = threadId ? (auto?.enabled ? auto.threshold : null) : (warmed?.autoCompactAt ?? null);
-  const { plan, owner: planOwner } = useComposerPlan(threadId, selection, !momo && !machineId && !locating);
+  const local = useComposerPlan(threadId, selection, !momo && !machineId && !locating);
+  // a chat on a machine spends the plan of the login there, as its Host reports it
+  const remote = useMachinePlan(threadId, momo || locating ? null : (machineId ?? null));
+  const { plan, owner: planOwner } = machineId ? remote : local;
   // a draft with no reading (a harness that reports none before its first turn) draws no ring: its panel would only say so
   if (!context && !plan?.windows.length && !plan?.login && (!threadId || momo)) return null;
   return (
@@ -111,7 +114,8 @@ function UsageRing({
       aria-controls={open ? panelId : undefined}
       aria-expanded={open}
       onClick={() => {
-        if (!open && plan) refreshComposerUsage(plan.harness, 'surface');
+        // a machine's login is read by its Host, which reports it again on its own
+        if (!open && plan && !plan.machine) refreshComposerUsage(plan.harness, 'surface');
         toggle();
       }}
     >

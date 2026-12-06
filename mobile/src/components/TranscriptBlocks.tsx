@@ -134,6 +134,7 @@ export function TranscriptBlocks({
   phase = 'live',
   request,
   chatId,
+  imageOwner,
 }: {
   blocks: Block[];
   streamingKey: string | null;
@@ -141,6 +142,7 @@ export function TranscriptBlocks({
   /** the way to the Mac the step pictures read their full capture through, for this chat */
   request: Owned;
   chatId: string;
+  imageOwner: string;
 }) {
   // stable while the chat and the Mac stay, so a streamed delta does not re-render every picture
   const loadPicture = useMemo(() => (callId: string) => readStepPicture(request, chatId, callId), [request, chatId]);
@@ -158,8 +160,8 @@ export function TranscriptBlocks({
   const still = phase !== 'live';
   const paged = usePagedAbove(blocks.flatMap((b) => (b.type === 'run' ? b.steps.map((step) => step.key) : [b.row.key])));
   return (
-    <StepPictureProvider load={loadPicture}>
-      <MessageImageProvider load={loadImage}>
+    <StepPictureProvider load={loadPicture} owner={imageOwner}>
+      <MessageImageProvider load={loadImage} owner={imageOwner}>
         <SkipFirstEntrance>
           {blocks.map((block, index) =>
             block.type === 'run' ? (

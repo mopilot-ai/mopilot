@@ -183,6 +183,9 @@ export const VOICE_HARNESS: HarnessId = HARNESS_IDS.find((h) => HARNESS_TRAITS[h
 /** A temporary chat can't be kept off disk by a basic-tier harness: picked there, it runs on this one (RoutingChip says so). */
 export const TEMPORARY_BASIC_HARNESS: HarnessId = HARNESS_IDS.find((h) => HARNESS_TRAITS[h].temporaryForBasic)!;
 
+/** Whether a resolved notice family is Codex (never another harness or Global Auto). */
+export const isCodexFamily = (family: HarnessFamily | null): boolean => family === 'codex';
+
 /**
  * The Codex thread a chat has, whatever segment it is on now: switching back to Codex resumes it
  * (electron/session/switch.cjs), so it stays the chat's. The account relay knows the chat by it.

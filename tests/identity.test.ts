@@ -202,6 +202,44 @@ test('the Claude driver wraps the account module; the registry lists both harnes
   assert.equal(r.driver('claude').failover, 'restartResume');
 });
 
+test('a spent MoPilot balance puts every MoPilot credits instance out; an unknown balance does not', () => {
+  let status: any = { signedIn: true, balanceMicros: 0 };
+  const r = new Registry({ mopilot: { status: () => status } });
+  r.register({
+    harness: 'codex',
+    instances: () => [
+      codexInstance({ id: 'mopilot', mopilot: true, kind: 'apiKey', status: 'ok' }, 'mopilot'),
+      codexInstance({ id: 'default', kind: 'chatgpt', status: 'ok' }, 'mopilot'),
+    ],
+  });
+  assert.deepEqual(
+    r.instances('codex').map((i: any) => [i.account, i.billing, i.limited]),
+    [
+      ['mopilot', 'credits', true],
+      ['default', 'subscription', false],
+    ],
+  );
+  for (status of [
+    { signedIn: true, balanceMicros: 5 },
+    { signedIn: true, balanceMicros: null },
+    { signedIn: false, balanceMicros: 0 },
+    null,
+  ])
+    assert.equal(r.get('codex:mopilot').limited, false, JSON.stringify(status));
+  // no credits instance: the balance isn't read
+  const plain = new Registry({ mopilot: { status: () => assert.fail('no credits instance to mark') } });
+  plain.register({ harness: 'codex', instances: () => [codexInstance({ id: 'default', kind: 'chatgpt', status: 'ok' }, 'default')] });
+  assert.equal(plain.instances().length, 1);
+  assert.equal(new Registry().instances().length, 0);
+  // no MoPilot account: credits are never out
+  const unread = new Registry();
+  unread.register({
+    harness: 'codex',
+    instances: () => [codexInstance({ id: 'mopilot', mopilot: true, kind: 'apiKey', status: 'ok' }, 'mopilot')],
+  });
+  assert.equal(unread.get('codex:mopilot').limited, false);
+});
+
 test('Claude billing: MoPilot credits and third-party endpoints are not the subscription', () => {
   assert.deepEqual(claudeBilling('subscription', null, 'claude.ai'), {
     mode: 'subscription',

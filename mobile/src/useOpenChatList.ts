@@ -9,6 +9,8 @@ export function useOpenChatList(o: {
   /** The open chat, if one is open. */
   chat: string | null | undefined;
   chats: ChatListItem[] | null;
+  /** A start receipt already supplied a title; wait for the next list update instead of paging for it. */
+  knownTitle?: boolean;
   /** The Mac has chats after the ones shown. */
   more: boolean;
   /** A page is on its way. */
@@ -20,7 +22,7 @@ export function useOpenChatList(o: {
   reread: () => void;
 }) {
   const read = useRef({ chat: '', pages: 0 });
-  const { chat, chats, more, loading, loadMore, online, reread } = o;
+  const { chat, chats, knownTitle, more, loading, loadMore, online, reread } = o;
   const last = useRef(chat);
   useEffect(() => {
     if (last.current === chat) return;
@@ -28,10 +30,10 @@ export function useOpenChatList(o: {
     if (online) reread();
   }, [chat, online, reread]);
   useEffect(() => {
-    if (!chat || !chats || !more || loading || chats.some((c) => c.id === chat)) return;
+    if (!chat || !chats || knownTitle || !more || loading || chats.some((c) => c.id === chat)) return;
     if (read.current.chat !== chat) read.current = { chat, pages: 0 };
     if (read.current.pages >= TITLE_PAGES) return;
     read.current.pages += 1;
     loadMore(chats);
-  }, [chat, chats, more, loading, loadMore]);
+  }, [chat, chats, knownTitle, more, loading, loadMore]);
 }

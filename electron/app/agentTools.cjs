@@ -39,9 +39,8 @@ const { startupResource } = require('./startupResource.cjs');
 const { stopOwnerOrChat, desktopElectron } = require('./computerAccess.cjs');
 const { refusalText, modelNote } = require('../capabilities/contract/controlRefusals.cjs');
 const { hostDesktopOptions } = require('../host/remoteDesktop.cjs');
-
-/** A developer message in a Codex thread's model-visible history (thread/inject_items takes Responses API items). */
-const developerItem = (text) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] });
+const { developerItem } = require('../harness/codexParams.cjs');
+const { listReminderDue } = require('../session/orchestration/listReminder.cjs');
 
 /**
  * @param {import('../main.cjs').AgentToolsDeps} deps what main.cjs passes in; `live` reads main's late-bound services
@@ -264,6 +263,7 @@ function createAgentTools({
       hideTool: toolVisibility.forHost(CLAUDE_IN_CHROME_HOST),
       // whether sage_browser_* drive the user's Chrome, for the note on what the tools reach (capabilities/contract/surfaceNote.cjs)
       yourChrome: () => userChromeOf(live.browserControl),
+      listReminder: (chatId) => listReminderDue(live.orchestrator, chatId), // session/orchestration/listReminder.cjs
     });
     // Keep MoPilot tools for every surface the vendor cannot serve; avoid a second controller for one it can.
     const hideOnNativeCodex = (surfaces) => toolVisibility.forHost({ nativeChrome: surfaces.chrome, nativeComputer: surfaces.computer });

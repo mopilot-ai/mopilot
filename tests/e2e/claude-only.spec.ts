@@ -1,4 +1,4 @@
-import { archiveSidebarChat } from './fixtures/sidebar';
+import { archiveSidebarChat, pickSidebarMenuItem } from './fixtures/sidebar';
 // A user with only Claude Code installed (no Codex at all): every page and feature that doesn't need
 // Codex renders and works against the fake Claude CLI, and what does need Codex says so inline with the
 // one action that fixes it. Terminal, file search, worktrees and projects have their own
@@ -110,7 +110,7 @@ test('Plugins: the Claude Code tab lists what Claude Code has; the Codex tab say
 
 test('Code Review page: pull requests list needs no Codex, and the review runs as a Claude Code chat', async ({ page, harness }) => {
   await expect(composer(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Code Review', exact: true }).click();
+  await pickSidebarMenuItem(page, 'Code Review');
   await expect(page.getByText('This page needs Codex')).toHaveCount(0);
   await expect(page.getByText(/or review local changes in /)).toBeVisible();
   await page.getByRole('button', { name: /Uncommitted changes/ }).click();

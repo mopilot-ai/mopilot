@@ -58,7 +58,10 @@ test('Claude live-control awaits cannot send a retired automatic input', async (
   const release = guardInput(item, () => current);
   const adapter: any = Object.assign(Object.create(ClaudeAdapter.prototype), {
     clock: () => 0,
-    policy: { claudeLoginFor: () => 'default' },
+    // no chat here is in Auto on a subscription login
+    policy: { claudeLoginFor: () => 'default', autoPlanLogin: () => null },
+    prefs: () => ({}),
+    savedSettings: () => null,
     accountOf: () => 'default',
     pickOf: () => null,
     marks: { get: () => undefined, snapshot: () => new Map() },

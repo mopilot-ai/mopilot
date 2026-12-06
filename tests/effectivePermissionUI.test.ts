@@ -8,19 +8,53 @@ import { mountComposer, reset, setSessionState, store } from './support/composer
 
 beforeEach(() => reset());
 
+test('Codex records Full access immediately and displays it when the turn ends without another send', async () => {
+  setSessionState('t1', { turn: 'running', permission: 'default' });
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    const chip = () => $('[aria-label="Change permissions"]');
+    await click(chip());
+    await click($('.perm-item.full-access'));
+    assert.equal(chip().textContent, 'Ask for approval');
+    await click(chip());
+    assert.equal($('.perm-item.full-access').getAttribute('aria-checked'), 'true');
+    assert.match($('.perm-menu').textContent!, /current turn keeps Ask for approval/i);
+    await act(() => setSessionState('t1', { turn: 'idle' }));
+    assert.equal(chip().textContent, 'Full access');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('Codex collaboration Plan mode keeps the native sandbox permission, and saved choices wait for acknowledgment', async () => {
   store.set({ chatConfig: { t1: { permission: 'full-access' } } });
-  setSessionState('t1', { plan: true, permission: 'default' });
+  setSessionState('t1', { plan: true, turn: 'running', permission: 'default' });
   const m = await mountComposer({ threadId: 't1' });
   try {
     assert.equal($('[aria-label="Change permissions"]').textContent, 'Ask for approval');
     await click($('[aria-label="Change permissions"]'));
-    assert.match($('.perm-menu').textContent!, /Full access applies to your next message/);
+    assert.match($('.perm-menu').textContent!, /The current turn keeps Ask for approval\. Later turns use Full access/);
     await click($('.perm-item.full-access'));
     assert.equal($('[aria-label="Change permissions"]').textContent, 'Ask for approval');
     await act(() => setSessionState('t1', { plan: true, permission: 'full-access' }));
     assert.equal($('[aria-label="Change permissions"]').textContent, 'Full access');
     assert.ok($('.fa-banner'));
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('Codex reports the active sandbox while a turn is blocked or runs elsewhere, but not between goal turns', async () => {
+  store.set({ chatConfig: { t1: { permission: 'full-access' } } });
+  setSessionState('t1', { turn: 'idle', runningElsewhere: true, permission: 'default' });
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    const label = () => $('[aria-label="Change permissions"]').textContent;
+    assert.equal(label(), 'Ask for approval');
+    await act(() => setSessionState('t1', { turn: 'awaitingUser', runningElsewhere: false }));
+    assert.equal(label(), 'Ask for approval');
+    await act(() => setSessionState('t1', { turn: 'idle', goal: { objective: 'Continue later', status: 'active' } }));
+    assert.equal(label(), 'Full access');
   } finally {
     await m.unmount();
   }
@@ -61,7 +95,7 @@ for (const harness of ['codex', 'claude']) {
 
   test(`${harness}: active read-only mode survives a desired permission change and another chat's mode`, async () => {
     store.set({ harnessOf: { t1: harness }, chatConfig: { t1: { permission: 'full-access' } } });
-    setSessionState('t1', { permission: 'read-only' });
+    setSessionState('t1', { turn: 'running', permission: 'read-only' });
     setSessionState('other', { permission: 'full-access' });
     const m = await mountComposer({ threadId: 't1' });
     try {

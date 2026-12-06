@@ -36,6 +36,8 @@ export interface AccountsState {
   pool: 'spread' | 'single';
   /** model traffic goes through the account relay (off when config.toml sets its own endpoint) */
   relay: boolean;
+  /** the ChatGPT login the app-server holds for Auto chats while an added key is active (identity/accounts/autoPlan.cjs); absent from an older main */
+  planMain?: string | null;
   login: { authUrl: string; targetId: string | null } | null;
   accounts: ManagedAccount[];
   /** the account each recent chat (native thread id) is on; `pinned` when the user chose it */

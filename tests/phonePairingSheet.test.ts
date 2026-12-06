@@ -13,7 +13,7 @@ async function rig(first: any) {
   let open = false;
   let set: (value: boolean) => void = () => {};
   const Probe = ({ state }: any) => {
-    [open, set] = usePairingSheet(state);
+    [open, set] = usePairingSheet(state, true, undefined, state.direct);
     return null;
   };
   const host = document.createElement('div');
@@ -39,6 +39,14 @@ test('signed in with no computer, the sheet opens by itself, once; closing it le
   await r.show({ ...signedIn, phase: 'offline' });
   await r.show(signedIn);
   assert.equal(r.open(), false, 'its ✕ is not undone');
+  await r.done();
+});
+
+test('an existing direct Host counts as a computer on launch, without any desktop pairs', async () => {
+  const r = await rig({ ...signedIn, direct: true });
+  assert.equal(r.open(), false);
+  await r.show(signedIn);
+  assert.equal(r.open(), false, 'removing the last Host does not reopen setup');
   await r.done();
 });
 

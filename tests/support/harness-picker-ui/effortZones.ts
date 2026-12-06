@@ -85,9 +85,10 @@ export function registerEffortZones() {
     // off, it is a plain stop: its name shows on the thumb once it is chosen
     assert.equal(zone('end').textContent, '');
     assert.ok(!zone('end').classList.contains('on'));
-    assert.equal(zone('lead'), null);
+    // before the levels, Automatic's own stop
+    assert.equal(zone('lead').textContent, 'Auto');
     assert.equal($('.effort-thumb').textContent, 'High');
-    assert.equal(slider().getAttribute('aria-valuemax'), '2');
+    assert.equal(slider().getAttribute('aria-valuemax'), '3');
     // by the arrow past the last level, and by the pointer past the levels' room
     await key(pop(), 'ArrowRight');
     assert.deepEqual(calls('selection'), [['selection', 'codex', { effort: 'ultra' }, null]]);
@@ -103,7 +104,7 @@ export function registerEffortZones() {
     assert.equal($('.effort-levels .effort-thumb'), null);
     assert.ok($('.effort-fill.through'));
     assert.equal(slider().getAttribute('aria-valuetext'), 'Ultra');
-    assert.equal(slider().getAttribute('aria-valuenow'), '2');
+    assert.equal(slider().getAttribute('aria-valuenow'), '3');
     assert.deepEqual(chip(), ['Ultra']);
     // a level picked from there is that level
     events.length = 0;
@@ -116,8 +117,8 @@ export function registerEffortZones() {
     // a model that lists no Ultra has no zone
     fx.sel = { ...fx.sel, model: models[0], efforts: models[0].efforts, effort: 'high' };
     await m.render(picker(null));
-    assert.equal($('.effort-zone'), null);
-    assert.equal(slider().getAttribute('aria-valuemax'), '1');
+    assert.equal($('.effort-zone.end'), null);
+    assert.equal(slider().getAttribute('aria-valuemax'), '2');
     await m.unmount();
   });
 
@@ -131,7 +132,7 @@ export function registerEffortZones() {
     assert.equal(zone('end').className, 'effort-zone end');
     assert.equal(zone('end').getAttribute('title'), null);
     assert.equal($('.effort-thumb').textContent, 'High');
-    assert.equal(slider().getAttribute('aria-valuemax'), '3');
+    assert.equal(slider().getAttribute('aria-valuemax'), '4');
     // by the arrow past the last level, and by the pointer on the zone: the session's switch, not an effort
     await key(pop(), 'ArrowRight');
     measure();
@@ -179,8 +180,8 @@ export function registerEffortZones() {
     assert.equal(zone('end').textContent, '');
     assert.equal(zone('end').className, 'effort-zone end disabled');
     assert.equal(zone('end').getAttribute('title'), BLOCKED_MODEL);
-    // it is no stop: the arrows end at the last level, and a press on it changes nothing
-    assert.equal(slider().getAttribute('aria-valuemax'), '2');
+    // it is no stop: the arrows end at the last level, and a press on it changes nothing (Auto, then three levels)
+    assert.equal(slider().getAttribute('aria-valuemax'), '3');
     await key(pop(), 'ArrowRight');
     measure();
     await press(260);
@@ -232,7 +233,7 @@ export function registerEffortZones() {
       assert.ok(!chip().includes('Ultracode'), name);
       await openPicker();
       assert.equal(!!slider(), bar, name);
-      assert.equal($('.effort-zone'), null, name);
+      assert.equal($('.effort-zone.end'), null, name);
       assert.ok(!pop().textContent!.includes('Ultracode'), name);
       await m.unmount();
     }
@@ -251,8 +252,9 @@ export function registerEffortZones() {
     assert.equal($$('.effort-dot.in').length, 0);
     assert.equal(slider().getAttribute('aria-valuetext'), 'Not set');
     assert.equal(slider().getAttribute('aria-valuenow'), null);
-    assert.equal($('.effort-zone'), null);
-    // nothing to step back from; the first step forward is the first level, and a press picks the level under it
+    // Auto is offered, not in effect
+    assert.equal($('.effort-zone.lead:not(.on)').textContent, 'Auto');
+    // nothing to step back from; the first step forward is the first level (not Auto), and a press picks the level under it
     await key(pop(), 'ArrowLeft');
     assert.equal(last('selection'), undefined);
     await key(pop(), 'ArrowRight');
@@ -323,18 +325,19 @@ export function registerEffortZones() {
     await n.unmount();
   });
 
-  test('basic harness: no default listed, no zone before the levels; only the default listed, no bar', async () => {
+  test('basic harness: no default listed, Auto before the levels; only the default listed, no bar', async () => {
     newBasicChat(['low', 'high'], 'low');
     const m = await mount(picker(null));
     await click($('[aria-label="Select model"]'));
-    assert.equal($('.effort-zone'), null);
+    assert.equal($$('.effort-zone').length, 1);
+    assert.equal(zone('lead').textContent, 'Auto');
     assert.equal($('.effort-thumb').textContent, 'Low');
-    assert.equal(slider().getAttribute('aria-valuenow'), '0');
-    assert.equal(slider().getAttribute('aria-valuemax'), '1');
-    // nothing before the first level to step back to
+    assert.equal(slider().getAttribute('aria-valuenow'), '1');
+    assert.equal(slider().getAttribute('aria-valuemax'), '2');
+    // before the first level is Auto: the effort left to the agent
     await key(pop(), 'ArrowLeft');
     await flush();
-    assert.equal(basicEffort(), undefined);
+    assert.equal(basicEffort(), null);
     await m.unmount();
     // a model whose only choice is the agent's default has no effort to set: the head alone
     newBasicChat(['default'], 'default');

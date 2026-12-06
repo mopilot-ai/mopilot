@@ -1,4 +1,4 @@
-// Serialize follow and unfollow requests so a retired view cannot unsubscribe its replacement.
+// Serialize follow and unfollow within one connection; a retired connection cannot hold or unsubscribe its replacement.
 import type { MobileRuntime } from '../contracts';
 /** Rows asked for when a chat opens: the last page only, so an open costs the same however long the chat is. */
 export const FOLLOW_ROWS = 30;
@@ -19,12 +19,13 @@ export function followRequest(
   }
   const queue = chats;
   const owner = runtime.snapshot();
+  const key = JSON.stringify([owner.selectedPair, owner.generation, chatId]);
   const send = () => {
     if (runtime.snapshot().selectedPair !== owner.selectedPair || runtime.snapshot().generation !== owner.generation)
       throw new Error(COMPUTER_CHANGED);
     return runtime.request(method, method === 'chat.follow' ? { chatId, items: rows } : { chatId });
   };
-  const tail = queue.get(chatId);
+  const tail = queue.get(key);
   // nothing ahead of it: the request leaves in this call, not a tick later, so it is first on the wire
   let result: Promise<unknown>;
   if (tail) {
@@ -40,13 +41,13 @@ export function followRequest(
       result = Promise.reject(error);
     }
   }
-  queue.set(chatId, result);
+  queue.set(key, result);
   void result.then(
     () => {
-      if (queue.get(chatId) === result) queue.delete(chatId);
+      if (queue.get(key) === result) queue.delete(key);
     },
     () => {
-      if (queue.get(chatId) === result) queue.delete(chatId);
+      if (queue.get(key) === result) queue.delete(key);
     },
   );
   return result;

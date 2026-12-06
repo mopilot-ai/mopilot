@@ -57,7 +57,9 @@ export const accountRemaining = (a) => (a.left == null ? null : (a.left * (a.uni
 
 /**
  * What harness `kind` has left, from the identity registry's instances (identity/contract/registry.cjs) of its family:
- * - pay per use it runs on now (an active key or credits): never out, nothing to measure (`payPerUse` names its billing);
+ * - pay per use it runs on now (an active key or credits): nothing to measure (`payPerUse` names its billing), out only
+ *   when its instance says so (MoPilot credits with no balance left, identity/contract/registry.cjs) and no plan login
+ *   has usage left (one that has carries Auto chats, so the plan logins are measured instead);
  * - else its signed-in plan logins together: out (`limited`) when every one is; `units` what they hold (accountRemaining
  *   of each, a login out until its reset holding none) and `fraction` that over their combined size. Both null while
  *   any login that is not out has no usage reading: what it holds is not known, so neither is the whole.
@@ -72,8 +74,11 @@ export function remainingCapacity(instances, kind) {
   if (!parsed || !Array.isArray(instances)) return null;
   const ok = instances.filter((i) => i?.status === 'ok' && (!parsed.basic || i.account === parsed.basic));
   const paid = ok.find((i) => i.active && !PLAN_BILLING.has(i.billing ?? ''));
-  if (paid) return { limited: false, payPerUse: paid.billing ?? 'unknown', fraction: null, units: null };
   const plans = ok.filter((i) => PLAN_BILLING.has(i.billing ?? ''));
+  // spent pay per use with a plan login that has usage left: Auto chats run on that login (identity/contract/switch.cjs
+  // autoPlanLogin, identity/accounts/autoPlan.cjs), so the plan logins say what the harness has left
+  if (paid && (paid.limited !== true || !plans.some((i) => i.limited !== true)))
+    return { limited: paid.limited === true, payPerUse: paid.billing ?? 'unknown', fraction: null, units: null };
   if (!plans.length) return null;
   const limited = plans.every((i) => i.limited === true);
   const held = plans.map((i) => (i.limited === true ? 0 : accountRemaining({ left: i.left, units: i.units })));
@@ -81,4 +86,20 @@ export function remainingCapacity(instances, kind) {
   const units = /** @type {number[]} */ (held).reduce((s, h) => s + h, 0);
   const size = plans.reduce((s, i) => s + (i.units ?? 1), 0);
   return { limited, payPerUse: null, fraction: units / size, units };
+}
+
+/**
+ * Whether harness `kind` can't run a new turn because its sign-in lapsed: one of its plan logins is listed as expired,
+ * and it has neither a plan login that is signed in nor pay per use it runs on now. remainingCapacity knows nothing of
+ * such a harness (null), which must not read as a harness with usage left. A login never signed in ('signedOut') is not
+ * a lapse: a CLI login kept in the keyring may still carry the harness without being listed.
+ * @param {Parameters<typeof remainingCapacity>[0]} instances
+ * @param {string} kind
+ */
+export function signInLapsed(instances, kind) {
+  const parsed = parseKind(kind);
+  if (!parsed || !Array.isArray(instances)) return false;
+  const own = instances.filter((i) => i && (!parsed.basic || i.account === parsed.basic));
+  const runs = own.some((i) => i.status === 'ok' && (PLAN_BILLING.has(i.billing ?? '') || i.active));
+  return !runs && own.some((i) => i.status === 'expired' && PLAN_BILLING.has(i.billing ?? ''));
 }

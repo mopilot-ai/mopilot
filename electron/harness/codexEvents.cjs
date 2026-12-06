@@ -54,6 +54,8 @@ class CodexEvents extends CodexGoals {
     if (!msg.method) return;
     const p = msg.params || {};
     if (msg.method === 'remoteControl/status/changed') return void this.remoteControl.onStatus(p);
+    // a composer prediction is the adapter's own answer, never a window's notification
+    if (msg.method === 'thread/prediction/updated') return void this.predictions.updated(p);
     // a legacy approval names its thread `conversationId`
     const raw = (isServerRequest(msg) ? requestThread(p) : p.threadId) ?? p.thread?.id ?? null;
     if (raw && this.leases.has(raw)) this.leases.get(raw).at = this.now();

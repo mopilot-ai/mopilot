@@ -23,7 +23,7 @@ import { availableOpenApps, type OpenApp } from '../../../lib/openApps';
 import { AppIcon, useInstalledApps } from '../../titleBar/OpenInApps';
 import { PUSH_OPT_IN_KINDS, pushesToPhone } from '../../../../shared/remote/pushSettings.mjs';
 import { NewChatsGroup } from '../../harness/NewChatsDefaults';
-import { costTierOf } from '../../../../shared/autoRoute.mjs';
+import { costTierOf, prefersSubscription } from '../../../../shared/autoRoute.mjs';
 
 /** One switch per notification kind (electron/platform/notify.cjs KINDS), inside the Notifications row. */
 const NOTIFY_KINDS: { kind: 'turn' | 'approval' | 'scheduled' | 'goal' | 'auth' | 'computer'; label: string }[] = [
@@ -207,6 +207,12 @@ export function General() {
             onChange={(v) => setPrefs({ autoRouteCost: v })}
           />
         </Row>
+        <Row
+          title="Auto prefers your subscription"
+          desc="When an agent is set to pay per use (an API key, MoPilot credits, a cloud account or a Console login), Auto chats run on a signed-in subscription that has usage left."
+        >
+          <Toggle on={prefersSubscription(prefs)} onChange={(v) => setPrefs({ autoPreferSubscription: v })} />
+        </Row>
         <AutoArchiveRow />
         <Row
           title="Apply code review fixes automatically"
@@ -219,7 +225,7 @@ export function General() {
         </Row>
         <Row
           title="Switch harness at a usage limit"
-          desc="Automatically continue on another available harness when all accounts on the current harness run out of quota."
+          desc="Automatically continue on another available harness when all accounts on the current harness run out of quota. Chats on Auto (all harnesses) always do."
         >
           <Toggle on={switchHarnessAtLimit(prefs)} onChange={(v) => setPrefs({ autoSwitchHarnessOnLimit: v })} />
         </Row>

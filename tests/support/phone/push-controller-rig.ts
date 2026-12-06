@@ -20,6 +20,8 @@ export function controllerRig(
     showTest?: () => Promise<void>;
     liveActivity?: any;
     registration?: any;
+    directMomo?: Parameters<typeof createPushController>[0]['directMomo'];
+    direct?: any;
   } = {},
 ) {
   const log: string[] = [];
@@ -43,6 +45,7 @@ export function controllerRig(
   const reply: { use: boolean; value: unknown } = { use: false, value: undefined };
   let step = over.step ?? 'granted';
   const runtime: any = {
+    direct: over.direct,
     snapshot: () => state,
     subscribe: (fn: () => void) => (listeners.add(fn), () => listeners.delete(fn)),
     onEvent: (fn: any) => ((handlers.event = fn), () => log.push('off:event')),
@@ -87,6 +90,7 @@ export function controllerRig(
   };
   const ctl = createPushController({
     runtime,
+    directMomo: over.directMomo,
     prefs: {
       read: async () => {
         await prefsBox.readGate;

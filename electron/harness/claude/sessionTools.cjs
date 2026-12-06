@@ -10,6 +10,26 @@ const { chatOfOwner } = require('../../capabilities/contract/session.cjs');
 const { isolateOptions, confineTools, withoutMachineRules } = require('./isolation.cjs');
 const { denyManaged } = require('./gatewayNative.cjs');
 
+/**
+ * After each of the agent's own tool calls, the reminder of its task list when one is due
+ * (session/orchestration/listReminder.cjs), as context the model reads and the user doesn't see. A sub-agent's calls are
+ * left alone: the list is not its own.
+ * @param {{ hooks?: Record<string, any[]> }} options the SDK query options, changed in place
+ * @param {() => string | null | undefined} due
+ */
+function remindOfList(options, due) {
+  const hooks = { ...options.hooks };
+  // a call that fails has an event of its own: a reminder that is due must not wait for one that works
+  for (const event of ['PostToolUse', 'PostToolUseFailure']) {
+    const after = async (/** @type {{ agent_id?: unknown }} */ input) => {
+      const text = input?.agent_id ? null : due();
+      return text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : {};
+    };
+    hooks[event] = [...(hooks[event] ?? []), { hooks: [after] }];
+  }
+  options.hooks = hooks;
+}
+
 async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatOfProcess) {
   // a chat kept apart from the coding side (MoMo's) starts without the user's instructions and memory, and with only
   // MoPilot's own tools (harness/claude/isolation.cjs)
@@ -32,7 +52,9 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
     // a process started without its chat (an edit-message rewind) finds it from the session at each call; the segment
     // goes by the key its chat records it under, as every owner check compares (platform/segmentOwner.cjs)
     const owner = { chatId: opts.chatId || chatOfProcess, segmentId: opts.sessionId ? segmentKey('claude', opts.sessionId) : key };
-    const { serverName } = tools.sessions.open(s.toolKey, { ...owner, shared: 'claude' });
+    // MoMo's chats keep their name across app runs while main says so (momo/toolServerName.cjs); isolated sessions only
+    const name = isolated ? (state.keptName?.(chatOfOwner(owner.chatId)) ?? null) : null;
+    const { serverName } = tools.sessions.open(s.toolKey, { ...owner, shared: 'claude', ...(name === null ? {} : { name }) });
     // with Claude in Chrome the session keeps MoPilot's other tools, but not a second controller for Chrome
     const hideTool = tools.hideTool;
     const hide = s.nativeChrome && typeof hideTool === 'function' ? hideRule(hideTool, hideTool.message) : null;
@@ -59,6 +81,8 @@ async function prepareSessionTools(state, cli, bin, options, s, opts, key, chatO
     });
     if (injected.servers.length) s.sageTools = injected.tools;
     else tools.sessions.end(s.toolKey);
+    if (injected.servers.length && shown.includes('update_task_list'))
+      remindOfList(options, () => tools.listReminder?.(opts.chatId || chatOfProcess()));
   }
   // the session's own copies of the servers MoPilot's gateway runs never load: denied by identity in its flag settings
   // (gatewayNative.cjs); a chat kept apart loads none of the user's servers (strictMcpConfig)

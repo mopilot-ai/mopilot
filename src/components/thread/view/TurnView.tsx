@@ -25,6 +25,8 @@ import { foldTaskEvents } from '../../../lib/taskEvents';
 import { UserMessage, type UserMessageItem } from './UserMessage';
 import { TurnCardView, EditedCard, type FileChangeItem } from './TurnCards';
 import { MessageActions } from './MessageActions';
+import { TurnAutoRouteFooter } from './TurnAutoRoute';
+import { turnAutoRouteOf } from '../../../../shared/autoRoute.mjs';
 import { RoutineOffer } from '../RoutineOffer';
 import { isBareRateLimit, sameWords } from './friendlyError';
 import { TurnErrorHelp } from './TurnErrorHelp';
@@ -189,6 +191,7 @@ export const TurnView = memo(function TurnView({
   const interrupted = turn.status === 'interrupted';
   const timing = useMemo(() => ({ timeOf: (id: string) => times.current[id], interrupted }), [interrupted]);
   const showReasoning = useStore((s) => s.prefs.showReasoning);
+  const autoRoute = useStore((s) => (foreign ? null : turnAutoRouteOf(s.chatAutoRoutes, threadId, turn.id)));
   const youStopped = turn.status === 'interrupted' && stoppedByYou(threadId, turn);
   const stopped = turn.status === 'interrupted' ? (youStopped ? 'You stopped' : 'Stopped') : null;
   // MoMo's chats say "Stopped", and only of a turn its person stopped, with no duration: an interrupted turn nobody stopped (the app quit) is no news
@@ -425,16 +428,34 @@ export const TurnView = memo(function TurnView({
         <EditedCard key={cwd} threadId={threadId} turn={turn} items={edits} files={editedFiles} cwd={cwd} />
       )}
       {/* actions belong to a reply; a turn that is only a status note (e.g. a task notification) has none */}
-      {!running && final && !asking && (
-        <MessageActions
-          text={(final as { text: string }).text}
-          threadId={threadId}
-          turnId={turn.id}
-          startedAt={turn.startedAt}
-          completedAt={turn.completedAt}
-          copyOnly={foreign}
-        />
-      )}
+      {!running &&
+        !asking &&
+        (final || autoRoute) &&
+        (autoRoute ? (
+          <TurnAutoRouteFooter route={autoRoute} afterEdited={editedFiles.length > 0}>
+            {final && (
+              <MessageActions
+                text={(final as { text: string }).text}
+                threadId={threadId}
+                turnId={turn.id}
+                startedAt={turn.startedAt}
+                completedAt={turn.completedAt}
+                copyOnly={foreign}
+              />
+            )}
+          </TurnAutoRouteFooter>
+        ) : (
+          final && (
+            <MessageActions
+              text={(final as { text: string }).text}
+              threadId={threadId}
+              turnId={turn.id}
+              startedAt={turn.startedAt}
+              completedAt={turn.completedAt}
+              copyOnly={foreign}
+            />
+          )
+        ))}
       {isLast && !running && !readOnly && <RoutineOffer chatId={threadId} />}
       {/* the status line outlives the turn while background tasks or started sessions run: then it is just their counts */}
       {isLast && !running && !readOnly && (

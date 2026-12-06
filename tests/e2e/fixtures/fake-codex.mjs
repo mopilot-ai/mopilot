@@ -63,7 +63,7 @@ import { replyNativeRequest } from './prepared-native-gate.cjs';
 import { createFakeCodexElsewhere } from './fake-codex-elsewhere.mjs';
 import { createFakeCodexTrouble, TROUBLE } from './fake-codex-trouble.mjs';
 import { createCrashTurn, createRollouts, startOrQuit, watchQuit } from './fake-codex-down.mjs';
-import { codexReviewText, codexTurnEnd, heldNext, streamCodexThoughts } from './fake-turn-details.mjs';
+import { codexReviewText, codexTurnEnd, heldNext, signalledItems, streamCodexThoughts } from './fake-turn-details.mjs';
 import { withThreadSettings } from './fake-codex-settings.mjs';
 import { createFakeCodexHistory } from './fake-codex-history.mjs';
 
@@ -666,8 +666,7 @@ async function runTurn(rec, turn, original) {
   turn.items.push(agent);
   notify('item/started', { item: { ...agent }, threadId, turnId, startedAtMs: at() });
   const slow = !rec.title && (text.includes('SLOW') || heldNext(LOG));
-  // A controlled pause lets the renderer regression test inspect existing nodes
-  // after their entrance animation finishes, before the next delta arrives.
+  // A controlled pause lets a test inspect nodes after their entrance animation, before the next delta.
   const markdownStream = !rec.title && text.includes('STREAMMARKDOWN');
   const chunks = markdownStream
     ? [
@@ -696,13 +695,14 @@ async function runTurn(rec, turn, original) {
         ? setInterval(() => {
             if (!fs.existsSync(release)) return;
             fs.rmSync(release, { force: true });
-            clearInterval(poll);
+            stop();
             waiting.delete(turnId);
             resolve('completed');
           }, 50)
         : null;
-      waiting.set(turnId, () => (clearInterval(poll), resolve('interrupted')));
-      steerable.set(turnId, () => (clearInterval(poll), waiting.delete(turnId), resolve('completed')));
+      const stop = ((more) => () => (clearInterval(poll), clearInterval(more)))(signalledItems(text, { notify, threadId, turnId }));
+      waiting.set(turnId, () => (stop(), resolve('interrupted')));
+      steerable.set(turnId, () => (stop(), waiting.delete(turnId), resolve('completed')));
     });
     steerable.delete(turnId);
   } else turn.status = 'completed';

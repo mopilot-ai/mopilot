@@ -16,6 +16,7 @@ function setup() {
   let prefs: any = { permission: 'default', claudeSelection: { model: 'sonnet', effort: 'low', fast: false }, claudeBin: '/bin/claude' };
   let accounts: any = { active: 'default', accounts: [{ id: 'default', loggedIn: true }] };
   let billing = 'subscription';
+  let keyPaid = false;
   let chrome = false;
   let artifacts = true;
   const live = new Set<string>();
@@ -45,6 +46,7 @@ function setup() {
       sessionCwd: () => null,
       accounts: () => accounts,
       metered: () => false,
+      autoPlanPaid: () => keyPaid,
     },
     probeInfo: () => ({ models: [{ value: 'sonnet' }, { value: 'opus' }], fastBlocked: null }),
     state: new SessionStore(),
@@ -74,7 +76,8 @@ function setup() {
         dropped.push(key);
         live.delete(key);
       },
-      billingSig: () => billing,
+      // a session on an Auto chat's subscription login signs as the subscription, whatever the key setting
+      billingSig: (plan?: boolean) => (plan ? 'subscription' : billing),
       nativeChromeFor: () => chrome,
       artifactsOf: () => ({ on: artifacts }),
       isLive: (key: string) => live.has(key),
@@ -96,6 +99,7 @@ function setup() {
     setPrefs: (p: any) => (prefs = { ...prefs, ...p }),
     setAccounts: (a: any) => (accounts = a),
     setBilling: (b: string) => (billing = b),
+    setKeyPaid: (on: boolean) => (keyPaid = on),
     setChrome: (on: boolean) => (chrome = on),
     setArtifacts: (on: boolean) => (artifacts = on),
     contextAsks,
@@ -147,6 +151,22 @@ test("I5: the warmed CLI starts with exactly what the chat's first turn hands se
   assert.deepEqual(t.controls, [], 'nothing to change in place');
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(t.titles, [['helper', 'hi']], 'the title is written beside the warmed process, which nothing reconfigures');
+});
+
+test('new chats in Auto under a pay-per-use key warm a CLI on the subscription login, as their first send runs', async () => {
+  const t = setup();
+  t.setBilling('api-key');
+  t.setKeyPaid(true);
+  t.setAccounts({ active: 'default', accounts: [{ id: 'default', loggedIn: true, authMethod: 'claude.ai' }] });
+  const byHand = t.hook.key({ kind: 'claude', cwd: '/w' });
+  t.setPrefs({ autoRouteNewChats: 'harness' });
+  assert.notEqual(t.hook.key({ kind: 'claude', cwd: '/w' }), byHand, 'another billing, another CLI');
+  const h = await t.hook.warm({ kind: 'claude', cwd: '/w' });
+  assert.equal(t.prewarmed[0].opts.plan, true);
+  t.hook.claim?.(h);
+  t.adapter.registerSession(h.key, { cwd: '/w' });
+  await t.adapter.startTurn(h.key, ref(h.key), { text: 'hi', opts: { autoMode: 'harness' } });
+  assert.deepEqual(t.prewarmed[0].opts, t.sent[0], 'the same options, so send() keeps the warmed CLI');
 });
 
 test('a model and permission picked after the warm are applied to the warmed CLI in place', async () => {

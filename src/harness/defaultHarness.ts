@@ -1,13 +1,14 @@
-// The default harness for new chats: the one rule that turns the saved choice ('codex', 'claude' or 'acp:<id>')
-// into the harness the next new chat starts on, and says when that is not the saved one and why.
+// The default harness for new chats on this Mac: the shared start rule (shared/harnessStart.mjs) typed for the app's kinds,
+// turning the saved choice ('codex', 'claude' or 'acp:<id>') into the harness the next new chat starts on, and saying when that is not the saved one and why.
 import type { HarnessKind } from './adapter';
 import type { BasicHarness } from './types';
-import { otherFirstTier } from './family';
 import { harnessInfo } from './registry';
-import { acpHarnessOf, type HarnessId } from './types';
+import type { HarnessId } from './types';
+import { resolveStart, startBlocked, startNote, type StartFallback } from '../../shared/harnessStart.mjs';
+import { acpHarnessOf } from './types';
 
 /** Why the default can't start a new chat now: a basic harness's state, or a first-tier harness that can't run. */
-export type DefaultFallback = 'missing' | 'signin' | 'checking' | 'unsupported' | 'off' | 'unusable';
+export type DefaultFallback = StartFallback;
 
 export interface DefaultHarnessInput {
   saved: HarnessKind;
@@ -17,6 +18,8 @@ export interface DefaultHarnessInput {
   /** why each one can't run when it can't (signed out, not installed, turned off); unsaid: it just can't */
   why?: Partial<Record<HarnessId, DefaultFallback>>;
   basics: readonly Pick<BasicHarness, 'id' | 'state'>[];
+  /** still settling what can run (Codex not started yet: it starts on first use; the basic harnesses not listed yet): a start is never refused then */
+  settling?: boolean;
 }
 
 export interface DefaultHarness {
@@ -34,53 +37,33 @@ export interface DefaultHarness {
 export const basicIdOf = (k: HarnessKind) => acpHarnessOf(k);
 
 /**
- * The saved first-tier harness while it can run, else the other one when it can (or is still being looked for while
- * the saved one isn't). The fallback is for this run only: prefs keep the user's choice.
+ * Resolve the default harness (shared/harnessStart.mjs resolveStart, the rule a machine and the phone follow too). The
+ * fallback is for this run only: prefs keep the user's choice. `orElse` is the saved default when `input.saved` is the
+ * last used: a last used one that can't run gives way to it first.
  */
-function firstTierFor(want: HarnessId, { usable, pending }: DefaultHarnessInput): HarnessId {
-  const other = otherFirstTier(want);
-  if (usable[want]) return want;
-  return usable[other] || (pending[other] && !pending[want]) ? other : want;
-}
+export const resolveDefaultHarness = (input: DefaultHarnessInput, orElse: HarnessKind | null = null): DefaultHarness =>
+  resolveStart(input, orElse) as DefaultHarness;
 
 /**
- * Resolve the default harness. A basic harness runs while it is admitted; one that isn't falls back to Codex or Claude
- * Code, with the reason it fell back. With neither of those usable, the first admitted basic harness runs instead.
+ * Why no harness on this Mac can start the chat `input` asks for, said as a machine's refusal is ("Codex isn’t signed in;
+ * no agent is ready on this Mac"), or null when one can, or may: it is being looked for, or what can run isn't known yet.
  */
-export function resolveDefaultHarness(input: DefaultHarnessInput): DefaultHarness {
-  const { saved, usable, basics } = input;
-  const admitted = basics.filter((b) => b.state === 'admitted');
-  const anyFirstTier = usable.codex || usable.claude;
-  const basicId = basicIdOf(saved);
-  const firstTier = firstTierFor(basicId ? 'codex' : (saved as HarnessId), input);
-  // nothing first-tier can run: the first admitted basic harness can
-  const lastResort: HarnessKind = !anyFirstTier && admitted[0] ? `acp:${admitted[0].id}` : firstTier;
-  if (basicId) {
-    const own = basics.find((b) => b.id === basicId);
-    if (own?.state === 'admitted') return { saved, kind: saved, firstTier, fallback: null };
-    const kind = anyFirstTier ? firstTier : lastResort;
-    return { saved, kind, firstTier, fallback: own ? (own.state as DefaultFallback) : 'missing' };
-  }
-  // one still being looked for (Claude Code detecting, Codex connecting) may yet come up: it is being checked
-  const fallback = input.pending[saved as HarnessId] ? 'checking' : (input.why?.[saved as HarnessId] ?? 'unusable');
-  return { saved, kind: lastResort, firstTier, fallback: lastResort === saved ? null : fallback };
+export function defaultHarnessBlocked(input: DefaultHarnessInput, orElse: HarnessKind | null): string | null {
+  const d = resolveDefaultHarness(input, orElse);
+  const why = startBlocked(input, d);
+  return why ? defaultHarnessNote(d, why) : null;
 }
-
-const FALLBACK_TEXT: Record<DefaultFallback, string> = {
-  missing: 'isn’t installed',
-  // true whether it never signed in or its sign-in lapsed (#2034: a new install read "Codex is signed out")
-  signin: 'isn’t signed in',
-  checking: 'is being checked',
-  unsupported: 'can’t run in MoPilot',
-  off: 'is turned off',
-  unusable: 'can’t run right now',
-};
 
 /** What a harness is called ('Codex', 'opencode'); one this build doesn't know goes by its id. */
 export const harnessKindLabel = (k: HarnessKind) => harnessInfo(k)?.label ?? k.replace(/^acp:/, '');
 
-/** What a page showing the default says when it fell back ("opencode isn’t signed in; new chats start in Codex"), or null. */
-export function defaultHarnessNote(d: Pick<DefaultHarness, 'saved' | 'kind' | 'fallback'>): string | null {
-  if (!d.fallback) return null;
-  return `${harnessKindLabel(d.saved)} ${FALLBACK_TEXT[d.fallback]}; new chats start in ${harnessKindLabel(d.kind)}`;
+/**
+ * What a page showing the default says when it fell back ("opencode isn’t signed in; new chats start in Codex"), or that
+ * nothing can run ("Codex isn’t signed in; no agent is ready on this Mac"), else null.
+ */
+export function defaultHarnessNote(
+  d: Pick<DefaultHarness, 'saved' | 'kind' | 'fallback'>,
+  blocked: DefaultFallback | null = null,
+): string | null {
+  return startNote(d, (k) => harnessKindLabel(k as HarnessKind), { blocked });
 }

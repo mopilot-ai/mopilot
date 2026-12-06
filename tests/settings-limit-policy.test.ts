@@ -1,8 +1,8 @@
 // Settings → General renders independent quota-reset and harness-switch policies, including legacy preferences, and
-// what automatic switching may be billed on.
+// what automatic switching may be billed on, and whether Auto prefers a subscription login to pay per use.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setup, useStore, render, row, flush, pick, lastPrefs } from './support/settings-harness.ts';
+import { setup, useStore, render, row, flush, pick, toggle, lastPrefs } from './support/settings-harness.ts';
 
 await setup();
 const { createElement: h } = await import('react');
@@ -39,5 +39,17 @@ test('automatic switching offers subscriptions only by default, and saves pay pe
   prefs({ autoSwitchBilling: 'everything' });
   await flush();
   assert.equal(shown(), 'Subscriptions only');
+  await unmount();
+});
+
+test('Auto prefers a subscription login until it is turned off, and the saved choice shows', async () => {
+  const { host, unmount } = await section('general');
+  const checked = () => row(host, 'Auto prefers your subscription').querySelector('[role=switch]')!.getAttribute('aria-checked');
+  assert.equal(checked(), 'true');
+  await toggle(host, 'Auto prefers your subscription');
+  assert.deepEqual(lastPrefs(), { autoPreferSubscription: false });
+  prefs({ autoPreferSubscription: false });
+  await flush();
+  assert.equal(checked(), 'false');
   await unmount();
 });

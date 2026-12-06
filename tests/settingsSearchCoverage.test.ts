@@ -67,7 +67,6 @@ const NOT_SETTINGS: Record<string, Record<string, string>> = {
     'Finish signing in in Terminal': 'a sign-in under way',
   },
   'src/components/harness/ResetCards.tsx': {
-    'Could not refresh usage': 'error state',
     'Could not load reset cards': 'error state',
     'Reset card information is not available': 'empty state',
     'Reset result needs confirmation': 'a result to confirm',

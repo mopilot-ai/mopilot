@@ -58,8 +58,9 @@ export function stackOf(nav: NavState): Route[] {
   if (nav.settings) return [home, { kind: 'settings', key: 'settings', sheet: true }];
   if (nav.newChat) {
     const sheet: Route = { kind: 'newChat', key: 'newChat', sheet: true };
-    // New chat stays under the starting page, so a refusal lands on it with its text, files and picks
-    return nav.starting ? [home, sheet, { kind: 'starting', key: `starting:${nav.starting}` }] : [home, sheet];
+    // iOS puts a push in the navigation controller *under* the New chat modal. Present Starting above it instead.
+    // A refusal dismisses only Starting, leaving the original draft, files and picks in the modal below.
+    return nav.starting ? [home, sheet, { kind: 'starting', key: `starting:${nav.starting}`, sheet: true }] : [home, sheet];
   }
   if (nav.scheduled) return [home, { kind: 'scheduled', key: 'scheduled' }];
   // one sheet for the whole review: moving on to the next waiting chat changes what it shows, not the sheet

@@ -42,7 +42,7 @@ const signInLine = (methods, machine) => {
 /**
  * Each reported agent as 'ready' (installed and signed in), 'signin' (installed, signed out) or 'missing', with the line that says why it is not ready.
  * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, permissions?: string[], logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, account?: { name?: string, email?: string, plan?: string }, acp?: unknown }[]} harnesses @param {string} machine the machine's name
- * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, permissions?: PermissionMode[], models?: import('./models.mjs').MachineModel[] }[]}
+ * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, checking?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, permissions?: PermissionMode[], models?: import('./models.mjs').MachineModel[] }[]}
  */
 export function agentsOf(harnesses, machine) {
   return harnesses.map((h) => {
@@ -67,6 +67,8 @@ export function agentsOf(harnesses, machine) {
       state,
       reason,
       ...(unsure ? { unsure: true } : {}),
+      // signed out as far as the Host knows yet, but still being checked: a new chat may yet start on it (shared/harnessStart.mjs)
+      ...(state === 'signin' && h.checking === true ? { checking: true } : {}),
       ...(Array.isArray(h.models) ? { models: machineModels(h.models) } : {}),
       // the logins the agent has on the machine (Claude Code today): which one it runs on, with its standing and usage
       ...(Array.isArray(h.logins) ? { logins: loginsOf(h.logins) } : {}),

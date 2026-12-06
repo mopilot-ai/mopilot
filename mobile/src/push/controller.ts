@@ -1,6 +1,6 @@
 // The phone's push controller: permission, token registration, mailbox drains and tap routing, driven by the runtime's snapshots.
 import type { MobileRuntime } from '../contracts';
-import { locateTarget, type Target } from './route';
+import { type DirectMomoPush, locateTarget, type Target } from './route';
 import type { PushPayload } from './payload';
 import type { TokenStatus } from './registration';
 import type { PermissionStep } from './permission';
@@ -55,6 +55,7 @@ interface Deps {
   showTest?(): Promise<void>;
   /** Subscribe to taps on a notification (also the one that launched the app). */
   taps(listener: (payload: PushPayload, reply?: string) => void): () => void;
+  directMomo?(payload: PushPayload, user: string): Promise<DirectMomoPush | null>;
   /** Subscribe to pushes that arrive while the app is on screen. */
   pushes(listener: (payload: PushPayload) => void): () => void;
   /** Subscribe to the app returning to the foreground. */
@@ -92,10 +93,13 @@ export function createPushController(d: Deps) {
   };
   let lastPair: string | null = null;
   let tapSerial = 0;
+  let targetUser: string | null = null;
   let offs: Array<() => void> = [];
   const wake = createWake(() => drain());
   const signedIn = () => !!d.runtime.snapshot().user;
   const livePairs = () => d.runtime.snapshot().pairs.map((p) => p.pairId);
+  const targetLive = (target: Target) =>
+    target.momo?.homeId ? directMomoEnrolled(d.runtime, target.pairId, target.momo.homeId) : livePairs().includes(target.pairId);
   let enabledUser: string | null = null;
   let prefsReady = false;
   /** The saved prefs were read (not replaced by defaults after a failed read): only then does the mirror write them. */
@@ -296,6 +300,14 @@ export function createPushController(d: Deps) {
     if (serial !== tapSerial) return;
     const s = d.runtime.snapshot();
     if (!s.user) return;
+    const user = s.user.id;
+    if (payload.kind === 'momoNeedsYou' && payload.sealedStamp) {
+      const direct = await d.directMomo?.(payload, user);
+      if (serial !== tapSerial || d.runtime.snapshot().user?.id !== user || !direct) return;
+      const target = { pairId: direct.pairId, momo: { homeId: direct.homeId, ...(payload.card ? { card: payload.card } : {}) } };
+      if (targetLive(target)) (targetUser = user), publish({ notice: null, target });
+      return; // A Host push never navigates to a desktop as a fallback.
+    }
     const target = await locateTarget(payload, {
       pairs: s.pairs.map((p) => p.pairId),
       chatIds: (pairId, found) => chatIds(pairId, serial, found),
@@ -303,7 +315,7 @@ export function createPushController(d: Deps) {
       current: () => serial === tapSerial && signedIn(),
     });
     // a typed reply becomes a draft in the chat it names; it is never sent from here
-    if (serial !== tapSerial) return;
+    if (serial !== tapSerial || d.runtime.snapshot().user?.id !== user) return;
     // the computer may have been unpaired while its chats were being read
     if (target && !livePairs().includes(target.pairId)) return;
     if (!target) {
@@ -318,6 +330,7 @@ export function createPushController(d: Deps) {
     // a second reply for the chat of a still-pending one goes after it
     const same = pending?.chatId !== undefined && pending.chatId === target.chatId && pending.pairId === target.pairId;
     const draft = [same ? pending.draft : undefined, reply && target.chatId ? reply : undefined].filter(Boolean).join('\n');
+    targetUser = user;
     publish({ notice: null, target: draft ? { ...target, draft } : target });
   }
   /** The Mac hands over a pair's title key as a sealed `push.titleKey` event on the channel; it is stored for the extension and the data-message task. */
@@ -359,7 +372,7 @@ export function createPushController(d: Deps) {
         .then(() => d.registration.sync())
         .catch(() => undefined);
     // a tap on a computer that has since been unpaired must not wait for it forever
-    if (ui.target && !live.has(ui.target.pairId)) publish({ target: null });
+    if (ui.target && (s.user?.id !== targetUser || !targetLive(ui.target))) publish({ target: null });
     if (!s.user && enabledUser) {
       // the session ended without push.signOut (expired, revoked): the relay may have dropped the token
       enabledUser = null;
@@ -414,6 +427,7 @@ export function createPushController(d: Deps) {
       );
     },
     stop() {
+      ++tapSerial;
       for (const off of offs) off();
       offs = [];
     },
@@ -480,3 +494,6 @@ export function createPushController(d: Deps) {
   };
 }
 export type PushController = ReturnType<typeof createPushController>;
+
+export const directMomoEnrolled = (runtime: MobileRuntime, pairId: string, homeId: string) =>
+  runtime.direct?.phones.records().some((r) => r.pairId === pairId && r.hostKey === homeId) === true;

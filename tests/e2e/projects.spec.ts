@@ -1,7 +1,7 @@
 // Projects live in userData/projects.json: they work without Codex, and Codex's own projects are imported.
 // e2e-covers: src/components/sidebar/projectGroups.ts src/components/sidebar/Sidebar.tsx src/components/sidebar/ProjectGroup.tsx
 // e2e-covers: src/store/projects.ts src/components/sidebar/homeTarget.ts src/components/sidebar/SidebarNav.tsx
-import { standaloneNewChat } from './fixtures/sidebar';
+import { standaloneNewChat, toggleActivityView } from './fixtures/sidebar';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -100,10 +100,9 @@ test.describe('Codex', () => {
     await expect(currentRow(page, 'imported')).toBeVisible();
     await expect(standaloneNewChat(page)).not.toHaveClass(/selected-soft/);
     // the activity view draws no project rows: there New chat is the home page's current entry, and back the row is
-    const activity = sidebar(page).getByRole('button', { name: 'View activity', exact: true });
-    await activity.click();
+    await toggleActivityView(page);
     await expect(standaloneNewChat(page)).toHaveClass(/selected-soft/);
-    await activity.click();
+    await toggleActivityView(page);
     await expect(currentRow(page, 'imported')).toBeVisible();
     await expect(standaloneNewChat(page)).not.toHaveClass(/selected-soft/);
     expect(JSON.parse(fs.readFileSync(projectsFile(harness), 'utf8')).codexImportedAt).toEqual(expect.any(Number));

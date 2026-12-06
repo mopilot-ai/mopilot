@@ -36,39 +36,14 @@
   opacity: 0.3;
   cursor: default;
 }
-/* Automatic effort: one quiet line under the bar, its name and a small switch, the meaning in its tooltip */
-.hp-effort-auto {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  min-height: 30px;
-  margin-top: 4px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  cursor: default;
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.hp-effort-auto:hover {
-  background: var(--row-hover);
-}
-.hp-effort-auto:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.hp-effort-auto .toggle {
-  width: 26px;
-  height: 16px;
-  border-radius: 8px;
-}
-.hp-effort-auto .toggle-knob {
-  width: 12px;
-  height: 12px;
-}
-.hp-effort-auto .toggle.on .toggle-knob {
-  transform: translateX(10px);
+/* under Auto (the bar's first stop), the level the model resolves to: a larger accent dot, so the bar still says where
+   the effort lands */
+.effort-dot.resolved {
+  top: 11px;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  background: var(--accent);
 }
 .hp-no-effort {
   font-size: var(--fs-small);

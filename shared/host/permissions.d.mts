@@ -1,6 +1,7 @@
 // Machine-owned permission choices, distinct from this Mac's new-chat preferences.
 import type { PermissionMode } from '../model/store';
-export type HostPermissionPick = { hostId: string; harness: string; value: PermissionMode };
+/** fromHost: copied from the mode the Host reported (a side chat's start), not picked by the user on this Mac */
+export type HostPermissionPick = { hostId: string; harness: string; value: PermissionMode; fromHost?: boolean };
 export const HOST_PERMISSIONS: PermissionMode[];
 export function permissionAnchorsOf(permissionModes: Record<string, string> | null | undefined): PermissionMode[];
 export function nativeModeOf(permissionModes: Record<string, string> | null | undefined, anchor: string): string;

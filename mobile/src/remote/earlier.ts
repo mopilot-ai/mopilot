@@ -7,9 +7,12 @@ import type { KeyedRow } from '../presentation/toolRuns';
 export const PAGE = 40;
 export const AHEAD_PAGE = 80;
 
+/** Live snapshots keep saved rows in history and native live items separately. Only saved rows establish pagination. */
+export const snapshotRows = (thread: Thread) => (thread.shape === 'rows' ? thread.items : thread.history);
+
 /** The id of the oldest row a thread holds, which is where the page before it starts; null when its rows carry none. */
 export function oldestId(thread: Thread): string | null {
-  const first = (thread.shape === 'rows' ? thread.items : thread.history)[0];
+  const first = snapshotRows(thread)[0];
   return str(first?.id);
 }
 
@@ -37,16 +40,15 @@ export const earlierRow = (r: Data): KeyedRow => {
 /**
  * After the chat was read again: of the rows the phone held (paged-back rows, then the old snapshot's), the ones that come before the
  * new snapshot's first row, which stay above it, so a read again that covers fewer rows than were on screen (the computer caps one at 200
- * blocks) does not throw away the rows the reader paged to. Null when the new snapshot does not start at a row that was held (the history
- * changed under it, or it reaches further back than the paged rows): nothing above it can be trusted.
+ * blocks) does not throw away the rows the reader paged to. Empty means the snapshot starts at the same oldest row,
+ * so the known history boundary still holds. Null means the oldest row cannot be placed.
  */
 export function keptAbove(held: readonly Data[], next: Thread): Data[] | null {
-  if (next.shape !== 'rows') return null;
-  const first = str(next.items[0]?.id);
+  const first = str(snapshotRows(next)[0]?.id);
   if (!first) return null;
   const at = held.findIndex((r) => str(r.id) === first);
   // what is kept must start at a row that can be named, which is where the page before it is asked from
-  return at > 0 && str(held[0]?.id) ? held.slice(0, at) : null;
+  return at >= 0 && str(held[0]?.id) ? held.slice(0, at) : null;
 }
 
 /** The rows of a page the phone does not hold yet: a row names itself by its id, and one that is held already (a page asked again, or a read again that moved it) is not added twice. */

@@ -84,3 +84,11 @@ test('long-history edges is a Claude chat of every odd shape the native text vie
   const mine = rows.filter((x: any) => x.role === 'user').map((x: any) => x.text as string);
   assert.ok(mine.includes(EDGE_USER) && /^https:\/\/\S+[\u4e00-\u9fff]/.test(EDGE_USER));
 });
+
+test('the seeded checkout chat has steps with something to open, as the saved rows of a real computer do', async () => {
+  const steps = (await rig().ops.read('dev-seed-login')).rows.filter((x: any) => x.role === 'step');
+  assert.deepEqual(
+    steps.map((x: any) => x.detail.split('\n')[0]),
+    ['Input (preview)', 'Result (preview)'],
+  );
+});

@@ -1,6 +1,7 @@
 // Sending messages and the turn and goal events main reports for them. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
 
 import { acceptSendReceipt, usedReceipt, type SendReceipt } from '../../shared/sendReceipt.mjs';
+import { autoModeOf } from '../../shared/autoRoute.mjs';
 import { userInput } from '../../shared/userInput.mjs';
 import type { UserInput } from '../protocol/v2/UserInput';
 import { codexApi } from '../harness/adapters/codexApi';
@@ -153,12 +154,9 @@ export async function sendMessage(
     unname = nameAtSend(id, text);
     // cannot reject: a write main didn't confirm reads main's copy again and resolves false
     if (opts.plan) void setSession(id, { plan: true });
-    // a new chat starts in the Auto mode new chats use; main reads it from this first message until the config arrives
-    const auto = s.prefs.autoRouteNewChats;
-    if (auto === 'harness' || auto === 'global') {
-      setChatConfig(id, { autoRoute: auto });
-      opts = { ...opts, autoMode: auto };
-    }
+    // a new chat starts in the Auto mode new chats use (saved before navigate in createChatThread); main reads it from this first message until the config arrives
+    const auto = autoModeOf({ autoRoute: s.prefs.autoRouteNewChats });
+    if (auto) opts = { ...opts, autoMode: auto };
   }
   // a chat started "with summary" sends the handoff block with its first message
   const carry = get().handoffCarry[id];

@@ -255,6 +255,8 @@ test('a follow-up waits for the running turn; a failing command is logged and th
 test('the menus and settings a phone reads or sets are answered', async () => {
   const { ops, logs } = rig();
   assert.deepEqual(await ops.harnesses(), HARNESSES);
+  // where its prefs start a new chat, as a fresh install's: Codex, following the last used (shared/harnessStart.mjs)
+  assert.deepEqual(ops.newChatStart(), { saved: 'codex', last: null, followLast: true, machines: {} });
   assert.equal(await ops.usable('codex'), true);
   assert.deepEqual(ops.projects(), [{ id: 'dev-repo', name: 'dev-repo' }]);
   // what the Mac starts on a schedule: soonest and later, one on a Host that fires while the Mac is away, one with no upcoming run

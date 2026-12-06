@@ -158,7 +158,7 @@ test('the account the agent runs on is in the panel, and opens the list; Manage 
     await click(chip());
     const account = $('button[aria-label="Account: me@work.com"]');
     assert.equal($('.hp-account-name').textContent, 'me@work.com');
-    assert.equal($('.hp-account-note').textContent, 'Subscription · 16% left');
+    assert.equal($('.hp-account-note').textContent, 'Subscription · 16% left (5h)');
     await click(account);
     assert.ok($('.hp-harnesses'), 'the list gave way to the panel');
     await click($$('.menu-item').find((x) => /Manage harnesses/.test(x.textContent ?? ''))!);
@@ -190,7 +190,7 @@ test('the first level: each agent with its mark, state, usage and account; usabl
     await openList();
     // the machine row's order (core agents first), usable before signed out; opencode, which the machine lacks and the user never runs, is not listed
     assert.deepEqual(titles(), ['Gemini', 'Grok', 'Claude Code Signed out', 'Codex Not installed']);
-    assert.equal(rowOf('Grok').querySelector('.menu-desc')!.textContent, 'me@work.com · 16% left');
+    assert.equal(rowOf('Grok').querySelector('.menu-desc')!.textContent, 'me@work.com · 16% left (5h)');
     assert.equal(rowOf('Gemini').querySelector('.menu-desc')!.textContent, 'Signed in on Box');
     assert.equal(rowOf('Claude Code').getAttribute('data-disabled'), 'true');
     assert.doesNotMatch(rowOf('Claude Code').textContent!, /Sign in on Box/, 'the badge and the button say it');
@@ -219,7 +219,7 @@ test('the models beside an agent carry their versions; the default is the model 
     );
     assert.equal($('[role=menuitemradio][aria-checked=true]').textContent, 'Opus 5.5Default');
     assert.equal($('[data-account=a] .acct-email').textContent, 'me@work.com');
-    assert.equal($('[data-account=a] .acct-status').textContent, 'Subscription · 16% left');
+    assert.equal($('[data-account=a] .acct-status').textContent, 'Subscription · 16% left (5h)');
     assert.deepEqual(
       $$('.hp-head').map((x) => x.textContent),
       ['‹ Harness', 'Account', 'Models'],
@@ -309,7 +309,7 @@ test('a signed-out, an expired and a limited login say so in the account list', 
     assert.equal($('.hp-head:not(.hp-back)').textContent, 'Accounts');
     assert.deepEqual(
       $$('[data-account] .acct-status').map((x) => x.textContent),
-      ['Subscription · 16% left', 'Subscription · Signed out', 'Subscription · Limited'],
+      ['Subscription · 16% left (5h)', 'Subscription · Signed out', 'Subscription · Limited'],
     );
     assert.match($$('[data-account] .acct-status')[1].className, /warn/);
   } finally {

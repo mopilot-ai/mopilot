@@ -3,6 +3,7 @@
 
 import { lazy, useEffect, useRef, useState } from 'react';
 import { missingHint } from '../../../../shared/host/agentReadiness.mjs';
+import { noticeFamily } from '../../../../shared/autoRoute.mjs';
 import { get as getState, setPrefs, useStore } from '../../../store/core';
 import { navigate } from '../../../store/panes';
 import { openLink } from '../../../session/open';
@@ -177,9 +178,9 @@ function SignedOutBanner() {
   const pool = useStore((s) => s.claudeAccounts);
   const chats = useStore((s) => s.claudeChats);
   const chatId = useStore(focusedChat);
-  // the chat's harness, or outside a chat the one new chats start on: a Codex or basic harness's chat runs on no
-  // Claude login, so Claude Code's lapsed one is not its banner (as Codex's is not a Claude chat's)
-  const family = useComposerFamily(chatId);
+  // the chat's harness, or outside a chat the one new chats start on (never Global Auto, which routes around lapsed logins)
+  const composer = useComposerFamily(chatId);
+  const family = useStore((s) => noticeFamily(chatId, composer, s));
   const out = family === 'claude' ? claudeSignedOut(st, pool, chats, chatId) : null;
   if (!out) return null;
   const recheck = () => {

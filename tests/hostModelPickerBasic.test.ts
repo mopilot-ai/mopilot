@@ -8,7 +8,7 @@ import { fakeNative } from './support/ports/native.ts';
 import { installNative } from '../src/lib/native.ts';
 import { agentsOf, modesOf } from '../shared/host/agentReadiness.mjs';
 import { basicMachineModel } from '../shared/host/basicEffort.mjs';
-import { accountLine } from '../src/lib/machinePicker.ts';
+import { accountLine } from '../src/harness/machinePicker.ts';
 
 const pick = { id: 'box', name: 'Box', path: '/remote' };
 let state: any = { newChatHost: pick, chatConfig: {} };

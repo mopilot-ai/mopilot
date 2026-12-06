@@ -12,6 +12,11 @@ import { WaitingCard } from './WaitingCard';
 import { RiskNote } from './RiskNote';
 import { splitApprovalRisk } from '../presentation/approvalRisk';
 import { typo } from '../typography';
+import { chatV2 } from '../ui/chatFlag';
+import { Enter } from './Motion';
+import { useContext } from 'react';
+import { ChatLinkContext } from '../chatLinks';
+import { Subsessions, SubsessionsContext } from '../ui/transcript/Subsessions';
 
 /** An answered approval: a check (or a cross for a refusal), where and how it was answered, and the command in mono (else the question). */
 export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?: string; by: 'phone' | 'mac' }) {
@@ -43,31 +48,48 @@ export function ResolvedApproval({ card, choice, by }: { card: CardData; choice?
   );
 }
 
-export function ChatCards({ cards }: { cards: ReturnType<typeof useCards> }) {
+/** `live`: the chat is read and on screen, so a card that joins now is new: the rebuilt chat screen lets it rise into place. Cards there as the chat opens do not move. */
+export function ChatCards({ cards, live = false }: { cards: ReturnType<typeof useCards>; live?: boolean }) {
+  const v2 = chatV2();
+  const subs = useContext(SubsessionsContext);
+  const openChat = useContext(ChatLinkContext);
   return (
     <>
       {cards.shown.map((card) => {
         const key = cardKey(card);
-        if (card.where === 'mac-only') return <WaitingCard key={key} card={card} />;
-        if (cards.isOpenPlan(card))
-          return cards.closedPlans.includes(key) ? <PlanReminder key={key} card={card} open={() => cards.openPlan(card)} /> : null;
-        const answered = key in cards.settled;
-        if (isApproval(card))
-          return answered ? (
-            <ResolvedApproval key={key} card={card} by={cards.receipts[key]?.by ?? 'mac'} choice={cards.receipts[key]?.choice} />
-          ) : (
-            <ApprovalCard key={key} card={card} answer={(choice) => cards.answerCard(card, choice)} comment={cards.comment} />
-          );
-        return (
-          <RequestCard
-            key={key}
-            card={card}
-            answered={answered}
-            receipt={cards.receipts[key]}
-            answer={(choice, values) => cards.answerCard(card, choice, values)}
-          />
+        const drawn = drawCard(cards, card, key);
+        return v2 && drawn ? (
+          // `hold`: a card never glides when earlier messages join above it, as the rows' own wrappers do not (#4734)
+          <Enter key={key} fade={live} rise hold>
+            {drawn}
+          </Enter>
+        ) : (
+          drawn
         );
       })}
+      {v2 && <Subsessions rows={subs} open={openChat} />}
     </>
+  );
+}
+
+function drawCard(cards: ReturnType<typeof useCards>, card: CardData, key: string) {
+  if (card.where === 'mac-only') return <WaitingCard key={key} card={card} />;
+  if (cards.isOpenPlan(card))
+    return cards.closedPlans.includes(key) ? <PlanReminder key={key} card={card} open={() => cards.openPlan(card)} /> : null;
+  const answered = key in cards.settled;
+  if (isApproval(card))
+    return answered ? (
+      <ResolvedApproval key={key} card={card} by={cards.receipts[key]?.by ?? 'mac'} choice={cards.receipts[key]?.choice} />
+    ) : (
+      <ApprovalCard key={key} card={card} answer={(choice) => cards.answerCard(card, choice)} comment={cards.comment} />
+    );
+  return (
+    <RequestCard
+      key={key}
+      card={card}
+      answered={answered}
+      receipt={cards.receipts[key]}
+      answer={(choice, values) => cards.answerCard(card, choice, values)}
+    />
   );
 }

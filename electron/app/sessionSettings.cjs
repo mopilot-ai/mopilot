@@ -46,12 +46,17 @@ function createSessionSettings({ live, prefs, usable = async () => true }) {
       const list = (await live.codex.modelList()).data;
       return list
         .filter((m) => !m.hidden)
-        .map((m) => ({ id: m.model, efforts: (m.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort) }));
+        .map((m) => ({
+          id: m.model,
+          ...(m.displayName ? { label: m.displayName } : {}),
+          efforts: (m.supportedReasoningEfforts ?? []).map((e) => e.reasoningEffort),
+        }));
     },
     async claude(id) {
       const info = live.claudeTurns.probeInfo(live.claudeTurns.accountOf(id));
       return claudeModels(info?.models ?? []).map((m) => ({
         id: m.id,
+        ...(m.label ? { label: m.label } : {}),
         efforts: m.efforts,
         fast: m.fast,
         more: m.more,
@@ -284,20 +289,27 @@ function createSessionSettings({ live, prefs, usable = async () => true }) {
      * @param {string} id
      * @param {string} [kind]
      * Older pinned versions listed under an alias's "More versions" are left out; an alias carries the model it resolves to.
-     * @returns {Promise<{ id: string, efforts: string[], resolved?: string }[]>}
+     * @returns {Promise<{ id: string, label?: string, efforts: string[], resolved?: string }[]>}
      */
     async catalogOf(id, kind = kindOf(id)) {
       const fam = familyOf(kind);
       if (models[fam])
         return (await models[fam](id))
           .filter((m) => !('more' in m && m.more))
-          .map((m) => ({ id: m.id, efforts: m.efforts, ...('resolved' in m && m.resolved ? { resolved: m.resolved } : {}) }));
+          .map((m) => ({
+            id: m.id,
+            ...('label' in m && m.label ? { label: m.label } : {}),
+            efforts: m.efforts,
+            ...('resolved' in m && m.resolved ? { resolved: m.resolved } : {}),
+          }));
       if (kind !== kindOf(id)) return [];
       const acp = state(id)?.acp;
       const levels = option(acp, 'thought_level');
       const efforts = levels ? selectValues(levels).map((v) => String(v.value)) : [];
       const choices = option(acp, 'model');
-      return choices ? selectValues(choices).map((v) => ({ id: String(v.value), efforts })) : [];
+      return choices
+        ? selectValues(choices).map((v) => ({ id: String(v.value), ...(v.name ? { label: String(v.name) } : {}), efforts }))
+        : [];
     },
     /** Whether a switch to this harness takes a model and effort; a basic agent keeps its own. */
     selectsModel(kind) {

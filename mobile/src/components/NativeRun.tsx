@@ -121,9 +121,11 @@ export function NativeRun({
             onLinkPress={(e) => {
               const { url, menu } = e.nativeEvent;
               const open = linkOpener(url, openChat);
+              if (!menu) return open?.();
+              // the press is answered: the message's own long press must not open a second menu over this one
+              nativeGate.answer();
               // a long press offers Open and Copy link, as a link in a reply still streaming does
-              if (menu) showLinkMenu(url, { open: t('message.openLink'), copy: t('message.copyLink'), cancel: t('message.cancel') }, open);
-              else open?.();
+              showLinkMenu(url, { open: t('message.openLink'), copy: t('message.copyLink'), cancel: t('message.cancel') }, open);
             }}
             onMenuAction={(e) => onEntry(e.nativeEvent.id, e.nativeEvent.text ?? '')}
             onMenuShown={nativeGate.answer}

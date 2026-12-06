@@ -76,12 +76,20 @@ test('the strip starts with Camera, then the newest photos; ticking shows the ca
   assert.equal(named(v.host, 'Attach 1 photo'), null, 'no capsule without a selection');
   await tap(tiles(v.host)[0]);
   assert.ok(named(v.host, 'Attach 1 photo'));
+  const badge = tiles(v.host)[0].querySelector('[testid="photo-selection"]');
+  assert.ok(badge, 'the selected photo has a visible badge on the tile, not just a footer count');
+  assert.deepEqual(
+    (({ backgroundColor, borderColor, zIndex }) => [backgroundColor, borderColor, zIndex])(JSON.parse(badge.getAttribute('data-style')!)),
+    ['#1a1a18', '#ffffff', 1],
+    'the badge contrasts with light and dark photos and is explicitly above the thumbnail',
+  );
   await tap(tiles(v.host)[2]);
   assert.equal(tiles(v.host)[0].getAttribute('aria-selected'), 'true');
   assert.equal(tiles(v.host)[1].getAttribute('aria-selected'), 'false');
   // ticking again unticks, and the capsule goes with the last tick
   await tap(tiles(v.host)[0]);
   await tap(tiles(v.host)[2]);
+  assert.equal(v.host.querySelector('[testid="photo-selection"]'), null);
   assert.equal(named(v.host, 'Attach 1 photo'), null);
   await tap(tiles(v.host)[0]);
   await tap(tiles(v.host)[1]);

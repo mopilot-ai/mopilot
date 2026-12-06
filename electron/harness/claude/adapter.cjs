@@ -16,6 +16,8 @@ const os = require('node:os');
 const { liveControls } = require('../../../shared/claudeSettings.mjs');
 const { claudeTurnSettings } = require('./turnSettings.cjs');
 const { startClaudeTurn, keepTurnSelection, claudeTurnInput } = require('./turnStart.cjs');
+const { sessionGone, sessionFolder, beforeFirstSend, markStarted } = require('./forgottenSession.cjs');
+const { freshSessions, registerSession } = require('./freshSessions.cjs');
 const {
   reconcilePermission,
   retireNativeSettings,
@@ -26,10 +28,10 @@ const {
 } = require('./permissions.cjs');
 const { autoTitle, isFirstOutput } = require('./title.cjs');
 const { FirstOutputGate } = require('../firstOutputGate.cjs');
-const { setClaudeOwn, claudePreflight, applyClaudeSwitch } = require('./own.cjs');
+const { setClaudeOwn, claudePreflight, applyClaudeSwitch, claudePlanLogin } = require('./own.cjs');
 const { goalNotice } = require('../../../shared/goalNotice.mjs');
 const { FAST_BLOCKED_TEXT } = require('../../../shared/caps.mjs');
-const { decideClaudeSwitch, claudeLoginFor, LIMIT_HOLD_MS } = require('../../identity/contract/switch.cjs');
+const { decideClaudeSwitch, claudeLoginFor, autoPlanLogin, LIMIT_HOLD_MS } = require('../../identity/contract/switch.cjs');
 const { LoginMarks } = require('../../identity/contract/loginMarks.cjs');
 const { fileMarksStore } = require('../../identity/contract/accountDirs.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
@@ -90,10 +92,13 @@ class ClaudeAdapter {
    * @param [o.keepSelection] (chatId, picked) => void: save the model and effort the chat has none of yet into meta.config
    * @param [o.pinnedModel] (chatId) => the model main runs the chat on whatever a window pushes (a MoMo chat's brain), or null
    * @param [o.pinnedEffort] (chatId) => the effort pinned with that model, or null
-   * @param [o.limitHit] (chatId) => void: the chat ran out of usage with no login to move to (session/limitContinue.cjs)
+   * @param [o.limitHit] (chatId, info) => void: the parent turn hit its limit with no login to move to (session/limitContinue.cjs)
    * @param o.notifyLimit (chatId, reason) => void: the system notification when a limit or lapsed login stops a chat nobody is watching
    * @param [o.resumeMs] how long after a login switch the chat continues
    * @param [o.home] the folder a chat without one runs in
+   * @param [o.workspaceOf] (chatId) => the folder the chat always runs in (a bot's home, MoMo's workspace), or null
+   * @param [o.handoffOf] (chatId, key) => the switch record of the chat's current segment when `key` is it, or null
+   * @param [o.freshFile] where the sessions no message has started are kept between runs (freshSessions.cjs)
    * @param [o.now] () => ms
    * @param [o.graceMs] how long a result waits for a window to say the chat is handing over to another login
    * @param [o.wakeGraceMs] how long an idle waiting goal waits for a wake-up turn after its last background task ends
@@ -143,6 +148,8 @@ class ClaudeAdapter {
     this.served = o.served ?? (() => undefined);
     this.resumeMs = o.resumeMs ?? 800;
     this.home = o.home ?? os.homedir();
+    this.workspaceOf = o.workspaceOf ?? (() => null);
+    this.handoffOf = o.handoffOf ?? (() => null);
     this.clock = o.now ?? (() => clock.now());
     this.graceMs = o.graceMs ?? HANDOVER_GRACE_MS;
     this.wakeGraceMs = o.wakeGraceMs ?? WAKE_GRACE_MS;
@@ -151,7 +158,8 @@ class ClaudeAdapter {
     /** native key -> turn starts in flight (the session isn't live until the first is sent) */
     this.startingTurns = new Map();
     /** key -> {cwd, ephemeral, forkFrom, fresh}: sessions a window created and named to us (not yet sent to) */
-    this.sessions = new Map();
+    this.fresh = freshSessions(o.freshFile);
+    this.sessions = this.fresh.restore();
     /** Chats with a title helper in flight; follow-ups must never start a second helper. */
     this.titling = new Set();
     /** key -> its title helper, held until the session's first turn shows output */
@@ -176,7 +184,7 @@ class ClaudeAdapter {
     this.handover = new Set();
     /** login -> { limitedUntil, expired, left }: what main has seen of each login (identity/contract/switch.cjs) */
     /** the switch policy (identity/contract/switch.cjs) the pieces of this folder that move a chat read */
-    this.policy = { decideClaudeSwitch, claudeLoginFor };
+    this.policy = { decideClaudeSwitch, claudeLoginFor, autoPlanLogin };
     this.marks = new LoginMarks(o.marksFile ? fileMarksStore(o.marksFile) : undefined);
     // a login signed in again is a place a chat that runs out can move to again
     this.api.onLoginWorks?.((account) => this.marks.works(account));
@@ -196,14 +204,7 @@ class ClaudeAdapter {
   /* -- what windows tell us ------------------------------------------ */
   /** A session a window just created (a new chat, a side chat, a later segment): its first message starts it, not resumes it. */
   registerSession(key, info = {}) {
-    if (typeof key !== 'string' || !key) return false;
-    this.sessions.set(key, {
-      cwd: typeof info.cwd === 'string' && info.cwd ? info.cwd : null,
-      ephemeral: !!info.ephemeral,
-      forkFrom: typeof info.forkFrom === 'string' && info.forkFrom ? info.forkFrom : null,
-      fresh: info.resume !== true,
-    });
-    return true;
+    return registerSession(this, key, info);
   }
 
   /** A session no message has started yet (it has no transcript). */
@@ -211,18 +212,14 @@ class ClaudeAdapter {
     return !!this.sessions.get(key)?.fresh;
   }
 
-  /**
-   * The chat's session is gone: no message started it in this run (it is not registered fresh), no CLI holds it and no
-   * transcript is on disk, so a resume would fail with "No conversation found" (#2502).
-   */
+  /** Whether the chat's session is gone, so a resume would fail with "No conversation found" (forgottenSession.cjs, #2502). */
   async sessionGone(ref) {
-    if (this.isFresh(ref.key) || this.api.isLive(ref.key)) return false;
-    return !(await this.api.hasTranscript(ref.id));
+    return sessionGone(this, ref);
   }
 
-  /** The folder a session runs in: the one it was created with, else the one its transcript names (read async). */
+  /** The folder a session runs in: its own, its transcript's, else its chat's (forgottenSession.cjs). */
   async cwdOf(ref) {
-    return this.sessions.get(ref.key)?.cwd || (await this.api.sessionCwd(ref.id)) || null;
+    return sessionFolder(this, ref);
   }
 
   /** What the chat itself picked (its model and effort, the login it runs on); null clears, a field left out stays (claudeOwn.cjs). */
@@ -236,9 +233,9 @@ class ClaudeAdapter {
     else this.handover.delete(chatId);
   }
 
-  /** The login a chat runs on: its pick, kept within its billing lane (identity/contract/switch.cjs claudeLoginFor). */
+  /** The login a chat runs on: an Auto chat's subscription login (own.cjs claudePlanLogin), else its pick, kept within its billing lane (claudeLoginFor). */
   accountOf(chatId) {
-    return claudeLoginFor(this.pickOf(chatId), this.api.accounts(), this.marks, this.clock(), false);
+    return claudePlanLogin(this, chatId) ?? claudeLoginFor(this.pickOf(chatId), this.api.accounts(), this.marks, this.clock(), false);
   }
 
   /** The login a chat picked or moved to: what its file keeps (main's moves and the user's picks), else what a window pushed (#2538). */
@@ -289,7 +286,7 @@ class ClaudeAdapter {
     this.lastTurn.set(chatId, `ct-${clientId}`);
     if (opts.goalRestart && this.awaitingGoalSet(chatId, key)) this.goalRestarts.get(chatId).started = true;
     this.discardStaleContinuation(chatId);
-    const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account };
+    const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account, plan: st.plan };
     this.state.patch(chatId, { modality: 'image' }); // Claude models take images: computer use answers with screenshots
     this.emit(
       {
@@ -318,6 +315,7 @@ class ClaudeAdapter {
         await this.api.control(key, method, arg);
         if (!current() || !ownsNative(this, key)) throw new Error('The Claude Code session changed while its settings were updated.');
       }
+      item = await beforeFirstSend(this, chatId, ref, item); // a session no message started is started fresh, not resumed
       // the session's own folder even with its CLI running: send() may still replace that CLI (another account, billing,
       // a write from another app, read-only), and the new one resumes there; only an unknown one waits for its transcript
       const cwd = this.sessions.get(key)?.cwd || (await this.api.sessionCwd(ref.id)) || this.home;
@@ -346,7 +344,7 @@ class ClaudeAdapter {
       // Acceptance belongs to the original process even if it retired before its receipt; never replay that input.
       if (!current() || !ownsNative(this, key)) return { started: true, turnId: `ct-${clientId}`, itemId: clientId };
       this.live.set(key, reportedSettings(this, key, want, reportVersion));
-      if (this.sessions.has(key)) this.sessions.set(key, { ...sess, fresh: false, forkFrom: null });
+      markStarted(this, key, sess);
       this.emit({ kind: 'turnStarted', key, chatId, clientId, text, want, elsewhere: Array.isArray(elsewhere) ? elsewhere : [] }, to);
       return { started: true, turnId: `ct-${clientId}`, itemId: clientId };
     } catch (e) {
@@ -435,7 +433,7 @@ class ClaudeAdapter {
     const chatId = this.chatOf(e.key);
     if (isFirstOutput(e)) this.firstOutput.open(e.key);
     // `login` false: the process ran on a key or MoPilot credits, so what it says is not about the login; `account`: its login
-    if (e.kind === 'message') return this.onMessage(chatId, e.key, e.msg || {}, { login: e.login !== false, account: e.account });
+    if (e.kind === 'message') return this.onMessage(chatId, e.key, e.msg || {}, { ...e, login: e.login !== false });
     if (e.kind === 'tasks') return onClaudeTasks(this, chatId, e.key);
     if (e.kind === 'closed' || e.kind === 'error') {
       this.live.delete(e.key);
@@ -460,10 +458,10 @@ class ClaudeAdapter {
     const account = scope.account ?? this.live.get(key)?.account ?? this.accountOf(chatId);
     if (m.type === 'rate_limit_event') {
       this.marks.usage(scope, account, m.rate_limit_info, this.clock());
-      if (m.rate_limit_info?.status === 'rejected') this.limited(chatId, key, account, 'limit', scope);
+      if (!m.parent_tool_use_id && m.rate_limit_info?.status === 'rejected') this.limited(chatId, key, account, 'limit', scope);
       return;
     }
-    if (m.type === 'assistant' && m.error === 'rate_limit') this.limited(chatId, key, account, 'limit', scope);
+    if (m.type === 'assistant' && m.error === 'rate_limit' && !m.parent_tool_use_id) this.limited(chatId, key, account, 'limit', scope);
     // the login lapsed or is refused for its organization: an assistant message says so while `auth status` still says "logged in"
     if (m.type === 'assistant' && claudeAuthFailed(m)) {
       this.marks.expired(scope, account);
@@ -533,7 +531,7 @@ class ClaudeAdapter {
       recent: this.recent.get(chatId) ?? [],
       ephemeral: !!this.sessions.get(key)?.ephemeral,
       // a key ran out, not the login: another login is no way out either
-      keyMode: !scope.login || !!this.api.keyMode?.(),
+      keyMode: !scope.login || (!!this.api.keyMode?.() && !scope.plan),
       goal,
     });
     this.recent.set(chatId, d.recent);
@@ -550,7 +548,7 @@ class ClaudeAdapter {
    */
   unresolved(chatId, key, reason) {
     this.stuck.add(chatId);
-    if (reason === 'limit') this.limitHit(chatId);
+    if (reason === 'limit') this.limitHit(chatId, { noAccountFallback: true });
     // only an app window on screen can offer the other harness: hidden ones (Quick Chat's) count as none
     if (this.emit({ kind: 'limitUnresolved', key, chatId, reason }, 'shown')) return;
     const goal = this.goal(chatId);

@@ -83,6 +83,21 @@ function turnSource(c, chatId, source) {
 }
 
 /**
+ * An ACP harness's work after its prompt answered (harness/acp/lateWork.cjs, events marked `late`): no turn of the controller's,
+ * but the chat works on, so the session shows it (`lateWork`) from the chat's current segment until that late turn's own end,
+ * which may come from a segment a switch left. Any other event this is given changes nothing.
+ * @param {ChatController} c
+ * @returns {undefined}
+ */
+function lateWork(c, chatId, e) {
+  if (!e.late) return;
+  const source = { kind: 'acp', key: e.key };
+  if (e.kind === 'turnStart' && turnSource(c, chatId, source)) c.state.patch(chatId, { lateWork: { source, turnId: e.turnId } });
+  const cur = c.state.get(chatId).lateWork;
+  if (e.kind === 'turnEnd' && cur?.turnId === e.turnId && cur.source.key === e.key) c.state.patch(chatId, { lateWork: null });
+}
+
+/**
  * The controller's beforeStart (Global Auto) for a message about to start (never a maintenance one, which the controller
  * leaves out): it may record a pending switch, and its failure leaves the chat where it is.
  * @param {any} ctrl the ChatController
@@ -96,4 +111,4 @@ async function beforeStart(ctrl, chatId, item, stale) {
   );
 }
 
-module.exports = { settleSwitch, turnSource, beforeStart };
+module.exports = { settleSwitch, turnSource, lateWork, beforeStart };

@@ -30,7 +30,7 @@ import {
   loginRows,
   machineChoices,
   type MachineChoice,
-} from '../../lib/machinePicker';
+} from '../../harness/machinePicker';
 import { dropMachineSwitch, switchMachineChat } from '../../store/machineChatSwitch';
 import { setSession, useSessionField } from '../../store/session/useSession';
 import { Popover, useAnchor } from '../ui/Popover';
@@ -86,12 +86,9 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
   // a chat on a machine can move to any other agent there: the Host holds the choice until the next message (D13). Ready ones first.
   // the agent the chat is on (or a new chat wants) is listed even when the machine lacks it, with its fix
   const wanted = threadId ? harness : (draft?.want ?? '');
-  // the harnesses This Mac's picker lists (its added agents) are listed here too, with their fix when the machine lacks them
-  const basics = useStore((s) => s.basicHarnesses);
-  const own = (basics ?? []).filter((b) => b.state === 'admitted').map((b) => ({ id: b.id, label: b.label }));
-  // a missing agent is listed only when the chat wants it or the person runs it on This Mac, each with its Install when the Host can
-  // install it; every other agent the Host could install is offered in Settings > My machines > Install an agent, not in this menu
-  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null, own).sort(
+  // a missing agent is listed only when it is Claude Code or Codex or the chat wants it, with its Install when the Host can install
+  // it; every other agent the Host could install (one added on This Mac included) is offered in Settings > My machines > Install an agent
+  const agents = shownWithWanted(machine?.agents ?? [], wanted ? { id: wanted, label: agentLabel(wanted) } : null).sort(
     (x, y) => Number(y.state === 'ready') - Number(x.state === 'ready'),
   );
   const agent = machine?.agents.find((a) => a.id === harness);

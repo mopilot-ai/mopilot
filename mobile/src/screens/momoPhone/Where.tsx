@@ -134,6 +134,7 @@ export function FirstRun({
   const fr = firstRun(view);
   const picked = chosen ?? fr.chosen;
   const name = fr.rows.find((r) => r.id === picked)?.name;
+  if (view.own) return <Body>{say('doThisOnYourMac')}</Body>;
   return (
     <View>
       <Title>{say('whereShouldMomoLive')}</Title>

@@ -255,7 +255,7 @@ export function Pairing({
     );
   return stage === 'steps' ? (
     <SheetFrame title="" onClose={back} back>
-      <AddComputerSteps account={account} host={host} lookForMac={() => setStage('scan')} done={back} />
+      <AddComputerSteps account={account} host={host} direct={runtime.direct} lookForMac={() => setStage('scan')} done={back} />
     </SheetFrame>
   ) : (
     <SheetFrame title="Add a computer" onClose={back}>

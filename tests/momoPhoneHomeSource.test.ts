@@ -1,4 +1,4 @@
-// When the phone reads its own home: only when no Mac answers, for an account a Mac once allowed, and with a Host of its own to look at.
+// MoMo uses its enrolled home regardless of desktop presence, with the legacy fallback for an unknown home.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -16,4 +16,12 @@ test('the phone reads its own home only when no Mac answers, the account was all
   // an account no Mac ever allowed, or a phone with no Host of its own, has no home to read
   assert.equal(phoneHomeNow({ ...base, invited: false }), false);
   assert.equal(phoneHomeNow({ ...base, hosts: 0 }), false);
+});
+
+test('the confirmed home stays direct with the desktop online, but an explicit revoke wins', () => {
+  const direct = { macAllowed: true, macSilent: false, invited: true, hosts: 1, homeEnrolled: true };
+  assert.equal(phoneHomeNow(direct), true);
+  assert.equal(phoneHomeNow({ ...direct, macAllowed: false }), true, 'a desktop without MoMo home support is not a revoke');
+  assert.equal(phoneHomeNow({ ...direct, revoked: true }), false);
+  assert.equal(phoneHomeNow({ ...direct, invited: false }), false);
 });

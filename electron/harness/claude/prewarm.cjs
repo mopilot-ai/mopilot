@@ -5,6 +5,7 @@
 const crypto = require('node:crypto');
 const { withTimeout } = require('../../platform/timeout.cjs');
 const { emptySnapshot, withClaudeBreakdown } = require('../../../shared/contextSnapshot.mjs');
+const { noteAutoTurn } = require('./own.cjs');
 
 /** A chat with no pick of its own yet: the defaults and the login a new chat runs on. */
 const NEW_CHAT = 'claude:new-chat';
@@ -13,9 +14,9 @@ const CONTEXT_MS = 15_000;
 
 /**
  * @param {object} o
- * @param {Pick<InstanceType<typeof import('./adapter.cjs').ClaudeAdapter>, 'settings' | 'live'>} o.adapter
+ * @param {Pick<InstanceType<typeof import('./adapter.cjs').ClaudeAdapter>, 'settings' | 'live'> & { prefs?: () => any }} o.adapter
  * @param {{ prewarm: (key: string, opts: object) => Promise<void>, prewarmTaken: (key: string) => unknown,
- *           prewarmDrop: (key: string) => Promise<unknown>, billingSig: () => string, nativeChromeFor: (account: string) => boolean,
+ *           prewarmDrop: (key: string) => Promise<unknown>, billingSig: (plan?: boolean) => string, nativeChromeFor: (account: string) => boolean,
  *           artifactsOf: (key: string | null) => { on: boolean }, isLive: (key: string) => boolean,
  *           gatewayDenials?: () => object[],
  *           turnApi: { control: (key: string, method: string, arg?: any) => Promise<unknown> } }} o.api
@@ -23,7 +24,11 @@ const CONTEXT_MS = 15_000;
  * @returns {import('../../session/contract/prewarm.cjs').PrewarmHook}
  */
 function claudePrewarm({ adapter, api }) {
-  const settingsNow = () => adapter.settings(NEW_CHAT, {});
+  const settingsNow = () => {
+    // a new chat starts in the Auto mode new chats use, so its first send runs on the billing that mode gives (own.cjs)
+    noteAutoTurn(adapter, NEW_CHAT, { autoMode: adapter.prefs?.()?.autoRouteNewChats });
+    return adapter.settings(NEW_CHAT, {});
+  };
   return {
     /** A CLI runs in its chat's folder on its login and billing, with its model, effort, permission and binary. */
     key(spec) {
@@ -36,7 +41,7 @@ function claudePrewarm({ adapter, api }) {
       return JSON.stringify([
         spec.cwd,
         st.account,
-        api.billingSig(),
+        api.billingSig(!!st.plan),
         chrome,
         // and whether it has the Artifact tool (CLAUDE_CODE_ARTIFACT, electron/harness/claude/artifacts.cjs)
         api.artifactsOf(null).on,
@@ -53,7 +58,7 @@ function claudePrewarm({ adapter, api }) {
       const id = crypto.randomUUID();
       const key = `claude:${id}`;
       const st = settingsNow();
-      const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account };
+      const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account, plan: st.plan };
       // what ClaudeAdapter.beginTurn and ChatController.claudeDeliver would hand send() for this chat's first message
       await api.prewarm(key, {
         bin: st.prefs.claudeBin,

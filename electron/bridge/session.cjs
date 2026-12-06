@@ -23,6 +23,8 @@ module.exports = {
   release: invoke('session:release', 1),
   acpNew: invoke('session:acpNew', 2),
   acpCancel: invoke('session:acpCancel', 2),
+  acpTasks: invoke('session:acpTasks', 1),
+  acpStopTask: invoke('session:acpStopTask', 3),
   caps: invoke('session:caps', 2),
   onCapsChanged: on('session:capsChanged'),
   /** what a new chat on one harness gets once its session opens (its Settings page's "What works in MoPilot") */

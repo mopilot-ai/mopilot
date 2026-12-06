@@ -78,7 +78,7 @@ function liveFor(o: any = {}) {
       }),
     },
   };
-  const orchestrator = { o: { usable: async () => true, kinds: o.kinds, quota: o.quota } };
+  const orchestrator = { o: { usable: async () => true, kinds: o.kinds, quota: o.quota, lapsed: o.lapsed } };
   return { live, controller, calls, states, records, orchestrator };
 }
 
@@ -94,18 +94,23 @@ test('the wiring routes turns after the guards already there and learns from eac
     router: async () => ({ route: async () => decision }),
     table: { benchmarks: [], idf: {}, centroids: {}, results: {} },
   });
-  const item: any = { text: 'Design the module boundaries', opts: {} };
+  const item: any = { id: 'i1', text: 'Design the module boundaries', opts: {} };
   await w.controller.beforeDispatch({ chatId: 'a', kind: 'turn', item });
   assert.deepEqual(w.calls, ['earlier guard']);
   assert.equal(item.opts.model, 'gpt-5.5');
   assert.equal(item.opts.effort, 'high');
+  await w.controller.onDispatchResult({ chatId: 'a', kind: 'turn', item, result: { started: true, turnId: 'turn-1' } });
+  assert.equal(w.records.get('a').meta.autoRoutes['turn-1'].harness, 'codex');
+  assert.equal(w.records.get('a').meta.autoRoutes['turn-1'].model, 'gpt-5.5');
+  assert.equal(w.records.get('a').meta.autoRoutes['turn-1'].effort, 'high');
+  assert.deepEqual(changed, ['a']);
   w.controller.onFinished({ chatId: 'a', text: 'done', completed: true });
   assert.deepEqual(w.calls, ['earlier guard', 'earlier finish']);
   assert.equal(typeof service.forget, 'function');
   // a failure inside Auto is noted, never the turn's
   await w.controller.beforeDispatch({ chatId: 'broken', kind: 'turn', item: { text: 'x', opts: {} } });
   await w.controller.beforeStart({ chatId: 'broken', item: { text: 'x', opts: {} } });
-  assert.deepEqual(changed, []);
+  assert.deepEqual(changed, ['a']);
 });
 
 test('Global Auto’s step runs after a beforeStart already there, scoring the harnesses the orchestrator offers', async () => {
@@ -137,6 +142,27 @@ test('Global Auto’s step runs after a beforeStart already there, scoring the h
   const item: any = { text: 'hello', opts: {} };
   await plain.controller.beforeDispatch({ chatId: 'a', kind: 'turn', item });
   assert.ok(plain.states.a.autoRoute);
+  // a harness whose sign-in lapsed can't take the turn, though its usage is not known (not "limited")
+  const lapsed = liveFor({
+    config: { autoRoute: 'global' },
+    kinds: () => ['codex', 'claude'],
+    quota: () => null,
+    lapsed: (k: string) => k === 'codex',
+  });
+  installAutoRoute(lapsed.live, { orchestrator: lapsed.orchestrator, prefs: () => ({}), changed: () => {}, router: async () => null });
+  await lapsed.controller.beforeStart({ chatId: 'a', item: { text: 'Fix the failing pytest', opts: {} } });
+  assert.equal(lapsed.states.a.autoRoute.harness, 'claude');
+  assert.match(lapsed.states.a.autoRoute.reason, /codex can’t take this turn now/);
+  // MoPilot credits it runs on with no balance left
+  const broke = liveFor({
+    config: { autoRoute: 'global' },
+    kinds: () => ['codex', 'claude'],
+    quota: (k: string) => (k === 'codex' ? { limited: true, payPerUse: 'credits', fraction: null, units: null } : null),
+  });
+  installAutoRoute(broke.live, { orchestrator: broke.orchestrator, prefs: () => ({}), changed: () => {}, router: async () => null });
+  await broke.controller.beforeStart({ chatId: 'a', item: { text: 'Fix the failing pytest', opts: {} } });
+  assert.equal(broke.states.a.autoRoute.harness, 'claude');
+  assert.match(broke.states.a.autoRoute.reason, /codex can’t take this turn now \(not available, signed out, or out of usage or credits\)/);
 });
 
 test('the router loads once, and is null where it can’t run', async () => {

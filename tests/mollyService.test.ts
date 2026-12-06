@@ -251,6 +251,29 @@ test('memory forgets a line, restores one removed by hand, and undoes a forget',
   fs.rmSync(w.root, { recursive: true, force: true });
 });
 
+test("a bot chat's own folder is its bot's home; a request chat, a chat of a gone bot or any other chat has none", async () => {
+  const w = world();
+  const bot = w.service.createBot({ name: 'Molly' });
+  const home = path.join(w.root, bot.slug);
+  const { chatId } = await w.service.openChat(bot.id, 'home');
+  const side = await w.service.openChat(bot.id, 'side');
+  assert.equal(w.service.workspaceOf(chatId), home);
+  assert.equal(w.service.workspaceOf(side.chatId), home);
+  // a deleted home is put back before a session starts in it
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.equal(w.service.workspaceOf(chatId), home);
+  assert.ok(fs.existsSync(path.join(home, 'SOUL.md')));
+  // a request chat works in a folder of its own that only its session knows
+  w.chats.patchMeta('ask-1', { bot: bot.id, botRole: 'ask' });
+  assert.equal(w.service.workspaceOf('ask-1'), null);
+  w.chats.patchMeta('plain', { title: 'x' });
+  assert.equal(w.service.workspaceOf('plain'), null);
+  assert.equal(w.service.workspaceOf('missing'), null);
+  w.service.removeBot(bot.id);
+  assert.equal(w.service.workspaceOf(chatId), null);
+  fs.rmSync(w.root, { recursive: true, force: true });
+});
+
 test('SOUL.md is written, and the page view carries what a bot keeps', () => {
   const w = world();
   const bot = w.service.createBot({ name: 'Molly', purpose: 'Find bugs' });

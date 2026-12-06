@@ -34,8 +34,8 @@ const { CodexExpiredBanner } = await import('../src/components/harness/codex/Exp
 const codex = (p: any) => ({ id: 'x', email: 'x@x.com', kind: 'chatgpt', status: 'ok', chats: 0, isDefault: false, ...p });
 const accounts = (p: any) => store.set({ accounts: { ...store.get().accounts, ...p } });
 /** The banner's text where it shows, or null. */
-async function banner(route: any, families: Record<string, string> = {}, newChats = 'codex') {
-  store.set({ route });
+async function banner(route: any, families: Record<string, string> = {}, newChats = 'codex', extra: Record<string, any> = {}) {
+  store.set({ route, prefs: {}, chatConfig: {}, ...extra });
   family = (id) => (id ? families[id] : newChats);
   const r = await mount(h(CodexExpiredBanner));
   const t = r.host.querySelector('.acct-banner')?.textContent ?? null;
@@ -46,7 +46,7 @@ async function banner(route: any, families: Record<string, string> = {}, newChat
 beforeEach(() => {
   calls.length = 0;
   family = () => 'codex';
-  store.set({ accounts: { accounts: [], active: null }, route: { name: 'home' } });
+  store.set({ accounts: { accounts: [], active: null }, route: { name: 'home' }, prefs: {}, chatConfig: {} });
 });
 
 test('names Codex and the login, and signs it in again', async () => {
@@ -93,4 +93,12 @@ test("shows only where Codex's login is in play, never in a Claude Code chat", a
   assert.match((await banner({ name: 'home' }, families))!, /^Your Codex sign-in for a@x\.com has expired\./);
   // a Codex chat warns whatever new chats start on
   assert.match((await banner({ name: 'thread', id: 'x1' }, families, 'claude'))!, /Codex sign-in for a@x\.com has expired/);
+  // Global Auto owns no single harness and skips lapsed logins, so the banner stays quiet on home and in chats
+  assert.equal(await banner({ name: 'home' }, families, 'codex', { prefs: { autoRouteNewChats: 'global' } }), null);
+  assert.equal(await banner({ name: 'thread', id: 'x1' }, families, 'codex', { chatConfig: { x1: { autoRoute: 'global' } } }), null);
+  // Harness Auto keeps the chat on Codex, so the banner still warns
+  assert.match(
+    (await banner({ name: 'thread', id: 'x1' }, families, 'codex', { chatConfig: { x1: { autoRoute: 'harness' } } }))!,
+    /Codex sign-in for a@x\.com has expired/,
+  );
 });

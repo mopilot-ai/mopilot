@@ -1,12 +1,15 @@
 // The phone's direct sessions with its Hosts (#2709, P3 and X3): which machines it holds an enrollment with, one live session each (opened on
 // demand, closed when the app goes to the background, the Host leaves the relay or the enrollment is revoked), the cards each Host waits
 // on, and an answer sent once per tap. Pure: the relay lane, the vault, the Mac channel and the card store are injected.
-import { createPhoneHost, mintKey, REPLACED } from './phoneHost.mjs';
-import { enrollDirect, DirectEnrollError } from './phoneDirectEnroll.mjs';
+import { createPhoneHost, mintKey, REPLACED, systemClock } from './phoneHost.mjs';
+import { enrollDirect, DirectEnrollError, phoneHostRecord } from './phoneDirectEnroll.mjs';
+import { createStandaloneEnrollment } from './phoneStandaloneEnrollment.mjs';
 import { fromBase64 } from './envelope.mjs';
 import { closedOf } from '../host/approvals.mjs';
 import { agentsOf } from '../host/agentReadiness.mjs';
 import { shownAgents } from '../host/machineLine.mjs';
+
+export { systemClock };
 
 /** How long a Host's report of its agents is used before it is asked again. */
 export const AGENTS_MS = 60_000;
@@ -24,26 +27,9 @@ export const HEAL_RETRY_MS = 600_000;
  */
 
 /**
- * The clock `watch` ticks on: the system's. A timer a Node process hands back is let go so a watch nobody stopped does not hold a test open;
- * the phone's own timers are numbers, with nothing to let go.
- * @param {(fn: () => void, ms: number) => any} [every]
- */
-export function systemClock(every = (fn, ms) => setInterval(fn, ms)) {
-  return {
-    setInterval: (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
-      const id = every(fn, ms);
-      if (typeof id?.unref === 'function') id.unref();
-      return id;
-    },
-    clearInterval: (/** @type {any} */ id) => clearInterval(id),
-    now: () => Date.now(),
-  };
-}
-
-/**
  * @param {object} o
  * @param {import('./crypto.mjs').Primitives} o.prim
- * @param {{ getHosts: () => Promise<Record<string, any>>, putHost: (id: string, r: object) => Promise<unknown>, removeHost: (id: string) => Promise<boolean>, getIdentity: () => Promise<{ ed: { pk: Uint8Array, sk: Uint8Array } }> }} o.vault
+ * @param {{ getHosts: () => Promise<Record<string, any>>, putHost: (id: string, r: object, deviceId?: string, expectedHostId?: string | null) => Promise<unknown>, removeHost: (id: string, expectedHostId?: string) => Promise<boolean>, getIdentity: () => Promise<{ phoneId?: string, ed: { pk: Uint8Array, sk: Uint8Array } }> }} o.vault
  * @param {() => { connect: () => Promise<unknown>, request: (m: any) => Promise<unknown>, send: (f: any) => Promise<unknown>, close: () => void, connected: () => boolean }} o.lane the phone's Host lane on the relay, made once and kept (its frames arrive through `frame`, peers through `peer`)
  * @param {(machineId: string, params: object) => Promise<any>} o.macEnroll `machines.enroll`
  * @param {(machineId: string) => Promise<unknown>} o.macForget `machines.forget`
@@ -79,6 +65,8 @@ export function createPhoneHosts({
   const up = new Map();
   /** One live session at a time per machine. @type {Map<string, ReturnType<typeof createPhoneHost>>} */
   const sessions = new Map();
+  /** A not-yet-saved standalone pairing proves its Host on the same lane before publishing anything. */
+  const pairingSessions = new Map();
   /** The machines whose last failed read was on a session already open: it says nothing of what a new connect would hear. @type {Set<string>} */
   const unproven = new Set();
   /** The idempotency key of a tap, kept until the Host answered so a retry is the same request. @type {Map<string, string>} */
@@ -145,16 +133,12 @@ export function createPhoneHosts({
     return true;
   };
 
-  /** The session of a machine, made on first use with the phone's key. @param {string} machineId */
-  async function sessionFor(machineId) {
-    let s = sessions.get(machineId);
-    if (s) return s;
-    const { ed } = await vault.getIdentity();
-    const h = hosts[machineId];
-    s = createPhoneHost({
+  /** A session using exactly this enrollment. @param {string} machineId @param {any} h @param {{pk: Uint8Array, sk: Uint8Array}} ed */
+  function makeSession(machineId, h, ed) {
+    const s = createPhoneHost({
       prim,
       enrollment: { root: fromBase64(h.root), pairId: h.pairId, hostKey: h.hostKey },
-      identity: ed,
+      identity: h.authEd ? { pk: fromBase64(h.authEd.pk), sk: fromBase64(h.authEd.sk) } : ed,
       send,
       onEvent: (event) => onEvent?.(machineId, event),
       onState: (state, reason) => {
@@ -162,9 +146,22 @@ export function createPhoneHosts({
         if (state === 'closed' && current) sessions.delete(machineId);
         // a chat followed through the session hears of its end (a new connect replacing it is not one)
         if (state === 'closed' && current && reason !== REPLACED) onSessionEnd?.(machineId);
-        changed();
+        if (current) changed();
       },
     });
+    return s;
+  }
+
+  /** The session of a machine, made on first use with the phone's key. @param {string} machineId */
+  async function sessionFor(machineId) {
+    const prior = sessions.get(machineId);
+    if (prior) return prior;
+    const h = hosts[machineId];
+    const { ed } = await vault.getIdentity();
+    const current = sessions.get(machineId);
+    if (current) return current;
+    if (!h || h !== hosts[machineId]) throw new Error('The machine connection changed.');
+    const s = makeSession(machineId, h, ed);
     sessions.set(machineId, s);
     return s;
   }
@@ -208,7 +205,7 @@ export function createPhoneHosts({
     // a repair on its way is given up
     epochs.set(machineId, (epochs.get(machineId) ?? 0) + 1);
     setup.delete(machineId);
-    await vault.putHost(machineId, marked);
+    await vault.putHost(machineId, marked, undefined, h.hostId);
     const l = theLane();
     if (!l.connected()) await l.connect();
     if (!(await tried(() => l.request({ t: 'host.revoke', host: h.hostId })))) return;
@@ -225,14 +222,14 @@ export function createPhoneHosts({
     asking.add(machineId);
     try {
       const status = /** @type {{ harnesses?: any[] }} */ (await s.status());
-      // the agents the Mac's own row shows: a missing one the user never runs and a test agent are left out
+      if (sessions.get(machineId) !== s) return;
       const list = shownAgents(agentsOf(Array.isArray(status.harnesses) ? status.harnesses : [], name));
       agents.set(machineId, {
         at: timers.now(),
         list: list.map((a) => ({ id: a.id, label: a.label, state: a.state, reason: a.reason, via: null })),
       });
     } catch (error) {
-      // the cards are what this read is for: a Host that cannot say its agents keeps the last report, says why, and is asked again soon
+      if (sessions.get(machineId) !== s) return;
       agents.set(machineId, {
         at: timers.now() - AGENTS_MS + AGENTS_RETRY_MS,
         list: known?.list ?? null,
@@ -252,36 +249,57 @@ export function createPhoneHosts({
     const wasOpen = before?.state === 'open' && !before.lost;
     try {
       const s = await opened(machineId);
+      if (hosts[machineId] !== h) return false;
       up.set(machineId, true);
       downSince.delete(machineId);
       if (!s.supportsCards()) return changed(), false;
       const result = /** @type {{ cards?: any[] }} */ (await s.pending());
-      // a reply with no list says nothing about the cards: they stay as they were (a list that is empty says none wait)
+      if (hosts[machineId] !== h) return false;
       if (Array.isArray(result?.cards)) cards.setPending(h.hostKey, result.cards, closedOf(result));
-      // the cards are answered first: a Host slow to name its agents must not hold back the next read of its cards
       void readAgents(machineId, s, h.name);
       changed();
       return true;
     } catch {
+      if (hosts[machineId] !== h) return false;
       sessions.get(machineId)?.close('The Host could not be read.');
       up.set(machineId, false);
       if (wasOpen) unproven.add(machineId);
       else unproven.delete(machineId);
       if (!downSince.has(machineId)) downSince.set(machineId, timers.now());
       changed();
-      // a Host that stays down while the Mac reaches the machine has lost its side of the link: the phone enrols it again by itself
       void api.heal(machineId);
       return false;
     }
   }
 
-  /** The reads on their way, one per machine. @type {Map<string, Promise<boolean>>} */
-  const reads = new Map();
+  const reads = /** @type {Map<string, Promise<boolean>>} */ (new Map());
+
+  const beginStandalonePair = createStandaloneEnrollment({
+    prim,
+    vault,
+    relayUrl,
+    deviceName,
+    lane: theLane,
+    makeSession,
+    pairingSessions,
+    records: () => hosts,
+    adopt(machineId, kept, session) {
+      hosts = { ...hosts, [machineId]: kept };
+      const previous = sessions.get(machineId);
+      sessions.set(machineId, session);
+      previous?.close('Direct access was set up again.');
+      reads.delete(machineId);
+      up.set(machineId, true);
+      agents.delete(machineId);
+      changed();
+      void api.refresh(machineId);
+    },
+  });
 
   const api = {
+    beginStandalonePair,
     /** The agents a Host last reported, or null before it has. @param {string} machineId */
     agents: (machineId) => agents.get(machineId)?.list ?? null,
-    /** Why the last read of a Host's agents failed, or null (the last report still stands). @param {string} machineId */
     agentsFailure: (machineId) => agents.get(machineId)?.failure ?? null,
     /** The machine's session, open (a chat's requests go on it). @param {string} machineId */
     session: (machineId) => opened(machineId),
@@ -293,7 +311,7 @@ export function createPhoneHosts({
     /** Whether this phone holds an enrollment with the machine. @param {string} machineId */
     enrolled: (machineId) => Object.prototype.hasOwnProperty.call(hosts, machineId),
     /** The enrolled machines, as the phone lists them. */
-    records: () => Object.values(hosts).map((h) => ({ machineId: h.machineId, name: h.name, hostKey: h.hostKey })),
+    records: () => Object.values(hosts).map(phoneHostRecord),
     /** True or false once a Host was read, null before. @param {string} machineId */
     reachable: (machineId) => up.get(machineId) ?? null,
     /** What the phone knows of its own link to a machine: read and answered ('up'), read and not answered ('down'), or not read yet or not enrolled ('unknown'). @param {string} machineId @returns {'up' | 'down' | 'unknown'} */
@@ -311,7 +329,8 @@ export function createPhoneHosts({
      */
     async heal(machineId) {
       const since = downSince.get(machineId);
-      if (!hosts[machineId] || up.get(machineId) !== false || since === undefined || !macUp.has(machineId)) return false;
+      if (!hosts[machineId] || hosts[machineId].standalone || up.get(machineId) !== false || since === undefined || !macUp.has(machineId))
+        return false;
       // only a new connect can say the Host lost the enrollment rather than removed this phone
       if (unproven.has(machineId) || hosts[machineId].removed) return false;
       const now = timers.now();
@@ -328,6 +347,8 @@ export function createPhoneHosts({
     hostKeyOf: (machineId) => hosts[machineId]?.hostKey ?? null,
     /** A frame the relay delivered on the Host lane. @param {any} frame */
     handleFrame(frame) {
+      const pending = pairingSessions.get(frame?.pair);
+      if (pending) return pending.handleFrame(frame);
       const found = byPair(frame?.pair);
       if (found) sessions.get(found[0])?.handleFrame(frame);
     },
@@ -359,13 +380,13 @@ export function createPhoneHosts({
           enroll: (params) => macEnroll(machineId, params),
           forget: () => macForget(machineId),
           save: async (record) => {
-            await vault.putHost(machineId, record);
+            await vault.putHost(machineId, record, identity.phoneId, previous?.hostId ?? null);
             hosts = { ...hosts, [machineId]: record };
+            reads.delete(machineId);
           },
           current: () => epochs.get(machineId) === mine,
         });
         setup.delete(machineId);
-        // a record that is replaced is not kept: what was read through the old enrollment says nothing of the new one, and its relay credential goes
         sessions.get(machineId)?.close('Direct access was set up again.');
         up.delete(machineId);
         downSince.delete(machineId);
@@ -392,8 +413,11 @@ export function createPhoneHosts({
       if (h) {
         const l = theLane();
         if (!l.connected()) await tried(() => l.connect());
-        complete = (await tried(() => l.request({ t: 'host.revoke', host: h.hostId }))) && (await tried(() => macForget(machineId)));
-        await vault.removeHost(machineId);
+        complete =
+          (await tried(() => l.request({ t: 'host.revoke', host: h.hostId }))) &&
+          hosts[machineId]?.hostId === h.hostId &&
+          (h.standalone || (await tried(() => macForget(machineId))));
+        if (!(await vault.removeHost(machineId, h.hostId)) || hosts[machineId]?.hostId !== h.hostId) return { complete: false };
         const { [machineId]: _gone, ...rest } = hosts;
         hosts = rest;
       }
@@ -407,10 +431,11 @@ export function createPhoneHosts({
      * @param {string} machineId
      */
     refresh(machineId) {
-      // a read already on its way is the answer: a second one would open the session again over it, and the first would read the Host as down
       const going = reads.get(machineId);
       if (going) return going;
-      const read = readHost(machineId).finally(() => reads.delete(machineId));
+      const read = readHost(machineId).finally(() => {
+        if (reads.get(machineId) === read) reads.delete(machineId);
+      });
       reads.set(machineId, read);
       return read;
     },

@@ -468,7 +468,7 @@ test('the Host’s word that it takes Plan for an agent is kept only as true: an
   );
 });
 
-test('the Host’s word that it could not check an agent reaches the row only as true (#5177)', () => {
+test('the Host’s word that it could not check an agent (#5177), or is still checking it, reaches the row only as true', () => {
   const parsed = parseMachineList({
     machines: [
       {
@@ -476,13 +476,20 @@ test('the Host’s word that it could not check an agent reaches the row only as
         agents: [
           { id: 'codex', label: 'Codex', state: 'ready', reason: 'Couldn’t check Codex on Box', unsure: true },
           { id: 'claude', label: 'Claude Code', state: 'ready', reason: '', unsure: 'yes' },
+          { id: 'kimi', label: 'Kimi', state: 'signin', reason: 'Checking on Box…', checking: true },
+          { id: 'gemini', label: 'Gemini', state: 'signin', reason: '', checking: 'yes' },
         ],
       },
     ],
     resolved: true,
   });
   assert.deepEqual(
-    parsed!.machines[0].agents.map((a) => a.unsure),
-    [true, undefined],
+    parsed!.machines[0].agents.map((a) => [a.unsure, a.checking]),
+    [
+      [true, undefined],
+      [undefined, undefined],
+      [undefined, true],
+      [undefined, undefined],
+    ],
   );
 });

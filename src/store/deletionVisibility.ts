@@ -15,6 +15,7 @@ const MAPS = [
   'chatConfig',
   'chatInitialTitles',
   'chatFallback',
+  'chatAutoRoutes',
   'navigationBookmarks',
   'segments',
 ] as const;

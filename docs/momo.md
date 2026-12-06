@@ -34,11 +34,17 @@ One home record exists per user: `homeMachineId`, `leaseEpoch`, `state`, `stateS
 - Services plug in by folder (`host/src/momoServices/<name>.mjs`) with `start`, `pause` and `wipe` hooks, keep state under the home's sealed storage (so it moves and resets with no extra code), and register methods by folder.
 - Client methods: `momo.home.view`, `momo.home.intent` (answers done, or the real cause with the one-click fix), event `momo.home.changed`. A Host offers the `momoHome` feature only while it is the running home and only to a client that may see MoMo. Chats on a Host need the Host chat-journal feature.
 
+An iPhone uses the enrolled home Host's own channel whether or not a desktop responds. To pair without a desktop, open **Add a computer → How to connect → Host** on the phone. Run `mopilot-host enroll-phone` at the target Host's terminal and exchange the short-lived code and reply. The phone proves the Host before keeping the link. Pairing does not create a new MoMo home. An iPhone with no desktop pair cannot prove that the account has no other home, so first-home creation still uses the existing desktop setup. Once a home exists, neither its use nor a terminal migration needs a desktop bridge. Host installation and agent sign-in are done on the target machine.
+
 ## Moving the home
 
 **Landed** behind `momo.home` with #5496 (`shared/momoMove.mjs`). Chat transcripts do not move yet (decision pending).
 
 Steps: pause, seal, copy, switch the epoch, resume, wipe. Cancel and Stay work until the switch; after it the new home is the only one.
+
+For two standalone Hosts, use an SSH connection directly from the current home to the target. Both Hosts must be running, paired to the invited account, and able to open MoMo. The target's SSH user must be the user running Host and have `mopilot-host` on the non-interactive SSH PATH. Generate a fresh code with `mopilot-host pair` on each machine, then run `mopilot-host move-momo <ssh-destination>` on the source and enter the source and target codes when prompted. The command uses the normal owner pairing and signed move protocol, not the phone's narrower permissions. You can close the SSH connection after the move. MoMo then runs on the target independently.
+
+If the connection breaks, keep the printed move ID, generate fresh codes, and run `mopilot-host move-momo <ssh-destination> --recover <move-id>` on the source. Recovery checks the same two Host identities and asks the target whether it switched or discarded the move. If the target restarted before switching and no longer has its offer, `--reclaim <move-id>` explicitly resumes the source at a higher lease. It still needs an answer from the original target and never overrides a committed move. Neither command resumes the source based on an SSH failure.
 
 - The old home stops taking turns and schedulers before sealing. A turn in flight finishes or is parked as interrupted, never replayed on the target without asking.
 - The target makes a fresh X25519 move key per `moveId` and shows a short fingerprint; the old home seals the bundle to it. The target's dry start makes no outbound calls.

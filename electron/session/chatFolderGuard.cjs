@@ -34,7 +34,10 @@ const folderOf = (rec) => {
  *           chats?: () => { records: Map<string, { meta?: { worktreeOf?: string | null } }>,
  *             patchMeta?: (chatId: string, patch: { worktreeOf: string }) => boolean } | null,
  *           exists?: (p: string) => boolean, restore?: typeof git.worktreeRestore,
- *           setupScript?: (repo: string) => string, runScript?: (cwd: string, script: string) => Promise<{ exitCode: number, output: string }> }} o
+ *           setupScript?: (repo: string) => string, runScript?: (cwd: string, script: string) => Promise<{ exitCode: number, output: string }>,
+ *           rebuild?: (chatId: string, cwd: string) => boolean,
+ *           live?: any }} o
+ *   rebuild: puts back a folder MoPilot owns and can make again (a bot's home); true when it is there now
  *   chatProject: the folder of the chat's current segment (electron/session/chatProject.cjs); state: the app's saved
  *   state, whose prefs name the worktree root and branch prefix as Settings has them
  * @returns {(e: { chatId: string }) => Promise<void>}
@@ -48,6 +51,8 @@ function chatFolderGuard({
   restore = git.worktreeRestore,
   setupScript = setupScriptOf,
   runScript = git.runScript,
+  live = null,
+  rebuild = (chatId, cwd) => live?.molly?.restoreHome(chatId, cwd) === true,
 }) {
   /** @type {Map<string, { repo: string | null, promise: Promise<void> }>} */
   const restoring = new Map();
@@ -118,6 +123,7 @@ function chatFolderGuard({
     const cwd = await chatProject(chatId);
     if (chats() !== store || folderOf(store?.records.get(chatId)) !== target) throw changedFolder();
     if (!cwd || (exists(cwd) && !restoring.has(cwd))) return;
+    if (!exists(cwd) && rebuild(chatId, cwd)) return;
     const { repo, current } = await repositoryOf(chatId, cwd);
     await restoreFolder(cwd, repo, current);
   };

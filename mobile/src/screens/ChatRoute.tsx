@@ -4,6 +4,8 @@ import { useOutbox } from '../outboxView';
 import { NotificationsCard } from '../push/NotificationsCard';
 import type { PushController, PushUi } from '../push/controller';
 import { Thread } from './Thread';
+import { SubsessionsContext } from '../ui/transcript/Subsessions';
+import { subsessionsOf } from '../useChatTrail';
 
 type ThreadProps = ComponentProps<typeof Thread>;
 
@@ -12,8 +14,18 @@ export function ChatRoute({
   pair,
   push,
   pushUi,
+  chats,
+  fresh = true,
   ...thread
-}: Omit<ThreadProps, 'queued' | 'notify'> & { pair: string | null | undefined; push?: PushController; pushUi?: PushUi }) {
+}: Omit<ThreadProps, 'queued' | 'notify'> & {
+  pair: string | null | undefined;
+  push?: PushController;
+  pushUi?: PushUi;
+  /** The chat list, from which this screen reads the chats its own chat started: a covered screen of the stack keeps its own. */
+  chats?: Parameters<typeof subsessionsOf>[0];
+  /** The list was read on this connection. */
+  fresh?: boolean;
+}) {
   const outbox = useOutbox(thread.runtime);
   const queued = useMemo(
     () => outbox.filter((item) => item.chatId === thread.chatId && item.pairId === pair),
@@ -21,5 +33,13 @@ export function ChatRoute({
   );
   // asked once a reply has finished, when a notification can mean something; "Not now" is remembered, and a refusal in the system's settings is Settings' to say
   const ask = push && pushUi?.step === 'explain' ? <NotificationsCard push={push} step={pushUi.step} busy={pushUi.busy} /> : undefined;
-  return <Thread {...thread} queued={queued} notify={ask} />;
+  // a list not read on this connection (the computer is away, or just back) is the last one read: no state is claimed from it.
+  // Read on every draw: whether a running chat has gone quiet depends on the time, not only on the list
+  const rows = subsessionsOf(chats, thread.chatId);
+  const children = thread.offline || !fresh ? rows.map((row) => ({ ...row, state: '', waiting: false })) : rows;
+  return (
+    <SubsessionsContext.Provider value={children}>
+      <Thread {...thread} queued={queued} notify={ask} />
+    </SubsessionsContext.Provider>
+  );
 }

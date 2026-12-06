@@ -50,6 +50,15 @@ test('what each family would start: Claude needs a known folder; Codex warms its
   assert.equal(P.prewarmSpec(), null);
 });
 
+test('a new chat in Auto marks its thread start so main runs it on the plan login (harness/codex.cjs threadProvider)', () => {
+  set({ newChatProjectId: 'p', savedProjects: [PROJECT] as any, prefs: { ...st().prefs, autoRouteNewChats: 'global' } });
+  const auto = P.prewarmSpec() as any;
+  assert.equal(auto.params.autoChat, true);
+  set({ prefs: { ...st().prefs, autoRouteNewChats: null } });
+  const plain = P.prewarmSpec() as any;
+  assert.equal('autoChat' in plain.params, false);
+});
+
 test('the composer tells main once per change, again every minute while in front, and null when it leaves Home', async () => {
   set({ newChatCwd: '/w', newChatProjectId: null, focused: true });
   const stop = P.startPrewarm();

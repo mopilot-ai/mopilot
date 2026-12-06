@@ -64,11 +64,13 @@ test('ChatDeletion gets the real Claude delete helper with inert dependencies; n
     },
     './transcripts.cjs': { createTranscripts: () => ({}) },
     './auth.cjs': { createAuth: () => ({ artifacts: { registerIpc: () => {} } }) },
+    './turnBilling.cjs': { turnBilling: () => ({}) },
     './cli.cjs': { createCli: () => ({}) },
     './governor.cjs': { createClaudeGovernor: () => ({}) },
     './warm.cjs': { createWarm: () => ({}) },
     './queries.cjs': { createQueries: () => ({}) },
     './usageSchedule.cjs': { createUsageSchedule: () => ({}), loginAccounts: () => ({}) },
+    './resets.cjs': { registerIpc: () => {} },
     './catalog.cjs': { createCatalog: () => ({}) },
     './chromeSessions.cjs': { createChromeSessions: () => ({}) },
     './loginIdentity.cjs': { serverIdOf: () => null },
@@ -79,7 +81,6 @@ test('ChatDeletion gets the real Claude delete helper with inert dependencies; n
     '../../platform/ports/paths.cjs': { paths: { userData: () => '/in-memory-only' } },
     '../../platform/ports/openExternal.cjs': { openExternal: () => {} },
     './transcriptEdits.cjs': {},
-    '../../identity/contract/claudeBilling.cjs': {},
     './sessionOptions.cjs': {},
     './tasks.cjs': {},
     // the options it gets, so the test can call them: the live sessions and the same retire
@@ -89,7 +90,6 @@ test('ChatDeletion gets the real Claude delete helper with inert dependencies; n
   };
   const source = new URL('../electron/harness/claude/index.cjs', import.meta.url);
   const module: { exports: any } = { exports: {} };
-  // Only repository source is read. All factory, SDK, Electron and timer boundaries are inert.
   runInNewContext(
     readFileSync(source, 'utf8'),
     {

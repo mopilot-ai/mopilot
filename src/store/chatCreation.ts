@@ -5,7 +5,7 @@ import type { AppState, SavedProject } from './state';
 import { native } from '../lib/native';
 import { errorText } from '../lib/ignored';
 import { get, set, setPrefs, toast } from './core';
-import { newChatBasic, newChatFamily, newChatWorktreeOn, startingHarness, temporaryChatBlocked } from './chats';
+import { newChatBasic, newChatBlocked, newChatFamily, savedDefaultHarness, newChatWorktreeOn, temporaryChatBlocked } from './chats';
 import {
   setChatConfig,
   newChatBase,
@@ -20,7 +20,7 @@ import {
 import { navigate } from './panes';
 import { takeClaudeSession } from './prewarm';
 import { runtime } from './runtime';
-import { chooseHostAgent, wantedHostAgent } from '../harness/hostAgent';
+import { chooseHostAgent, hostStartOrElse, hostStartWant } from '../harness/hostAgent';
 import { readMachineAgents, readMachineRow } from '../lib/hostMachines';
 import { chooseRepositoryLocation, repositoryDraftProblem, verifyRepositoryMachine } from './repositoryDraft';
 import { consumeDraftHarness } from './draftHarness';
@@ -28,6 +28,7 @@ import { sshTargetOf } from '../lib/machineShell';
 import { machineStartFolder } from './machineStart';
 import { showChatStart } from '../lib/chatStarts';
 import { hostPermissionFamily, startingHostMode } from '../../shared/host/permissions.mjs';
+import { autoModeOf } from '../../shared/autoRoute.mjs';
 
 /**
  * A new chat on each harness, in `cwd` (and the project new chats go to); `basic` is the picked basic harness, `terminal`
@@ -100,14 +101,8 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
   // a basic agent by its id, Claude Code and Codex by their family: the machine runs them all. Whether one can run on this Mac does not matter there: the pick counts as saved
   // the machine's own readiness decides which agent it can run, not this Mac's sign-ins; a row that reports none (an older Host) keeps the saved pick and lets the machine refuse
   const agents = await readMachineAgents(host.id);
-  const want = wantedHostAgent({
-    pick: host.agent,
-    draft: s.newChatHarnessPick,
-    remembered: s.prefs.hostPicks[host.id]?.agent,
-    saved: startingHarness(s),
-    agents,
-  });
-  const choice = chooseHostAgent(want, agents, host.name);
+  const want = hostStartWant(host, s, savedDefaultHarness(s));
+  const choice = chooseHostAgent(want, agents, host.name, hostStartOrElse(host, s, savedDefaultHarness(s)));
   if (choice && !choice.harness) return toast(choice.note!, 'error'), null;
   const harness = choice?.harness ?? want;
   // a Host that translates the anchors onto this agent's own modes says which ones it takes; one that does not says none, and keeps the locked chip
@@ -147,6 +142,9 @@ export async function createHostChatThread(host: NonNullable<AppState['newChatHo
   set((st) => consumeDraftHarness(st, s));
   // the draft's own Worktree choice ends with the chat that used it (one changed while it started belongs to the next draft)
   set((st) => (st.newChatWorktree === s.newChatWorktree ? { newChatWorktree: null, newChatWorktreeHintOff: null } : {}));
+  // apply new-chat Auto mode before navigate so limit/sign-in notices never see an unconfigured thread under Global Auto
+  const auto = autoModeOf({ autoRoute: s.prefs.autoRouteNewChats });
+  if (auto) setChatConfig(id, { autoRoute: auto });
   navigate({ name: 'thread', id });
   return id;
 }
@@ -175,6 +173,12 @@ export async function createChatThread(
   if (blocked) return toast(blocked, 'error'), null;
   // a folder on another machine is no path on this one: the chat starts there, not here
   const hostPick = newChatHostPick(s);
+  // nothing on this Mac can run the chat or stand in for it: refused as a machine refuses one, the text kept (a terminal chat runs its own agent)
+  const none = hostPick || terminal ? null : newChatBlocked(s);
+  if (none)
+    return (
+      toast(none, 'error', { action: { label: 'Harness settings', run: () => navigate({ name: 'settings', section: 'harnesses' }) } }), null
+    );
   let id: string;
   const { explicitCwd, proj, cwd: baseCwd } = hostPick ? { explicitCwd: null, proj: null, cwd: hostPick.path } : newChatBase(s);
   let cwd = baseCwd;
@@ -257,6 +261,9 @@ export async function createChatThread(
     set((st) => (st.newChatBranch === s.newChatBranch && once ? { newChatBranch: null } : {}));
     // so does the harness the draft picked: the next new chat starts on the saved default again
     set((st) => consumeDraftHarness(st, s));
+    // apply new-chat Auto mode before navigate so limit/sign-in notices never see an unconfigured thread under Global Auto
+    const auto = terminal ? null : autoModeOf({ autoRoute: s.prefs.autoRouteNewChats });
+    if (auto) setChatConfig(id, { autoRoute: auto });
     navigate({ name: 'thread', id });
     return id;
   } catch (e) {

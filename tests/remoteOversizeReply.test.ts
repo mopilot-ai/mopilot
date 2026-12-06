@@ -81,6 +81,7 @@ test('chat.follow: a chat whose last items are too large for one frame opens wit
   const huge = serviceRig({ ops: { items: many } });
   const none = (await huge.phone('p1').ask('chat.follow', { chatId: 'c1', items: 50 })).result;
   assert.deepEqual(none.items, [], 'an item that cannot be shortened to fit is left out, and the chat still opens with its live stream');
+  assert.equal(none.historyStale, true, 'omitted history is not an authoritative empty chat');
   assert.equal(asked.at(-1), 0);
 
   asked.length = 0;
@@ -88,7 +89,9 @@ test('chat.follow: a chat whose last items are too large for one frame opens wit
   const phone = small.phone('p1');
   assert.equal((await phone.ask('chat.follow', { chatId: 'c1', items: 50 })).result.items.length, 50);
   assert.deepEqual(asked, [50], 'asked once');
-  assert.equal((await phone.ask('chat.follow', { chatId: 'c1', items: 0 })).result.items.length, 0);
+  const requestedEmpty = (await phone.ask('chat.follow', { chatId: 'c1', items: 0 })).result;
+  assert.equal(requestedEmpty.items.length, 0);
+  assert.equal(requestedEmpty.historyStale, undefined, 'an explicitly requested empty window is not stale');
 });
 
 test('chat.follow: a single item too large for one frame is shortened and sent rather than left out', async () => {

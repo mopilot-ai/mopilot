@@ -131,9 +131,15 @@ test('packaging: fetches into build/vendor/auto-route and keeps only this buildâ
   assert.deepEqual(fetch.calls[0], [{ out: path.resolve('build/vendor/auto-route/squilla') }]);
   const dropped = (o: any, p: string) => o.ignore.some((r: RegExp) => r.test(p));
   const bin = '/node_modules/onnxruntime-node/bin/napi-v6';
+  // the packager tests a folder before its files: a dropped folder takes the binary with it (0.4.128 shipped it empty)
+  assert.equal(dropped(mac, `${bin}/darwin`), false);
+  assert.equal(dropped(mac, `${bin}/darwin/arm64`), false);
+  assert.equal(dropped(mac, `${bin}/darwin/x64`), true);
+  assert.equal(dropped(mac, `${bin}/darwinx`), true);
+  assert.equal(dropped(mac, `${bin}/linux`), true);
   assert.equal(dropped(mac, `${bin}/darwin/arm64/onnxruntime_binding.node`), false);
-  assert.equal(dropped(mac, `${bin}/darwin/arm64/libonnxruntime.1.dylib`), false);
-  assert.equal(dropped(mac, `${bin}/darwin/arm64/libonnxruntime.1.24.3.dylib`), true, 'the versioned copy is a duplicate');
+  // the binding links the versioned dylib, the only one the package ships
+  assert.equal(dropped(mac, `${bin}/darwin/arm64/libonnxruntime.1.24.3.dylib`), false);
   assert.equal(dropped(mac, `${bin}/linux/x64/libonnxruntime.so.1`), true);
   assert.equal(dropped(mac, `${bin}/win32/arm64/onnxruntime.dll`), true);
   assert.equal(dropped(mac, '/node_modules/onnxruntime-node/dist/index.js'), false);
@@ -143,6 +149,40 @@ test('packaging: fetches into build/vendor/auto-route and keeps only this buildâ
   assert.equal(dropped(win, `${bin}/win32/arm64/DirectML.dll`), true);
   const intelMac = await autoRoutePackaging({ platform: 'darwin', arch: 'x64', fetch });
   assert.equal(dropped(intelMac, `${bin}/darwin/arm64/onnxruntime_binding.node`), true, 'macOS x64 has no build to keep');
+});
+
+test('packaging: the installed ONNX Runtime keeps a binding and every library it names, walked as the packager copies', async () => {
+  const root = path.dirname(require.resolve('onnxruntime-node/package.json'));
+  const cases = [
+    { platform: 'darwin', arch: 'arm64' },
+    { platform: 'linux', arch: 'x64' },
+    { platform: 'win32', arch: 'x64' },
+  ];
+  for (const { platform, arch } of cases) {
+    const { ignore } = await autoRoutePackaging({ platform, arch, fetch: async () => {} });
+    const kept: string[] = [];
+    // the copy filter sees a folder before its files, and a folder it refuses is never entered
+    const walk = (rel: string) => {
+      if (ignore.some((r: RegExp) => r.test(`/node_modules/onnxruntime-node${rel}`))) return;
+      const full = path.join(root, rel);
+      if (fs.statSync(full).isDirectory()) for (const e of fs.readdirSync(full)) walk(`${rel}/${e}`);
+      else kept.push(path.basename(rel));
+    };
+    walk('/bin');
+    assert.ok(kept.includes('onnxruntime_binding.node'), `${platform}-${arch} keeps its binding: ${kept.join(', ')}`);
+    assert.ok(
+      kept.some((f) => /^(lib)?onnxruntime\b.*\.(dylib|so(\.\d+)*|dll)$/.test(f)),
+      `${platform}-${arch} keeps the runtime library: ${kept.join(', ')}`,
+    );
+    if (platform === 'darwin') {
+      // the library the binding links by name ships under that name (the binary names it as @rpath/<file>)
+      const napi = fs.readdirSync(path.join(root, 'bin')).find((d) => /^napi-v\d+$/.test(d)) ?? 'napi-v6';
+      const binary = fs.readFileSync(path.join(root, 'bin', napi, platform, arch, 'onnxruntime_binding.node')).toString('latin1');
+      const linked = [...new Set(binary.match(/libonnxruntime[\w.]*\.dylib/g) ?? [])];
+      assert.ok(linked.length, 'the binding names its library');
+      for (const lib of linked) assert.ok(kept.includes(lib), `${lib} is kept: ${kept.join(', ')}`);
+    }
+  }
 });
 
 // A runtime whose outputs the synthetic oracles below are computed from, so every comparison can pass or be broken.

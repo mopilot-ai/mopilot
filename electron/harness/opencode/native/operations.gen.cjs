@@ -40,6 +40,8 @@ const OPERATIONS = Object.freeze({
   'session.messages': { method: 'GET', path: '/api/session/{sessionID}/message' },
   'session.diff': { method: 'GET', path: '/api/session/{sessionID}/diff' },
   'session.fork': { method: 'POST', path: '/api/session/{sessionID}/fork' },
+  'shell.list': { method: 'GET', path: '/api/shell' },
+  'shell.remove': { method: 'DELETE', path: '/api/shell/{id}' },
   'revert.stage': { method: 'POST', path: '/api/session/{sessionID}/revert/stage' },
   'revert.commit': { method: 'POST', path: '/api/session/{sessionID}/revert/commit' },
   'revert.clear': { method: 'DELETE', path: '/api/session/{sessionID}/revert' },

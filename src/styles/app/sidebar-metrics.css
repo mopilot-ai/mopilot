@@ -44,6 +44,13 @@
   flex: none;
   color: var(--text-3);
 }
+/* the one "Offline" for a project whose chats all run on a Host that does not answer; its rows say it no more */
+.project-row-state {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--text-3);
+}
 .project-row[aria-expanded='true'] .project-disclosure {
   transform: rotate(90deg);
 }

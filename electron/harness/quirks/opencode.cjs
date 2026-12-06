@@ -64,7 +64,7 @@ module.exports = {
   afterPlan:
     '<system-reminder>Your operational mode has changed from plan to build. You are no longer in read-only mode. You are permitted to make file changes, run shell commands, and utilize your arsenal of tools as needed.</system-reminder>',
   // 2.x keeps a turn's background children and shells going after the prompt has answered, and a finished shell wakes
-  // the session with no prompt: its updates belong to the turn that ended, not to an unattended harness
+  // the session with no prompt: that work is a turn of its own (acp/lateWork.cjs), not an unattended harness
   lateWork: true,
   loginCommand: ['opencode', 'auth', 'login'],
   // its free models run with no login: `auth login` only connects the user's own providers

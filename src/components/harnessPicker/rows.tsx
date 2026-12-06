@@ -19,6 +19,7 @@ import {
 import type { Account } from '../../harness/accounts';
 import { useAccountView } from '../../session/harness/useAccountView';
 import { servingRow, standInRow } from '../../harness/accountView';
+import { usageTooltip } from '../../harness/usageWindows';
 import { MenuRow } from '../ui/MenuList';
 import { Check } from '../ui/icons';
 import { PARTS } from '../harness/parts';
@@ -55,6 +56,8 @@ export function HarnessRow({
   const [autoSwitch] = PARTS[h].useAutoSwitch();
   const serving = standInRow(view, servingRow(view, own?.serving), autoSwitch !== false, !!own?.pinned);
   const usage = serving?.short ?? null;
+  // every limit and when it resets, behind the one figure the row names (none for a login billed per use or lapsed)
+  const usageTitle = (usage && serving && usageTooltip(serving.windows)) || undefined;
   let extra: React.ReactNode = null;
   if (view.phase === 'signed-out')
     extra = (
@@ -74,6 +77,7 @@ export function HarnessRow({
       title={HARNESS_LABEL[h]}
       badge={ok ? null : view.phaseLabel}
       usage={usage}
+      usageTitle={usageTitle}
       usageKey={serving?.key}
       extra={extra}
       trailing={<UpdateAvailable kind={h} />}

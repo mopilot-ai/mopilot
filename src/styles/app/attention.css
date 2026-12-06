@@ -1,8 +1,6 @@
-/* Chats that need you: the sidebar bell's count and an entry's first word (components/sidebar/PrioritySection.tsx). */
-.bell-count {
-  position: absolute;
-  top: 1px;
-  right: 0;
+/* Chats that need you: the count on the sidebar menu's Activity view item and an entry's first word (components/sidebar/PrioritySection.tsx). */
+.activity-count {
+  margin-left: 8px;
   min-width: 14px;
   min-height: 14px;
   padding: 0 4px;
@@ -16,6 +14,14 @@
   line-height: 1;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.activity-dot {
+  margin-left: 8px;
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
 }
 .priority-word.approval,
 .priority-word.question {

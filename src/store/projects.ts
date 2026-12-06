@@ -14,6 +14,7 @@ import { resolveEnvironment, type ResolvedEnvironment } from '../lib/environment
 import { worktreeRootOf, projectlessFolderOf, type Thread } from './types';
 import type { ProjectCreateResponse } from '../protocol/v2/ProjectCreateResponse';
 import { get, set, setPrefs, toast, upsertThread, patchRuntime } from './core';
+import { autoModeOf } from '../../shared/autoRoute.mjs';
 import { permissionParams, rememberRunOn } from './chats';
 import { held } from './threads';
 import { dropNewChatHost } from './repositoryDraft';
@@ -440,7 +441,7 @@ export async function projectlessCwd(seed: string) {
 
 /** What thread/start gets for a new Codex chat: the one params builder for its send and its prewarm (src/store/prewarm.ts). */
 export function codexThreadParams(
-  prefs: Pick<ReturnType<typeof get>['prefs'], 'model' | 'permission' | 'serviceTier'>,
+  prefs: Pick<ReturnType<typeof get>['prefs'], 'model' | 'permission' | 'serviceTier' | 'autoRouteNewChats'>,
   opts: { cwd: string; ephemeral?: boolean; projectId?: string | null },
 ) {
   return {
@@ -450,6 +451,9 @@ export function codexThreadParams(
     ...permissionParams(prefs.permission, opts.cwd),
     ephemeral: opts.ephemeral ?? false,
     serviceTier: prefs.serviceTier,
+    // this window's new chat is in Auto: main runs its thread on the plan login (harness/codex.cjs threadProvider).
+    // Renderer-only, stripped by codexOutgoing before Codex sees it; background starts (scheduled runs, Molly) never set it.
+    ...(autoModeOf({ autoRoute: prefs.autoRouteNewChats }) ? { autoChat: true } : {}),
   };
 }
 

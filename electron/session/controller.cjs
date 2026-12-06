@@ -87,7 +87,7 @@ class ChatController extends ControllerApprovals {
    * @param [o.onStopped] (chatId) => void: a stop was accepted
    * @param [o.onInterrupt] (chatId, segmentId?) => void: the chat's turn (or one ACP segment's) is stopped: let go of its calls now
    * @param [o.onFinished] ({chatId}) => void: a turn finished
-   * @param [o.onLimit] (chatId) => void: the running turn is ending on its harness's usage limit (before onFinished)
+   * @param [o.onLimit] (chatId, info?) => void: the running turn is ending on its harness's usage limit (before onFinished)
    * @param [o.parents] the Codex sub-agent map main shares with the tool injection and the plugin lifecycle
    *   (capabilities/contract/codexParents.cjs)
    * @param [o.readImage] (file) => Promise<API image source | null>: how a Claude message's images are read
@@ -460,12 +460,11 @@ class ChatController extends ControllerApprovals {
     return RENDERER_METHODS.has(approval.method) && this.parents.parentOf(thread) !== null && this.chatOf(thread) !== chatId;
   }
 
-  /**
-   * The turn is over: idle, then the next queued message unless the user stopped it.
+  /** The turn is over: idle, then the next queued message unless the user stopped it.
    * @param {string} chatId
-   * @param {{ drain?: boolean, outcome?: string, summary?: string | null, error?: string | null }} [opts] summary: what its notification says; error: why a failed turn failed
+   * @param {{ drain?: boolean, outcome?: string, summary?: string | null, error?: string | null, reported?: boolean }} [opts] reported: the harness sent an explicit result
    */
-  end(chatId, { drain = true, outcome = 'completed', summary = null, error = null } = {}) {
+  end(chatId, { drain = true, outcome = 'completed', summary = null, error = null, reported = false } = {}) {
     const r = this.rt(chatId);
     retireCompaction(this, chatId, r.compaction?.phase !== 'complete' || !drain || r.interrupted || outcome !== 'completed');
     clock.clearTimeout(r.grace);
@@ -484,6 +483,7 @@ class ChatController extends ControllerApprovals {
       ...endedTurn(activeTurn),
       text,
       completed: finished && outcome === 'completed',
+      ...(reported ? { reported } : {}),
     };
     Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
     const approvals = this.state.get(chatId).approvals.filter((a) => {

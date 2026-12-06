@@ -326,9 +326,12 @@ export function registerScheduler() {
     assert.equal(await usable('codex'), true);
     codex.accountRead = async () => ({ requiresOpenaiAuth: true });
     assert.equal(await usable('codex'), false);
+    // signed out: the pool decides whether a saved account signs a new chat's requests (accountsServeNewChat.test.ts)
     h.one('Accounts').view = () => ({ accounts: [{ id: 'a' }] });
-    assert.equal(await usable('codex'), true, 'saved accounts: re-verify later');
-    h.one('Accounts').view = () => ({});
+    assert.equal(await usable('codex'), false, 'saved accounts alone sign nothing');
+    h.one('Accounts').servesNewChat = () => true;
+    assert.equal(await usable('codex'), true);
+    h.one('Accounts').servesNewChat = () => false;
     assert.equal(await usable('codex'), false);
     codex.accountRead = async () => null;
     assert.equal(await usable('codex'), true);

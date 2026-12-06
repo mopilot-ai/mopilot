@@ -2,9 +2,8 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { windowLabel, percentLeft, managedWindows, tightestWindow, windowSuffix, until, resetWhen } = await import(
-  '../src/harness/usageWindows.ts'
-);
+const { windowLabel, percentLeft, managedWindows, tightestWindow, limitedWindow, windowSuffix, until, resetWhen, limitName, usageTooltip } =
+  await import('../src/harness/usageWindows.ts');
 const { codexAccounts, accountStatusText } = await import('../src/harness/accounts.ts');
 const pool = (accounts: any[], active: string | null) => ({ active, autoSwitch: true, pool: 'spread', relay: true, login: null, accounts });
 const managed = (id: string, limits: any) => ({
@@ -70,14 +69,45 @@ test('the tightest window is the one with the most used; the first wins a tie', 
   assert.equal(tightestWindow([a]), a);
 });
 
+test('the limited window is the exhausted one whose reset lifts last; unknown reset counts as latest', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const w = (label: string, usedPercent: number, resetsAt: number | null = null) => ({ label, usedPercent, resetsAt });
+  assert.equal(limitedWindow([]), null);
+  assert.equal(limitedWindow([w('5h', 80, now + 60)]), null);
+  assert.equal(limitedWindow([w('5h', 100, now - 60)]), null);
+  const five = w('5h', 100, now + 3600);
+  const week = w('Weekly', 100, now + 86400 * 3);
+  const unknown = w('Monthly', 100, null);
+  assert.equal(limitedWindow([five, w('Weekly', 40, now + 86400)]), five);
+  assert.equal(limitedWindow([five, week]), week);
+  assert.equal(limitedWindow([week, five]), week);
+  assert.equal(limitedWindow([five, unknown]), unknown);
+  assert.equal(limitedWindow([unknown, week]), unknown);
+  // a reset of 0 is "not known" everywhere else, so it lifts last as well
+  const zero = w('Weekly', 100, 0);
+  assert.equal(limitedWindow([five, zero]), zero);
+});
+
 test('a window is named after "x% left" only when it has a real name', () => {
   const w = (label: string) => ({ label, usedPercent: 1, resetsAt: null });
   assert.equal(windowSuffix(null), '');
   assert.equal(windowSuffix(w('Usage')), '');
   assert.equal(windowSuffix(w('Limit')), '');
+  assert.equal(windowSuffix(w('   ')), '');
   assert.equal(windowSuffix(w('5h')), ' (5h)');
   assert.equal(windowSuffix(w('Weekly')), ' (weekly)');
+  assert.equal(windowSuffix(w('Monthly')), ' (monthly)');
   assert.equal(windowSuffix(w('Weekly Opus')), ' (weekly Opus)');
+  assert.equal(windowSuffix(w('Gemini models · 5h')), ' (Gemini models · 5h)');
+  assert.equal(windowSuffix(w('Claude and GPT models · Weekly')), ' (Claude and GPT models · weekly)');
+  assert.equal(windowSuffix(w('Gemini models · Monthly')), ' (Gemini models · monthly)');
+  assert.equal(windowSuffix(w('Gemini models · Limit')), ' (Gemini models)');
+  assert.equal(windowSuffix(w(' · Limit')), '');
+  // compact drops a model-group prefix so the window name fits a single-line shortcut slot
+  assert.equal(windowSuffix(w('Gemini models · 5h'), { compact: true }), ' (5h)');
+  assert.equal(windowSuffix(w('Claude and GPT models · Weekly'), { compact: true }), ' (weekly)');
+  assert.equal(windowSuffix(w('Gemini models · Limit'), { compact: true }), '');
+  assert.equal(windowSuffix(w('5h'), { compact: true }), ' (5h)');
 });
 
 test('until names the time left in days, hours or minutes, never below zero', () => {
@@ -193,4 +223,37 @@ test("a Codex login with no pool shows each of the app-server's windows with its
     rateLimits: { rateLimits: { limitId: 'gpt-x', primary: { usedPercent: 10 } } },
   } as any).active!;
   assert.deepEqual(other.usage.windows, []);
+});
+
+test('a window in words: its length spelled out, a named one as it is, none for one with no real name', () => {
+  assert.equal(limitName('5h'), '5-hour limit');
+  assert.equal(limitName('45m'), '45-minute limit');
+  assert.equal(limitName('2d'), '2-day limit');
+  assert.equal(limitName('Weekly'), 'Weekly limit');
+  assert.equal(limitName('Weekly Sonnet'), 'Weekly Sonnet limit');
+  assert.equal(limitName('Usage'), null);
+  assert.equal(limitName('Limit'), null);
+});
+
+test("a harness row's tooltip: every limit, what it has left and when it resets", () => {
+  mock.timers.enable({ apis: ['Date'], now: 1_000_000_000_000 });
+  try {
+    const now = 1_000_000_000;
+    const title = usageTooltip([
+      { label: '5h', usedPercent: 64, resetsAt: now + 2 * 3600 + 600 },
+      { label: 'Weekly', usedPercent: 20, resetsAt: null },
+      // its reset passed since the reading: what it has now is not known
+      { label: 'Weekly Opus', usedPercent: 99, resetsAt: now - 60 },
+    ])!;
+    const [five, week, opus] = title.split('\n');
+    assert.match(five, /^5-hour limit: 36% left · Resets in 2h 10m · /);
+    assert.equal(week, 'Weekly limit: 80% left');
+    assert.equal(opus, 'Weekly Opus limit: Reset since last read');
+    // a window with no real name is the usage
+    assert.equal(usageTooltip([{ label: 'Usage', usedPercent: 10, resetsAt: null }]), 'Usage: 90% left');
+    // no windows: no tooltip
+    assert.equal(usageTooltip([]), null);
+  } finally {
+    mock.timers.reset();
+  }
 });

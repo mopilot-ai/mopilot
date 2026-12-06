@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createAutoRoute } = require('../electron/autoRoute/service.cjs');
+const { createAutoRoute, AUTO_ROUTES_KEPT } = require('../electron/autoRoute/service.cjs');
 
 const CLAUDE = [
   { id: 'claude-haiku-5-5', efforts: ['low', 'medium', 'high'] },
@@ -53,6 +53,7 @@ function world(o: any = {}) {
     chats: {
       records: new Map([['chat', record]]),
       patchMeta: (_id: string, p: any) => {
+        if (o.patchMetaThrows) throw new Error('disk full');
         record.meta = { ...record.meta, ...p };
         return true;
       },
@@ -65,7 +66,10 @@ function world(o: any = {}) {
         if (list instanceof Error) throw list;
         return list;
       },
-      settingsOf: () => ({ model: null, effort: null }),
+      settingsOf: () => {
+        if (o.settingsOfThrows) throw new Error('settings unavailable');
+        return o.ownSettings ?? { model: null, effort: null };
+      },
       setAcpOption: async () => {},
       switchHarness: async (_id: string, w: any) => {
         if (o.switchThrows) throw new Error('no switch');
@@ -495,4 +499,122 @@ test('Global Auto’s model list reads are bounded too, the oldest forgotten fir
   const again = w.reads.length;
   await w.service.beforeStart({ chatId: 'g119', item: w.turn('x', { autoMode: 'global' }) });
   assert.equal(w.reads.length, again);
+});
+
+test('dispatched persists each routed turn under its stable turn identity and discards failed or non-turn deliveries', async () => {
+  const labeledClaude = [
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5', efforts: ['low', 'medium', 'high'] },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: ['low', 'medium', 'high'] },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'max'] },
+  ];
+  const w = world({
+    catalogs: { claude: labeledClaude },
+    decisions: [
+      { tier: 'C2', thinking: 'T3', intent: 'new_task', difficulty: 2, margin: 0.4, reason: 'deep fix' },
+      { tier: 'C0', thinking: 'T1', intent: 'continue', difficulty: 0, margin: 0.8, reason: 'quick check' },
+    ],
+  });
+  const first = await w.dispatch({ ...w.turn('Fix the bug'), id: 'm1' });
+  assert.equal(w.states.chat.autoRoute.harness, 'claude');
+  assert.equal(w.states.chat.autoRoute.modelLabel, 'Opus 5.5');
+  // a steer or mismatched item never touches the pending turn
+  w.service.dispatched({ chatId: 'chat', kind: 'steer', item: first, result: { started: true, turnId: 'ct-steer' } });
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item: { id: 'other' }, result: { started: true, turnId: 'ct-other' } });
+  assert.equal(w.record.meta.autoRoutes, undefined);
+  // Claude's live ct-<uuid> is saved under <uuid> so reloaded h-<uuid> reads it back
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item: first, result: { started: true, turnId: 'ct-u1' } });
+  assert.equal(w.changed.at(-1), 'chat');
+  assert.deepEqual(w.record.meta.autoRoutes.u1, {
+    mode: 'harness',
+    harness: 'claude',
+    model: 'claude-opus-5-5',
+    modelLabel: 'Opus 5.5',
+    effort: 'high',
+    tier: 'C2',
+    intent: 'new_task',
+    reason: 'deep fix',
+    at: 1000,
+  });
+  // a dispatch that failed to start drops its pending turn so a later manual turn never inherits it
+  w.tick(100);
+  const failed = await w.dispatch({ ...w.turn('Next'), id: 'm2' });
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item: failed, result: { started: false } });
+  w.service.finished({ chatId: 'chat', turnId: 'ct-manual', text: 'manual', completed: true });
+  assert.equal(w.record.meta.autoRoutes.manual, undefined);
+  // a manual turn while an unstarted Auto pendingTurn lingers clears it rather than keeping stale state
+  const unstarted = await w.dispatch({ ...w.turn('Unstarted'), id: 'm3' });
+  await w.dispatch({ ...w.turn('Manual', { model: 'claude-haiku-5-5' }), id: 'm4' });
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item: unstarted, result: { started: true, turnId: 'ct-stale' } });
+  assert.equal(w.record.meta.autoRoutes.stale, undefined);
+});
+
+test('late-named turns persist their route on finished, and fallbacks record the chat’s own selection when readable', async () => {
+  const w = world({
+    kind: 'codex',
+    decisions: [{ tier: 'C2', thinking: 'T2', intent: 'new_task', reason: 'goal' }],
+  });
+  const goal = await w.dispatch({ ...w.turn('Finish the release'), id: 'g1' });
+  // turn/start returned without a final turn id (Codex goal): held until finished() brings the real id
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item: goal, result: { started: true, turnId: 'pending-g1' } });
+  assert.equal(w.record.meta.autoRoutes, undefined);
+  w.service.finished({ chatId: 'chat', turnId: 'turn-real-1', text: 'done', completed: true });
+  assert.equal(w.record.meta.autoRoutes['turn-real-1'].harness, 'codex');
+  assert.equal(w.record.meta.autoRoutes['turn-real-1'].model, 'gpt-5.5');
+
+  // fallback with chat's own model and effort (plus label from catalog)
+  const fb = world({
+    kind: 'acp:antigravity',
+    catalogs: { 'acp:antigravity': [{ id: 'g4', label: 'Gemini 4 Neon', efforts: ['high'] }] },
+    ownSettings: { model: 'g4', effort: 'high' },
+    router: async () => null,
+  });
+  const fbItem = await fb.dispatch({ ...fb.turn('Help me'), id: 'f1' });
+  fb.service.dispatched({ chatId: 'chat', kind: 'turn', item: fbItem, result: { started: true, turnId: 'at-f1' } });
+  assert.deepEqual(fb.record.meta.autoRoutes['at-f1'], {
+    mode: 'harness',
+    harness: 'acp:antigravity',
+    model: 'g4',
+    modelLabel: 'Gemini 4 Neon',
+    effort: 'high',
+    fallback: true,
+    reason: 'The Auto router is not available on this Mac.',
+    at: 1000,
+  });
+
+  // fallback when settingsOf throws or returns a model outside the catalog still records harness + fallback cleanly
+  const broken = world({ kind: 'claude', catalogs: { claude: [] }, settingsOfThrows: true });
+  const bItem = await broken.dispatch({ ...broken.turn('Help'), id: 'b1' });
+  broken.service.dispatched({ chatId: 'chat', kind: 'turn', item: bItem, result: { started: true, turnId: 'ct-b1' } });
+  assert.equal(broken.record.meta.autoRoutes.b1.harness, 'claude');
+  assert.equal(broken.record.meta.autoRoutes.b1.fallback, true);
+  assert.equal(broken.record.meta.autoRoutes.b1.model, undefined);
+
+  // fallback when own model isn't in catalog omits modelLabel
+  const uncataloged = world({
+    kind: 'acp:antigravity',
+    catalogs: { 'acp:antigravity': [] },
+    ownSettings: { model: 'custom-model', effort: null },
+  });
+  const uItem = await uncataloged.dispatch({ ...uncataloged.turn('Help'), id: 'u1' });
+  uncataloged.service.dispatched({ chatId: 'chat', kind: 'turn', item: uItem, result: { started: true, turnId: 'at-u1' } });
+  assert.equal(uncataloged.record.meta.autoRoutes['at-u1'].model, 'custom-model');
+  assert.equal(uncataloged.record.meta.autoRoutes['at-u1'].modelLabel, undefined);
+});
+
+test('saved turn routes stay bounded to AUTO_ROUTES_KEPT and ignore persistence errors', async () => {
+  const existing: Record<string, any> = {};
+  for (let i = 0; i < AUTO_ROUTES_KEPT + 5; i++) existing[`old-${i}`] = { mode: 'harness', harness: 'claude', at: i + 1 };
+  const w = world();
+  w.record.meta.autoRoutes = existing;
+  const item = await w.dispatch({ ...w.turn('Latest'), id: 'cap' });
+  w.service.dispatched({ chatId: 'chat', kind: 'turn', item, result: { started: true, turnId: 'ct-newest' } });
+  const keys = Object.keys(w.record.meta.autoRoutes);
+  assert.equal(keys.length, AUTO_ROUTES_KEPT);
+  assert.ok(keys.includes('newest'));
+  assert.ok(!keys.includes('old-0'));
+
+  const diskFull = world({ patchMetaThrows: true });
+  const errItem = await diskFull.dispatch({ ...diskFull.turn('Write fails'), id: 'err' });
+  diskFull.service.dispatched({ chatId: 'chat', kind: 'turn', item: errItem, result: { started: true, turnId: 'ct-err' } });
+  assert.equal(diskFull.record.meta.autoRoutes, undefined);
 });

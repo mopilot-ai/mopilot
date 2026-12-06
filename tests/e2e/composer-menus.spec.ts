@@ -77,7 +77,7 @@ test('harness list: moving from Codex onto Auto or Manage harnesses closes the C
   // the harness, so it reads apart from each harness's own Auto model
   const autoRow = list.locator('.menu-item').filter({ has: page.locator('.menu-title', { hasText: /^Auto$/ }) });
   await expect(autoRow).toHaveCount(1);
-  await expect(autoRow.locator('.menu-desc')).toHaveText('Picks the harness for each message');
+  await expect(autoRow.locator('.menu-desc')).toHaveText('Picks the harness, model and effort for each message');
   await expect(codexFlyout.getByRole('menuitemradio', { name: /^Auto model$/ })).toBeVisible();
   await expect(codexFlyout.locator('.menu-desc', { hasText: /^Picks / })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('picker-auto-rows.png') });

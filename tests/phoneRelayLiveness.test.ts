@@ -110,6 +110,25 @@ test('a new start replaces the watch and a stop clears it', () => {
   assert.equal(r.cleared(), 2, 'stopping a stopped watch clears nothing more');
 });
 
+test('a late success from the retired socket neither refreshes nor unlocks the replacement probe', async () => {
+  const answers: Array<{ resolve: () => void; reject: (error: Error) => void }> = [];
+  const r = rig({ probe: () => new Promise<void>((resolve, reject) => answers.push({ resolve, reject })) });
+  r.liveness.start(1);
+  r.tick();
+  r.set(2, QUIET_MS);
+  r.liveness.start(2);
+  r.tick();
+  answers[0].resolve();
+  await flush();
+  assert.equal(r.log.heard, 0);
+  r.tick();
+  assert.equal(answers.length, 2, 'the replacement probe is still the only one in flight');
+  answers[1].reject(new Error('new socket stopped answering'));
+  await flush();
+  assert.deepEqual(r.log.dead, [2]);
+  r.liveness.stop();
+});
+
 test('without timers of its own it checks on the real interval, and stopping ends it', async () => {
   mock.timers.enable({ apis: ['setInterval'] });
   try {

@@ -45,7 +45,7 @@ class ControllerFailures extends ControllerNames {
   claudeResulted(chatId, r, m, failed) {
     if (failed && !r.interrupted) this.onFailure(chatId, r.failure ?? { message: claudeResultText(m) });
     r.failure = null;
-    /** @type {any} */ (this).end(chatId, { outcome: failed ? 'failed' : 'completed' });
+    /** @type {any} */ (this).end(chatId, { outcome: failed ? 'failed' : 'completed', reported: true });
   }
 }
 

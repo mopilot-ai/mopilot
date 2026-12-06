@@ -38,7 +38,9 @@ function codexPrewarm({ adapter }) {
       if (params?.[ISOLATED_THREAD]) return null;
       // and the servers the MCP gateway runs, whose own copies the thread starts with off (codexThreadContracts.cjs gatewayThreadOff)
       const managed = adapter.tools?.managedSig?.();
-      return JSON.stringify(sorted([params, params ? adapter.provider() : null, ...(managed ? [managed] : [])]));
+      return JSON.stringify(
+        sorted([params, params ? adapter.threadProvider('thread/start', params, false) : null, ...(managed ? [managed] : [])]),
+      );
     },
     async warm(spec) {
       await adapter.initialize();

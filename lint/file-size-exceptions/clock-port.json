@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/harness/acp.cjs": {
-      "maxLines": 678,
-      "reason": "Owns ACP process and session lifecycle. Checks the launched executable identity at catalog publication, where the live session and its process are both available. Prompt preparation, provider errors and title sessions remain in separate modules. Routes a vendor's extension notification by each session field it may name (sessionId, rootSessionId, parentSessionId), so a child session id never shadows the chat. A harness's own server standing in for its ACP process (acp/native.cjs) adds only its wiring here: an import, two option JSDoc entries, taking the options in the constructor, one note when a chat opens and the session's own rewind in its state."
+      "maxLines": 702,
+      "reason": "Owns ACP process and session lifecycle. Checks the launched executable identity at catalog publication, where the live session and its process are both available. Prompt preparation, provider errors and title sessions remain in separate modules. Routes a vendor's extension notification by each session field it may name (sessionId, rootSessionId, parentSessionId), so a child session id never shadows the chat. A harness's own server standing in for its ACP process (acp/native.cjs) adds only its wiring here: an import, two option JSDoc entries, taking the options in the constructor, one note when a chat opens and the session's own rewind in its state. It also reads and stops the background work a native server lists (a chat's running shells and child sessions) and reports the count after a turn, so a window that opens later polls for it."
     },
     "electron/session/controller.cjs": {
       "maxLines": 609,

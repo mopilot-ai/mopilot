@@ -88,7 +88,7 @@ test.describe('a login that /usage says has nothing left, though no turn was ref
     // #4339: the harness row names the login the next turn runs on (Automatic moves off the used-up one), not "Limit reached"
     const row = page.locator('.hp-harnesses .hp-row', { hasText: 'Claude Code' }).locator('.menu-desc');
     await expect(row).toHaveAttribute('data-account', 'claude:second');
-    await expect(row).toHaveText(/^\d+% left$/);
+    await expect(row).toHaveText(/^\d+% left(?: \(.+\))?$/);
     await page.locator('.hp-models .menu-item', { hasText: 'Fake Sonnet' }).click();
     await composer(page).fill('hello there');
     await page.getByRole('button', { name: 'Send', exact: true }).click();

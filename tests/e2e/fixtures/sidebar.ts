@@ -1,5 +1,5 @@
-// The primary standalone New chat row, distinct from Recents and project actions.
-import type { Locator, Page } from '@playwright/test';
+// The primary standalone New chat row, distinct from Recents and project actions, and the header menu's pages and activity view.
+import { expect, type Locator, type Page } from '@playwright/test';
 
 // a row with role button, not a <button>: it holds the Quick chat button
 export const STANDALONE_NEW_CHAT_SELECTOR = '.sidebar-scroll > .sidebar-section > [role="button"][aria-label="New chat"]';
@@ -13,3 +13,27 @@ export async function chooseSidebarChatAction(page: Page, row: Locator, label: s
 
 export const archiveSidebarChat = (page: Page, row: Locator, options?: Parameters<Locator['click']>[0]) =>
   chooseSidebarChatAction(page, row, 'Archive', options);
+
+/** Opens the sidebar header's MoPilot menu: New chat, Open folder, All projects, Code Review, Activity view (with its count), Archived chats, Settings. */
+export async function openSidebarMenu(page: Page) {
+  await page.getByRole('complementary').locator('.sidebar-title').click();
+  return page.locator('.menu');
+}
+
+/** Picks one of the header menu's items by its name (the count beside Activity view is not part of it). */
+export async function pickSidebarMenuItem(page: Page, name: string) {
+  const menu = await openSidebarMenu(page);
+  await menu.locator('.menu-title', { hasText: new RegExp('^' + name + '$') }).click();
+}
+
+export const toggleActivityView = (page: Page) => pickSidebarMenuItem(page, 'Activity view');
+
+/** The count of chats that need the person, as the header menu's Activity view item shows it; closes the menu after. */
+export async function expectActivityCount(page: Page, count: number) {
+  const menu = await openSidebarMenu(page);
+  const mark = menu.locator('.activity-count');
+  if (count) await expect(mark).toHaveText(String(count));
+  else await expect(mark).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+}

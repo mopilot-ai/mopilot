@@ -1,4 +1,4 @@
-// What counts as a chat that needs the person, and the order the attention feed lists them in: read by main (electron/session/attentionFeed.cjs), the sidebar row state and the bell.
+// What counts as a chat that needs the person, and the order the attention feed lists them in: read by main (electron/session/attentionFeed.cjs), the sidebar row state and the sidebar menu's Activity view item.
 import { approvalRequest } from './approvalRequest.mjs';
 
 /** Request methods that ask the person something, rather than for permission. */

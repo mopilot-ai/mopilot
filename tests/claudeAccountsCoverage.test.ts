@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sage-claude-accts-cov-'));
 const shared = path.join(tmp, 'shared');
 fs.mkdirSync(shared, { recursive: true });
@@ -15,7 +14,6 @@ process.env.CLAUDE_CONFIG_DIR = shared;
 const { ClaudeAccounts, merge3, syncable, loginCommand } = createRequire(import.meta.url)('../electron/harness/claude/accounts.cjs');
 const { recentIgnored, clearIgnored } = createRequire(import.meta.url)('../electron/ignored.cjs');
 const ignored = () => recentIgnored().map((e: any) => [e.context, e.message]);
-
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
 };
@@ -46,7 +44,6 @@ function make(opts: { state?: object; status?: (id: string) => Status | Promise<
   const m = new ClaudeAccounts({ userData, broadcast: (e: any) => events.push(e), run });
   return { m, events, runs, userData, notices: () => events.filter((e) => e.type === 'notice') };
 }
-
 test('saved state drops unfinished sign-ins and an unknown active account', () => {
   const { m } = make({
     state: { active: 'gone', autoSwitch: false, accounts: [{ id: 'e1' }, { id: 'b1', email: 'b@example.com', loggedIn: true }] },
@@ -58,7 +55,6 @@ test('saved state drops unfinished sign-ins and an unknown active account', () =
     ['b1'],
   );
 });
-
 test('a terminal sign-in is polled until it lands, then the account is listed', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   let signedIn = false;
@@ -101,7 +97,6 @@ test('a terminal sign-in is polled until it lands, then the account is listed', 
   // saved for the next start
   assert.equal(JSON.parse(fs.readFileSync(m.file, 'utf8')).accounts[0].email, 'new@example.com');
 });
-
 test('a sign-in that never lands is given up after ten minutes', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
   const { m } = make();
@@ -331,7 +326,8 @@ test("status falls back to the cached plan email; a failing CLI can't say (null)
     ['cached@example.com', 'tier-2', null, null, null],
   );
   fs.writeFileSync(path.join(dir, '.claude.json'), JSON.stringify({ oauthAccount: {} }));
-  assert.deepEqual(m.cachedPlan('b1'), { email: null, organizationType: null, rateLimitTier: null });
+  const plan = m.cachedPlan('b1');
+  assert.deepEqual([plan?.email, plan?.organizationType, plan?.organizationUuid, plan?.rateLimitTier], [null, null, null, null]);
   assert.equal(m.view().accounts[1].email, null);
 });
 
@@ -674,7 +670,11 @@ test("without CLAUDE_CONFIG_DIR the CLI's own files are in the home folder", (t)
     process.env.CLAUDE_CONFIG_DIR = shared;
   });
   const { m } = make();
-  assert.deepEqual(m.cachedPlan('default'), { email: 'home@example.com', organizationType: 'team', rateLimitTier: null });
+  const plan = m.cachedPlan('default');
+  assert.deepEqual(
+    [plan?.email, plan?.organizationType, plan?.organizationUuid, plan?.rateLimitTier],
+    ['home@example.com', 'team', null, null],
+  );
 });
 
 test('removing an account whose CLI sign-out fails still forgets it and deletes its folder', async (t) => {

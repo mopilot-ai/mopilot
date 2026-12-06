@@ -248,7 +248,7 @@ test('what a phone hands to the Mac is never sent: the phone’s wrapper refuses
       records: () => [{ machineId: 'm', name: 'M' }],
       reachable: () => true,
       agents: () => null,
-      session: async () => ({ request: async () => void (asked += 1) }),
+      session: async () => ({ request: async (method: string) => (++asked, method === 'host.momoGrant' ? { granted: true } : undefined) }),
     },
     account: () => 'a1',
     onChange: () => () => undefined,
@@ -261,5 +261,5 @@ test('what a phone hands to the Mac is never sent: the phone’s wrapper refuses
   assert.equal(asked, 0, 'no request left the phone');
   // a method the phone does send goes through
   await hosts.call('m', 'host.momoStatus', {}, { timeoutMs: 1 });
-  assert.equal(asked, 1);
+  assert.equal(asked, 2, 'the phone confirms its grant before reading home data');
 });

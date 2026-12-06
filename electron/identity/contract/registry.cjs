@@ -75,10 +75,22 @@ function instance(o) {
   };
 }
 
+/**
+ * Whether the MoPilot account (identity/mopilot.cjs status) is signed in with its balance read and spent.
+ * @param {{ signedIn?: boolean, balanceMicros?: number | null } | null | undefined} status
+ */
+const creditsSpent = (status) => !!status?.signedIn && typeof status.balanceMicros === 'number' && status.balanceMicros <= 0;
+
 class Registry {
-  constructor() {
+  /**
+   * @param {{ mopilot?: { status(): Parameters<typeof creditsSpent>[0] } | null }} [o] mopilot: the MoPilot account
+   *   (identity/mopilot.cjs); while its balance is known to be spent every MoPilot credits instance is out (`limited`)
+   *   until it is topped up. No account, or a balance not read, is not out.
+   */
+  constructor(o = {}) {
     /** harness id -> AccountDriver */
     this.drivers = new Map();
+    this.mopilot = o.mopilot ?? null;
   }
   register(driver) {
     this.drivers.set(driver.harness, driver);
@@ -90,7 +102,9 @@ class Registry {
   /** Every instance, or one harness's. */
   instances(harness) {
     const list = harness ? [this.driver(harness)].filter(Boolean) : [...this.drivers.values()];
-    return list.flatMap((d) => d.instances());
+    const all = list.flatMap((d) => d.instances());
+    if (!all.some((i) => i.billing === 'credits') || !creditsSpent(this.mopilot?.status())) return all;
+    return all.map((i) => (i.billing === 'credits' ? { ...i, limited: true } : i));
   }
   get(id) {
     return this.instances().find((i) => i.id === id) || null;

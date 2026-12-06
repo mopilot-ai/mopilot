@@ -1,17 +1,14 @@
 // The Chats tab's list: read from the computer, kept for the pair it came from so it is still there (marked as the last one read) while the computer is away or the list is read again.
-import { useCallback, useEffect, useRef, useState, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type SetStateAction } from 'react';
 import type { MobileRuntime } from './contracts';
 import type { ChatListItem } from './components/ChatRow';
-import { CHAT_PAGE, chatPage } from './chatPages';
+import { CHAT_PAGE, readChatWindow } from './chatPages';
 import { useMoreChats } from './useMoreChats';
 import { mark } from './launchTrace';
 import type { ListCache } from './presentation/listCache';
 
 /** The Mac's `chats.changed` events of a burst are answered by one read this long after the first. */
 export const LIST_REREAD_MS = 300;
-/** The most chats one read of the list asks for (the Mac's own limit). */
-const MAX_LIST_READ = 200;
-
 /** The computer the connection was last up to: kept while it is away, for the one-tap reconnect and for the chats' keys. */
 export function useLastPair(selected: string | null) {
   const last = useRef<string | null>(null);
@@ -62,6 +59,32 @@ export function useChatList(o: {
   const ownerNow = useRef(o.owner);
   ownerNow.current = o.owner;
   const chats = held && held.key === o.key ? held.chats : null;
+  // A start receipt makes the chat reachable before the Mac's native index has listed it. Keep it out of
+  // the server's pagination offset and the sealed list cache, and let the first real row replace it by id.
+  const [started, setStarted] = useState<{ key: string; rows: ChatListItem[] } | null>(null);
+  const rememberStart = useCallback((row: ChatListItem) => {
+    const key = keyNow.current;
+    setStarted((old) => ({ key, rows: [row, ...(old?.key === key ? old.rows.filter((r) => r.id !== row.id) : [])].slice(0, CHAT_PAGE) }));
+  }, []);
+  const forgetStart = useCallback((id: string) => {
+    const key = keyNow.current;
+    setStarted((old) => (old?.key === key ? { key, rows: old.rows.filter((row) => row.id !== id) } : old));
+  }, []);
+  const display = useMemo(() => {
+    if (started?.key !== o.key || !started.rows.length) return chats;
+    const known = new Set(chats?.map((row) => row.id));
+    const unlisted = started.rows.filter((row) => !known.has(row.id));
+    return unlisted.length ? [...unlisted, ...(chats ?? [])] : chats;
+  }, [started, o.key, chats]);
+  useEffect(() => {
+    setStarted((old) => {
+      if (old?.key !== o.key) return null;
+      if (!chats?.length) return old;
+      const known = new Set(chats.map((row) => row.id));
+      const rows = old.rows.filter((row) => !known.has(row.id));
+      return rows.length === old.rows.length ? old : { key: o.key, rows };
+    });
+  }, [chats, o.key]);
   const setChats = useCallback((next: SetStateAction<ChatListItem[] | null>) => {
     setHeld((old) => {
       const was = old && old.key === keyNow.current ? old.chats : null;
@@ -116,50 +139,58 @@ export function useChatList(o: {
   });
   const shownCount = useRef(0);
   shownCount.current = chats?.length ?? 0;
-  /** Reads the first page, or (not clearing) as many chats as are shown, so the pages loaded stay; the list shown until it arrives is the last one read for this computer. */
+  const [reading, setReading] = useState(false);
+  /** A new connection makes the list stale, but refreshes the same window. On another machine the window starts at page one. */
   const read = useCallback(
-    async (clear: boolean, owner: string, limit = clear ? CHAT_PAGE : Math.min(MAX_LIST_READ, Math.max(CHAT_PAGE, shownCount.current))) => {
+    async (connectionChanged: boolean, owner: string) => {
       const life = o.lifetime.current;
       const id = ++o.reads.current;
       const current = () =>
         life === o.lifetime.current && id === o.reads.current && owner === ownerNow.current() && o.runtime.snapshot().phase === 'online';
       o.setError(null);
+      setReading(true);
       setLoading(false);
-      if (clear) {
+      if (connectionChanged) {
         setMore(false);
         setFresh(false);
       }
       try {
         mark('list-sent');
-        const page = chatPage(await o.runtime.request('chats.recent', { limit }));
+        const page = await readChatWindow(shownCount.current, (params) => o.runtime.request('chats.recent', params), current);
         mark('list-answer');
-        if (current()) {
+        if (page && current()) {
           setChats(page.chats);
           setMore(page.more);
           setFresh(true);
         }
       } catch (e: unknown) {
         if (current()) o.setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (current()) setReading(false);
       }
     },
     [o.runtime, o.lifetime, o.reads, o.setError, setChats, setLoading, setMore],
   );
   // the Mac says its list changed (a new chat, a title, a state, a harness's list that landed late): read it again, once for a burst, in place
-  const ownerRead = useRef(o.owner);
-  ownerRead.current = o.owner;
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let queued: { owner: string; timer: ReturnType<typeof setTimeout> } | null = null;
     // (a runtime without events, as some test doubles are, has nothing to hear)
     const off = o.runtime.onEvent?.((event) => {
-      if ((event as { ev?: unknown }).ev !== 'chats.changed' || timer !== null || o.runtime.snapshot().phase !== 'online') return;
-      timer = setTimeout(() => {
-        timer = null;
-        void read(false, ownerRead.current());
-      }, LIST_REREAD_MS);
+      if ((event as { ev?: unknown }).ev !== 'chats.changed' || o.runtime.snapshot().phase !== 'online') return;
+      const owner = ownerNow.current();
+      if (queued?.owner === owner) return;
+      if (queued) clearTimeout(queued.timer);
+      queued = {
+        owner,
+        timer: setTimeout(() => {
+          queued = null;
+          if (owner === ownerNow.current()) void read(false, owner);
+        }, LIST_REREAD_MS),
+      };
     });
     return () => {
       off?.();
-      if (timer !== null) clearTimeout(timer);
+      if (queued) clearTimeout(queued.timer);
     };
   }, [o.runtime, read]);
   /** The computer is away: the list stays as the last one read, or goes when it cannot be (another account, nothing connected before). */
@@ -167,10 +198,11 @@ export function useChatList(o: {
     (keep: boolean) => {
       setMore(false);
       setLoading(false);
+      setReading(false);
       setFresh(false);
       if (!keep) setHeld(null);
     },
     [setLoading, setMore],
   );
-  return { chats, fresh, more, loading, read, leave, loadMore: load, cache };
+  return { chats, display, rememberStart, forgetStart, fresh, more, loading, reading, read, leave, loadMore: load, cache };
 }

@@ -335,8 +335,12 @@ function createAuth(state, deps) {
     }
   }
 
-  /** What the CLI's credentials are: two sessions with the same signature run on the same billing. */
-  function billingSig() {
+  /**
+   * What the CLI's credentials are: two sessions with the same signature run on the same billing. `plan`: an Auto chat's
+   * subscription login, whatever the key setting (harness/claude/own.cjs claudePlanLogin).
+   */
+  function billingSig(plan = false) {
+    if (plan) return 'subscription';
     if (cloudRoute()) return `cloud:${Object.keys(cloudVars()).sort().join(',')}`;
     const mode = authMode();
     if (mode === 'mopilot') return `mopilot:${state.gatewayKey()}`;
@@ -355,9 +359,9 @@ function createAuth(state, deps) {
   /**
    * Whether a session process started on what only a new process changes: its billing (`s.billing`, billingSig) and
    * the Artifact switch (`s.artifactsAt`, which sessionEnv notes; CLAUDE_CODE_ARTIFACT is read when the CLI starts).
-   * An idle process that is stale is restarted.
+   * An idle process that is stale is restarted. `plan` is the billing its next turn asks for (an Auto chat's, own.cjs), else its own.
    */
-  const sessionStale = (s) => s.billing !== billingSig() || s.artifactsAt !== artifacts.artifactsOn();
+  const sessionStale = (s, plan = s.plan) => s.billing !== billingSig(!!plan) || s.artifactsAt !== artifacts.artifactsOn();
 
   /**
    * MoPilot signed in or out. Signing in changes nothing until the user picks MoPilot credits; signing out
@@ -372,14 +376,14 @@ function createAuth(state, deps) {
 
   /**
    * The CLI's environment: the login shell's (auth and parent-session variables already dropped from
-   * it), inherited auth scrubbed, plus the account's config folder (`account` omitted = the one in use).
+   * it), inherited auth scrubbed, plus the account's config folder (`account` omitted = the one in use; `plan`: its subscription).
    */
-  function cleanEnv(account) {
+  function cleanEnv(account, plan = false) {
     const base = {};
     for (const [k, v] of Object.entries(process.env)) if (!AUTH_ENV.test(k)) base[k] = v;
     const env = shellEnv.childEnv(base);
-    const mode = authMode();
-    if (cloudRoute()) {
+    const mode = plan ? 'subscription' : authMode();
+    if (!plan && cloudRoute()) {
       // The user's own cloud account pays: the provider switches decide the route, so no Sage key or gateway is set.
       Object.assign(env, cloudVars());
     } else if (mode === 'mopilot') {
@@ -415,10 +419,10 @@ function createAuth(state, deps) {
    * A session's environment: cleanEnv with the Artifact switch applied, noted on `started` (the session) for
    * sessionStale. Helper queries keep cleanEnv.
    * @param {string | undefined} account
-   * @param {Record<string, any>} [started] the session, given artifactsAt
+   * @param {Record<string, any>} [started] the session, given artifactsAt; its `plan` runs it on the login's subscription
    */
   function sessionEnv(account, started) {
-    const env = cleanEnv(account);
+    const env = cleanEnv(account, !!started?.plan);
     // a chat says why it can't start rather than failing at its first request
     if (env.ANTHROPIC_BASE_URL === NO_ROUTER)
       throw new Error("MoPilot's model router isn't running. Quit and reopen MoPilot, or choose another way to pay in Settings.");
@@ -427,9 +431,9 @@ function createAuth(state, deps) {
     return artifactEnv(env, on);
   }
 
-  /** The account folder id a CLI run is using: the login's, or the folder of the key in use. */
-  const configIdOf = (account) => {
-    const mode = authMode();
+  /** The account folder id a CLI run is using: the login's, or the folder of the key in use (`plan`: the login's, an Auto chat's subscription). */
+  const configIdOf = (/** @type {string | undefined} */ account, plan = false) => {
+    const mode = plan ? 'subscription' : authMode();
     return mode === 'subscription' ? (account ?? state.activeAccount()) : state.accts?.keyId(mode);
   };
 

@@ -52,21 +52,25 @@ function readingAge(at: number | null): string | null {
 }
 
 export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: ComposerPlanUsage; threadId: string | null; onDone: () => void }) {
-  const { harness, label, windows, identity, note, at } = usage;
+  const { harness, label, windows, identity, note, at, machine } = usage;
   const age = readingAge(at);
+  // a machine's login is read by its Host, and this Mac's Usage pane shows this Mac's logins: neither applies to it
+  const pane = machine ? null : threadId;
   return (
     <section className="ctx-limits" aria-label="Usage limits">
       <div className="ctx-limits-head">
         <span className="ctx-title">{label} usage limits</span>
-        <button
-          type="button"
-          className="btn-pill icon"
-          title="Refresh usage"
-          aria-label="Refresh usage"
-          onClick={() => refreshComposerUsage(harness, 'now')}
-        >
-          <RefreshCw size={13} />
-        </button>
+        {!machine && (
+          <button
+            type="button"
+            className="btn-pill icon"
+            title="Refresh usage"
+            aria-label="Refresh usage"
+            onClick={() => refreshComposerUsage(harness, 'now')}
+          >
+            <RefreshCw size={13} />
+          </button>
+        )}
       </div>
       {identity && <span className="ctx-sub">{identity}</span>}
       {windows.length > 0 && (
@@ -81,16 +85,16 @@ export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: Compose
           {note.text}
         </span>
       )}
-      {(age || threadId) && (
+      {(age || pane) && (
         <div className="ctx-limits-foot">
           {age && <span className="ctx-sub">{age}</span>}
-          {threadId && (
+          {pane && (
             <button
               type="button"
               className="btn-link"
               onClick={() => {
                 onDone();
-                openSessionPane(threadId, 'usage');
+                openSessionPane(pane, 'usage');
               }}
             >
               All usage

@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 import { claudeChatMessages, claudeTextOf } from './fixtures/claudeChat';
 import { PR_URL, fakeGhBin } from './fixtures/fakeGh';
+import { pickSidebarMenuItem } from './fixtures/sidebar';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { withPath } from './fixtures/nodeCommand';
 
@@ -212,7 +213,7 @@ test('code-review: the Code Review page lists my pull request, shows its diff an
   page,
 }) => {
   await expect(home(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Code Review', exact: true }).click();
+  await pickSidebarMenuItem(page, 'Code Review');
   const row = page.locator('.review-pr-row', { hasText: 'Fix the parser' });
   await expect(row).toBeVisible();
   await row.click();

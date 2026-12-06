@@ -23,8 +23,18 @@ function outgoingRequest(adapter, request, helper, refuse, fork) {
   if (guarded) assertInputCurrent(params);
   let msg = request;
   // Each opened thread uses the account relay and the current model provider, including resumed and forked threads.
-  if (THREAD_OPENS.has(method))
-    msg = { ...msg, params: withProvider(withRelay(params, adapter.server.threadConfig), adapter.provider(), adapter.keptProviders()) };
+  // `autoChat` is the renderer's marker for an Auto chat's new thread (harness/codex.cjs threadProvider): never sent to Codex.
+  if (THREAD_OPENS.has(method)) {
+    const { autoChat: _autoChat, ...wire } = params ?? {};
+    msg = {
+      ...msg,
+      params: withProvider(
+        withRelay(wire, adapter.server.threadConfig),
+        adapter.threadProvider(method, params, helper),
+        adapter.keptProviders(),
+      ),
+    };
+  }
   if (method === 'thread/start') msg = { ...msg, params: withTrust(msg.params, adapter.userTrust) };
   const outgoing = adapter.tools ? adapter.tools.outgoing(msg, { helper }) : msg;
   if (fork) forkAnswers.set(outgoing, { ...fork, refuse });

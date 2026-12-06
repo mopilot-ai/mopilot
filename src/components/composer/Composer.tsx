@@ -4,7 +4,7 @@
 import { useComposerText } from './useComposerText';
 import { useDraftRestore } from './useDraftRestore';
 import { QueuedList } from './QueuedList';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { composerSlashItems, hasSlashCommandToken, slashCommandPresentation } from '../../lib/composerSkills';
 import { useStore, setDraft, toast, toastFailure, get as getState, threadTitle } from '../../store/core';
 import { sendMessage, giveBackToComposer, loadCloudTasks } from '../../store/send';
@@ -96,9 +96,19 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const cloudCap = useCap(threadId, 'cloud', hint).state === 'native';
   // !cmd runs on this Mac through MoPilot where the harness has no shell of its own
   const bangByMoPilot = useCap(threadId, 'shell', hint).state === 'sage';
-  const [text, setText] = useState(draft?.text ?? '');
+  const [text, setRawText] = useState(draft?.text ?? '');
   const [goalMode, setGoalMode] = useState(draft?.goal ?? false);
-  const [attachments, setAttachments] = useState<Attachment[]>(draft?.attachments ?? []);
+  const [attachments, setRawAttachments] = useState<Attachment[]>(draft?.attachments ?? []);
+  // every write to text or attachments outside history bumps this counter synchronously, retiring any in-flight recall before React commits
+  const historyStep = useRef(0);
+  const setText: Dispatch<SetStateAction<string>> = useCallback((v) => {
+    historyStep.current++;
+    setRawText(v);
+  }, []);
+  const setAttachments: Dispatch<SetStateAction<Attachment[]>> = useCallback((v) => {
+    historyStep.current++;
+    setRawAttachments(v);
+  }, []);
   const [dragOver, setDragOver] = useState(false);
   const { planMode, setPlanMode, planOffWhy } = useComposerPlan(threadId, session.plan, { harness, basic });
   const taRef = useRef<ComposerInputElement>(null);
@@ -125,7 +135,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const submissionRef = useRef(submission);
   const starting = submission?.draftKey === draftKey ? submission : null;
   const { popup, setPopup, popupIndex, setPopupIndex, updatePopup, markApplied } = useComposerPopup();
-  const history = useComposerHistory(threadId, text, setText);
+  const history = useComposerHistory(threadId, setRawText, setRawAttachments, admit, historyStep);
   const chatCwd = useChatFolderHere(threadId);
   const nativeCmds = useClaudeCommands(threadId, chatCwd);
   // typing and the / menu both read this provider (Claude's catalog or Codex's table)
@@ -304,7 +314,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     const { refs, cloudEnv } = prepared;
     // Two Enter events can prepare references before React paints the disabled composer.
     if (submissionRef.current?.draftKey === draftKey) return;
-    recordPrompt(threadId, value);
+    recordPrompt(threadId, value, attachments);
     // a browser page-annotation chip goes out as its image plus its text, which every harness takes
     const atts = expandPageAnnotations([...attachments.filter((a) => a.kind !== 'session'), ...refs]);
     let goal: ReturnType<typeof composerGoalMessage> | null = null;
@@ -435,7 +445,8 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
       send(running && !goalMode ? { steer: intent === 'steer' } : undefined);
       return;
     }
-    history.onKey(e, !text && !attachments.some((a) => a.kind === 'skill'));
+    // a recalled prompt brings its own attachments, so the box is empty only with nothing attached either
+    history.onKey(e, !text && !attachments.length);
   };
 
   // "Try now" from the Skills page attaches the skill to the new-chat composer.

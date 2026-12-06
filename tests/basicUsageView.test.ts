@@ -19,7 +19,7 @@ const entry = (p: Record<string, unknown> = {}) => ({
 });
 const view = (u: any, readable = true) => basicUsageView('kimi', { readable: readable ? ['kimi'] : [], usage: u ? { kimi: u } : {} }, NOW);
 
-test('a fresh reading: its tightest window as percent left, and no line under the meters', () => {
+test('a fresh reading: its tightest window as percent left with window name, and no line under the meters', () => {
   const v = view(entry({ windows: [w(30), w(62, null, 'Weekly')] }));
   assert.deepEqual(v, {
     readable: true,
@@ -27,18 +27,34 @@ test('a fresh reading: its tightest window as percent left, and no line under th
     partial: false,
     plan: null,
     at: NOW,
-    short: '38% left',
+    short: '38% left (weekly)',
+    shortcut: '38% left (weekly)',
     status: null,
     note: null,
   });
+  assert.equal(view(entry({ windows: [w(40, null, 'Monthly')] })).short, '60% left (monthly)');
+  assert.equal(view(entry({ windows: [w(40, null, 'Limit')] })).short, '60% left');
+  // grouped windows (Antigravity): picker row keeps the group and window, narrow menu shortcut keeps the window
+  const grouped = view(entry({ windows: [w(62, null, 'Gemini models · Weekly'), w(20, null, 'Claude and GPT models · 5h')] }));
+  assert.equal(grouped.short, '38% left (Gemini models · weekly)');
+  assert.equal(grouped.shortcut, '38% left (weekly)');
 });
 
 test('a full window is out until its reset, or just out when the reset is not known; one past its reset is not counted', () => {
   assert.match(
     String(view(entry({ windows: [w(100, sec(NOW + 2 * 3_600_000))] })).short),
-    /^Out · resets in 1h 59m|^Out · resets in 2h 0m/,
+    /^Out \(5h\) · resets in 1h 59m|^Out \(5h\) · resets in 2h 0m/,
   );
-  assert.equal(view(entry({ windows: [w(100)] })).short, 'Out of usage');
+  // when multiple windows are full, the one whose reset lifts last is named
+  assert.match(
+    String(view(entry({ windows: [w(100, sec(NOW + 2 * 3_600_000), '5h'), w(100, sec(NOW + 48 * 3_600_000), 'Weekly')] })).short),
+    /^Out \(weekly\) · resets in /,
+  );
+  assert.equal(view(entry({ windows: [w(100)] })).short, 'Out of usage (5h)');
+  assert.equal(view(entry({ windows: [w(100, null, 'Limit')] })).short, 'Out of usage');
+  const groupedOut = view(entry({ windows: [w(100, sec(NOW + 2 * 3_600_000), 'Gemini models · 5h')] }));
+  assert.match(String(groupedOut.short), /^Out \(Gemini models · 5h\) · resets in /);
+  assert.match(String(groupedOut.shortcut), /^Out \(5h\) · resets in /);
   assert.equal(view(entry({ windows: [w(100, sec(NOW - 60_000))] })).short, null);
 });
 
@@ -47,14 +63,31 @@ test("a quota notice's reset says the harness is out until then, over any readin
   assert.match(String(v.short), /^Out · resets in (59m|1h 0m)/);
   assert.equal(v.status?.tone, 'warn');
   assert.match(String(v.status?.text), /^Out of usage · resets in/);
+  // with an exhausted window known, the notice's figure still says which window is out
+  const known = view(entry({ windows: [w(100, sec(NOW + 3_600_000), '5h')], limitedUntil: NOW + 3_600_000 }));
+  assert.match(String(known.short), /^Out \(5h\) · resets in /);
+  assert.match(String(known.shortcut), /^Out \(5h\) · resets in /);
+  // a notice whose reset is another window's names none, rather than pairing the wrong window with its reset
+  const other = view(entry({ windows: [w(100, sec(NOW + 72 * 3_600_000), 'Weekly')], limitedUntil: NOW + 3_600_000 }));
+  assert.match(String(other.short), /^Out · resets in /);
+  assert.doesNotMatch(String(other.short), /weekly/);
+  // a limited window with no reset, or one that is not exhausted, cannot be matched to the notice either
+  const unnamed = view(
+    entry({
+      windows: [w(10, sec(NOW + 3_600_000), '5h'), w(100, null, 'Weekly')],
+      limitedUntil: NOW + 3_600_000,
+    }),
+  );
+  assert.match(String(unnamed.short), /^Out · resets in /);
+  assert.doesNotMatch(String(unnamed.short), /weekly/);
   // a notice whose reset passed says nothing
-  assert.equal(view(entry({ windows: [w(10)], limitedUntil: NOW - 1 })).short, '90% left');
+  assert.equal(view(entry({ windows: [w(10)], limitedUntil: NOW - 1 })).short, '90% left (5h)');
   // a notice before any read, for a harness MoPilot can't read, still says it
   assert.equal(view({ windows: [], at: 0, attemptedAt: 0, plan: null, limitedUntil: NOW + 60_000 }, false).status?.tone, 'warn');
 });
 
 test('the line under the meters: reading, nothing to meter, a failed read with or without old windows, an old reading', () => {
-  const empty = { windows: [], partial: false, plan: null, at: null, short: null };
+  const empty = { windows: [], partial: false, plan: null, at: null, short: null, shortcut: null };
   const reading = { text: 'Reading plan limits…', tone: 'ok' };
   assert.deepEqual(view(undefined), { readable: true, ...empty, status: reading, note: reading });
   // a harness MoPilot reads nothing of is not available, never zero
@@ -69,7 +102,7 @@ test('the line under the meters: reading, nothing to meter, a failed read with o
   });
   assert.equal(view(entry({ fetchState: 'unavailable', fetchError: null })).status?.text, 'No plan limits to show');
   const failed = view(entry({ fetchState: 'error', fetchError: 'refused (401)', windows: [w(20)], at: NOW - 3 * 3_600_000 - 5 * 60_000 }));
-  assert.equal(failed.short, '80% left');
+  assert.equal(failed.short, '80% left (5h)');
   assert.deepEqual(failed.status, { text: "Couldn't refresh (refused (401)) · as of 3h 5m ago", tone: 'warn' });
   assert.equal(
     view(entry({ fetchState: 'error', fetchError: null, windows: [w(1)], at: NOW - 2 * 86_400_000 })).status?.text,

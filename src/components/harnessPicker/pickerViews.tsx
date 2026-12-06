@@ -14,6 +14,8 @@ export interface HarnessRowViewProps {
   badge?: { text: string; tone: '' | 'ok' | 'warn' | 'err' } | null;
   /** the usage / state line under the title; `usageKey` is its account's key for tests and the usage refresh */
   usage?: string | null;
+  /** the usage line in full, as its tooltip (each limit and when it resets) */
+  usageTitle?: string;
   usageKey?: string;
   /** 'warn': the usage line is something wrong (an expired login), in the warning colour; none: as it always was */
   usageTone?: string;
@@ -51,7 +53,11 @@ export function HarnessRowView(p: HarnessRowViewProps) {
           <span className="hp-title">{p.title}</span> {p.badge && <span className={`hp-badge ${p.badge.tone}`}>{p.badge.text}</span>}
         </span>
         {!p.disabled && p.usage && (
-          <span className={p.usageTone ? `menu-desc acct-status ${p.usageTone}` : 'menu-desc'} data-account={p.usageKey}>
+          <span
+            className={p.usageTone ? `menu-desc acct-status ${p.usageTone}` : 'menu-desc'}
+            data-account={p.usageKey}
+            title={p.usageTitle}
+          >
             {p.usage}
           </span>
         )}

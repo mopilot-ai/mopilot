@@ -152,7 +152,7 @@ export function world(
     userData: root,
     ipcMain: { handle: (ch: string, fn: any) => handlers.set(ch, fn), removeHandler: (ch: string) => handlers.delete(ch) },
     live: w.live,
-    claude: { setIsolated: (fn: any) => (w.claudeIsolated = fn) },
+    claude: { setIsolated: (fn: any) => (w.claudeIsolated = fn), setKeptName: (fn: any) => (w.claudeKeptName = fn) },
     readState: () => ({ prefs: w.prefs }),
     broadcastAll: (ch: string, payload?: unknown) => broadcasts.push([ch, payload]),
     appWindows: {

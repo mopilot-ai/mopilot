@@ -10,6 +10,9 @@ class AccountTokens extends AccountLimits {
   /** A current access token for an account, refreshing through its sidecar when near expiry. */
   /** @this {Accounts} */
   async tokens(a, force = false) {
+    // An added key reaches Codex through its thread's own provider and has no ChatGPT token to give; asking its sidecar
+    // would read a login that isn't one and mark the key expired (autoPlan.cjs keeps the app-server on a ChatGPT login).
+    if ((a.kind || 'chatgpt') !== 'chatgpt') throw loginChanged();
     const auth = readAuth(this.home(a));
     if (!force && auth?.kind === 'chatgpt' && auth.exp * 1000 > Date.now() + 5 * 60_000) return auth;
     return this.refresh(a);
@@ -58,7 +61,12 @@ class AccountTokens extends AccountLimits {
   /** @this {Accounts} */
   async answerRefresh(m) {
     const respond = (result) => this.server.send({ id: m.id, result });
-    const cur = this.active();
+    const held = this.mainAccount();
+    // Only a ChatGPT login has external tokens to refresh; a key is never the app-server's token lane here (autoPlan.cjs)
+    const cur = held && (held.kind || 'chatgpt') === 'chatgpt' ? held : null;
+    // It holds the plan for Auto chats (Auto chats on Codex beside an active key) rather than the user's own choice:
+    // failing it over must not change which account the user chose.
+    const onPlan = !!cur && this.planMain()?.id === cur.id;
     const current = cur ? this.usageRefresh.capture(cur.id) : () => true;
     const retired = () =>
       this.server.send({ id: m.id, error: { code: -32000, message: 'The login changed. Retry with the current sign-in.' } });
@@ -72,8 +80,11 @@ class AccountTokens extends AccountLimits {
       // the current account can't refresh: try the other accounts below
       noteIgnored("refresh the active Codex account's sign-in", error);
     }
-    // "Stop" (auto-switch off) keeps the lapsed login, as Claude's policy does (shared/switch.mjs)
-    for (const next of this.state.autoSwitch ? this.candidates(cur) : []) {
+    // "Stop" (auto-switch off) keeps the lapsed login, as Claude's policy does (shared/switch.mjs). With no active
+    // account the app-server holds nothing: any healthy login may take over (as before). With an active key it holds the
+    // key, and promoting a ChatGPT login would change the user's choice (autoPlan.cjs) — answer with the error instead.
+    const canFailOver = cur ? this.state.autoSwitch : this.state.autoSwitch && !this.active();
+    for (const next of canFailOver ? this.candidates(cur) : []) {
       const candidateCurrent = this.usageRefresh.capture(next.id);
       try {
         const tok = await this.tokens(next);
@@ -81,10 +92,11 @@ class AccountTokens extends AccountLimits {
         if (!candidateCurrent()) continue;
         // "Stop" chosen while the token was read
         if (!this.state.autoSwitch) break;
-        this.state.active = next.id;
+        // The plan moved, not the user's choice: Auto chats keep running on a login, the active key stays active.
+        if (!onPlan) this.state.active = next.id;
         this.applied = next.id;
         this.changed();
-        this.notice({ kind: 'switched', reason: 'expired', from: cur?.email ?? null, to: next.email });
+        if (!onPlan) this.notice({ kind: 'switched', reason: 'expired', from: cur?.email ?? null, to: next.email });
         return respond({ accessToken: tok.accessToken, chatgptAccountId: tok.chatgptAccountId, chatgptPlanType: next.planType ?? null });
       } catch (error) {
         if (!current()) return retired();

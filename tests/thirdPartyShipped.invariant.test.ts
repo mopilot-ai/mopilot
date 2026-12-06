@@ -117,6 +117,14 @@ test('the Host archive carries the notices of every package it takes', () => {
   }
 });
 
+test('the standalone Host carries its CLI transport without the desktop code-pair implementation', () => {
+  const { hostFiles } = createRequire(import.meta.url)('../electron/host/bundle.cjs');
+  const files: string[] = hostFiles(REPO);
+  assert.ok(files.includes('electron/host/cliLine.cjs'));
+  assert.ok(!files.includes('electron/host/codePairHost.cjs'));
+  assert.ok(!files.includes('node_modules/sodium-native/package.json'));
+});
+
 test('the packager and the notices leave out the same packages', () => {
   assert.match(read('scripts/package.mjs'), /\.\.\.LEFT_OUT/);
   assert.ok(LEFT_OUT.length >= 2);

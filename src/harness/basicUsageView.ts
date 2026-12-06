@@ -2,7 +2,17 @@
 // short figure its picker row shows, and the line under the meters when they can't say it all. Pure; docs/acp-usage.md.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import type { BasicUsage, BasicUsagePayload, UsageWindow } from './types';
-import { NO_USAGE_TEXT, percentLeft, resetAhead, tightestWindow, until, USAGE_STALE_MS, usedNow } from './usageWindows';
+import {
+  limitedWindow,
+  NO_USAGE_TEXT,
+  percentLeft,
+  tightestWindow,
+  until,
+  USAGE_STALE_MS,
+  usedNow,
+  windowLimited,
+  windowSuffix,
+} from './usageWindows';
 
 export interface BasicUsageView {
   /** MoPilot reads this harness's plan limits */
@@ -14,8 +24,10 @@ export interface BasicUsageView {
   /** its plan's name, and when its windows were read (ms; null when not known) */
   plan: string | null;
   at: number | null;
-  /** its picker row's figure: "62% left", "Out · resets in 2h 5m"; null when there is none to show */
+  /** its picker row's figure: "62% left (5h)", "Out (5h) · resets in 2h 5m"; null when there is none to show */
   short: string | null;
+  /** the same figure without a model-group prefix, for single-line shortcut slots in menus; null when there is none */
+  shortcut: string | null;
   /** the line under its meters when they don't say it all (no reading yet, nothing to meter, a failed or old read, a limit hit); null when they do */
   status: { text: string; tone: 'ok' | 'warn' | 'err' } | null;
   /** the quiet line the usage row shows beside the meters or in their place, the same for every harness; null when the meters say it all */
@@ -34,6 +46,18 @@ function ago(at: number, now: number) {
 const noticeUntil = (u: BasicUsage | undefined, now: number) =>
   u?.limitedUntil && u.limitedUntil > now ? Math.floor(u.limitedUntil / 1000) : null;
 
+/** The exhausted window a quota notice describes: the one whose reset is the notice's (within two minutes), never a guess. */
+const noticeWindow = (windows: readonly UsageWindow[], notice: number) =>
+  windows.find((w) => windowLimited(w) && w.resetsAt != null && Math.abs(w.resetsAt - notice) <= 120) ?? null;
+
+function shortOf(out: number | null, outWindow: UsageWindow | null, used: number | null, tight: UsageWindow | null, compact: boolean) {
+  if (out !== null) {
+    const suffix = windowSuffix(outWindow, { compact });
+    return out ? `Out${suffix} · resets in ${until(out)}` : `Out of usage${suffix}`;
+  }
+  return used !== null ? `${percentLeft(used)}% left${windowSuffix(tight, { compact })}` : null;
+}
+
 /** Harness `id`'s plan usage, as `payload` holds it at `now`. */
 export function basicUsageView(id: string, payload: BasicUsagePayload, now = Date.now()): BasicUsageView {
   const readable = payload.readable.includes(id);
@@ -42,9 +66,11 @@ export function basicUsageView(id: string, payload: BasicUsagePayload, now = Dat
   const windows = u && u.fetchState !== 'unavailable' ? u.windows : [];
   const tight = tightestWindow(windows);
   const used = tight ? usedNow(tight) : null;
-  const out = notice ?? (tight && used !== null && used >= 100 && resetAhead(tight.resetsAt) ? (tight.resetsAt ?? 0) : null);
-  const short =
-    out !== null ? (out ? `Out · resets in ${until(out)}` : 'Out of usage') : used !== null ? `${percentLeft(used)}% left` : null;
+  const lim = limitedWindow(windows);
+  const out = notice ?? (lim ? (lim.resetsAt ?? 0) : null);
+  const outWindow = notice === null ? lim : noticeWindow(windows, notice);
+  const short = shortOf(out, outWindow, used, tight, false);
+  const shortcut = shortOf(out, outWindow, used, tight, true);
   const status = statusOf(readable, u, notice, now);
   return {
     readable,
@@ -53,6 +79,7 @@ export function basicUsageView(id: string, payload: BasicUsagePayload, now = Dat
     plan: u?.plan ?? null,
     at: windows.length ? u?.at || null : null,
     short,
+    shortcut,
     status,
     // a quota notice speaks for itself, whatever the last read found
     note: noteOf(status, notice ? undefined : u?.fetchState, windows.length > 0),

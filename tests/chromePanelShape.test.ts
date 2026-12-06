@@ -51,7 +51,7 @@ test('a Claude Code chat picks a signed-in account; applied once the chat exists
   assert.deepEqual(calls, []);
   assert.equal(await startChat(starts, shaped, '/repo'), 'claude:1');
   assert.deepEqual(calls, [
-    ['startClaude', '/repo', null],
+    ['startClaude', '/repo', null, {}],
     ['setOwn', 'claude:1', { account: 'work' }],
   ]);
 });
@@ -80,9 +80,9 @@ test('an account that is signed out, unknown, or on a harness with no accounts i
 test('a Codex chat picks a signed-in login; the pool pins the new thread to it, and a refused pin leaves the chat running', async () => {
   const { calls, starts, live } = fakes();
   const shaped = await shapeStart({ live, starts, harness: 'codex', project, account: 'b', worktree: false });
-  assert.equal(await startChat(starts, shaped, '/repo'), 'thread-1');
+  assert.equal(await startChat(starts, shaped, '/repo', { model: 'gpt', effort: 'high' }), 'thread-1');
   assert.deepEqual(calls, [
-    ['startCodex', '/repo', null],
+    ['startCodex', '/repo', null, { model: 'gpt', effort: 'high' }],
     ['pinChat', 'thread-1', 'b'],
   ]);
   const refused = fakes({ pinFails: true });
@@ -103,8 +103,8 @@ test('loginsOf lists every login of a family with its sign-in state, and none fo
 });
 
 for (const [harness, method, args] of [
-  ['codex', 'startCodex', ['/wt/1', '/repo']],
-  ['claude', 'startClaude', ['/wt/1', '/repo']],
+  ['codex', 'startCodex', ['/wt/1', '/repo', {}]],
+  ['claude', 'startClaude', ['/wt/1', '/repo', {}]],
   ['acp:fake', 'startAcp', ['fake', '/wt/1', '/repo']],
 ] as const) {
   test(`${harness} starts in a worktree of its project, recorded as the worktree's origin`, async () => {

@@ -168,6 +168,10 @@ export function createProductionPush(
     liveActivity: hooks.liveActivity,
     titleKeys: titleKeys(),
     taps: guardTaps(admitPush, onTap),
+    async directMomo(payload, user) {
+      const ctx = await (await import('../platform/pushStampContext')).momoStampContext();
+      return ctx?.user === user && payload.sealedStamp ? ctx.locate(payload.sealedStamp, payload.ref) : null;
+    },
     pushes(listener) {
       pushListener = listener;
       return () => {

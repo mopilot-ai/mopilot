@@ -112,7 +112,20 @@ export function registerNavigation() {
     await m.render(createElement(ModelPicker, { threadId: null }));
     // the short form of the account view's status, the same as the profile menu's
     assert.match(row('Codex').textContent!, /62% left/);
+    // no windows read: nothing more to list in a tooltip
+    assert.equal(row('Codex').querySelector('[data-account]')!.getAttribute('title'), null);
     assert.doesNotMatch(row('Claude Code').textContent!, /% left/);
+    // with its windows read, the line names the limit the figure is about, and its tooltip lists each limit
+    const windows = [
+      { label: '5h', usedPercent: 10, resetsAt: null },
+      { label: 'Weekly', usedPercent: 38, resetsAt: null },
+    ];
+    const read = sub('a1', 'one@x.test', { left: 62, usage: { windows, source: 'live', at: Date.now() } });
+    fx.accounts.codex = { active: read, accounts: [read] };
+    await m.render(createElement(ModelPicker, { threadId: null }));
+    const line = row('Codex').querySelector('[data-account]')!;
+    assert.equal(line.textContent, '62% left (weekly)');
+    assert.equal(line.getAttribute('title'), '5-hour limit: 90% left\nWeekly limit: 62% left');
     await m.unmount();
   });
 
