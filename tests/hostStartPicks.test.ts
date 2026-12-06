@@ -1,27 +1,23 @@
-// A new chat on a machine (desktop) or a computer (phone) starts on the agent, model and effort the last chat there used, while they are still offered; a pick made in the draft wins, and a stale memory falls back quietly.
+// A new chat on a machine (desktop) or a computer (phone) asks for the agent the last chat there used while new chats follow the last used, and starts on its model and effort while they are still offered; a pick made in the draft wins, and a stale model falls back quietly.
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { wantedHostAgent } from '../src/harness/hostAgent.ts';
 import { hostModelSelection, machineModels } from '../shared/host/models.mjs';
 import { loadPrefs } from '../src/store/types.ts';
-import type { MachineAgent } from '../src/lib/hostMachines.ts';
-import { forgetPicks, lastPick, rememberPick, rememberedHarness, rememberedModel } from '../mobile/src/remote/lastPicks.ts';
+import { forgetPicks, lastPick, rememberPick, rememberedModel } from '../mobile/src/remote/lastPicks.ts';
 
-const agent = (id: string, state: MachineAgent['state']): MachineAgent => ({ id, label: id, state, reason: '' });
-
-test('the agent asked for: the folder pick, then the draft harness, then the machine memory while ready, then the default', () => {
-  const agents = [agent('claude', 'ready'), agent('codex', 'ready'), agent('kimi', 'signin')];
-  const base = { draft: null, saved: 'codex' as const, agents };
+test('the agent asked for: the folder pick, then the draft harness, then (while new chats follow the last used) the machine memory or the last used here, then the default', () => {
+  const base = { draft: null, last: null, followLast: true, saved: 'codex' as const };
   assert.equal(wantedHostAgent({ ...base, pick: 'kimi', draft: 'claude', remembered: 'claude' }), 'kimi');
   assert.equal(wantedHostAgent({ ...base, draft: 'acp:kimi', remembered: 'claude' }), 'kimi');
   assert.equal(wantedHostAgent({ ...base, remembered: 'claude' }), 'claude');
-  // remembered but signed out, or gone from the machine: the saved default, without a "not ready" note
-  assert.equal(wantedHostAgent({ ...base, remembered: 'kimi' }), 'codex');
-  assert.equal(wantedHostAgent({ ...base, remembered: 'gemini' }), 'codex');
+  assert.equal(wantedHostAgent({ ...base, remembered: 'kimi', last: 'claude' }), 'kimi');
+  // no memory of the machine: the harness last used on this Mac, as a new chat here would
+  assert.equal(wantedHostAgent({ ...base, last: 'acp:gemini' }), 'gemini');
   assert.equal(wantedHostAgent({ ...base }), 'codex');
-  // a machine that reports no readiness yet (an older Host, or its row not loaded): the memory stands, the machine refuses if it must
-  assert.equal(wantedHostAgent({ ...base, agents: [], remembered: 'claude' }), 'claude');
-  assert.equal(wantedHostAgent({ ...base, agents: [agent('claude', null)], remembered: 'claude' }), 'claude');
+  // new chats start on the saved default (Settings): neither memory counts, as on this Mac
+  assert.equal(wantedHostAgent({ ...base, followLast: false, remembered: 'claude', last: 'claude' }), 'codex');
+  assert.equal(wantedHostAgent({ ...base, followLast: false, draft: 'claude' }), 'claude');
 });
 
 test("the machine's last model and effort start a new chat while it lists them; a stale one falls back, never unavailable", () => {
@@ -92,11 +88,8 @@ test('the phone remembers the last start per pair and computer, until the accoun
   assert.equal(lastPick('p', 'local'), null);
 });
 
-test("the phone's remembered agent counts while it is listed ready; its model and effort while the options offer them", () => {
+test("the phone's remembered model and effort count while the options offer them", () => {
   const pick = { harness: 'claude', model: 'opus', effort: 'high' };
-  assert.equal(rememberedHarness(pick, [{ id: 'codex' }, { id: 'claude' }]), 'claude');
-  assert.equal(rememberedHarness(pick, [{ id: 'claude', unavailable: true }]), null);
-  assert.equal(rememberedHarness(null, [{ id: 'claude' }]), null);
   const models = [
     { id: 'opus', efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' },
     { id: 'plain', efforts: [] },

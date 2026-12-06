@@ -89,7 +89,7 @@ const item: MollyBot['items'][number] = {
 };
 
 const { BotsRoute } = await import('../src/components/bots/BotsRoute.tsx');
-const { BotsSection } = await import('../src/components/bots/BotsSection.tsx');
+const { BotsNav } = await import('../src/components/bots/BotsNav.tsx');
 const { refreshMolly } = await import('../src/components/bots/useMolly.ts');
 
 test('an empty store offers the first bot, and creating it opens that bot', async (t) => {
@@ -217,7 +217,7 @@ test('the sidebar section lists the bots and their chats under the selected one'
   useFakeNative(t, { molly: { state: async () => state, onChanged: () => () => undefined } });
   await refreshMolly();
   storeState.route = { name: 'bots', botId: 'b1', tab: 'home' };
-  const view = await render(h(BotsSection));
+  const view = await render(h(BotsNav));
   assert.match(view.host.textContent ?? '', /Bots/);
   assert.match(view.host.textContent ?? '', /Molly/);
   assert.match(view.host.textContent ?? '', /Home Chat/);
@@ -232,13 +232,13 @@ test('the sidebar section lists the bots and their chats under the selected one'
   await view.unmount();
   // another page: a bot's row opens it on its Chat tab
   storeState.route = { name: 'home' };
-  const away = await render(h(BotsSection));
+  const away = await render(h(BotsNav));
   await click(byText(away.host, 'Molly'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await away.unmount();
   // the Bots page with no tab named is on the Chat tab, which the selected bot's row keeps
   storeState.route = { name: 'bots', botId: 'b1' };
-  const untabbed = await render(h(BotsSection));
+  const untabbed = await render(h(BotsNav));
   await click(byText(untabbed.host, 'Molly'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await untabbed.unmount();

@@ -1,8 +1,20 @@
-// The attention feed in a window: the bell's count, the activity view's Priority cards, "Mark all as read", and opening a chat from a card or a notification (src/lib/attention.ts, components/sidebar/PrioritySection.tsx, session/openNeededChat.ts).
+// The attention feed in a window: the count on the sidebar menu's Activity view item, the activity view's Priority cards, "Mark all as read", and opening a chat from a card or a notification (src/lib/attention.ts, components/sidebar/PrioritySection.tsx, session/openNeededChat.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
-import { calls, reset, getState, click, flush, thread, project, byText, mountSidebar } from './support/shell-sidebar-kit.ts';
+import {
+  calls,
+  reset,
+  getState,
+  click,
+  flush,
+  thread,
+  project,
+  byText,
+  mountSidebar,
+  openHeaderMenu,
+  toggleActivity,
+} from './support/shell-sidebar-kit.ts';
 import { installedNative } from '../src/lib/native.ts';
 
 const { resetAttention, attentionNow, clearAttention } = await import('../src/lib/attention.ts');
@@ -46,7 +58,7 @@ const state = () => ({
   prefs: { sidebarFolders: [], sidebarProjectOrder: [] },
 });
 
-test('the bell counts the chats that need you, and Priority lists them first with what they need', async () => {
+test('the Activity view item counts the chats that need you, and Priority lists them first with what they need', async () => {
   resetAttention();
   reset(state());
   const m = main([
@@ -56,10 +68,10 @@ test('the bell counts the chats that need you, and Priority lists them first wit
   ]);
   const view = await mountSidebar();
   await flush();
-  assert.equal(view.$('.bell-count').textContent, '3');
-  assert.equal(view.$('.bell-count').getAttribute('aria-label'), '3 chats need you');
-  assert.equal(view.$('.bell-dot'), null);
-  await click(view.$('[aria-label="View activity"]'));
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-count')!.textContent, '3');
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-count')!.getAttribute('aria-label'), '3 chats need you');
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-dot'), null);
+  await toggleActivity(view);
   const cards = () => view.$$('.priority-card');
   const read = (sel: string) => cards().map((c) => c.querySelector(sel)!.textContent);
   assert.deepEqual(read('.priority-title'), ['Chat a p1', 'Feed x build-box', 'Chat b ', 'Chat c ']);
@@ -75,16 +87,16 @@ test('the bell counts the chats that need you, and Priority lists them first wit
   assert.deepEqual(read('.priority-snippet').slice(0, 3), ['Wrote the report', 'Finished', 'Done on build-box']);
   assert.equal(read('.priority-title')[2], 'Untitled chat ');
   await act(async () => m.told(Array.from({ length: 120 }, (_, i) => item(`n${i}`, 'finished'))));
-  assert.equal(view.$('.bell-count').textContent, '99+');
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-count')!.textContent, '99+');
   await act(async () => m.told([item('a', 'approval')]));
-  assert.equal(view.$('.bell-count').getAttribute('aria-label'), '1 chat needs you');
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-count')!.getAttribute('aria-label'), '1 chat needs you');
 
   await click(view.$('[aria-label="Mark all as read"]'));
   assert.equal(m.cleared, 1);
   assert.deepEqual(getState().unread, {});
   // an answer that is no list lists nothing
   await act(async () => m.told(undefined));
-  assert.equal(view.$('.bell-count'), null);
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-count'), null);
   assert.ok(byText(view.host, '.empty-note', 'Nothing needs attention'));
   await view.unmount();
   resetAttention();
@@ -97,6 +109,8 @@ test('a change heard before the first read answers is the newer one', async () =
   let answer: (items: unknown[]) => void = () => {};
   const m = main(new Promise<unknown[]>((r) => (answer = r)));
   const view = await mountSidebar();
+  // the window follows the feed once something shows it: the menu's Activity view count
+  await openHeaderMenu(view);
   await act(async () => m.told([item('a', 'approval')]));
   await act(async () => answer([]));
   await flush();
@@ -113,17 +127,18 @@ test('a failed read or clear is noted, and a window without the feed shows the d
   (installedNative() as any).attention.list = () => Promise.reject(new Error('gone'));
   (installedNative() as any).attention.dismiss = () => Promise.reject(new Error('gone'));
   const view = await mountSidebar();
+  await openHeaderMenu(view);
   await flush();
   clearAttention();
   await flush();
   assert.equal(m.follows, 1);
-  assert.ok(view.$('.bell-dot'));
+  assert.ok((await openHeaderMenu(view)).querySelector('.activity-dot'));
   await view.unmount();
   resetAttention();
   delete (installedNative() as any).attention;
   const bare = await mountSidebar();
   clearAttention();
-  assert.ok(bare.$('.bell-dot'));
+  assert.ok((await openHeaderMenu(bare)).querySelector('.activity-dot'));
   await bare.unmount();
 });
 
@@ -150,7 +165,7 @@ test('opening a chat this window has goes straight to it; one only its machine l
   delete (installedNative() as any).attention;
   await openNeededChat('nowhere');
   assert.deepEqual(getState().route, { name: 'thread', id: 'a' });
-  // a counted chat this window has not listed opens by its id, also when only main's list names it (a click before the bell read it)
+  // a counted chat this window has not listed opens by its id, also when only main's list names it (a click before the window read it)
   await openNeededChat('x', item('x', 'approval') as any);
   assert.deepEqual(getState().route, { name: 'thread', id: 'x' });
   main([item('late', 'finished')]);

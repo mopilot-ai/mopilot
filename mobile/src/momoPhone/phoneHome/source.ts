@@ -1,4 +1,4 @@
-// Which home the phone reads: the Mac's, whenever a Mac answers, and its own only when none does (the Mac is asleep, off or out of reach), for an account a Mac last said may see MoMo, with at least one Host of its own to look at. Nothing else changes: the screens read the same view either way.
+// Selects the phone's direct MoMo channel by home identity, independently of the desktop connection.
 
 export type Source = {
   /** What the Mac's hello says of this account: true or false once it answered, null while it has not (or cannot). */
@@ -9,6 +9,13 @@ export type Source = {
   invited: boolean;
   /** How many Hosts the phone holds an enrollment with. */
   hosts: number;
+  /** The account's last known home is itself enrolled, not merely another Host on the account. */
+  homeEnrolled?: boolean;
+  /** A desktop explicitly revoked access for this account. */
+  revoked?: boolean;
+  /** An account-service invite, with no desktop selected to ask. */
+  noDesktop?: boolean;
 };
 
-export const phoneHomeNow = (s: Source): boolean => s.macAllowed === null && s.macSilent && s.invited && s.hosts > 0;
+export const phoneHomeNow = (s: Source): boolean =>
+  !s.revoked && s.invited && s.hosts > 0 && (s.noDesktop === true || s.homeEnrolled === true || (s.macAllowed === null && s.macSilent));

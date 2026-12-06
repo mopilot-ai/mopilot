@@ -1,8 +1,19 @@
 // Which chat is open, and the parents under it when it was opened from a parent's sub-session card (and the plan whose changes it was opened to ask for); plus the title and line a chat's bar shows.
 import { useMemo, useState } from 'react';
-import { harnessChip } from './presentation/chatChips';
+import { chatChips, harnessChip } from './presentation/chatChips';
 
-type Listed = { id: string; title?: string; harness?: unknown; project?: string | null; parentId?: string; pinned?: boolean };
+type Listed = {
+  id: string;
+  title?: string;
+  harness?: unknown;
+  project?: string | null;
+  parentId?: string;
+  pinned?: boolean;
+  state?: string;
+  unread?: boolean;
+  at?: number;
+  ended?: string;
+};
 
 export function useChatTrail() {
   // one state, updated from its last value: two pops in one go (a long press on Back) land two levels down
@@ -46,7 +57,17 @@ export function chatHeading(chats: readonly Listed[] | null | undefined, id: str
   return { title: item?.title || undefined, subtitle: parent ? `${SUB_SESSION}${parent.title || 'Untitled chat'}` : line };
 }
 
-/** All the open chat's header needs from the list: its heading, whether it is pinned, and what Back returns to. */
+/** The chats this one started, in the list's order, each with the state the list shows for it. */
+export function subsessionsOf(chats: readonly Listed[] | null | undefined, id: string | null) {
+  return (chats ?? []).flatMap((chat) => {
+    if (!id || chat.parentId !== id) return [];
+    // the state alone is read: the agent is not named on these rows
+    const chips = chatChips({ ...chat, harness: undefined });
+    return [{ id: chat.id, title: chat.title || 'Untitled chat', state: chips.stateLabel, waiting: chips.state === 'needsYou' }];
+  });
+}
+
+/** All the open chat's header needs from the list: its heading, whether it is pinned and what Back returns to. */
 export function chatHeader(chats: readonly Listed[] | null | undefined, id: string | null, trail: readonly string[]) {
   const parent = trail.at(-1);
   const item = id ? chats?.find((c) => c.id === id) : undefined;

@@ -112,6 +112,7 @@ const { REOPEN_AFTER_AWAY_MS } = await import('../mobile/src/inboxCatchUp.ts');
 const { QUIET_MS } = await import('../mobile/src/relayLiveness.ts');
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 const online = async () => {
+  probeFails = false;
   const runtime = createMobileRuntime(TEST_RELAY);
   await runtime.start();
   await runtime.connect('p_first');
@@ -121,6 +122,7 @@ const online = async () => {
 
 test('a return after a real absence fetches what the relay holds on a fresh socket, in order, without leaving online', async () => {
   const runtime = await online();
+  probeFails = true;
   const before = connects;
   const handled: number[] = [];
   let acked = 0;
@@ -159,8 +161,24 @@ test('a short absence keeps the socket it has', async () => {
   runtime.disconnect();
 });
 
+test('a healthy relay after a long absence is probed once and kept', async () => {
+  const runtime = await online();
+  const before = connects;
+  const beforeProbes = probes;
+  const generation = runtime.snapshot().generation;
+  foreground!(REOPEN_AFTER_AWAY_MS);
+  foreground!(REOPEN_AFTER_AWAY_MS);
+  await settle();
+  assert.equal(probes - beforeProbes, 1);
+  assert.equal(connects, before, 'returning to a healthy app never cycles the socket');
+  assert.equal(runtime.snapshot().generation, generation);
+  assert.equal(runtime.snapshot().phase, 'online');
+  runtime.disconnect();
+});
+
 test('a return while frames are still being applied waits for the inbox to empty, then replaces the socket once', async () => {
   const runtime = await online();
+  probeFails = true;
   const before = connects;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => (release = resolve));
@@ -210,6 +228,7 @@ test('a computer being waited for is only kicked on return, with no second socke
 
 test('a reopen that fails is visible, as any lost connection is', async () => {
   const runtime = await online();
+  probeFails = true;
   receive = async () => {};
   relayConnectFails = true;
   foreground!(REOPEN_AFTER_AWAY_MS);

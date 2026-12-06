@@ -3,7 +3,7 @@
 import { isInvalidStreamNotification } from '../../shared/streamDelta.mjs';
 import { limitNoteHome } from '../../shared/limitNotices.mjs';
 import { retryAfterModelProgress } from '../lib/modelRetry';
-import { isChatOutput } from '../lib/chatActivity';
+import { isChatOutput, withRaisedCard } from '../lib/chatActivity';
 import { contextReportOwner, contextUsageKey } from './contextUsage';
 import { respondToCodex } from '../harness/adapters/codex';
 import { errorText, ignoring } from '../lib/ignored';
@@ -36,20 +36,19 @@ import { createStreamNotifications } from '../lib/streamNotifications';
 /* ------------------------------------------------------------------ */
 /* server -> client requests (approvals, user input)                   */
 /* ------------------------------------------------------------------ */
-/**
- * An approval or user-input card. Main answers every other server request, once
- * (electron/capabilities/contract/serverRequests.cjs), and declines the ones from its hidden helper threads.
- */
+/** An approval or user-input card; main answers or declines every other server request (contract/serverRequests.cjs). */
 export function onServerRequest(threadId: string | null, _req: { id: number | string; method: string; params: unknown }) {
   // the card itself comes from main's SessionState (syncPending), the same in every window
 }
 
 /** The approval cards are main's SessionState `approvals`; the list in `pending` follows them for every chat this window has a copy of. */
-let lastApprovals: Record<string, unknown> = {};
+let lastApprovals: Record<string, SessionApproval[]> = {};
 export function syncPending(st: { sessions: Record<string, { approvals: SessionApproval[] }> }) {
   const changed = Object.keys(st.sessions).filter((id) => st.sessions[id].approvals !== lastApprovals[id]);
+  const before = lastApprovals;
   lastApprovals = Object.fromEntries(Object.entries(st.sessions).map(([id, s]) => [id, s.approvals]));
   if (!changed.length) return;
+  for (const id of withRaisedCard(changed, before, st.sessions)) touchChat(id, undefined, undefined, true);
   const now = Date.now();
   set((s) => {
     const rest = s.pending.filter((p) => !p.threadId || !changed.includes(p.threadId));
@@ -85,7 +84,7 @@ export function resolveRequest(id: number | string, result: unknown) {
   set((s) => ({ pending: s.pending.filter((p) => p.id !== id) }));
   const sent = sendAnswer(req, result).then((taken) => answerTaken(taken, toast));
   sent.then(
-    // an answer that reached the agent is activity in its chat, on every harness, as in Claude Code
+    // an answer that reached the agent is a write in its chat, on every harness; it holds the chat's place, as in Claude Code
     (taken) => taken && req.threadId && touchChat(req.threadId),
     (error) => {
       // the card comes back, to answer again, only while main still has the approval: a handler can fail after
@@ -235,7 +234,7 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
       });
       // any turn is activity, also one the user didn't send here (a goal's next round, another app's); Claude's and
       // the basic harnesses' translators report their turns here too
-      touchChat(p.threadId);
+      touchChat(p.threadId, undefined, undefined, true);
       break;
     }
     case 'turn/completed': {
@@ -257,8 +256,8 @@ function applyNow(method: string, params: unknown, trackActivity = true) {
         return { turns, activeTurnId: r.activeTurnId === turn.id ? null : r.activeTurnId, retry: null };
       });
       onTurnFinished(p.threadId, turn);
-      // the turn's last output (or its stop) is activity, as Claude Code's is, on every harness
-      touchChat(p.threadId);
+      // the turn's end (or its stop) is a turn edge, as in Claude Code, on every harness
+      touchChat(p.threadId, undefined, undefined, true);
       // The account pool may move the chat to another Codex account and continue; suggest the other
       // harness only if nothing picked the chat back up.
       if (['usageLimitExceeded', 'rateLimitExceeded'].includes(turn.error?.codexErrorInfo as string)) {

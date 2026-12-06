@@ -74,7 +74,7 @@ export const ThreadRow = memo(function ThreadRow({
   const nestedLabel = nestedHidden ? 'Show nested sessions' : 'Hide nested sessions';
   const toggleNested = () => setNestedHidden(nestedView!, [thread.id], !nestedHidden);
   const describedBy = useId();
-  const machineLine = useRowMachineLine(thread.id);
+  const machineLine = useRowMachineLine(thread.id, projectHostId);
   const word = !editing && machineLine?.word;
   const description = [
     startedBy === undefined ? null : `Started by the agent from ${startedBy}`,

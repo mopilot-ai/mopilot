@@ -9,6 +9,7 @@
 // the batch wait, and Done, continue goes on in the same turn (#2016); on the screen, a take-over makes the next click
 // wait for Done, continue, and a confirm card raised while taken over shows in the docked panel (#1997) and its Allow
 // hands the desktop back (#1902).
+// e2e-covers: src/components/thread/WorkingIn.tsx src/lib/workingIn.ts src/lib/agentNarration.ts
 import { standaloneNewChat } from './fixtures/sidebar';
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
@@ -178,6 +179,14 @@ async function takeOverJourney(page: Page, harness: Harness, w: Way) {
   await view.click();
   await expect(view).toHaveAttribute('aria-expanded', 'true');
   await expect(textEdit.locator('.working-in-live')).toBeVisible();
+  // the card takes its own room above the composer, inside the transcript column, covering neither
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+  const [stack, scroll, column, message] = await Promise.all(
+    ['.working-in-stack', '.thread-scroll-wrap', '.thread-column', '.composer-wrap'].map(box),
+  );
+  expect(stack.y).toBeGreaterThanOrEqual(scroll.y + scroll.height - 1);
+  expect(stack.y + stack.height).toBeLessThanOrEqual(message.y);
+  expect(Math.abs(stack.x + stack.width - (column.x + column.width))).toBeLessThanOrEqual(1);
   await expect(textEdit.locator('.working-in-live-badge')).toHaveText('Live');
   // bringing the app forward is the secondary button now
   await expect(textEdit.getByRole('button', { name: 'Bring TextEdit to the front' })).toBeVisible();
@@ -200,8 +209,8 @@ async function takeOverJourney(page: Page, harness: Harness, w: Way) {
   await expect.poll(() => log('app.press').filter((m) => !m.batch).length).toBe(1);
   await expect(transcript(page).getByText(/stopped by the user/)).toHaveCount(0);
   // the finished steps show live while the turn still runs (#2008)
-  // the screenshot, the batch's own words, then the click, in the one app the run names once
-  await expect(run(page)).toHaveText('Captured screen, clicked, typed, clicked in TextEdit');
+  // the screenshot, the interrupted batch, then the click, in the one app the run names once
+  await expect(run(page)).toHaveText('Captured screen, attempted an action, clicked in TextEdit');
   await expect(composerStop(page)).toBeVisible();
   await expect(appStrip(page).locator('.elsewhere-title')).toHaveText('Using TextEdit · Untitled');
   await composerStop(page).click();
@@ -278,6 +287,31 @@ test.describe('Codex, desktop tools', () => {
     harness,
   }) => {
     await takeOverJourney(page, harness, CODEX);
+  });
+
+  test('a refused coordinate does not show a green click badge when the turn completes', async ({ page, harness }) => {
+    const helper = harness.helper!;
+    const outside = [helper.size.width + 10, helper.size.height + 10];
+    await sendLines(page, [
+      CODEX.call('desktop_request_access', { apps: ['Notes'], reason: 'Click Retry', screenControl: true }),
+      CODEX.steps,
+    ]);
+    await expect(card(page)).toHaveAttribute('data-kind', 'computerAccessSet');
+    await pickScope(card(page), /^Allow in this chat/);
+    await expect(composerStop(page)).toHaveCount(0);
+    await sendLines(page, [
+      CODEX.call('desktop_app_screenshot', { app: 'Notes' }),
+      CODEX.call('desktop_screenshot', {}),
+      // Main refuses this through the same action-record path as a protected target.
+      CODEX.call('desktop_left_click', { coordinate: outside }),
+      CODEX.steps,
+    ]);
+    const notes = workingCard(page, 'Notes');
+    await expect(notes).toHaveAttribute('data-status', 'failed');
+    await expect(notes.locator('.working-in-step-text')).toHaveText('Action refused');
+    await expect(notes.locator('.working-in-badge.ok')).toHaveCount(0);
+    await expect(composerStop(page)).toHaveCount(0);
+    expect(clicks(harness)).toHaveLength(0);
   });
 });
 

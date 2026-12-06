@@ -4,7 +4,6 @@ import { ActivityIndicator, Keyboard, ScrollView, Text, View } from 'react-nativ
 import { useTheme } from '../theme';
 import type { MobileRuntime } from '../contracts';
 import { ErrorLine, useStyles } from '../components/ui';
-import { markChat, markSendEvent } from '../launchTrace';
 import { EarlierRow } from '../components/EarlierRow';
 import { ChatPlanSheet } from '../components/PlanSheet';
 import { ChatComposer } from '../components/ChatComposer';
@@ -19,23 +18,20 @@ import { cardKey, type CardData } from '../components/RequestCard';
 import { ChatCards } from '../components/ChatCards';
 import { useCards } from '../remote/useCards';
 import { savedCount } from '../presentation/heldRows';
-import { displayRows, keyedRows, type Data, type Thread as ThreadState } from '../presentation/thread';
-import { createFollowFeed } from '../presentation/followFeed';
-import { expectReply, watchFor } from '../presentation/liveWatchDevice';
-import { FOLLOW_ROWS, followRequest } from '../presentation/follow';
-import { useReconnecting } from '../remote/useReconnecting';
+import { displayRows, keyedRows, type Data } from '../presentation/thread';
+import { expectReply } from '../presentation/liveWatchDevice';
 import type { Media } from '../platform/media';
 import { ChatAddSheet } from '../components/ChatAddSheet';
 import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { notesIn, useChatControls } from '../remote/useChatControls';
 import { useSurface } from '../remote/useSurface';
 import { ChatModelSheets, type ModelSheetOpen } from '../components/ChatModelSheet';
-import { forgetIfGone } from '../remote/useChatRows';
 import { unlessGone, useGoneChat } from '../remote/useGoneChat';
 import { useTurnClock } from '../remote/useTurnClock';
 import { LoadFailure } from '../components/LoadFailure';
 import type { PagedChatCache } from '../remote/pageCache';
 import { useAttachments } from '../remote/useAttachments';
+import { useFollowedTranscript } from '../remote/useFollowedTranscript';
 import { useEarlier } from '../remote/useEarlier';
 import { useChangeCounts } from '../remote/useChangeCounts';
 import { useCatchUpWhenBack } from '../catchUp';
@@ -143,16 +139,22 @@ export function Thread({
   const via = runtime !== base && base.direct && hostId ? { direct: base.direct, machineId: hostId } : null;
   const queued = via ? [...macQueued, ...kitQueued(via.direct.chat, via.machineId, chatId)] : macQueued;
   const request = useOwnedRequest(runtime);
-  // the chat is followed first: the reads that wait for it (controls, changes) start once chat.follow is on the wire
-  const [followSent, setFollowSent] = useState(false);
-  const rowKeys = useRef({ historyKey, rowCache }); // read when a follow is refused; a late cache is no reason to follow again
-  rowKeys.current = { historyKey, rowCache };
   const [modelSheet, setModelSheet] = useState<ModelSheetOpen>(null);
   const files = useAttachments(request, historyKey);
   const earlier = useEarlier(request, chatId, rowCache?.pages ?? null, rowCache?.pages ? historyKey : null);
-  const [thread, setThread] = useState<ThreadState | null>(null);
-  const threadRef = useRef(thread);
-  threadRef.current = thread;
+  const [error, setError] = useState<string | null>(null);
+  const resetCards = useRef<() => void>(() => undefined);
+  const { transcriptOwner, thread, viewThread, followSent, lost, reconnecting, refresh, onScreen } = useFollowedTranscript({
+    base,
+    runtime,
+    chatId,
+    offline,
+    historyKey,
+    rowCache,
+    earlier,
+    resetCards,
+    setError,
+  });
   const settings = useChatControls(request, chatId, followSent, notesIn(thread));
   // a stop or an answer that was in flight as the connection went: the Mac may have taken it; the notice goes when the chat shows what became of it
   const unconfirmed = useUnconfirmed(
@@ -161,18 +163,15 @@ export function Thread({
       Array.isArray(thread?.session.cards) ? (thread.session.cards as CardData[]).map(cardKey) : [],
     ]),
   );
-  const [error, setError] = useState<string | null>(null);
   // a control takes back the line it set, and only that one: another control's line stays (`lost`: the follow's own failure)
   const dropLine = lineDropper(setError);
-  const { lost, reconnecting, connected, failed } = useReconnecting();
-  const [refresh, setRefresh] = useState<() => void>(() => () => undefined);
   const recheck = () => (refresh(), setError(unlessGone));
   // a chat that is back: what it could not give while gone is read again
   const returned = () => (settings.reload(), listed ?? changed?.());
   const gone = useGoneChat({ chatId, message: lost ?? error, queued, listed, recheck, returned, loaded: thread !== null });
-  const onScreen = useRef(0);
   const [busy, setBusy] = useState(false);
   const cards = useCards(thread?.session.cards, (params, handled) => action('card.answer', params, 'answer', handled), askChanges);
+  resetCards.current = cards.reset;
   // a recording or transcript in the voice note keeps the attachment menu open
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -188,53 +187,6 @@ export function Thread({
   }, []);
   // messages sent from this page whose record the computer has not shown yet (the first one is the chat's start)
   const [sent, setSent] = useState<Sent[]>(() => initialSent(first, queued));
-  useEffect(() => {
-    setThread(null);
-    setFollowSent(false);
-    setError(null);
-    connected();
-    cards.reset();
-    // while the computer is away nothing is followed; it is read again from the start when the computer is back
-    if (offline) return;
-    markChat('open');
-    const feed = createFollowFeed({
-      // a read again covers the rows on screen, so what was paged back above the first snapshot is part of it
-      read: () => {
-        markChat('follow-sent');
-        return followRequest(runtime, chatId, 'chat.follow', Math.max(FOLLOW_ROWS, onScreen.current)).then(
-          (answer) => (markChat('follow-answered'), answer),
-        );
-      },
-      watch: watchFor(runtime, chatId), // the net under the live events (liveWatch.ts)
-      subscribe: (handle) =>
-        runtime.onEvent((event) => {
-          if (event.chatId !== chatId) return;
-          markSendEvent(event, { pairId: runtime.snapshot().selectedPair, chatId });
-          handle(event);
-        }),
-      on: {
-        thread: (value, reread) => {
-          markChat('rows-shown');
-          connected();
-          // a read that answered also takes back an action's line saying there is no such chat
-          if (reread || !threadRef.current) earlier.reread(threadRef.current, value), setError(unlessGone);
-          setThread(value);
-        },
-        // a chat read before keeps its rows; the first read that fails says why, unless only the connection is down
-        failed: (message, quiet) =>
-          failed(message, quiet, () => forgetIfGone(message, rowKeys.current.historyKey, rowKeys.current.rowCache)),
-      },
-    });
-    setRefresh(() => feed.refresh);
-    feed.start();
-    setFollowSent(true);
-    return () => {
-      feed.stop();
-      void followRequest(runtime, chatId, 'chat.unfollow').catch(() => {
-        /* Cleanup is best effort after the view is retired. */
-      });
-    };
-  }, [runtime, chatId, cards.reset, earlier.reread, offline, connected, failed]);
   async function action(method: string, params: Data, kind: Unconfirmable, handled?: (e: unknown) => boolean) {
     setBusy(true);
     setError(null);
@@ -287,18 +239,18 @@ export function Thread({
   }
   // a chat opened: nothing paged back from another one (a read again resets it with the new snapshot, which covers what was paged)
   useEffect(() => {
-    void chatId;
+    void transcriptOwner;
     earlier.reset();
-  }, [chatId, earlier.reset]);
+  }, [transcriptOwner, earlier.reset]);
   useEffect(() => earlier.fill(thread), [earlier.fill, thread]);
   // an older row is keyed by its identity, the key it has in the snapshot too, so a page joined above (with a message that repeats one shown) leaves the keys of the rows below as they were and a row that moves from the snapshot to the rows above is not mounted again
   const all = useMemo(
-    () => (thread ? [...earlier.rows.map(earlier.item), ...keyedRows(displayRows(thread))] : []),
-    [thread, earlier.rows, earlier.item],
+    () => (viewThread ? [...earlier.rows.map(earlier.item), ...keyedRows(displayRows(viewThread))] : []),
+    [viewThread, earlier.rows, earlier.item],
   );
   // saved rows only: counting a live row asked for one more row at every read again (and the net then read again every 4 s for ever)
-  onScreen.current = earlier.rows.length + (thread ? savedCount(thread) : 0);
-  const rows = usePreviewedRows(runtime, chatId, all, sent, queued);
+  onScreen.current = viewThread ? earlier.rows.length + savedCount(viewThread) : 0;
+  const rows = usePreviewedRows(transcriptOwner, all, sent, queued);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   // your message stays as a bubble until the computer's record of it is among the rows
@@ -328,13 +280,13 @@ export function Thread({
   const { clock, tail, since } = useTurnClock({ loaded, status: status as string | undefined, running, rows, tailKey });
   const lines = useChangeCounts(runtime, request, chatId, !!review, loaded && !running);
   const pending = [...queued, ...held];
-  const shownRows = useShownRows({ rows, loaded, running, historyKey, rowCache, counts: lines, linked, pending });
+  const shownRows = useShownRows({ rows, loaded: !!viewThread, running, historyKey, rowCache, counts: lines, linked, pending });
   const { saved, shown, changes, turn, waiting, list, folded, toggle } = shownRows;
   rowsRef.current = shown;
-  const win = useBlockWindow(list.blocks, chatId, !thread, !offline);
+  const win = useBlockWindow(list.blocks, chatId, !viewThread, !offline);
   useRearmOnSwap(follow.hold, win.swaps);
   const savedLine = useSavedLine(chatId, !thread && !!rowCache?.pages && shown.length > 0 && (offline || !!lost));
-  const phase = useSwapPhase(thread !== null);
+  const phase = useSwapPhase(viewThread !== null);
   const canPageBack = !!thread && !!earlier.cursor(thread);
   const working = useSurface(request, chatId, status === 'running' || status === 'inProgress', rows.length);
   // the header's sheets are drawn last, over the page body (drawn first they would sit under it)
@@ -365,7 +317,7 @@ export function Thread({
         {unconfirmed.kind && <Notice {...unconfirmedNotice(unconfirmed.kind)} />}
         {!thread &&
           !(error ?? lost) &&
-          !saved.length &&
+          (offline || reconnecting || (!viewThread && !saved.length)) &&
           // no loading text (a chat opens like Claude's); a quiet spinner says the page is not blank by mistake
           (offline || reconnecting ? (
             <Text accessibilityLiveRegion="polite" style={styles.muted}>
@@ -375,7 +327,7 @@ export function Thread({
             <ActivityIndicator accessibilityLabel="Loading chat" color={theme.ink2} style={{ alignSelf: 'center', marginTop: 24 }} />
           ))}
         {/* never an empty body: until the Mac's rows (or the cached ones) are on screen, the page says what it is waiting for */}
-        <LoadFailure empty={!thread && !offline} failed={!!(error ?? lost)} lost={!!lost} gone={gone} retry={refresh} />
+        <LoadFailure empty={!viewThread && !offline} failed={!!(error ?? lost)} lost={!!lost} gone={gone} retry={refresh} />
       </View>
       <View style={{ flex: 1 }}>
         {/* over the list, not above it nor in it: the saved rows are bottom-pinned, and its going must not move them */}
@@ -400,6 +352,7 @@ export function Thread({
               phase={phase}
               request={request}
               chatId={chatId}
+              imageOwner={JSON.stringify([transcriptOwner, viewThread?.epoch])}
             />
           </SelectionActions>
           {/* cache-first: the rows the chat last showed, while its computer is away */}
@@ -444,7 +397,7 @@ export function Thread({
               return true;
             }}
           />
-          <ChatCards cards={cards} />
+          <ChatCards cards={cards} live={phase === 'live'} />
           {(running || list.activity > 0 || clock?.active || clock?.took != null || clock?.ended) && (
             // only the steady "Waiting for you" is announced; a running clock would be read out every second
             <View accessibilityLiveRegion={status === 'awaitingUser' ? 'polite' : 'none'}>

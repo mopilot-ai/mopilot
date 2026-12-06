@@ -5,6 +5,7 @@
 import { mostLeft } from '../../shared/switch.mjs';
 import { formatCredits } from '../lib/credits';
 import { accountLimitText } from './accountMenuUsage';
+import { limitedWindow, tightestWindow, windowSuffix } from './usageWindows';
 import { COPY } from './copy';
 import { shortPlan } from './signInCopy';
 import { accountName, MOPILOT_PLAN, type Account, type HarnessAccounts } from './accounts';
@@ -30,9 +31,9 @@ export interface AccountRowView {
   /** null when there is none or it repeats the name ("API key") */
   plan: string | null;
   state: AccountState;
-  /** the full line: "62% left (weekly)", "Limit reached · resets in 2h", "Checking…", "Sign-in expired" */
+  /** the full line: "62% left (weekly)", "Limit reached (5h) · resets in 2h", "Checking…", "Sign-in expired" */
   status: { text: string; tone: Tone };
-  /** the narrow form, for a shortcut slot or a picker row: "62% left", "Limit reached"; null when there is none */
+  /** the narrow form, for a shortcut slot or a picker row: "62% left (weekly)", "Limit reached (5h)"; null when there is none */
   short: string | null;
   /** usage meters; none for a lapsed login or one billed per use */
   windows: readonly UsageWindow[];
@@ -141,9 +142,9 @@ function rowView(a: Account, active: boolean, phase: HarnessPhase, meta: Account
     state === 'signed-in'
       ? a.left == null
         ? null
-        : `${a.left}% left`
+        : `${a.left}% left${windowSuffix(tightestWindow(a.usage.windows))}`
       : state === 'limited'
-        ? 'Limit reached'
+        ? `Limit reached${windowSuffix(limitedWindow(a.usage.windows))}`
         : state === 'checking' || (state === 'billed' && credits)
           ? status.text
           : null;

@@ -221,6 +221,13 @@ test('the first run recommends a machine and continues with it', async () => {
   assert.match(none.text(), /Pick the machine that stays on\./);
 });
 
+test('a blank direct Host cannot initialize a second home from the phone', async () => {
+  const m = await mount((v) => (v.setup.step = 'where'), { own: true });
+  assert.match(m.text(), /Do this on your Mac/);
+  assert.equal(find('Continue with Studio'), undefined);
+  assert.deepEqual(m.sent, []);
+});
+
 test('the door shows the home screens only to an account the computer allows; everyone else keeps the classic MoMo', async () => {
   const mk = (hello: unknown) => {
     const calls: string[] = [];

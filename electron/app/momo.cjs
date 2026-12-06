@@ -32,6 +32,8 @@ const { AuditLog } = require('../momo/audit.cjs');
 const { resetGrant } = require('../platform/helperOffline.cjs');
 const { Sentinel } = require('../momo/sentinel.cjs');
 const { isolateMomoChats } = require('../momo/isolation.cjs');
+const { keptToolServerName } = require('../momo/toolServerName.cjs');
+const { isEnabled } = require('../platform/flags.cjs');
 const { SiteList } = require('../momo/sentinelSites.cjs');
 const { riskyUnasked } = require('./momoSiteRisk.cjs');
 const { sentinelFileStorage } = require('../momo/sentinelStore.cjs');
@@ -140,7 +142,8 @@ const momoAccountOf = (live) => (rec, segment) =>
  * @param {string} deps.userData the app's data folder (app.getPath('userData'))
  * @param {any} deps.ipcMain
  * @param {any} deps.live main's late-bound services (electron/main.cjs)
- * @param {{ setIsolated: (fn: (chatId: string) => boolean) => void }} deps.claude electron/harness/claude/index.cjs (MoMo's chats' sessions)
+ * @param {{ setIsolated: (fn: (chatId: string) => boolean) => void, setKeptName?: (fn: (chatId: string) => string | null) => void }} deps.claude
+ *   electron/harness/claude/index.cjs (MoMo's chats' sessions)
  * @param {() => any} deps.readState ui-state.json (prefs)
  * @param {(channel: string, payload?: unknown) => void} deps.broadcastAll
  * @param {{ commandMainWindow: (cmd: string, ...args: any[]) => Promise<void>, readyMainWindow: () => Promise<unknown>,
@@ -172,6 +175,7 @@ function openMomo({
   // first, before any store, IPC or tool: the security boundary holds even when a service after it can't be made
   const dir = momoDir(userData);
   isolateMomoChats(live, claude, isMomoChat, momoWorkspace(dir));
+  claude.setKeptName?.(keptToolServerName({ dir, enabled: () => isEnabled('momo.stableToolName'), isMomoChat }));
   const { safeStorage, dialog, shell, BrowserWindow } = electron ?? require('electron');
   const momoChatIds = () => [...live.chats.records].filter(([, r]) => isMomoMeta(r?.meta)).map(([id]) => id);
   const owner = (/** @type {{ chatId: string, segmentId: string }} */ ctx) => chatOwning(live.chats?.records, ctx);

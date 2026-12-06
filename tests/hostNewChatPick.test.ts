@@ -196,13 +196,17 @@ test('a Mac with Claude Code never starts the chat on it when the machine lacks 
   set({ newChatHost: { ...PICK, agent: 'codex' } });
   machineAgents(['claude', 'ready'], ['codex', 'ready']);
   assert.equal(await S.createChatThread('hello'), 'acp:host-codex:1');
-  // nothing ready there: refused with the reason, nothing started
+  // nothing ready there: refused with the reason of the agent asked for (the machine's last, Codex, while new chats follow the last used), nothing started
   const started = callsOf('acp.startHostAcpThread').length;
   machineAgents(['claude', 'signin', 'Sign in on build-box']);
   set({ newChatHost: PICK });
   assert.equal(await S.createChatThread('hello'), null);
   assert.equal(callsOf('acp.startHostAcpThread').length, started);
-  assert.match(st().toasts.at(-1).text ?? st().toasts.at(-1).message, /Sign in on build-box. No agent is ready on build-box/);
+  assert.equal(st().toasts.at(-1).text ?? st().toasts.at(-1).message, 'Codex isn’t installed on build-box; no agent is ready there');
+  // new chats on the saved default: the machine's memory does not count, as the last used here would not
+  set({ prefs: { ...st().prefs, newChatStart: 'default' } });
+  assert.equal(await S.createChatThread('hello'), null);
+  assert.equal(st().toasts.at(-1).text ?? st().toasts.at(-1).message, 'Claude Code isn’t signed in on build-box; no agent is ready there');
 });
 
 test('a machine list that cannot be read keeps the saved pick and lets the machine refuse', async () => {

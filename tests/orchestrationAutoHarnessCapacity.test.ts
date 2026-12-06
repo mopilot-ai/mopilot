@@ -9,7 +9,8 @@ import { orchestration } from './support/orchestration-harness.ts';
 import { SESSION_BACKGROUND as BACKGROUND } from './support/orchestration-harness.ts';
 
 const require = createRequire(import.meta.url);
-const { quotaOf } = require('../electron/session/orchestration/autoHarness.cjs');
+const { quotaOf, unfit } = require('../electron/session/orchestration/autoHarness.cjs');
+const { signInLapsed } = require('../shared/remainingCapacity.mjs');
 
 const REFS: Record<string, any> = {
   codex: { kind: 'codex', id: 'x', key: 'x' },
@@ -184,4 +185,30 @@ test('auto with the registry’s instances: a Codex pool at 5% is passed over fo
     r.harness_choice.reason,
     /^this chat's harness, codex: nearly at its usage limit \(5% left\); claude can do it and has usage left \(70% left\)$/,
   );
+});
+
+test('auto passes over a harness whose sign-in lapsed or whose MoPilot credits are spent, with usage not known', async () => {
+  // the reported case: Codex's ChatGPT login expired, MoPilot credits added but not in use; Claude Code has usage left
+  const instances: Record<string, any[]> = {
+    codex: [
+      { account: 'default', status: 'expired', limited: false, billing: 'subscription', active: true, left: 80, units: 5 },
+      { account: 'mopilot', status: 'ok', limited: false, billing: 'credits', active: false },
+    ],
+    claude: [{ account: 'b', status: 'ok', limited: false, billing: 'subscription', left: 70, units: 5 }],
+  };
+  const h = routed('claude', ['codex', 'claude']);
+  h.orch.o.quota = (kind: string) => quotaOf(instances[kind], kind);
+  h.orch.o.lapsed = (kind: string) => signInLapsed(instances[kind], kind);
+  assert.equal(await unfit(h.orch.o, 'codex', []), 'signed out (its sign-in expired)');
+  assert.equal(await unfit(h.orch.o, 'claude', []), null);
+  const r = await h.orch.start('top', { ...auto, title: 'Q' });
+  assert.equal(r.harness, 'claude');
+  // Codex on MoPilot credits with no balance left (identity/contract/registry.cjs creditsOut)
+  instances.codex = [{ account: 'mopilot', status: 'ok', limited: true, billing: 'credits', active: true }];
+  assert.equal(await unfit(h.orch.o, 'codex', []), 'out of MoPilot credits');
+  const spent = routed('codex', ['codex', 'claude']);
+  spent.orch.o.quota = (kind: string) => quotaOf(instances[kind], kind);
+  const s = await spent.orch.start('top', auto);
+  assert.equal(s.harness, 'claude');
+  assert.deepEqual(s.harness_choice.considered[0], { harness: 'codex', why: 'out of MoPilot credits' });
 });

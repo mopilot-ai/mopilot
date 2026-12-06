@@ -30,6 +30,7 @@ export type HomeActions = {
   signOut: () => void;
   run: (fn: () => Promise<void>) => Promise<void>;
   refresh: () => void;
+  archived?: (chatId: string) => void;
   loadMore: () => void;
 };
 
@@ -52,6 +53,7 @@ export function homeActions(latest: MutableRefObject<HomeActions>): HomeActions 
     signOut: forward('signOut'),
     run: forward('run'),
     refresh: forward('refresh'),
+    archived: (id) => latest.current.archived?.(id),
     loadMore: forward('loadMore'),
   };
 }
@@ -85,6 +87,7 @@ export type HomeRouteProps = {
   pulling: boolean;
   hasMedia: boolean;
   hasMomo: boolean;
+  hasDirectHost?: boolean;
   hasAway: boolean;
   hasMore: boolean;
   loadingMore: boolean;
@@ -130,6 +133,7 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
         {bots.screen}
         <HomeStatus
           uninvited={p.uninvited}
+          hasDirectHost={p.hasDirectHost}
           state={state}
           runtime={p.runtime}
           busy={p.busy}
@@ -153,7 +157,7 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
             computers={act.computers}
             machine={act.machine}
             review={online && p.fresh ? act.review : undefined}
-            rowMenu={online && p.fresh ? { runtime: p.runtime, changed: act.refresh } : undefined}
+            rowMenu={online && p.fresh ? { runtime: p.runtime, changed: act.refresh, archived: act.archived } : undefined}
             openable={online || p.waiting}
             more={p.chats && p.hasMore && online ? { loading: p.loadingMore, load: act.loadMore } : undefined}
           />

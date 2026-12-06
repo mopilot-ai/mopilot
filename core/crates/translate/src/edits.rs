@@ -2,6 +2,7 @@
 //! blocks, or its input. Patches are split at ASCII only, so a line's bytes stay what the JS's units were.
 
 use crate::blocks::content_blocks;
+use crate::file_diff::file_diff;
 use crate::reads::{at, first, is, line_end, string, text_from, text_of, text_or_empty};
 use crate::Thrown;
 use jsvalue::js::given;
@@ -170,7 +171,10 @@ fn block_changes(diffs: &[Cow<'_, Object>]) -> Result<Vec<Value>, Thrown> {
             let (kind, text) = match given(diff.get("oldText")) {
                 None => (add(), text_or_empty(diff.get("newText"))?),
                 Some(Value::String(text)) if text.as_bytes().is_empty() => (update(), insert_diff(diff.get("newText"))?),
-                old => (update(), replace_diff(old, diff.get("newText"))?),
+                // an empty new text keeps the one replacing hunk: Claude Code's fragment that removed text looks just like
+                // that, and a hunk with no new line would be put back at the top of the file by Undo
+                old if text_or_empty(diff.get("newText"))?.as_bytes().is_empty() => (update(), replace_diff(old, diff.get("newText"))?),
+                old => (update(), file_diff(old, diff.get("newText"))?),
             };
             let mut item = Object::default();
             if let Some(path) = path {

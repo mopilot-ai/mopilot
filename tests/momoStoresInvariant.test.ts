@@ -75,6 +75,9 @@ const OWNERS: Record<string, string> = {
   'electron/momo/routineTools.cjs': 'routines',
   'electron/momo/mainChat.cjs': 'chats',
   'electron/momo/mainChatIpc.cjs': 'chats',
+  // the kept tool server name (tool-server-name), which the chats' transcripts hold: Reset MoMo's chats deletes it
+  'electron/momo/toolServerName.cjs': 'chats',
+  'electron/momo/chatsReset.cjs': 'chats',
   // a channel's journal is a MoMo chat made through the main chat service; the registry (channels.json) is erased with the chats
   'electron/momo/channelChats.cjs': 'chats',
   // a draft card's Send keeps how far it got in the draft's own note in the MoMo chat's history, erased with the chats

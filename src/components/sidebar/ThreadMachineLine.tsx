@@ -4,13 +4,17 @@ import { useChatAttention } from '../../lib/chatAttention';
 import { useFlag } from '../../lib/flags';
 import { attentionLine } from '../../../shared/host/attentionLine.mjs';
 
-/** The machine is useful independently of unattended attention states. */
-export function useRowMachineLine(threadId: string) {
+/**
+ * The machine is useful independently of unattended attention states. `headingHostId` is the Host the containing
+ * heading already names: that heading says once that its Host is offline, so the row keeps only its attention word.
+ */
+export function useRowMachineLine(threadId: string, headingHostId?: string) {
   const on = useFlag('host.unattended');
   const { machine } = useChatMachine(threadId);
   const attention = useChatAttention(threadId);
   if (!machine) return null;
-  const word = on ? attentionLine({ attention, machineName: machine.name, machine: machine.away ? 'offline' : 'online' }).row : null;
+  const offline = machine.away && machine.id !== headingHostId;
+  const word = on ? attentionLine({ attention, machineName: machine.name, machine: offline ? 'offline' : 'online' }).row : null;
   return { id: machine.id, name: machine.name, cloud: machine.row?.cloud, away: machine.away, word };
 }
 

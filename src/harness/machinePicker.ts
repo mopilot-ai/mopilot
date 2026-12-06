@@ -1,7 +1,9 @@
 // A machine's agents as the model picker's rows (#4907): the same names, states, usage and accounts This Mac's picker shows, read from what the Host reports; where the Host reports less, the row says so instead of showing an alias as a name.
 import { claudeModels } from '../../shared/claudeModels.mjs';
 import { missingHint, type HostLogin } from '../../shared/host/agentReadiness.mjs';
-import type { MachineAgent } from './hostMachines';
+import { limitedWindow, percentLeft, windowSuffix } from './usageWindows';
+import type { UsageWindow } from './types';
+import type { MachineAgent } from '../lib/hostMachines';
 import type { MachineModel } from '../../shared/host/models.mjs';
 
 /** One model row, with the machine's own model it stands for. */
@@ -73,8 +75,8 @@ export function machineChoices(models: MachineModel[], machine: string) {
 }
 
 const left = (l: HostLogin) => {
-  const used = Math.max(0, ...(l.usage ?? []).map((w) => w.usedPercent));
-  return l.usage?.length ? `${Math.max(0, Math.round(100 - used))}% left` : null;
+  const tight = (l.usage ?? []).reduce<UsageWindow | null>((t, w) => (!t || w.usedPercent > t.usedPercent ? w : t), null);
+  return tight ? `${percentLeft(tight.usedPercent)}% left${windowSuffix(tight)}` : null;
 };
 
 /** The login the agent runs on, as the Host reports it: the active one, else the only one. */
@@ -105,8 +107,14 @@ export function reportedCliLoginState(report: unknown, harness: string): HostLog
 const BILLING = { subscription: 'Subscription', apiKey: 'API key' } as const;
 
 /** What is wrong with a login, in a word, or null when it is fine: the first level shows it as well as the account list. */
-export const standing = (l: HostLogin): 'Signed out' | 'Expired' | 'Limited' | null =>
-  l.state === 'signedOut' ? 'Signed out' : l.state === 'expired' ? 'Expired' : l.limited ? 'Limited' : null;
+export const standing = (l: HostLogin): string | null =>
+  l.state === 'signedOut'
+    ? 'Signed out'
+    : l.state === 'expired'
+      ? 'Expired'
+      : l.limited
+        ? `Limited${windowSuffix(limitedWindow(l.usage ?? []))}`
+        : null;
 
 /** The login the agent's line names: the one a chat would run on, unless a lent key or an organization's access is what it would use. */
 const namedLogin = (agent: MachineAgent) => (agent.using === 'key' || agent.using === 'org' ? null : activeLogin(agent));

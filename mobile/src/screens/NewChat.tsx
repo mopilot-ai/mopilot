@@ -14,6 +14,7 @@ import { IMAGE_UPDATE } from '../remote/messageIdentity';
 import { messagePictures, startReady } from '../presentation/messagePictures';
 import type { FirstMessage } from '../presentation/sentMessages';
 import { AttachmentStrip } from '../components/AttachmentStrip';
+import type { ChatListItem } from '../components/ChatRow';
 import { AddToSessionSheet } from '../components/AddToSessionSheet';
 import { BottomSheet } from '../components/BottomSheet';
 import { Chip, GlassCircle } from '../components/Glass';
@@ -40,6 +41,8 @@ import { randomId } from '../platform/randomId';
 import { lostInFlight, unconfirmedNotice } from '../remote/unconfirmed';
 import { startMemory } from '../remote/startMemory';
 import { useLastPicks } from '../remote/useLastPicks';
+import { startHarness } from '../remote/startHarness';
+import { kindOfAgent, type StartPrefs } from '../../../shared/harnessStart.mjs';
 import { useHardwareBack } from '../useHardwareBack';
 import { useKeyboardLift } from '../useKeyboardLift';
 import { typo } from '../typography';
@@ -60,6 +63,7 @@ export function NewChat({
   runtime,
   media,
   open,
+  created,
   sending,
   back,
   drafts,
@@ -69,6 +73,8 @@ export function NewChat({
   media: Media;
   /** The chat is started: open it, with what was sent (shown at once as your message) and the Mac's warning, if it gave one. */
   open: (chatId: string, sent: FirstMessage) => void;
+  /** An accepted start remains in Chats even if the person dismissed the composer before it answered. */
+  created?: (row: ChatListItem) => void;
   /** Start was tapped (the text) or the Mac refused or lost it (null): the app shows the chat's page over this one, which keeps its text, files and picks for a refusal. */
   sending: (text: string | null, startId?: string, pictures?: string[]) => void;
   back: () => void;
@@ -97,10 +103,13 @@ export function NewChat({
     harnesses: Harness[];
     projects: Project[];
     caps: Capabilities;
+    start: StartPrefs | null;
   } | null>(null);
   const [options, setOptions] = useState<Options | null>(null);
   // '' until the Mac has listed an agent
   const [harness, setHarness] = useState('');
+  // the agent picked on this screen (a kind: 'codex', 'acp:kimi'), kept when the computer changes, as the app's draft keeps its pick
+  const [agentPick, setAgentPick] = useState<string | null>(null);
   const [project, setProject] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [effort, setEffort] = useState<string | null>(null);
@@ -123,12 +132,13 @@ export function NewChat({
   // a chat on a machine: what it will use, and the person's pick of another source
   const { agent: machineAgent, machineName, using, choices, source, setSource } = useCredentialPick(where, harness);
   const menu = useComposerMenu(request, { harness, projectId: project }, menuOn ? text : '', setText);
+  const memory = useLastPicks(mac.pairId, where, { start, harness, options }, { setModel, setEffort });
+  // the agent the chat starts on, by the app's own rule (startHarness.ts): what can't run on the picked computer gives way as it does there
   useEffect(() => {
-    // an agent the picked machine does not have gives way to its first one that can run
-    if (start && !where.harnesses.some((h) => h.id === harness && !h.unavailable))
-      setHarness(where.harnesses.find((h) => !h.unavailable)?.id ?? '');
-  }, [start, where.harnesses, harness]);
-  const memory = useLastPicks(mac.pairId, where, { start, harness, options }, { setHarness, setModel, setEffort });
+    if (!start) return;
+    const pick = { listed: where.harnesses, remote: where.remote, host: where.host, pick: agentPick };
+    setHarness(startHarness({ ...pick, remembered: memory.harness(), start: start.start }));
+  }, [start, where.harnesses, where.remote, where.host, agentPick, memory.harness]);
   useEffect(
     () => () => {
       alive.current = false;
@@ -143,12 +153,11 @@ export function NewChat({
       .then((loaded) => {
         if (mine !== loads.current) return;
         setStart(loaded);
-        setHarness(memory.harness(loaded.harnesses) ?? loaded.harnesses[0]?.id ?? '');
       })
       .catch((e) => {
         if (mine === loads.current) setError(explain(e));
       });
-  }, [request, memory]);
+  }, [request]);
   useEffect(() => {
     begin();
     return () => {
@@ -222,6 +231,7 @@ export function NewChat({
       const nativeId = pictures.length ? runtime.messageIdentity?.('chat.start', null, startId) : undefined;
       if (pictures.length && !nativeId) throw new Error(IMAGE_UPDATE);
       startMemory.retrying(runtime);
+      Keyboard.dismiss();
       sending(text, startId, pictures.length ? pictures : undefined);
       const { chatId, warning } = await startChat(request, {
         ...picks,
@@ -229,6 +239,15 @@ export function NewChat({
       });
       startMemory.clear(runtime, startId);
       memory.remember({ harness, model, effort }, where.folder);
+      created?.({
+        id: chatId,
+        title: text.trim().split('\n')[0].slice(0, 100) || 'New chat',
+        at: Date.now(),
+        harness,
+        projectId: picks.projectId,
+        project: start?.projects.find((p) => p.id === picks.projectId)?.label,
+        hostId: where.remote ? where.host : undefined,
+      });
       if (!alive.current) return;
       // a warning is a line in the chat, never a reason to stay here
       open(chatId, { text, ...(pictures.length ? { id: startId, pictures, nativeId } : {}), ...(warning ? { warning } : {}) });
@@ -393,7 +412,7 @@ export function NewChat({
             close={() => setSheet(null)}
             harnesses={where.harnesses}
             harness={harness}
-            pick={setHarness}
+            pick={(id) => setAgentPick(kindOfAgent(id))}
           />
           {where.machines ? (
             <MachineSheet

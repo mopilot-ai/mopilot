@@ -26,7 +26,8 @@ export function registerTuning() {
     const m = await mount(createElement(ModelPicker, { threadId: null }));
     await openPicker();
     const track = $('.effort-track');
-    assert.equal(track.getAttribute('aria-valuenow'), '1');
+    // Auto is the first stop, before the levels
+    assert.equal(track.getAttribute('aria-valuenow'), '2');
     // the thumb names the level in effect
     assert.equal($('.effort-thumb').textContent, 'Medium');
     assert.equal(track.getAttribute('aria-valuetext'), 'Medium');
@@ -41,8 +42,9 @@ export function registerTuning() {
     await fire(track, new (window as any).PointerEvent('pointermove', { bubbles: true, clientX: 14, buttons: 0 }));
     assert.deepEqual(defined(last('selection'))[2], { effort: 'high' });
     assert.equal($('.effort-ghost').textContent, 'Low');
+    // dragged past the levels' start, it reaches Auto (no level: the model's default)
     await fire(track, new (window as any).PointerEvent('pointermove', { bubbles: true, clientX: -500, buttons: 1 }));
-    assert.deepEqual(defined(last('selection'))[2], { effort: 'low' });
+    assert.deepEqual(defined(last('selection'))[2], { effort: null });
     const pop = $('.effort-pop');
     await fire(pop, new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.deepEqual(defined(last('selection'))[2], { effort: 'high' });
@@ -56,7 +58,8 @@ export function registerTuning() {
     assert.equal($('.effort-track').getAttribute('aria-valuenow'), null);
     assert.equal($('.effort-track').getAttribute('aria-valuetext'), 'Not set');
     assert.equal($('.effort-thumb'), null);
-    assert.equal($('.effort-zone'), null);
+    assert.equal($$('.effort-zone').length, 1);
+    assert.ok(!$('.effort-zone.lead').classList.contains('on'), 'Auto is offered, not in effect');
     delete (track as any).setPointerCapture;
     (window as any).HTMLElement.prototype.setPointerCapture = undefined;
     await fire($('.effort-track'), new (window as any).PointerEvent('pointerdown', { bubbles: true, clientX: 114 }));
@@ -74,7 +77,7 @@ export function registerTuning() {
     assert.match($('.effort-head .effort-model-text').textContent!, /Codex · Old$/);
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.equal(last('selection'), undefined);
-    // a single level is a bar of one: its thumb names it, and there is nowhere to move
+    // a single level is a bar of one: its thumb names it; right has nowhere to go, left is Auto
     fx.sel = { ...fx.sel, model: null, efforts: ['high'], effort: 'high' };
     await m.render(createElement(ModelPicker, { threadId: null }));
     assert.equal(document.querySelector('.effort-name'), null);
@@ -82,8 +85,9 @@ export function registerTuning() {
     assert.equal($$('.effort-dot').length, 1);
     assert.equal(document.querySelector('.hp-no-effort'), null);
     await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     assert.equal(last('selection'), undefined);
+    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    assert.deepEqual(defined(last('selection'))[2], { effort: null });
     await m.unmount();
   });
 
@@ -214,7 +218,7 @@ export function registerTuning() {
       ['Toggle fast mode', 'Select harness and model'],
     );
     // Automatic (null): main runs the model's own default and keeps following it (codexParams.cjs modelSettings)
-    await click($('.hp-effort-auto'));
+    await key($('.effort-pop'), 'Home');
     assert.deepEqual(last('selection'), ['selection', 'codex', { effort: null }, 'c']);
     // a model the list doesn't know has no reset either
     fx.sel = { ...fx.sel, model: null };
@@ -224,38 +228,36 @@ export function registerTuning() {
     assert.equal($('.hp-scope'), null);
     assert.equal(last('makeDefault'), undefined);
     assert.deepEqual(defined(events.find((e) => e[0] === 'caps')).slice(1), ['c', { kind: 'codex', model: 'old' }]);
-    // MoMo's brain names the level: no Automatic row, and no reset to go back to
+    // MoMo's brain names the level: no Automatic stop, and no reset to go back to
     store.set({ momoModels: { c: 'brain' } });
     await m.render(createElement(ModelPicker, { threadId: 'c' }));
-    assert.equal($('.hp-effort-auto'), null);
+    assert.equal($('.effort-zone.lead'), null);
     assert.equal($('[aria-label="Reset to default"]'), null);
     await m.unmount();
   });
 
-  test('Automatic effort: the bar says the level it follows, its switch turns it on or pins the level shown; a level pins that level', async () => {
+  test('Automatic effort: the bar rests on Auto and marks the level it follows; a level pins it, Auto again follows the default', async () => {
     fx.sel = { ...fx.sel, effort: 'high', effortAutomatic: true };
     const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
     await openPicker();
     assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · High');
-    const auto = $('.hp-effort-auto');
-    assert.equal(auto.getAttribute('aria-pressed'), 'true');
-    // the level it already runs at still pins it
-    await key($('.effort-pop'), 'ArrowLeft');
+    assert.equal($('.effort-zone.lead.on').textContent, 'Auto');
+    assert.equal($$('.effort-dot.resolved').length, 1);
+    // from Auto, the right arrow pins the first level
+    await key($('.effort-pop'), 'ArrowRight');
     assert.equal(defined(last('selection'))[2].effort, 'low');
-    // its switch turned off pins the level the bar shows
-    await click(auto);
-    assert.deepEqual(last('selection'), ['selection', 'codex', { effort: 'high' }, 'c']);
     fx.sel = { ...fx.sel, effortAutomatic: false };
     await m.render(createElement(ModelPicker, { threadId: 'c' }));
-    assert.equal($('.hp-effort-auto').getAttribute('aria-pressed'), 'false');
+    assert.ok(!$('.effort-zone.lead').classList.contains('on'));
+    assert.equal($$('.effort-dot.resolved').length, 0);
     assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'High');
-    // and turned on again, the effort follows the model's default
-    await click($('.hp-effort-auto'));
+    // and Auto again, the effort follows the model's default
+    await key($('.effort-pop'), 'Home');
     assert.deepEqual(last('selection'), ['selection', 'codex', { effort: null }, 'c']);
-    // MoMo's brain names its effort: no Automatic row
+    // MoMo's brain names its effort: no Automatic stop
     store.set({ momoModels: { c: 'brain' } });
     await m.render(createElement(ModelPicker, { threadId: 'c' }));
-    assert.equal($('.hp-effort-auto'), null);
+    assert.equal($('.effort-zone.lead'), null);
     await m.unmount();
     const n = await mount(createElement(ModelPicker, { threadId: null }));
     await openPicker();

@@ -113,6 +113,12 @@ class CodexProviders {
     /** keychain writes, in call order: an erase never lands after a store that came later (sign out, then in) */
     /** @type {Promise<unknown>} */
     this.writes = Promise.resolve();
+    /**
+     * Whether a thread opening runs on the main app-server's ChatGPT login instead of the active key (planThread below),
+     * set by main (electron/app/identity.cjs); null: every thread gets the active key's provider.
+     * @type {((method: string, params: any, helper: boolean) => boolean) | null}
+     */
+    this.planThread = null;
   }
   /** Runs `write` after every keychain write already asked for; its own result or failure goes to the caller. */
   inOrder(write) {
@@ -233,8 +239,30 @@ class CodexProviders {
   }
 }
 
+/**
+ * Codex's built-in OpenAI provider, named so an Auto chat's thread runs on the main app-server's ChatGPT login even when
+ * it last ran on a key, whose provider it would otherwise keep (#2213; identity/accounts/autoPlan.cjs).
+ */
+const PLAN_PROVIDER = Object.freeze({ modelProvider: 'openai', config: Object.freeze({ model_providers: Object.freeze({}) }) });
+
+/**
+ * Whether a thread opening (start, resume, fork) runs on the ChatGPT login the main app-server holds for Auto chats
+ * instead of the active key's provider: only while that plan holds (Accounts.planMain) and is the login the app-server
+ * actually signed in with, never for a helper thread, and for a chat in Auto: a new thread only when its renderer
+ * opened it in Auto (the `autoChat` marker, never a background run), a resumed or forked one by its chat's own mode.
+ * @param {{ planned: boolean, method: string, params: any, helper: boolean, chatAuto: (threadId: string) => boolean }} o
+ */
+function planThread({ planned, method, params, helper, chatAuto }) {
+  if (!planned || helper) return false;
+  if (method === 'thread/start') return params?.autoChat === true;
+  const threadId = params?.threadId;
+  return typeof threadId === 'string' && !!threadId && chatAuto(threadId);
+}
+
 module.exports = {
   CodexProviders,
+  PLAN_PROVIDER,
+  planThread,
   KEYCHAIN_SERVICE,
   authCommandPath,
   providerId,

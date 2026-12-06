@@ -281,7 +281,7 @@ test('claude accounts list usage, chats, errors and per-account actions', async 
       plan: null,
       left: 0,
       limited: { resetsAt: null },
-      usage: { windows: [{ label: 'Week', usedPercent: 100 }], source: 'parsed', at: null },
+      usage: { windows: [{ label: 'Weekly', usedPercent: 100 }], source: 'parsed', at: null },
     });
   ctl.harnessAccounts.claude = { active: d, accounts: [d, b, c] };
   ctl.status.claude = {
@@ -292,7 +292,7 @@ test('claude accounts list usage, chats, errors and per-account actions', async 
   };
   ctl.claudeUsageError = new Error('x');
   useStore.setState({
-    claudeUsage: { c3: { windows: [{ label: 'Week', usedPercent: 100 }] } },
+    claudeUsage: { c3: { windows: [{ label: 'Weekly', usedPercent: 100 }] } },
     claudeChats: { t1: { id: 'default' }, t2: { id: 'c3' }, t3: { id: 'c3' } },
   });
   const { host, unmount } = await render(h(ClaudeAccount));
@@ -307,7 +307,7 @@ test('claude accounts list usage, chats, errors and per-account actions', async 
   assert.equal(text(r('default').querySelector('.acct-status')), 'Claude Code login on this computer · 1 chat');
   assert.equal(text(r('default').querySelector('.acct-status.warn')), 'line one');
   assert.equal(text(r('default').querySelector('.limit-meta')), '5h75% left');
-  assert.equal(text(r('c3').querySelector('.acct-status')), 'Limit reached · 2 chats');
+  assert.equal(text(r('c3').querySelector('.acct-status')), 'Limit reached (weekly) · 2 chats');
   assert.ok(r('c3').querySelector('.limit-fill.out'));
   assert.equal(r('b2').querySelector('.acct-limits'), null);
   await click(button(r('b2'), 'Sign in again'));

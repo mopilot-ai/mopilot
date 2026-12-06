@@ -56,8 +56,8 @@ test('codex-session-settings: two chats keep their own model, effort and Fast; U
   await openEffort(page);
   await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(2);
   await expect(page.locator('.effort-zone.end')).toHaveCount(1);
-  await page.locator('.effort-pop').press('ArrowRight');
-  await page.locator('.effort-pop').press('ArrowRight');
+  // the last stop, whichever stop (Auto or a level) the bar starts on
+  await page.locator('.effort-pop').press('End');
   await expect(page.locator('.effort-zone.end')).toHaveClass(/\bon\b/);
   await expect(page.locator('.effort-thumb')).toHaveText('Ultra');
   await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Ultra');

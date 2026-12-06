@@ -114,7 +114,7 @@ test('a chat’s own harness that can’t take the turn is left at once; with no
   assert.deepEqual(out.switched, ['codex']);
   assert.match(
     out.states.chat.autoRoute.reason,
-    /^claude can’t take this turn now \(not available, or at its usage limit\); codex takes it\.$/,
+    /^claude can’t take this turn now \(not available, signed out, or out of usage or credits\); codex takes it\.$/,
   );
   const stuck = globalWorld({ current: 'claude', billing: { claude: 'subscription' }, fit: async () => false });
   await stuck.start();
@@ -168,7 +168,7 @@ test('byBilling names a billing it doesn’t know, and with nothing fit leaves n
   assert.equal(odd.leave, 'codex runs on billing not known, and a subscription goes first');
   assert.deepEqual(byBilling([], 'codex', true), {
     candidates: [],
-    leave: 'codex can’t take this turn now (not available, or at its usage limit)',
+    leave: 'codex can’t take this turn now (not available, signed out, or out of usage or credits)',
     nowhere: 'no other harness can take it',
   });
   // a lead is no matter once the chat must leave

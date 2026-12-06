@@ -11,7 +11,7 @@ export interface PermissionRow {
   /** native name and the one-line difference */
   detail: string;
 }
-export function permissionMenu(h: HarnessId): { title: string; learnMore: string; rows: PermissionRow[] };
+export function permissionMenu(h: HarnessId): { title: string; learnMore: string; keepsTurnSandbox: boolean; rows: PermissionRow[] };
 export function fullAccessBannerText(h: HarnessId | null, label?: string): string;
 export function permissionLearnMore(h: HarnessId): string;
 

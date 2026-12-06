@@ -46,6 +46,8 @@ export function createFollowFeed(o: {
   read: () => Promise<unknown>;
   subscribe: (handle: (event: Data) => void) => () => void;
   on: { thread: (thread: Thread, reread: boolean) => void; failed: (message: string, quiet: boolean) => void };
+  /** The same chat's last confirmed snapshot while replacing its transport. */
+  held?: () => Thread | null;
   /** The chat the snapshot names, for a feed that does not know it in advance (MoMo's): events of any other chat are dropped. */
   accepts?: (event: Data, snap: Thread) => boolean;
   timers?: Timers;
@@ -154,9 +156,27 @@ export function createFollowFeed(o: {
       const value = await o.read();
       if (stopped || mine !== generation) return;
       // what the snapshot says of its own staleness is the Mac's view at that moment; only an event after it counts here
-      let thread = { ...snapshot(value), historyStale: false };
+      const incoming = snapshot(value);
+      const held = current === null ? o.held?.() : null;
+      if (
+        (incoming.historyStale || incoming.liveUnavailable) &&
+        held &&
+        held.epoch === incoming.epoch &&
+        !incoming.items.length &&
+        !incoming.history.length &&
+        (held.items.length || held.history.length)
+      )
+        throw new Error('Request timed out waiting for chat history.');
+      let thread = { ...incoming, historyStale: false };
       // a quiet re-read that comes back with no rows at all never blanks a chat that shows some (a side chat the computer lost, a ring that emptied): the rows stay, the session and revision are the answer's
-      if (quiet && current !== null && !thread.items.length && !thread.history.length && (current.items.length || current.history.length))
+      if (
+        quiet &&
+        current !== null &&
+        current.epoch === thread.epoch &&
+        !thread.items.length &&
+        !thread.history.length &&
+        (current.items.length || current.history.length)
+      )
         thread = { ...thread, items: current.items, history: current.history, shape: current.shape };
       for (const event of pending) {
         if (o.accepts && !o.accepts(event, thread)) continue;

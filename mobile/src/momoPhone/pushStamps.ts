@@ -47,5 +47,18 @@ export function createPushAdmit(d: {
 /** A tap is delivered only when the push it came from is not an old home's: a stale push opens no card. */
 export const guardTaps =
   (admit: (payload: PushPayload) => Promise<boolean>, onTap: (listener: (payload: PushPayload, reply?: string) => void) => () => void) =>
-  (listener: (payload: PushPayload, reply?: string) => void) =>
-    onTap((payload, reply) => void admit(payload).then((ok) => ok && listener(payload, reply)));
+  (listener: (payload: PushPayload, reply?: string) => void) => {
+    let live = true;
+    let latest = 0;
+    const off = onTap((payload, reply) => {
+      const thisTap = ++latest;
+      const stamped = payload.kind === 'momoNeedsYou' && !!payload.sealedStamp;
+      void admit(payload).then((ok) => {
+        if (live && ok && (!stamped || thisTap === latest)) listener(payload, reply);
+      });
+    });
+    return () => {
+      live = false;
+      off();
+    };
+  };

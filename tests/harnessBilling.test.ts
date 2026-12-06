@@ -256,6 +256,7 @@ test('an exhausted subscription is offered a paid fallback once, and the offer c
 });
 
 test('Claude out of its subscription with only MoPilot credits is offered credits', async () => {
+  fx.state.newChatFamily = 'claude';
   fx.state.claude.status = {
     state: 'ready',
     usage: { windows: [{ label: '5h', usedPercent: 100, resetsAt: null, resetsText: 'at 5pm' }] },
@@ -278,6 +279,7 @@ test('Claude out of its subscription with only MoPilot credits is offered credit
 });
 
 test('Claude out of its subscription with an API key set is asked about pay-per-use', async () => {
+  fx.state.newChatFamily = 'claude';
   await billing.applyClaudeKey(async () => ({ mode: 'subscription', set: true }) as any);
   // a window of its own (each is offered once): later tests run out the 5h window resetting in an hour
   fx.state.claude.status = { state: 'ready', usage: { windows: [{ label: '5h', usedPercent: 100, resetsAt: future() + 600 }] } };
@@ -340,6 +342,7 @@ test('no offer: Stop chosen, not on a subscription, nothing exhausted, or anothe
 });
 
 test('distinct exhausted windows cannot suppress each other through label/reset delimiters', async () => {
+  fx.state.newChatFamily = 'claude';
   await billing.applyClaudeKey(async () => ({ mode: 'subscription', set: false }) as any);
   fx.state.claudeAccounts = { active: 'max', accounts: [{ id: 'max', loggedIn: true }] };
   fx.mopilot.signedIn = true;
@@ -357,6 +360,7 @@ test('distinct exhausted windows cannot suppress each other through label/reset 
 });
 
 test('limit offers for different subscription accounts do not share a suppression key', async () => {
+  fx.state.newChatFamily = 'claude';
   await billing.applyClaudeKey(async () => ({ mode: 'subscription', set: false }) as any);
   fx.mopilot.signedIn = true;
   fx.state.claude.status = {
@@ -413,6 +417,7 @@ test('"Ask to use paid access" asks even while another subscription has room; "S
 });
 
 test("one harness's choice never decides the other's: Codex on Stop, Claude Code still asks", async () => {
+  fx.state.newChatFamily = 'claude';
   await billing.applyClaudeKey(async () => ({ mode: 'subscription', set: true }) as any);
   Object.assign(fx.state, codexPool('stops', false));
   fx.state.prefs.limitAsk = { codex: false };
@@ -436,6 +441,7 @@ test("one harness's choice never decides the other's: Codex on Stop, Claude Code
 });
 
 test('no paid-use offer for a window past its reset, or from a reading too old to trust; a fresh one asks', async () => {
+  fx.state.newChatFamily = 'claude';
   await billing.applyClaudeKey(async () => ({ mode: 'subscription', set: true }) as any);
   fx.state.claudeAccounts = { active: 'max', autoSwitch: true, accounts: [{ id: 'max', loggedIn: true }] };
   const full = (resetsAt: number, at: number) => ({

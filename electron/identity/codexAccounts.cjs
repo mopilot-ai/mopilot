@@ -2,9 +2,8 @@
 //
 // The account the Codex CLI uses lives in $CODEX_HOME/auth.json ("default"). Every other account
 // gets its own private CODEX_HOME under <userData>/accounts/<id>, so credentials never mix. The
-// shared app-server is pointed at the active account with external tokens
-// (`account/login/start` type `chatgptAuthTokens`), which swaps accounts without a restart and
-// without touching any auth.json. Threads, config and skills stay shared.
+// shared app-server is pointed at the active account with external tokens (`account/login/start`
+// type `chatgptAuthTokens`), swapping accounts without a restart and never touching auth.json; threads, config and skills stay shared.
 //
 // A short-lived "sidecar" app-server per account home does the account-scoped work with Codex's
 // own code: sign-in, token refresh (`account/read` + refreshToken) and usage reads. Tokens stay
@@ -20,7 +19,7 @@ const { sameLane } = require('./contract/switch.cjs');
 const { codexInstance } = require('./drivers/codex.cjs');
 const { defaultHome, readAuth, writeAuth, limitInfo } = require('./accounts/records.cjs');
 const { AuthVault } = require('./accounts/authVault.cjs');
-const { AccountTokens, loginChanged } = require('./accounts/tokens.cjs');
+const { AccountRouting, loginChanged } = require('./accounts/routing.cjs');
 const { UsageRefresh } = require('./contract/usageRefresh.cjs');
 const { Sidecar, withTimeout } = require('./accounts/sidecar.cjs');
 const { DEFAULT_ID } = require('./accounts/providers.cjs');
@@ -39,7 +38,7 @@ const PIN_TTL_MS = 6 * 3600_000;
  *   an account record in accounts.json
  */
 
-class Accounts extends AccountTokens {
+class Accounts extends AccountRouting {
   /**
    * @param {{ userData: string, server: any, findBin: () => string | Promise<string>, clientInfo?: object, safeStorage?: import('../platform/secretFile.cjs').SafeStorage | null, broadcast: (evt: any) => void, openExternal: (u: string) => void, forgetProvider?: (id: string) => Promise<void> | void, provideKey?: (input: { account: string, baseUrl: string, name: string, key: string } | null) => Promise<boolean>, prepareContinue?: (threadId: string, turnId?: string) => (() => void), notifyLimit?: (threadId: string) => void }} o
    *   prepareContinue: capture the failed turn before awaiting the account move; call its result only after a successful move;
@@ -152,6 +151,7 @@ class Accounts extends AccountTokens {
       autoSwitch: this.state.autoSwitch,
       pool: this.state.pool,
       relay: !!this.relay,
+      planMain: this.planMain()?.id ?? null,
       // the account each recent chat is on, and whether the user chose it
       chatAccounts: Object.fromEntries(
         [...this.pins].filter(([, p]) => p.sticky || Date.now() - p.at < PIN_TTL_MS).map(([t, p]) => [t, { id: p.id, pinned: !!p.sticky }]),
@@ -262,7 +262,7 @@ class Accounts extends AccountTokens {
     return run;
   }
   async applyNow() {
-    const a = this.active();
+    const a = this.mainAccount();
     // nothing chosen: a restarted app-server that read the CLI's own key from auth.json lets go of it again
     if (!a) return this.state.active === null && this.get(DEFAULT_ID) ? this.releaseMain().then(() => this.view()) : this.view();
     // A lone CLI account keeps the app-server's own auth handling. With several accounts every one
@@ -295,71 +295,6 @@ class Accounts extends AccountTokens {
   sidecar(a) {
     const home = this.home(a);
     return this.vault.helper(this.sidecars, home, (onExit) => new Sidecar(this.findBin(), home, onExit, this.clientInfo));
-  }
-
-  /* ---------- relay routing ---------- */
-  healthy(a) {
-    return !!a && a.status === 'ok' && (a.kind || 'chatgpt') === 'chatgpt' && !this.limited(a);
-  }
-  /** Account load for spreading new chats: usage plus a nudge per chat already placed there. */
-  load(a) {
-    let n = 0;
-    for (const p of this.pins.values()) if (p.id === a.id && Date.now() - p.at < 30 * 60_000) n++;
-    return (a.limits?.used ?? 0) + n * 15;
-  }
-  /**
-   * The account to serve a model request for `session` (a thread id). Returns null to pass the
-   * request through unchanged (single account), or undefined when nothing is left to try.
-   */
-  pickFor(session, tried) {
-    const pin = session ? this.pins.get(session) : null;
-    const pinned = pin && this.get(pin.id);
-    if (pinned && (pinned.kind || 'chatgpt') !== 'chatgpt') return undefined; // a key whose route is gone: no other lane
-    if (this.subscriptions().length < 2) return tried.size ? undefined : null;
-    if (tried.size && !this.state.autoSwitch) return undefined;
-    // a temporary chat keeps the account it started on, even out of usage: its history can't move
-    if (pinned && this.ephemeral.has(session)) return tried.has(pinned.id) ? undefined : pinned;
-    const ok = (a) => this.healthy(a) && !tried.has(a.id);
-    const act = this.active();
-    // "Stop" keeps a chat on its account and the app on the active one, out or not; only a new chat in a spread pool is placed
-    const stay = ok(pinned) || !this.state.autoSwitch ? pinned || (this.state.pool !== 'spread' || !session ? act : null) : null;
-    if (stay) {
-      if (stay === pinned) pin.at = Date.now();
-      else if (session) this.pins.set(session, { id: stay.id, at: Date.now() });
-      this.usageRefresh.used(stay.id);
-      return stay;
-    }
-    const pool = this.state.accounts.filter(ok);
-    let a;
-    if (this.state.pool === 'spread' && session && !pinned)
-      a = pool.sort((x, y) => this.load(x) - this.load(y) || Number(y === act) - Number(x === act))[0];
-    else a = ok(act) ? act : pool.sort((x, y) => (x.limits?.used ?? 0) - (y.limits?.used ?? 0))[0];
-    if (!a) return tried.size ? undefined : act;
-    this.usageRefresh.used(a.id);
-    if (session) this.pins.set(session, { id: a.id, at: Date.now() });
-    // a chat the user put on an account leaves it only when that account can't serve it
-    if (session && pinned && pinned !== a && this.state.chatPins?.[session]) delete this.state.chatPins[session];
-    if (pinned && pinned !== a)
-      this.notice({ kind: 'moved', threadId: session, from: pinned.email, to: a.email, reason: this.unavailableReason(pinned) });
-    if (this.state.pool !== 'spread' && a !== act) {
-      // One account at a time: the account taking over becomes the active one everywhere.
-      const from = act?.email ?? null;
-      // switchTo restores the previous active account on failure; the chat is still served by `a`
-      this.switchTo(a.id).then(
-        () => this.notice({ kind: 'switched', reason: 'limit', from, to: a.email }),
-        (error) => noteIgnored('make the Codex account serving a chat the active one', error),
-      );
-    }
-    this.changedSoon();
-    return a;
-  }
-  /** Where a chat pinned to an API key sends its requests, with which key. */
-  keyRoute(session) {
-    const pin = session ? this.pins.get(session) : null;
-    const a = pin && this.get(pin.id);
-    if (!a || a.kind !== 'apiKey' || a.status !== 'ok') return null;
-    const auth = readAuth(this.home(a));
-    return auth?.apiKey ? { base: a.baseUrl || 'https://api.openai.com/v1', key: auth.apiKey } : null;
   }
 
   setPool(mode) {
@@ -681,7 +616,8 @@ class Accounts extends AccountTokens {
     if (this.state.active !== null && !this.get(this.state.active)) this.state.active = this.fallbackFor(a)?.id ?? DEFAULT_ID;
     if (this.state.active !== selected && this.active())
       await this.apply().catch((error) => noteIgnored('use an account added during Codex account removal', error));
-    this.changed();
+    this.replan();
+    this.changed(); // the removed login may be Auto chats' (autoPlan.cjs): hold the next, or the key
     return this.view();
   }
 

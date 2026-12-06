@@ -88,9 +88,9 @@ export function createFakeApp({
     /** @type {string} */ role,
     /** @type {string} */ text,
     id = `${chat.id}-r${chat.rows.length + 1}`,
-    /** @type {{ images?: string[], clientId?: string }} */ { images = [], clientId } = {},
+    /** @type {{ images?: string[], clientId?: string, detail?: string }} */ { images = [], clientId, ...more } = {},
   ) => {
-    chat.rows.push({ role, text, id, ...(images.length ? { images: images.length } : {}), ...(clientId ? { clientId } : {}) });
+    chat.rows.push({ role, text, id, ...more, ...(images.length ? { images: images.length } : {}), ...(clientId ? { clientId } : {}) });
     pics.keep(chat.id, id, images);
   };
   /** Puts a card up in the chat; `extra` adds fields the phone knows (a plan's `kind` and `plan`, its own choices). */
@@ -310,7 +310,7 @@ export function createFakeApp({
       parentId: seed.parentId,
       ended: seed.ended,
     });
-    for (const [role, text, extra] of /** @type {[string, string, { images?: string[] }?][]} */ (seed.rows))
+    for (const [role, text, extra] of /** @type {[string, string, { images?: string[], detail?: string }?][]} */ (seed.rows))
       row(chat, role, text, undefined, extra);
     if (seed.waiting) {
       raise(chat, seed.waiting);
@@ -358,6 +358,8 @@ export function createFakeApp({
     usage: async () => fakeUsage(now()),
     ...accountOps,
     harnesses: async () => HARNESSES,
+    // where the app's prefs start a new chat (shared/harnessStart.mjs): its default, Codex, as a fresh install has it
+    newChatStart: () => ({ saved: 'codex', last: null, followLast: true, machines: {} }),
     usable: async (/** @type {string} */ _harness) => true,
     // the menus show what was chosen for the chat (a model's own default effort when none was), as the real app's
     // and name the agent the chat runs on, as the real app's menus do (`harnessId`, `harness`): the phone's agent switch and a machine's reason a chat cannot move there read it

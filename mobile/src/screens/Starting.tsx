@@ -1,5 +1,5 @@
 // The chat's page while the computer has not yet said which chat Start made: your message, the quiet working dots, and Back (which leaves the start to finish on its own).
-import { ScrollView, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { GlassCircle } from '../components/Glass';
 import { Icon } from '../components/Icon';
 import { ThinkingDots } from '../components/Motion';
@@ -24,7 +24,12 @@ export function Starting({ text, pictures, back }: { text: string; pictures?: st
       />
       <ScrollView contentContainerStyle={[styles.body, { padding: 16, gap: 8 }]}>
         <SentBubble id="starting" text={text} pictures={pictures} />
-        <ThinkingDots color={theme.ink2} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <ThinkingDots color={theme.ink2} />
+          <Text accessibilityLiveRegion="polite" style={styles.muted}>
+            Starting session…
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );

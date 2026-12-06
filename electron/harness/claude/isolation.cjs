@@ -76,8 +76,9 @@ function confineTools(options, given) {
 
 /**
  * The adapter's setters for chats kept apart, on its `state`: `setIsolated` (MoMo's chats), `alsoIsolate` (one more kind of
- * chat held the same way, a bot's request chat) and `setApart` (state.cjs `apart`).
- * @param {{ isolated?: ((chatId: string) => boolean) | null, apart?: ((chatId: string) => boolean) | null }} state
+ * chat held the same way, a bot's request chat), `setApart` (state.cjs `apart`) and `setKeptName` (state.cjs `keptName`).
+ * @param {{ isolated?: ((chatId: string) => boolean) | null, apart?: ((chatId: string) => boolean) | null,
+ *   keptName?: ((chatId: string) => string | null) | null }} state
  */
 function apartSetters(state) {
   /** @type {((chatId: string) => boolean) | null} */
@@ -99,6 +100,7 @@ function apartSetters(state) {
       return rule;
     },
     setApart: (/** @type {(chatId: string) => boolean} */ rule) => (state.apart = rule),
+    setKeptName: (/** @type {(chatId: string) => string | null} */ rule) => (state.keptName = rule),
   };
 }
 

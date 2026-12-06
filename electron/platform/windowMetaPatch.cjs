@@ -18,6 +18,7 @@ const MAIN_META_KEYS = [
   'initialTitle',
   'rewoundAt',
   'fallback',
+  'autoRoutes',
 ];
 
 /**

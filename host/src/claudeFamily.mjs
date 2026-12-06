@@ -1,5 +1,6 @@
 // Claude Code on the Host: the app's own ClaudeAdapter and Claude harness (electron/harness/claude), run by the real Agent SDK in this process with the Host's own sign-in (the `claude` CLI on this machine, signed in by `mopilot-host login claude`; nothing of the Mac's ~/.claude is read). It plugs into the composition root (./sessions.mjs) as `families.claude`: the controller routes `claude:<id>` chats to the adapter, the harness's events reach the controller as electron/app/sessions.cjs wires them, and ./turnBridge.mjs tells the stream what the chat's turns do.
 import { claudeLoginsOf } from './claudeLogins.mjs';
+import { createLoginUsage } from './claudeLoginUsage.mjs';
 import { createRequire } from 'node:module';
 import { SchemaError } from '../../shared/host/schema.mjs';
 import { HostRefusal } from './hostFs.mjs';
@@ -168,13 +169,18 @@ export function createClaudeFamily({ sdk, tools = null, leases = null, orgKey = 
     const signedOut = () => {
       for (const key of [...claudeTurns.sessions.keys()]) void claude.retire(key, CLOSE_GRACE_MS);
     };
+    // each login's plan usage, from the harness's own schedule: the app's composer and picker show a machine chat's login with it
+    const loginUsage = createLoginUsage({
+      read: (login) => claude.identity.readUsageResult(login, 'background', claudeBin()),
+      report: noteIgnored,
+    });
     /** This machine's Claude Code logins, from the harness's account list. */
     const logins = () => {
       const view = claude.turnApi.accounts?.();
       // the CLI's own login is read once, lazily, by the harness (a window asks it to; a Host has none): a list that is asked for before then asks for the read, and says it on its next answer
       if (view?.accounts.some((/** @type {{ id: string, checked?: boolean }} */ a) => a.id === 'default' && a.checked === false))
         void readLogin().catch(() => undefined);
-      return claudeLoginsOf(view);
+      return claudeLoginsOf(view, loginUsage.of);
     };
     let reading = 0;
     /** Reads the CLI's own login (`claude auth status`) if nothing has. */

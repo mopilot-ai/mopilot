@@ -22,6 +22,16 @@ const boundary = {
   },
   native: {
     accounts: { resetCredits: (id: string) => f().read(id), consumeResetCredit: (...args: any[]) => f().consume(...args) },
+    claude: {
+      resetCredits: (id: string) => {
+        f().claudeResetReads.push(id);
+        return f().claudeRead(id);
+      },
+      consumeResetCredit: (...args: any[]) => {
+        f().claudeConsumes.push(args);
+        return f().claudeConsume(...args);
+      },
+    },
   },
   // the links go through the open helpers, which report a failure (tests/open.test.ts)
   openLink: (url: string) => f().opened.push(url),
@@ -63,6 +73,31 @@ export const reply = (cards: any[] | null = [card()], count: any = 1) => ({
   rateLimitResetCredits: { credits: cards, availableCount: count },
   rateLimits: { primary: { usedPercent: 5 } },
 });
+export const claudeOffer = (patch: any = {}) => ({
+  id: 'cedar-1',
+  program: 'cedar_ember',
+  grantId: 'cedar-1',
+  kind: 'full',
+  label: 'Full reset',
+  description: 'Refills the 5-hour and weekly limits.',
+  resetsLeft: 1,
+  expiresAt: 4e9,
+  usableNow: true,
+  useRequiresLimit: false,
+  atLimit: false,
+  reason: null,
+  ...patch,
+});
+export const claudeReply = (offers: any[] = [claudeOffer()], patch: any = {}) => ({
+  state: 'ok',
+  offers,
+  atLimit: false,
+  eligible: true,
+  ineligibleReason: null,
+  nextAvailableAt: null,
+  weeklyResetsAt: null,
+  ...patch,
+});
 export function fixture(patch: any = {}) {
   const f: any = {
     codex: { id: 'a', email: 'a@test', kind: 'subscription' },
@@ -88,6 +123,18 @@ export function fixture(patch: any = {}) {
     },
     claudeReads: 0,
     claudeReasons: [],
+    claudeResetReads: [],
+    claudeConsumes: [],
+    claudeRead: async (_id: string) => f.claudeReply,
+    claudeConsume: async () => ({
+      outcome: f.claudeOutcome,
+      nextAvailableAt: null,
+      resetsLeft: 0,
+      cleared: [],
+      weeklyResetsAt: null,
+    }),
+    claudeReply: claudeReply(),
+    claudeOutcome: 'reset',
     reply: reply(),
     outcome: 'reset',
     ...patch,

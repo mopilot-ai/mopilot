@@ -271,6 +271,12 @@ export type AcpEvent =
     }
   | { key: string; kind: 'unattended'; reason: string }
   | { key: string; kind: 'state'; state: Partial<AcpSessionState> }
+  // a harness that lists its background work (opencode's server) changed how much runs after a turn
+  | {
+      key: string;
+      kind: 'work';
+      work: { source: { kind: string; key: string }; shells: number; agents: number } | null;
+    }
   // `working`, set when main translates (electron/harness/items/acp.cjs): a turn was running when the harness quit
   | { key: string; kind: 'closed'; error: string; working?: boolean }
   // from the ACP turn start in main (electron/harness/acpTurns.cjs)

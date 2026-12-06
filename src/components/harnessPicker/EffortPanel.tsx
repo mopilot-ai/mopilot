@@ -19,8 +19,8 @@ export function MoreRow({ desc, onClick }: { desc: string; onClick: () => void }
 }
 
 /**
- * A choice on the effort bar that is not a level, set off from the levels by a hairline. The agent's own default goes
- * before them (opencode's "default") with its name always on the bar, so it never reads as the lowest level. Several agents
+ * A choice on the effort bar that is not a level, set off from the levels by a hairline. The agent's own default (opencode's
+ * "default"), or else Automatic ("Auto"), goes before them with its name always on the bar, so it never reads as the lowest level. Several agents
  * (Codex's Ultra, Claude Code's ultracode) is the bar's last stop, named like a level: on the thumb, and under the pointer.
  */
 export interface EffortZone {
@@ -49,10 +49,11 @@ export interface EffortPanelProps {
   before?: EffortZone;
   /** several agents, after the levels; none: the model has no such choice */
   after?: EffortZone;
-  /** the effort follows the model's own default (Automatic) rather than a level picked: the row is checked, and the thumb
-   *  stays on the level it resolves to, where the harness names one */
+  /** the effort follows the model's own default (Automatic) rather than a level picked: the thumb rests on the bar's Auto
+   *  stop, and the level it resolves to (`effort`, where the harness names one) is marked on the bar */
   automatic?: boolean;
-  /** offer Automatic, which leaves the effort to the model's default from then on; none: the agent's own default is a zone */
+  /** offer Automatic as the bar's first stop, which leaves the effort to the model's default from then on; none: the
+   *  agent's own default is a zone (`before`) instead */
   onAutomatic?: () => void;
   /** the head's title row: back to the model list (MoMo), or the harness list it opens (the composer's picker) */
   onBack: () => void;
@@ -77,8 +78,8 @@ export interface EffortPanelProps {
 export const AUTO_HARNESS_NOTE = 'Auto picks the model and effort for each message';
 export const AUTO_GLOBAL_NOTE = 'Auto picks the harness, model and effort for each message';
 export const AUTO_GLOBAL_HEAD = 'All harnesses';
-/** The harness list's Auto row line: Auto across harnesses, beside each harness's own Auto model. */
-export const AUTO_GLOBAL_ROW = 'Picks the harness for each message';
+/** The harness list's Auto row line: Auto across harnesses (harness, model and effort), beside each harness's own Auto model. */
+export const AUTO_GLOBAL_ROW = 'Picks the harness, model and effort for each message';
 
 /** A stop on the bar:the zone before the levels, a level by its index, or the zone after them. */
 type Stop = 'before' | 'after' | number;
@@ -87,8 +88,8 @@ type Stop = 'before' | 'after' | number;
 const NOT_SET = 'Not set';
 /** What it says while the effort follows the model's own default. */
 const AUTOMATIC = 'Automatic';
-/** The switch under the bar that turns it on, and what it means (its tooltip). */
-const AUTOMATIC_ROW = 'Automatic effort';
+/** Automatic's stop before the levels: its name on the bar, and what it means (its tooltip). */
+const AUTOMATIC_STOP = 'Auto';
 const AUTOMATIC_NOTE = "Follows the model's default effort";
 
 /** A name pill over the level at `f` of the way along: it slides within the levels' room, flush with either end. */
@@ -99,15 +100,21 @@ const centreAt = (f: number) => `calc(14px + ${f} * (100% - 28px))`;
 export function EffortPanel(p: EffortPanelProps) {
   // no effort picked: no name, as effortLabel has none for it
   const name = (e: string) => (e ? (p.labelOf ?? effortLabel)(e) : '');
-  const { efforts, before, after } = p;
+  const { efforts, after } = p;
+  // Automatic is the stop before the levels, where the agent has no default of its own there
+  const autoStop: EffortZone | undefined =
+    p.onAutomatic && !p.before ? { label: AUTOMATIC_STOP, on: !!p.automatic, onPick: p.onAutomatic } : undefined;
+  const before = p.before ?? autoStop;
   const pop = useRef<HTMLDivElement>(null);
   useFocusWhileOpen(pop, p.open);
   const levels = useRef<HTMLDivElement>(null);
   // the stop under the pointer, named beside the thumb: a level, or the last stop
   const [hover, setHover] = useState<number | 'after' | null>(null);
   const zoneOn = !!before?.on || !!after?.on;
-  const automatic = !!p.onAutomatic && !!p.automatic;
-  // -1: no level is in effect (a zone is, or nothing is chosen yet; under Automatic, the level the model resolves to stays)
+  const automatic = !!autoStop?.on;
+  // under Automatic, the level the model resolves to, marked on the bar; -1: the harness names none
+  const resolved = automatic ? efforts.indexOf(p.effort ?? '') : -1;
+  // -1: no level is in effect (a zone is, Automatic included, or nothing is chosen yet)
   const ei = zoneOn ? -1 : efforts.indexOf(p.effort ?? '');
   const at = (i: number) => (efforts.length > 1 ? i / (efforts.length - 1) : 0);
   // every stop in order, for the arrows; a zone that can't be picked is not one
@@ -121,16 +128,16 @@ export function EffortPanel(p: EffortPanelProps) {
   const shownHover = !p.open || hover === current ? null : hover;
   const pick = (stop: Stop | undefined) => {
     if (stop === undefined) return;
-    // the stop already in effect changes nothing: a drag over it, an arrow at either end; under Automatic a level pins it
-    if (stop === current && !(automatic && typeof stop === 'number')) return;
+    // the stop already in effect changes nothing: a drag over it, an arrow at either end
+    if (stop === current) return;
     setHover(null);
     if (stop === 'before') return before!.disabled ? undefined : before!.onPick();
     if (stop === 'after') return after!.disabled ? undefined : after!.onPick();
     p.onEffort(efforts[stop]);
   };
   const step = (by: 1 | -1) => {
-    // nothing chosen yet: the right arrow starts at the first stop, the left arrow has nowhere to go
-    if (current === null) return by === 1 ? pick(stops[0]) : undefined;
+    // nothing chosen yet: the right arrow starts at the first stop (the first level, past Auto), the left has nowhere to go
+    if (current === null) return by === 1 ? pick(autoStop ? 0 : stops[0]) : undefined;
     const idx = stops.indexOf(current);
     if (idx >= 0) pick(stops[idx + by]);
   };
@@ -150,18 +157,9 @@ export function EffortPanel(p: EffortPanelProps) {
     setHover(stop === 'before' || stop === current ? null : stop);
   };
   const zoneClass = (z: EffortZone, side: 'lead' | 'end') => `effort-zone ${side}${z.on ? ' on' : ''}${z.disabled ? ' disabled' : ''}`;
-  // what the bar says is in effect: the zone's name, Automatic with the level it follows, a level's name, or neither
-  const valueText = before?.on
-    ? before.label
-    : after?.on
-      ? after.label
-      : automatic
-        ? ei >= 0
-          ? `${AUTOMATIC} · ${name(efforts[ei])}`
-          : AUTOMATIC
-        : ei >= 0
-          ? name(efforts[ei])
-          : NOT_SET;
+  // what the bar says is in effect: Automatic with the level it follows, a zone's name, a level's name, or neither
+  const followed = resolved >= 0 ? `${AUTOMATIC} · ${name(efforts[resolved])}` : AUTOMATIC;
+  const valueText = automatic ? followed : before?.on ? before.label : after?.on ? after.label : ei >= 0 ? name(efforts[ei]) : NOT_SET;
   return (
     <div
       ref={pop}
@@ -226,7 +224,14 @@ export function EffortPanel(p: EffortPanelProps) {
           aria-valuetext={valueText}
         >
           {before && (
-            <span className={zoneClass(before, 'lead')} title={before.disabled} data-label={before.label}>
+            <span
+              className={zoneClass(before, 'lead')}
+              title={
+                before.disabled ??
+                (autoStop ? (resolved >= 0 ? `${AUTOMATIC_NOTE} · now ${name(efforts[resolved])}` : AUTOMATIC_NOTE) : undefined)
+              }
+              data-label={before.label}
+            >
               <span className="effort-zone-name">{before.label}</span>
             </span>
           )}
@@ -238,7 +243,12 @@ export function EffortPanel(p: EffortPanelProps) {
               ei >= 0 && <div className="effort-fill" style={{ width: centreAt(at(ei)) }} />
             )}
             {efforts.map((e, i) => (
-              <span key={e} className={`effort-dot${after?.on || i < ei ? ' in' : ''}`} style={{ left: centreAt(at(i)) }} />
+              // under Automatic, the level it resolves to is marked, so the bar still says where the effort lands
+              <span
+                key={e}
+                className={`effort-dot${after?.on || i < ei ? ' in' : ''}${i === resolved ? ' resolved' : ''}`}
+                style={{ left: centreAt(at(i)) }}
+              />
             ))}
             {typeof shownHover === 'number' && shownHover < efforts.length && (
               <span className="effort-ghost" style={pillAt(at(shownHover))}>
@@ -260,22 +270,6 @@ export function EffortPanel(p: EffortPanelProps) {
         </div>
       ) : (
         p.noEffort && <div className="hp-no-effort">{p.noEffort}</div>
-      )}
-      {p.onAutomatic && efforts.length > 0 && (
-        // one quiet line with a switch, not a second menu row under the bar; off pins the level the bar shows, so the
-        // switch goes both ways (with no level resolved yet, picking one on the bar is how to leave it)
-        <button
-          type="button"
-          className="hp-effort-auto"
-          aria-pressed={automatic}
-          title={AUTOMATIC_NOTE}
-          onClick={() => (!automatic ? p.onAutomatic!() : ei >= 0 ? p.onEffort(efforts[ei]) : undefined)}
-        >
-          <span className="hp-effort-auto-label">{AUTOMATIC_ROW}</span>
-          <span className={`toggle${automatic ? ' on' : ''}`} aria-hidden>
-            <span className="toggle-knob" />
-          </span>
-        </button>
       )}
       {!p.auto && p.children}
     </div>

@@ -21,16 +21,25 @@ import {
   named,
   mountSidebar,
   byText,
+  openHeaderMenu,
+  toggleActivity,
 } from './support/shell-sidebar-kit.ts';
 
-test('header controls start chats, open folders, toggle activity view and search', async () => {
+test('header controls start chats, open folders, open All projects and Code Review, toggle activity view and search', async () => {
   reset({ pending: [{ threadId: 'x' }] });
   const view = await mountSidebar();
   assert.equal(view.$('.sidebar-scroll .side-row[role=button]')!.getAttribute('aria-label'), 'New chat');
-  // Bots is its own section right after the app rows, not wedged between them
-  assert.equal(view.$('.sidebar-nav [data-bots-section]'), null);
-  assert.ok(view.$('.sidebar-scroll > .sidebar-nav + [data-bots-section]'));
-  assert.ok(view.$('.bell-dot'));
+  // Bots is one of the app rows, not a section of its own
+  assert.ok(view.$('.sidebar-nav > [data-bots-row]'));
+  // the header holds Search and the menu: no bell, and the activity mark waits in the menu
+  assert.deepEqual(
+    [...view.$('.sidebar-header-actions').querySelectorAll('button')].map((b: any) => b.getAttribute('aria-label')),
+    ['Search'],
+  );
+  assert.equal(view.$('[aria-label="View activity"]'), null);
+  assert.equal(view.$('.activity-dot'), null);
+  assert.ok((await openHeaderMenu(view)).querySelector('.menu-hint .activity-dot'));
+  await click(view.$('[data-menu] [data-close]'));
   const headerItem = async (text: string) => {
     await click(view.$('.sidebar-title'));
     await click(byText(view.$('[data-menu]'), 'button', text));
@@ -43,6 +52,10 @@ test('header controls start chats, open folders, toggle activity view and search
   assert.deepEqual(getState().route, { name: 'settings', section: 'archived' });
   await headerItem('Settings');
   assert.deepEqual(getState().route, { name: 'settings' });
+  await headerItem('All projects');
+  assert.deepEqual(getState().route, { name: 'projects' });
+  await headerItem('Code Review');
+  assert.deepEqual(getState().route, { name: 'review' });
   // Open folder… with a cancelled dialog does nothing.
   calls.length = 0;
   await headerItem('Open folder…');
@@ -54,10 +67,15 @@ test('header controls start chats, open folders, toggle activity view and search
 
   await click(view.$('[aria-label="Search"]'));
   assert.equal(getState().searchOpen, true);
-  await click(view.$('[aria-label="View activity"]'));
+  assert.equal(view.$('[aria-label="Search"]').parentElement!.getAttribute('data-tooltip'), 'Search');
+  // Activity view is a checked menu item: off, then on
+  assert.equal(byText(await openHeaderMenu(view), 'button', 'Activity view').getAttribute('data-checked'), 'false');
+  await click(view.$('[data-menu] [data-close]'));
+  await toggleActivity(view);
   assert.equal(getState().activityView, true);
-  assert.equal(view.$('[aria-label="View activity"]').parentElement!.getAttribute('data-tooltip'), 'Turn off activity view');
-  assert.ok(view.$('.on-tile'));
+  assert.equal(view.$('[data-menu]'), null, 'picking it closes the menu');
+  assert.equal(byText(await openHeaderMenu(view), 'button', 'Activity view').getAttribute('data-checked'), 'true');
+  await click(view.$('[data-menu] [data-close]'));
 
   // Quick chat opens the mini window without starting a new chat.
   calls.length = 0;
@@ -79,11 +97,11 @@ test('header controls start chats, open folders, toggle activity view and search
 
   reset({ unread: { a: false } });
   const quiet = await mountSidebar();
-  assert.equal(quiet.$('.bell-dot'), null);
-  assert.equal(quiet.$('[aria-label="View activity"]').parentElement!.getAttribute('data-tooltip'), 'Turn on activity view');
+  await openHeaderMenu(quiet);
+  assert.equal(quiet.$('.activity-dot'), null);
   await update({ ...getState(), unread: { a: true } });
   await flush();
-  assert.ok(quiet.$('.bell-dot'));
+  assert.ok(quiet.$('[data-menu] .activity-dot'));
   await quiet.unmount();
 });
 
@@ -291,7 +309,7 @@ test('pinned chats list in manual order, and the activity view shows chats needi
     ['Chat b', 'Chat a'],
   );
 
-  await click(view.$('[aria-label="View activity"]'));
+  await toggleActivity(view);
   assert.equal(view.$('.side-label') && byText(view.host, '.side-label', 'Priority').textContent, 'Priority');
   assert.equal(view.host.textContent!.includes('Pinned'), false);
   const cards = view.$$('.priority-card');
@@ -329,8 +347,9 @@ test('MoMo’s chats are in no sidebar list and light no bell, pinned, unread or
   const labels = () => view.$$('.thread-row .side-row-label').map((e) => e.textContent);
   assert.ok(!labels().includes('Chat m'));
   assert.ok(labels().includes('Chat a'));
-  assert.equal(view.$('.bell-dot'), null);
-  await click(view.$('[aria-label="View activity"]'));
+  assert.equal((await openHeaderMenu(view)).querySelector('.activity-dot'), null);
+  await click(view.$('[data-menu] [data-close]'));
+  await toggleActivity(view);
   assert.equal(view.$$('.priority-card').length, 0);
   await view.unmount();
 });

@@ -95,8 +95,48 @@ export function tightestWindow(windows: readonly UsageWindow[]): UsageWindow | n
   return windows.reduce<UsageWindow | null>((t, w) => ((usedNow(w) ?? -1) > (t ? (usedNow(t) ?? -1) : -2) ? w : t), null);
 }
 
-/** How a window is named after "x% left": "(5h)", "(weekly)"; nothing for a window with no real name. */
-export function windowSuffix(w: UsageWindow | null): string {
-  if (!w || w.label === 'Usage' || w.label === 'Limit') return '';
-  return ` (${w.label.replace(/^Weekly\b/, 'weekly')})`;
+/** The exhausted window that keeps the account limited the longest (unknown reset counts as latest); null when none is exhausted. */
+export function limitedWindow(windows: readonly UsageWindow[]): UsageWindow | null {
+  const lifts = (w: UsageWindow) => w.resetsAt || Number.POSITIVE_INFINITY;
+  return windows.filter(windowLimited).reduce<UsageWindow | null>((a, w) => (a && lifts(a) >= lifts(w) ? a : w), null);
+}
+
+/**
+ * How a window is named after "x% left" or "Limit reached": "(5h)", "(weekly)", "(monthly)"; nothing for a window
+ * with no real name. `compact`: drop a model-group prefix ("Gemini models · 5h" -> "(5h)") for narrow single-line slots.
+ */
+export function windowSuffix(w: UsageWindow | null, options?: { compact?: boolean }): string {
+  if (!w) return '';
+  const raw = options?.compact && w.label.includes(' · ') ? w.label.slice(w.label.lastIndexOf(' · ') + 3) : w.label;
+  if (raw === 'Usage' || raw === 'Limit') return '';
+  const name = raw
+    .replace(/\s*·\s*Limit$/, '')
+    .replace(/\bWeekly\b/g, 'weekly')
+    .replace(/\bMonthly\b/g, 'monthly')
+    .trim();
+  return name ? ` (${name})` : '';
+}
+
+const UNIT: Record<string, string> = { m: 'minute', h: 'hour', d: 'day' };
+
+/** A window's name in words: "5-hour limit", "Weekly limit", "Weekly Sonnet limit"; null for one with no real name. */
+export function limitName(label: string): string | null {
+  if (label === 'Usage' || label === 'Limit') return null;
+  const span = /^(\d+)([mhd])$/.exec(label);
+  return span ? `${span[1]}-${UNIT[span[2]]} limit` : `${label} limit`;
+}
+
+/**
+ * A harness row's usage tooltip: every window, what it has left and when it resets, one per line ("5-hour limit: 36%
+ * left · Resets in 2h 10m · 3:40 PM"), so the row's one figure can be read against the others. Null with no windows.
+ */
+export function usageTooltip(windows: readonly UsageWindow[]): string | null {
+  if (!windows.length) return null;
+  return windows
+    .map((w) => {
+      const now = usedNow(w);
+      const left = now === null ? RESET_SINCE_READ : `${percentLeft(now)}% left`;
+      return [`${limitName(w.label) ?? 'Usage'}: ${left}`, resetWhen(w)].filter(Boolean).join(' · ');
+    })
+    .join('\n');
 }

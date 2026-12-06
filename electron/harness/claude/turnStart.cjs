@@ -3,6 +3,7 @@
 const { clock } = require('../../platform/ports/clock.cjs');
 const { serializeNativeSettings, ownsNative } = require('./permissions.cjs');
 const { cliLoginRead } = require('./cliLoginRead.cjs');
+const { noteAutoTurn } = require('./own.cjs');
 const { carryInputGuard } = require('../../session/contract/inputGuard.cjs');
 
 /** How long a turn waits for an old chat's transcript to say its effort. */
@@ -44,6 +45,8 @@ function keepTranscriptEffort(adapter, chatId, ref, failed) {
 async function startClaudeTurn(adapter, chatId, ref, item, origin, failed) {
   const key = ref.key;
   adapter.startingTurns.set(key, (adapter.startingTurns.get(key) ?? 0) + 1);
+  // a new chat's first message in Auto counts before its saved mode arrives (own.cjs claudeInAuto)
+  noteAutoTurn(adapter, chatId, item.opts);
   try {
     // only a chat with an effort to read waits, so a turn start keeps its place among the chat's others
     const reading = keepTranscriptEffort(adapter, chatId, ref, failed);

@@ -62,6 +62,8 @@ function phoneMachine(row, record, { now, orgCovers }) {
       label: String(a.label),
       state: a.state,
       via: viaOf(a, record, orgCovers),
+      // signed out as far as the Host knows yet, but still being checked: a new chat may yet start on it (shared/harnessStart.mjs)
+      ...(a.checking === true ? { checking: true } : {}),
       // what a chat started now would use, what else exists, and whether the agent can hold several logins (a Host that reports them)
       ...(a.using ? { using: a.using } : {}),
       ...(a.sources ? { sources: a.sources } : {}),

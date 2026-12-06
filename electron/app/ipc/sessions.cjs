@@ -207,6 +207,9 @@ function register(ipcMain, deps) {
     return ok;
   });
   ipcMain.handle('session:acpCancel', (_e, key, turnId) => live.controller.acpCancel(String(key), turnId));
+  // a chat's background work when its harness lists it (opencode's own server): running shells and child sessions
+  ipcMain.handle('session:acpTasks', (_e, key) => live.controller.acpTasks(String(key)));
+  ipcMain.handle('session:acpStopTask', (_e, key, kind, id) => live.controller.acpStopTask(String(key), String(kind), String(id)));
   // a new chat started from this one (on any harness) carries its handoff record
   // `keep`: only the chat's first turns go with it (a branch from a message)
   ipcMain.handle('session:handoffNote', async (_e, chatId, targetLabel, keep) => {

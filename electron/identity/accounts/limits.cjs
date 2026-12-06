@@ -21,6 +21,8 @@ class AccountLimits extends AccountCliLogin {
    */
   async onTurnLimit(threadId, ranOn = null, turnId = undefined) {
     const pin = threadId && this.pins.get(threadId);
+    // The login the turn ran on: reported, its chat's pin, else the account the app is on. Under the relay a ChatGPT
+    // chat is pinned to the login that served it; a key's turn has neither and stays the key's, never the plan's.
     const served = (ranOn && this.get(ranOn)) || (pin && this.get(pin.id)) || this.active();
     if (served) this.markLimited(served);
     if (!this.state.autoSwitch) return;
@@ -34,9 +36,9 @@ class AccountLimits extends AccountCliLogin {
       LIMITS_STALE_MS,
     ).catch((error) => noteIgnored('read Codex account usage before moving a chat', error));
     if (!this.state.autoSwitch) return;
-    // A spread pool behind the relay routes the chat by its pin; otherwise the app-server itself must
-    // move, and an account it can't move to (a failed token refresh) is skipped, as in failover().
-    const spread = this.relay && this.state.pool === 'spread';
+    // A spread pool behind the relay, or Auto chats on a plan beside an active key (autoPlan.cjs), routes the chat by its pin;
+    // otherwise the app-server itself must move, and an account it can't move to (a failed token refresh) is skipped, as in failover().
+    const spread = (this.relay && this.state.pool === 'spread') || !!this.planMain();
     const prevPin = threadId ? this.pins.get(threadId) : undefined;
     /** @type {Account | null} */
     let next = null;

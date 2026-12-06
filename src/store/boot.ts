@@ -13,7 +13,7 @@ import { isAcpThread } from '../harness/types';
 import { codexThreadOf } from '../harness/family';
 import { native } from '../lib/native';
 import { errorText, ignoring, noteIgnored } from '../lib/ignored';
-import { applyChat, applyPrefsDelta, chatChanges, mapsFromSnapshot, prefsDelta, type ChatMaps } from '../lib/chatMeta';
+import { applyChat, applyPrefsDelta, chatChanges, chatMapsOf, mapsFromSnapshot, prefsDelta } from '../lib/chatMeta';
 import { loadPrefs, defaultsPatch, rememberedNewChatHost, type Prefs } from './types';
 import { defaultHarnessPatch } from '../../shared/defaultHarness.mjs';
 import { sideChatUuid } from '../../shared/host/sideChats.mjs';
@@ -102,25 +102,6 @@ function applyRemote(fn: () => void) {
     remote = false;
   }
 }
-const chatMaps = (s: AppState): ChatMaps => ({
-  pinned: s.pinned,
-  unread: s.unread,
-  worktreeOf: s.worktreeOf,
-  chatProject: s.chatProject,
-  claudeArchived: s.claudeArchived,
-  claudeChats: s.claudeChats,
-  chatNotes: s.chatNotes,
-  chatConfig: s.chatConfig,
-  navigationBookmarks: s.navigationBookmarks,
-  chatForkOf: s.chatForkOf,
-  chatInitialTitles: s.chatInitialTitles,
-  chatRewoundAt: s.chatRewoundAt,
-  chatFallback: s.chatFallback,
-  momoChats: s.momoChats,
-  momoModels: s.momoModels,
-  authoredInputs: s.authoredInputs,
-  segments: s.segments,
-});
 useStore.subscribe((s, prev) => {
   if (
     s.projects !== prev.projects ||
@@ -153,8 +134,8 @@ useStore.subscribe((s, prev) => {
     const d = prefsDelta(prev.prefs, s.prefs);
     if (!d.empty) native.prefs.patch(d.set, d.unset).catch(saveFailed('the setting'));
   }
-  const a = chatMaps(prev);
-  const b = chatMaps(s);
+  const a = chatMapsOf(prev);
+  const b = chatMapsOf(s);
   if (MAP_FIELDS.some((k) => a[k] !== b[k])) {
     const { meta, segments } = chatChanges(a, b);
     for (const [id, segs] of Object.entries(segments))
@@ -289,7 +270,7 @@ export async function boot(options: { quickChat?: boolean } = {}) {
     else pendingChats.push(apply);
   };
   const offChanges = native.chats.onChanged(({ id, chat }) =>
-    hearChat(() => applyRemote(() => (noteChat(id, chat), followArchive(id, chat), set((st) => applyChat(chatMaps(st), id, chat))))),
+    hearChat(() => applyRemote(() => (noteChat(id, chat), followArchive(id, chat), set((st) => applyChat(chatMapsOf(st), id, chat))))),
   );
   const offReset = native.chats.onReset((next) =>
     hearChat(() => applyRemote(() => (Object.entries(next.chats).forEach(([id, c]) => noteChat(id, c)), set(mapsFromSnapshot(next))))),

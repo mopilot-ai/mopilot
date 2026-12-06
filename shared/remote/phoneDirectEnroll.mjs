@@ -7,6 +7,15 @@ import { fromBase64, toBase64, toHex, utf8 } from './envelope.mjs';
 /** The id of the app's side of every enrollment's pair (host/src/relayLink.mjs APP_ID). */
 const APP_ID = 'app';
 
+/** Public enrollment details for callers that never need the relay secret or root. @param {any} h */
+export const phoneHostRecord = (h) => ({
+  machineId: h.machineId,
+  name: h.name,
+  hostKey: h.hostKey,
+  pairId: h.pairId,
+  ...(h.standalone ? { standalone: true } : {}),
+});
+
 export class DirectEnrollError extends Error {
   /** @param {'update' | 'cancelled' | 'failed'} code @param {string} message @param {{ relay: boolean, mac: boolean }} [undone] */
   constructor(code, message, undone = { relay: true, mac: true }) {

@@ -54,6 +54,13 @@ test("a pref change reaches the basic harnesses' own-MCP choice (harness/acp/own
   assert.doesNotThrow(() => prefsHook({})({ acpMcp: {} }));
 });
 
+test("a pref change replans Codex's login for Auto chats (app/ipc/chats.cjs, app/codexAutoPlan.cjs), with or without accounts", () => {
+  let replans = 0;
+  prefsHook({ codexReplan: () => replans++ })({ autoPreferSubscription: false });
+  assert.equal(replans, 1);
+  assert.doesNotThrow(() => prefsHook({})({ autoPreferSubscription: true }));
+});
+
 test("main's own prefs change (Chrome's side panel picks) is registerChats' patch function, on live", () => {
   const patch = () => true;
   const live: any = { chats: { records: new Map() }, menuKeybindings: {} };

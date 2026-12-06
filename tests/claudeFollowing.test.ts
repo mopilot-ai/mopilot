@@ -334,3 +334,25 @@ test('#4257: by default a page that cannot be placed reads the chat through the 
     installRuntime(before);
   }
 });
+
+test("another app's turn moves the chat when it starts and ends, not while it writes", async () => {
+  const { reads, following } = fixture();
+  const reply = (uuid: string) => ({
+    type: 'assistant',
+    uuid,
+    timestamp: new Date().toISOString(),
+    message: { content: [{ type: 'tool_use', id: uuid, name: 'Bash', input: {} }] },
+  });
+  const read = async (messages: any[]) => {
+    const before = called('touchChat').length;
+    const pending = following.refreshFollowed('chat');
+    reads.requests.at(-1)!.resolve(messages);
+    await pending;
+    return called('touchChat')
+      .slice(before)
+      .map((call: any) => JSON.stringify(call).includes('true'));
+  };
+  assert.deepEqual(await read([prompt()]), [true], 'the turn starts');
+  assert.deepEqual(await read([prompt(), reply('r1')]), [false], 'still running');
+  assert.deepEqual(await read([...done().slice(0, 1), reply('r1'), done()[1]]), [true], 'the turn ends');
+});

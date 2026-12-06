@@ -12,6 +12,8 @@ export type MachineAgent = {
   label: string;
   state: AgentState;
   via: 'own' | 'key' | 'org' | null;
+  /** Signed out as far as the Host knows yet, but still being checked: a new chat may yet start on it; absent from an older Mac. */
+  checking?: boolean;
   /** What a chat started now would use, and what else exists on the machine; absent from a Host that does not report them. */
   using?: CredentialSource;
   sources?: Record<CredentialSource, boolean>;
@@ -65,6 +67,7 @@ function agent(raw: unknown): MachineAgent | null {
     label: str(a.label) ?? id,
     state: oneOf(a.state, ['ready', 'signin', 'missing'] as const, 'missing'),
     via: a.via === 'own' || a.via === 'key' || a.via === 'org' ? a.via : null,
+    ...(a.checking === true && { checking: true }),
     ...(sourceOf(a.using) && { using: sourceOf(a.using) as CredentialSource }),
     ...(rec(a.sources) && {
       sources: { own: rec(a.sources)?.own === true, key: rec(a.sources)?.key === true, org: rec(a.sources)?.org === true },

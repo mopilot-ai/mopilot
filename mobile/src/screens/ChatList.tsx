@@ -20,6 +20,7 @@ import { ComputerCards } from '../components/ComputerCards';
 import { useNow } from '../remote/useNow';
 import { useTheme } from '../theme';
 import { useHomeFolds, type HomeFolds } from '../useHomeFolds';
+import { chatV2 } from '../ui/chatFlag';
 
 export function ChatList({
   chats,
@@ -92,7 +93,8 @@ export function ChatList({
   const searching = query.trim() !== '';
   // `target`: the chat a tap goes to, the row's own unless a sub-session is what waits for you
   const row = (chat: ChatListItem, nested = false, family: ReturnType<typeof nestedState> = null, target = chat, inProject = false) => {
-    const answerable = !!review && !offline && target.state === 'waiting';
+    // the rebuilt chat screen opens at its card, so no sheet comes first (D17); the classic one opens the quick review
+    const answerable = !!review && !offline && target.state === 'waiting' && !chatV2();
     return (
       <ChatRow
         key={chat.id}

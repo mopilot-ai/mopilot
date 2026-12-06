@@ -5,7 +5,7 @@ export const CATCH_UP_GAP_MS = 5000;
 
 export function createCatchUp(
   /** The first catch-up goes at once; a repeat just after the last one reports `undefined` from `delayMs`. */
-  guard: { delayMs: () => number | undefined },
+  guard: { delayMs: () => number | undefined; retryOverflow?: () => boolean },
   /** Opens a fresh relay socket for the connection `owner`, whose inbox starts empty. */
   reopen: (owner: number) => Promise<unknown>,
   /** The reconnect itself failed: the ordinary connection-lost path, which is visible. */
@@ -13,26 +13,44 @@ export function createCatchUp(
   generation: () => number,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ) {
-  return async (owner: number) => {
-    if (guard.delayMs() === undefined) await sleep(CATCH_UP_GAP_MS);
-    if (owner !== generation()) return;
+  let active: { owner: number; work: Promise<void> } | null = null;
+  const replace = async (owner: number) => {
     try {
+      if (guard.delayMs() === undefined) await sleep(CATCH_UP_GAP_MS);
+      if (owner !== generation()) return false;
       await reopen(owner);
+      return true;
     } catch (error) {
       if (owner === generation()) lost(error instanceof Error ? error.message : 'Connection lost. Reconnecting…');
+      return false;
     }
   };
+  function catchUp(owner: number): Promise<void> {
+    if (owner !== generation()) return Promise.resolve();
+    if (active?.owner === owner) return active.work;
+    const work = Promise.resolve()
+      .then(() => (owner === generation() ? replace(owner) : undefined))
+      .then((opened) => {
+        if (active?.work !== work) return;
+        active = null;
+        // The new socket can have delivered more backlog with its hello, before this batch retired.
+        if (opened && owner === generation() && guard.retryOverflow?.()) return catchUp(owner);
+      });
+    active = { owner, work };
+    return work;
+  }
+  return catchUp;
 }
 
-/** An absence this long or longer, and the socket the OS kept for the app is not trusted: it can sit half open for seconds, delivering nothing, while the relay holds what the phone has not acked. */
+/** After this absence, verify the socket the OS kept. It may be half open even though the OS has not reported a close. */
 export const REOPEN_AFTER_AWAY_MS = 3000;
 
 /**
- * The app returned after a real absence while online: the relay's unacked frames are fetched on a fresh socket by the catch-up, once the
- * inbox is empty (frames waiting in it are applied first, never dropped or doubled). `drained` is told whenever a drain left the inbox empty.
+ * A return after a real absence checks the existing relay once the inbox has drained. A failed probe can then replace it without
+ * throwing out frames already received.
  */
 export function createReturnReopen(
-  catchUp: (owner: number) => Promise<unknown>,
+  probe: (owner: number) => void,
   /** Online, and not waiting for a computer to come back (the reconnector's own attempt covers that). */
   connected: () => boolean,
   /** Nothing queued or being applied. */
@@ -42,7 +60,7 @@ export function createReturnReopen(
   let wanted: number | null = null;
   const go = (owner: number) => {
     wanted = null;
-    void catchUp(owner);
+    probe(owner);
   };
   return {
     returned(awayMs: number) {

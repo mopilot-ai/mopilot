@@ -15,7 +15,7 @@ import { Icon } from './Icon';
 import type { ChatListItem } from './ChatRow';
 
 /** What the home gives the rows' menu: the app's runtime (the Mac the list is of) and a way to read the list again after a change. */
-export type RowMenuOwner = { runtime: MobileRuntime; changed: () => void };
+export type RowMenuOwner = { runtime: MobileRuntime; changed: () => void; archived?: (id: string) => void };
 
 type Can = { pin: boolean; rename: boolean; archive: boolean };
 
@@ -127,7 +127,15 @@ export function ChatRowMenu({ owner, chat, open, close }: { owner: RowMenuOwner;
                 title="Archive"
                 tone="danger"
                 icon={<Icon name="archivebox" glyph="▤" size={20} color={theme.bad} />}
-                onPress={busy ? undefined : () => void act(() => archiveChat(request, chat.id))}
+                onPress={
+                  busy
+                    ? undefined
+                    : () =>
+                        void act(async () => {
+                          await archiveChat(request, chat.id);
+                          owner.archived?.(chat.id);
+                        })
+                }
               />
             )}
           </Group>

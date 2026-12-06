@@ -33,7 +33,7 @@ export function createMomoMove({ home }) {
   /**
    * The moves this process offered to take, by move id: a restart forgets them, so a move that was cut by one fails before the switch and
    * starts again. `phase` is the rules' (shared/host/momoMovePhases.mjs); what the switch answered is in the home record (receipts), not here.
-   * @type {Map<string, { phase: 'offered' | 'received' | 'committed' | 'discarded', pub: { targetKey: string, signKey: string, fingerprint: string }, privateKey: import('node:crypto').KeyObject, signPrivate: import('node:crypto').KeyObject, expiresAt: number, received: { hash: string, entitlementRequired: boolean } | null }>}
+   * @type {Map<string, { phase: 'offered' | 'received' | 'committed' | 'discarded', pub: { targetKey: string, signKey: string, fingerprint: string }, privateKey: import('node:crypto').KeyObject, signPrivate: import('node:crypto').KeyObject, expiresAt: number, received: { hash: string, entitlementRequired: boolean, account?: string } | null }>}
    */
   const offers = new Map();
   /** The move whose files are in the stage folder: a step of another move does not touch them. @type {string | null} */
@@ -151,6 +151,7 @@ export function createMomoMove({ home }) {
           files,
           dataKey: fs.readFileSync(keyFile),
           targetKey,
+          account: before?.account ?? home.moveAccount(),
           // a home that took a signed entitlement hands that on: the new Host must not go back to a bare grant
           entitlementRequired: home.entitlement?.required() ?? false,
         });
@@ -275,6 +276,8 @@ export function createMomoMove({ home }) {
         }
         if (opened.hash !== bundleHash)
           throw new HostRefusal('bundle_mismatch', 'The bundle is not the one that was sealed, so nothing was changed.');
+        if (opened.account && home.moveAccount() !== opened.account)
+          throw new HostRefusal('move_account_changed', 'The target must use the same MoMo account as the source.');
         if (opened.files.some((f) => !safeRel(f.path)))
           throw new HostRefusal('bundle_unreadable', 'The bundle names a place outside MoMo’s folder.');
         const stage = /** @type {string} */ (incomingOf(dir));
@@ -299,7 +302,7 @@ export function createMomoMove({ home }) {
         }
         stageOwner = moveId;
         mine.phase = 'received';
-        mine.received = { hash: opened.hash, entitlementRequired: opened.entitlementRequired };
+        mine.received = { hash: opened.hash, entitlementRequired: opened.entitlementRequired, account: opened.account };
         return { received: true, bundleHash: opened.hash, files: opened.files.length };
       }),
 
@@ -326,7 +329,7 @@ export function createMomoMove({ home }) {
         });
         if ('error' in rule) throw raise(rule);
         const mine = /** @type {NonNullable<typeof offer>} */ (offer);
-        const { hash, entitlementRequired } = /** @type {{ hash: string, entitlementRequired: boolean }} */ (mine.received);
+        const { hash, entitlementRequired, account } = /** @type {NonNullable<typeof mine.received>} */ (mine.received);
         home.canAdopt(leaseEpoch);
         const stage = /** @type {string} */ (incomingOf(dir));
         const stageKeys = /** @type {string} */ (incomingOf(keyDir));
@@ -364,7 +367,7 @@ export function createMomoMove({ home }) {
           home.data.safeStorage.forget?.();
           // before this machine is the home: it now needs a signed entitlement too (a failure here undoes the switch)
           if (entitlementRequired) await home.entitlement?.require();
-          await home.adopt({ homeId, name, leaseEpoch, bundleHash: hash, moveId, receipt });
+          await home.adopt({ homeId, name, leaseEpoch, bundleHash: hash, moveId, receipt, account });
         } catch (error) {
           // whatever was put in place goes again at once: a switch that did not happen leaves no MoMo data, no key and no stage behind
           wipeData();

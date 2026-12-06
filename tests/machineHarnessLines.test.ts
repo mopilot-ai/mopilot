@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { missingHint } from '../shared/host/agentReadiness.mjs';
 import { hostModelSelection, modelDefaultEffort } from '../shared/host/models.mjs';
 import { localEffortChoice, newChatEffortOf } from '../src/harness/newChatEffort.ts';
-import { notReadyLine } from '../src/lib/machinePicker.ts';
+import { notReadyLine } from '../src/harness/machinePicker.ts';
 
 const agent = (over: Record<string, unknown>) => ({ id: 'x', label: 'Codex', state: 'missing', reason: '', ...over }) as any;
 const model = (over: Record<string, unknown> = {}) => ({

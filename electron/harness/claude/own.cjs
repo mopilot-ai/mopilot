@@ -1,5 +1,45 @@
-// A Claude chat's own pick (its model, effort and login) as main keeps it from the windows' pushes (harness/claude/adapter.cjs setOwn), and moving the login before a turn when the pick is held back.
+// A Claude chat's own pick (its model, effort and login) as main keeps it from the windows' pushes (harness/claude/adapter.cjs setOwn), moving the login before a turn when the pick is held back, and the subscription login an Auto chat runs on.
 const { noteIgnored } = require('../../ignored.cjs');
+const { autoModeOf, prefersSubscription } = require('../../../shared/autoRoute.mjs');
+
+/** adapter -> chats whose latest turn came in Auto before the chat saved its mode (a new chat's first message carries it) */
+const autoTurns = new WeakMap();
+
+/** A turn starts: whether it came in Auto, for a chat whose saved mode has not arrived yet. */
+function noteAutoTurn(adapter, chatId, opts) {
+  if (!autoTurns.has(adapter)) autoTurns.set(adapter, new Set());
+  if (autoModeOf({ autoRoute: opts?.autoMode })) autoTurns.get(adapter).add(chatId);
+  else autoTurns.get(adapter).delete(chatId);
+}
+
+/** Whether the chat is in Auto: its saved mode (null once turned off), else the one its latest turn carried. */
+function claudeInAuto(adapter, chatId) {
+  const saved = adapter.savedSettings(chatId) ?? {};
+  return 'autoRoute' in saved ? !!autoModeOf(saved) : !!autoTurns.get(adapter)?.has(chatId);
+}
+
+/**
+ * The subscription login an Auto chat runs on in place of pay-per-use billing (Settings → General, on by default), or
+ * null when it keeps the billing Claude Code is set to (adapter.policy: identity/contract/switch.cjs autoPlanLogin).
+ * @param {any} adapter the ClaudeAdapter
+ * @param {string} chatId
+ * @returns {string | null}
+ */
+function claudePlanLogin(adapter, chatId) {
+  // a chat whose model is picked by hand, or the preference off: nothing to read
+  if (!prefersSubscription(adapter.prefs()) || !claudeInAuto(adapter, chatId)) return null;
+  // the user's own provider (a key setting that is not paid per use) also chooses the models: Auto never leaves it
+  if (adapter.api.keyMode?.() && !adapter.api.autoPlanPaid?.()) return null;
+  return adapter.policy.autoPlanLogin({
+    on: true,
+    auto: true,
+    keyPaid: !!adapter.api.autoPlanPaid?.(),
+    pick: adapter.pickOf(chatId),
+    view: adapter.api.accounts(),
+    marks: adapter.marks,
+    now: adapter.clock(),
+  });
+}
 
 const str = (/** @type {unknown} */ v) => (typeof v === 'string' && v ? v : null);
 
@@ -41,6 +81,8 @@ function setClaudeOwn(adapter, chatId, own) {
 function claudePreflight(adapter, chatId, key) {
   const { decideClaudeSwitch, claudeLoginFor } = adapter.policy;
   const now = adapter.clock();
+  // an Auto chat on a subscription login runs on one that is signed in and not at its limit: nothing to move
+  if (claudePlanLogin(adapter, chatId)) return;
   const view = adapter.api.accounts();
   const account = adapter.accountOf(chatId);
   if (claudeLoginFor(adapter.pickOf(chatId), view, adapter.marks, now) === account) return;
@@ -87,4 +129,4 @@ function applyClaudeSwitch(adapter, chatId, key, account, d, now) {
   adapter.emit({ kind: 'accountSwitched', key, chatId, from: account, to: d.to, note });
 }
 
-module.exports = { mergeOwn, setClaudeOwn, claudePreflight, applyClaudeSwitch };
+module.exports = { mergeOwn, setClaudeOwn, claudePreflight, applyClaudeSwitch, claudePlanLogin, claudeInAuto, noteAutoTurn };

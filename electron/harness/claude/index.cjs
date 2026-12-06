@@ -1,8 +1,9 @@
 // The Claude Code harness in main: composes its section modules around one shared state and serves the claude:* IPC. @host-portable: loads in the Host process without Electron (host/boundary.json).
 // Claude Code harness: drives the user's own, unmodified `claude` binary through the Agent SDK.
-// Sage never reads, stores or refreshes Claude.ai (subscription) credentials. The CLI uses whatever
-// login the user made themselves with `claude auth login`; we only scrub inherited auth variables so
-// that login is what gets used (see design/multi-harness).
+// Sage never stores or refreshes Claude.ai (subscription) credentials. It reads a login's stored OAuth token only
+// while a reset-card read or redemption runs (harness/claude/resets.cjs), and only for that request. The CLI uses
+// whatever login the user made themselves with `claude auth login`; we only scrub inherited auth variables so that
+// login is what gets used (see design/multi-harness).
 // The one credential Sage does keep is an optional Anthropic API key for pay-as-you-go usage. It is
 // kept encrypted with safeStorage in a private file (electron/platform/secretFile.cjs; never saved without the OS
 // key), stays in this process, and is handed to the CLI as ANTHROPIC_API_KEY; the renderer only ever learns whether one is set and its last four characters.
@@ -23,7 +24,7 @@ const { searchCaller } = require('../../platform/searchScans.cjs');
 const { paths } = require('../../platform/ports/paths.cjs');
 const { openExternal } = require('../../platform/ports/openExternal.cjs');
 const { ClaudeAccounts } = require('./accounts.cjs');
-const { claudeBilling } = require('../../identity/contract/claudeBilling.cjs');
+const { turnBilling } = require('./turnBilling.cjs');
 const { createState, noChromeLink } = require('./state.cjs');
 const { createAuth } = require('./auth.cjs');
 const { createCli, unrefTimer } = require('./cli.cjs');
@@ -61,7 +62,6 @@ const {
   checkpoints,
   presence,
 } = require('./transcripts.cjs');
-
 /**
  * The Claude Code harness: one state the sections share, made once by main (docs/architecture/modularization.md §3:
  * main or the app factories make the singletons); a test makes its own for fresh state. `handedOff`: the app's browser-layer check for a page handed to the user's Chrome (none in a process without a browser). `sdk`: how the Agent SDK is loaded when the default import is not wanted. `spawn`: how Claude Code is started when the SDK's own spawn is not wanted.
@@ -217,15 +217,8 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     onLoginLeft: (fn) => (state.onLoginLeft = fn),
     /** Read the CLI login before use, or refresh its known binary immediately after sign-in. */
     readCliLogin: async (bin, refresh = false) => readCliLogin(state.accts, refresh ? (bin ?? null) : await cli.findBinary(bin), refresh),
-    /** A key or MoPilot credits run the whole harness: there is no other login to move a chat to. */
-    keyMode: () => auth.authMode() !== 'subscription',
-    /** Whether a round costs money (an API key, the user's own provider), so a goal's round limit applies (claudeGoalRoundLimit). */
-    metered: () => {
-      const v = state.accts?.view();
-      const a = v?.accounts?.find((x) => x.id === v.active);
-      const b = claudeBilling(auth.authMode(), auth.readBase(), a?.authMethod, auth.cloudRoute());
-      return b.label === 'API key' || b.mode === 'routed';
-    },
+    // keyMode, metered and autoPlanPaid: how a turn is paid for
+    ...turnBilling(auth, state),
   };
 
   /** Readers of every session event besides the hooks, each on its own (the request ledger, electron/ledger/claudeTap.cjs). */
@@ -301,7 +294,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
       forgotten: (id) => usageSchedule.forget(id),
     });
     state.accts = accounts;
-
+    require('./resets.cjs').registerIpc(ipcMain, accounts);
     ipcMain.handle('claude:detect', (_e, override, force, verify, account) => cli.detect(override, force, verify, account ?? undefined));
     // sign the CLI's own login out right away (no terminal needed: it takes no input)
     ipcMain.handle('claude:logout', async (_e, bin) => {

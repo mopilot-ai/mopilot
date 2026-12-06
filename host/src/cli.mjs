@@ -52,6 +52,8 @@ import { createHostSessions } from './sessions.mjs';
 import { refuseWhenStopping } from './stopGate.mjs';
 import { endTurnsAtStop } from './stopTurns.mjs';
 import { askHost, startServer } from './server.mjs';
+import { enrollPhoneCommand } from './enrollPhoneCommand.mjs';
+import { momoMoveCommand } from './momoMoveCommand.mjs';
 import { hostStatus, hostCapabilities, coreProblem } from './status.mjs';
 import { createCloudIdle } from './cloudIdle.mjs';
 import { loginCommand } from './cliLogin.mjs';
@@ -63,7 +65,7 @@ import { onePath, runCommand, taskFacts, tunnelEnd } from './windowsCli.mjs';
 import { installCommand } from './installCommand.mjs';
 import { wslInterop } from './windowsService.mjs';
 const USAGE =
-  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|relay-update <on|off>|use-installed|install|uninstall|pair|enroll|reset-approval|audit export> [--data-dir <dir>]';
+  'Usage: mopilot-host <serve|status|login <harness>|update|trust-update-key|relay-update <on|off>|use-installed|install|uninstall|pair|enroll|enroll-phone|move-momo|reset-approval|audit export> [--data-dir <dir>]';
 /** @param {string[]} argv */
 function parse(argv) {
   const rest = [...argv];
@@ -71,23 +73,23 @@ function parse(argv) {
   const i = rest.indexOf('--data-dir');
   if (i >= 0) {
     dataDir = rest.splice(i, 2)[1];
-    if (!dataDir || dataDir.startsWith('--')) return { command: 'usage', dataDir: undefined };
+    if (!dataDir || dataDir.startsWith('--')) return { command: 'usage', dataDir: undefined, args: [] };
   }
   let methodId;
   const m = rest.indexOf('--method');
   if (m >= 0) {
     methodId = rest.splice(m, 2)[1];
-    if (!methodId || methodId.startsWith('--')) return { command: 'usage', dataDir: undefined };
+    if (!methodId || methodId.startsWith('--')) return { command: 'usage', dataDir: undefined, args: [] };
   }
   let manifest;
   const f = rest.indexOf('--manifest');
   if (f >= 0) {
     manifest = rest.splice(f, 2)[1];
-    if (!manifest || manifest.startsWith('--')) return { command: 'usage', dataDir: undefined };
+    if (!manifest || manifest.startsWith('--')) return { command: 'usage', dataDir: undefined, args: [] };
   }
   const s = rest.indexOf('--no-restart');
   if (s >= 0) rest.splice(s, 1);
-  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest, noRestart: s >= 0 };
+  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest, noRestart: s >= 0, args: rest.slice(1) };
 }
 /**
  * @param {string[]} argv
@@ -135,7 +137,7 @@ export async function main(
     release,
   } = {},
 ) {
-  const { command, dataDir, harness, methodId, manifest, noRestart } = parse(argv);
+  const { command, dataDir, harness, methodId, manifest, noRestart, args } = parse(argv);
   // every copy of the environment below keeps one search path (Windows spells it `Path`)
   if ((platform ?? process.platform) === 'win32') env = onePath(env);
   const ports = createPorts({ dataDir, env, print: err });
@@ -458,6 +460,10 @@ export async function main(
       return auditCommand({ dataDir: paths.dataDir, argv, out, err });
     case 'enroll':
       return enrollCommand({ paths, stdin, joinRelay, out, err });
+    case 'enroll-phone':
+      return enrollPhoneCommand({ paths, stdin, out, err });
+    case 'move-momo':
+      return momoMoveCommand({ args, paths, stdin, out, err, spawnFn });
     case 'uninstall': {
       const windows = taskFacts({ platform: platform ?? process.platform, env, wsl, run: runService });
       return uninstallCommand({

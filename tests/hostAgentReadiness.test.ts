@@ -145,8 +145,11 @@ test('a signed-out agent that lists its logins says which, a name too long or an
 test('an agent the Host is still checking says so, instead of telling the person to sign in', () => {
   const [row] = agentsOf([{ id: 'opencode', detected: true, signedIn: false, checking: true } as any], 'mini');
   assert.deepEqual([row.state, row.reason], ['signin', 'Checking on mini…']);
+  // and says it is being checked, so a new chat may yet start on it (shared/harnessStart.mjs)
+  assert.equal(row.checking, true);
   const [signed] = agentsOf([{ id: 'opencode', detected: true, signedIn: true, checking: true } as any], 'mini');
   assert.equal(signed.reason, '');
+  assert.equal(signed.checking, undefined);
 });
 
 test('the option fields a Host sends are validated: a long, alias or duplicate name, a default effort the model lacks or a non-boolean fast flag are dropped (#4935)', () => {

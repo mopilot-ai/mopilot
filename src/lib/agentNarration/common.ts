@@ -17,6 +17,8 @@ export interface ControlStep {
   doing: string;
   /** what Codex's computer use (Sky) reported when the step failed: its own message, and MoPilot's fix */
   problem?: SkyProblem;
+  /** The individual MoPilot desktop action failed, regardless of how the turn ended. */
+  failure?: 'refused' | 'failed';
   /** the desktop app the step works in, when the call names it ("Notes") */
   app?: string | null;
 }

@@ -105,7 +105,7 @@ const sources = (dir: string): string[] =>
 const FIXED_HEIGHTS = new Set([
   'components/PlanSheet.tsx:5', // the sheet's drag handle
   'components/BottomSheet.tsx:5', // the grabber
-  'components/AddToSessionSheet.tsx:28', // the round check on a ticked photo: a glyph that does not scale
+  'components/AddToSessionSheet.tsx:32', // the round check on a ticked photo: a glyph that does not scale
   'components/AttachmentStrip.tsx:28', // the round × and ! on a file tile: glyphs that do not scale
   'screens/Welcome.tsx:72', // the mark
   'components/JumpToLatest.tsx:36', // the round down-arrow above the composer: a glyph that does not scale

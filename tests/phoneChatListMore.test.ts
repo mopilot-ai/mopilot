@@ -5,6 +5,8 @@ import { act, createElement, createRoot, flush, click } from './support/phone/co
 import { withOutbox } from './support/phone/outbox-kit';
 const phoneModulePath = '../mobile/src/MobileApp';
 const { MobileApp } = await import(phoneModulePath);
+const chatListPath = '../mobile/src/useChatList';
+const { LIST_REREAD_MS } = await import(chatListPath);
 
 const online = {
   phase: 'online',
@@ -25,12 +27,13 @@ const chatsOf = (from: number, n: number) =>
 async function mount(answer: (params: any) => any) {
   const asks: any[] = [];
   const listeners = new Set<() => void>();
+  const events = new Set<(e: unknown) => void>();
   const state = { snap: online as any };
   const runtime: any = {
     snapshot: () => state.snap,
     subscribe: (f: () => void) => (listeners.add(f), () => listeners.delete(f)),
     start: async () => {},
-    onEvent: () => () => {},
+    onEvent: (f: (e: unknown) => void) => (events.add(f), () => events.delete(f)),
     request: async (method: string, params: any) => {
       if (method !== 'chats.recent') return {};
       asks.push(params);
@@ -50,7 +53,13 @@ async function mount(answer: (params: any) => any) {
     await act(async () => root.unmount());
     host.remove();
   };
-  return { host, asks, rows, has, state, listeners, runtime, stop };
+  const publish = async (snap: object) => {
+    state.snap = snap;
+    await act(async () => listeners.forEach((f) => f()));
+    await flush();
+  };
+  const changed = () => act(async () => events.forEach((f) => f({ ev: 'chats.changed' })));
+  return { host, asks, rows, has, state, listeners, runtime, stop, publish, changed };
 }
 
 test('"Load more chats" appears only when the Mac says there are more, and asks for the page after the ones shown', async () => {
@@ -148,6 +157,64 @@ test('moving to another computer drops the loaded pages', async () => {
   assert.equal(mac.has('Load more chats'), false);
   assert.match(document.body.textContent!, /Offline/);
   await mac.stop();
+});
+
+test('reconnecting keeps the whole loaded list visible while its pages are verified, then swaps in the current rows', async () => {
+  const slow: { release?: (value: unknown) => void } = {};
+  let reconnecting = false;
+  const mac = await mount(({ limit, offset = 0 }) => {
+    if (reconnecting && offset === 200) return new Promise((resolve) => (slow.release = resolve));
+    return { chats: chatsOf(offset, Math.min(limit, 250 - offset)), more: offset + limit < 250 };
+  });
+  try {
+    await click('By state');
+    for (let i = 0; i < 4; i++) await click('Load more chats');
+    assert.equal(mac.rows(), 250);
+    await mac.publish({ ...online, phase: 'offline', selectedPair: null, generation: 2, reconnect: { pairId: 'p' } });
+    reconnecting = true;
+    await mac.publish({ ...online, generation: 3 });
+    assert.equal(mac.rows(), 250, 'the previous window stays visible while the second refresh page is still pending');
+    assert.deepEqual(mac.asks.slice(-2), [{ limit: 200 }, { limit: 50, offset: 200 }]);
+    await act(async () => slow.release!({ chats: chatsOf(201, 49), more: false }));
+    await flush();
+    assert.equal(mac.rows(), 249, 'a chat absent from the complete response is removed');
+    assert.match(mac.host.textContent!, /Chat 249/);
+  } finally {
+    await mac.stop();
+  }
+});
+
+test('a queued invalidation and a late refresh from the old computer cannot disturb the replacement list', async () => {
+  const stale: { release?: (rows: unknown) => void; reject?: (error: Error) => void } = {};
+  const current: { release?: (rows: unknown) => void; reject?: (error: Error) => void } = {};
+  let plan: typeof stale | null = null;
+  const mac = await mount(() => {
+    const pending = plan;
+    return pending
+      ? new Promise((resolve, reject) => Object.assign(pending, { release: resolve, reject }))
+      : { chats: chatsOf(0, 3), more: false };
+  });
+  try {
+    plan = stale;
+    await mac.publish({ ...online, generation: 2 });
+    await mac.changed();
+    plan = current;
+    await mac.publish({ ...online, generation: 3, selectedPair: 'q', pairs: [{ pairId: 'q', macId: 'second', name: 'Next Mac' }] });
+    await act(async () => stale.reject!(new Error('Old computer disconnected')));
+    const asks = mac.asks.length;
+    await act(async () => new Promise((resolve) => setTimeout(resolve, LIST_REREAD_MS + 25)));
+    assert.equal(mac.asks.length, asks, 'the old timer does not start another request for the second Mac');
+    assert.doesNotMatch(mac.host.textContent!, /Old computer disconnected|Chat 0/);
+    await act(async () => current.release!({ chats: chatsOf(10, 2), more: false }));
+    await flush();
+    assert.match(mac.host.textContent!, /Chat 11/);
+    plan = null;
+    await mac.changed();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, LIST_REREAD_MS + 25)));
+    assert.equal(mac.asks.length, asks + 1, 'the replacement computer can still invalidate its own list');
+  } finally {
+    await mac.stop();
+  }
 });
 
 test('a double tap before the button redraws asks for one page, and a failure that is not an Error is shown as text', async () => {

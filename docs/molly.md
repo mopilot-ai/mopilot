@@ -9,7 +9,7 @@ The feature is behind the `molly` flag (off by default). While it is off nothing
 | Slice | What works |
 | --- | --- |
 | B0 | The `molly` flag, the bot record store (`userData/molly/molly.db`), the pinned Orca text in `shared/molly/vendor/orca/` with its manifest and guard test |
-| B1 | Bots with a home folder, a Home Chat and side chats on the harness and model you pick; the sidebar's Bots section; the bot speaks first and writes `SOUL.md` |
+| B1 | Bots with a home folder, a Home Chat and side chats on the harness and model you pick; the sidebar's Bots row and the Bots page's own nav column; the bot speaks first and writes `SOUL.md` |
 | B2 | Items with a "done means" line, comments, questions with quick replies, links, the Needs-you queue, worker chats linked to an item, and **Hand to bot** on any chat |
 | B3 | Reminders (`bot_wait_create`), schedules (`bot_schedule`) and pull-request waits (`bot_watch_pr`), listed under Upcoming |
 | B4 | `MEMORY.md` with one fact per line, `bot_memory_forget`, History with Undo, putting back a line removed with an editor, and the nightly tidy-up |
@@ -33,6 +33,8 @@ A bot's home is `~/.mopilot/bots/<slug>/`; the person may read and edit it:
 - `AGENTS.md`: points any agent that opens the folder at the files above.
 
 Deleting a bot removes its record, items and waits but keeps this folder.
+
+A home that was deleted while the bot exists is rebuilt when the bot next needs it (a send in one of its chats, a new chat, a read or write of its files): starter files and its template's skills, with MEMORY.md as MoPilot last read it. A written `SOUL.md`, `memory/` notes and skills of the bot's own are not kept there and do not come back. A request chat's own folder is made again, empty, at its next send.
 
 ## A bot's harness
 

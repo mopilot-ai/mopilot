@@ -7,12 +7,15 @@ import { isMomoMeta, momoModelOf } from '../../shared/momoChat.mjs';
 import { isBotMeta, botOfMeta } from '../../shared/molly/chat.mjs';
 import type { FallbackRecord } from '../../shared/fallbackChain.mjs';
 import type { Segment } from '../../shared/model/harness';
+import type { TurnAutoRoute } from '../../shared/model/session';
 import type { AuthoredInput } from './authoredInput';
 
 declare module '../../shared/model/window' {
   interface AppState {
     /** chat id -> where its fallback order moved it (chat meta fallback, main-owned) */
     chatFallback: Record<string, FallbackRecord>;
+    /** chat id -> what Auto picked for each routed turn, by turn identity (chat meta autoRoutes, main-owned) */
+    chatAutoRoutes: Record<string, Record<string, TurnAutoRoute>>;
   }
 }
 export interface ChatMeta {
@@ -50,6 +53,8 @@ export interface ChatMeta {
   momoModel?: string | null;
   /** where the chat's fallback order moved it, and why: main sets it (electron/session/fallbackMoves.cjs) */
   fallback?: FallbackRecord | null;
+  /** what Auto picked for each routed turn, by turn identity (electron/autoRoute/service.cjs) */
+  autoRoutes?: Record<string, TurnAutoRoute> | null;
   /** how each input main sent that no human wrote is shown, by its client id (electron/session/authoredInput.cjs) */
   authored?: Record<string, AuthoredInput> | null;
 }
@@ -72,6 +77,8 @@ export interface ChatMaps {
   chatRewoundAt?: Record<string, number>;
   /** Moves along the fallback order from main, never sent back by a window. */
   chatFallback?: Record<string, FallbackRecord>;
+  /** Per-turn Auto routing decisions from main, never sent back by a window. */
+  chatAutoRoutes?: Record<string, Record<string, TurnAutoRoute>>;
   pinned: Record<string, boolean>;
   unread: Record<string, boolean>;
   worktreeOf: Record<string, string>;
@@ -123,6 +130,7 @@ const empty = (): ChatMaps => ({
   chatInitialTitles: {},
   chatRewoundAt: {},
   chatFallback: {},
+  chatAutoRoutes: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
@@ -139,6 +147,19 @@ const empty = (): ChatMaps => ({
   authoredInputs: {},
   segments: {},
 });
+
+/** Every per-chat map the meta fills: a window's maps are picked by this one list, so none is left out of an update. */
+export const CHAT_MAP_FIELDS = Object.freeze(Object.keys(empty()) as (keyof ChatMaps)[]);
+
+/**
+ * The store's per-chat maps, each one the meta fills. applyChat copies only the maps it is given, so a map left out
+ * here would be replaced by that one chat's entry (a missing botChats once put a bot's other chats in the sidebar).
+ */
+export function chatMapsOf(s: ChatMaps): ChatMaps {
+  const out = {} as Record<keyof ChatMaps, unknown>;
+  for (const k of CHAT_MAP_FIELDS) out[k] = s[k];
+  return out as unknown as ChatMaps;
+}
 
 /** Put one chat's view into the maps (a copy of each map it touches). */
 export function applyChat(maps: ChatMaps, id: string, chat: ChatView | null): ChatMaps {
@@ -165,6 +186,12 @@ function updateChatMaps(maps: ChatMaps, id: string, chat: ChatView | null, copy:
   put('chatInitialTitles', typeof m?.initialTitle === 'string' ? m.initialTitle.trim() || null : null);
   put('chatRewoundAt', typeof m?.rewoundAt === 'number' && Number.isFinite(m.rewoundAt) && m.rewoundAt > 0 ? m.rewoundAt : null);
   put('chatFallback', m?.fallback);
+  put(
+    'chatAutoRoutes',
+    m?.autoRoutes && typeof m.autoRoutes === 'object' && !Array.isArray(m.autoRoutes) && Object.keys(m.autoRoutes).length
+      ? m.autoRoutes
+      : null,
+  );
   put('pinned', m?.pinned);
   put('unread', m?.unread);
   put('worktreeOf', m?.worktreeOf);

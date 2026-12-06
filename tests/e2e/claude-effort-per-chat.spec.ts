@@ -56,10 +56,11 @@ test('an effort picked in one Claude Code chat leaves another chat on its own', 
   // chat A picks another effort (the newest chat is listed first)
   await sidebar(page).getByText('Fake chat title', { exact: true }).nth(1).click();
   await expect(transcript(page).getByText('fake-claude: chat A one', { exact: true })).toBeVisible();
-  // a level other than what B shows, wherever A's bar starts: from a level's end, or from no level chosen (the left arrow
-  // then has nowhere to go and the right arrow starts on the first level)
+  // a level other than what B shows, wherever A's bar starts: Home is the first stop (Auto), the right arrow from there
+  // the first level, and once more the next one when B shows that
   expect(await effortName(page)).toBe(before);
-  await page.locator('.effort-pop').press('ArrowLeft');
+  await page.locator('.effort-pop').press('Home');
+  await page.locator('.effort-pop').press('ArrowRight');
   if ((await effortName(page)) === before) await page.locator('.effort-pop').press('ArrowRight');
   // the pick is a level: the thumb names it, as the bar says
   const picked = await page.locator('.effort-levels .effort-thumb').innerText();

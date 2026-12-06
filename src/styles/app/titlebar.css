@@ -142,7 +142,10 @@
   font-size: var(--fs-chat);
   font-weight: 500;
   outline: none;
-  width: 360px;
+  /* as wide as the title being typed; the floor keeps an emptied field clickable */
+  field-sizing: content;
+  /* the floor is on width: a percentage cap on min-width resolves to 0 here, and a bare 120px overflows a narrow bar */
+  width: calc-size(auto, max(size, 120px));
   min-width: 0;
   max-width: 100%;
 }

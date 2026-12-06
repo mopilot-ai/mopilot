@@ -142,10 +142,11 @@ test('the lease is sealed for each phone alone: it opens only with that phone’
     stamp: () => ({ homeId: 'studio', leaseEpoch: 1 }),
     current: () => true,
     sealStamp: () => null,
+    settings: () => ({ previews: false, tellNowMax: 3, zone: NY, quiet: null }),
     now: () => wall(NY, '2026-11-23', '12:00'),
   });
   w.sent.length = 0;
-  await bare.tell({ kind: 'reply', key: 'z' });
+  assert.equal((await bare.tell({ kind: 'reply', key: 'z' })).status, 'sent');
   assert.equal('sealedStamp' in w.sent[0], false);
 });
 

@@ -392,6 +392,16 @@ const TABLE = {
     retry: false,
   }),
   move_unavailable: (c) => ({ line: `MoMo's data on ${c.machine} can't be moved yet.`, action: null, retry: false }),
+  move_account_changed: (c) => ({
+    line: `${c.machine} must use the same MoMo account as the source. Check the account on both Hosts before moving again.`,
+    action: null,
+    retry: false,
+  }),
+  no_target_answer: (c) => ({
+    line: `The target ${c.machine} did not confirm the MoMo move. Reconnect to the original target before settling it.`,
+    action: null,
+    retry: false,
+  }),
   receipt_invalid: (c) => ({
     line: `The other machine hasn't confirmed it took MoMo over, so nothing was deleted on ${c.machine}.`,
     action: null,

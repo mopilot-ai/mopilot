@@ -318,7 +318,7 @@ export function createRelayLinks({
         pairId: p.pairId,
         root: toBase64(root),
         ...(p.client && { client: p.client }),
-        ...(createOnly && { kind: /** @type {const} */ ('controller') }),
+        ...(createOnly && !p.client && { kind: /** @type {const} */ ('controller') }),
       };
       if (links.has(p.hostId)) forgetLocal(p.hostId);
       write([...read().filter((e) => e.hostId !== p.hostId), enrollment]);

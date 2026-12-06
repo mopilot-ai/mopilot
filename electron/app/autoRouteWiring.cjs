@@ -2,7 +2,7 @@
 // the harnesses the orchestrator says can take a chat now, subscriptions first, and no failure here ever stops a turn.
 const { createAutoRoute } = require('../autoRoute/service.cjs');
 const { createHarnessScorer } = require('../autoRoute/harnessScore.cjs');
-const { billingOf } = require('../session/orchestration/autoHarness.cjs');
+const { billingOf, unfit } = require('../session/orchestration/autoHarness.cjs');
 const { autoSwitchBilling } = require('../../shared/limitPolicy.mjs');
 const { createSessionSettings } = require('./sessionSettings.cjs');
 const { addGuard, addHook } = require('../session/hookChain.cjs');
@@ -46,7 +46,8 @@ function installAutoRoute(
     scorer: createHarnessScorer(table),
     harnesses: {
       kinds: () => orchestrator.o.kinds?.() ?? [],
-      fit: async (kind) => (await orchestrator.o.usable(kind)) && orchestrator.o.quota?.(kind)?.limited !== true,
+      // what start_session's harness "auto" asks too: running at all, a sign-in that hasn't lapsed, usage or credits left
+      fit: async (kind) => !(await unfit(orchestrator.o, kind, [])),
       // how each is paid for, as start_session's harness "auto" reads it (a key or MoPilot credits: pay per use)
       billing: (kind) => billingOf(kind, orchestrator.o.quota?.(kind) ?? null).tier,
       paid: () => autoSwitchBilling(prefs()) === 'subscriptionThenPaid',
@@ -64,6 +65,7 @@ function installAutoRoute(
       }
     };
   addGuard(live.controller, 'beforeDispatch', quietly('route an Auto turn', service.beforeDispatch));
+  addGuard(live.controller, 'onDispatchResult', quietly('record an Auto turn route', service.dispatched));
   addHook(live.controller, 'onFinished', quietly('note how an Auto turn went', service.finished));
   const previous = live.controller.beforeStart;
   const globalStep = quietly('choose the harness for a Global Auto turn', service.beforeStart);

@@ -36,8 +36,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
   const remote = createRemoteControl(state, { lifetime, note: noteIgnored, title: shownTitle });
   const { retire } = lifetime;
   const requestElicitation = createElicitation({ state, lifetime, uuid: () => crypto.randomUUID(), result: elicitationResult });
-  /** An idle process on credentials that are no longer the ones in use: it restarts at its next turn (a running turn is left alone). */
-  const billingStale = (s) => !s.busy && !s.unpersisted && auth.sessionStale(s);
+  /** An idle process on credentials that are no longer the ones in use (`plan`: the send's, else its own): it restarts at its next turn. */
+  const billingStale = (s, plan = s.plan) => !s.busy && !s.unpersisted && auth.sessionStale(s, plan);
 
   /**
    * End the idle processes that started on other credentials, never a running turn, an open card, a side chat, one with
@@ -93,8 +93,10 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
       key,
       readOnly: wantsReadOnly(opts),
       account: opts.account ?? state.activeAccount(),
-      billing: auth.billingSig(),
-      configId: auth.configIdOf(opts.account),
+      // an Auto chat on a subscription login runs on that plan whatever the key setting (harness/claude/own.cjs claudePlanLogin)
+      plan: !!opts.plan,
+      billing: auth.billingSig(!!opts.plan),
+      configId: auth.configIdOf(opts.account, !!opts.plan),
       restoreMode: restoreMode(opts.permission === 'plan' ? opts.basePermission : opts.permission),
       permission: opts.permission, // the chat's latest choice: Full access answers asks itself (fullAccessAsks.cjs)
       tasks: emptyTasks(),
@@ -165,7 +167,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
         : createLiveOutput({
             q: s.q,
             visible: anyWindowVisible,
-            emit: (msg) => lifetime.active(s) && state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription' }),
+            emit: (msg) =>
+              lifetime.active(s) && state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription', plan: s.plan }),
           });
     s.sessionId = s.unpersisted ? null : opts.sessionId;
     state.sessions.set(key, s);
@@ -213,7 +216,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
             if (s.sessionId) s.tipTimer = clock.setTimeout(settleTip, 250, s);
           }
           mcpVerbs.onMessage(s, msg, { ignored: noteIgnored, changed: () => state.emit({ key, kind: 'mcpChanged' }) });
-          state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription', account: s.account });
+          state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription', plan: s.plan, account: s.account });
         }
         // a process replaced by send() is followed by its successor; its end isn't the chat's
         if (lifetime.speaks(s)) state.emit({ key, kind: 'closed' });
@@ -307,7 +310,12 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     // live CLI only knows the history it has in memory, so it would answer without those turns and branch the transcript off its own older
     // tip, hiding them. End it and resume from disk. (an unpersisted session can't be resumed elsewhere, so it stays on its account)
     const replace =
-      !!s && !priority && ((opts.account && s.account !== opts.account && !s.unpersisted) || billingStale(s) || stale(s) || moved(s, opts));
+      !!s &&
+      !priority &&
+      ((opts.account && s.account !== opts.account && !s.unpersisted) ||
+        billingStale(s, opts.plan ?? s.plan) ||
+        stale(s) ||
+        moved(s, opts));
     if (!s || replace) {
       const old = s;
       const job = (async () => {

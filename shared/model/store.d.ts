@@ -371,6 +371,8 @@ export interface Prefs {
   autoRouteNewChats?: 'harness' | 'global' | null;
   /** How much Global Auto weighs price against predicted success (shared/autoRoute.mjs COST_WEIGHT); absent: medium. */
   autoRouteCost?: 'low' | 'medium' | 'high';
+  /** An Auto chat runs on a signed-in subscription login rather than pay-per-use billing (shared/autoRoute.mjs prefersSubscription); absent: on. */
+  autoPreferSubscription?: boolean;
   /** The user's own model per router tier, by harness family ('claude', 'codex', 'acp'); a tier left out uses Auto's ladder. */
   autoRouteTiers?: Partial<Record<string, Partial<Record<'C0' | 'C1' | 'C2' | 'C3', string>>>>;
   /** The harness a message was last sent on (or picked for a new chat); 'last' new chats start on it. */

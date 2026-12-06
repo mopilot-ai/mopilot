@@ -31,8 +31,8 @@
   width: 72px;
   height: 45px;
   flex-shrink: 0;
-  object-fit: cover;
-  object-position: top center;
+  object-fit: contain;
+  object-position: center;
   border-radius: 6px;
   border: 1px solid rgba(var(--ink), 0.1);
   background: rgba(var(--ink), 0.04);
@@ -40,17 +40,23 @@
 .cu-app .btn-pill svg { vertical-align: -2px; }
 
 /* the "working in" stack: a floating card per desktop app the latest turn controls (components/thread/WorkingIn.tsx).
-   Its right edge is the composer's (.composer-wrap's width, centred in this area), 16px from the area's edge at
-   the least, and its width is fixed so the left edge holds still while the step text changes. */
+   It takes its own room above the composer, so it never covers the transcript's status line. Its right edge is the
+   composer's (.composer-wrap's width, centred in this area), 16px from the area's edge at the least, or the transcript
+   column's beside the message rail; its width is fixed so the left edge holds still while the step text changes. */
 .working-in-stack {
-  position: absolute;
-  right: max(16px, calc((100% - min(var(--composer-w), 100% - 48px)) / 2));
-  bottom: calc(100% + 8px);
+  position: relative;
+  align-self: flex-end;
+  margin: 0 max(16px, calc((100% - min(var(--composer-w), 100% - 48px)) / 2)) 8px 0;
   z-index: 4;
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: min(288px, calc(100% - 32px));
+}
+/* With the message rail the column is narrower than the composer (thread.css): 56px gutters, 44px in a conversation
+   of 480px or less (the clamp steps between the two there). */
+.thread-scroll-wrap:has(.turn-navigation) ~ .thread-composer-area .working-in-stack {
+  margin-right: max(clamp(44px, calc((100% - 480px) * 1000), 56px), calc((100% - var(--composer-w)) / 2));
 }
 /* the composer's own surface and ring, so the card reads as part of it */
 .working-in-card {
@@ -126,14 +132,14 @@
   font-size: var(--fs-small);
   opacity: 0.75;
 }
-/* 16:10, most windows' shape, cropped from the top centre; the radius is the card's 12px less its 6px padding */
+/* a 16:10 slot showing the whole window, so a tall one (a phone) is not cut off; the radius is the card's 12px less its 6px padding */
 .working-in-thumb {
   width: 72px;
   height: 45px;
   flex-shrink: 0;
   box-sizing: border-box;
-  object-fit: cover;
-  object-position: top center;
+  object-fit: contain;
+  object-position: center;
   border-radius: 6px;
   outline: 1px solid rgba(var(--ink), 0.1);
   outline-offset: -1px;

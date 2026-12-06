@@ -37,16 +37,9 @@ export function pendingMessages(sent: Sent[], thread: Thread | null, rows: RowLi
 }
 
 /** The chat's tidied rows with local previews on the pictures of your own messages, keyed by this account, pair and chat. */
-export function usePreviewedRows<T extends Row>(
-  runtime: { snapshot(): { user?: { id?: string } | null; selectedPair?: string | null } },
-  chatId: string,
-  all: T[],
-  sent: Sent[],
-  queued: QueuedSend[],
-): T[] {
-  const { user, selectedPair } = runtime.snapshot();
+export function usePreviewedRows<T extends Row>(owner: string, all: T[], sent: Sent[], queued: QueuedSend[]): T[] {
   return useMessagePreviews(
-    JSON.stringify([user?.id, selectedPair, chatId]),
+    owner,
     useMemo(() => tidySteps(all), [all]),
     sent,
     queued,

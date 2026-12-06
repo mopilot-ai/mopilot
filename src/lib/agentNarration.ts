@@ -4,10 +4,12 @@ import { toolInvocation } from '../../shared/toolInvocation.mjs';
 import { toolOutput } from './toolOutput';
 import { vendorAppProblem } from '../../shared/skyComputerUse.mjs';
 import { isVendorInstructions } from '../../shared/vendorInstructions.mjs';
+import { parseJsonRecord } from '../../shared/jsonRecord.mjs';
 import {
   q,
   controlTool,
   recordApp,
+  recordField,
   type ControlAdapter,
   type ControlCall,
   type ControlStep,
@@ -69,7 +71,8 @@ type ToolCallItem =
       arguments?: unknown;
       status?: unknown;
       error?: unknown;
-      result?: { isError?: boolean };
+      result?: { isError?: boolean; content?: { text?: string }[] };
+      contentItems?: { text?: string }[];
       /** main marks a cua_repl step whose approval it declined because the plugin's release failed (codexEvents.cjs) */
       mopilotDeclined?: unknown;
     }
@@ -83,6 +86,25 @@ const HOST_DECLINED = new Map<unknown, 'cleanupBlocked' | 'requestStopped'>([
 ]);
 
 const OWN_CHROME = nsKey('mopilot_chrome');
+
+const callFailed = (item: NonNullable<ToolCallItem>) => item.status === 'failed' || !!item.error || item.result?.isError === true;
+
+/** The first batch result block is its execution summary, even if the MCP call returned normally. */
+function stoppedDesktopBatch(item: NonNullable<ToolCallItem>, name: string): boolean {
+  if (name !== 'batch' && name !== 'app_batch' && name !== 'computer_batch') return false;
+  const summary = parseJsonRecord((item.result ? item.result.content : item.contentItems)?.[0]?.text ?? '');
+  const stoppedAt = summary.ok ? summary.record.stoppedAt : undefined;
+  return typeof stoppedAt === 'number' && Number.isSafeInteger(stoppedAt) && stoppedAt >= 0;
+}
+
+/** MCP can complete a call with an error result. Invocation is not evidence that input was sent. */
+function desktopFailure(item: NonNullable<ToolCallItem>, name: string): { text: string; kind: NonNullable<ControlStep['failure']> } | null {
+  if (item.status === 'declined' || callFailed(item)) {
+    const refused = item.status === 'declined' || recordField(toolOutput(item).text, 'effect') === 'refused';
+    return refused ? { text: 'Action refused', kind: 'refused' } : { text: 'Action failed', kind: 'failed' };
+  }
+  return stoppedDesktopBatch(item, name) ? { text: 'Batch stopped early', kind: 'failed' } : null;
+}
 
 /** Names shared by every projection: own chrome_* tools use the same adapter as Claude's short mopilot_chrome names. */
 function callName(call: unknown): Pick<ControlCall, 'namespace' | 'tool'> | null {
@@ -107,7 +129,7 @@ function callOf(call: unknown): ControlCall | null {
     args: (item.arguments && typeof item.arguments === 'object' ? item.arguments : {}) as ToolArgs,
     // what the program did, without the instructions a vendor sends along (the Codex Browser plugin's guide)
     result: toolOutput(item, isVendorInstructions).text,
-    failed: item.status === 'failed' || !!item.error || item.result?.isError === true,
+    failed: callFailed(item),
     hostDeclined: HOST_DECLINED.get(item.mopilotDeclined) ?? null,
   };
 }
@@ -228,6 +250,10 @@ const adapterOf = (call: ControlCall) => (controlTool(call.tool)?.name === 'scri
 export function controlStep(value: unknown, ctx: NarrationContext = new Map()): ControlStep | null {
   const step = narratedStep(value, ctx);
   if (!step) return null;
+  const item = toolInvocation(value) as NonNullable<ToolCallItem>;
+  const desktop = step.surface === 'desktop' ? ownDesktopTool(item) : null;
+  const failure = desktop ? desktopFailure(item, desktop.name) : null;
+  if (failure) return { ...step, done: failure.text, doing: failure.text, failure: failure.kind };
   const verb = toolVerb(value, step.surface);
   if (verb.steps === undefined) return step;
   // a batch row reads as Claude Desktop's: "Clicked, waited, captured page in 3 steps" (in Notes)
@@ -248,6 +274,10 @@ function toolVerb(value: unknown, surface: ControlSurface): ControlVerb {
  * the verb tables don't know keeps the step's own words, and merges only with the same words.
  */
 export function controlStepVerb(value: unknown, step: ControlStep): ControlVerb {
+  if (step.failure) {
+    const wording = step.failure === 'refused' ? step.done : 'Attempted an action';
+    return { key: `desktop:${step.failure}`, done: wording, doing: wording };
+  }
   const verb = toolVerb(value, step.surface);
   return verb.unknown ? { key: `${verb.key}:${step.done}`, done: step.done, doing: step.doing, unknown: true } : verb;
 }

@@ -3,7 +3,7 @@
 // plan sizes both read: pay per use, all out, unknown usage, several accounts, basic (ACP) harnesses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountRemaining, LOW_CAPACITY, planUnits, planUnitsOf, remainingCapacity } from '../shared/remainingCapacity.mjs';
+import { accountRemaining, LOW_CAPACITY, planUnits, planUnitsOf, remainingCapacity, signInLapsed } from '../shared/remainingCapacity.mjs';
 
 type Inst = {
   account: string;
@@ -61,6 +61,41 @@ test('pay per use it runs on now is never out and has nothing to measure; it nam
     fraction: 0.3,
     units: 1.5,
   });
+});
+
+test('MoPilot credits it runs on with no balance left are out; plan logins it isn’t on don’t make it usable', () => {
+  const broke = { ...key(true, 'credits'), limited: true };
+  assert.deepEqual(remainingCapacity([broke], 'codex'), { limited: true, payPerUse: 'credits', fraction: null, units: null });
+  assert.deepEqual(remainingCapacity([plan('a', 3, 1, { limited: true }), broke], 'claude'), {
+    limited: true,
+    payPerUse: 'credits',
+    fraction: null,
+    units: null,
+  });
+  // a plan login with usage left carries Auto chats past spent credits (autoPlanLogin, autoPlan.cjs): it is measured
+  assert.deepEqual(remainingCapacity([plan('a', 80), broke], 'claude'), { limited: false, payPerUse: null, fraction: 0.8, units: 0.8 });
+});
+
+test('a lapsed sign-in: an expired plan login and nothing else that runs a turn', () => {
+  const expired = plan('default', 80, 5, { status: 'expired', active: true });
+  // the reported case: Codex's ChatGPT login expired, MoPilot credits added but not in use
+  assert.equal(signInLapsed([expired, key(false, 'credits')], 'codex'), true);
+  assert.equal(signInLapsed([expired], 'claude'), true);
+  // another plan login signed in, or pay per use it runs on, still carries a turn
+  assert.equal(signInLapsed([expired, plan('b', 10)], 'codex'), false);
+  assert.equal(signInLapsed([expired, key(true, 'credits')], 'codex'), false);
+  // never signed in, or nothing listed: whether it runs is `usable`'s question, not a lapse
+  assert.equal(signInLapsed([plan('a', null, null, { status: 'signedOut' })], 'claude'), false);
+  assert.equal(signInLapsed([], 'codex'), false);
+  assert.equal(signInLapsed(null, 'codex'), false);
+  assert.equal(signInLapsed([expired], 'not-a-harness'), false);
+  // a basic harness reads only its own login
+  const acp = (account: string, status: string) => ({ account, status, limited: false, billing: 'harness' });
+  assert.equal(signInLapsed([null, acp('kimi', 'ok'), acp('gemini', 'expired')] as any, 'acp:gemini'), true);
+  assert.equal(signInLapsed([acp('kimi', 'expired'), acp('gemini', 'ok')], 'acp:gemini'), false);
+  assert.equal(signInLapsed([{ account: 'x', status: 'expired', limited: false }], 'codex'), false, 'no billing: not a plan login');
+  // a signed-in login of no billing that isn't in use runs nothing
+  assert.equal(signInLapsed([expired, { account: 'x', status: 'ok', limited: false }], 'codex'), true);
 });
 
 test('several plan logins together: what each holds by its size, a login out holding none; out only when every one is', () => {

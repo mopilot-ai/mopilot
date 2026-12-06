@@ -14,7 +14,7 @@ registerHooks({
       if (specifier === '../lib/paths' || specifier === '../lib/platform') return next(specifier + '.ts', context);
       if (specifier === '../lib/native')
         return stub(
-          'export const native = { browser: { allowLocalPage: async p => { if (globalThis.__allowFails) throw new Error("main down"); return globalThis.__allowNull ? null : "file://" + p; } }, shell: { reveal: p => (globalThis.__openCalls.push(["reveal", p]), Promise.resolve()), openPath: p => (globalThis.__openCalls.push(["finder", p]), "") } };',
+          'export const native = { browser: { allowLocalPage: async p => { if (globalThis.__allowFails) throw new Error("main down"); return globalThis.__allowNull ? null : globalThis.__needsServer ? { needsServer: true } : "file://" + p; } }, shell: { reveal: p => (globalThis.__openCalls.push(["reveal", p]), Promise.resolve()), openPath: p => (globalThis.__openCalls.push(["finder", p]), "") } };',
         );
       // main's answer as a fake: an absolute path joins nothing, a trailing slash is a folder, a path in __gone is not there
       if (specifier === '../lib/messagePaths')
@@ -72,6 +72,20 @@ test('a page cited at a line is source, a Cmd-click opens the default app, a rem
   );
   assert.equal((calls[0][1] as any).line, 4);
   assert.equal(fileOpenRoute('/a/b.html'), 'browser');
+});
+
+test('a page that needs its dev server opens as source in the file pane and says why, never as a dead page', async () => {
+  calls.length = 0;
+  (globalThis as any).__needsServer = true;
+  try {
+    await openMessagePath('index.html', '/repo');
+  } finally {
+    delete (globalThis as any).__needsServer;
+  }
+  assert.deepEqual(calls, [
+    ['toast', "index.html loads its scripts from a dev server, so it can't open as a page from the disk. Showing its source.", 'info'],
+    ['file', { path: '/repo/index.html', line: 1, endLine: undefined, cwd: '/repo', title: 'index.html' }],
+  ]);
 });
 
 test('a page main refuses opens in the file pane, and one it fails on says why', async () => {

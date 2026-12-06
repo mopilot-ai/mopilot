@@ -2,12 +2,21 @@
 import { readFloors, updateLine, type Floors } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
 import { cancellable, sendChunks } from './upload';
+import type { StartPrefs } from '../../../shared/harnessStart.mjs';
 
 /** A method this Mac does not offer (an older MoPilot); screens show the message and hide the control. */
 export class Unavailable extends Error {}
 
 /** `detail` is the Mac's line under an agent ("Uses your Claude login"), when it sends one. */
-export type Harness = { id: string; label: string; detail?: string | null; unavailable?: boolean };
+/** `state` and `checking`: a machine's word on the agent (ready, signed out, missing; still being checked), absent for this Mac's own list, which holds only what can run. */
+export type Harness = {
+  id: string;
+  label: string;
+  detail?: string | null;
+  unavailable?: boolean;
+  state?: 'ready' | 'signin' | 'missing';
+  checking?: boolean;
+};
 /** `branch` is the branch the project's folder is on, from a Mac that reports it (null when unknown or older). */
 export type Project = { id: string; label: string; branch?: string | null };
 export type Effort = { id: string; label: string };
@@ -146,7 +155,19 @@ export function needs(caps: Capabilities | null, method: string, what: string) {
   if (caps?.methods && !caps.methods.has(method)) throw new Unavailable(updateLine('your computer', `${what} from your phone`));
 }
 
-export async function loadStart(request: Owned): Promise<{ harnesses: Harness[]; projects: Project[]; caps: Capabilities }> {
+/** Where the Mac's prefs start a new chat (harnesses.list `start`), read defensively; null from an older Mac. */
+export function readStartPrefs(v: unknown): StartPrefs | null {
+  const r = rec(v);
+  const saved = str(r?.saved);
+  if (!r || !saved) return null;
+  const machines: Record<string, string> = {};
+  for (const [id, agent] of Object.entries(rec(r.machines) ?? {})) if (str(agent)) machines[id] = agent as string;
+  return { saved, last: str(r.last), followLast: r.followLast !== false, machines };
+}
+
+export async function loadStart(
+  request: Owned,
+): Promise<{ harnesses: Harness[]; projects: Project[]; caps: Capabilities; start: StartPrefs | null }> {
   // a Mac that does not answer machine.hello is treated as unknown, and requests are tried
   const [caps, h, p] = await Promise.all([
     capabilities(request).catch(() => ({ methods: null, ceiling: 'auto-review' })),
@@ -165,7 +186,7 @@ export async function loadStart(request: Owned): Promise<{ harnesses: Harness[];
     const branch = str(r?.branch);
     return id ? [{ id, label: str(r?.name) ?? str(r?.label) ?? id, ...(branch && { branch }) }] : [];
   });
-  return { harnesses, projects, caps };
+  return { harnesses, projects, caps, start: readStartPrefs(rec(h)?.start) };
 }
 
 /** The menus for a new chat on `harness`; a menu the Mac does not return stays empty, and the screen hides it. */

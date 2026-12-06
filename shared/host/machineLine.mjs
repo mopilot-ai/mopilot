@@ -79,19 +79,16 @@ export function shownAgents(agents) {
 }
 
 /**
- * The agents the machine's menu lists: `shownAgents`, plus the agent the chat or the new chat wants when the machine lacks it (the Host reports it `detected:false`, or does not name it at all), so the menu names what the chat cannot run instead of staying silent,
- * then the agents the user runs on this Mac (`own`) that the machine lacks, so the menu offers the same harnesses as This Mac's, each with its fix. A test agent is never added.
- * @template {LineAgent} T @param {readonly T[]} agents @param {{ id: string, label: string } | null | undefined} wanted @param {readonly { id: string, label: string }[]} own @returns {T[]}
+ * The agents the machine's menu lists: `shownAgents`, plus the agent the chat or the new chat wants when the machine lacks it (the Host reports it `detected:false`, or does not name it at all), so the menu names what the chat cannot run instead of staying silent.
+ * No other missing agent is added, not even one the user runs on this Mac: the menu is for picking what runs there, and installing more is Settings > My machines > Install an agent. A test agent is never added.
+ * @template {LineAgent} T @param {readonly T[]} agents @param {{ id: string, label: string } | null | undefined} wanted @returns {T[]}
  */
-export function shownWithWanted(agents, wanted, own) {
+export function shownWithWanted(agents, wanted) {
   const shown = shownAgents(agents);
-  // a machine that has reported no agent yet (an older Host, or one not answered) says nothing about these: the menu waits for it
-  if (!agents.length) return shown;
-  for (const add of [...(wanted ? [wanted] : []), ...own]) {
-    if (TEST_AGENTS.includes(add.id) || shown.some((a) => a.id === add.id)) continue;
-    const reported = agents.find((a) => a.id === add.id);
-    shown.push(/** @type {T} */ (reported ?? { id: add.id, label: add.label, state: 'missing', reason: '' }));
-  }
+  // a machine that has reported no agent yet (an older Host, or one not answered) says nothing about it: the menu waits for it
+  if (!agents.length || !wanted || TEST_AGENTS.includes(wanted.id) || shown.some((a) => a.id === wanted.id)) return shown;
+  const reported = agents.find((a) => a.id === wanted.id);
+  shown.push(/** @type {T} */ (reported ?? { id: wanted.id, label: wanted.label, state: 'missing', reason: '' }));
   return shown;
 }
 

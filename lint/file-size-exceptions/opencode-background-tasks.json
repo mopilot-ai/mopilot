@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "electron/harness/opencode/native/agent.cjs": {
+      "maxLines": 545,
+      "reason": "The native opencode agent owns one server and its sessions; listing and stopping the server's running shells and child sessions reads that same session map and its folder map. Moving the two methods to a separate module would export the agent's private maps and keep two halves that must change together."
+    },
+    "electron/session/controllerSends.cjs": {
+      "maxLines": 512,
+      "reason": "The controller's ACP session intents (send, cancel, and now the background-task read and stop) share the chat lookup and current-source rules; the two new delegates sit next to cancel for that reason."
+    }
+  }
+}

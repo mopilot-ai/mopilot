@@ -37,7 +37,8 @@ export async function world(
   { grant = true, start = true, report }: { grant?: boolean; start?: boolean; report?: (m: string) => void } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'momo-tools-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // a store's last write may still land while the folder goes (ENOTEMPTY on Linux): retry, as rmSync offers for it
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }));
   const registry = new Registry();
   const ran: string[] = [];
   for (const name of ['browser_open', 'shell_run'])

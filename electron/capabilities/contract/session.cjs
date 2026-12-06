@@ -7,6 +7,7 @@
 // the whole prefix (#2579). The name is new at every app start and never saved: the model and the transcripts see it, so a
 // name that outlived the run could be declared by a repository's .mcp.json, which the CLI lets shadow our server of that
 // name, and its tools would match the allow rules. Their handlers close over their own chat, so the name is no key.
+// The one exception is a name a caller keeps itself, for chats that load no outside server (momo/toolServerName.cjs).
 const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 
@@ -65,19 +66,19 @@ class ToolSessions extends EventEmitter {
   /**
    * Starts a session with a fresh server name and token, replacing any session under the same key.
    * `hide(name)`: registry tools this session must not see or call (asked at list and at call time);
-   * null: all of them. `shared`: the name scope whose sessions present one server name (the token stays the session's own).
+   * null: all of them. `name`: a server name the caller keeps across app runs; null: the scope's or a new one. `shared`: the name scope whose sessions present one server name (the token stays the session's own).
    * `tiered`: its harness has no tool search, so its list is the core tools and the groups it loaded (mcp/toolTiers.cjs);
    * a new session (a switch's new segment) starts with none loaded.
    * @param {string} key
    * @param {{ harnessPid?: number | null, chatId?: string | (() => string), segmentId?: string,
-   *           hide?: ((name: string) => boolean) | null, shared?: string | null, tiered?: boolean }} [o]
+   *           hide?: ((name: string) => boolean) | null, shared?: string | null, name?: string | null, tiered?: boolean }} [o]
    * @returns {{ key: string, serverName: string, token: string }}
    */
-  open(key, { harnessPid = null, chatId = key, segmentId = key, hide = null, shared = null, tiered = false } = {}) {
+  open(key, { harnessPid = null, chatId = key, segmentId = key, hide = null, shared = null, name = null, tiered = false } = {}) {
     this.end(key);
     const s = {
       key,
-      serverName: shared ? this.#sharedName(shared) : newServerName(),
+      serverName: name ?? (shared ? this.#sharedName(shared) : newServerName()),
       harnessPid,
       chatId,
       segmentId,
@@ -200,4 +201,4 @@ class ToolSessions extends EventEmitter {
   }
 }
 
-module.exports = { ToolSessions, isSageTool, chatOfOwner, SERVER_NAME, digest };
+module.exports = { ToolSessions, isSageTool, chatOfOwner, newServerName, SERVER_NAME, digest };

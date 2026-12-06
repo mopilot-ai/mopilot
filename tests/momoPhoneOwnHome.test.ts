@@ -1,141 +1,26 @@
-// The phone reads its own home only while no Mac answers: with the Mac answering the Mac's home is read; the moment it is silent (the phone is away from it, or it does not answer) the phone's own home on its Hosts is read, for an account a Mac once allowed; when the Mac answers again the phone's own home is let go. Over real in-process Hosts.
+// The phone prefers its enrolled MoMo home and can discover it directly when no Mac answers. Over real in-process Hosts.
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import { A, world } from './support/momoHomeRealWorld.ts';
+import { A } from './support/momoHomeRealWorld.ts';
 import { waitFor } from './support/waitFor.ts';
-import { act, createElement, createRoot, flush } from './support/phone/component-kit';
+import { act, flush } from './support/phone/component-kit';
 import { homeIs, mount as mountScreen } from './support/phone/momo-screens';
-import { fixtureView } from './support/phone/momo-screens';
+import { crypto, deviceSealed, openPhoneHomeMemory, rig, type Any } from './support/phone/momo-own-home-rig.ts';
 
-// the device's own sealed container is the platform's: here it is an in-memory one
-const deviceSealed = { store: { s: { value: null as string | null } } as Any, crypto: null as Any, newId: () => 'device-token-0001' };
-mock.module('../mobile/src/platform/momoPhoneHome.ts', {
-  namedExports: {
-    openPhoneHomeSealed: async () => ({ store: deviceSealed.store, crypto: deviceSealed.crypto, newId: deviceSealed.newId }),
-  },
+test('a stamped notification opens the enrolled home without reading the selected Mac, and stops when the enrollment vanishes', async (t) => {
+  const r = await rig(t, { accountInvited: true, target: { pairId: 'p-studio', homeId: A.homeId } });
+  r.mac.hello = () => assert.fail('a direct tap must not ask the Mac');
+  await r.show();
+  await waitFor(async () => {
+    await r.out.last.store?.load();
+    return r.out.last.store?.get().view?.view.home.machineName === 'Studio';
+  }, 'the tapped Host');
+  assert.equal(r.mac.viewCalls, 0);
+  r.records.splice(0, r.records.length);
+  await act(async () => r.listeners.forEach((fn) => fn()));
+  assert.equal(r.out.last.store, null);
+  assert.ok(r.out.last.failed);
 });
-const hookPath = '../mobile/src/screens/momoPhone/useMomoHome';
-const memoryPath = '../mobile/src/momoPhone/phoneHome/memory';
-const { useMomoHome, forgetMomoHomeAnswers } = await import(hookPath);
-// a variable path: a test under tests/ never names mobile's screen code literally (tests/phoneTestsNoStaticMobileImport.invariant.test.ts)
-const cachePath = '../mobile/src/screens/momoPhone/HomeCacheProvider';
-const { HomeCacheContext } = await import(cachePath);
-const { openPhoneHomeMemory } = await import(memoryPath);
-
-type Any = any;
-const crypto = {
-  key: async () => new Uint8Array(32).fill(5),
-  randomBytes: (n: number) => new Uint8Array(n).fill(1),
-  seal: (_k: Uint8Array, _n: Uint8Array, plain: Uint8Array, aad: string) =>
-    Uint8Array.from([...new TextEncoder().encode(`${aad}|`), ...plain]),
-  open: (_k: Uint8Array, _n: Uint8Array, box: Uint8Array, aad: string) =>
-    new TextDecoder().decode(box).startsWith(`${aad}|`) ? box.slice(aad.length + 1) : null,
-};
-const sealedStore = () => {
-  const s = { value: null as string | null };
-  return { s, read: async () => s.value, write: async (v: string) => void (s.value = v), clear: async () => void (s.value = null) };
-};
-
-deviceSealed.store = sealedStore();
-deviceSealed.crypto = crypto;
-
-/** A runtime whose Mac says what `mac.hello` says (a throw is a Mac that does not answer) and whose Hosts are the world's real ones. */
-async function rig(
-  t: Any,
-  o: {
-    hosts?: boolean;
-    openFails?: boolean;
-    user?: boolean;
-    device?: boolean;
-    noDirect?: boolean;
-    pair?: string | null;
-    cache?: boolean;
-    silentMs?: number;
-  } = {},
-) {
-  forgetMomoHomeAnswers();
-  const w = await world(t, { second: true });
-  await w.a.home.start(A);
-  const mac = { hello: (): unknown => ({ capabilities: { momo: true, momoHome: true } }), viewCalls: 0, viewFails: false };
-  const hostCalls: string[] = [];
-  const listeners = new Set<() => void>();
-  const records = o.hosts === false ? [] : w.machines.map((m: Any) => ({ machineId: m.id, name: m.name, hostKey: m.hostId }));
-  const direct = {
-    phones: {
-      records: () => records,
-      reachable: () => true,
-      agents: () => null,
-      session: async (id: string) => ({
-        request: async (method: string, params: object = {}) => {
-          hostCalls.push(`${id}:${method}`);
-          return w.asHost(id, method, params);
-        },
-      }),
-    },
-    subscribe: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
-  };
-  const view = structuredClone(fixtureView().view);
-  view.home.machineName = 'From the Mac';
-  const events = new Set<(e: Any) => void>();
-  const runtime: Any = {
-    snapshot: () => ({ user: o.user === false ? null : { id: 'u1' }, selectedPair: o.pair === undefined ? 'p1' : o.pair }),
-    subscribe: () => () => undefined,
-    onEvent: (fn: (e: Any) => void) => (events.add(fn), () => void events.delete(fn)),
-    ...(o.noDirect ? {} : { direct }),
-    request: async (method: string) => {
-      if (method === 'machine.hello') return mac.hello();
-      if (method === 'momo.home.view') {
-        mac.viewCalls++;
-        if (mac.viewFails) throw new Error('view failed');
-        return { view };
-      }
-      throw new Error(`no ${method}`);
-    },
-  };
-  const store = sealedStore();
-  let ids = 0;
-  const open = async () => {
-    if (o.openFails) throw new Error('keychain locked');
-    return { store, crypto, newId: () => `token-${++ids}` };
-  };
-  const out: { last: Any } = { last: null };
-  /** What the phone kept for MoMo's home: a fake home cache the screens save to. */
-  const saved: { at: Any; copy: Any }[] = [];
-  const cache: Any = {
-    load: async () => ({ status: 'none' }),
-    save: async (at: Any, copy: Any) => void saved.push({ at, copy }),
-  };
-  const access = {
-    get: async () => cache,
-    mark: async () => undefined,
-    stamps: async () => ({ view: () => true, stamp: () => true }),
-    forgetScope: async () => undefined,
-  };
-  const Probe = ({ online }: { online: boolean }) => {
-    out.last = useMomoHome(runtime, online, o.device ? undefined : open, o.silentMs ?? 30);
-    return null;
-  };
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const show = async (online = true) => {
-    await act(async () =>
-      root.render(
-        o.cache
-          ? createElement(HomeCacheContext.Provider, { value: access }, createElement(Probe, { online }))
-          : createElement(Probe, { online }),
-      ),
-    );
-    for (let i = 0; i < 6; i++) await flush();
-  };
-  t.after(async () => {
-    await act(async () => root.unmount());
-    host.remove();
-  });
-  const invited = async () => (await openPhoneHomeMemory({ store, crypto, user: 'u1' })).invited.read();
-  const known = async () => (await openPhoneHomeMemory({ store, crypto, user: 'u1' })).known();
-  return { w, mac, out, show, hostCalls, store, invited, runtime, listeners, saved, view, known, events };
-}
 
 test('with the Mac answering the Mac’s home is read, and the account is remembered as allowed', async (t) => {
   const r = await rig(t);
@@ -147,7 +32,69 @@ test('with the Mac answering the Mac’s home is read, and the account is rememb
   assert.equal(r.hostCalls.filter((c) => c.includes('host.momoHomeLook')).length, 0, 'the Hosts are not asked while a Mac answers');
 });
 
-test('with no Mac in reach the phone reads its own home on its Hosts, and the Mac’s again when it answers', async (t) => {
+test('the enrolled MoMo Host is used while the desktop answers and does not switch when the desktop leaves or returns', async (t) => {
+  const r = await rig(t, { enrolledHome: true, silentMs: 5000 });
+  await r.show();
+  await waitFor(async () => {
+    await r.out.last.store?.load();
+    return r.out.last.store?.get().view?.view.home.machineName === 'Studio';
+  }, 'the enrolled home without waiting for desktop silence');
+  const direct = r.out.last.store;
+  await act(async () => {
+    assert.equal(await direct.sendText('Check the calendar'), true);
+  });
+  assert.deepEqual(
+    r.sendCalls.map(({ machineId }) => machineId),
+    ['studio'],
+  );
+  await r.show(false);
+  assert.equal(r.out.last.store, direct);
+  await r.show(true);
+  assert.equal(r.out.last.store, direct);
+  assert.ok(r.hostCalls.includes('studio:host.momoHomeLook'));
+  r.w.down.add('studio');
+  await act(async () => r.listeners.forEach((fn) => fn()));
+  assert.equal(r.out.last.store, direct, 'an unavailable home does not switch to the desktop route');
+});
+
+test('an invited account with a direct enrollment can open MoMo without a desktop selection or a remembered desktop invite', async (t) => {
+  const r = await rig(t, { pair: null, accountInvited: true, silentMs: 5000 });
+  await r.show(false);
+  await waitFor(async () => {
+    await r.out.last.store?.load();
+    return r.out.last.store?.get().view?.view.home.machineName === 'Studio';
+  }, 'the direct home with no desktop selected');
+  assert.equal(r.mac.viewCalls, 0);
+  assert.equal(await r.invited(), false, 'the account invite did not manufacture a desktop hint');
+});
+
+test('a composed home cannot send over its previous transport after the runtime replaces it', async (t) => {
+  const r = await rig(t, { pair: null, accountInvited: true });
+  await r.show(false);
+  await waitFor(async () => {
+    await r.out.last.store?.load();
+    return r.out.last.store?.get().view?.view.home.machineName === 'Studio';
+  }, 'the original direct home');
+  const original = r.out.last.store;
+  r.runtime.direct = { ...r.runtime.direct };
+  await act(async () => void (await original.sendText('This must not go to the old connection')));
+  await flush();
+  assert.deepEqual(r.sendCalls, []);
+});
+
+test('if the direct home’s sealed store cannot open, retry opens the same account’s direct channel', async (t) => {
+  const r = await rig(t, { pair: null, accountInvited: true, openFails: true });
+  await r.show(false);
+  assert.equal(r.out.last.store, null);
+  assert.ok(r.out.last.failed);
+  assert.deepEqual(r.hostCalls, []);
+  r.storage.unavailable = false;
+  await act(async () => r.out.last.retry());
+  await waitFor(() => !!r.out.last.store, 'the direct store after retry');
+  assert.equal(r.mac.viewCalls, 0);
+});
+
+test('with no Mac in reach the phone discovers its own home on its Hosts and keeps it when the Mac returns', async (t) => {
   const r = await rig(t);
   await r.show();
   await waitFor(async () => (await r.invited()) === true, 'the allowed account to be kept');
@@ -163,17 +110,10 @@ test('with no Mac in reach the phone reads its own home on its Hosts, and the Ma
   assert.equal(r.out.last.voice, false);
   assert.equal(r.out.last.failed, null);
   assert.ok(r.hostCalls.some((c) => c === 'studio:host.momoHomeLook'));
-  // the Mac answers again: its home is read, and the phone's own is let go
+  // The unrelated desktop returning does not replace a home found on the phone's own enrollment.
+  const direct = r.out.last.store;
   await r.show(true);
-  await waitFor(async () => {
-    await r.out.last.store?.load();
-    return r.out.last.store?.get().view?.view.home.machineName === 'From the Mac';
-  }, 'the Mac’s home again');
-  // a call that was already out when it was let go may still land: what counts is that none follows
-  await new Promise((res) => setTimeout(res, 50));
-  const before = r.hostCalls.length;
-  await new Promise((res) => setTimeout(res, 50));
-  assert.equal(r.hostCalls.length, before, 'the phone’s own home asks no Host once let go');
+  assert.equal(r.out.last.store, direct);
 });
 
 test('a Mac that is asked and does not answer is silent too', async (t) => {
@@ -221,7 +161,7 @@ test('on the device the sealed container is the platform’s own: what the Mac a
   const r = await rig(t, { device: true });
   await r.show();
   await waitFor(
-    async () => (await openPhoneHomeMemory({ store: deviceSealed.store, crypto, user: 'u1' })).invited.read() === true,
+    async () => (await openPhoneHomeMemory({ store: deviceSealed.store, crypto, user: 'a1' })).invited.read() === true,
     'the allowed account to be kept',
   );
 });
@@ -251,14 +191,14 @@ test('a message typed while the phone reads its own home is kept on the phone, b
   await r.out.last.store.load();
   r.out.last.store.sendText('Remind me to call Dana');
   await waitFor(() => r.saved.some((s: Any) => s.copy.turns.length > 0), 'the message to be kept on the phone');
-  assert.deepEqual(r.saved[r.saved.length - 1]?.at, { user: 'u1', pair: 'phone-home' });
+  assert.deepEqual(r.saved[r.saved.length - 1]?.at, { user: 'a1', pair: 'phone-home' });
 });
 
 test('while a Mac answers, where it says MoMo lives and its lease are learned; an answer that says neither teaches nothing', async (t) => {
   const r = await rig(t);
   await r.show();
   await waitFor(r.known, 'the Mac’s home to be learned');
-  const memory = await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' });
+  const memory = await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' });
   assert.equal(memory.seen.read(), 1);
   // the home's own id is what the Mac's view names (`homeMachineId`), and the machine is the row it marks as the home: a held message is tied to the first, never to an empty one
   assert.deepEqual([memory.memory.read()?.homeId, memory.memory.read()?.machineId], ['studio', 'studio']);
@@ -277,13 +217,13 @@ test('while a Mac answers, where it says MoMo lives and its lease are learned; a
 test('a hello that merely lacks a capability changes nothing the phone kept, and only an explicit revoke takes the hint away, never the held messages', async (t) => {
   const r = await rig(t);
   // a message already held on the phone when the app opens
-  const held = await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' });
+  const held = await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' });
   held.outbox.write([{ turnId: 'turn-cccc-0001', chatId: '', text: 'wait for me', createdAt: 1, delivery: 'not-sent' }]);
   await held.settled();
   await r.show();
   await waitFor(r.known, 'the Mac’s home to be learned');
   const kept = async () => {
-    const m = await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' });
+    const m = await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' });
     return { known: m.known(), invited: m.invited.read(), held: m.outbox.read().map((e: { text: string }) => e.text) };
   };
   // a flag not loaded yet, or a second Mac that does not host MoMo: the account is not said to be revoked
@@ -367,7 +307,7 @@ test('a Mac whose view cannot be read teaches nothing, and a change it tells tea
     ),
   );
   await waitFor(r.known, 'the new home to be learned');
-  const memory = await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' });
+  const memory = await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' });
   assert.deepEqual([memory.seen.read(), memory.memory.read()?.homeId, memory.memory.read()?.machineId], [3, 'home-mini-0001', 'mini']);
   // a home with no marked machine row is still learned, by its id alone
   await act(async () =>
@@ -376,21 +316,30 @@ test('a Mac whose view cannot be read teaches nothing, and a change it tells tea
     ),
   );
   await waitFor(
-    async () => (await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' })).memory.read()?.homeId === 'home-x-0001',
+    async () => (await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' })).memory.read()?.homeId === 'home-x-0001',
     'the unnamed machine to be learned',
   );
-  const bare = (await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' })).memory.read();
+  const bare = (await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' })).memory.read();
   assert.deepEqual([bare?.machineId, bare?.name], [null, '']);
+  const active = r.runtime.snapshot;
+  r.runtime.snapshot = () => ({ ...active(), selectedPair: 'new-desktop' });
+  await act(async () =>
+    r.events.forEach((fn: (e: Any) => void) =>
+      fn({ ev: 'momo.home.changed', view: { home: { homeMachineId: 'retired-pair-home', leaseEpoch: 70 } } }),
+    ),
+  );
+  assert.equal((await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' })).seen.read(), 4);
+  r.runtime.snapshot = active;
   // a change with no view in it, and an event of another kind, teach nothing
   await act(async () => r.events.forEach((fn: (e: Any) => void) => fn({ ev: 'momo.home.changed' })));
   await act(async () => r.events.forEach((fn: (e: Any) => void) => fn({ ev: 'machines.changed' })));
-  assert.equal((await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' })).seen.read(), 4);
+  assert.equal((await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' })).seen.read(), 4);
 });
 
 test('the older MoMos the Mac says the owner kept are learned, and nothing else is: a card that is merely not shown, or a change with no list, teaches nothing', async (t) => {
   const r = await rig(t);
   const card = { id: 'older:studio', code: 'older_home', cause: 'two MoMos', fix: { id: 'use-older:studio', label: 'Use' }, since: null };
-  const kept = async () => (await openPhoneHomeMemory({ store: r.store, crypto, user: 'u1' })).kept.read();
+  const kept = async () => (await openPhoneHomeMemory({ store: r.store, crypto, user: 'a1' })).kept.read();
   r.view.problems = [card];
   await r.show();
   await waitFor(r.known, 'the Mac’s home to be learned');

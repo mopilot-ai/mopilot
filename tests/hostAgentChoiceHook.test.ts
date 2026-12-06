@@ -6,13 +6,13 @@ import { mount } from './support/composer-kit.ts';
 import { mockSource } from './support/stubs.ts';
 
 let pick: any = null;
-let saved = 'claude';
 let draft: string | null = null;
 let machines: any[] = [];
 let prefs: any;
+let saved = 'claude';
 mockSource('src/store/core.ts', { useStore: (sel: (s: unknown) => unknown) => sel({ newChatHarnessPick: draft, prefs }) });
-// where new chats start before a pick: the last used or the saved default (store/chats.ts startingHarness)
-mockSource('src/store/chats.ts', { startingHarness: () => saved });
+// the saved default, read by its one owner (store/chats.ts savedDefaultHarness)
+mockSource('src/store/chats.ts', { savedDefaultHarness: () => saved });
 mockSource('src/store/projects.ts', { newChatHostPick: () => pick });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines, resolved: true }) });
 const { createElement } = await import('react');
@@ -72,7 +72,7 @@ test('a draft-local agent pick reaches remote readiness, while a machine-specifi
   }
 });
 
-test('with nothing picked, the agent the last chat on the machine started on, while it is ready there; prefs without any picks keep the default', async () => {
+test('with nothing picked, the agent the last chat on the machine started on while new chats follow the last used; prefs without any picks keep the default', async () => {
   pick = { id: 'box', name: 'box', path: '/p' };
   machines = [{ id: 'box', name: 'box', agents: [agent('claude', 'ready'), agent('codex', 'ready')] }];
   const m = await mount(createElement(Probe));
@@ -84,6 +84,10 @@ test('with nothing picked, the agent the last chat on the machine started on, wh
     await m.render(createElement(Probe));
     assert.equal(view().want, 'claude');
     prefs = {};
+    await m.render(createElement(Probe));
+    assert.equal(view().want, 'claude');
+    // new chats on the saved default (Settings): the machine's memory does not count
+    prefs = { newChatStart: 'default', hostPicks: { box: { agent: 'codex' } } };
     await m.render(createElement(Probe));
     assert.equal(view().want, 'claude');
   } finally {

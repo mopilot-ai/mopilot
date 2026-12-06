@@ -7,6 +7,7 @@ const { applyInitialConfig } = require('./initialConfig.cjs');
 const { takeAfterPlan } = require('./afterPlan.cjs');
 const { momoLiteralText } = require('../../../shared/momoCommands.mjs');
 const hooks = require('./quirkHooks.cjs');
+const { endLate } = require('./lateWork.cjs');
 
 /**
  * session/prompt for the run, and how it ends. A harness whose session is gone (its quirks' sessionLost: it restarted, or could
@@ -103,6 +104,8 @@ async function sendPrompt(host, key, p, meta = {}) {
   const audioIntent = audio ? host.audioDispatch.begin(key, clientId, p.display, host.now()) : null;
   const receipt = { received: false };
   const run = { turnId, cancelled: false, audio, audioIntent, audioResponse: false, receipt, ...(meta.compact ? { compact: true } : {}) };
+  // the harness's own work since its last prompt ends where this one begins
+  endLate(host, chat);
   chat.prompting = run;
   const user = { id: `u-${clientId}`, clientId, content: Array.isArray(p.display) ? p.display : [] };
   host.items.append(key, { t: 'user', turnId, user, at: host.now() });

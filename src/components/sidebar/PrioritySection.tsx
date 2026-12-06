@@ -1,4 +1,4 @@
-// The activity view's Priority list and the bell's count: the chats that need the person first (main's attention feed), then this window's unread and waiting chats.
+// The activity view's Priority list and its count on the sidebar menu: the chats that need the person first (main's attention feed), then this window's unread and waiting chats.
 import { memo, useMemo, useRef } from 'react';
 import type { AttentionItem, AttentionKind } from '../../../shared/attention.mjs';
 import { heartbeatMessage } from '../../../shared/heartbeatMessage.mjs';
@@ -133,16 +133,16 @@ const PriorityCard = memo(function PriorityCard({ id, item }: { id: string; item
   );
 });
 
-/** The bell's mark: how many chats need the person (the Dock icon's count), else a dot for anything else unread. */
+/** The Activity view menu item's mark: how many chats need the person (the Dock icon's count), else a dot for anything else unread. */
 export function ActivityMark() {
   const count = useAttention().length;
   // MoMo's chats have their own dot on MoMo's row
   const pending = useStore((s) => s.pending.some((p) => !isOwnChat(s.momoChats, s.botChats, p.threadId)));
   const unread = useStore((s) => Object.keys(s.unread).some((id) => s.unread[id] && !isOwnChat(s.momoChats, s.botChats, id)));
-  if (!count) return pending || unread ? <span className="bell-dot" /> : null;
+  if (!count) return pending || unread ? <span className="activity-dot" /> : null;
   const label = count === 1 ? '1 chat needs you' : `${count} chats need you`;
   return (
-    <span className="bell-count" role="img" aria-label={label}>
+    <span className="activity-count" role="img" aria-label={label}>
       {count > 99 ? '99+' : count}
     </span>
   );

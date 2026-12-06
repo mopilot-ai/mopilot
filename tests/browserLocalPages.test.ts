@@ -36,6 +36,48 @@ test('only an existing absolute .html/.htm file is allowed, and only its own add
   assert.equal(isPaneAddress(undefined), false);
 });
 
+test("a page whose scripts come from its dev server's root is refused as needing that server, and its address never loads", () => {
+  const read = (f: string) => fs.readFileSync(f, 'utf8');
+  const entry = path.join(dir, 'entry.html');
+  // a Vite entry, as this repository's own index.html is: /src/launch.ts is the server's root, the disk's root as a file
+  fs.writeFileSync(entry, '<div id="root">Opening…</div>\n<script type="module" src="/src/launch.ts"></script>');
+  assert.deepEqual(allowLocalPage(entry, isFile, read), { needsServer: true });
+  assert.equal(isPaneAddress(pathToFileURL(entry).href), false);
+  // a relative or file: <base> leaves root paths on the disk
+  for (const base of ['./', 'file:///x/']) {
+    const f = path.join(dir, 'disk-base.html');
+    fs.writeFileSync(f, `<base href="${base}"><script type="module" src="/src/main.ts"></script>`);
+    assert.deepEqual(allowLocalPage(f, isFile, read), { needsServer: true }, base);
+  }
+  for (const [name, html] of [
+    ['rel.html', '<script src="./app.js"></script><script src="app.js"></script>'],
+    ['cdn.html', '<script src="//cdn.test/x.js"></script><script src="https://unpkg.test/y.js"></script>'],
+    ['inline.html', '<script>document.body.textContent = "/x"</script><link rel="stylesheet" href="/s.css">'],
+    ['based.html', '<base href="http://localhost:5173/"><script type="module" src="/src/main.ts"></script>'],
+  ]) {
+    const f = path.join(dir, name);
+    fs.writeFileSync(f, html);
+    assert.equal(allowLocalPage(f, isFile, read), pathToFileURL(f).href, name);
+  }
+  // a read that fails says nothing about the page: it loads as before
+  const failing = path.join(dir, 'unread.html');
+  fs.writeFileSync(failing, '<p>x</p>');
+  assert.equal(
+    allowLocalPage(failing, isFile, () => {
+      throw new Error('EACCES');
+    }),
+    pathToFileURL(failing).href,
+  );
+});
+
+test("the IPC refuses this repository's own index.html (the app's shell, which never starts from file:)", () => {
+  const handlers = new Map<string, (...a: any[]) => unknown>();
+  register({ handle: (c: string, f: (...a: any[]) => unknown) => handlers.set(c, f) } as any, { data: {}, broadcastAll() {} } as any);
+  const shell = path.resolve(import.meta.dirname, '..', 'index.html');
+  assert.deepEqual(handlers.get('browser:allowLocalPage')!({}, shell), { needsServer: true });
+  assert.equal(isPaneAddress(pathToFileURL(shell).href), false);
+});
+
 test('the IPC answers the address; a tab loads it, and any other file: address is still refused', () => {
   const handlers = new Map<string, (...a: any[]) => unknown>();
   register({ handle: (c: string, f: (...a: any[]) => unknown) => handlers.set(c, f) } as any, { data: {}, broadcastAll() {} } as any);

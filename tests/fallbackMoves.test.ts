@@ -147,6 +147,23 @@ test('the account pool moves a used-up login first', async () => {
   assert.equal(t.started.length, 1);
 });
 
+test('the fallback order takes over when Claude ruled out account failover despite pooled capacity', async () => {
+  const t = await chain({ kind: 'claude', steps: [step('codex')] });
+  t.world.exhausted = false;
+  t.world.resume = false;
+  await t.send();
+  t.c.onLimit(CHAT, { noAccountFallback: true });
+  await t.end({ signal: 'rate_limit', message: "You've hit your weekly limit" });
+  assert.equal(t.kind(), 'codex');
+  assert.deepEqual(
+    t.started.map(({ harness, text }) => [harness, text]),
+    [
+      ['claude', 'work'],
+      ['codex', 'Continue'],
+    ],
+  );
+});
+
 test('a step can be another login of the same harness, put back if it does not take the message', async () => {
   const accounts = { codex: ['main', 'work', 'spare'] };
   const t = await chain({ accounts, steps: [step('codex', 'work'), step('codex', 'spare')] });

@@ -28,6 +28,12 @@ test('usage IPC returns structured output from an unpersisted usage-only query a
 });
 
 // main's turn code hears what a login has left and when the CLI measured it, through the harness's turn API
+test('reset-card IPC refuses a login the harness does not know without a request', async () => {
+  const t = load();
+  assert.match((await t.call('claude:resetCredits', 'missing')).error, /subscription/);
+  await assert.rejects(t.call('claude:consumeResetCredit', 'missing', { program: 'juniper_tide' }), /subscription/);
+});
+
 test("a login's own read tells the turn API what is left and when the CLI measured it", async () => {
   const t = load();
   const bin = fakeBin('usage-ipc/claude');

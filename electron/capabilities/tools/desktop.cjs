@@ -30,7 +30,7 @@ const { guarded, mayAct } = require('../contract/actionGuard.cjs');
 // with @this: desktopAccess (grants, clipboard) <- desktopGate (screen, consent, lock, gate) <- desktopActions (input)
 // <- desktopCapture (screenshots, batches) <- desktopTeach (teach mode, full control). The specs are desktopSpecs.cjs and the helpers desktopUtil.cjs.
 /** @typedef {{ readText(): string, writeText(text: string): void }} Clipboard */
-/** @typedef {{ hide(chatId?: string | null): boolean | Promise<boolean>, show(focus: boolean): void, attend?(): boolean }} DesktopHost */
+/** @typedef {{ hide(chatId?: string | null): boolean | Promise<boolean>, show(focus: boolean): void, attend?(): boolean, avoid?(points: { x: number, y: number }[]): boolean }} DesktopHost */
 /** @typedef {{ board: Clipboard, chats: Set<string>, via: 'text' | 'helper', text: string, written: string | null }} Clip */
 
 // Calls that only look: run again after a grant they repeat no input (the rule computer_screenshot follows).

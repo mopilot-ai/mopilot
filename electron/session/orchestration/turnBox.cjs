@@ -76,6 +76,8 @@ function updateTaskList(orch, chatId, a) {
   }
   // any update is the agent's plan for the user's latest message again: it is no longer stale
   journal.change((d) => (d.plans[chatId] = { turn: orch.turnOf(chatId), items, at: orch.o.now() }));
+  // the calls counted towards a reminder start again after this one (listReminder.cjs)
+  orch.listReminder?.kept(chatId);
   const now = items.find((s) => s.status === 'in_progress');
   return {
     steps: items.length,
@@ -192,6 +194,8 @@ function wrapUp(orch, chatId, a) {
     const last = open.length === 1 && open[0].status === 'in_progress' ? plan.items.indexOf(open[0]) : -1;
     if (last >= 0) d.plans[chatId].items[last].status = 'completed';
   });
+  // a turn that is closing is not reminded of its list
+  orch.listReminder?.kept(chatId);
   const shown = boxed({ ask, actions });
   // the box ends the turn (the registry passes endsTurn on to the harness, and the text says it to any harness)
   return {

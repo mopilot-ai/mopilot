@@ -12,7 +12,7 @@ function setup(o: { kinds?: Record<string, string>; acp?: any; config?: any } = 
   const probe = {
     models: [
       { value: 'opus', displayName: 'Opus', resolvedModel: 'claude-opus-5-5', supportedEffortLevels: ['low', 'high'] },
-      { value: 'haiku', displayName: 'Haiku', supportedEffortLevels: [] },
+      { value: 'haiku', displayName: '', supportedEffortLevels: [] },
       { value: 'claude-opus-4-8', displayName: 'Opus 4.8', supportedEffortLevels: ['low'] },
     ],
   };
@@ -25,7 +25,7 @@ function setup(o: { kinds?: Record<string, string>; acp?: any; config?: any } = 
     codex: {
       modelList: async () => ({
         data: [
-          { model: 'gpt-5', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },
+          { model: 'gpt-5', displayName: 'GPT-5', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] },
           { model: 'gpt-bare' },
           { model: 'secret', hidden: true },
         ],
@@ -36,29 +36,31 @@ function setup(o: { kinds?: Record<string, string>; acp?: any; config?: any } = 
   return { settings: createSessionSettings({ live, prefs: () => ({}) }), configs };
 }
 
-const select = (category: string, values: string[]) => ({
+const select = (category: string, values: (string | { value: string; name?: string })[]) => ({
   id: category,
   category,
   type: 'select',
-  currentValue: values[0],
-  options: values.map((value) => ({ value })),
+  currentValue: typeof values[0] === 'string' ? values[0] : values[0].value,
+  options: values.map((v) => (typeof v === 'string' ? { value: v } : v)),
 });
 
 test('catalogOf lists the models Auto can choose between, with each one’s effort levels', async () => {
-  const s = setup({ acp: { configOptions: [select('model', ['k2', 'k3']), select('thought_level', ['low', 'deep'])] } });
+  const s = setup({
+    acp: { configOptions: [select('model', [{ value: 'k2', name: 'Kimi K2' }, 'k3']), select('thought_level', ['low', 'deep'])] },
+  });
   assert.deepEqual(await s.settings.catalogOf('cx'), [
-    { id: 'gpt-5', efforts: ['low', 'high'] },
+    { id: 'gpt-5', label: 'GPT-5', efforts: ['low', 'high'] },
     { id: 'gpt-bare', efforts: [] },
   ]);
   // Claude: aliases with the model each resolves to; pinned versions under More versions are left out
   const claude = [
-    { id: 'opus', efforts: ['low', 'high'], resolved: 'claude-opus-5-5' },
+    { id: 'opus', label: 'Opus', efforts: ['low', 'high'], resolved: 'claude-opus-5-5' },
     { id: 'haiku', efforts: [] },
   ];
   assert.deepEqual(await s.settings.catalogOf('cl'), claude);
   assert.deepEqual(await s.settings.catalogOf('cx', 'claude'), claude);
   assert.deepEqual(await s.settings.catalogOf('ap'), [
-    { id: 'k2', efforts: ['low', 'deep'] },
+    { id: 'k2', label: 'Kimi K2', efforts: ['low', 'deep'] },
     { id: 'k3', efforts: ['low', 'deep'] },
   ]);
   // an agent the chat is not running lists nothing yet; one without a model option lists nothing; no levels, no efforts

@@ -48,6 +48,7 @@ export const EMPTY_SESSION: SessionState = Object.freeze({
   routineOffer: null,
   tasks: [],
   backgroundWork: null,
+  lateWork: null,
   ultracode: null,
   remoteControl: null,
   runningElsewhere: false,

@@ -157,3 +157,13 @@ test("main's count of a chat's adapter work keeps the row working in a window th
   assert.equal(B.runningTaskCount('c', s, [task('a', { status: 'completed' })]), 3);
   B.setAdapterTaskSourceResolver((id) => id);
 });
+
+test("an ACP harness working after its prompt answered (opencode's woken session) keeps the row working", () => {
+  const lateWork = { source: { kind: 'acp', key: 'acp:opencode:s1' }, turnId: 'late-1' };
+  assert.equal(state({ session: live({ turn: 'idle', lateWork }) }), 'working');
+  assert.equal(
+    state({ session: live({ turn: 'idle', lateWork, approvals: [{ id: 'p', method: 'acp/permission', params: {} }] }) }),
+    'approval',
+  );
+  assert.equal(state({ session: live({ turn: 'idle', lateWork: null }), unread: true }), 'unread', 'its end leaves the result as before');
+});

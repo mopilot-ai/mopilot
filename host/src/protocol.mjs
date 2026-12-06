@@ -193,7 +193,7 @@ export function createProtocol(options) {
       const turn = turns.get(e.turnId);
       const chatId = typeof e.key === 'string' ? e.key : turn?.key;
       if (e.kind === 'turnStart' && chatId) options.momo?.turnStarted?.(chatId, e);
-      if (e.kind === 'turnEnd' && chatId) options.momo?.turnEnded(chatId, e);
+      if (e.kind === 'turnEnd' && chatId && !e.late) options.momo?.turnEnded(chatId, e);
       if (turn?.retired && e.kind !== 'turnEnd') return;
       // a card opens or closes in the approval engine first: it adds the time and reason, and leaves out a close it recorded itself (null)
       if (chatId && WIRE_KINDS.has(e.kind)) record(chatId, approvals.seen(chatId, e));

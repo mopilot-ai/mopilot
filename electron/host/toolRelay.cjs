@@ -192,7 +192,7 @@ function createToolRelay({ host, registry, include = () => true, owns = () => fa
 }
 
 /**
- * The tools of this app a harness running on a Host may be told about: the browser's page tools (the Host runs a browser for them; this Mac's stores/files/preview processes are excluded) and the desktop's (a Host with its own desktop serves it, G8 #3903; hostToolsFor holds them back from one that has none). Everything else of this Mac's (the user's Chrome, the older computer_* tools, the app's own tools) is not announced.
+ * The tools of this app a harness running on a Host may be told about: the browser's page tools (the Host runs a browser for them; this Mac's stores/files/preview processes are excluded) and the desktop's (a Host with its own desktop serves it, G8 #3903; hostToolsFor holds them back from one that has none). Everything else of this Mac's (the user's Chrome, the older computer_* tools, the app's own tools) is not announced by this family; electron/app/hostCapabilityRelay.cjs adds this_mac_control and the PR monitor's two.
  * @param {{ name: string }} tool
  */
 const hostToolFamily = (tool) => /^(browser|desktop)_/.test(tool.name) && !localBrowserData(tool.name);

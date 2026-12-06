@@ -62,7 +62,7 @@ function fromLegacySegment(s) {
  *             computerGrants: unknown[], navigationBookmarks: unknown[], forkOf: string | null, controllerPlan: object | null, activeAt: number | null,
  *             momo: string | null, routineId: string | null, topicId: string | null, authored: Record<string, object> | null, momoModel: string | null,
  *             momoEffort: string | null, initialTitle: string | null, rewoundAt: number | null, bot: string | null, botRole: string | null,
- *             botItem: number | null, botApart: boolean | null, fallback: object | null, nativeSideFork?: string }}
+ *             botItem: number | null, botApart: boolean | null, fallback: object | null, autoRoutes: Record<string, object> | null, nativeSideFork?: string }}
  */
 function emptyMeta() {
   return {
@@ -109,6 +109,8 @@ function emptyMeta() {
     authored: null,
     /** where the chat's fallback order moved it, and why (electron/session/fallbackMoves.cjs): main sets it, windows show it */
     fallback: null,
+    /** what Auto picked for each routed turn (harness, model, effort), by turn identity (electron/autoRoute/service.cjs) */
+    autoRoutes: null,
   };
 }
 

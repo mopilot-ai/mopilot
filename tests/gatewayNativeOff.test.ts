@@ -357,11 +357,11 @@ test('a warm new-chat process is taken only with the managed set it started with
   assert.equal(claudePrewarm({ adapter: { settings: () => st }, api }).key({ cwd: '/w' }), before);
   let sig = '[]';
   const params = { cwd: '/w' };
-  const codex = codexPrewarm({ adapter: { provider: () => null, tools: { managedSig: () => sig } } });
+  const codex = codexPrewarm({ adapter: { threadProvider: () => null, tools: { managedSig: () => sig } } });
   const k = codex.key({ params });
   sig = '["gh"]';
   assert.notEqual(codex.key({ params }), k, 'a thread warmed before the server was managed starts with its own copy on');
-  assert.equal(codexPrewarm({ adapter: { provider: () => null, tools: null } }).key({ params }), JSON.stringify([params, null]));
+  assert.equal(codexPrewarm({ adapter: { threadProvider: () => null, tools: null } }).key({ params }), JSON.stringify([params, null]));
 });
 
 test('Claude Code’s handoff note runs with the gateway’s servers denied too; a MoMo chat’s is confined instead', async () => {

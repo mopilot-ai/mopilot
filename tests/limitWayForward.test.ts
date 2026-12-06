@@ -286,6 +286,22 @@ test('switching enabled suppresses the extra toast only when another first-tier 
   assert.equal(callsOf('session.patch').length, 0);
 });
 
+test('a Global Auto chat has no extra toast with switching off, since main switches it; Harness Auto keeps the toast', () => {
+  set({
+    prefs: { ...st().prefs, autoContinueOnLimit: false, autoSwitchHarnessOnLimit: false },
+    chatConfig: { g: { autoRoute: 'global' }, h: { autoRoute: 'harness' } } as any,
+    runtime: { g: { turns: [{ id: 't', items: [] }] }, h: { turns: [{ id: 't', items: [] }] } } as any,
+    claude: { status: { state: 'ready' } as any, models: [{ id: 'son', label: 'Sonnet', isDefault: true }] as any },
+    toasts: [],
+  });
+  S.suggestOtherHarness('g', 'codex');
+  S.suggestOtherHarness('g', 'codex');
+  assert.equal(st().toasts.length, 0);
+  assert.match(st().runtime.g.turns[0].items[0].text, /Switch harness to continue/, 'the note keeps its manual way');
+  S.suggestOtherHarness('h', 'codex');
+  assert.equal(st().toasts.length, 1, 'Harness Auto follows the preference');
+});
+
 test('with it on, a limit main does not continue still has its toast: a pause, or no first-tier harness to go on with', () => {
   set({
     prefs: { ...st().prefs, autoContinueOnLimit: false, autoSwitchHarnessOnLimit: true },

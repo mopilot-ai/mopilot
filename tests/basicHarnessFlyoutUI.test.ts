@@ -146,19 +146,23 @@ test('a harness whose plan MoPilot reads says what is left on its row and in its
   });
   const m = await mount(createElement(ModelPicker, { threadId: null }));
   await openHarnesses();
-  assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, '62% left · Model 1');
+  // only what is left with its window name, as on the Codex and Claude Code rows (every limit and its reset in the
+  // tooltip): the model it starts on is checked in its flyout
+  const line = row('Opencode').querySelector('[data-account="acp:opencode"]')!;
+  assert.equal(line.textContent, '62% left (5h)');
+  assert.equal(line.getAttribute('title'), '5-hour limit: 62% left');
   // a failed first read has no figure: the row names the model as before
   assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, OWN_DEFAULT);
   await mouse(row('Opencode'), 'mousemove');
   const status = flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-status')!;
-  assert.equal(status.textContent, '62% left');
+  assert.equal(status.textContent, '62% left (5h)');
   assert.equal(flyout('Opencode')!.querySelector('[data-account="acp:opencode"] .acct-email')!.textContent, 'Opencode Starter');
   assert.ok(!status.className.includes('warn'));
   await mouse(row('Kimi'), 'mousemove');
   const kimi = flyout('Kimi')!.querySelector('[data-account="acp:kimi"] .acct-status')!;
   assert.equal(kimi.textContent, 'Kimi Code refused the usage request (401)');
   assert.ok(kimi.className.includes('warn'));
-  // a plan read with no model to name is the figure alone
+  // a plan read with no model to name is the figure with its window name
   store.set({
     basicUsage: {
       readable: ['kimi'],
@@ -166,7 +170,17 @@ test('a harness whose plan MoPilot reads says what is left on its row and in its
     },
   });
   await flush();
-  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, '90% left');
+  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, '90% left (weekly)');
+  // a grouped window (Antigravity) names both the model group and its window in the picker row
+  store.set({
+    basicUsage: {
+      readable: ['kimi'],
+      usage: { kimi: at({ fetchState: 'success', windows: [{ label: 'Gemini models · Weekly', usedPercent: 62, resetsAt: null }] }) },
+    },
+  });
+  await flush();
+  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.textContent, '38% left (Gemini models · weekly)');
+  assert.equal(row('Kimi').querySelector('[data-account="acp:kimi"]')!.getAttribute('title'), 'Gemini models · Weekly limit: 38% left');
   store.set({ basicUsage: { readable: [], usage: {} } });
   await m.unmount();
 });
@@ -251,10 +265,11 @@ test('in a chat on another harness: its models are listed, the one picked goes w
   await mouse(row('Opencode'), 'mousemove');
   const fly = flyout('Opencode')!;
   assert.match(fly.textContent!, /Starter/);
-  // its models as Codex and Claude Code list theirs, without Auto, and none is this chat's choice yet
+  // its models as Codex and Claude Code list theirs, led by its Auto (no Automatic: that is the chat's own harness's), and
+  // none is this chat's choice yet
   assert.deepEqual(
     [...fly.querySelectorAll('[role=menuitemradio] .menu-title')].map((x) => x.textContent),
-    ['Model 0', 'Model 1', 'Model 2', 'Model 3'],
+    ['Auto model', 'Model 0', 'Model 1', 'Model 2', 'Model 3'],
   );
   assert.ok([...fly.querySelectorAll('[role=menuitemradio]')].every((x) => x.getAttribute('aria-checked') === 'false'));
   assert.match(fly.textContent!, /Switches this chat to Opencode on the model picked/);
@@ -291,6 +306,28 @@ test('in a chat on another harness: its models are listed, the one picked goes w
   await m.unmount();
 });
 
+test('in a chat on another harness: its Auto confirms the switch first, then turns Auto on there', async () => {
+  store.set({ basicHarnesses: BASICS, harnessOf: { c: 'codex' }, chatConfig: { c: { autoRoute: null } }, sessions: {} });
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  await click(radio('Auto model'));
+  assert.equal($('#bs-confirm').textContent, 'switch to acp:opencode');
+  assert.equal(store.get().chatConfig.c.autoRoute, null, 'nothing changes before the switch is confirmed');
+  await click($('#bs-confirm'));
+  await flush();
+  const ps = sessionOf('c').pendingSwitch;
+  assert.equal(ps.harness, 'acp:opencode');
+  assert.equal(ps.config, undefined, 'no model goes with it');
+  assert.equal(ps.modelLabel, 'Auto model', 'the switch chip names Auto');
+  assert.equal(store.get().chatConfig.c.autoRoute, 'harness');
+  // its Auto is the one check now, on the harness the next message runs on
+  await openHarnesses();
+  await mouse(row('Opencode'), 'mousemove');
+  assert.equal(radio('Auto model').getAttribute('aria-checked'), 'true');
+  await m.unmount();
+});
+
 test('the chat on the harness, waiting on a switch away: its models are its own, a pick applies to it and cancels the switch', async () => {
   const live = CATALOG.configOptions.map((o) => (o.id === 'model' ? { ...o, currentValue: 'p/m2' } : o));
   store.set({
@@ -309,9 +346,15 @@ test('the chat on the harness, waiting on a switch away: its models are its own,
   await openHarnesses();
   assert.equal(row('Opencode').querySelector('[data-account="acp:opencode"]')!.textContent, 'Model 2');
   await mouse(row('Opencode'), 'mousemove');
-  // in Auto the agent's value is a turn's pick: Auto is the checked row
+  // Auto runs where the next message goes (the switch's target), so it is checked there, not here: here the agent's
+  // own value is
+  assert.equal(radio('Auto model').getAttribute('aria-checked'), 'false');
+  assert.equal(radio('Model 2').getAttribute('aria-checked'), 'true');
+  await mouse(row('Claude Code'), 'mousemove');
+  await flush();
   assert.equal(radio('Auto model').getAttribute('aria-checked'), 'true');
-  assert.equal(radio('Model 2').getAttribute('aria-checked'), 'false');
+  await mouse(row('Opencode'), 'mousemove');
+  await flush();
   assert.match(flyout('Opencode')!.textContent!, /Applies from the next message/);
   await click(radio('Model 0'));
   await flush();

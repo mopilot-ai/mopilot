@@ -162,13 +162,16 @@ export function useMomoHomeStore(runtime: MobileRuntime, scope: string, enabled:
     const { user, selectedPair } = runtime.snapshot();
     // the phone's own home keeps its messages where the Mac's do (the same row), so a message typed while no Mac answers goes when one does
     const at = user && (selectedPair || via) ? { user: user.id, pair: selectedPair ?? 'phone-home' } : null;
-    const current = via ? () => scope : () => JSON.stringify([runtime.snapshot().user?.id, runtime.snapshot().selectedPair]);
+    const current = () => {
+      const snap = runtime.snapshot();
+      return JSON.stringify([snap.user?.id, via ? 'phone-home' : snap.selectedPair]);
+    };
     const request = (method: string, params: Record<string, unknown>) =>
-      via
-        ? via.request(method, params)
-        : current() === scope
-          ? runtime.request(method, params)
-          : Promise.reject(new Error(say('openedElsewhere')));
+      current() === scope
+        ? via
+          ? via.request(method, params)
+          : runtime.request(method, params)
+        : Promise.reject(new Error(say('openedElsewhere')));
     return createMomoStore(
       createRuntimeTransport({
         request,
@@ -192,17 +195,21 @@ export function useMomoHome(
   online: boolean,
   phoneOpen?: Parameters<typeof usePhoneHome>[2],
   phoneSilentMs?: number,
+  accountInvited: boolean | null = null,
+  target?: import('../../push/route').DirectMomoPush,
 ) {
-  const access = useMomoHomeAccess(runtime, online);
-  // no Mac answers: the phone's own home, on its own Hosts, takes the Mac's place until one does
+  const access = useMomoHomeAccess(runtime, online && !target);
+  // A directly enrolled home does not switch transport when another Mac becomes reachable.
   const phone = usePhoneHome(
     runtime,
     { answered: access.answered, revoked: access.revoked, silent: access.silent },
     phoneOpen,
     phoneSilentMs,
+    accountInvited,
+    target,
   );
   const own = phone.channel !== null;
-  const store = useMomoHomeStore(runtime, own ? phone.scope : access.scope, own || access.allowed, phone.channel);
+  const store = useMomoHomeStore(runtime, own ? phone.scope : access.scope, own || (!target && access.allowed), phone.channel);
   const copy = useContext(HomeCacheContext);
   // a change the home told while the phone could not hear (the connection was away, the app was behind) is found by reading again when it is back
   const wasOnline = useRef(online);
@@ -214,8 +221,11 @@ export function useMomoHome(
   // a computer that said it is not a MoMo home keeps nothing here: what was kept for it (it was one before) is forgotten; one that did not answer keeps its copy
   useEffect(() => {
     const [user, pair] = JSON.parse(access.scope) as [string | undefined, string | undefined];
-    if (access.denied && user && pair) void copy?.forgetScope({ user, pair });
-  }, [access.denied, access.scope, copy]);
+    if (!target && access.denied && user && pair) void copy?.forgetScope({ user, pair });
+  }, [access.denied, access.scope, copy, target]);
+  if (phone.opening) return { settled: false, voice: false, store: null, failed: null, retry: access.retry };
+  if (phone.storageFailed) return { settled: true, voice: false, store: null, failed: say('couldNotKeep'), retry: phone.retry };
   if (own) return { settled: true, voice: false, store, failed: null, retry: access.retry };
+  if (target) return { settled: true, voice: false, store: null, failed: say('momoIsnTReachable'), retry: phone.retry };
   return { settled: access.settled, voice: access.voice, store: access.allowed ? store : null, failed: access.failed, retry: access.retry };
 }

@@ -20,6 +20,8 @@ export type MachineAgent = {
   /** ready only with the key or lease this Mac lends with each message, so it runs only while this Mac is online */
   lent?: boolean;
   unsure?: boolean;
+  /** signed out as far as its Host knows yet, but still being checked: a new chat may yet start on it */
+  checking?: boolean;
   models?: MachineModel[];
   /** the machine's Host takes Plan for this agent (`chat.permit plan`); an older Host does not say it */
   planMode?: boolean;
@@ -196,6 +198,7 @@ export function parseMachineList(v: unknown): HostMachineList | null {
                 reason: typeof a.reason === 'string' ? a.reason : '',
                 ...(a.lent === true ? { lent: true } : {}),
                 ...(a.unsure === true ? { unsure: true } : {}),
+                ...(a.checking === true ? { checking: true } : {}),
                 ...(Array.isArray(a.models) ? { models: machineModels(a.models) } : {}),
                 ...(a.planMode === true ? { planMode: true } : {}),
                 ...(permissions.length ? { permissions } : {}),

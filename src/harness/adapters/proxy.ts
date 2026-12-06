@@ -49,6 +49,10 @@ export const chatProxy = {
   stopClaude: (chatId: string, turnId?: string) => native.session.claudeStop(chatId, turnId),
   /** Stop on an ACP chat: session/cancel. */
   stopAcp: (key: string, turnId?: string) => native.session.acpCancel(key, turnId),
+  /** A chat's background work when its harness lists it (opencode's own server), or null for one with no list. */
+  acpTasks: (key: string) => native.session.acpTasks(key),
+  /** Stop one of that chat's background tasks: a running shell, or a sub-agent's session. */
+  acpStopTask: (key: string, kind: 'shell' | 'agent', id: string) => native.session.acpStopTask(key, kind, id),
   /** A goal button on a Claude chat; Codex's goal runs through its own app-server request. */
   claudeGoal: (chatId: string, action: GoalAction, human = false) => native.session.claudeGoal(chatId, action, human),
   /** A goal button or /goal subcommand on an ACP chat managed by MoPilot (electron/harness/acp/goals.cjs). */

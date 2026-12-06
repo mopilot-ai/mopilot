@@ -130,7 +130,7 @@ test('A: tracing a chat that opens names the thread arriving as the state that c
   const why = Object.keys(perf.report().why.Thread ?? {});
   assert.ok(why.includes('first render'), why.join(' | '));
   assert.ok(
-    why.some((cause) => /^state \d+ null→\{rev,session,items,shape\}$/.test(cause)),
+    why.some((cause) => /^state \d+ null→\{owner,value,link\}$/.test(cause)),
     why.join(' | '),
   );
   await act(async () => root.unmount());

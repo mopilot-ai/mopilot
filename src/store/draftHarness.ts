@@ -2,6 +2,7 @@
 import type { HarnessKind } from '../harness/adapter';
 import type { AppState } from './state';
 import { ownTable } from '../../shared/ownTable.mjs';
+import { wantedKind } from '../../shared/harnessStart.mjs';
 
 type Draft = Pick<AppState, 'newChatHarnessPick' | 'newChatHarnessRevision'>;
 
@@ -10,7 +11,7 @@ type Draft = Pick<AppState, 'newChatHarnessPick' | 'newChatHarnessRevision'>;
  * (prefs.newChatStart 'last', src/session/newChatStart.ts), else `saved`, the saved default (store/chats.ts reads it).
  */
 export const startingKind = (s: Pick<AppState, 'prefs'>, saved: HarnessKind): HarnessKind =>
-  (s.prefs.newChatStart !== 'default' && s.prefs.lastHarness) || saved;
+  wantedKind({ last: s.prefs.lastHarness, followLast: s.prefs.newChatStart !== 'default', saved }) as HarnessKind;
 
 type Prefs = AppState['prefs'];
 /** Where Codex and Claude Code keep the model and effort their new chats start with (a basic harness keeps its own). */

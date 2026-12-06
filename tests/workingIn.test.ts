@@ -165,3 +165,58 @@ test('workingInOf: vendor path — the app a program bound, later steps without 
     ['start', 'end'],
   );
 });
+
+const mcp = (tool: string, args: object, text: string, extra: any[] = []) => ({
+  ...sage(tool, args, 'completed', text, extra),
+  server: 'sage',
+});
+const dyn = (tool: string, args: object, text: string) => ({
+  type: 'dynamicToolCall',
+  tool,
+  arguments: args,
+  status: 'completed',
+  contentItems: [{ type: 'inputText', text }],
+});
+
+test('MoPilot desktop call failures survive Codex, Claude Code and ACP result shapes', () => {
+  const refused = '\nnot sent\n{"action":"left_click","effect":"refused","route":"global"}';
+  const codex = mcp('desktop_left_click', {}, refused);
+  const claude = { ...mcp('left_click', {}, refused), server: 'mopilot_computer', status: 'failed' };
+  const acp = { ...mcp('sage_0123456789ab_desktop_left_click', {}, 'missing target'), status: 'failed' };
+  const wrapped = {
+    ...mcp('desktop_more_tools', { call: 'desktop_left_click', arguments: {} }, refused),
+    result: { ...codex.result, isError: true },
+  };
+  for (const item of [{ ...codex, result: { ...codex.result, isError: true } }, claude, wrapped, { ...codex, status: 'declined' }]) {
+    const step = controlStep(item)!;
+    assert.deepEqual([step.failure, step.doing, step.done], ['refused', 'Action refused', 'Action refused']);
+  }
+  assert.equal(controlStep(acp)!.done, 'Action failed');
+  const success = mcp('desktop_left_click', {}, '{"action":"left_click","effect":"confirmed","app":"Notes"}');
+  assert.equal(controlStep(success)!.done, 'Clicked in Notes');
+  assert.equal(controlStep(success)!.failure, undefined);
+});
+
+test('desktop batches that stop early do not narrate every planned action as performed', () => {
+  const args = { app: 'Notes', actions: [{ action: 'click' }, { action: 'type' }] };
+  const summary = JSON.stringify({ completed: 0, of: 2, stoppedAt: 0, results: [{ action: 'click', effect: 'refused' }] }, null, 1);
+  const extra = [{ type: 'text', text: 'No screenshot after the batch' }];
+  for (const item of [
+    mcp('desktop_batch', args, summary, extra),
+    mcp('desktop_app_batch', args, summary),
+    { ...mcp('computer_batch', args, summary), server: 'mopilot_computer' },
+    dyn('desktop_batch', args, summary),
+  ]) {
+    assert.equal(controlStep(item)?.failure, 'failed');
+    assert.equal(controlStep(item)?.done, 'Batch stopped early');
+  }
+  for (const text of [
+    'invalid JSON',
+    '{"completed":2,"of":2,"results":[]}',
+    '{"stoppedAt":"0"}',
+    '{"stoppedAt":-1}',
+    '{"stoppedAt":1.5}',
+  ]) {
+    assert.equal(controlStep(mcp('desktop_batch', args, text))?.failure, undefined);
+  }
+});

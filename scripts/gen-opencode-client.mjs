@@ -34,6 +34,8 @@ export const WANTED = {
   'session.messages': ['get', '/api/session/{sessionID}/message'],
   'session.diff': ['get', '/api/session/{sessionID}/diff'],
   'session.fork': ['post', '/api/session/{sessionID}/fork'],
+  'shell.list': ['get', '/api/shell'],
+  'shell.remove': ['delete', '/api/shell/{id}'],
   'revert.stage': ['post', '/api/session/{sessionID}/revert/stage'],
   'revert.commit': ['post', '/api/session/{sessionID}/revert/commit'],
   'revert.clear': ['delete', '/api/session/{sessionID}/revert'],

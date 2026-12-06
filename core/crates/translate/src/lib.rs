@@ -18,6 +18,7 @@ mod claude;
 mod compaction;
 mod edits;
 mod emit;
+mod file_diff;
 mod history;
 mod ordered;
 mod reads;

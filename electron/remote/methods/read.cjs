@@ -7,6 +7,12 @@ const { ledgerOf } = require('../sendIdentity.cjs');
 // the app's one MoMo gate (a main-process singleton, as for momoAllowed): whether the server said the account may not see MoMo, and which account it is
 const { momoRevokedFor, momoUserId } = require('../../momo/access.cjs');
 
+/** Where a new chat starts (the saved default, the last used and whether new chats follow it), with each machine's last agent only for an account with Host. @param {any} svc */
+function startFor(svc) {
+  const start = svc.ops.newChatStart();
+  return svc.hostAllowed() ? start : { ...start, machines: {} };
+}
+
 /** How long a list waits for the lines each chat's folder changed: Git answers a later list (the numbers are kept), never this one late. */
 const STATS_WAIT_MS = 150;
 
@@ -118,6 +124,9 @@ module.exports = {
   'accounts.get': (svc) => svc.ops.accounts(),
   'harnesses.list': async (svc, _client, p) => ({
     harnesses: await svc.ops.harnesses(),
+    // additive: where a new chat starts as this Mac's prefs say (shared/harnessStart.mjs), so New chat on the phone starts where the app would;
+    // each machine's last agent only for an account with Host (an older Mac sends none, and the phone keeps its own rule)
+    ...(svc.ops.newChatStart && { start: startFor(svc) }),
     // additive, on request: every harness with its state and whether a chat can move to it (an older Mac sends none)
     ...(p.states && svc.ops.harnessStates && { states: await svc.ops.harnessStates() }),
   }),

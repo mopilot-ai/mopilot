@@ -9,6 +9,7 @@ const { authoredInput } = require('../session/authoredInput.cjs');
 const { fallbackFor } = require('./fallbackMoves.cjs');
 const { isMomoMeta } = require('../../shared/momoChat.mjs');
 const { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } = require('../../shared/limitPolicy.mjs');
+const { autoModeOf } = require('../../shared/autoRoute.mjs');
 
 /**
  * @param {object} o
@@ -33,7 +34,9 @@ function attachLimitContinue({ live, orchestrator, prefs, broadcastAll, fallback
     controller,
     prefs,
     resumeEnabled: () => resumeAfterQuotaReset(prefs()),
-    switchEnabled: () => switchHarnessAtLimit(prefs()),
+    // a chat in Global Auto has already let MoPilot pick its harness: running out moves it on without the preference
+    switchEnabled: (chatId) =>
+      switchHarnessAtLimit(prefs()) || (!!chatId && autoModeOf(live.chats?.records?.get(chatId)?.meta?.config) === 'global'),
     // ACP has one harness-owned account: its limit event is the evidence. First-tier pools must all be exhausted.
     exhausted: (kind) => !!parseKind(kind)?.basic || orchestrator.o.quota?.(kind)?.limited === true,
     choose: async (chatId, own) => {

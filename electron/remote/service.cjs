@@ -356,7 +356,8 @@ class RemoteService {
       if (this.transport !== transport || this.cardUpdates.epoch !== epoch || !may())
         throw new RemoteError('stale', 'This chat is no longer open. Try opening it again.');
       const snapshot = { chatId, rev: state.rev, session: { ...viewOf(state), cards: seen }, ...items };
-      if (count === 0 || Buffer.byteLength(JSON.stringify(snapshot)) <= SNAPSHOT_BYTES) return snapshot;
+      if (count === 0 || Buffer.byteLength(JSON.stringify(snapshot)) <= SNAPSHOT_BYTES)
+        return count === 0 && n > 0 ? { ...snapshot, historyStale: true } : snapshot;
       // a huge string (a tool's output) is cut first, down to a size that leaves ordinary messages whole, so the items around it
       // stay; only when that is not enough do older items go
       const trimmed = fitEvent(snapshot, SNAPSHOT_BYTES, SNAPSHOT_CUT_FLOOR);
@@ -368,7 +369,6 @@ class RemoteService {
       }
     }
   }
-
   /** A change to a chat's SessionState (SessionStore's publish): followers get it as session.patch, in rev order. */
   onSessionPatch(/** @type {{ chatId: string, rev: number, patch: Record<string, any> }} */ { chatId, rev, patch }) {
     // the list shows each chat's state: any chat's change may move a row, followed or not

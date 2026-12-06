@@ -1,9 +1,7 @@
 // This Mac's side of pairing by code in the app (R2b of #5576, `live.codePairHost` behind electron/app/ipc/codePair.cjs): one connection to this Mac's own Host as its CLI (the token beside the socket), which makes offers, tells every step of a run as `codePair:event`, and answers the person's Allow with the proof of native/code-pair-approve (electron/host/codePairApprove.cjs). An offer belongs to the connection that made it, so the connection is kept while offers are open; when it drops, every open offer is told as ended.
 const net = require('node:net');
 const { fs } = require('../platform/ports/fs.cjs');
-const { clock } = require('../platform/ports/clock.cjs');
-const frames = require('../../shared/host/frames.mjs');
-const { helloParams } = require('../../shared/host/schema.mjs');
+const { openCliLine } = require('./cliLine.cjs');
 
 /** How long the Host has to answer one request (an Allow waits on the person in the helper, not here). */
 const REQUEST_MS = 15_000;
@@ -20,75 +18,6 @@ const httpBase = (wsUrl) => {
 const refusal = (code, message = code) => Object.assign(new Error(message), { code });
 /** What a call answers when it fails: the code only, never a raw message. @param {unknown} error */
 const failed = (error) => ({ error: { code: String(/** @type {any} */ (error)?.code || 'failed') } });
-
-/**
- * One CLI connection to the Host: hello, then requests by id; the Host's pushed lines (`{ event: 'codePair', … }`) go to `onPush`.
- * @param {{ socketPath: string, token: string, connect: (p: string) => import('node:net').Socket, onPush: (m: any) => void, onClose: () => void, report: (e: unknown) => void, timeoutMs: number }} o
- */
-function openLine({ socketPath, token, connect, onPush, onClose, report, timeoutMs }) {
-  const socket = connect(socketPath);
-  const decoder = frames.createDecoder();
-  /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: any }>} */
-  const waiting = new Map();
-  let next = 1;
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    for (const w of waiting.values()) {
-      clock.clearTimeout(w.timer);
-      w.reject(refusal('host_unreachable', 'This Mac’s Host closed the connection.'));
-    }
-    waiting.clear();
-    socket.destroy();
-    onClose();
-  };
-  socket.on('error', close);
-  socket.on('close', close);
-  socket.on('data', (chunk) => {
-    let messages;
-    try {
-      messages = decoder.push(chunk);
-    } catch (error) {
-      // a line this app cannot read ends the connection: the offers on it are told as ended
-      report(error);
-      return close();
-    }
-    for (const f of messages) {
-      if (f.kind !== 'control') continue;
-      const m = f.message;
-      const w = typeof m.id === 'number' ? waiting.get(m.id) : undefined;
-      if (!w) {
-        if (m.event === 'codePair') onPush(m);
-        continue;
-      }
-      waiting.delete(m.id);
-      clock.clearTimeout(w.timer);
-      if (m.error !== undefined) w.reject(refusal(m.code || 'failed', String(m.error)));
-      else w.resolve(m.result);
-    }
-  });
-  /** @param {string} method @param {object} params @returns {Promise<any>} */
-  const request = (method, params) =>
-    new Promise((resolve, reject) => {
-      const id = next++;
-      const timer = clock.setTimeout(() => {
-        waiting.delete(id);
-        reject(refusal('host_unreachable', 'This Mac’s Host did not answer.'));
-      }, timeoutMs);
-      waiting.set(id, { resolve, reject, timer });
-      socket.write(frames.encodeControl({ id, method, params, token }));
-    });
-  const ready = request('host.hello', helloParams());
-  return {
-    request,
-    ready,
-    close,
-    get closed() {
-      return closed;
-    },
-  };
-}
 
 /**
  * @param {object} o
@@ -119,14 +48,14 @@ function createCodePairHost({
   const listeners = new Set();
   /** Offers made on the current connection that have not ended: their phase, when the question runs out, and whether an Allow is being taken. @type {Map<string, { phase: string, deadline: number, asking: boolean }>} */
   const open = new Map();
-  /** @type {ReturnType<typeof openLine> | null} */
+  /** @type {ReturnType<typeof openCliLine> | null} */
   let line = null;
   /** @param {object} e */
   const tell = (e) => {
     for (const fn of listeners) fn(e);
   };
   /** The connection, opened on first use and again after it dropped. */
-  /** The connection being opened, so calls that come together share it (an offer belongs to the connection that made it). @type {Promise<ReturnType<typeof openLine>> | null} */
+  /** The connection being opened, so calls that come together share it (an offer belongs to the connection that made it). @type {Promise<ReturnType<typeof openCliLine>> | null} */
   let connecting = null;
   /** The connection, opened on first use and again after it dropped; one at a time. */
   function connection() {
@@ -150,7 +79,7 @@ function createCodePairHost({
     } catch (error) {
       throw refusal('host_unreachable', `This Mac’s Host is not reachable: ${error}`);
     }
-    const made = openLine({
+    const made = openCliLine({
       socketPath: at,
       token,
       connect,

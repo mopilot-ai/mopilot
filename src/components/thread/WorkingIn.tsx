@@ -15,7 +15,7 @@ import { AppWindow, ArrowUpRight, Ban, CircleAlert, CircleCheck, CircleStop, Spi
 /** How often a working card asks main for a fresh thumbnail (main also holds it to one a second). */
 export const THUMB_POLL_MS = 1000;
 
-/** A card's state: the turn's, or (an app computer use refused, #1724) refused whatever the turn did. */
+/** A card's state: the turn's, its latest action failed, or computer use refused the app itself (#1724). */
 type CardStatus = WorkingStatus | 'refused';
 const STATUS_TEXT: Record<CardStatus, string> = {
   working: 'Working in',
@@ -127,7 +127,7 @@ function WorkingCard({
   const small = usePolledWindow(threadId, a.app, turnId, status, 'card', !a.refused && !open);
   const large = usePolledWindow(threadId, a.app, turnId, status, 'large', open && !a.refused);
   const image = a.refused ? null : (live?.thumbnail ?? large.thumb ?? small.thumb ?? a.shot);
-  const shown: CardStatus = a.refused ? 'refused' : status;
+  const shown: CardStatus = a.refused ? 'refused' : a.failed ? 'failed' : status;
   const label = `${STATUS_TEXT[shown]} ${name}`;
   // the card already names the app: its step reads "Clicked", not "Clicked in Notes"
   const step = a.step.endsWith(` in ${name}`) ? a.step.slice(0, -` in ${name}`.length) : a.step;

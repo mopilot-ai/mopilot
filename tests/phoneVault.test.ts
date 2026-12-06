@@ -45,6 +45,38 @@ function fixture() {
   };
 }
 
+test('only one pairing writes the same physical Host, even from distinct vault readers or machine slots', async () => {
+  const { vault, reopen } = fixture();
+  await vault.setAccount({ user: { id: 'one' }, deviceId: 'phone_1234' });
+  const a = { hostId: 'first', hostKey: 'same-host' };
+  const b = { hostId: 'second', hostKey: 'same-host' };
+  const writes = await Promise.allSettled([
+    vault.putHost('mini', a, 'phone_1234', null),
+    reopen().putHost('mini', b, 'phone_1234', null),
+    reopen().putHost('other-slot', b, 'phone_1234', null),
+  ]);
+  assert.deepEqual(
+    writes.map((write) => write.status),
+    ['fulfilled', 'rejected', 'rejected'],
+  );
+  assert.deepEqual(await vault.getHosts(), { mini: a });
+  await vault.putHost('mini', b, 'phone_1234', a.hostId);
+  await assert.rejects(reopen().putHost('mini', a, 'phone_1234', a.hostId), /machine changed/);
+  assert.equal(await vault.removeHost('mini', a.hostId), false);
+  assert.deepEqual(await vault.getHosts(), { mini: b });
+});
+
+test('a pairing prepared by a retired account cannot write into the active account vault', async () => {
+  const { vault, reopen } = fixture();
+  await vault.setAccount({ user: { id: 'old' }, deviceId: 'phone_old' });
+  const staleWriter = reopen();
+  await vault.setAccount({ user: { id: 'new' }, deviceId: 'phone_new' });
+  const host = { hostId: 'pair-new', hostKey: 'mini' };
+  await vault.putHost('mini', host, 'phone_new', null);
+  await assert.rejects(staleWriter.putHost('old-studio', { hostId: 'pair-old', hostKey: 'studio' }, 'phone_old', null), /account changed/);
+  assert.deepEqual(await vault.getHosts(), { mini: host });
+});
+
 test('encrypted state owns pending claims and pair commits', async () => {
   const f = fixture(),
     v = f.vault;

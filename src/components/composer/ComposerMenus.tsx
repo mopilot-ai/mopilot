@@ -6,6 +6,8 @@ import { setPrefs, toast } from '../../store/core';
 import { setChatConfig } from '../../store/projects';
 import { ProjectMenu } from './ProjectMenu';
 import { useChatPermission } from '../../session/useComposerHarness';
+import { useSessionField } from '../../store/session/useSession';
+import { turnBusy } from '../../store/session/sessionState';
 import { PLAN_PERMISSION_HINT, effectivePermission } from '../../../shared/effectivePermission.mjs';
 import { PERMISSION_LABEL } from '../../../shared/permissionMenu.mjs';
 import { useStore } from '../../store/core';
@@ -341,8 +343,14 @@ export { ModePicker };
 
 /** Codex's and Claude Code's permission modes; a basic harness has its own (ModePicker). */
 export function PermissionPicker({ threadId, harness }: { threadId: string | null; harness: HarnessId }) {
+  const menu = permissionMenu(harness);
   const mode = useChatPermission(threadId);
   const next = useStore((s) => effectivePermission(threadId ? s.chatConfig[threadId] : null, s.prefs.permission));
+  const busy = useSessionField(threadId, (s) => turnBusy(s) || s.runningElsewhere);
+  // A turn with a captured sandbox keeps it. The picker still records and selects the saved setting immediately.
+  const turnScopedPick = menu.keepsTurnSandbox && mode !== 'plan' && next !== 'plan';
+  const selected = turnScopedPick ? next : mode;
+  const shown = turnScopedPick && !busy ? next : mode;
   // "Approve for me" only where the model can auto-approve (Claude's supportsAutoMode, D-67)
   const noAuto = useEffectiveSelection(harness, threadId).model?.autoMode === false;
   const a = useAnchor();
@@ -354,15 +362,14 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
     window.addEventListener('open-permission-picker', h);
     return () => window.removeEventListener('open-permission-picker', h);
   }, [a]);
-  const menu = permissionMenu(harness);
-  const cur = menu.rows.find((p) => p.id === mode) ?? menu.rows[1];
+  const cur = menu.rows.find((p) => p.id === shown) ?? menu.rows[1];
   const { width, narrow } = useFittedMenuWidth(a.anchor, a.open);
   return (
     <>
       <Tooltip label="Change permissions">
-        <button ref={a.ref} className={`perm-btn ${mode} ${a.open ? 'active' : ''}`} onClick={a.toggle} aria-label="Change permissions">
-          {permissionIcon(mode === 'plan' ? 'read-only' : cur.id, 15)}
-          <span>{mode === 'plan' ? 'Plan mode' : cur.label}</span>
+        <button ref={a.ref} className={`perm-btn ${shown} ${a.open ? 'active' : ''}`} onClick={a.toggle} aria-label="Change permissions">
+          {permissionIcon(shown === 'plan' ? 'read-only' : cur.id, 15)}
+          <span>{shown === 'plan' ? 'Plan mode' : cur.label}</span>
         </button>
       </Tooltip>
       <Popover anchor={a.anchor} open={a.open} onClose={a.close} placement="top-start">
@@ -372,8 +379,12 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
             <WebLink href={menu.learnMore}>Learn more</WebLink>
           </div>
           {mode === 'plan' && <p className="perm-mode-note">{PLAN_PERMISSION_HINT}</p>}
-          {mode !== 'plan' && mode !== next && (
-            <p className="perm-mode-note">{next === 'plan' ? 'Plan mode' : PERMISSION_LABEL[next]} applies to your next message.</p>
+          {shown !== 'plan' && shown !== next && (
+            <p className="perm-mode-note">
+              {turnScopedPick
+                ? `The current turn keeps ${PERMISSION_LABEL[mode]}. Later turns use ${PERMISSION_LABEL[next]}.`
+                : `${next === 'plan' ? 'Plan mode' : PERMISSION_LABEL[next]} applies to your next message.`}
+            </p>
           )}
           <MenuList className="perm-list" label={menu.title}>
             {menu.rows.map((p) => (
@@ -381,7 +392,7 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
                 key={p.id}
                 className={`has-desc perm-item ${p.id} ${noAuto && p.id === 'auto-review' ? 'disabled' : ''}`}
                 role="menuitemradio"
-                aria-checked={p.id === mode}
+                aria-checked={p.id === selected}
                 // not for this model: the keyboard skips it and a click says why
                 aria-disabled={noAuto && p.id === 'auto-review'}
                 title={noAuto && p.id === 'auto-review' ? "This model can't auto-approve · Switch model" : undefined}
@@ -397,7 +408,7 @@ export function PermissionPicker({ threadId, harness }: { threadId: string | nul
                   <span className="menu-title">{p.label}</span>
                   <span className="menu-desc">{p.detail}</span>
                 </span>
-                <span className="menu-check">{p.id === mode ? <Check size={16} strokeWidth={2} /> : null}</span>
+                <span className="menu-check">{p.id === selected ? <Check size={16} strokeWidth={2} /> : null}</span>
               </MenuRow>
             ))}
           </MenuList>

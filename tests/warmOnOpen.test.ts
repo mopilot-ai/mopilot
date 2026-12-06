@@ -122,6 +122,8 @@ function claudeHook(o: any = {}) {
     live,
     settings: () => ({
       account: 'acct',
+      // an Auto chat on a subscription login: its warm CLI starts on that plan, as its send would
+      plan: true,
       prefs: { claudeBin: '/bin/claude', permission: 'default' },
       model: 'haiku',
       effort: 'low',
@@ -157,12 +159,20 @@ test("Claude Code resumes the chat's session with the options its next send woul
         permission: 'default',
         fast: false,
         account: 'acct',
+        plan: true,
         basePermission: 'default',
         chatId: 's1',
       },
     ],
   ]);
-  assert.deepEqual(live.get('claude:s1'), { model: 'haiku', effort: 'low', permission: 'default', fast: false, account: 'acct' });
+  assert.deepEqual(live.get('claude:s1'), {
+    model: 'haiku',
+    effort: 'low',
+    permission: 'default',
+    fast: false,
+    account: 'acct',
+    plan: true,
+  });
   // a folder the adapter knows is used as the send uses it
   const known = claudeHook({ sessions: { 'claude:s2': { cwd: '/known' } } });
   await known.hook.warm('s2');

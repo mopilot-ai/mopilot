@@ -1,4 +1,4 @@
-// The Bots page: the bot picked in the sidebar (or the first one), opening on its Home Chat, with its other tabs, the groups of bots, and the first thing a person sees before any bot exists. Every bot's chat lives here rather than in the ordinary chat lists.
+// The Bots page: the bot picked in the Bots nav (or the first one), opening on its Home Chat, with its other tabs, the groups of bots, and the first thing a person sees before any bot exists. Every bot's chat lives here rather than in the ordinary chat lists.
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Route } from '../../../shared/model/window';

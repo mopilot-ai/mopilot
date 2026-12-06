@@ -1,4 +1,4 @@
-// The home the phone composes itself, for a phone whose Mac does not answer: once an account was allowed by a Mac (kept sealed), and the phone holds a Host of its own, the shared home runs on the phone's own Host sessions and the screens read it through the same channel the Mac gives. The moment a Mac answers, this is let go and the Mac's home is read again.
+// The phone's MoMo channel uses its own Host sessions when the known home is directly enrolled, or when no desktop answers.
 import { useEffect, useMemo, useState } from 'react';
 import type { MobileRuntime } from '../../contracts';
 import type { CacheCrypto, CacheStore } from '../../momo/cache';
@@ -33,36 +33,51 @@ const openSealed = async (user: string): Promise<Sealed> => (await import('../..
  * @param mac.silent the Mac was asked and gave no answer, or the phone is away from it
  * @param open how the sealed container is opened (the device's by default)
  * @param silentMs how long the Mac must be silent before the phone's own home is read
- * @returns the channel to read when the phone's own home is the one, else null; `scope` names it for the store
+ * @param accountInvited whether the account service offers MoMo to this account
+ * @returns the direct channel and its scope, or whether the sealed storage is still opening for that channel
  */
 export function usePhoneHome(
   runtime: MobileRuntime,
   mac: { answered: boolean | null; revoked: boolean; silent: boolean },
   open: (user: string) => Promise<Sealed> = openSealed,
   silentMs: number = SILENT_MS,
-): { channel: Channel | null; scope: string } {
+  accountInvited: boolean | null = null,
+  target?: import('../../push/route').DirectMomoPush,
+): { channel: Channel | null; scope: string; opening: boolean; storageFailed: boolean; retry: () => void } {
   const user = runtime.snapshot().user?.id ?? null;
   const direct = runtime.direct ?? null;
-  const [kept, setKept] = useState<{ memory: Awaited<ReturnType<typeof openPhoneHomeMemory>>; newId: () => string } | null>(null);
+  const [opened, setKept] = useState<{
+    user: string;
+    memory: Awaited<ReturnType<typeof openPhoneHomeMemory>>;
+    newId: () => string;
+  } | null>(null);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const kept = opened?.user === user ? opened : null;
   const memory = kept?.memory ?? null;
   const [, setTick] = useState(0);
   // the Hosts the phone holds an enrollment with come and go
   useEffect(() => direct?.subscribe(() => setTick((n) => n + 1)), [direct]);
   useEffect(() => {
     if (!user) return;
+    void attempt; // Retry opens a new storage operation for the same account.
     let live = true;
+    setFailedFor(null);
     open(user)
       .then(async (sealed) => ({
+        user,
         memory: await openPhoneHomeMemory({ store: sealed.store, crypto: sealed.crypto, user }),
         newId: sealed.newId,
       }))
       .then((opened) => live && setKept(opened))
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) setFailedFor(user);
+      });
     return () => {
       live = false;
       setKept(null);
     };
-  }, [user, open]);
+  }, [user, open, attempt]);
   // what a Mac said of this account is what the phone goes by when none answers
   useEffect(() => {
     if (memory && mac.answered === true) memory.invited.set(true);
@@ -70,8 +85,10 @@ export function usePhoneHome(
     if (memory && mac.revoked) memory.invited.set(false);
   }, [memory, mac.answered, mac.revoked]);
   // while a Mac answers, where it says MoMo lives and the newest lease it has seen are kept here, so the phone never starts below them and knows MoMo has a home
+  const pair = runtime.snapshot().selectedPair;
   useEffect(() => {
     if (!memory || mac.answered !== true) return;
+    let live = true;
     type Seen = {
       keptOlder?: unknown;
       home?: {
@@ -82,6 +99,8 @@ export function usePhoneHome(
       };
     };
     const learn = (answer: unknown) => {
+      const current = runtime.snapshot();
+      if (!live || current.user?.id !== user || current.selectedPair !== pair) return;
       const view = (answer as { view?: Seen } | null)?.view;
       if (!view) return;
       // the older MoMos the owner chose to keep, as the Mac says them: only what it says is learned (a card that is merely not shown, a machine that is asleep, a change that
@@ -91,35 +110,53 @@ export function usePhoneHome(
       if (kept.some((k) => !known.includes(k))) memory.kept.write([...new Set([...known, ...kept])]);
       const h = view.home;
       // `homeMachineId` is the home's own id (the Host it lives on); the machine itself is the row the view marks as the home
-      const machineId = h?.machines?.find((m) => m.isHome === true)?.machineId;
+      const machineId = Array.isArray(h?.machines) ? h.machines.find((m) => m?.isHome === true)?.machineId : null;
       if (
         typeof h?.homeMachineId === 'string' &&
         h.homeMachineId &&
         typeof h.leaseEpoch === 'number' &&
         Number.isSafeInteger(h.leaseEpoch) &&
         h.leaseEpoch > 0
-      )
+      ) {
+        const before = memory.memory.read();
         memory.learn({
           machineId: typeof machineId === 'string' ? machineId : null,
           homeId: h.homeMachineId,
           name: typeof h.machineName === 'string' ? h.machineName : '',
           leaseEpoch: h.leaseEpoch,
         });
+        if (memory.memory.read() !== before) setTick((n) => n + 1);
+      }
     };
     runtime.request('momo.home.view', {}).then(learn, () => undefined);
-    return runtime.onEvent((event) => {
+    const off = runtime.onEvent((event) => {
       if (event.ev === CHANGED_EVENT) learn(event);
     });
-  }, [memory, mac.answered, runtime]);
+    return () => {
+      live = false;
+      off();
+    };
+  }, [memory, mac.answered, runtime, user, pair]);
   const silentHeld = useHeld(mac.silent, silentMs);
-  const hosts = direct ? direct.phones.records().length : 0;
-  const active = phoneHomeNow({ macAllowed: mac.answered, macSilent: silentHeld, invited: memory?.invited.read() ?? false, hosts });
+  const records = direct?.phones.records() ?? [];
+  const known = memory?.memory.read();
+  const active = target
+    ? accountInvited === true && records.some((r) => r.hostKey === target.homeId && r.pairId === target.pairId)
+    : phoneHomeNow({
+        macAllowed: mac.answered,
+        macSilent: silentHeld,
+        invited: accountInvited ?? memory?.invited.read() ?? false,
+        hosts: records.length,
+        homeEnrolled: !!known?.homeId && records.some((r) => r.hostKey === known.homeId),
+        revoked: mac.revoked,
+        noDesktop: accountInvited === true && pair === null,
+      });
   const home = useMemo(() => {
     if (!active || !kept || !direct || !user) return null;
     return createPhoneHome({
       sessions: direct.phones,
       // the composition is made again when the account changes, so this is the account it was made for
-      account: () => user,
+      account: () => (runtime.snapshot().user?.id === user && runtime.direct === direct ? user : null),
       // each grant carries the token the account service signed for that Host
       // (none on a runtime without the account service: the grant then goes alone and the Host says why)
       entitlement: runtime.momoEntitlement,
@@ -135,5 +172,11 @@ export function usePhoneHome(
     home?.start();
     return () => home?.dispose();
   }, [home]);
-  return { channel: home?.channel ?? null, scope: JSON.stringify([user, 'phone-home']) };
+  return {
+    channel: home?.channel ?? null,
+    scope: JSON.stringify([user, 'phone-home']),
+    opening: active && !kept && failedFor !== user,
+    storageFailed: active && failedFor === user,
+    retry: () => setAttempt((n) => n + 1),
+  };
 }

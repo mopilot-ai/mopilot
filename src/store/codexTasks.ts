@@ -12,11 +12,13 @@ import { agentRunsIn, findAgentRun } from '../lib/findAgentRun';
 import { agentStatus } from '../lib/agentRun';
 import { agentThread, putAgentItems } from './agentThreads';
 import { putAdapterTasks, type TaskStopper } from './backgroundTasks';
+import { buildOpencodeTasks, opencodeTaskId } from '../harness/opencodeTasks';
+import { chatProxy } from '../harness/adapters/proxy';
 import { taskSourceOf, taskSourceKey, taskSource, taskSourceAt, TASK_SOURCE } from './chatFamily';
-import { blockedReason } from './chats';
+import { blockedReason, nativeOf } from './chats';
 import { get as getState, patchTurn, toast } from './core';
 import { terminateBackgroundTerminal } from './actions';
-import { errorText } from '../lib/ignored';
+import { errorText, noteIgnored } from '../lib/ignored';
 import { visiblePoll } from '../lib/visiblePoll';
 import { visibleChats } from './split';
 
@@ -48,6 +50,17 @@ export function shouldPollTasks(chatId: string) {
   return agentRunsIn(s.runtime[chatId]?.turns, (turn) =>
     taskSourceAt(chatId, turn, s.segments?.[chatId], s.runtime[chatId]?.turnsAbove),
   ).some((run) => TASK_SOURCE[run.source!.kind] !== 'main');
+}
+
+/** A chat's background work when its harness lists it (opencode's server), or null for every other harness. */
+async function readNativeTasks(chatId: string) {
+  try {
+    return await chatProxy.acpTasks(nativeOf(chatId));
+  } catch (error) {
+    // a build whose main predates the call, or a harness with no list: the chat's turns are the fallback
+    noteIgnored("read a chat's background tasks from its harness", error);
+    return null;
+  }
 }
 
 /** This poll's background terminals, or null when the list couldn't be read (so no shell settles by mistake). */
@@ -178,6 +191,24 @@ export async function pollCodexTasks(chatId: string): Promise<void> {
   inFlight.set(chatId, context);
   const current = () => inFlight.get(chatId) === context && taskSourceKey(chatId) === source;
   try {
+    // a harness that lists its own background work (opencode's server) answers with its running shells and child sessions
+    // only an ACP chat can have a harness that lists its work: other families read their tasks with no extra turn of the event loop
+    const nativeWork = isAcpChat(chatId) ? await readNativeTasks(chatId) : null;
+    if (!current()) return;
+    if (nativeWork) {
+      const built = buildOpencodeTasks({
+        shells: nativeWork.shells,
+        agents: nativeWork.agents,
+        prev: codexTasks(chatId),
+        stopped: stopped.get(chatId) ?? new Set(),
+        now: Date.now(),
+      });
+      for (const task of built.tasks) task.source = taskSource(chatId);
+      published.set(chatId, built.tasks);
+      putAdapterTasks(chatId, built.tasks);
+      if (!known.has(chatId)) known.set(chatId, new Set(built.tasks.map((t) => t.id)));
+      return;
+    }
     // ACP has no background terminals: only its sub-agents become tasks
     const read = isCodexChat(chatId) ? await readTerminals(chatId) : null;
     if (!current()) return;
@@ -290,6 +321,18 @@ async function stopCodexAgent(chatId: string, key: string): Promise<boolean | 'r
 /** Stops a Codex task: a shell is terminated, a sub-agent has its running turn interrupted. */
 export const stopCodexTask: TaskStopper = async (chatId, task) => {
   if (task.stoppable === false) return false;
+  // a native server's task (opencode's): a running shell is removed, a child session interrupted
+  const nativeTask = opencodeTaskId(task);
+  if (nativeTask) {
+    const source = taskSourceKey(chatId);
+    const ok = await chatProxy
+      .acpStopTask(nativeOf(chatId), nativeTask.kind, nativeTask.id)
+      .catch((error) => (noteIgnored('stop a background task', error), false));
+    if (!ok || taskSourceKey(chatId) !== source) return false;
+    stopped.set(chatId, new Set(stopped.get(chatId)).add(task.id));
+    await pollCodexTasks(chatId);
+    return true;
+  }
   // a shell from a segment the chat switched away from is gone with it: nothing to stop
   if (!task.agentKey && !taskCurrent(chatId, task)) return 'retired';
   if (task.agentKey) return stopCodexAgent(chatId, task.agentKey);

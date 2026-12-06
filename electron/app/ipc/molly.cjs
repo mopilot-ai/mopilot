@@ -140,7 +140,8 @@ function register(ipcMain, deps, o = {}) {
   // webhooks wait on the account service until this Mac picks them up with the account's session
   const webhook = o.webhook ?? createHookSource({ api: () => (live.mopilot?.api ? (p, init) => live.mopilot.api(p, init) : null) });
   const sources = o.sources ?? {
-    github: createGithubAsks({ run, cwd: root, now }),
+    // `gh api` reads no folder: it runs in the app's own, which a deleted bots folder cannot take away
+    github: createGithubAsks({ run, cwd: app.getPath('userData'), now }),
     linear: createLinearAsks({ linear: currentLinear, now }),
     slack,
     webhook,

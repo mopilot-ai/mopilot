@@ -355,3 +355,25 @@ export async function scriptedToolTurns(text, toolRound, ctx) {
   const skill = /SKILLCALL (\S+)/.exec(text)?.[1];
   if (skill) await toolRound('Skill', { skill }, () => ({ text: `Launching skill: ${skill}` }));
 }
+
+/** ITEMS in a held turn: each $FAKE_CODEX_LOG.item the test writes adds one more message to it. Returns its timer. */
+export function signalledItems(text, { notify, threadId, turnId }) {
+  if (!text.includes('ITEMS')) return null;
+  return setInterval(() => {
+    const signal = `${process.env.FAKE_CODEX_LOG}.item`;
+    if (!fs.existsSync(signal)) return;
+    fs.rmSync(signal, { force: true });
+    const reply = 'fake-codex: more output';
+    const item = {
+      type: 'agentMessage',
+      id: randomUUID(),
+      text: reply,
+      phase: null,
+      memoryCitation: null,
+      delivery: null,
+      questions: null,
+    };
+    notify('item/started', { item, threadId, turnId, startedAtMs: Date.now() });
+    notify('item/completed', { item, threadId, turnId, completedAtMs: Date.now() });
+  }, 50);
+}

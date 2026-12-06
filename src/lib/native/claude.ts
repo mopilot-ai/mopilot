@@ -18,6 +18,46 @@ import type { UsageReadResult } from '../../../shared/model/native';
 /** The Settings switch for Claude Code's Artifact tool (electron/harness/claude/artifacts.cjs): the user's choice, and whether it is switched off remotely. */
 export type ClaudeArtifactsInfo = { on: boolean; killed: boolean };
 
+/** One reset Anthropic offers a Claude Code login (harness/claude/resets.cjs). */
+export type ClaudeResetOffer = {
+  id: string;
+  program: 'cedar_ember' | 'juniper_tide';
+  grantId: string | null;
+  kind: string;
+  label: string;
+  description: string;
+  resetsLeft: number;
+  expiresAt: number | null;
+  usableNow: boolean;
+  useRequiresLimit: boolean;
+  atLimit: boolean;
+  reason: string | null;
+};
+
+/** The resets a login can see; an empty list is a real answer, an error is not. */
+export type ClaudeResetCredits = {
+  state: 'ok' | 'error';
+  error?: string;
+  offers: ClaudeResetOffer[];
+  atLimit: boolean;
+  eligible: boolean | null;
+  ineligibleReason: string | null;
+  nextAvailableAt: number | null;
+  weeklyResetsAt: number | null;
+  checkedAt?: number;
+};
+
+export type ClaudeResetOutcome = 'reset' | 'already_used' | 'not_limited' | 'cooldown' | 'ineligible' | 'unavailable';
+
+/** What Anthropic answered a redemption with, after one of the login's reset cards was spent. */
+export type ClaudeResetResult = {
+  outcome: ClaudeResetOutcome;
+  nextAvailableAt: string | null;
+  resetsLeft: number | null;
+  cleared: string[];
+  weeklyResetsAt: string | null;
+};
+
 declare module '../native' {
   interface NativeApi {
     claude: {
@@ -74,6 +114,13 @@ declare module '../native' {
        * Main reads again only when `reason` finds it due (electron/identity/contract/usageRefresh.cjs); `cached`: no read ran.
        */
       usage(bin: string, account: string | null | undefined, reason: UsageReason): Promise<UsageReadResult>;
+      /** Anthropic's reset cards for one login, read only while settings show them */
+      resetCredits(account: string): Promise<ClaudeResetCredits>;
+      /** spend one reset; a retry after an uncertain failure reuses the same request */
+      consumeResetCredit(
+        account: string,
+        offer: { program: ClaudeResetOffer['program']; grantId?: string | null },
+      ): Promise<ClaudeResetResult>;
       accounts(): Promise<ClaudeAccountsState>;
       refreshAccounts(bin: string | null): Promise<ClaudeAccountsState>;
       /** creates the account and returns the terminal command that signs it in */

@@ -1,7 +1,17 @@
 // Auto's shared vocabulary: saved modes, cost tiers, effort mapping and the model ladder every harness's tiers climb.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoModeOf, costTierOf, effortFor, sizeClass, versionOf, compareVersions, modelLadder, tierModels } from '../shared/autoRoute.mjs';
+import {
+  autoModeOf,
+  costTierOf,
+  effortFor,
+  sizeClass,
+  versionOf,
+  compareVersions,
+  modelLadder,
+  tierModels,
+  turnAutoRouteOf,
+} from '../shared/autoRoute.mjs';
 
 test('a saved Auto mode is read only when it is one Auto knows', () => {
   assert.equal(autoModeOf({ autoRoute: 'harness' }), 'harness');
@@ -111,4 +121,33 @@ test('on Claude Code the ladder climbs the aliases by what they resolve to, neve
   assert.deepEqual(tierModels(listed), expected);
   assert.deepEqual(tierModels(listed.filter((m: any) => !m.more)), expected);
   assert.deepEqual(modelLadder([{ id: 'x' } as any, { id: '' } as any, null as any]), ['x']);
+});
+
+test('turnAutoRouteOf matches live and reloaded turn identities and ignores malformed or inherited entries', () => {
+  const claudeRoute = { mode: 'global' as const, harness: 'claude', model: 'opus', effort: 'high', at: 1 };
+  const acpRoute = { mode: 'harness' as const, harness: 'acp:antigravity', model: 'g4', effort: 'medium', at: 2 };
+  const byChat: any = {
+    c: {
+      'abc-123': claudeRoute,
+      'at-999': acpRoute,
+      'ct-raw': { mode: 'harness', harness: 'claude', model: 'sonnet', at: 3 },
+      badMode: { mode: 'turbo', harness: 'codex', at: 4 },
+      badHarness: { mode: 'harness', harness: 7, at: 5 },
+      badObj: null,
+    },
+    broken: null,
+  };
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'ct-abc-123'), claudeRoute);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'h-abc-123'), claudeRoute);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'at-999'), acpRoute);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'ct-raw'), byChat.c['ct-raw']);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'badMode'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'badHarness'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'badObj'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'c', 'toString'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'toString', 't1'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'broken', 't1'), null);
+  assert.equal(turnAutoRouteOf(null, 'c', 't1'), null);
+  assert.equal(turnAutoRouteOf(byChat, '', 't1'), null);
+  assert.equal(turnAutoRouteOf(byChat, 'c', ''), null);
 });

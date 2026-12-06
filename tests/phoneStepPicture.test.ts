@@ -49,6 +49,7 @@ async function mount(node: any) {
   await act(async () => root.render(node));
   return {
     host,
+    render: (next: any) => act(async () => root.render(next)),
     done: async () => {
       await act(async () => root.unmount());
       host.remove();
@@ -89,6 +90,30 @@ test('a capture the Mac could not give leaves the inline picture and is asked fo
   await flush();
   assert.deepEqual(asks, ['c2', 'c2']);
   await v.done();
+});
+
+test('an enlarged step re-reads a pending capture on reconnect without showing a retired answer or crossing transcript owners', async () => {
+  let old!: (image: string) => void;
+  let next!: (image: string) => void;
+  const oldLink = () => new Promise<string>((resolve) => (old = resolve));
+  const newLink = () => new Promise<string>((resolve) => (next = resolve));
+  const capture = (owner: string, load?: typeof oldLink) =>
+    createElement(StepPictureProvider, { owner, load }, createElement(StepPicture, { uri: SMALL, callId: 'same-call' }));
+  const v = await mount(capture('old chat', oldLink));
+  try {
+    await click('Show the screenshot larger');
+    await v.render(capture('old chat'));
+    assert.ok(v.host.querySelector('[aria-label="Show the screenshot smaller"]'));
+    await v.render(capture('old chat', newLink));
+    await act(async () => old(FULL));
+    assert.equal(src(v.host), SMALL);
+    await act(async () => next(FULL));
+    assert.equal(src(v.host), FULL);
+    await v.render(capture('different chat', newLink));
+    assert.equal(src(v.host), SMALL);
+  } finally {
+    await v.done();
+  }
 });
 
 test('without a way to the Mac or a call id, enlarging just enlarges the inline picture', async () => {

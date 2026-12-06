@@ -287,6 +287,7 @@ function loginPlan(logins, id) {
   return {
     email: a.emailAddress ?? null,
     organizationType: a.organizationType ?? null,
+    organizationUuid: a.organizationUuid ?? null,
     rateLimitTier: a.organizationRateLimitTier ?? a.userRateLimitTier ?? null,
   };
 }

@@ -256,6 +256,15 @@ export const FLAG_DEFS = Object.freeze(
         "MoMo Outputs (#2139, designs/momo-outputs): MoMo's momo_save_file / momo_save_sheet tools and the panel's Outputs list; off, none of it exists for the model or the panel (Reset MoMo still deletes saved files)",
     },
     {
+      key: 'momo.stableToolName',
+      default: false,
+      owner: 'momo',
+      remove: '2027-03-31',
+      mode: 'toggle',
+      description:
+        "In the Mac app, MoMo's Claude Code chats keep one tool server name across app restarts (#6243, momo/toolServerName.cjs), so a resumed chat doesn't record its tool list again each time; off, the name is new at every start",
+    },
+    {
       key: 'momo.home',
       default: false,
       owner: 'momo',

@@ -35,7 +35,8 @@ export function snapshotOf(
     .filter((t) => !t.ephemeral && !isOwnChat(momoChats, botChats, t.id))
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_SNAPSHOT_ROWS)
-    .map((t) => ({
+    // a turn edge places a chat only in the window that saw it: a later launch orders by the saved write time
+    .map(({ turnEdgeAt: _edge, ...t }: Thread & { turnEdgeAt?: number | null }) => ({
       ...t,
       turns: [],
       preview: (t.preview ?? '').slice(0, PREVIEW_CHARS),

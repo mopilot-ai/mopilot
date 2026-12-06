@@ -85,11 +85,13 @@ export function createMomoHome({
     }
   };
   const entitlementKeep = gate ? createEntitlementKeep({ gate, sealed, dir: storage.dir, report }) : null;
-  /** A grant is live for seven days after it was received; one from the future (this Host's clock moved back) is not live until the clock is back. @param {Grant} g */
-  const live = (g) => {
+  /** A grant names its account for seven days; a clock moved back cannot make a grant from the future current. @param {Grant} g */
+  const currentGrant = (g) => {
     const age = now() - g.receivedAt;
-    return !!g.account && g.features.includes(MOMO_FEATURE) && age >= 0 && age <= GRANT_MAX_AGE_MS && (entitlementKeep?.standing() ?? true);
+    return !!g.account && g.features.includes(MOMO_FEATURE) && age >= 0 && age <= GRANT_MAX_AGE_MS;
   };
+  /** @param {Grant} g */
+  const live = (g) => currentGrant(g) && (entitlementKeep?.standing() ?? true);
 
   /** @type {ReturnType<typeof opened> | null} */
   let stores = null;
@@ -347,14 +349,21 @@ export function createMomoHome({
     now,
     /** This Host's own id: what names the home on every record and receipt. */
     hostId,
+    /** Bind a move to the current grant's account. A switch can require a signed entitlement before it can run, without changing ownership. */
+    moveAccount() {
+      const grant = readGrant();
+      return currentGrant(grant) ? grant.account : null;
+    },
     /**
      * A move arrived and was checked: this Host is the home at the lease `leaseEpoch` the move's switch made (newer than the one it
      * had, which is none), running, with the bundle's hash. Refused when this Host already is a home.
-     * @param {{ homeId: string, name: string, leaseEpoch: number, bundleHash: string, moveId: string, receipt: string }} p
+     * @param {{ homeId: string, name: string, leaseEpoch: number, bundleHash: string, moveId: string, receipt: string, account?: string }} p
      */
-    async adopt({ homeId, name, leaseEpoch, bundleHash, moveId, receipt }) {
+    async adopt({ homeId, name, leaseEpoch, bundleHash, moveId, receipt, account }) {
       home.canAdopt(leaseEpoch);
       await home.swap(/** @type {HomeRecord} */ (readHome()).leaseEpoch, (r) => {
+        if (account && home.moveAccount() !== account)
+          throw new HostRefusal('move_account_changed', 'The target must use the same MoMo account as the source.');
         Object.assign(r, {
           homeId,
           name,

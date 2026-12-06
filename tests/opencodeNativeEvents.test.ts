@@ -154,7 +154,7 @@ test('a sub-agent’s work is told beside the chat’s, under its own ids, to an
   assert.deepEqual(of('session.execution.failed', 'k', { error: { message: 'e' } })[0].child.error, { message: 'e' });
   assert.deepEqual(of('session.renamed', 'k', { title: 'x' }), []);
   const call = of('session.tool.input.started', 'k', { id: 'c', name: 'read' })[0].child;
-  assert.deepEqual([call.type, call.update.toolCallId, call.update.title, call.title], ['update', 'k:c', 'look: read', 'look']);
+  assert.deepEqual([call.type, call.update.toolCallId, call.update.title, call.title], ['update', 'k:c', 'x: read', 'x']);
   const words = of('session.text.delta', 'g', { assistantMessageID: 'a', delta: 'x' })[0].child.update;
   assert.equal(words._meta['opencode/child-session'].depth, 2);
   assert.equal(words.title, undefined);

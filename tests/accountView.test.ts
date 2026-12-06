@@ -69,7 +69,7 @@ test('each account state reads one way: status, short form, meters and the main 
   assert.deepEqual(
     rows.map((r: any) => [r.key, r.state, r.status.text, r.short, r.action]),
     [
-      ['codex:a', 'signed-in', '70% left (5h)', '70% left', null],
+      ['codex:a', 'signed-in', '70% left (5h)', '70% left (5h)', null],
       ['codex:b', 'signed-in', 'Usage not available', null, 'use'],
       ['codex:c', 'lapsed', 'Sign-in expired', null, 'relogin'],
       ['claude:mv', 'lapsed', 'Needs to be confirmed again', null, 'relogin'],
@@ -240,7 +240,34 @@ test('with Automatic on, a limited login stands in for the usable one of its kin
   assert.equal(shown?.short, 'Limit reached');
   const stand = standInRow(v, shown, true, false);
   assert.equal(stand?.key, 'claude:high');
-  assert.equal(stand?.short, '67% left');
+  assert.equal(stand?.short, '67% left (5h)');
+  // a limited account with an exhausted window names that window in short and status
+  const limitedNamed = harnessAccountView(
+    ready,
+    viewOf([
+      acct({
+        id: 'lim5',
+        harness: 'claude',
+        left: 0,
+        limited: { resetsAt: null },
+        usage: { windows: [win('5h', 100), win('Weekly', 20)], source: 'parsed', at: null },
+      }),
+      acct({
+        id: 'limw',
+        harness: 'codex',
+        left: 0,
+        limited: { resetsAt: null },
+        usage: { windows: [win('5h', 10), win('Weekly', 100)], source: 'polled', at: null },
+      }),
+    ]),
+  ).all;
+  assert.deepEqual(
+    limitedNamed.map((r: any) => [r.short, r.status.text]),
+    [
+      ['Limit reached (5h)', 'Limit reached (5h)'],
+      ['Limit reached (weekly)', 'Limit reached (weekly)'],
+    ],
+  );
   // a pin, Automatic off or nothing to move to keeps the limited login; a usable one is never replaced
   assert.equal(standInRow(v, shown, true, true)?.key, 'claude:out');
   assert.equal(standInRow(v, shown, false, false)?.key, 'claude:out');

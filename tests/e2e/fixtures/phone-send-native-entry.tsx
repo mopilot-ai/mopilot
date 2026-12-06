@@ -11,6 +11,7 @@ import type { Media } from './src/platform/media';
 const origin = '__NATIVE_SEND_ORIGIN__';
 /** A 1x1 PNG: the one photo the fake library hands over (the Mac keeps only its size and name). */
 const PHOTO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const pickedPhoto = { name: 'native-photo.png', mime: 'image/png', base64: PHOTO };
 // message correlation is learned from the Mac's machine.hello, as in the production runtime; this phone has one pair
 const identity = createMessageIdentity(sha256, () => 'pair');
 const listeners = new Set<() => void>();
@@ -44,6 +45,7 @@ async function rpc(method: string, params: Record<string, unknown>) {
   return value;
 }
 function request(method: string, params: Record<string, unknown> = {}) {
+  if (snapshot.phase === 'offline') return Promise.reject(new Error('Computer is offline'));
   const answer = rpc(method, params);
   if (method === 'machine.hello') identity.observe('pair', answer, () => true);
   return answer;
@@ -56,6 +58,19 @@ async function poll() {
     const events = await response.json();
     for (const event of events) {
       cursor += 1;
+      if (event.fixtureLink === 'offline' || event.fixtureLink === 'online') {
+        const away = event.fixtureLink === 'offline';
+        snapshot = {
+          ...snapshot,
+          phase: event.fixtureLink,
+          generation: snapshot.generation + 1,
+          selectedPair: away ? null : 'pair',
+          reconnect: away ? { pairId: 'pair', attempt: 1, nextAt: null } : null,
+        };
+        listeners.forEach((listener) => listener());
+        if (away) await rpc('fixture.sawOffline', {});
+        continue;
+      }
       eventListeners.forEach((listener) => listener(event));
     }
   } finally {
@@ -111,11 +126,11 @@ const runtime = {
   retrySend: box.retry,
 } as MobileRuntime;
 const media: Media = {
-  recent: async () => ({ access: 'denied', photos: [] }),
+  recent: async () => ({ access: 'full', photos: [{ id: 'native-photo', uri: `data:image/png;base64,${PHOTO}` }] }),
   manageLimited: async () => {},
-  photos: async () => [],
+  photos: async (ids) => ids.filter((id) => id === 'native-photo').map(() => pickedPhoto),
   files: async () => [],
-  library: async () => ({ picked: [{ name: 'native-photo.png', mime: 'image/png', base64: PHOTO }], refused: [] }),
+  library: async () => ({ picked: [pickedPhoto], refused: [] }),
   camera: async () => null,
   startRecording: async () => {},
   stopRecording: async () => ({ base64: '', mime: 'audio/wav' }),

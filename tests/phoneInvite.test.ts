@@ -10,17 +10,41 @@ const g = globalThis as any;
 async function rig(features: () => unknown, first: string | undefined = 'u1') {
   let invite = '';
   let host = false;
+  let momo: boolean | null = null;
   const runtime = { features };
   const Probe = ({ user }: any) => {
-    ({ invite, host } = usePhoneInvite(runtime, user));
+    ({ invite, host, momo } = usePhoneInvite(runtime, user));
     return null;
   };
   const root = createRoot(document.createElement('div'));
   const show = (user: string | undefined) => act(async () => root.render(createElement(Probe, { user })));
   await show(first);
   await flush();
-  return { show, invite: () => invite, host: () => host, done: () => act(async () => root.unmount()) };
+  return { show, invite: () => invite, host: () => host, momo: () => momo, done: () => act(async () => root.unmount()) };
 }
+
+test('MoMo needs a positive invite for the current account; late reads cannot restore a withdrawn invite', async () => {
+  let release: (features: string[]) => void = () => undefined;
+  let answer: () => unknown = () => ['momo'];
+  const r = await rig(() => answer());
+  assert.equal(r.momo(), true);
+  answer = () => new Promise<string[]>((resolve) => (release = resolve));
+  await act(async () => g.__phoneForeground());
+  answer = () => [];
+  await act(async () => g.__phoneForeground());
+  await flush();
+  assert.equal(r.momo(), false);
+  await act(async () => release(['momo']));
+  assert.equal(r.momo(), false);
+  answer = () => ['momo'];
+  await act(async () => g.__phoneForeground());
+  await flush();
+  assert.equal(r.momo(), true);
+  answer = () => null;
+  await r.show('u2');
+  assert.equal(r.momo(), null, 'an unknown account is not a revocation');
+  await r.done();
+});
 
 test('every signed-in account has Mobile Remote and Host, whatever the service lists', async () => {
   for (const features of [['momo', 'phone'], ['momo'], []]) {

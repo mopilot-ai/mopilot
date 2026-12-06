@@ -31,6 +31,7 @@ export function rig(
     features?: string[];
     answer?: (m: any, n: number) => any;
     challenge?: () => any;
+    hello?: () => any;
     pending?: () => any;
     status?: () => any;
     gate?: Promise<void>;
@@ -38,6 +39,8 @@ export function rig(
     revokeFails?: boolean;
     macForgetFails?: boolean;
     macEnrollFails?: boolean;
+    beforeIdentity?: () => Promise<void> | undefined;
+    removeStored?: (machineId: string) => Promise<boolean | undefined>;
     timers?: any;
   } = {},
 ) {
@@ -69,7 +72,7 @@ export function rig(
           let reply: any = { result: {} };
           if (m.method === 'host.challenge') reply = o.challenge?.() ?? { result: { nonce: 'n', hostId: HOST_KEY } };
           if (m.method === 'host.hello')
-            reply = { result: { protocol: { ...PROTOCOL }, features: o.features ?? [...FEATURES, ...CARD_FEATURES] } };
+            reply = o.hello?.() ?? { result: { protocol: { ...PROTOCOL }, features: o.features ?? [...FEATURES, ...CARD_FEATURES] } };
           if (m.method === 'host.pending') reply = o.pending ? o.pending() : { result: { cards: [CARD], attention: [] } };
           if (m.method === 'host.status') reply = o.status ? o.status() : { result: {} };
           if (m.method === 'chat.answer') reply = o.answer ? o.answer(m, ++answers) : { result: { ok: true } };
@@ -124,12 +127,19 @@ export function rig(
       getHosts: async () => stored,
       putHost: async (id: string, r: object) => void (stored = { ...stored, [id]: r }),
       removeHost: async (id: string) => {
+        if (o.removeStored) {
+          const result = await o.removeStored(id);
+          if (result !== undefined) return result;
+        }
         const had = id in stored;
         const { [id]: _x, ...rest } = stored;
         stored = rest;
         return had;
       },
-      getIdentity: async () => identity,
+      getIdentity: async () => {
+        if (o.beforeIdentity) await o.beforeIdentity();
+        return identity;
+      },
     } as any,
     lane,
     macEnroll: async (id: string, p: any) => {
@@ -189,6 +199,10 @@ export function rig(
     macCalls,
     changes,
     stored: () => stored,
+    replaceStoredHost: () => {
+      stored = { ...stored, 'ssh:box': { ...stored['ssh:box'], hostId: 'h_replacement' } };
+    },
+    waitingFrames: () => toApp.length,
     host,
     connected: () => connected,
     pump,

@@ -12,7 +12,7 @@ export const ScreenStack = ({ children }: any) => {
   const kept = (globalThis as any).__phoneKeepStack
     ? items.map((item, i) => (i < items.length - 1 ? React.cloneElement(item, { hidden: true }) : item))
     : null;
-  const shown = kept ?? (sheet ? items.slice(-2) : starting ? [React.cloneElement(items.at(-2), { hidden: true }), top] : items.slice(-1));
+  const shown = kept ?? (starting ? [React.cloneElement(items.at(-2), { hidden: true }), top] : sheet ? items.slice(-2) : items.slice(-1));
   return (
     <div data-stack={items.map((item) => item.props.screenId).join(' ')}>
       {items.length > 1 && (

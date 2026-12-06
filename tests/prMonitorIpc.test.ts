@@ -243,6 +243,10 @@ test('effective Codex pins/providers and Claude own/active accounts retire pendi
         savedAccount: () => null,
         clock: Date.now,
         pickOf: (id: string) => ClaudeAdapter.prototype.pickOf.call(claude, id),
+        // no chat here is in Auto on a subscription login
+        policy: { autoPlanLogin: () => null },
+        prefs: () => ({}),
+        savedSettings: () => null,
         api: {
           accounts: () => ({
             active,

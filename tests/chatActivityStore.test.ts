@@ -1,6 +1,7 @@
 // A chat's last activity in the real store (src/store/core.ts touchChat): Codex turns and answered approvals on every harness.
 import { test, mock, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { activityAt } from '../src/lib/chatActivity.ts';
 import { loadStore, impl, resetAll, flush, listeners, bootImpls } from './support/store-harness.ts';
 
 mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -102,7 +103,7 @@ test('a window joining a running chat uses the current turn from main', () => {
   assert.equal(st().threads[threadId].recencyAt, 1);
 });
 
-test('an answer that reached the agent is activity in its chat on every harness; one that failed is not', async () => {
+test('an answer that reached the agent is a write in its chat on every harness; one that failed is not', async () => {
   set({
     threads: { c: chat('c'), k: chat('k'), x: chat('x'), f: chat('f') },
     pending: [
@@ -121,7 +122,10 @@ test('an answer that reached the agent is activity in its chat on every harness;
   impl['acp.resolveAcpRequest'] = async () => true;
   for (const id of ['cperm-1', 2, 3, 4, 5]) S.resolveRequest(id, 'ok');
   await flush();
-  for (const id of ['c', 'k', 'x']) assert.ok(st().threads[id].recencyAt! > 1, id);
+  for (const id of ['c', 'k', 'x']) {
+    assert.ok(st().threads[id].recencyAt! > 1, id);
+    assert.equal(activityAt(st().threads[id]), 1, 'an answer holds the chat in place');
+  }
   assert.equal(st().threads.f.recencyAt, 1);
 });
 
@@ -145,4 +149,25 @@ test('a repeated start of a turn a read showed as interrupted runs it again; a f
   assert.equal(st().runtime.i.activeTurnId, 'T');
   note('turn/started', { threadId: 'i', turn: { id: 'D', status: 'inProgress' } });
   assert.equal(st().runtime.i.turns.find((t: any) => t.id === 'D').status, 'completed');
+});
+
+test('turn edges place a chat; its output does not; a card raised does, one found on joining does not', () => {
+  const sync = (approvals: any[]) => S.syncPending({ sessions: { e: { approvals } } });
+  set({ threads: { e: chat('e') }, threadOrder: ['e'] });
+  const card = (id: number) => ({ id, method: 'item/x', params: {} });
+  sync([card(1)]);
+  assert.equal(activityAt(st().threads.e), 1, 'the first state a window reads');
+  sync([card(1), card(2)]);
+  assert.ok(activityAt(st().threads.e) > 1, 'a new card');
+  set({ threads: { e: chat('e') } });
+  sync([card(2)]);
+  assert.equal(activityAt(st().threads.e), 1, 'a card gone');
+  note('turn/started', { threadId: 'e', turn: { id: 'E', status: 'inProgress' } });
+  const edge = st().threads.e.turnEdgeAt!;
+  assert.ok(edge > 1);
+  set({ threads: { e: { ...st().threads.e, turnEdgeAt: 2 } } });
+  note('item/completed', { threadId: 'e', turnId: 'E', item: { id: 'm', type: 'agentMessage', text: 'reply' } });
+  assert.equal(activityAt(st().threads.e), 2);
+  note('turn/completed', { threadId: 'e', turn: { id: 'E', status: 'completed', items: [] } });
+  assert.ok(activityAt(st().threads.e) >= edge);
 });

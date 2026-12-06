@@ -20,6 +20,7 @@ export function NewChatRoute({
   focus,
   sending,
   open,
+  created,
 }: {
   state: MobileSnapshot;
   runtime: MobileRuntime;
@@ -32,7 +33,7 @@ export function NewChatRoute({
   close: () => void;
   pair: () => void;
   computers: () => void;
-} & Pick<ComponentProps<typeof NewChat>, 'drafts' | 'focus' | 'sending' | 'open'>) {
+} & Pick<ComponentProps<typeof NewChat>, 'drafts' | 'focus' | 'sending' | 'open' | 'created'>) {
   const waiting = !media || state.phase !== 'online';
   // the sheet is left with Android's back button as with its Back control; the real New chat answers it itself (it closes its own pickers first)
   useHardwareBack(close, waiting);
@@ -48,5 +49,5 @@ export function NewChatRoute({
         computers={computers}
       />
     );
-  return <NewChat key={state.generation} {...{ runtime, media, drafts, focus, sending, open }} back={close} />;
+  return <NewChat key={state.generation} {...{ runtime, media, drafts, focus, sending, open, created }} back={close} />;
 }

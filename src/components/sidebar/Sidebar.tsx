@@ -1,4 +1,4 @@
-// The thread sidebar: its header, the app rows (./sidebar/SidebarNav), Bots, Pinned, the Projects list, Recents and the account footer; the project groups, rows and lists are in ./sidebar.
+// The thread sidebar: its header (Search, and a menu with All projects, Code Review and Activity view), the app rows (./sidebar/SidebarNav), Pinned, the Projects list, Recents and the account footer; the project groups, rows and lists are in ./sidebar.
 import { selectLocalProject } from '../../store/localProjectDraft';
 import { useShortcutHint } from '../../session/shortcutHints';
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +17,7 @@ import { PhoneBanner } from './PhoneBanner';
 import { MoreChats } from './MoreChats';
 import { native } from '../../lib/native';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor } from '../ui/Popover';
-import { ChevronDown, Bell, SquarePen, Archive, Plus, Settings, FolderPlus } from '../ui/icons';
+import { ChevronDown, Search, SquarePen, Archive, Plus, Settings, FolderPlus, Folder, GitPullRequestArrow, Inbox } from '../ui/icons';
 import {
   EMPTY_IDS,
   LIST_ORDER,
@@ -34,7 +34,6 @@ import { EMPTY_MAP, EMPTY_SECTIONS, SectionLabel, SidebarOptions, sectionedGroup
 import { CloudSection, OneList, PinnedSection, RecentsSection, newStandaloneChat } from './ChatLists';
 import { ActivityMark, PrioritySection } from './PrioritySection';
 import { SidebarNav } from './SidebarNav';
-import { BotsSection } from '../bots/BotsSection';
 import { MachineGroups } from './MachineGroups';
 import { useSidebarOrganize } from './useSidebarOrganize';
 import { SidebarFooter } from './SidebarFooter';
@@ -147,14 +146,9 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
           <ChevronDown size={14} strokeWidth={2} />
         </button>
         <div className="sidebar-header-actions">
-          <Tooltip label={activityView ? 'Turn off activity view' : 'Turn on activity view'} shortcut={shortcut('toggle-activity')}>
-            <button
-              className={`icon-btn ${activityView ? 'on-tile' : ''}`}
-              onClick={() => setState({ activityView: !activityView })}
-              aria-label="View activity"
-            >
-              <Bell size={16} strokeWidth={1.7} />
-              <ActivityMark />
+          <Tooltip label="Search" shortcut={shortcut('command-menu')}>
+            <button type="button" className="icon-btn" onClick={() => setState({ searchOpen: true })} aria-label="Search">
+              <Search size={16} strokeWidth={1.7} />
             </button>
           </Tooltip>
         </div>
@@ -165,7 +159,6 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
       <div className="sidebar-scroll">
         {/* the one-list and activity views draw no project rows: there New chat is the home page's current entry */}
         <SidebarNav homeRow={homeKey !== null && organize === 'project' && !activityView} />
-        <BotsSection />
 
         {activityView && <PrioritySection />}
         {!activityView && pinnedThreads.length > 0 && (
@@ -241,6 +234,23 @@ export function Sidebar({ leaving = false, width }: { leaving?: boolean; width: 
         </MenuItem>
         <MenuItem icon={<FolderPlus size={15} />} shortcut={shortcut('open-folder')} onSelect={addFolder}>
           Open folder…
+        </MenuItem>
+        <MenuSeparator />
+        {/* the app pages the nav rows leave out, and the activity view with the count of chats that need the person */}
+        <MenuItem icon={<Folder size={15} />} onSelect={() => navigate({ name: 'projects' })}>
+          All projects
+        </MenuItem>
+        <MenuItem icon={<GitPullRequestArrow size={15} />} onSelect={() => navigate({ name: 'review' })}>
+          Code Review
+        </MenuItem>
+        <MenuItem
+          icon={<Inbox size={15} />}
+          shortcut={shortcut('toggle-activity')}
+          checked={activityView}
+          hint={<ActivityMark />}
+          onSelect={() => setState({ activityView: !activityView })}
+        >
+          Activity view
         </MenuItem>
         <MenuSeparator />
         <MenuItem icon={<Archive size={15} />} onSelect={() => navigate({ name: 'settings', section: 'archived' })}>

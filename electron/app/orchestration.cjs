@@ -15,11 +15,13 @@ const { boxed } = require('../session/orchestration/turnBox.cjs');
 const { actOnChild } = require('../session/orchestration/childWork.cjs');
 const { startNow } = require('../session/orchestration/dependants.cjs');
 const { attachWatchdog } = require('../session/orchestration/watchdog.cjs');
+const { attachListReminder } = require('../session/orchestration/listReminder.cjs');
 const { RUNNING_CAP } = require('../session/orchestration/runningCap.cjs');
 const { RUNNERS } = require('../session/orchestration/bringBack.cjs');
 const { userWordsOf } = require('../session/userWords.cjs');
 const { attachLimitContinue } = require('./limitContinue.cjs');
 const { quotaOf, quotaResetOf } = require('../session/orchestration/autoHarness.cjs');
+const { signInLapsed } = require('../../shared/remainingCapacity.mjs');
 const { othersOf, headroomDeps } = require('../session/orchestration/headroom.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { channelKey } = require('../../shared/killSwitch.cjs');
@@ -188,6 +190,7 @@ function createOrchestration({
     // registry last saw it (identity/contract/registry.cjs, measured by shared/remainingCapacity.mjs); what each can't do now
     kinds: () => ['codex', 'claude', ...(live.acpAdmission?.list() ?? []).filter((h) => h.state === 'admitted').map((h) => `acp:${h.id}`)],
     quota: (kind) => quotaOf(live.identity?.instances(parseKind(kind)?.family), kind),
+    lapsed: (kind) => signInLapsed(live.identity?.instances(parseKind(kind)?.family), kind),
     // new sessions wait while their harness is nearly out of usage (session/orchestration/headroom.cjs)
     ...headroomDeps(live, isFlagEnabled, quotaResetOf),
     // a chat's sessions run a few at a time (runningCap.cjs), and one that may have stalled is told of (watchdog.cjs)
@@ -295,6 +298,8 @@ function createOrchestration({
   );
   // after the orchestrator's own hooks, so a turn's note is written before a stall of that turn is taken back
   attachWatchdog({ orchestrator, controller, chatDeletion: live.chatDeletion });
+  // an agent that keeps working past its task list is shown it again (listReminder.cjs)
+  attachListReminder({ orchestrator, controller, codex: () => live.codex });
   // an offer's card (proposals.cjs): the user's message queued behind the turn takes precedence over it, as one steered
   // in does, and a turn that was stopped, whose harness quit or that ended lets go of its call
   addHook(

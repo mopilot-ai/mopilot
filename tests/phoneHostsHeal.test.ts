@@ -2,8 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HEAL_AFTER_MS, HEAL_RETRY_MS } from '../shared/remote/phoneHosts.mjs';
+import { CARD_FEATURES } from '../shared/remote/phoneHost.mjs';
+import { FEATURES, PROTOCOL } from '../shared/host/schema.mjs';
 import { rig } from './support/phone/host-rig.ts';
 import { waitFor } from './support/waitFor.ts';
+import { deferred } from './support/async-scenarios.ts';
 
 const clockRig = (o: Parameters<typeof rig>[0] = {}) => {
   const clock = { now: 1_000 };
@@ -111,4 +114,68 @@ test('removing a machine takes its record, its relay credential and the Mac’s 
   assert.equal(r.stored()['ssh:box'], undefined);
   assert.ok(r.requests.some((m) => m.t === 'host.revoke' && m.host === 'h_x'));
   assert.deepEqual(r.macCalls, [['forget', 'ssh:box']]);
+});
+
+test('a delayed identity lookup reuses the already-open Host connection', async () => {
+  const delayed = deferred<void>();
+  let offered = 0;
+  const { r } = clockRig({ beforeIdentity: () => (++offered === 2 ? delayed.promise : undefined) });
+  await r.phones.load();
+  const first = r.phones.session('ssh:box');
+  const second = r.phones.session('ssh:box');
+  assert.equal(offered, 2);
+  const opened = await r.settle(first);
+  delayed.resolve();
+  assert.equal(await r.settle(second), opened);
+  assert.equal(r.seen.filter((m) => m.method === 'host.hello').length, 1);
+});
+
+test('a vault that refuses a conditional removal keeps the current record and does not report a completed forget', async () => {
+  const { r } = clockRig({ removeStored: async () => false });
+  await r.phones.load();
+  assert.deepEqual(await r.phones.forget('ssh:box'), { complete: false });
+  assert.equal(r.phones.enrolled('ssh:box'), true);
+  assert.equal(r.stored()['ssh:box'].hostId, 'h_x');
+});
+
+test('a pending card read from the retired Host cannot publish after the vault installs its replacement', async () => {
+  const { r } = clockRig({ pending: () => 'silent' });
+  await r.phones.load();
+  const reading = r.phones.refresh('ssh:box');
+  await waitFor(() => (r.pump(), r.seen.at(-1)?.method === 'host.pending'), 'the old Host card read');
+  const request = r.seen.at(-1);
+  r.replaceStoredHost();
+  await r.phones.load();
+  r.hostWrite({ id: request.id, result: { cards: [] } });
+  assert.equal(await r.settle(reading), false);
+  assert.equal(r.stored()['ssh:box'].hostId, 'h_replacement');
+});
+
+test('an old Host handshake cannot mark a newly loaded enrollment reachable', async () => {
+  const { r } = clockRig({ hello: () => 'silent' });
+  await r.phones.load();
+  const reading = r.phones.refresh('ssh:box');
+  await waitFor(() => (r.pump(), r.seen.at(-1)?.method === 'host.hello'), 'the old Host hello');
+  r.replaceStoredHost();
+  await r.phones.load();
+  r.hostWrite({ id: r.seen.at(-1).id, result: { protocol: PROTOCOL, features: [...FEATURES, ...CARD_FEATURES] } });
+  assert.equal(await r.settle(reading), false);
+  assert.equal(r.phones.link('ssh:box'), 'unknown');
+  assert.equal(
+    r.seen.some((m) => m.method === 'host.pending'),
+    false,
+  );
+});
+
+test('a late agent report cannot repopulate a session the phone has closed', async () => {
+  const { r } = clockRig({ status: () => 'silent' });
+  await r.phones.load();
+  assert.equal(await read(r), true);
+  await waitFor(() => (r.pump(), r.seen.at(-1)?.method === 'host.status'), 'the first agent report request');
+  r.hostWrite({ id: r.seen.at(-1).id, result: { harnesses: [{ id: 'claude', signedIn: true }] } });
+  await waitFor(() => r.waitingFrames() > 0, 'the report frame');
+  r.pump();
+  r.phones.background();
+  await new Promise<void>((done) => setImmediate(done));
+  assert.equal(r.phones.agents('ssh:box'), null);
 });

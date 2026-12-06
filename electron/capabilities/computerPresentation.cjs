@@ -1,5 +1,5 @@
 // Window restoration and agent-facing labels while computer-use tools control the desktop.
-const { dock, undock } = require('./hostDock.cjs');
+const { dock, undock, avoid } = require('./hostDock.cjs');
 
 const area = (w) => {
   const b = w.getBounds();
@@ -37,6 +37,10 @@ function hostWindows(electron, keep) {
       hidden = [];
       for (const w of back) if (!w.isDestroyed()) focus ? w.show() : w.showInactive();
       if (focus) electron.app?.focus?.({ steal: true });
+    },
+    /** The docked panel moves off the points an action is about to touch (hostDock.cjs). */
+    avoid(points) {
+      return !!docked && avoid(docked, points);
     },
     /** A card for the person: the docked panel comes forward with the keyboard; false when nothing is docked. */
     attend() {

@@ -208,8 +208,8 @@ test('controlStep: the same call reads the same from every harness; other tools 
   // arguments that are not an object, or missing
   assert.equal(controlStep({ tool: 'desktop_type', arguments: 'oops' })!.done, 'Typed 0 characters');
   assert.equal(controlStep({ tool: 'browser_find' })!.done, 'Looked for “”');
-  // a failed call: its error message is the result text
-  assert.equal(controlStep({ tool: 'desktop_left_click', error: { message: '{"app":"Finder"}' } })!.done, 'Clicked in Finder');
+  const failed = controlStep({ tool: 'desktop_left_click', error: { message: '{"app":"Finder"}' } })!;
+  assert.deepEqual([failed.done, failed.app], ['Action failed', 'Finder']);
   assert.equal(controlStep(mcp('sage_debug_echo')), null);
   assert.equal(controlStep(null), null);
   assert.equal(controlStep({}), null);

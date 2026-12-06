@@ -82,4 +82,17 @@ final class PhoneLinksUITests: XCTestCase {
     tap("Back to chats")
     requireExists(element("Open chat Family parent"), "Open chat Family parent")
   }
+
+  func testStandaloneMoMoOpensEnrolledHomeWithoutDesktop() {
+    tap("Test standalone Host")
+    tap("Open menu")
+    tap("MoMo")
+    let running = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "MoMo · Standalone mini.")).firstMatch
+    requireExists(running, "MoMo · Standalone mini")
+    // iOS can announce both the accessibility label and the placeholder on this TextView.
+    let composer = app.textViews.matching(NSPredicate(format: "label BEGINSWITH %@", "Message MoMo")).firstMatch
+    requireExists(composer, "the running MoMo composer")
+    XCTAssertTrue(composer.isHittable, "The running MoMo composer must be available for input")
+    shot("standalone-momo-running")
+  }
 }

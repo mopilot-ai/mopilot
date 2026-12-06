@@ -17,6 +17,8 @@ export type HostAgent = {
   reason: string;
   lent?: true;
   unsure?: true;
+  /** signed out as far as the Host knows yet, but still being checked */
+  checking?: true;
   using?: 'own' | 'key' | 'org';
   sources?: { own: boolean; key: boolean; org: boolean };
   loginsSupported?: boolean;

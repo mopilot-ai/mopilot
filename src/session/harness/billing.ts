@@ -8,9 +8,13 @@ import { errorText, ignoring } from '../../lib/ignored';
 import { chatFamily } from '../../store/chats';
 import { get as getState, toast, useStore } from '../../store/core';
 import { setCodexMode } from '../../store/accounts';
+import { focusedChat } from '../../store/split';
+import { sessionOf, useSessions } from '../../store/session/useSession';
 import type { AppState } from '../../store/state';
 import { onlyChatStreams } from '../../harness/onlyChatStreams';
-import { chatAccount, codexStatus, harnessAccounts, setChatAccount } from './select';
+import { switchTargetOf } from '../switchTarget';
+import { autoModeFor, noticeFamily } from '../../../shared/autoRoute.mjs';
+import { chatAccount, codexStatus, composerFamily, harnessAccounts, setChatAccount } from './select';
 import { accountName, loginUnread } from '../../harness/accounts';
 import { recheckClaude } from './claude';
 import { HARNESS_LABEL, type HarnessId, type UsageWindow } from '../../harness/types';
@@ -178,7 +182,7 @@ export function limitInstances(
 function pinnedInUse(h: HarnessId, s: AppState): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const chatId of Object.keys(s.runtime)) {
-    if (chatFamily(chatId) !== h) continue;
+    if (chatFamily(chatId) !== h || autoModeFor(chatId, s) === 'global') continue;
     const a = chatAccount(h, chatId, s);
     if (a?.pinned) out.set(a.id, [...(out.get(a.id) ?? []), chatId]);
   }
@@ -192,17 +196,21 @@ function checkLimit(h: HarnessId) {
   if (limitChoice(autoSwitch, s.prefs.limitAsk?.[h]) === 'stop') return;
   // a login not read yet reads signed out, and the one that would take over is missed: ask once every login has been read
   if (h === 'claude' && s.claudeAccounts.accounts.some(loginUnread)) return;
+  const chatId = focusedChat(s);
+  const inPlay = noticeFamily(chatId, composerFamily(chatId, s), s) === h;
+  const pinned = pinnedInUse(h, s);
+  if (!inPlay && !pinned.size) return;
   const { from, candidates } = limitInstances(h, s);
   const st = h === 'codex' ? codexStatus(s) : s.claude.status;
-  // the account in use, from the harness status: only a subscription has a limit to run out of
-  if (st.state === 'ready') offerPaidAccess(h, from, freshlyExhausted(st.usage), candidates, autoSwitch, null, []);
-  const pinned = pinnedInUse(h, s);
+  // the account in use, from the harness status: only when this harness is in play (never under Global Auto or another harness)
+  const offeredActive = inPlay && st.state === 'ready';
+  if (offeredActive) offerPaidAccess(h, from, freshlyExhausted(st.usage), candidates, autoSwitch, null, []);
   if (!pinned.size) return;
   const accounts = harnessAccounts(h, s).accounts;
   for (const [id, chats] of pinned) {
     const pin = candidates.find((c) => c.id === id);
     const acct = accounts.find((a) => a.id === id);
-    if (id === from?.id || !pin || pin.billing !== 'subscription' || !acct) continue;
+    if ((offeredActive && id === from?.id) || !pin || pin.billing !== 'subscription' || !acct) continue;
     offerPaidAccess(h, pin, freshlyExhausted(acct.usage), candidates, autoSwitch, accountName(acct), chats);
   }
 }
@@ -269,9 +277,26 @@ function offerPaidAccess(
 export function startLimitWatch() {
   // cannot reject (refreshClaudeKey records its own failure)
   void refreshClaudeKey();
-  useStore.subscribe((s, prev) => {
-    if (onlyChatStreams(s, prev)) return;
+  const pendingHarness = () => {
+    const chatId = focusedChat(getState());
+    return (chatId && switchTargetOf(sessionOf(chatId))?.harness) ?? null;
+  };
+  let lastPending = pendingHarness();
+  const check = () => {
+    lastPending = pendingHarness();
     checkLimit('codex');
     checkLimit('claude');
+  };
+  const unsubStore = useStore.subscribe((s, prev) => {
+    if (onlyChatStreams(s, prev)) return;
+    check();
   });
+  const unsubSessions = useSessions.subscribe(() => {
+    if (pendingHarness() === lastPending) return;
+    check();
+  });
+  return () => {
+    unsubStore();
+    unsubSessions();
+  };
 }

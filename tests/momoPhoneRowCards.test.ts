@@ -9,6 +9,28 @@ const show = (rows: Any[]) => (v: Any) => {
   v.chat = rows;
 };
 
+test('a direct notification outlines its approval without a desktop pair, but not on another home', async () => {
+  const refPath = '../mobile/src/push/chatRef';
+  const { chatRef } = await import(refPath);
+  const [row] = only('approval:void');
+  assert.equal(row?.kind, 'approval');
+  const card = chatRef('host-pair', row.approval.id);
+  const focus = (homeId: string, tap: number) => ({ card, tap, direct: { pairId: 'host-pair', homeId } });
+  const m = await mount(
+    (v) => {
+      v.chat = [row];
+      v.home.homeMachineId = 'direct-home';
+    },
+    {},
+    { focus: focus('direct-home', 1) },
+  );
+  const outlined = () =>
+    [...m.host.querySelectorAll('[data-style]')].some((node) => JSON.parse(node.getAttribute('data-style') ?? '{}').borderWidth === 2);
+  assert.equal(outlined(), true);
+  await m.rerender({ focus: focus('retired-home', 2) });
+  assert.equal(outlined(), false);
+});
+
 test('a pending question offers each answer once, and a closed one says what happened', async () => {
   const m = await mount(show(only('question:pending')));
   assert.match(m.text(), /Which calendar should I use\?/);

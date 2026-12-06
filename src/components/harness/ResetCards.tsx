@@ -12,6 +12,7 @@ import type { Account } from '../../harness/accounts';
 import type { UsageReason } from '../../harness/types';
 import type { RateLimitResetCreditsSummary } from '../../protocol/v2/RateLimitResetCreditsSummary';
 import type { RateLimitResetCredit } from '../../protocol/v2/RateLimitResetCredit';
+import type { ClaudeResetCredits, ClaudeResetOffer } from '../../lib/native/claude';
 import { Group, Row, Segmented } from '../pages/Settings';
 import { errorText } from '../../lib/ignored';
 
@@ -32,64 +33,212 @@ function useEntryRefresh(refresh: () => void, expanded: boolean) {
   }, [expanded, refresh]);
 }
 
-/** Claude's resets are redeemed on the official Usage page, and apply to Claude Code too. */
+/** Claude's reset cards, read and redeemed through Anthropic's OAuth endpoints for the login in use. */
 export function ClaudeResetCards({ expanded = false }: { expanded?: boolean }) {
   const { active } = useHarnessAccounts('claude');
-  const [refreshing, setRefreshing] = useState(false);
+  const activeId = active?.id;
+  const [summary, setSummary] = useState<ClaudeResetCredits | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [usageError, setUsageError] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [uncertain, setUncertain] = useState<ClaudeResetOffer | null>(null);
   const busy = useRef(false);
+  const redeeming = useRef(false);
+  const reading = useRef(false);
   const alive = useRef(true);
-  const refresh = useCallback(async (reason: UsageReason = 'surface') => {
-    if (busy.current) return;
-    busy.current = true;
-    setRefreshing(true);
-    setError(null);
-    try {
-      await refreshClaudeUsage(reason);
-    } catch (e) {
-      if (alive.current) setError(errorText(e));
-    } finally {
-      busy.current = false;
-      if (alive.current) setRefreshing(false);
-    }
-  }, []);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  useEntryRefresh(refresh, expanded);
+  const refreshUsage = useCallback(async (reason: UsageReason = 'surface') => {
+    if (busy.current) return;
+    busy.current = true;
+    setRefreshing(true);
+    setUsageError(null);
+    try {
+      await refreshClaudeUsage(reason);
+    } catch (e) {
+      if (alive.current) setUsageError(errorText(e));
+    } finally {
+      busy.current = false;
+      if (alive.current) setRefreshing(false);
+    }
+  }, []);
+  const load = useCallback(async () => {
+    if (!activeId) {
+      setSummary(null);
+      setLoading(false);
+      return;
+    }
+    if (reading.current) return;
+    reading.current = true;
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await native.claude.resetCredits(activeId);
+      if (!alive.current) return;
+      setSummary(r);
+      if (r.state === 'error') setError(r.error ?? 'Reset cards are unavailable.');
+    } catch (e) {
+      if (alive.current) setError(errorText(e));
+    } finally {
+      reading.current = false;
+      if (alive.current) setLoading(false);
+    }
+  }, [activeId]);
+  const entry = useCallback(() => {
+    void refreshUsage();
+    void load();
+  }, [load, refreshUsage]);
+  useEntryRefresh(entry, expanded);
+  useEffect(() => {
+    if (activeId) void load();
+    else {
+      setSummary(null);
+      setLoading(false);
+    }
+  }, [activeId, load]);
   // The usage refresher keeps read failures on the account rather than rejecting its promise.
   const usage = active?.usage;
-  const failure =
-    error ??
+  const usageFailure =
+    usageError ??
     (usage?.fetchState === 'error' || usage?.fetchState === 'unavailable'
       ? (usage.fetchError ?? 'Usage is unavailable. Try again.')
       : null);
+  const offers = summary?.offers ?? [];
+  const disabled = loading || pending !== null || !!error || !!uncertain || summary?.state !== 'ok';
+  const noOffers = !loading && !error && summary?.state === 'ok' && offers.length === 0;
+  const noOffersDesc = summary?.nextAvailableAt
+    ? `Next reset available ${dateText(summary.nextAvailableAt)}.`
+    : 'Anthropic has no reset card for this login right now.';
+  const problem = !active
+    ? { title: 'Sign in to Claude Code', desc: 'Sign in to a Claude Code subscription to see its reset cards.', action: 'signin' }
+    : error
+      ? { title: 'Could not load reset cards', desc: error, action: 'retry' }
+      : uncertain
+        ? {
+            title: 'Reset result needs confirmation',
+            desc: 'Retry checks the previous attempt without using another reset card.',
+            action: 'reset',
+          }
+        : usageFailure
+          ? { title: 'Could not refresh usage', desc: usageFailure, action: 'usage' }
+          : noOffers
+            ? { title: 'No resets available', desc: noOffersDesc, action: null }
+            : null;
+  const redeem = async (offer: ClaudeResetOffer, retry = false) => {
+    if (!active || redeeming.current || reading.current || loading || pending !== null || !!error || !offer.usableNow) return;
+    if (!retry) {
+      const early = offer.useRequiresLimit && !offer.atLimit ? 'You haven’t reached a limit yet. ' : '';
+      if (!confirm(`${early}Use “${offer.label}” for ${accountName(active)}? This cannot be undone.`)) return;
+    }
+    redeeming.current = true;
+    setPending(offer.id);
+    try {
+      const r = await native.claude.consumeResetCredit(active.id, { program: offer.program, grantId: offer.grantId });
+      if (alive.current) setUncertain(null);
+      switch (r.outcome) {
+        case 'reset':
+          toast('Usage limits reset', 'success');
+          break;
+        case 'not_limited':
+          toast('Your usage limits do not need a reset.');
+          break;
+        case 'already_used':
+          toast('This reset was already used. Usage will be refreshed.');
+          break;
+        case 'cooldown':
+          toast('This reset is cooling down. Try again later.', 'error');
+          break;
+        case 'ineligible':
+          toast('This reset is not available for this login.', 'error');
+          break;
+        default:
+          toast('This reset could not be used. Nothing was spent.', 'error');
+      }
+    } catch (e) {
+      // Only a banked card can be retried safely: its request id is reused, so a second card is never spent.
+      if (alive.current && offer.program === 'cedar_ember') setUncertain(offer);
+      toast(errorText(e), 'error');
+    } finally {
+      if (alive.current) await load();
+      void refreshUsage('now');
+      redeeming.current = false;
+      if (alive.current) setPending(null);
+    }
+  };
   return (
     <div className="usage-resets">
-      <Group title="Usage limit resets" desc="Redeem on Claude’s Usage page. Usage refreshes when you return.">
-        <Row
-          title="Reset cards on Claude"
-          desc={`Sign in as ${active?.email ?? 'your Claude Code account'}, then choose “Reset for free”.`}
-        >
-          {refreshing && (
-            <span className="usage-resets-status" role="status">
-              Refreshing usage…
-            </span>
-          )}
-          <button className="btn-pill" onClick={() => openLink(CLAUDE_USAGE)}>
-            Open Claude Usage
-          </button>
-        </Row>
-        {failure && (
-          <Row title="Could not refresh usage" desc={failure}>
-            <button className="btn-pill" disabled={refreshing} onClick={() => void refresh('now')}>
-              Retry
-            </button>
+      <Group
+        title="Usage limit resets"
+        desc={
+          active
+            ? `Reset cards for ${accountName(active)}. Each restores the limits in its offer.`
+            : 'Sign in as your Claude Code account to see its reset cards.'
+        }
+      >
+        {active && (
+          <div className="usage-resets-toolbar">
+            <div className="usage-resets-actions">
+              {(loading || refreshing) && (
+                <span className="usage-resets-status" role="status">
+                  {loading ? 'Loading reset cards…' : 'Refreshing usage…'}
+                </span>
+              )}
+              <button className="btn-pill" onClick={() => openLink(CLAUDE_USAGE)}>
+                Open Claude Usage
+              </button>
+            </div>
+          </div>
+        )}
+        {problem && (
+          <Row title={problem.title} desc={problem.desc}>
+            {problem.action === 'signin' && (
+              <button className="btn-pill" onClick={() => openLink(CLAUDE_USAGE)}>
+                Open Claude Usage
+              </button>
+            )}
+            {problem.action === 'retry' && (
+              <button
+                className="btn-pill"
+                disabled={loading || pending !== null}
+                onClick={() => {
+                  void refreshUsage('now').then(() => load());
+                }}
+              >
+                Retry
+              </button>
+            )}
+            {problem.action === 'usage' && (
+              <button className="btn-pill" disabled={refreshing} onClick={() => void refreshUsage('now')}>
+                Retry
+              </button>
+            )}
+            {problem.action === 'reset' && uncertain && (
+              <button className="btn-pill" disabled={loading || pending !== null} onClick={() => void redeem(uncertain, true)}>
+                Retry reset
+              </button>
+            )}
           </Row>
         )}
+        {offers.map((o) => {
+          const when = o.expiresAt ? `Expires ${dateText(o.expiresAt)}` : null;
+          const left = o.resetsLeft === 1 ? '1 reset left' : `${o.resetsLeft} resets left`;
+          const desc = [o.description, left, when, o.usableNow ? null : o.reason].filter(Boolean).join(' · ');
+          return (
+            <Row key={o.id} title={o.label} desc={desc}>
+              {o.usableNow && (
+                <button className="btn-pill" disabled={disabled} onClick={() => void redeem(o)}>
+                  {pending === o.id ? 'Using reset…' : 'Use reset'}
+                </button>
+              )}
+            </Row>
+          );
+        })}
       </Group>
     </div>
   );

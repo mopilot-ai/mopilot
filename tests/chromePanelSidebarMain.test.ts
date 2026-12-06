@@ -161,7 +161,9 @@ test('main’s sidebar: saved projects, the app’s pin shown in its windows, ar
   assert.deepEqual(calls.at(-2), ['patchMeta', chatId, { projectId: 'p1' }]);
   assert.deepEqual(calls.at(-1)[2].opts, { human: true });
   // on the model and effort picked in the panel
-  await ask('start', { harness: 'claude', text: 'Find a ryokan', projectId: 'p1', model: 'sonnet', effort: 'low' });
+  const chosen = (await ask('start', { harness: 'claude', text: 'Find a ryokan', projectId: 'p1', model: 'sonnet', effort: 'low' })).result
+    .chatId;
+  assert.deepEqual(calls.at(-3), ['patchMeta', chosen, { config: { model: 'sonnet', effort: 'low' } }]);
   assert.deepEqual(calls.at(-1)[2], {
     text: 'Find a ryokan',
     attachments: [],

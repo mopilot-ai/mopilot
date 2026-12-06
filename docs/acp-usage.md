@@ -60,9 +60,13 @@ line to the service (`shared/acpStop.mjs` `limitResetAt`); a notice with no rese
 
 Where it shows:
 
-- the picker's row: what is left of the tightest window, then the model ("62% left · Kimi K3"); "Out · resets in …" at
-  a limit;
+- the picker's row: what is left of the tightest window with its window name ("62% left (5h)", "38% left (Gemini
+  models · weekly)"), as on the Codex and Claude Code rows; "Out (5h) · resets in …" at a limit. The model is checked
+  in the flyout; the row names it only when MoPilot reads no usage;
 - the agent's flyout: the same after its account line;
+- the profile menu's **Harnesses** row of an agent that is ready: the same figure on the right (dropping any model-group
+  prefix so the window name stays visible in the narrow slot), where Claude Code's and Codex's rows show theirs (Codex
+  on MoPilot credits shows its balance there);
 - the composer's usage ring and its popover, and the context card's **Usage limits**: the same row as Claude Code's and
   Codex's, headed "<agent> usage limits". Windows that meter only some of an agent's models (opencode's Go plan,
   Antigravity's groups; `partial` in the payload) show in the tooltip and popover but never colour the ring, name an
@@ -71,7 +75,10 @@ Where it shows:
   MoPilot can read. A row with nothing to meter says "Usage not available" (a Claude Code or Codex login
   with no reading says the same), with the reason when there is one, never a zero.
   Claude Code and Codex on a machine (`acp:host-claude:…`, `acp:host-codex:…`) are not basic agents here: their chats
-  show plan limits as any login's;
+  show plan limits as any login's. The composer ring of a chat on a machine shows the login there that the machine's
+  agent runs on, as its Host reports it with that login (`usage` in `shared/host/logins.mjs`, from the Host's own
+  Claude Code usage schedule, `host/src/claudeLoginUsage.mjs`, sent with each status); this Mac neither reads it again
+  nor links it to its own Usage pane. A login with no windows says "Usage not reported by <machine>" (an older Host sends none); Codex on a machine reports none yet;
 - Settings: the agent's row has its meters, its page a **Plan limits** row, and its account says whether MoPilot reads
   its plan limits.
 

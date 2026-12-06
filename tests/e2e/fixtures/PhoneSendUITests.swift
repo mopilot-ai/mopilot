@@ -54,7 +54,8 @@ final class PhoneSendUITests: XCTestCase {
   /// Bubbles on screen showing this text. React Native text reaches XCTest as a StaticText nested in an identical StaticText
   /// (the CI tree shows it for every label), so matches count once per distinct frame: a second bubble sits elsewhere.
   func bubbleCount(_ text: String) -> Int {
-    let matches = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["You: \(text)", "You, live: \(text)", text])).allElementsBoundByIndex
+    // The outbox shows plain text while sending. Search the transcript scroll view so the provisional title does not count.
+    let matches = app.scrollViews.staticTexts.matching(NSPredicate(format: "label IN %@", ["You: \(text)", "You, live: \(text)", text])).allElementsBoundByIndex
     let frames = Set(matches.map { "\($0.frame)" })
     if frames.count != 1 {
       print("PHONE_SEND_UI_TREE_BEGIN\nBubble matches for \(text): \(matches.map { "\($0.label) \($0.frame)" })\n\(app.debugDescription)\nPHONE_SEND_UI_TREE_END")
@@ -102,6 +103,24 @@ final class PhoneSendUITests: XCTestCase {
   func attachPhoto() -> String {
     press("Add to session")
     press("Photos")
+    return uploadedPhoto()
+  }
+
+  func selectRecentPhoto() -> String {
+    press("Add to session")
+    press("Photo")
+    requireExists(element("Attach 1 photo"), "Attach 1 photo")
+    XCTAssertTrue(element("Photo").isSelected)
+    shot("recent-photo-selected")
+    press("Photo")
+    requireGone("Attach 1 photo")
+    XCTAssertFalse(element("Photo").isSelected)
+    press("Photo")
+    press("Attach 1 photo")
+    return uploadedPhoto()
+  }
+
+  func uploadedPhoto() -> String {
     requireExists(element("native-photo.png, attached"), "native-photo.png, attached")
     let uploads = control("state")["uploads"] as? [[String: Any]] ?? []
     XCTAssertEqual(uploads.count, 1)
@@ -183,11 +202,15 @@ final class PhoneSendUITests: XCTestCase {
   }
 
   func testPendingStartWarningAndRecords() {
+    control("deferListing")
     tap("New session")
     type("Describe a task or ask a question", "First native prompt")
     tap("Start chat")
     // The RPC cannot resolve until control(acceptStart), so this assertion proves the pending frame.
     requireExists(element("You: First native prompt"), "You: First native prompt", timeout: 3)
+    requireExists(element("Starting session…"), "Starting session…")
+    // The status must be on top of the new session sheet, not in a push behind it.
+    XCTAssertTrue(element("Starting session…").isHittable)
     waitPending("pendingStart")
     XCTAssertFalse(element("Back to chats").exists)
     XCTAssertEqual(bubbleCount("First native prompt"), 1)
@@ -214,6 +237,17 @@ final class PhoneSendUITests: XCTestCase {
     requireExists(element("Activity: Record 2 applied"), "Activity: Record 2 applied", timeout: 20)
     XCTAssertEqual(bubbleCount("Second native prompt"), 1)
     shot("records-replace-pending-once")
+    step("the acknowledged chat is on Home even while the Mac list is empty") {
+      press("Back to chats")
+      requireExists(element("Open chat First native prompt"), "Open chat First native prompt")
+      XCTAssertFalse(element("Open chat Native send chat").exists)
+      shot("accepted-chat-before-list")
+    }
+    step("the Mac's title replaces the acknowledged chat row in place") {
+      control("publishListing")
+      requireExists(element("Open chat Native send chat"), "Open chat Native send chat")
+      requireGone("Open chat First native prompt")
+    }
   }
 
   func testRefusalRestoresDraftAndRetryId() {
@@ -249,7 +283,7 @@ final class PhoneSendUITests: XCTestCase {
       requireExists(element("Activity: Record 1 applied"), "Activity: Record 1 applied", timeout: 20)
     }
     var uploaded = ""
-    step("attach the photo through Add to session") { uploaded = attachPhoto() }
+    step("select and attach a recent photo through Add to session") { uploaded = selectRecentPhoto() }
     step("send the photo with no text") {
       press("Send message")
       waitPending("pendingSend")
@@ -280,6 +314,33 @@ final class PhoneSendUITests: XCTestCase {
       requireGone("Close image")
       XCTAssertEqual(pictureCount(), 1)
     }
+  }
+
+  func testOpenPictureAndHistorySurviveReconnect() {
+    relaunch("seedReconnect")
+    tap("Open chat Native send chat")
+    requireExists(element("Open picture"), "Open picture", timeout: 20)
+    XCTAssertEqual(bubbleCount("Earlier native message"), 1)
+    press("Open picture")
+    requireExists(element("Close image"), "Close image", timeout: 10)
+    control("pauseLink")
+    waitPending("sawOffline")
+    XCTAssertTrue(element("Close image").exists)
+    control("restoreLink")
+    waitPending("pendingFollow")
+    XCTAssertTrue(element("Close image").exists)
+    control("releaseBlankFollow")
+    waitPending("pendingFollow")
+    XCTAssertTrue(element("Close image").exists)
+    control("releaseFollow")
+    press("Close image")
+    requireGone("Close image")
+    requireExists(element("Activity: Replacement follow applied"), "Activity: Replacement follow applied", timeout: 20)
+    XCTAssertTrue(element("Back to chats").exists)
+    XCTAssertEqual(bubbleCount("Earlier native message"), 1)
+    XCTAssertEqual(pictureCount(), 1)
+    XCTAssertFalse(element("Loading picture").exists)
+    shot("photo-and-history-after-reconnect")
   }
 
   func testHostPictureOnlyStartUploadsAndShowsOnePicture() {

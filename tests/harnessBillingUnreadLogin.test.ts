@@ -26,6 +26,7 @@ billing.startLimitWatch();
 
 /** meggie (the login in use) is out of usage; `cli` is the CLI's own login as the window last heard of it */
 function outOfUsage(cli: Record<string, unknown>, resetsAt: number) {
+  fx.state.newChatFamily = 'claude';
   fx.mopilot.signedIn = true;
   fx.state.claude.status = { state: 'ready', usage: { windows: [{ label: 'Weekly', usedPercent: 100, resetsAt }] } };
   fx.state.claudeAccounts = {

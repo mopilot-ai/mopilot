@@ -375,6 +375,28 @@ test('a tap on an old home’s push opens no card; a tap on a current one does',
   assert.deepEqual(got, [['new', 'y']]);
 });
 
+test('a stamped tap that opens late cannot replace a newer tap or survive listener cleanup', async () => {
+  let deliver: (p: Any, reply?: string) => void = () => undefined;
+  const gates = new Map<string, (ok: boolean) => void>();
+  const seen: string[] = [];
+  const off = guardTaps(
+    (p: Any) => new Promise<boolean>((resolve) => gates.set(p.ref, resolve)),
+    (listen: Any) => ((deliver = listen), () => undefined),
+  )((p: Any) => seen.push(p.ref));
+  const tap = (ref: string) => deliver({ kind: 'momoNeedsYou', sealedStamp: 's', ref });
+  tap('old');
+  tap('new');
+  gates.get('new')?.(true);
+  await settle();
+  gates.get('old')?.(true);
+  await settle();
+  tap('closed');
+  off();
+  gates.get('closed')?.(true);
+  await settle();
+  assert.deepEqual(seen, ['new']);
+});
+
 test('a read that comes back after the screen went changes nothing', async () => {
   let arrive: (v: Any) => void = () => undefined;
   const store = createMomoStore(

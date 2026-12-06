@@ -1,0 +1,41 @@
+/* Per-turn Auto routing summary beside a turn's actions (TurnAutoRoute.tsx). */
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 5px;
+}
+.afterEdited {
+  margin-top: 14px;
+}
+.footer :global(.message-actions) {
+  margin-top: 0;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 20px;
+  margin-left: auto;
+  font-size: var(--fs-small);
+  line-height: 1.4;
+  color: var(--text-3);
+  user-select: text;
+  max-width: 100%;
+}
+.icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fallback {
+  color: var(--text-4);
+}

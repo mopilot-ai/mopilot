@@ -1,8 +1,8 @@
 # Chats that need you
 
 Main keeps one list of the chats that need the person, for every harness and for chats on a machine
-(`electron/session/attentionFeed.cjs`). The sidebar's bell and the Dock icon show its count. The bell turns on the
-activity view, whose Priority list shows these entries first; pressing one opens its chat (a chat only a machine
+(`electron/session/attentionFeed.cjs`). The Dock icon shows its count, and so does the **Activity view** item in the sidebar's
+MoPilot menu, which turns on the activity view (also its keyboard shortcut), whose Priority list shows these entries first; pressing one opens its chat (a chat only a machine
 lists is taken in first), as a system notification's click does. **Mark all as read** clears finished and failed
 entries; a waiting card stays until it is answered.
 

@@ -48,8 +48,8 @@ test('model-effort-fast on Codex: model, effort, Fast, /status', async ({ page, 
   await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(2);
   const ultra = page.locator('.effort-zone.end');
   await expect(ultra).toHaveCount(1);
-  await page.locator('.effort-pop').press('ArrowRight');
-  await page.locator('.effort-pop').press('ArrowRight');
+  // the last stop, whichever stop (Auto or a level) the bar starts on
+  await page.locator('.effort-pop').press('End');
   // Ultra is in effect: the thumb rests on that last stop and names it, on no level
   await expect(ultra).toHaveClass(/\bon\b/);
   await expect(page.locator('.effort-thumb')).toHaveText('Ultra');
@@ -64,7 +64,7 @@ test('model-effort-fast on Codex: model, effort, Fast, /status', async ({ page, 
 
   // Automatic: only the effort, back to the model's own default; the model stays
   await openEffort(page);
-  await page.locator('.hp-effort-auto').click();
+  await page.locator('.effort-pop').press('Home');
   await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Automatic · Medium');
   await page.keyboard.press('Escape');
   await expect(modelButton(page)).toContainText('Fake Model Two');
@@ -130,9 +130,9 @@ test('model-effort-fast on Claude Code: model, effort, no Fast on an account wit
   await openEffort(page);
   // the model's three levels (the chat's ultracode, where its session reports it, is a stop of its own after them)
   await expect(page.locator('.effort-levels .effort-dot')).toHaveCount(3);
-  // no effort chosen yet: no level carries the thumb, Automatic is checked, and the right arrow starts on the first one
-  await expect(page.locator('.effort-thumb')).toHaveCount(0);
-  await expect(page.locator('.hp-effort-auto')).toHaveAttribute('aria-pressed', 'true');
+  // no effort chosen yet: no level carries the thumb, the bar rests on Auto, and the right arrow starts on the first one
+  await expect(page.locator('.effort-levels .effort-thumb')).toHaveCount(0);
+  await expect(page.locator('.effort-zone.lead.on')).toHaveText('Auto');
   await expect(page.getByRole('slider', { name: 'Effort' })).toHaveAttribute('aria-valuetext', 'Automatic');
   await page.locator('.effort-pop').press('ArrowRight');
   const effort = await page.locator('.effort-levels .effort-thumb').innerText();

@@ -5,6 +5,7 @@ import { mock, test } from 'node:test';
 import './support/phone/register.ts';
 import { chatRef } from '../mobile/src/push/chatRef.ts';
 import { checkSecureKey, checkSecureValue } from './support/phone/secure-store-rules.ts';
+import { waitFor } from './support/waitFor.ts';
 
 const require = createRequire(new URL('../mobile/package.json', import.meta.url));
 const g = globalThis as any;
@@ -65,6 +66,7 @@ mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitive
 mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
 
 const momoCopy = { used: true, rows: new Map<string, any>(), marks: 0 };
+let locateStamp: (sealed: string, ref: string) => { pairId: string; homeId: string } | null = () => null;
 const copyApi = {
   newest: async (user: string) => (momoCopy.rows.has(user) ? { status: 'ok', stamp: momoCopy.rows.get(user) } : { status: 'none' }),
   keepStamp: async (user: string, stamp: any) => void momoCopy.rows.set(user, stamp),
@@ -85,6 +87,7 @@ mock.module('../mobile/src/platform/pushStampContext.ts', {
         const [homeId, epoch, forRef] = sealed.split(':');
         return forRef === ref && Number(epoch) > 0 ? { homeId, leaseEpoch: Number(epoch) } : null;
       },
+      locate: (sealed: string, ref: string) => locateStamp(sealed, ref),
     }),
   },
 });
@@ -225,6 +228,60 @@ test('production: the foreground policy follows the open chat, and the test butt
   rec.failSchedule = false;
   push.stop();
   g.__phonePlatform = undefined;
+});
+
+test('production uses the sealed Host destination for a native notification tap without connecting a desktop', async () => {
+  g.__phonePlatform = 'ios';
+  const desktop: string[] = [];
+  let user = 'other';
+  const runtime: any = {
+    snapshot: () => ({ user: { id: user }, pairs: [{ pairId: 'desk' }], phase: 'ready', selectedPair: null }),
+    direct: { phones: { records: () => [{ pairId: 'direct', hostKey: 'mini' }] } },
+    subscribe: () => () => {},
+    onEvent: () => () => {},
+    connect: async (pair: string) => void desktop.push(pair),
+    pushRegister: async () => {},
+    pushUnregister: async () => {},
+  };
+  permissions = { granted: true };
+  momoCopy.rows.clear();
+  const push = production.createProductionPush(runtime);
+  try {
+    await push.start();
+    let opened: [string, string] | undefined;
+    locateStamp = (sealed, ref) => {
+      opened = [sealed, ref];
+      return { pairId: 'direct', homeId: 'mini' };
+    };
+    const mismatch = new Promise<void>((checked) => {
+      const read = runtime.snapshot;
+      runtime.snapshot = () => {
+        // The controller rechecks its current user after the asynchronous production lookup.
+        const snapshot = read();
+        checked();
+        return snapshot;
+      };
+    });
+    rec.responseListeners.at(-1)({
+      notification: note({ kind: 'momoNeedsYou', ref: 'other-ref', ss: 'mini:40:other-ref' }),
+    });
+    await mismatch;
+    await new Promise<void>((done) => setImmediate(done));
+    assert.equal(opened, undefined);
+    assert.equal(push.ui().target, null);
+    user = 'u';
+    rec.responseListeners.at(-1)({
+      notification: note({ kind: 'momoNeedsYou', ref: 'momo-ref', ss: 'mini:42:momo-ref', card: 'card-ref' }),
+    });
+    await waitFor(() => push.ui().target, 'the enrolled direct Host destination');
+    assert.deepEqual(opened, ['mini:42:momo-ref', 'momo-ref']);
+    assert.deepEqual(push.ui().target, { pairId: 'direct', momo: { homeId: 'mini', card: 'card-ref' } });
+    assert.deepEqual(desktop, []);
+  } finally {
+    locateStamp = () => null;
+    push.stop();
+    g.__phonePlatform = undefined;
+  }
 });
 
 test('appearance: the saved choice is read from the keychain and handed to the system, with auto meaning follow the phone', async () => {

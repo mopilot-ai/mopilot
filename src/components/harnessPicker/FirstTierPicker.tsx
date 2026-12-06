@@ -43,7 +43,15 @@ import { applySwitch, switchModel } from './applySwitch';
 import { AccountRow } from './AccountRow';
 import { RouteMark } from './RouteMark';
 import { headerProvider, useHarnessRoute } from '../../harness/routes';
-import { AUTO_MODEL_ID, autoButtonLabel, setAutoMode, useAutoDecision, useAutoMode } from '../../session/harness/autoRoute';
+import {
+  AUTO_MODEL_ID,
+  autoButtonLabel,
+  autoModelRow,
+  setAutoMode,
+  useAutoDecision,
+  useAutoMode,
+  useAutoRunsOnPlan,
+} from '../../session/harness/autoRoute';
 
 /** The account a pending switch to `target` will use: null is Automatic, undefined none chosen. */
 function pendingAccountOf(pending: PendingSwitch | null | undefined, target: HarnessId) {
@@ -64,9 +72,10 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   // the first-tier harness this chat is actually on (h may be a pending switch target, and the chat may be on a basic harness: null)
   const onHarness = threadId ? firstTierOf(chatFamily(threadId)) : h;
   // account: picked in another harness's Accounts list, for this chat only (never the harness's default)
-  const [sheet, setSheet] = useState<{ target: HarnessId; model: HarnessModel; account?: string | null } | null>(null);
+  // auto: the harness's Auto model was picked, so the switch turns Auto on there instead of saving a model
+  const [sheet, setSheet] = useState<{ target: HarnessId; model: HarnessModel; account?: string | null; auto?: boolean } | null>(null);
   // ACP uses the same chat, with its native settings supplied when the session opens, and the model picked in its flyout set on it
-  const [basicSheet, setBasicSheet] = useState<{ id: string; model: BasicModelPick | null } | null>(null);
+  const [basicSheet, setBasicSheet] = useState<{ id: string; model: BasicModelPick | null; auto?: boolean } | null>(null);
   const bv = useBasicView(threadId, basic ?? '');
   const { modelId, model, efforts, effort, effortAutomatic, fast, tiers, tier, fastUnavailable, fastHidden } = useEffectiveSelection(
     h,
@@ -92,6 +101,8 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   // a harness picked by hand ends Auto (all harnesses); a model picked by hand ends either Auto (choose)
   const endGlobal = () => autoMode === 'global' && setAutoMode(threadId, null);
   const hStatus = useHarnessStatus(h);
+  // an Auto chat that runs on a signed-in subscription rather than the key drops the API chip, unless turned off in Settings
+  const onPlan = useAutoRunsOnPlan(h, !!autoMode);
   const a = useAnchor();
   const l1 = useAnchor<HTMLButtonElement>();
   const [hover, setHover] = useState<{ h: HarnessKind; el: HTMLElement; byKey?: boolean } | null>(null);
@@ -154,6 +165,13 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
     l1.close();
     if (m.id === AUTO_MODEL_ID) {
       a.close();
+      if (threadId && target !== onHarness) {
+        // another harness's Auto in an existing chat: confirm the handoff, on the model it starts on until Auto picks (its
+        // row is listed only once the harness's models are, so there is one)
+        // unpinned (null), even where that harness has a model saved: Auto picks, and a turn it can't route runs on the default
+        setSheet({ target, model: switchModel(target, null)!, account: pendingAccountOf(pending, target), auto: true });
+        return;
+      }
       if (threadId && pending) clearPendingSwitch(threadId);
       if (!threadId && target !== defaultHarness().kind) pickNewChatHarness(target);
       setAutoMode(threadId, 'harness');
@@ -203,10 +221,11 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
     if (threadId) clearPendingSwitch(threadId);
     else pickNewChatHarness(`acp:${b}`);
   };
-  // Auto on a basic harness's own model, offered only where the pick is the new chat's or the chat on it
+  // Auto on a basic harness's own model; another chat confirms the switch to it first
   const autoBasic = (b: string) => {
     l1.close();
     a.close();
+    if (threadId && !onIt(threadId, b)) return setBasicSheet({ id: b, model: null, auto: true });
     if (threadId && pending) clearPendingSwitch(threadId);
     if (!threadId) pickNewChatHarness(`acp:${b}`);
     setAutoMode(threadId, 'harness');
@@ -253,7 +272,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
         <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!basic || (!!caps.provider && !caps.provider.firstParty)} />
         <ChevronDown size={13} strokeWidth={2} className="model-chevron" />
       </button>
-      {!basic && hStatus.state === 'apikey' && (
+      {!basic && hStatus.state === 'apikey' && !onPlan && (
         <Tooltip label={`Billed per token to your API key. Switch back in Settings → ${HARNESS_LABEL[h]}.`}>
           <span className="api-chip">API</span>
         </Tooltip>
@@ -425,7 +444,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
               h={hoverFirst}
               chatId={threadId}
               currentModel={!basic && !global && hoverFirst === h ? modelId : null}
-              offerAuto={allowAutomatic && (!threadId || hoverFirst === onHarness)}
+              offerAuto={allowAutomatic}
               autoOn={!basic && hoverFirst === h && autoMode === 'harness'}
               onPick={(m) => pick(hoverFirst, m)}
             />
@@ -437,7 +456,8 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             id={hoverBasic}
             threadId={threadId}
             allowAutomatic={allowAutomatic}
-            autoOn={(threadId ? onIt(threadId, hoverBasic) : hoverBasic === basic) && autoMode === 'harness'}
+            // checked on the harness the next message runs on (a pending switch's target), as `h` is for the first tier
+            autoOn={hoverBasic === basic && autoMode === 'harness'}
             quiet={global}
             autoFocus={!!hover.byKey}
             onBack={() => setHover(null)}
@@ -452,7 +472,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
           anchor={a.anchor}
           sheet={basicSheet}
           onClose={() => setBasicSheet(null)}
-          onApplied={(picked) => (picked ? endAuto() : endGlobal())}
+          onApplied={(picked) => (basicSheet.auto ? setAutoMode(threadId, 'harness') : picked ? endAuto() : endGlobal())}
         />
       )}
       {threadId && sheet && (
@@ -466,7 +486,10 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
             onConfirm={(c) => {
               const picked = sheet;
               setSheet(null);
-              void applySwitch(threadId, picked, c, (effort) => choose(picked.target, picked.model, effort));
+              // Auto picked there: the switch chip names it, and Auto (not a model) is what the chat keeps
+              void applySwitch(threadId, picked.auto ? { ...picked, label: autoModelRow().label } : picked, c, (effort) =>
+                picked.auto ? setAutoMode(threadId, 'harness') : choose(picked.target, picked.model, effort),
+              );
             }}
           />
         </Popover>

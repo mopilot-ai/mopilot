@@ -56,7 +56,23 @@ final class PhoneUsageUITests: XCTestCase {
     requireExists(element("Claude Code"), "Claude Code account group")
   }
 
+  func retryConnection() {
+    requireExists(containing("Can't reach MoPilot"), "connection error")
+    tap("Retry")
+    hidden(containing("Can't reach MoPilot"))
+    hidden(element("Retry"))
+  }
+
+  func testRetryReconnects() {
+    retryConnection()
+    openUsage()
+    requireExists(containing("75% left"), "usage after Retry")
+    evidence("Retry dispatched for the selected computer; the error cleared and live usage loaded")
+    shot("retry-reconnected")
+  }
+
   func testSettingsShowsUsagePerAccount() {
+    retryConnection()
     openUsage()
     // each account is its own group with its harness, label and active mark
     requireExists(element("Work"), "Claude Work account")
@@ -80,6 +96,7 @@ final class PhoneUsageUITests: XCTestCase {
   }
 
   func testSettingsUsageRefreshAndBack() {
+    retryConnection()
     openUsage()
     requireExists(containing("75% left"), "initial remaining")
     tap("Refresh")

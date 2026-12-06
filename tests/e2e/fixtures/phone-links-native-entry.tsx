@@ -1,5 +1,7 @@
 // Isolated native link/Needs-input repro: production screens and stack, with only the computer transport replaced.
 import { registerRootComponent } from 'expo';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MobileApp } from './src/MobileApp';
 
@@ -64,9 +66,61 @@ const runtime: any = {
     return {};
   },
 };
-// gestures (the home's drawer, sheets) need the root the production App.tsx draws around the app
-registerRootComponent(() => (
-  <GestureHandlerRootView style={{ flex: 1 }}>
-    <MobileApp runtime={runtime} />
-  </GestureHandlerRootView>
-));
+const host = { machineId: 'standalone-mini', name: 'Standalone mini', hostKey: 'standalone-home', pairId: 'host-pair', standalone: true };
+const standaloneSnapshot = { ...snapshot, phase: 'ready', user: { id: 'isolated-standalone-momo' }, pairs: [], selectedPair: null };
+const momo = { cache: Promise.resolve(null) };
+const standalone: any = {
+  ...runtime,
+  snapshot: () => standaloneSnapshot,
+  features: async () => ['phone', 'momo'],
+  connect: async () => {
+    throw new Error('Unexpected desktop connection.');
+  },
+  request: async () => {
+    throw new Error('Unexpected desktop request.');
+  },
+  direct: {
+    subscribe: () => () => {},
+    cards: { list: () => [], waiting: () => false },
+    phones: {
+      records: () => [host],
+      load: async () => {},
+      watch: () => () => {},
+      macSays: () => {},
+      hostKeyOf: () => host.hostKey,
+      reachable: () => true,
+      agents: () => [{ id: 'claude', label: 'Claude Code', state: 'ready' }],
+      session: async () => ({
+        request: async (method: string) => {
+          const home = { homeId: host.hostKey, name: host.name, state: 'running', leaseEpoch: 1 };
+          if (method === 'host.momoHomeLook') return { ...home, holds: 'home', grantLive: true };
+          if (method === 'host.momoGrant') return { granted: true };
+          if (method === 'host.momoStatus') return { home };
+          if (method === 'host.momoRows') return { rows: [], next: 0 };
+          return {};
+        },
+      }),
+    },
+  },
+};
+
+// Gestures need the root in App.tsx. Only the fixture chooser is outside the production screens.
+registerRootComponent(function NativeCheck() {
+  const [direct, setDirect] = useState(false);
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <View style={{ flex: 1 }}>
+        {direct ? <MobileApp key="standalone" runtime={standalone} momo={momo} /> : <MobileApp key="links" runtime={runtime} />}
+        {!direct && (
+          <Pressable
+            accessibilityRole="button"
+            style={{ position: 'absolute', right: 22, top: 46, zIndex: 20 }}
+            onPress={() => setDirect(true)}
+          >
+            <Text>Test standalone Host</Text>
+          </Pressable>
+        )}
+      </View>
+    </GestureHandlerRootView>
+  );
+});

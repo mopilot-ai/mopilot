@@ -22,7 +22,7 @@ function claudeWarmOnOpen({ adapter, api, ref }) {
       // the chat left, or the app began quitting, while its folder was read
       if (!cwd || !current()) return false;
       const st = adapter.settings(chatId, {});
-      const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account };
+      const want = { model: st.model, effort: st.effort, permission: st.permission, fast: st.fast, account: st.account, plan: st.plan };
       const opts = { bin: st.prefs.claudeBin, sessionId: r.id, resume: true, cwd, ...want, basePermission: st.prefs.permission, chatId };
       const started = await api.warm(key, opts);
       // a pick made before the send applies to this CLI in place (liveControls), as to any live one

@@ -320,3 +320,22 @@ test('the app turns the running limit and the watchdog on by their flags', async
   on.add('sessions.runningCap');
   assert.equal(off.o.runningCap(), 4);
 });
+
+test('harness "auto" reads a lapsed sign-in and spent credits from the identity registry of the harness’s family', (t) => {
+  const asked: unknown[] = [];
+  const byFamily: Record<string, any[]> = {
+    codex: [
+      { account: 'default', status: 'expired', limited: false, billing: 'subscription', active: true },
+      { account: 'mopilot', status: 'ok', limited: false, billing: 'credits', active: false },
+    ],
+    claude: [{ account: 'mopilot', status: 'ok', limited: true, billing: 'credits', active: true }],
+  };
+  const f = fixture(t, { identity: { instances: (family: string) => (asked.push(family), byFamily[family] ?? []) } });
+  assert.equal(f.orch.o.lapsed('codex'), true);
+  assert.equal(f.orch.o.lapsed('claude'), false);
+  assert.deepEqual(f.orch.o.quota('claude'), { limited: true, payPerUse: 'credits', fraction: null, units: null });
+  assert.deepEqual(asked, ['codex', 'claude', 'claude']);
+  // no registry yet: nothing lapsed
+  f.live.identity = undefined;
+  assert.equal(f.orch.o.lapsed('codex'), false);
+});

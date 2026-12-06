@@ -15,10 +15,15 @@ export const TILE = 96;
 /** Reads one picture of a message from the computer by its place, at the longest side asked; null when there is none to show. */
 type LoadMessageImage = (itemId: string, index: number, side: number) => Promise<string | null>;
 const Loader = createContext<LoadMessageImage | null>(null);
+const ThumbnailOwner = createContext<string | undefined>(undefined);
 
 /** The chat screen hands its way to the computer's pictures to every message below it. */
-export function MessageImageProvider({ load, children }: { load?: LoadMessageImage; children: ReactNode }) {
-  return <Loader.Provider value={load ?? null}>{children}</Loader.Provider>;
+export function MessageImageProvider({ load, owner, children }: { load?: LoadMessageImage; owner?: string; children: ReactNode }) {
+  return (
+    <Loader.Provider value={load ?? null}>
+      <ThumbnailOwner.Provider value={owner}>{children}</ThumbnailOwner.Provider>
+    </Loader.Provider>
+  );
 }
 
 function Tile({
@@ -36,13 +41,16 @@ function Tile({
 }) {
   const theme = useTheme();
   const load = useContext(Loader);
-  const [shown, setShown] = useState<{ owner: unknown; itemId?: string; uri?: string; picture: string } | null>(null);
-  const picture = uri ?? (shown?.owner === load && shown.itemId === itemId && shown.uri === uri ? shown.picture : null);
+  const owner = useContext(ThumbnailOwner) ?? load;
+  const [shown, setShown] = useState<{ owner: typeof owner; itemId: string; index: number; side: number; picture: string } | null>(null);
+  const picture =
+    uri ??
+    (shown && shown.owner === owner && shown.itemId === itemId && shown.index === index && shown.side === side ? shown.picture : null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (uri || !load || !itemId) {
-      if (!uri) setFailed(true);
+    if (picture || !load || !itemId) {
+      if (!picture) setFailed(true);
       return;
     }
     void attempt; // a tap on a failed tile asks again
@@ -50,13 +58,13 @@ function Tile({
     setFailed(false);
     void load(itemId, index, side).then((picture) => {
       if (!live) return;
-      if (picture) setShown({ owner: load, itemId, uri, picture });
+      if (picture) setShown({ owner, itemId, index, side, picture });
       else setFailed(true);
     });
     return () => {
       live = false;
     };
-  }, [uri, load, itemId, index, side, attempt]);
+  }, [picture, owner, load, itemId, index, side, attempt]);
   return (
     <Tap
       accessibilityRole="button"
@@ -86,43 +94,52 @@ function Tile({
 }
 
 const places0 = (total: number) => Array.from({ length: total }, (_, index) => index);
+const NO_FULLS: Partial<Record<number, string>> = {};
 
 function MessageImageTiles({ itemId, count, local = [] }: { itemId?: string; count: number; local?: string[] }) {
   const load = useContext(Loader);
+  const owner = useContext(ThumbnailOwner) ?? load;
   const { t } = useTranslation();
   const [open, setOpen] = useState<{
-    owner: typeof load;
+    owner: typeof owner;
     index: number;
     /** the picture opened first, which `uri` is the thumbnail of */
     first: number;
     uri: string;
     fetched: boolean;
   } | null>(null);
-  // the full-size pictures read so far, by place (null: could not be read): the one on screen and its neighbours, so a swipe finds the next ready
-  const [fulls, setFulls] = useState<{ owner: typeof load; pictures: Record<number, string | null> }>({ owner: load, pictures: {} });
-  const current = open?.owner === load ? open : null;
+  // Settled pictures and the open viewer belong to the transcript, not the temporary connection that fetched them.
+  const [fulls, setFulls] = useState({ owner, pictures: NO_FULLS });
   const total = local.length || count;
-  const known = fulls.owner === load ? fulls.pictures : {};
+  const current = open?.owner === owner && open.index < total ? open : null;
+  const known = fulls.owner === owner ? fulls.pictures : NO_FULLS;
+  const transport = useRef({ owner, load });
+  transport.current = { owner, load };
   const alive = useRef(true);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   // asked once each (a reply still on its way is not asked for again as the others arrive), and again for a new owner of the connection
-  const asked = useRef<{ owner: typeof load; places: Set<number> }>({ owner: load, places: new Set() });
+  const asked = useRef({ owner, load, places: new Set<number>() });
   useEffect(() => {
     if (!current?.fetched || !load || !itemId) return;
-    if (asked.current.owner !== load) asked.current = { owner: load, places: new Set() };
+    if (asked.current.owner !== owner || asked.current.load !== load) asked.current = { owner, load, places: new Set() };
+    const pending = asked.current;
     for (const place of [current.index, current.index + 1, current.index - 1]) {
-      if (place < 0 || place >= total || asked.current.places.has(place)) continue;
-      asked.current.places.add(place);
-      const done = (picture: string | null) =>
-        alive.current && setFulls((old) => ({ owner: load, pictures: { ...(old.owner === load ? old.pictures : {}), [place]: picture } }));
-      void load(itemId, place, FULL_SIDE).then(done, () => done(null));
+      if (place < 0 || place >= total || known[place] || pending.places.has(place)) continue;
+      pending.places.add(place);
+      void load(itemId, place, FULL_SIDE).then(
+        (picture) => {
+          if (picture && alive.current && asked.current === pending && transport.current.owner === owner && transport.current.load === load)
+            setFulls((old) => ({ owner, pictures: { ...(old.owner === owner ? old.pictures : NO_FULLS), [place]: picture } }));
+        },
+        () => undefined,
+      );
     }
-  }, [current, load, itemId, total]);
+  }, [current, known, load, owner, itemId, total]);
   if (total <= 0) return null;
   // every picture of the message for the viewer: the one opened shows its thumbnail until its full size comes
   const pages = places0(total).map((index) => ({
@@ -152,7 +169,7 @@ function MessageImageTiles({ itemId, count, local = [] }: { itemId?: string; cou
           index={index}
           uri={local[index]}
           side={THUMB_SIDE}
-          onOpen={(uri, fetched) => setOpen({ owner: load, index, first: index, uri, fetched })}
+          onOpen={(uri, fetched) => setOpen({ owner, index, first: index, uri, fetched })}
         />
       ))}
       <ImageViewer

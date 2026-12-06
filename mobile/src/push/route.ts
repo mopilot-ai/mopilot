@@ -7,9 +7,12 @@ export type Target = {
   pairId: string;
   chatId?: string;
   draft?: string;
-  momo?: { card?: string; channel?: string };
+  momo?: { card?: string; channel?: string; homeId?: string };
   host?: { requestId?: string };
 };
+
+/** The enrollment and home authenticated by a Host's sealed MoMo push. */
+export type DirectMomoPush = { pairId: string; homeId: string };
 
 /** A card waiting on a Host, as the phone's own Host client lists it (host.pending). */
 export type HostCard = { chatId: string; requestId: string };

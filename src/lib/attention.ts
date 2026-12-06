@@ -1,4 +1,4 @@
-// The feed of chats that need the person as this window holds it: main's list (window.native.attention), read once and followed, shared by the bell, the activity view and a notification's click.
+// The feed of chats that need the person as this window holds it: main's list (window.native.attention), read once and followed, shared by the sidebar menu's Activity view item, the activity view and a notification's click.
 import { useSyncExternalStore } from 'react';
 import type { AttentionItem } from '../../shared/attention.mjs';
 import { native } from './native';

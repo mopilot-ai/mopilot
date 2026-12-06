@@ -19,7 +19,6 @@ const PAGES = NAV.map((n) => n.label).sort((a, b) => b.length - a.length);
 /** Labels quoted from someone else's UI, which no MoPilot file draws, with whose they are. */
 const FOREIGN: Record<string, string> = {
   'Allow & select': "the Playwright Extension's own connect page in Chrome",
-  'Reset for free': "Claude's Usage page on the website",
 };
 
 /** `Settings → X` (macOS's System Settings left out) whose X starts with no sidebar page, as "file:line X". */

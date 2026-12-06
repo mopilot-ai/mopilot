@@ -60,10 +60,14 @@ const LEARN_MORE = {
   claude: 'https://docs.claude.com/en/docs/claude-code/iam',
 };
 
+// Some adapters capture native permissions at turn start instead of updating a running turn in place.
+const KEEPS_TURN_SANDBOX = { codex: true, claude: false };
+
 export function permissionMenu(h) {
   return {
     title: `What ${HARNESS_LABEL[h]} can do`,
     learnMore: LEARN_MORE[h],
+    keepsTurnSandbox: KEEPS_TURN_SANDBOX[h],
     rows: PERMISSION_ORDER.map((id) => ({ id, label: PERMISSION_LABEL[id], detail: `${NATIVE[h][id].name} · ${NATIVE[h][id].diff}` })),
   };
 }

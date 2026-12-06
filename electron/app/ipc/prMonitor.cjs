@@ -15,6 +15,7 @@ const { registerPrSource } = require('./prSource.cjs');
 const { attachReviewAutoFix } = require('../reviewAutoFix.cjs');
 const { addHook } = require('../../session/hookChain.cjs');
 const { authoredInput } = require('../../session/authoredInput.cjs');
+const { machineMonitor, NOT_BY_LINK } = require('../../host/prMonitorMachine.cjs');
 
 /** Production entrypoint discovered by ipcModules; dependencies are injectable for focused unit tests. */
 function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEnabled, readState }) {
@@ -33,6 +34,8 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     return task;
   };
   const exists = (id) => live.chats.records.has(id);
+  // a chat on a Host: its follow-ups go through its machine's send route, and on another machine its folder is there too
+  const machine = machineMonitor(live, () => app.getPath('home'));
   const scope = (id) => {
     const ref = controller.ref(id);
     const family = parseKind(ref.kind)?.family;
@@ -44,7 +47,11 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     const all = live.identity?.instances(family) ?? [];
     const instances = all.some((i) => i.id === ref.kind) ? all.filter((i) => i.id === ref.kind) : all;
     // the project folder is left out: ref.id names the native session, which keeps its folder (and reading it may wait)
-    return JSON.stringify([ref.kind, ref.id, ref.key, ref.instance, live.chats.records.get(id)?.meta.account, pinned, own, instances]);
+    const meta = live.chats.records.get(id)?.meta;
+    // a chat on a machine: which machine owns it, and the agent it runs there, are its context too
+    const owner = machine.owns(id) ? live.hostOwnership.get(id) : null;
+    const where = owner && [owner.hostId, owner.epoch, meta?.config?.hostAgent ?? null];
+    return JSON.stringify([ref.kind, ref.id, ref.key, ref.instance, meta?.account, pinned, own, instances, where]);
   };
   const blocked = (id, starting = false) => {
     const rec = live.chats.records.get(id);
@@ -59,7 +66,7 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     if (goalHolds(live.sessions.goalStatus(id))) return 'goal active or paused';
     if (state.turn === 'crashed') return 'harness unavailable';
     if (!starting && (state.turn !== 'idle' || state.queue.length)) return 'chat busy';
-    return killedReason(controller.ref(id).kind, isFlagEnabled) || null;
+    return machine.busy(id) || killedReason(controller.ref(id).kind, isFlagEnabled) || null;
   };
   const monitor = new PrMonitor({
     load: () => {
@@ -76,12 +83,13 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     blocked,
     read: (url, comments, id, current) => {
       // the folder is read before joining the queue (a slow transcript read holds up no other chat's GitHub read)
-      const folder = live.peerRuntime.projectOf(id);
+      const remote = machine.away(id);
+      const folder = remote ? null : live.peerRuntime.projectOf(id);
       return github(async () => {
-        const cwd = await folder;
+        const host = providerOfUrl(url);
+        const cwd = remote ? machine.folder(host) : await folder;
         if (!current()) throw new Error('PR monitoring context changed');
         if (!cwd) throw new Error('The chat has no working folder. Open it and choose a project before monitoring.');
-        const host = providerOfUrl(url);
         const pr = await host.readPullRequest(run, cwd, url, comments);
         if (pr.state !== 'OPEN') return { ...pr, parents: [] };
         if (!current()) throw new Error('PR monitoring context changed');
@@ -96,11 +104,14 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     },
     // the user's Merge when green: the same gated merge as the Merge button, pinned to the head they chose
     merge: (url, head, id, current) => {
-      const folder = live.peerRuntime.projectOf(id);
+      const remote = machine.away(id);
+      const folder = remote ? null : live.peerRuntime.projectOf(id);
       return github(async () => {
-        const cwd = await folder;
+        const host = providerOfUrl(url);
+        if (remote && !machine.reads(host)) return { status: 'refused', reason: 'unsupported_host', text: NOT_BY_LINK };
+        const cwd = remote ? machine.folder(host) : await folder;
         if (!cwd) return { status: 'refused', reason: 'no_folder', text: 'The chat has no working folder.' };
-        return providerOfUrl(url).mergePullRequest(run, cwd, url, head, current);
+        return host.mergePullRequest(run, cwd, url, head, current);
       });
     },
     make: (id, text, show) => {
@@ -112,6 +123,8 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
     deliver: async (id, item, current) => {
       const reason = blocked(id);
       if (reason || !current()) return { started: false, error: reason || 'Chat changed' };
+      // a machine runs the turn: this Mac's dispatch, and its ownership guard, never see it
+      if (machine.owns(id)) return machine.deliver(id, item);
       /** @type {{ attempt: { token: string | null, startAttempt: object } | null, current: () => boolean }} */
       const dispatch = { attempt: null, current: () => current() && !blocked(id, true) };
       const owned = () => {
