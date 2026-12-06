@@ -69,17 +69,22 @@ for (const harness of ['codex', 'claude', 'acp:opencode']) {
 test('the palette can scroll past its top offset while keeping its bounded inner result list', () => {
   const host = document.createElement('div');
   host.innerHTML =
-    '<div class="palette-backdrop"><div class="palette"><input class="palette-input"><div class="palette-list"><button class="palette-item">Last result</button></div></div></div>';
+    '<div class="palette-backdrop"><div class="palette"><div class="palette-field"><input class="palette-input"></div><div class="palette-list"><button class="palette-item">Last result</button></div><div class="palette-footer"></div></div></div>';
   document.body.append(host);
   try {
     const backdrop = host.querySelector('.palette-backdrop')!;
     const palette = host.querySelector('.palette')!;
     const css = viewportScroller(backdrop);
-    assert.equal(css.paddingTop, '250px');
+    assert.equal(css.paddingTop, '140px');
     assert.equal(css.justifyContent, 'center');
     assert.equal(getComputedStyle(palette).alignSelf, 'flex-start');
-    assert.equal(getComputedStyle(palette).maxHeight, '520px');
-    assert.equal(getComputedStyle(host.querySelector('.palette-list')!).overflowY, 'auto');
+    assert.equal(getComputedStyle(palette).maxHeight, '540px');
+    const list = getComputedStyle(host.querySelector('.palette-list')!);
+    assert.equal(list.overflowY, 'auto');
+    // the field and the hint footer keep their height; only the list between them shrinks and scrolls
+    assert.equal(parseFloat(list.minHeight), 0);
+    assert.equal(getComputedStyle(host.querySelector('.palette-field')!).flexShrink, '0');
+    assert.equal(getComputedStyle(host.querySelector('.palette-footer')!).flexShrink, '0');
     assert.equal(backdrop.contains(host.querySelector('.palette-item')), true);
   } finally {
     host.remove();

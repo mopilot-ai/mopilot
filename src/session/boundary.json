@@ -11,6 +11,7 @@
     "harness/basicUsage.ts",
     "harness/billing.ts",
     "harness/chatAccountView.ts",
+    "harness/composerPlan.ts",
     "harness/claude.ts",
     "harness/claude/accounts.ts",
     "harness/claude/desktopLineage.ts",

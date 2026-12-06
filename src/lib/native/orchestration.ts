@@ -13,7 +13,7 @@ declare module '../native' {
         /** for start: the harness and worktree the user picked on the card */
         options?: { harness?: string | null; useWorktree?: boolean; model?: string; effort?: string; permission?: string } | null,
       ): Promise<unknown>;
-      /** a click on a started session's card: merge its worktree branch into this chat's folder, open a pull request for it, or start one waiting for usage */
+      /** a click on a started session's card: merge its worktree branch into this chat's folder, open a pull request for it, or start one waiting for usage or a free slot */
       child<A extends 'merge' | 'pr' | 'detach' | 'startNow'>(
         id: string,
         action: A,

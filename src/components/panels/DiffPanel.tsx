@@ -12,7 +12,7 @@ import { useStore, toast, setPrefs, set as setState } from '../../store/core';
 import { localChangesSource, type ChangesSource } from '../../lib/changesSource';
 import { NOT_A_REPOSITORY, snapshotOf, type ChangesSnapshot } from '../../lib/changesSnapshot';
 import { diffFileText, diffTotals } from '../../lib/diff';
-import { changesScope, lastTurnDiffFiles, turnIdsOf, type ChangesScope } from '../../lib/turnDiff';
+import { changesScope, turnDiffReader, turnIdsOf, type ChangesScope } from '../../lib/turnDiff';
 import { InlineDiff, SplitDiff, type DiffFile } from '../diff/DiffView';
 import { useFindingNotes } from './useFindingNotes';
 import { ChangesFileHead } from './ChangesFileHead';
@@ -45,6 +45,7 @@ import { LANG_BADGES } from '../../lib/brandColors';
 
 type Scope = ChangesScope;
 const NONE: readonly string[] = [];
+const NO_FILES: DiffFile[] = [];
 const SCOPE_LABEL: Record<Scope, string> = { turn: 'Last Turn', uncommitted: 'Uncommitted', branch: 'Branch' };
 
 /** The two ways a diff is read, as the segmented control's segments. */
@@ -170,9 +171,15 @@ export const DiffPanel = memo(function DiffPanel({
     };
   });
 
-  // the turns are read only for the last-turn scope; other scopes render nothing for a streamed frame
+  // the turns are read only for the last-turn scope; other scopes render nothing for a streamed frame.
+  // The reader keeps each turn's files until that turn's diff (or its applied edits) changes, so a streamed
+  // frame elsewhere in the chat does not re-parse and re-color the diff the person is commenting on.
   const turns = useStore((s) => (scope === 'turn' && threadId ? s.runtime[threadId]?.turns : undefined));
-  const turnFiles = useMemo(() => lastTurnDiffFiles(turns ?? [], panel.turnId, cwd), [turns, panel.turnId, cwd]);
+  const [reader] = useState(turnDiffReader);
+  const turnFiles = useMemo(
+    () => (ownTurn ? reader(turns ?? [], panel.turnId, cwd) : NO_FILES),
+    [ownTurn, turns, panel.turnId, cwd, reader],
+  );
 
   const snapshot = gitSnapshot?.context === context ? gitSnapshot : null;
   const gitError = snapshot?.error ?? null;

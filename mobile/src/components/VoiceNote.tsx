@@ -7,8 +7,10 @@ import { useVoiceNote } from '../remote/useVoiceNote';
 import { OpenSettings } from './OpenSettings';
 import { Button, ErrorLine, Field, useStyles } from './ui';
 import { Waveform } from './Waveform';
+import { chatV2 } from '../ui/chatFlag';
+import { VoiceNoteV2 } from '../ui/composer/VoiceNote';
 
-export function VoiceNote({
+function VoiceNoteClassic({
   media,
   request,
   caps,
@@ -86,4 +88,9 @@ export function VoiceNote({
       )}
     </View>
   );
+}
+
+/** The voice note in the look the phone shows (plan D13): the rebuilt bar in v2, today's buttons otherwise. */
+export function VoiceNote(props: React.ComponentProps<typeof VoiceNoteClassic>) {
+  return chatV2() ? <VoiceNoteV2 {...props} /> : <VoiceNoteClassic {...props} />;
 }

@@ -22,7 +22,7 @@ const METHODS = require('./methods/index.cjs');
 const { placed, WaitingCards } = require('./phoneCards.cjs');
 const { CardUpdates, FollowedChats } = require('./cardUpdates.cjs');
 const { CLI_METHODS } = require('./cliMethods.cjs');
-const { PANEL_ONLY, PHONE_ONLY } = require('./audience.cjs');
+const { PANEL_ONLY, PHONE_ONLY, pushOffered } = require('./audience.cjs');
 const { folderPicker } = require('./folders.cjs');
 
 /** What a phone reads when its answer did not fit in one frame. */
@@ -178,7 +178,7 @@ class RemoteService {
   offered(/** @type {string} */ m) {
     if (m.startsWith('momo.') && this.momoAllowed() !== true) return false;
     if (m === 'folders.list' && !this.folders.on()) return false;
-    return (this.homeOffered() || !m.startsWith('momo.home.')) && (this.bots() !== null || !m.startsWith('bots.'));
+    return (this.homeOffered() || !m.startsWith('momo.home.')) && (this.bots() !== null || !m.startsWith('bots.')) && pushOffered(this, m);
   }
   /** The methods the client may call, for machine.hello. */
   methodsFor(/** @type {Client} */ client) {

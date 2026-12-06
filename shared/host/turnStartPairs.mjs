@@ -53,16 +53,31 @@ function createStartPairs(/** @type {{ unasked?: (key?: string) => string | unde
      */
     take(item, event) {
       if (!event) {
-        if (item?.t !== 'user' || typeof item.turnId !== 'string' || typeof item.text !== 'string') return [];
+        if (item?.t !== 'user' || typeof item.turnId !== 'string') return [];
+        if (typeof item.text !== 'string' && typeof item.messageKey !== 'string' && !item.user) return [];
         if (complete.delete(item.turnId)) return [];
         if (filled.delete(item.turnId)) return [];
         const start = held.get(item.turnId);
         if (!start) {
-          keep(said, item.turnId, { text: item.text, messageKey: item.key ?? item.clientId ?? item.user?.clientId, user: item.user });
+          keep(said, item.turnId, {
+            text: typeof item.text === 'string' ? item.text : '',
+            messageKey: item.key ?? item.clientId ?? item.user?.clientId,
+            user: item.user,
+          });
           return [];
         }
         held.delete(item.turnId);
-        return [{ ...start, user: userOf(item.turnId, item.text, item.key ?? item.clientId ?? item.user?.clientId, item.user) }];
+        return [
+          {
+            ...start,
+            user: userOf(
+              item.turnId,
+              typeof item.text === 'string' ? item.text : '',
+              item.key ?? item.clientId ?? item.user?.clientId,
+              item.user,
+            ),
+          },
+        ];
       }
       if (event.kind === 'turnStart') {
         if (isObject(event.user)) {

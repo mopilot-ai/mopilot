@@ -1,5 +1,6 @@
 // The remote methods that read: the machine, the sidebar's chats, projects and scheduled tasks, and the menus a new chat or a chat offers.
 const { stateOf } = require('../chatState.cjs');
+const { macAsks } = require('../../../shared/compat.mjs');
 const { cleanComputerName } = require('../../../shared/remote/computerName.mjs');
 const { hostIdOf } = require('../phoneMachines.cjs');
 const { ledgerOf } = require('../sendIdentity.cjs');
@@ -33,6 +34,8 @@ module.exports = {
   'machine.hello': async (svc, client) => ({
     v: 1,
     app: svc.version,
+    // the oldest phone this Mac works with (shared/compat.mjs); none said when it works with any
+    ...(macAsks(svc.floors) ? { floors: macAsks(svc.floors) } : {}),
     // null when the name is unusable; an older Mac sends none and the phone says "Computer"
     name: cleanComputerName(svc.machineName()),
     capabilities: {

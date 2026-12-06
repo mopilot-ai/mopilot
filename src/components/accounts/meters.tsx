@@ -17,6 +17,23 @@ const leftNow = (w: UsageWindow) => {
  * percent alone, for the pickers; `detail`: name, percent left, a full-width bar and the reset time, indented under an
  * account; `rows`: flush rows of name and reset time, a thin bar and "x% left", for the context panel.
  */
+/** A window's name where it has one line: a group's name is cut short, what tells its windows apart ("· 5h") never. */
+function MeterName({ label }: { label: string }) {
+  const at = label.lastIndexOf(' · ');
+  if (at < 0)
+    return (
+      <span className="limit-name" title={label}>
+        {label}
+      </span>
+    );
+  return (
+    <span className="limit-name grouped" title={label}>
+      <span className="limit-name-head">{label.slice(0, at)}</span>
+      <span className="limit-name-tail">{label.slice(at)}</span>
+    </span>
+  );
+}
+
 export function LimitMeters({
   windows,
   variant = 'inline',
@@ -54,7 +71,7 @@ export function LimitMeters({
           return (
             <div key={key} className="acct-limit">
               <div className="limit-meta">
-                <span>{w.label}</span>
+                <MeterName label={w.label} />
                 <span className="limit-left">{left == null ? '—' : `${left}% left`}</span>
               </div>
               <div className="limit-bar">

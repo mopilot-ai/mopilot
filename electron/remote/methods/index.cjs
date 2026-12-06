@@ -14,6 +14,7 @@ module.exports = {
   ...require('./momoChannels.cjs'),
   ...require('./bots.cjs'),
   ...require('./push.cjs'),
+  ...require('./lockScreen.cjs'),
   ...require('./steps.cjs'),
   ...require('./host.cjs'),
   ...require('./chatsManage.cjs'),

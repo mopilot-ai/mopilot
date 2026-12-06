@@ -1,4 +1,5 @@
 // The remote methods that change a chat from a phone: rename it, archive it or bring it back, or fork a side chat from it (pinning is chats.pin in read.cjs). Each runs main's own operation (app/phoneChatOps.cjs, app/phoneSideChat.cjs).
+const { updateLine } = require('../../../shared/compat.mjs');
 const { RemoteError, asRefusal } = require('../serviceErrors.cjs');
 
 /** A chat a phone may change: one main knows, never one kept from the coding side (MoMo's). @param {any} svc @param {string} chatId */
@@ -9,7 +10,7 @@ function known(svc, chatId) {
 /** The operation, when this Mac's wiring has it. @param {any} svc @param {'renameChat' | 'archiveChat' | 'sideChat'} name */
 function op(svc, name) {
   const fn = svc.ops[name];
-  if (typeof fn !== 'function') throw new RemoteError('failed', 'Update MoPilot on your Mac to do this from your phone.');
+  if (typeof fn !== 'function') throw new RemoteError('failed', updateLine('your Mac', 'do this from your phone'));
   return fn;
 }
 
@@ -17,8 +18,7 @@ module.exports = {
   // a chat's login, pinned or released: the app's own account row, for a paired phone
   'chat.account': (svc, client, p) => {
     known(svc, p.chatId);
-    if (typeof svc.ops.setChatAccount !== 'function')
-      throw new RemoteError('failed', 'Update MoPilot on your Mac to do this from your phone.');
+    if (typeof svc.ops.setChatAccount !== 'function') throw new RemoteError('failed', updateLine('your Mac', 'do this from your phone'));
     svc.assertPaired(client);
     try {
       return svc.ops.setChatAccount(p);
@@ -28,8 +28,7 @@ module.exports = {
   },
   // Auto-switch moves chats between logins on a limit: the Mac's own setting, changed only by a paired phone
   'accounts.autoSwitch': (svc, client, p) => {
-    if (typeof svc.ops.setAutoSwitch !== 'function')
-      throw new RemoteError('failed', 'Update MoPilot on your Mac to do this from your phone.');
+    if (typeof svc.ops.setAutoSwitch !== 'function') throw new RemoteError('failed', updateLine('your Mac', 'do this from your phone'));
     svc.assertPaired(client);
     return svc.ops.setAutoSwitch(p);
   },

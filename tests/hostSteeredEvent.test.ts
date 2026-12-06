@@ -79,7 +79,7 @@ test("the stream's steered event retires the Mac's row for the message by its ke
   await w.chats.settled(CHAT);
   assert.deepEqual(
     seen.filter((a) => a[2] === 'm1'),
-    [[CHAT, '', 'm1']],
+    [[CHAT, undefined, 'm1']],
   );
   assert.equal(
     w.emitted.some((e) => e.kind === 'steered'),

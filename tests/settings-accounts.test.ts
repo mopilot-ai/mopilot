@@ -159,7 +159,7 @@ test('codex settings rows show plan, status, limits and the right actions', asyn
   assert.equal(text(r('c').querySelector('.acct-row-text')), 'c@x.comSign-in expired');
   assert.equal(text(r('d').querySelector('.limit-meta span')), '45m');
   // no reading yet: it says so, as the profile menu does
-  assert.equal(text(r('e').querySelector('.acct-status')), 'Usage unknown');
+  assert.equal(text(r('e').querySelector('.acct-status')), 'Usage not available');
   assert.equal(r('e').querySelector('.acct-limits'), null);
   assert.equal(text(r('f').querySelector('.limit-meta')), '2h50% left');
   assert.equal(find(r('a'), 'Use'), undefined);

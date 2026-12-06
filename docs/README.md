@@ -53,5 +53,6 @@ Start with the [README](../README.md) for what MoPilot is, then the guide for wh
 ## Platforms and delivery
 
 - [Linux desktop builds](linux.md) and [app update delivery](updates.md).
+- [Phone, Mac and Host compatibility](compatibility.md): version floors, the wire-shape snapshot and the App Store hold.
 - [Testing across harnesses](multi-harness/TESTING.md) and the [acceptance checklist](acceptance.md).
 - [Third-party components](THIRD-PARTY.md).

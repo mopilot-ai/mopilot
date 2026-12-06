@@ -255,7 +255,14 @@ export function SidePane({
                 <MachineFolderNote machine={machine} what="Files" />
               )}
               {t.kind === 'file' && t.path && visible && !parseRemoteCwd(t.cwd) && !(machine && !t.cwd) && !pending && (
-                <FilePreview path={t.path} line={t.line} endLine={t.endLine} cwd={t.cwd ?? cwd} revision={t.version} />
+                <FilePreview
+                  path={t.path}
+                  line={t.line}
+                  endLine={t.endLine}
+                  cwd={t.cwd ?? cwd}
+                  revision={t.version}
+                  onGone={() => closePaneTab(t.id)}
+                />
               )}
               {t.kind === 'plan' && t.threadId && visible && <PlanPanel threadId={t.threadId} plan={t.plan} />}
               {t.kind === 'outputs' && t.threadId && visible && <OutputsPanel threadId={t.threadId} />}

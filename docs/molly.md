@@ -34,6 +34,10 @@ A bot's home is `~/.mopilot/bots/<slug>/`; the person may read and edit it:
 
 Deleting a bot removes its record, items and waits but keeps this folder.
 
+## A bot's harness
+
+A bot runs on the harness saved in its record; Settings → Harness and model changes it. A bot made without one named (the first bot, made the first time the Bots page or a paired phone reads the bots, and **New bot**) gets the harness start_session's harness `"auto"` would pick (`electron/session/orchestration/autoHarness.cjs`): one that is available now with a subscription that has usage left goes before one billed per use (an API key or MoPilot credits), with the default harness for new chats first among equals and "Automatic switching may use" (Settings → General) deciding whether another harness billed per use may be picked. The new-chat model goes with the first bot only on the default harness. When nothing can be picked, or before the orchestrator is up, the bot gets the default harness. A bot already made keeps its harness.
+
 The database holds the bot records (with their settings), items, item links and events, waits, suggestions, background runs, requests from outside, each source's read position, sealed Slack tokens, groups with their members and messages, the last copy of each `MEMORY.md`, and the memory history. A bot's tools may edit `MEMORY.md`; they cannot rewrite the history there. A damaged database is set aside and the page offers a fresh one; a database from a newer app is refused, never touched.
 
 ## Chats and context
@@ -45,6 +49,8 @@ A bot's chats are ordinary MoPilot chats made by `electron/platform/chatStart.cj
 - `botItem`: for a worker, the item number it works on.
 
 Every ordinary list hides them: the sidebar, Pinned, Recents, search, the archive picker, `list_sidebar` and the Chrome side panel. The Bots page shows them under their bot.
+
+A bot opens on its **Chat** tab, where its Home Chat fills the page, with one line above it while items need you. Before the Home Chat exists the tab greets you with the bot's name and purpose, a composer and up to three starter prompts (the template's first, when the bot came from one). The first message opens the Home Chat and waits in its queue behind the bot's first-run turn; if the chat cannot open, the words stay in the box. Words still in the box when the Home Chat takes its place (after a starter, or when a hand-off or another bot opens it) move to that chat's composer. The other tabs are Items (the route's `home` tab), Chats, Activity, Memory and Settings, and the header's **New chat** opens a side chat.
 
 Before a bot chat's turn, main builds one `<bot-context>` block (`shared/molly/context.mjs`) from the bot's record, `SOUL.md`, the loaded `MEMORY.md`, its open items, and the job of that chat. It is sent once per native session and again only when it changes; a turn that did not start forgets it. The block is defused (its own tags cannot end it early), redacted from uploaded reports, and never shown as the person's words. On Codex it travels in the turn's untrusted `additionalContext`; on Claude Code and ACP it goes ahead of the prompt.
 

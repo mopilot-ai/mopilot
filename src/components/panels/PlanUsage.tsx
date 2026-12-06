@@ -1,4 +1,4 @@
-// The side pane's plan limits (a chat on a basic agent shows its own when MoPilot reads them, else says it keeps them to itself): every Claude Code and Codex login with what each window has left and when it resets, the one this chat runs on and the one new chats use marked, read again when shown; the account view (useAccountView) decides what each login says.
+// The side pane's plan limits, one row per harness: the chat's basic harness first, then every Claude Code and Codex login with what each window has left and when it resets (the one this chat runs on and the one new chats use marked), then every other basic harness MoPilot reads; one with nothing to meter says it is not available. Read again when shown; useAccountView decides what each login says.
 import { useEffect } from 'react';
 import { useStore } from '../../store/core';
 import { chatBasicHarness, chatFamily } from '../../store/chats';
@@ -46,26 +46,21 @@ function HarnessLimits({ view, chatAccount }: { view: HarnessAccountView; chatAc
   );
 }
 
-/** A basic agent's own plan: its meters when MoPilot reads them (docs/acp-usage.md), else that it doesn't share them. */
-function BasicLimits({ id, label }: { id: string; label: string }) {
-  const u = useBasicUsage(id);
-  if (!u?.readable && !u?.windows.length && !u?.status)
-    return (
-      <p className="plan-usage-basic" data-harness={id}>
-        {label} doesn't share its plan limits with MoPilot, so this chat's aren't shown.
-      </p>
-    );
+/** A basic harness's own plan: its meters, or a quiet line saying there is nothing to show and why. */
+function BasicLimits({ id, current }: { id: string; current: boolean }) {
+  const u = useBasicUsage(id, current);
+  const label = harnessInfo(`acp:${id}`)?.label ?? id;
   return (
     <div className="plan-usage-harness plan-usage-basic" data-harness={id} aria-label={`${label} plan limits`} role="group">
       <h4>{label}</h4>
       <div className="plan-usage-account" data-account={`acp:${id}`}>
         <div className="plan-usage-who">
-          <span className="plan-usage-name">{label}</span>
-          <span className="plan-usage-plan">This chat</span>
+          <span className="plan-usage-name">{u.plan ?? label}</span>
+          {current && <span className="plan-usage-plan">This chat</span>}
         </div>
-        {u.status && (
-          <span className="plan-usage-status" data-tone={u.status.tone}>
-            {u.status.text}
+        {u.note && (
+          <span className="plan-usage-status" data-tone={u.note.tone}>
+            {u.note.text}
           </span>
         )}
         <LimitMeters windows={u.windows} variant="detail" />
@@ -73,6 +68,8 @@ function BasicLimits({ id, label }: { id: string; label: string }) {
     </div>
   );
 }
+
+const NONE: string[] = [];
 
 export function PlanUsage({ threadId }: { threadId: string }) {
   const views = [useAccountView('claude'), useAccountView('codex')];
@@ -85,10 +82,12 @@ export function PlanUsage({ threadId }: { threadId: string }) {
     const b = chatBasicHarness(threadId);
     return b && !hostFamilyLabel(b) ? b : null;
   });
-  const basicLabel = basic ? (harnessInfo(`acp:${basic}`)?.label ?? basic) : null;
+  const readable = useStore((s) => s.basicUsage?.readable ?? NONE);
+  const others = readable.filter((id) => id !== basic);
   const chatAccount = (v: HarnessAccountView) => (h === v.harness ? (account?.id ?? null) : null);
   useEffect(() => {
     void refresh('surface');
+    void refreshBasicUsage(null, 'surface');
   }, []);
   return (
     <section className="plan-usage" aria-label="Plan limits">
@@ -101,18 +100,20 @@ export function PlanUsage({ threadId }: { threadId: string }) {
           aria-label="Refresh usage"
           onClick={() => {
             void refresh('now');
-            if (basic) void refreshBasicUsage(basic, 'now');
+            void refreshBasicUsage(null, 'now');
           }}
         >
           <RefreshCw size={13} />
         </button>
       </header>
-      {basic && basicLabel && <BasicLimits id={basic} label={basicLabel} />}
-      {views.some((v) => v.accounts.length) ? (
-        views.map((v) => <HarnessLimits key={v.harness} view={v} chatAccount={chatAccount(v)} />)
-      ) : basicLabel ? null : (
-        <p>Sign in with a subscription plan to see its limits here.</p>
-      )}
+      {basic && <BasicLimits id={basic} current />}
+      {views.map((v) => (
+        <HarnessLimits key={v.harness} view={v} chatAccount={chatAccount(v)} />
+      ))}
+      {others.map((id) => (
+        <BasicLimits key={id} id={id} current={false} />
+      ))}
+      {!basic && !others.length && !views.some((v) => v.accounts.length) && <p>Sign in with a subscription plan to see its limits here.</p>}
     </section>
   );
 }

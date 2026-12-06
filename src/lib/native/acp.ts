@@ -46,6 +46,16 @@ declare module '../native' {
        * as checked again after it, or as it was when the sign-in was cancelled
        */
       authenticate(id: string, methodId: string): Promise<{ harnesses: BasicHarnessStatus[]; cancelled: boolean }>;
+      /** keep the values typed for an `env_var` method, sign in with them and check again; `error` says why not */
+      saveKey(
+        id: string,
+        methodId: string,
+        values: Record<string, string>,
+      ): Promise<{ harnesses: BasicHarnessStatus[]; error: string | null }>;
+      /** remove the harness's saved values and check again */
+      forgetKey(id: string): Promise<BasicHarnessStatus[]>;
+      /** whether a saved key is set at the harness's every start */
+      keyInUse(id: string): Promise<boolean>;
       /** the sign-ins under way: harness id -> the auth method it waits on */
       signIns(): Promise<Record<string, string>>;
       /** stop waiting for the harness's sign-in; false when none was under way */

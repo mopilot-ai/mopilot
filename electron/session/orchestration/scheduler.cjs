@@ -1,9 +1,10 @@
-// Linked-chat delivery has no application-wide parallel cap. Busy recipients retain their ordered messages;
-// the legacy persisted queue drains when each recipient is idle, independently of other working chats.
+// Linked-chat delivery has no application-wide parallel cap (a per-parent one is runningCap.cjs). Busy recipients retain
+// their ordered messages; the persisted queue drains when each recipient is idle, independently of other working chats.
 const { addNote } = require('./journal.cjs');
 const { nameOf, liveSelfOrAbove } = require('./family.cjs');
 const { queuedRemoved } = require('./userRemoval.cjs');
 const { sendChild, sendingChild, pendingChild, queuedChild, currentChildInput } = require('./childDelivery.cjs');
+const { followUpHold, mayLeave, watchSlots, slotWords, inLine, leaveLine, parkStuck } = require('./runningCap.cjs');
 
 /** Legacy export: global child concurrency is unbounded. */
 const DEFAULT_CAP = Infinity;
@@ -42,7 +43,8 @@ function queuePosition(orch, chatId) {
 
 /**
  * Send `item` to the linked child `chatId` now when the recipient is idle and nothing waits ahead of it;
- * otherwise it joins the end of the queue. Resolves with the send's result, or {queued, position}.
+ * otherwise it joins the end of the queue, as a follow-up does while its parent's running limit is reached
+ * (runningCap.cjs). Resolves with the send's result, or {queued, position, slot?}.
  * @param {any} orch the Orchestrator
  * @param {string} chatId
  * @param {{ id: string, text: string, sideSession: { id: string }, attachments: [], opts: { human: false } }} item
@@ -54,13 +56,16 @@ async function deliverToChild(orch, chatId, item) {
   if (queuedChild(orch, chatId, item.id) || currentChildInput(orch, chatId, item.id)) return { queued: true };
   if (journal.data.queue.some((entry) => entry.chatId === chatId && entry.id === item.id))
     return { queued: true, position: queuePosition(orch, chatId) };
-  if (!journal.data.queue.length && (steersIn(orch, chatId) || !waiting(orch, chatId)) && runningChildren(orch) < capOf(o.prefs()))
+  const cap = followUpHold(orch, chatId, item);
+  // another session's item waiting only for a slot holds up nobody else's
+  const ahead = journal.data.queue.some((entry) => !inLine(entry) || entry.chatId === chatId);
+  if (!cap && !ahead && (steersIn(orch, chatId) || !waiting(orch, chatId)) && runningChildren(orch) < capOf(o.prefs()))
     return sendChild(orch, chatId, item);
-  journal.change((d) => d.queue.push({ id: item.id, chatId, item, at: o.now() }));
+  journal.change((d) => d.queue.push({ id: item.id, chatId, item, at: o.now(), ...(cap ? { cap } : {}) }));
   pump(orch);
   const position = queuePosition(orch, chatId);
   // Leaving the journal queue only means pump dispatched it; native acceptance may still be pending.
-  return { queued: true, ...(position ? { position } : {}) };
+  return { queued: true, ...(position ? { position } : {}), ...(cap && position ? { slot: { waits_for_slot: slotWords(cap) } } : {}) };
 }
 
 /**
@@ -72,6 +77,7 @@ async function deliverToChild(orch, chatId, item) {
 function pump(orch) {
   const { journal, o } = orch;
   if (orch.unavailable || !journal.data.queue.length) return;
+  parkStuck(orch);
   let free = capOf(o.prefs()) - runningChildren(orch);
   const send = [];
   const dropped = [];
@@ -79,18 +85,20 @@ function pump(orch) {
   for (const entry of journal.data.queue) {
     // gone: deleted, or no longer a linked chat (a new chat with no saved record yet is still here)
     if (!journal.child(entry.chatId) || o.chats.isDeleted(entry.chatId) || orch.archived(entry.chatId)) dropped.push(entry);
-    else if (free > 0 && !busy.has(entry.chatId) && !waiting(orch, entry.chatId)) {
+    else if (free > 0 && !busy.has(entry.chatId) && !waiting(orch, entry.chatId) && mayLeave(orch, entry)) {
       send.push(entry);
       busy.add(entry.chatId);
       free--;
     } else busy.add(entry.chatId);
   }
-  if (!send.length && !dropped.length) return;
+  if (!send.length && !dropped.length) return watchSlots(orch);
   const gone = new Set([...send, ...dropped].map((e) => e.id));
   // out of the queue before it goes: a send interrupted by a quit is not sent twice
   const committed = orch.safely('take items off the session queue', () =>
     journal.change((d) => {
       d.queue = d.queue.filter((e) => !gone.has(e.id));
+      // a session that starts holds a slot, so what else waits for it goes after it, not back in line
+      for (const e of d.queue) if (send.some((s) => s.chatId === e.chatId)) leaveLine(e);
       for (const e of dropped) {
         const parentId = d.children[e.chatId]?.parentId;
         if (!parentId) continue;
@@ -104,6 +112,7 @@ function pump(orch) {
     }),
   );
   if (!committed) return;
+  watchSlots(orch);
   for (const e of dropped) queuedRemoved(orch, e.chatId, { sideSession: { id: e.id } }, orch.archived(e.chatId) ? 'archived' : 'deleted');
   for (const e of send)
     void sendChild(orch, e.chatId, {

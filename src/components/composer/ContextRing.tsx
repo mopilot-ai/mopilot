@@ -1,19 +1,13 @@
-// The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the login its next message uses.
-import { switchTargetOf } from '../../session/switchTarget';
+// The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the harness (for Codex and Claude Code, the login) its next message uses.
 import { useId, useRef } from 'react';
 import { identityKey } from '../../../shared/identityKey.mjs';
-import { MOPILOT_PLAN } from '../../harness/accounts';
 import type { HarnessKind } from '../../harness/adapter';
-import { currentFamily, firstTierOf } from '../../harness/family';
-import { firstTierKind } from '../../harness/ownership';
 import { tightestWindow } from '../../harness/usageWindows';
 import { contextLevel, contextShare, contextTokens } from '../../lib/contextFormat';
 import { contextPercent, contextTip, type ContextReading } from '../../store/contextUsage';
-import { useStore } from '../../store/core';
 import { useNewChatContext } from '../../store/prewarm';
 import { withKeys } from '../../lib/listKeys';
-import { useChatAccountView } from '../../session/harness/chatAccountView';
-import { useSessionField } from '../../store/session/useSession';
+import { type ComposerPlanUsage, refreshComposerUsage, useComposerPlan } from '../../session/harness/composerPlan';
 import { useChatContext } from '../../session/useChatContext';
 import { useComposerLocation } from '../../session/useComposerLocation';
 import { useContextOwner, useContextSnapshot } from '../../session/useContextSnapshot';
@@ -21,14 +15,7 @@ import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { useFocusWhileOpen } from '../ui/MenuList';
 import { LazyContextPanel } from '../context/LazyContextPanel';
 import { ContextSummary } from '../context/ContextSummary';
-import {
-  ComposerPlanLimits,
-  type ComposerPlanUsage,
-  refreshComposerUsage,
-  planWindowName,
-  windowUsed,
-  limitLevel,
-} from './ComposerPlanLimits';
+import { ComposerPlanLimits, planWindowName, windowUsed, limitLevel } from './ComposerPlanLimits';
 import { planOutHint, planTipRows, ringAlert } from './usageRingText';
 
 const R = 6;
@@ -55,39 +42,12 @@ export function ContextRing({
   const warmed = useNewChatContext(!threadId && !momo && !machineId && !locating);
   const context = threadId ? chatContext : warmed;
   const autoThreshold = threadId ? (auto?.enabled ? auto.threshold : null) : (warmed?.autoCompactAt ?? null);
-  // Plan limits belong to the harness the picker beside the ring names: the next message spends its login's plan, also
-  // before a switched chat's session changes. Context stays the open session's. Until the picker resolves, the session's.
-  const servingHarness = useStore((s) =>
-    momo || machineId || locating
-      ? null
-      : selection || !threadId
-        ? firstTierKind(selection)
-        : firstTierOf(currentFamily(s.segments[threadId], threadId)),
-  );
-  // a switch that waits for the next message may name the login it moves the chat to
-  const pending = useSessionField(threadId, (s) => switchTargetOf(s));
-  const view = useChatAccountView(servingHarness ?? 'codex', threadId, pending?.harness === servingHarness ? pending.account : null);
-  const account = servingHarness ? view.account : null;
-  const plan =
-    servingHarness &&
-    account?.kind !== 'apiKey' &&
-    account?.plan !== MOPILOT_PLAN &&
-    (view.windows.length || (account?.kind === 'subscription' && account.status === 'ok'))
-      ? { ...view, harness: servingHarness }
-      : null;
+  const { plan, owner: planOwner } = useComposerPlan(threadId, selection, !momo && !machineId && !locating);
   // a draft with no reading (a harness that reports none before its first turn) draws no ring: its panel would only say so
-  if (!context && !plan && (!threadId || momo)) return null;
+  if (!context && !plan?.windows.length && !plan?.login && (!threadId || momo)) return null;
   return (
     <UsageRing
-      key={identityKey(
-        owner,
-        machineId ?? null,
-        selection,
-        servingHarness,
-        account?.id ?? null,
-        account?.email ?? null,
-        account?.kind ?? null,
-      )}
+      key={identityKey(owner, machineId ?? null, selection, planOwner)}
       threadId={threadId}
       context={context}
       autoThreshold={autoThreshold}
@@ -111,11 +71,16 @@ function UsageRing({
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   useFocusWhileOpen(panel, open);
-  const planWindow = plan && tightestWindow(plan.windows);
+  // windows that meter only some of a harness's models stay in the tooltip and panel: no arc, alert or wait hint
+  const metered = plan?.ring ? plan : null;
+  const planWindow = metered && tightestWindow(metered.windows);
   const planUsed = planWindow && windowUsed(planWindow);
   const planLabel =
-    plan &&
-    (planWindow && planUsed !== null ? `Plan usage: ${planWindowName(plan.harness, planWindow.label)}, ${planUsed}% used` : 'Plan usage');
+    metered &&
+    (metered.windows.length || metered.login) &&
+    (planWindow && planUsed !== null
+      ? `Plan usage: ${planWindowName(metered.harness, planWindow.label)}, ${planUsed}% used`
+      : 'Plan usage');
   const contextUsed = context ? contextPercent(context) : 0;
   const shown = Math.min(100, planUsed ?? contextUsed);
   const tip = context && contextTip(context, autoThreshold);
@@ -131,7 +96,7 @@ function UsageRing({
   const alert = ringAlert(planWindow, planUsed);
   const planRows = plan ? planTipRows(plan.harness, plan.windows) : [];
   // what to do next: wait once a window is out (no turn runs until it resets, compacting included), else the context's hint
-  const hint = (plan && planOutHint(plan.harness, plan.windows)) ?? tip?.hint ?? null;
+  const hint = (metered && planOutHint(metered.harness, metered.windows)) ?? tip?.hint ?? null;
   const ring = (
     <button
       ref={ref}

@@ -171,7 +171,7 @@ for (const reject of [false, true])
       assert.equal(r.host.querySelector('[role="alert"]'), null);
       readText = async () => null;
       await r.rerender(preview('/repo/missing.txt'));
-      assert.match(r.host.querySelector('[role="alert"]')?.textContent ?? '', /can’t be previewed/);
+      assert.match(r.host.querySelector('[role="alert"]')?.textContent ?? '', /doesn’t exist/);
     } finally {
       await r.unmount();
       readText = async () => null;

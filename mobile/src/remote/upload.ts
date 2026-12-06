@@ -84,6 +84,9 @@ function codeOf(error: unknown, depth = 0): string | undefined {
   return typeof code === 'string' && /^[A-Za-z0-9_]{2,40}$/.test(code) ? code : codeOf(error.cause, depth + 1);
 }
 
+/** The size of a picked file's bytes, from its base64 text (what the Mac's limits are checked against). */
+export const bytesOf = (file: Picked) => (file.base64.length * 3) / 4;
+
 /** How many chunks base64 text needs. */
 export const chunksFor = (base64: string) => Math.max(1, Math.ceil(base64.length / CHUNK));
 
@@ -104,8 +107,7 @@ export async function sendChunks(
   resume: Resume = { stream: null, next: 0 },
 ): Promise<{ stream: string; reply: unknown }> {
   const limit = purpose === 'audio' ? MAX_AUDIO_BYTES : MAX_FILE_BYTES;
-  if ((file.base64.length * 3) / 4 > limit)
-    throw new Error(purpose === 'audio' ? 'That recording is too long.' : 'That file is larger than 20 MB.');
+  if (bytesOf(file) > limit) throw new Error(purpose === 'audio' ? 'That recording is too long.' : 'That file is larger than 20 MB.');
   const total = chunksFor(file.base64);
   const run = async () => {
     const stream = resume.stream ?? randomId();

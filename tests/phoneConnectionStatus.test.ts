@@ -64,7 +64,20 @@ test('Settings and the tray agree through relay loss, reconnect, channel pause, 
     assert.equal(phoneSummary(devices), `${expected === 'connected' ? 1 : 0} connected · ${paired} paired`);
     assert.deepEqual(
       Object.keys(devices[0]).sort(),
-      ['connection', 'frames', 'id', 'lastSeenAt', 'mirrors', 'name', 'online', 'pairId', 'pairedAt', 'retired'].sort(),
+      [
+        'connection',
+        'frames',
+        'id',
+        'lastSeenAt',
+        'lockAllow',
+        'mirrors',
+        'name',
+        'online',
+        'pairId',
+        'pairedAt',
+        'pushDetails',
+        'retired',
+      ].sort(),
       'no pair keys or ratchet state reach either surface',
     );
   };

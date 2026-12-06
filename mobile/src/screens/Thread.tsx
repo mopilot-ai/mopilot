@@ -9,6 +9,7 @@ import { EarlierRow } from '../components/EarlierRow';
 import { ChatPlanSheet } from '../components/PlanSheet';
 import { ChatComposer } from '../components/ChatComposer';
 import { useThreadComposer } from '../components/useThreadComposer';
+import { UpdateCard } from '../components/UpdateCard';
 import { SelectionActions } from '../sideChat';
 import type { DraftHandle } from '../presentation/drafts';
 import { useChatHeader } from '../components/ChatHeader';
@@ -476,6 +477,7 @@ export function Thread({
         <ChangesChip added={changes.added} removed={changes.removed} open={thread ? review : undefined} />
       )}
       {/* always there, as in Claude for iOS: before the live load answers (cached rows, a slow Mac) or while offline, a message goes to the outbox and is sent in order; Stop and the model pill appear once the chat is followed */}
+      <UpdateCard request={request} via={via} />
       {!gone && <ChatComposer {...{ drafts, request, chatId, media }} {...composer} />}
       <ChatAddSheet
         {...{ media, files, request, drafts, where, controls: settings.controls, open: adding }}

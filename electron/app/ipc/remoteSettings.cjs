@@ -73,6 +73,13 @@ function register(ipcMain, { live, allowed = phoneAccess }) {
     await live.remote.devices.rename(id, name);
     return true;
   });
+  // the Mac's per-device switches for Lock Screen triage (sealed details in this phone's pushes; answering from a notification), read at each push and each answer
+  handle('remoteSettings:setLockScreen', async (_token, id, pairId, key, value) => {
+    if (!visible() || !enabled() || typeof id !== 'string' || !id || typeof pairId !== 'string' || !pairId || typeof value !== 'boolean')
+      return false;
+    if (key !== 'pushDetails' && key !== 'lockAllow') return false;
+    return (await live.remote?.devices?.update(id, { [key]: value }, pairId)) ?? false;
+  });
   // the Mac's per-device switch for terminal and frame mirrors; a running mirror notices on its next write or frame
   handle('remoteSettings:setMirrors', async (_token, id, pairId, value) => {
     if (!visible() || !enabled() || typeof id !== 'string' || !id || typeof pairId !== 'string' || !pairId || typeof value !== 'boolean')

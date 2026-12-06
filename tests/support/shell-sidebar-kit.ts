@@ -329,6 +329,8 @@ mock.module('../../src/components/sidebar/ThreadPullRequestBadge.tsx', {
 mock.module('../../src/components/thread/GoalBar.tsx', { namedExports: { GoalMark: () => null } });
 mock.module('../../src/components/sidebar/MigrationBanner.tsx', { namedExports: { MigrationBanner: () => null } });
 mock.module('../../src/components/sidebar/MoreChats.tsx', { namedExports: { MoreChats: () => span({ 'data-more-chats': true }) } });
+// the Bots section has its own tests (tests/mollySectionCoverage.test.ts); here only its place matters
+mock.module('../../src/components/bots/BotsSection.tsx', { namedExports: { BotsSection: () => span({ 'data-bots-section': true }) } });
 // the account footer has its own test (tests/sidebarFooterUI.test.ts); here it only has to be there
 mock.module('../../src/components/sidebar/SidebarFooter.tsx', {
   namedExports: { SidebarFooter: () => span({ 'data-sidebar-footer': true }) },

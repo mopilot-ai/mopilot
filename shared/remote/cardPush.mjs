@@ -1,4 +1,4 @@
-// The sealed blob of a Host's approval push: sealed on the Host and opened on the phone under a key derived from the enrollment's pair root, so the relay carries it unread.
+// The sealed blob of an approval push: sealed on the machine that holds the card (a Host, or the Mac for its own chats) and opened on the phone, so the relay carries it unread. A Host's key derives from the enrollment's pair root; a Mac's is a random per-phone key it rotates (electron/remote/pushCardKeys.cjs).
 import { createCrypto, NONCE_BYTES } from './crypto.mjs';
 import { fromBase64, fromUtf8, toBase64, utf8 } from './envelope.mjs';
 
@@ -14,6 +14,10 @@ export const CARD_TOOLS = Object.freeze(['execute', 'edit', 'delete', 'fetch', '
 export const CARD_STATES = Object.freeze(['waiting', 'reminder', 'paused', 'cleared']);
 const MAX_MACHINE = 64;
 const MAX_LINE = 160;
+const MAX_TITLE = 80;
+const MAX_AGENT = 32;
+/** How old a stamped card push may be and still be shown or acted on; an older one reads as the fixed title. */
+export const CARD_MAX_AGE_MS = 24 * 3600_000;
 const HEADER_FIXED = 1 + 1 + 4 + NONCE_BYTES;
 
 const PHRASE = {
@@ -45,7 +49,7 @@ const aad = (/** @type {string} */ ref, /** @type {string} */ requestId, /** @ty
   utf8(`${AAD_LABEL}|${ref}|${requestId}|${rev}`);
 
 /**
- * @typedef {{ machine?: string, tool?: string, line?: string, stat?: string, question?: boolean, state?: string }} CardText what a lock screen shows, by detail level
+ * @typedef {{ machine?: string, title?: string, agent?: string, tool?: string, line?: string, stat?: string, question?: boolean, state?: string, at?: number }} CardText what a lock screen shows, by detail level; `at` is when it was sealed (unix seconds)
  * @typedef {{ requestId: string, rev: number, card: CardText }} OpenedCard
  */
 
@@ -57,20 +61,26 @@ export function createCardPush(prim) {
 
   /**
    * Seal a card for one phone. Minimal detail carries no text at all (only the ids the action needs).
+   * `titled` carries the title at minimal detail too (chat titles in pushes are on); `at` (ms) stamps the blob; `pad` pads the text with spaces to that many bytes, so the relay learns nothing from its length.
    * Returns base64url without padding, or null when the ids cannot be carried.
-   * @param {{ key: Uint8Array, ref: string, requestId: string, rev: number, detail: string, card: { machine?: string, tool?: string, line?: string, stat?: string, question?: boolean }, state?: string }} o
+   * @param {{ key: Uint8Array, ref: string, requestId: string, rev: number, detail: string, card: { machine?: string, title?: string, agent?: string, tool?: string, line?: string, stat?: string, question?: boolean }, state?: string, titled?: boolean, at?: number, pad?: number }} o
    */
   function seal(o) {
     const rid = utf8(o.requestId);
     if (rid.length === 0 || rid.length > 255 || !Number.isInteger(o.rev) || o.rev < 0 || o.rev > 0xffffffff) return null;
     /** @type {CardText} */
     let text = {};
+    const title = clean(o.card.title, MAX_TITLE);
+    if (title && (o.titled || o.detail === 'full')) text.title = title;
     const state = CARD_STATES.includes(/** @type {string} */ (o.state)) && o.state !== 'waiting' ? o.state : undefined;
     if (o.detail !== 'minimal') {
       text = {
+        ...text,
         machine: clean(o.card.machine, MAX_MACHINE),
         tool: CARD_TOOLS.includes(/** @type {string} */ (o.card.tool)) ? o.card.tool : 'other',
       };
+      const agent = clean(o.card.agent, MAX_AGENT);
+      if (agent) text.agent = agent;
       if (o.card.question) text.question = true;
       if (o.detail === 'full') {
         const line = clean(o.card.line, MAX_LINE);
@@ -81,8 +91,18 @@ export function createCardPush(prim) {
     }
     // a reminder, a pause or a clearing is not content, so every detail level carries it
     if (state) text.state = state;
-    // the field caps bound the text (machine 64, line 160, stat 40 units, at most 3 bytes each) and the request id 255 bytes, so a blob stays under MAX_CARD_BLOB_BYTES without a trim step
-    const plain = utf8(JSON.stringify(text));
+    if (o.at !== undefined) text.at = Math.floor(o.at / 1000);
+    const room = MAX_CARD_BLOB_BYTES - HEADER_FIXED - rid.length - TAG_BYTES;
+    // text that would not fit (long titles in scripts of 3 bytes a unit) gives up its longest parts first; the ids always fit
+    const encode = () => utf8(JSON.stringify(text));
+    let bytes = encode();
+    for (const drop of /** @type {const} */ (['line', 'title', 'stat'])) {
+      if (bytes.length <= room) break;
+      delete text[drop];
+      bytes = encode();
+    }
+    const plain = new Uint8Array(Math.max(bytes.length, Math.min(o.pad ?? 0, room))).fill(0x20);
+    plain.set(bytes);
     const nonce = prim.randomBytes(NONCE_BYTES);
     const box = prim.aeadSeal(o.key, nonce, plain, aad(o.ref, o.requestId, o.rev));
     const out = new Uint8Array(HEADER_FIXED - NONCE_BYTES + rid.length + NONCE_BYTES + box.length);
@@ -141,6 +161,9 @@ export function createCardPush(prim) {
         if (parsed.question === true) card.question = true;
         if (typeof parsed.line === 'string' && parsed.line) card.line = clean(parsed.line, MAX_LINE);
         if (typeof parsed.stat === 'string' && parsed.stat) card.stat = clean(parsed.stat, 40);
+        if (typeof parsed.title === 'string' && parsed.title) card.title = clean(parsed.title, MAX_TITLE);
+        if (typeof parsed.agent === 'string' && parsed.agent) card.agent = clean(parsed.agent, MAX_AGENT);
+        if (Number.isSafeInteger(parsed.at) && parsed.at > 0) card.at = parsed.at;
         return { requestId, rev, card };
       } catch {
         continue;
@@ -173,5 +196,23 @@ export function cardText(card) {
   return {
     title: card.machine ? `${card.machine} · ${phrase}` : phrase,
     body: [card.line, card.stat].filter(Boolean).join(' · '),
+  };
+}
+
+/** Whether a stamped card is still fresh enough to show or act on; one without a stamp (a Host's) is not judged by age. @param {CardText} card @param {number} now ms */
+export const cardFresh = (card, now) => card.at === undefined || now - card.at * 1000 <= CARD_MAX_AGE_MS;
+
+/**
+ * The lock screen's words for a Mac chat's card with details on: the chat's title, then who wants what, then the line and the computer.
+ * Null when the blob carries no title or agent (details off), so the fixed title stays.
+ * @param {CardText} card @returns {{ title: string, body: string } | null}
+ */
+export function detailText(card) {
+  if (!card.agent || !card.tool) return card.title ? { title: card.title, body: '' } : null;
+  const wants = card.question || card.tool === 'question' ? 'has a question' : `wants to ${toolPhrase(card.tool)}`;
+  const where = [card.line, card.machine].filter(Boolean).join(' · ');
+  return {
+    title: card.title || card.machine || 'MoPilot',
+    body: [`${card.agent} ${wants}`, where].filter(Boolean).join('\n'),
   };
 }

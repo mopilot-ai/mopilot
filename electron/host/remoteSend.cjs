@@ -224,24 +224,22 @@ function createRemoteSend({
     const result = await projection.drain(chatId, {
       online: () => !disposed && !moving.has(chatId) && waitingFor(rowOf(owner.hostId)) === null && host.state() === 'online',
       send: async (entry) => {
-        if (
-          !(await deliverRemote(entry, owner, host, {
-            checks,
-            subscribed,
-            disposed: () => disposed,
-            outbox,
-            ownerOf,
-            state,
-            projection,
-            hostFor,
-            kindOf,
-            scopeOf: (id) => rowOf(id)?.hostKey,
-            sideStart: sideStart(chatId),
-          }))
-        )
-          return;
-        // the Host's reply is its own record of the input: it is done
-        outbox.ack(chatId, [entry.key]);
+        const action = await deliverRemote(entry, owner, host, {
+          checks,
+          subscribed,
+          disposed: () => disposed,
+          outbox,
+          ownerOf,
+          state,
+          projection,
+          hostFor,
+          kindOf,
+          scopeOf: (id) => rowOf(id)?.hostKey,
+          sideStart: sideStart(chatId),
+        });
+        if (!action) return;
+        // a message the Host took behind its running turn is not done: keep its row, as "queued on the host", until that turn starts
+        if (action !== 'queued') outbox.ack(chatId, [entry.key]);
         accepted(chatId);
         checks.clear(entry.key);
         refused.delete(entry.key);
@@ -438,6 +436,7 @@ function createRemoteSend({
     },
     /** The user deleted a queued bubble. null: it is not one of this service’s. A message the Host already has cannot be taken back (false). @param {string} chatId @param {string} qid */
     remove(chatId, qid) {
+      if (projection.heldOnHost(chatId, qid)) return false;
       if (projection.pendingStart(chatId, qid))
         throw new Error('The machine may already have this message. Wait for it to confirm the send.');
       if (projection.remove(chatId, qid)) return true;
@@ -449,7 +448,8 @@ function createRemoteSend({
     },
     /** "Send now" on a bubble that waits for the Host: try once more now. null: not this service's. @param {string} chatId @param {string} qid */
     async sendNow(chatId, qid) {
-      if (!outbox.pending(chatId).some((e) => e.key === qid)) return null;
+      const kept = outbox.pending(chatId).find((e) => e.key === qid);
+      if (!kept || !projection.takeBack(chatId, qid)) return null;
       refused.delete(qid);
       signin.delete(qid);
       checks.clear(qid);

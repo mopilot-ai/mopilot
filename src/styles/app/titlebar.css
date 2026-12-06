@@ -97,6 +97,14 @@
   overflow: hidden;
   pointer-events: none;
 }
+/* a page's own bar in the band; its empty space still drags the window and double-clicks to zoom */
+.tb-page {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
 .tb-title {
   display: flex;
   align-items: center;

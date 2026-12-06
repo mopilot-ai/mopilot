@@ -20,9 +20,28 @@ The model decides whether work belongs in another session from the injected “S
 
 A fresh task needs a prompt and at least 80 characters of background. A fork takes the conversation plus its task. Prompt and background together are bounded to 32,000 characters. The tool result explains what happened and what the model must do next; a reserved session is not reported as already working.
 
-The first ten starts since the last human input need no additional start approval. Later starts ask the user. There is no application-wide parallel-child cap. A busy recipient still queues its own input through its current ChatController; this is per-chat ordering rather than a global slot queue.
+The first ten starts since the last human input need no additional start approval. Later starts ask the user. There is no application-wide parallel-child cap; a per-parent one is described under Running limit. A busy recipient still queues its own input through its current ChatController; this is per-chat ordering rather than a global slot queue.
 
 Only a main-authored continuation immediately following human-owned orchestration may start an already requested independent step. It always asks for approval and is limited to ten continued starts and five still-working continued sessions. A peer message, scheduled input, stopped turn, mismatched native segment or fabricated wake text cannot acquire that authority.
+
+## Running limit
+
+Behind `sessions.runningCap` (off by default), at most four of the sessions one chat started run at once (`electron/session/orchestration/runningCap.cjs`). A session holds a slot while its turn runs, including while it waits on the user mid-turn (it goes on as soon as it is answered, so freeing the slot would let a chat in Ask mode run any number), while a send to it is on its way, while its queue is drained at a turn's end or after a compaction, and while an item released to it is about to run. An archived, detached, idle or crashed session holds none; neither does one whose queue only keeps what a Stop, a restart's review, a failure or a refused send left there, and a message main holds behind such a queue takes a slot in turn once the queue clears. A quiet family archive and the inactive-chat sweep leave a session main still holds a message for.
+
+A session over the limit waits as one waiting for other sessions does: its brief stays in the journal, its card reads "Waits: 4 running", and `start_session` and `list_sessions` tell the agent that it waits and why. A message from a linked chat that would start an idle session (`send_message` from its parent) waits in the journal's queue the same way. Both kinds stand in one line per parent, oldest first, and free slots are allotted one at a time. "Start now" on the card, a hand-off and a start the user clicked wait for no slot, and no message a parent sends a session started in one of those ways is held. When a session holding a slot may be stalled, the cards waiting behind it name it ("Waits for <title> (stalled)"). The user's own messages, a session's own wake-ups, limit continuations, schedules and messages between chats that are not parent and child (a sibling, a child writing up, a peer) are not held: only what a parent starts counts against it, and holding a message between siblings could leave a running one waiting in its slot for an answer from one that has none. A follow-up waiting only for a slot does not keep its parent from being woken, so sessions that hold slots while waiting on the user are still named to it. A deleted or detached session gives its slot up at once; a slot that frees without anyone telling (a refused send) is noticed within 30 seconds.
+
+## Stalled sessions
+
+Behind `sessions.watchdog` (off by default), main watches every linked session that still reports to a chat, on every harness and with no window open (`watchdog.cjs`; `watchdogEvents.cjs` reads each family's tool events). A session may be stalled on:
+
+- the same tool call with the same result at least six times in a row, spanning more than ten minutes of awake time, so a burst or a poll that has waited less is not one;
+- five tool failures in a row (a call the user declined is neither a failure nor a success);
+- an hour with no progress while its turn runs, with no tool call open, no background task, command or sub-agent running and no card waiting; only in a turn watched from its start (one already running when the flag came on may have a tool open that was never seen);
+- a permission or question card, an ACP agent's questions included, left waiting two hours.
+
+Sub-agents' calls are counted in rows of their own. Waits are added up a minute at a time and one look never adds more than that minute, so time the computer slept does not count; a card's wait is measured the same way.
+
+The session's card says what it may be stalled on, from the journal, so a window opened later shows it. The chat it reports to gets a note, at once if it is idle and may be continued (it was not stopped, has wakes left and so on), even while other sessions still work; otherwise when it next may. Each stall is told once, and a parent hears of one session at most once an hour. The stall, and a note not yet read, go when the session makes progress, its card is answered or its turn ends, and at startup. MoPilot never stops, retries or answers anything.
 
 ## Folders, transcripts and settings
 
@@ -54,7 +73,7 @@ Each child records historical provenance and an optional detached-lineage flag. 
 
 A child turn report names the session, ending, branch and PR when known. The app quotes at most 400 Unicode characters from its wrap-up recap or final reply, neutralizing tags, quotes and control characters. A report is data and must be checked before the parent claims completion. At most 32 pending notes are retained.
 
-The parent continues only when it is idle, has no queued input or unanswered request, has a report from a turn it drove and no sibling is still working or starting. A settled child request names the child needing the user; the parent cannot answer it on the user's behalf. Stop or failure holds notes until the next human input. At most ten wakes occur between human messages. A main-owned wake is recognized through its real delivery identity, not matching text inside a file or tool output.
+Apart from a note that a session may be stalled, the parent continues only when it is idle, has no queued input or unanswered request, has a report from a turn it drove and no sibling is still working or starting. A settled child request names the child needing the user; the parent cannot answer it on the user's behalf. Stop or failure holds notes until the next human input. At most ten wakes occur between human messages. A main-owned wake is recognized through its real delivery identity, not matching text inside a file or tool output.
 
 ## Sidebar and transcript
 

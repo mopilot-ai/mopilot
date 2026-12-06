@@ -57,6 +57,8 @@ const node =
             el.__touchEnd = (props as any).onTouchEnd;
             el.__touchCancel = (props as any).onTouchCancel;
             el.__onLayout = (props as any).onLayout;
+            // the measurement a clipped text reports (its lines), for a test to deliver
+            el.__onTextLayout = (props as any).onTextLayout;
             el.__onAccessibilityAction = (props as any).onAccessibilityAction;
             // the window position a test says the view has (`__phoneWindowTop`), as `measureInWindow` reports it
             if (!(globalThis as any).__phoneNoMeasure)
@@ -242,6 +244,9 @@ export const TextInput = ({ onChangeText, onSelectionChange, selection, ...p }: 
       (el.__selections ??= []).push(selection);
     }}
     onChange={(e) => onChangeText?.(e.target.value)}
+    // a test focuses the field the way a person does (`el.focus()`), and the screen's handlers hear it
+    onFocus={p.onFocus}
+    onBlur={p.onBlur}
     onKeyDown={(e) => e.key === 'Enter' && p.onSubmitEditing?.()}
   />
 );
@@ -318,6 +323,8 @@ export const Linking = {
 /** The colour scheme override: a test reads what the app last asked for. */
 export const Appearance = {
   setColorScheme: (scheme: string) => void ((globalThis as any).__phoneScheme = scheme),
+  /** The scheme the test says the phone is in (`__phoneDark`), as `useColorScheme` reports it. */
+  getColorScheme: () => ((globalThis as any).__phoneDark ? 'dark' : 'light'),
 };
 /** The share sheet: a test reads what it was asked to share and may make it refuse. */
 export const Share = {

@@ -338,7 +338,10 @@ test('context-only chats keep the details action and read no plan until a harnes
   await settle(act);
   assert.equal(one(panel(), '.ctx-summary-value').textContent, '10% used');
   assert.equal(one(panel(), '.ctx-foot-link').textContent?.trim(), 'View context');
-  assert.equal(panel().querySelector('.ctx-limits'), null);
+  // the same usage row as any harness, quietly saying there is nothing to show; no login is read for it
+  assert.equal(one(panel(), '.ctx-limits .ctx-title').textContent, 'Kimi Code usage limits');
+  assert.equal(one(panel(), '.ctx-limits [role="status"]').textContent, 'Usage not available');
+  assert.equal(panel().querySelector('.ctx-limits [role="meter"]'), null);
   assert.deepEqual(refreshes, []);
   await r.rerender(usageRing('acp:opencode'));
   assert.equal(document.querySelector('.ctx-popover'), null);

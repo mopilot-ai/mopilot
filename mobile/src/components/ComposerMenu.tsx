@@ -5,6 +5,8 @@ import type { Command, Mention } from '../remote/composerMenu';
 import type { Menu } from '../remote/useComposerMenu';
 import { Button, ErrorLine, useStyles } from './ui';
 import { Enter } from './Motion';
+import { chatV2 } from '../ui/chatFlag';
+import { Menus } from '../ui/composer/Menus';
 /** Native flex layout shrinks the list into the actual space above the composer and keyboard. */
 const shrink = { flexShrink: 1, minHeight: 0 } as const;
 
@@ -16,7 +18,12 @@ const labelOf = (row: Command | Mention) =>
       ? `Chat ${row.title}`
       : `${row.directory ? 'Folder' : 'File'} ${row.path}`;
 
-export function ComposerMenu({
+/** The rebuilt phone's menus in v2 (plan D13); the classic lists otherwise. Same props either way. */
+export function ComposerMenu(props: React.ComponentProps<typeof ClassicComposerMenu>) {
+  return chatV2() ? <Menus {...props} /> : <ClassicComposerMenu {...props} />;
+}
+
+export function ClassicComposerMenu({
   menu,
   skills,
   pick,

@@ -53,6 +53,7 @@ import {
 import { SummaryIcon } from '../ui/icons';
 import { HostMark } from '../ui/HostMark';
 import { SideChatTitle } from './SideChatTitle';
+import { setTitleBarSlot } from './titleBarSlot';
 import { MorphText } from '../ui/MorphText';
 import { PaneTabIcon } from './PaneTabIcon';
 import { PaneTabList } from './PaneTabList';
@@ -170,6 +171,8 @@ export function TitleBar() {
         </div>
 
         <div className="titlebar-center">
+          {/* with no chat's title here, a page's own bar (the Bots page's) takes the band */}
+          {!thread && <div className="tb-page" ref={setTitleBarSlot} />}
           {thread && (
             <div className="tb-title">
               {machine ? (

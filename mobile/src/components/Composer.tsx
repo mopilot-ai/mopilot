@@ -11,8 +11,15 @@ import { ComposerButton } from './ComposerBox';
 import { typo } from '../typography';
 import { usePerfRender } from '../perfLog';
 import { useComposerGrowth } from '../remote/frameLift';
+import { chatV2 } from '../ui/chatFlag';
+import { Composer as ComposerV2 } from '../ui/composer/Composer';
 
-export function Composer({
+/** The rebuilt phone's pill in v2 (plan D13); the classic box otherwise. Same props either way. */
+export function Composer(props: React.ComponentProps<typeof ComposerV2>) {
+  return chatV2() ? <ComposerV2 {...props} /> : <ClassicComposer {...props} />;
+}
+
+export function ClassicComposer({
   draft,
   setDraft,
   placeholder,

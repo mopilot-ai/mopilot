@@ -8,5 +8,6 @@ module.exports = {
   answer: invoke('remoteSettings:answer', 1),
   revoke: invoke('remoteSettings:revoke', 2),
   setMirrors: invoke('remoteSettings:setMirrors', 3),
+  setLockScreen: invoke('remoteSettings:setLockScreen', 4),
   rename: invoke('remoteSettings:rename', 3),
 };

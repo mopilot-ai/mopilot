@@ -1,4 +1,5 @@
 // The phone's one client for the M3 methods (start, options, review, voice): owner-scoped requests and defensive reads of what the Mac returns, so screens stay thin.
+import { readFloors, updateLine, type Floors } from '../../../shared/compat.mjs';
 import type { MobileRuntime } from '../contracts';
 import { cancellable, sendChunks } from './upload';
 
@@ -55,6 +56,9 @@ export type Capabilities = {
   /** The Mac pages older rows from rows it holds, a slice per page: only such a Mac is asked to fill a chat's older rows in the background (#5379). */
   olderRowsHeld?: boolean;
   sideChats?: boolean;
+  /** The Mac's app version, and the oldest phone it said it works with (shared/compat.mjs). */
+  app?: string;
+  floors?: Floors;
 };
 /** Permission ids in the Mac's order, weakest first; a phone is never offered full access (bypass). */
 const ORDER = ['read-only', 'default', 'auto-review', 'full-access'];
@@ -132,12 +136,14 @@ async function readCapabilities(request: Owned): Promise<Capabilities> {
     archiveChats: caps?.archiveChats === true,
     olderRowsHeld: caps?.olderRowsHeld === true,
     sideChats: caps?.sideChats === true,
+    ...(str(hello?.app) ? { app: str(hello?.app)! } : {}),
+    ...(readFloors(hello?.floors) ? { floors: readFloors(hello?.floors) } : {}),
   };
 }
 
 /** Throws Unavailable when the Mac says it lacks the method. */
 export function needs(caps: Capabilities | null, method: string, what: string) {
-  if (caps?.methods && !caps.methods.has(method)) throw new Unavailable(`Update MoPilot on your computer to ${what} from your phone.`);
+  if (caps?.methods && !caps.methods.has(method)) throw new Unavailable(updateLine('your computer', `${what} from your phone`));
 }
 
 export async function loadStart(request: Owned): Promise<{ harnesses: Harness[]; projects: Project[]; caps: Capabilities }> {

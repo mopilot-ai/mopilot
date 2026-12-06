@@ -212,7 +212,7 @@ test('ordinary code files still show highlighted source without Markdown control
 });
 
 for (const [name, read, message] of [
-  ['missing', async () => null, 'This file can’t be previewed'],
+  ['missing', async () => null, 'This file doesn’t exist'],
   ['binary', async () => '# Header\0binary', 'This file can’t be previewed'],
   ['oversized', async () => 'x'.repeat(400_001), 'File is too large to preview'],
   [
@@ -272,6 +272,118 @@ test('theme changes preserve source mode without rereading the file', async () =
     assert.equal(m.host.querySelector('.file-markdown-preview') === null, true);
   } finally {
     fixture.prefs.theme = 'light';
+    await m.close();
+  }
+});
+
+/** A preview with a deletion callback; `reread` presses Refresh preview, as the 2s watch would read again. */
+async function mountWatched(path: string) {
+  const gone: string[] = [];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host as any);
+  await act(async () => root.render(createElement(FilePreview, { path, cwd: '/repo', onGone: () => gone.push(path) })));
+  return {
+    host,
+    gone,
+    reread: async () => {
+      const button = host.querySelector('[aria-label="Refresh preview"]') as HTMLButtonElement;
+      await act(async () => button.click());
+    },
+    close: async () => {
+      await act(() => root.unmount());
+      host.remove();
+    },
+  };
+}
+const { setFileDraft, dropFileDraft } = await import('../src/lib/fileDrafts.ts');
+
+test('a shown file that is deleted closes its tab after two missing reads', async () => {
+  fixture.readText = async () => '# Preview';
+  const m = await mountWatched('/repo/.momo-preview/index.md');
+  try {
+    fixture.readText = async () => null;
+    await m.reread();
+    // one missing read may be a delete-then-write save: the last version stays, labelled
+    assert.deepEqual(m.gone, []);
+    assert.equal(m.host.querySelector('[role="alert"]')?.textContent, 'This file was deleted. Showing the last readable version.');
+    await m.reread();
+    assert.deepEqual(m.gone, ['/repo/.momo-preview/index.md']);
+  } finally {
+    await m.close();
+  }
+});
+
+test('a file that comes back between missing reads keeps its tab', async () => {
+  fixture.readText = async () => '# One';
+  const m = await mountWatched('/repo/rewritten.md');
+  try {
+    fixture.readText = async () => null;
+    await m.reread();
+    fixture.readText = async () => '# Two';
+    await m.reread();
+    assert.equal(m.host.querySelector('[role="alert"]'), null);
+    assert.equal(m.host.querySelector('h1')?.textContent, 'Two');
+    fixture.readText = async () => null;
+    await m.reread();
+    assert.deepEqual(m.gone, []);
+  } finally {
+    await m.close();
+  }
+});
+
+test('a deleted file with an unsaved edit keeps its tab, and a never-read path does not close', async () => {
+  fixture.readText = async () => '# Draft base';
+  const m = await mountWatched('/repo/edited.md');
+  fixture.readText = async () => null;
+  const never = await mountWatched('/repo/nothing.md');
+  try {
+    await act(async () => setFileDraft('/repo/edited.md', '# Draft base', '# Edited'));
+    for (let i = 0; i < 3; i++) await m.reread();
+    assert.deepEqual(m.gone, []);
+    assert.match(m.host.querySelector('[role="alert"]')?.textContent ?? '', /^This file was deleted/);
+    for (let i = 0; i < 3; i++) await never.reread();
+    assert.deepEqual(never.gone, []);
+    assert.equal(never.host.querySelector('[role="alert"]')?.textContent, 'This file doesn’t exist');
+  } finally {
+    await act(async () => dropFileDraft('/repo/edited.md'));
+    await m.close();
+    await never.close();
+  }
+});
+
+test('a tab shown again after its file was deleted while hidden closes, as does a deleted binary file', async () => {
+  for (const shown of ['# Hidden', 'bin\0ary']) {
+    const path = shown.includes('\0') ? '/repo/hidden.bin.md' : '/repo/hidden.md';
+    fixture.readText = async () => shown;
+    const first = await mountWatched(path);
+    await first.close();
+    fixture.readText = async () => null;
+    const again = await mountWatched(path);
+    try {
+      assert.equal(again.host.querySelector('[role="alert"]')?.textContent, 'This file was deleted');
+      await again.reread();
+      assert.deepEqual(again.gone, [path]);
+    } finally {
+      await again.close();
+    }
+  }
+});
+
+test('an edit begun while a read is in flight keeps the deleted file’s tab', async () => {
+  fixture.readText = async () => '# Base';
+  const m = await mountWatched('/repo/racing.md');
+  try {
+    fixture.readText = async () => null;
+    await m.reread();
+    let finish!: (text: string | null) => void;
+    fixture.readText = () => new Promise((r) => (finish = r));
+    await m.reread();
+    await act(async () => setFileDraft('/repo/racing.md', '# Base', '# Typed'));
+    await act(async () => finish(null));
+    assert.deepEqual(m.gone, []);
+  } finally {
+    await act(async () => dropFileDraft('/repo/racing.md'));
     await m.close();
   }
 });

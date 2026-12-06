@@ -1,40 +1,77 @@
-/* The Bots page: one bot's home, chats, activity, memory and settings, and the sidebar's Bots section. */
+/* The Bots page: one bot's Chat (its Home Chat, or a greeting before it), items, chats, activity, memory and settings, and the sidebar's Bots section. */
 .page {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--main);
 }
+/* one slim bar: the bot, then its tabs as pills, then New chat */
 .header {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 18px 22px 10px;
-  border-bottom: 1px solid var(--line);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 10px 22px;
+  border-bottom: 1px solid var(--divider);
+}
+/* the same bar in the window's title band, beside its back/forward and side pane buttons; the band draws no divider */
+.inBand {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+/* the band is one line high at any font size: the purpose follows the name on it, cut short where it runs out */
+.inBand .identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.inBand .title {
+  flex: none;
+}
+/* the band passes the pointer through to drag the window: what the bar offers the pointer takes it back */
+.inBand :is(button, nav, .identity) {
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
 }
 .avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   display: grid;
   place-items: center;
-  font-weight: 700;
+  font-weight: 650;
   color: var(--on-color);
-  background: var(--accent);
+  background: linear-gradient(135deg, var(--accent-strong), var(--accent));
   flex: none;
+}
+.identity {
+  min-width: 0;
+  flex: 0 1 auto;
 }
 .title {
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 650;
-  color: var(--ink);
+  color: var(--text);
+}
+.identity .title {
+  font-size: var(--fs-chat);
+  line-height: 1.25;
 }
 .purpose {
   margin: 2px 0 0;
   font-size: var(--fs-ui);
-  color: var(--muted);
+  color: var(--text-3);
+}
+.identity .purpose {
+  margin: 0;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .headerActions {
   margin-left: auto;
@@ -43,20 +80,32 @@
   align-items: center;
 }
 .tabs {
+  margin-left: auto;
   display: flex;
-  gap: 4px;
-  padding: 8px 22px 0;
-  border-bottom: 1px solid var(--line);
+  /* in a narrow pane the pills scroll rather than push New chat out */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--surface);
 }
 .tab {
-  padding: 6px 10px 8px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-size: var(--fs-ui);
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border-radius: 9999px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.tab:hover {
+  color: var(--text);
 }
 .tab[aria-selected='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
+  color: var(--text);
+  background: var(--surface-3);
 }
 .badge {
   margin-left: 6px;
@@ -75,6 +124,10 @@
   overflow: auto;
   padding: 18px 22px 28px;
 }
+/* each tab's content sits in a centered column, as the chat does */
+.body > .column {
+  margin: 0 auto;
+}
 .column {
   max-width: 920px;
   display: flex;
@@ -82,7 +135,7 @@
   gap: 12px;
 }
 .card {
-  border: 1px solid var(--line);
+  border: 1px solid var(--card-border);
   border-radius: 10px;
   background: var(--surface);
   padding: 12px 14px;
@@ -91,17 +144,17 @@
   margin: 0 0 4px;
   font-size: var(--fs-chat);
   font-weight: 620;
-  color: var(--ink);
+  color: var(--text);
 }
 .meta {
   font-size: var(--fs-small);
-  color: var(--muted);
+  color: var(--text-3);
 }
 .pre {
   white-space: pre-wrap;
   font: inherit;
   margin: 6px 0 0;
-  color: var(--ink);
+  color: var(--text);
 }
 .actions {
   display: flex;
@@ -111,10 +164,10 @@
 }
 .button {
   padding: 5px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--card-border);
   border-radius: 7px;
   background: var(--surface);
-  color: var(--ink);
+  color: var(--text);
   font-size: var(--fs-small);
 }
 .button:hover {
@@ -149,16 +202,16 @@
 }
 .field label {
   font-size: var(--fs-small);
-  color: var(--muted);
+  color: var(--text-3);
 }
 .input,
 .textarea,
 .select {
   width: 100%;
-  border: 1px solid var(--line);
+  border: 1px solid var(--card-border);
   border-radius: 7px;
-  background: var(--bg);
-  color: var(--ink);
+  background: var(--main);
+  color: var(--text);
   padding: 7px 9px;
   font-size: var(--fs-ui);
 }
@@ -170,9 +223,9 @@
   display: inline-block;
   padding: 1px 7px;
   border-radius: 999px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--card-border);
   font-size: var(--fs-micro);
-  color: var(--muted);
+  color: var(--text-3);
   text-transform: none;
 }
 .status[data-status='needs_you'] {
@@ -189,7 +242,7 @@
 }
 .empty {
   padding: 24px 8px;
-  color: var(--muted);
+  color: var(--text-3);
   font-size: var(--fs-ui);
   text-align: center;
 }
@@ -208,35 +261,22 @@
   gap: 8px;
   align-items: center;
   padding: 8px 22px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--card-border);
 }
-.sidebarSection {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
+/* a small uppercase group label on the bot's home page (BotHome) */
 .sidebarHead {
   padding: 4px 10px 2px;
   font-size: var(--fs-micro);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--text-3);
 }
-.sidebarBot {
-  padding-left: 22px;
-}
+/* a bot's chat nested under its row: its text starts where the bot's name does (row padding + icon + gap) */
 .sidebarChat {
-  padding-left: 40px;
+  padding-left: calc(8px + 16px + var(--side-row-gap));
   font-size: var(--fs-small);
-  color: var(--muted);
-}
-.dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
+  color: var(--text-3);
 }
 .events {
   list-style: none;
@@ -251,11 +291,11 @@
   font-size: var(--fs-ui);
 }
 .event {
-  border-left: 2px solid var(--line);
+  border-left: 2px solid var(--card-border);
   padding-left: 10px;
 }
 .when {
-  color: var(--muted);
+  color: var(--text-3);
   font-size: var(--fs-micro);
   margin-left: 6px;
 }
@@ -264,4 +304,122 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+/* the Chat tab before the Home Chat exists (BotHomeChat): a centered greeting, one rounded composer, starter prompts */
+.greeting {
+  min-height: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding-bottom: 8vh;
+  text-align: center;
+}
+.avatarLarge {
+  width: 56px;
+  height: 56px;
+  font-size: var(--fs-lg);
+  box-shadow: var(--shadow-card);
+}
+.greetingTitle {
+  margin: 4px 0 0;
+  font-family: var(--font-serif);
+  font-size: var(--fs-display);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+.greeting .purpose {
+  margin: -6px 0 6px;
+}
+.composer {
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 10px 10px 18px;
+  border-radius: var(--composer-radius);
+  background: var(--composer-bg);
+  box-shadow: var(--shadow-composer);
+  text-align: left;
+}
+.composer:focus-within {
+  /* the accent ring drawn over the composer's own hairline */
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    var(--shadow-composer);
+}
+.composerInput {
+  flex: 1;
+  min-height: 52px;
+  max-height: 240px;
+  field-sizing: content;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-chat);
+  line-height: var(--lh-prose);
+  padding: 4px 0;
+}
+.composerInput::placeholder {
+  color: var(--placeholder);
+}
+.send {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--send-bg);
+  color: var(--on-color);
+}
+.send:hover:not(:disabled) {
+  background: var(--send-hover);
+}
+.send:disabled {
+  opacity: 0.4;
+}
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.starter {
+  padding: 6px 14px;
+  border-radius: 9999px;
+  border: 1px solid var(--card-border);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.starter:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--row-hover);
+}
+/* the Chat tab's one line above the Home Chat while items wait for the owner */
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px auto 0;
+  padding: 6px 8px 6px 6px;
+  border-radius: 9999px;
+  border: 1px solid var(--card-border);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.notice .badge {
+  margin-left: 0;
+}
+.noticeAction {
+  color: var(--accent-strong);
+  font-weight: 600;
 }

@@ -25,6 +25,8 @@ const { createBotGroups } = require('../../molly/groups.cjs');
 const { createBotsPhone } = require('../../molly/phone.cjs');
 const { setBotsPhone } = require('../../molly/contract/phone.cjs');
 const { slackManifest, createAppUrl } = require('../../../shared/molly/slack.mjs');
+const { savedHarnessKind } = require('../../../shared/defaultHarness.mjs');
+const { chooseHarness } = require('../../session/orchestration/autoHarness.cjs');
 
 /** Where bot home folders live: the person's own folder, readable and editable. */
 const botsRoot = (home = os.homedir()) => path.join(home, '.mopilot', 'bots');
@@ -168,8 +170,9 @@ function register(ipcMain, deps, o = {}) {
     onError: (e) => noteIgnored('deliver a group message to a bot', e),
   });
   live.mollyGroups = groups;
-  // what a paired phone sees and does (B9)
-  live.mollyPhone = createBotsPhone({ service, asks, groups });
+  // what a paired phone sees and does (B9); a phone that reads the bots first makes the first one as the page would
+  const phone = createBotsPhone({ service, asks, groups });
+  live.mollyPhone = { ...phone, view: async () => (await prepareFirst(), phone.view()) };
   const unsetPhone = setBotsPhone(() => (service.enabled ? live.mollyPhone : null));
   setBotContextProvider((chatId) => service.context(chatId));
   if (live.capabilities && typeof live.capabilities.register === 'function')
@@ -189,7 +192,29 @@ function register(ipcMain, deps, o = {}) {
 
   // errors come back as values, so the window sees the message and its code (the bridge's call() rethrows them)
   const handle = (channel, fn) => deps.handle(channel, fn);
-  handle('molly:state', () => {
+  // a bot made without a harness named (the first one, New bot) runs where start_session's harness "auto" would put a
+  // session (autoHarness.cjs): a subscription with usage left before pay per use, the default harness for new chats
+  // first among equals; that default when none can, or before the orchestrator is up
+  const harnessForNewBot = async () => {
+    const own = savedHarnessKind(readState()?.prefs);
+    if (!live.orchestrator) return own;
+    try {
+      return (await chooseHarness(live.orchestrator, null, { own })).harness;
+    } catch (e) {
+      if (/** @type {any} */ (e)?.code !== 'no_harness') noteIgnored('pick the harness for a new bot', e);
+      return own;
+    }
+  };
+  /** @type {Promise<void> | null} the first bot's harness being picked: a second read of the page waits for it */
+  let firstBot = null;
+  const prepareFirst = () =>
+    (firstBot ??= (async () => {
+      if (service.needsFirst()) service.makeFirst(await harnessForNewBot());
+    })().finally(() => {
+      firstBot = null;
+    }));
+  handle('molly:state', async () => {
+    await prepareFirst();
     const state = /** @type {any} */ (service.state());
     if (!state.ok) return state;
     return {
@@ -206,7 +231,7 @@ function register(ipcMain, deps, o = {}) {
       })),
     };
   });
-  handle('molly:create', (input) => service.createBot(input));
+  handle('molly:create', async (input) => service.createBot(input?.harness ? input : { ...input, harness: await harnessForNewBot() }));
   handle('molly:update', (id, patch) => service.updateBot(id, patch));
   handle('molly:remove', (id) => service.removeBot(id));
   handle('molly:openChat', (id, role) => service.openChat(id, role));

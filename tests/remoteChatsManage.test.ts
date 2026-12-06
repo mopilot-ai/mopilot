@@ -115,3 +115,13 @@ test('the phone lists carry the chat operations into the service’s operations'
   assert.equal(typeof lists.renameChat, 'function');
   assert.equal(typeof lists.archiveChat, 'function');
 });
+
+test('a Mac that cannot set a chat’s login or auto-switch says what to do', async () => {
+  const p = rig().phone('p1');
+  fail(await p.ask('chat.account', { chatId: 'c1', account: null }), 'failed', /Update MoPilot on your Mac to do this from your phone\./);
+  fail(
+    await p.ask('accounts.autoSwitch', { harness: 'codex', on: true }),
+    'failed',
+    /Update MoPilot on your Mac to do this from your phone\./,
+  );
+});

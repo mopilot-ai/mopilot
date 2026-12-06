@@ -5,8 +5,8 @@ import { momoParsers } from './momoSchema.mjs';
 import { botsParsers } from './botsSchema.mjs';
 import { phoneEnrollParsers } from './phoneEnrollSchema.mjs';
 import { phoneAgentParsers } from './phoneAgentsSchema.mjs';
+import { pushParsers } from './pushSchema.mjs';
 import { folderParsers } from './folderSchema.mjs';
-import { PUSH_SETTINGS, readQuietHours } from './pushSettings.mjs';
 
 export const MAX_TEXT = 100_000;
 /** What a panel is told when it asks for speech input without the capture lease a current extension holds. */
@@ -255,42 +255,6 @@ export function ptyStreamOf(/** @type {any} */ p) {
 const queryOf = (/** @type {any} */ p) => (typeof p.query === 'string' ? p.query.trim().slice(0, 200) : '');
 
 /** @type {Record<string, (p: any) => any>} each method's params, checked and normalized */
-/**
- * The Mac's notification settings a phone may read and change (phone only): chat titles in push, the notification mode and the
- * per-kind switches, quiet hours and MoMo's quiet hours. A key it does not know is refused.
- * @type {Record<string, (p: any) => any>}
- */
-const PUSH_SET_KEYS = ['titlesInPush', 'mode', 'kinds', 'quietHours', 'momoQuietHours'];
-const PUSH_PARSERS = {
-  'push.settings.get': () => ({}),
-  'push.settings.set': (p) => {
-    if (Object.keys(p).some((k) => !PUSH_SET_KEYS.includes(k))) throw bad('Unknown notification setting.');
-    const patch = /** @type {Record<string, unknown>} */ ({});
-    if (p.titlesInPush !== undefined) {
-      if (typeof p.titlesInPush !== 'boolean') throw bad('Choose on or off for titles in notifications.');
-      patch.titlesInPush = p.titlesInPush;
-    }
-    if (p.mode !== undefined) {
-      if (!PUSH_SETTINGS.mode.values.includes(p.mode)) throw bad('Choose when to notify.');
-      patch.mode = p.mode;
-    }
-    if (p.kinds !== undefined) {
-      const entries = p.kinds && typeof p.kinds === 'object' ? Object.entries(p.kinds) : [];
-      if (!entries.length || !entries.every(([k, v]) => PUSH_SETTINGS.kinds.values.includes(k) && typeof v === 'boolean'))
-        throw bad('Choose a known kind and on or off.');
-      patch.kinds = Object.fromEntries(entries);
-    }
-    for (const key of /** @type {const} */ (['quietHours', 'momoQuietHours'])) {
-      if (p[key] === undefined) continue;
-      const q = p[key] === null ? null : readQuietHours(p[key]);
-      if (p[key] !== null && !q) throw bad('Choose quiet hours as two different times, or none.');
-      patch[key] = q;
-    }
-    if (!Object.keys(patch).length) throw bad('Nothing to change.');
-    return patch;
-  },
-};
-
 export const PARSERS = {
   'machine.hello': () => ({}),
   'chats.recent': (p) => ({
@@ -483,7 +447,7 @@ export const PARSERS = {
   'momo.activity.list': () => ({}),
   // the bots (designs/molly B9): phone only, while bots are on
   ...botsParsers({ bad }),
-  ...PUSH_PARSERS,
+  ...pushParsers({ bad }),
   ...HOST_PARSERS,
 };
 

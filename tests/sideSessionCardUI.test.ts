@@ -320,3 +320,44 @@ test('a card waiting for usage offers Start now to the conversation that started
     await copy.unmount();
   }
 });
+
+test('a card says what a session may be stalled on, and offers Start now to one waiting for a slot', async () => {
+  await import('../src/lib/native/orchestration.ts');
+  const { SessionCard } = await import('../src/components/thread/SessionCard.tsx');
+  const { stallCaption, waitingCaption } = await import('../src/lib/sideSessions.ts');
+  const words = {
+    loop: 'Stalled: same step 6 times',
+    failures: 'Stalled: 5 tool failures in a row',
+    quiet: 'Stalled: no progress for 1 h',
+    card: 'Waiting for you for 2 h',
+  };
+  for (const [kind, caption] of Object.entries(words)) {
+    const stalled = { ...view, children: { kid: { ...view.children.kid, stall: { kind, at: 1 } } } };
+    assert.equal(stallCaption(stalled as any, 'kid'), caption);
+  }
+  assert.equal(stallCaption(view as any, 'kid'), null);
+  const capped = {
+    ...view,
+    queue: [],
+    plans: {},
+    wrapUps: {},
+    children: { kid: { ...view.children.kid, stall: { kind: 'loop', at: 1 } } },
+  };
+  const waiting = { ...capped, waiting: { kid: { after: [], held: null, cap: { running: 4 } } } };
+  assert.equal(waitingCaption(waiting as any, 'kid'), 'Waits: 4 running');
+  impl['orchestration.snapshot'] = () => Promise.resolve(waiting);
+  const card = (extra: object) => h(SessionCard, { chatId: 'kid', title: 'Fix login', fallback: '', parentId: 'top', ...extra } as any);
+  const held = await mount(card({}));
+  await settle();
+  assert.ok(held.host.textContent!.includes('Waits: 4 running'));
+  assert.ok([...held.host.querySelectorAll('button')].some((b) => b.textContent === 'Start now'));
+  await held.unmount();
+  // idle and stalled (a question left open): the card says so, and a fold keeps it
+  resetSideSessions();
+  impl['orchestration.snapshot'] = () =>
+    Promise.resolve({ ...capped, children: { kid: { ...capped.children.kid, lastReport: { how: 'stopped', report: null, at: 1 } } } });
+  const folded = await mount(card({ folded: true }));
+  await settle();
+  assert.ok(folded.host.textContent!.includes('Stalled: same step 6 times'));
+  await folded.unmount();
+});

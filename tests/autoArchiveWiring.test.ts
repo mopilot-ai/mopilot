@@ -149,3 +149,9 @@ test('a chat on a harness without an archive of its own is archived in MoPilot o
   assert.deepEqual((await f.a.sweep()).sort(), ['acp:opencode:old', 'claude:old']);
   assert.deepEqual(f.archivedInCodex, []);
 });
+
+test('a chat main still holds a message or a waiting brief for is kept', async () => {
+  const f = app();
+  f.live.orchestrator.journal.data = { dependants: { 'claude:old': {} }, queue: [{ chatId: 'acp:opencode:old' }] };
+  assert.deepEqual(await f.a.sweep(), ['cx-old']);
+});

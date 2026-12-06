@@ -6,7 +6,8 @@ import { dur, haptic, press } from '../../motion';
 
 /**
  * How a held control looks: `dim` fades to the press opacity, `row` lays the colour under a list row (it keeps its corners),
- * `none` shows nothing (a scrim, a message that opens a menu on a long press, a picture that is the whole screen).
+ * `none` shows nothing (a scrim, a message that opens a menu on a long press, a picture that is the whole screen). It is also the feel
+ * to wrap `selectable` text with: the native button of the other feels leaves a touch over such text to the text, so it never presses there.
  */
 export type TapFeel = 'dim' | 'row' | 'none';
 

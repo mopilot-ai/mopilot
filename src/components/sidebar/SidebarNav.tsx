@@ -11,7 +11,6 @@ import { Tooltip } from '../ui/Popover';
 import { Blocks, CalendarClock, Folder, GitPullRequestArrow, MessageCircleDashed, Search, SquarePen } from '../ui/icons';
 import { newStandaloneChat } from './ChatLists';
 import { MomoSidebarRow } from '../momo/MomoSidebarRow';
-import { BotsSection } from '../bots/BotsSection';
 
 type Page = Extract<Route['name'], 'scheduled' | 'plugins' | 'projects' | 'review'>;
 const PAGES: { name: Page; label: string; icon: ReactNode }[] = [
@@ -62,7 +61,6 @@ export function SidebarNav({ homeRow }: { homeRow: boolean }) {
         </span>
       </div>
       <MomoSidebarRow />
-      <BotsSection />
       <button type="button" className="side-row" onClick={() => setState({ searchOpen: true })} aria-label="Search">
         <span className="side-row-icon">
           <Search size={16} strokeWidth={1.7} />

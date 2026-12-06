@@ -1,4 +1,5 @@
 // The phone's outgoing messages: kept per computer and chat while the computer is away, sent in order once it is back, each under one send id so a message the Mac already took is never sent twice.
+import { updateLine } from '../../shared/compat.mjs';
 import { lostInFlight } from './remote/unconfirmed';
 import { markSend } from './launchTrace';
 import { channelOfKey } from './momo/channelsContract';
@@ -41,8 +42,7 @@ export const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_QUEUED = 100;
 const CLOCK_SLACK_MS = 5 * 60 * 1000;
 export const STALE = 'This message waited longer than a week. Copy it if you still need it, then cancel it.';
-export const NO_ID =
-  'This computer cannot take messages typed before the app was closed. Update MoPilot on it; copy this message, then cancel it.';
+export const NO_ID = `This computer cannot take messages typed before the app was closed. ${updateLine('this computer')} Copy this message, then cancel it.`;
 export const FILES_LOST = 'Its attachments were not kept. Send the text, or cancel.';
 export const WAS_SENDING = 'The app closed while this was sending. Check the chat, then send it again if it is missing.';
 

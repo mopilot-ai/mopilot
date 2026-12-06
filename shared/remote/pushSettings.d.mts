@@ -13,3 +13,8 @@ export const PUSH_SETTINGS: Readonly<{
 export function readQuietHours(v: unknown): { start: string; end: string } | null;
 export const PUSH_OPT_IN_KINDS: readonly string[];
 export function pushesToPhone(kinds: unknown, kind: string): boolean;
+export const LOCK_TRIAGE_FLAG: string;
+export const PUSH_CARD_KEY_EVENT: 'push.cardKey';
+export const CARD_KEY_ROTATE_MS: number;
+export const CARD_PUSH_PAD_BYTES: number;
+export const LOCK_OUTCOMES: readonly string[];

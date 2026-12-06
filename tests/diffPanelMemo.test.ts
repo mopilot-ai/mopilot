@@ -67,6 +67,38 @@ test("a harness switch of the walk's chat re-renders its findings' harness mark,
   store.exports.__harness = 'claude';
 });
 
+test('last-turn scope with no turns renders its empty state', async () => {
+  store.set({ diffPanel: { open: true, scope: 'turn' }, runtime: {}, prefs: {}, drafts: {} });
+  const r = await render(h(DiffPanel, { cwd: '/repo', threadId: 't1' }));
+  await settle(act);
+  assert.match(r.host.textContent!, /No changes in this turn/);
+  await r.unmount();
+});
+
+test('a streamed frame keeps the last-turn diff and the file objects it already drew', async () => {
+  const turn = { id: 'turn1', diff: DIFF, items: [], status: 'completed' as const };
+  store.set({ diffPanel: { open: true, scope: 'turn' }, runtime: { t1: { turns: [turn] } }, prefs: {}, drafts: {} });
+  const r = await render(h(DiffPanel, { cwd: '/repo', threadId: 't1' }));
+  await settle(act);
+  const id = (path: string) => r.host.querySelector(`[data-inline="${path}"]`)?.getAttribute('data-file-id');
+  const a = id('src/a.ts');
+  const b = id('new.py');
+  assert.ok(a && b);
+  // a frame elsewhere in the turn changes its status and items, not its diff
+  await act(async () =>
+    store.set({
+      runtime: { t1: { turns: [{ ...turn, status: 'inProgress' as const, items: [{ id: 'm1', type: 'message', text: 'working' }] }] } },
+    }),
+  );
+  assert.equal(id('src/a.ts'), a, 'the same file object is drawn again');
+  assert.equal(id('new.py'), b);
+  // a changed file is read again; the untouched file keeps its object
+  await act(async () => store.set({ runtime: { t1: { turns: [{ ...turn, diff: DIFF.replace('+new', '+newer') }] } } }));
+  assert.notEqual(id('src/a.ts'), a, 'the edited file is drawn again');
+  assert.equal(id('new.py'), b, 'the untouched file is kept');
+  await r.unmount();
+});
+
 test('a streamed frame renders the Changes pane only in the last-turn scope', async () => {
   let renders = 0;
   const frame = (n: number) => ({

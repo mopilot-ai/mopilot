@@ -5,7 +5,8 @@ const path = require('node:path');
 const os = require('node:os');
 const { noteIgnored } = require('../../ignored.cjs');
 const { recordedSettings } = require('../../harness/acp/settings.cjs');
-const { SignIns } = require('../../harness/acp/signin.cjs');
+const { SignIns, tryTypedKey } = require('../../harness/acp/signin.cjs');
+const { restartForKey, signInWithKey } = require('../../harness/acp/envAuth.cjs');
 const { createAdopter } = require('../../harness/acp/adopt.cjs');
 const { userError } = require('../../../shared/userError.mjs');
 const { codexRollouts } = require('../../harness/codexRollout.cjs');
@@ -99,6 +100,9 @@ function register(ipcMain, deps) {
       const plan = await signIns.run(String(id), String(methodId), (signal) =>
         live.acpHost.authenticate(String(id), String(methodId), signal),
       );
+      // signed in another way: processes are no longer told to sign in with a saved key's method over it. The values
+      // stay (some agents answer without signing anything in), and Remove saved key takes them away
+      if (live.acpAdmission.envAuth?.setAside(String(id), String(methodId))) restart(String(id));
       // the plan the agent named (none: the account has no plan to show) is kept with the harness, whichever window asked
       live.acpAdmission.notePlan(String(id), plan ?? null);
     } catch (e) {
@@ -106,6 +110,51 @@ function register(ipcMain, deps) {
       throw e;
     }
     return { harnesses: await live.acpAdmission.refresh({ force: true, only: String(id) }), cancelled: false };
+  });
+  const restart = (/** @type {string} */ harness) => restartForKey({ ownMcp: live.acpOwnMcp, host: live.acpHost, harness });
+  const checkAgain = async (/** @type {string} */ harness) => {
+    // a check already under way when the key changed answers for the old one: the second look is a new one
+    await live.acpAdmission.refresh({ force: true, only: harness });
+    return live.acpAdmission.refresh({ force: true, only: harness });
+  };
+  // an `env_var` sign-in: the typed values are tried, then saved here, and never read back to a window
+  ipcMain.handle('acp:saveKey', async (_e, id, methodId, typed) => {
+    const harness = String(id);
+    const answer = (/** @type {string} */ error) => ({ harnesses: live.acpAdmission.list(), error });
+    const method = live.acpAdmission
+      .list()
+      .find((h) => h.id === harness)
+      ?.authMethods.find((m) => m.id === String(methodId));
+    if (!method) return answer('This sign-in is no longer offered. Re-check and try again.');
+    // a second sign-in would join the one waiting and drop what was typed
+    if (signIns.list()[harness]) return answer('A sign-in is already waiting. Finish or cancel it first.');
+    const envAuth = /** @type {NonNullable<typeof live.acpAdmission.envAuth>} */ (live.acpAdmission.envAuth);
+    try {
+      const plan = await signIns.run(harness, String(methodId), (signal) =>
+        signInWithKey({
+          envAuth,
+          method,
+          harness,
+          typed,
+          signal,
+          tryKey: (values) => tryTypedKey(live.acpHost, harness, String(methodId), values, signal, envAuth.names(harness)),
+          restart: () => restart(harness),
+        }),
+      );
+      live.acpAdmission.notePlan(harness, plan ?? null);
+    } catch (e) {
+      return answer(e?.cancelled || e?.name === 'AbortError' ? 'Sign-in cancelled.' : userError(e));
+    }
+    return { harnesses: await checkAgain(harness), error: null };
+  });
+  // whether a saved key is set at the harness's every start: its row says so and offers Remove
+  ipcMain.handle('acp:keyInUse', (_e, id) => live.acpAdmission.envAuth?.inUse(String(id)) ?? false);
+  ipcMain.handle('acp:forgetKey', async (_e, id) => {
+    // removing the key ends a sign-in waiting on this harness, so the restart cuts none off
+    signIns.cancel(String(id));
+    live.acpAdmission.envAuth?.forget(String(id));
+    restart(String(id));
+    return checkAgain(String(id));
   });
   // what a basic chat that isn't open would reopen on: its picker shows it
   // the user's own MCP servers for a basic harness: listed from its settings, and whether MoPilot turns them off

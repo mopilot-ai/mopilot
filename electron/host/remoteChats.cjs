@@ -22,7 +22,7 @@ const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== nu
  * @param {(event: object) => void} o.emit the ACP host's event bus: what a local ACP chat's events go through
  * @param {() => { openRemote: (o: object) => void, closeRemote: (id: string) => void } | null | undefined} [o.questions] the app's form cards (electron/harness/acp/questions.cjs), where a question the agent on a machine asks is shown
  * @param {() => { has: (chatId: string) => boolean, get: (chatId: string) => unknown, patch: (chatId: string, partial: object) => unknown } | null | undefined} [o.state] main's SessionStore, where a chat's goal, background tasks and waiting cards are shown from
- * @param {{ take: (chatId: string, key?: string) => string | undefined, seen: (chatId: string, text: string | undefined, key?: string) => void, attached?: (chatId: string, key?: string) => any[] | undefined, settleSteered: (chatId: string) => void }} [o.sent] what this Mac sent to its chats and the transcript does not have yet (remoteSend.cjs `sent`)
+ * @param {{ take: (chatId: string, key?: string) => string | undefined, seen: (chatId: string, text: string | undefined, key?: string, how?: { unnamed?: boolean, empty?: boolean }) => void, attached?: (chatId: string, key?: string) => any[] | undefined, settleSteered: (chatId: string) => void }} [o.sent] what this Mac sent to its chats and the transcript does not have yet (remoteSend.cjs `sent`)
  * @param {() => number} [o.now]
  * @param {(error: Error) => void} [o.report]
  * @param {() => string | null} [o.selfKey] this app's client key: an answer it gave is not "on another device"
@@ -141,10 +141,14 @@ function createRemoteChats({
     for (const ev of events) {
       applyEvent(f, rev, ev, promotes, quiet, openTurn);
       if (ev.kind === 'turnStart') {
-        const text = ev.user?.content?.find?.((/** @type {any} */ c) => c?.type === 'text')?.text;
-        if (typeof text === 'string') sent.seen(f.chatId, text, ev.user?.messageKey ?? ev.user?.clientId);
+        const content = Array.isArray(ev.user?.content) ? ev.user.content : [];
+        const text = content.find((/** @type {any} */ c) => c?.type === 'text')?.text;
+        // a start that names its message settles only that one; one that names none (Codex's own turn id, an older Host) is tied to a message the
+        // machine holds by its text, or by carrying only an image or file; a bare start settles nothing
+        const how = { unnamed: typeof ev.user?.messageKey !== 'string', empty: typeof text !== 'string' };
+        if (!how.empty || content.length > 0) sent.seen(f.chatId, text, ev.user?.messageKey ?? ev.user?.clientId, how);
       }
-      if (ev.kind === 'steered') sent.seen(f.chatId, '', ev.user?.messageKey ?? ev.user?.clientId);
+      if (ev.kind === 'steered') sent.seen(f.chatId, undefined, ev.user?.messageKey ?? ev.user?.clientId);
       if (ev.kind === 'turnEnd') sent.settleSteered(f.chatId);
     }
     // only a record that was applied is passed: a write that failed above leaves the cursor behind it, so the next read starts there (#5404)

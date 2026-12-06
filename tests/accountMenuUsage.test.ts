@@ -54,7 +54,7 @@ for (const scenario of ['success', 'failure', 'disabled', 'single', 'empty'] as 
       await act(async () => root.render(createElement(Menu, props)));
       assert.deepEqual(
         [...host.querySelectorAll('.acct-status')].map((node) => node.textContent),
-        ['76% left', '19% left', 'Usage unknown', 'Sign-in expired'],
+        ['76% left', '19% left', 'Usage not available', 'Sign-in expired'],
       );
       assert.ok(host.querySelector('.acct-status.warn'));
       assert.equal(host.firstElementChild?.getAttribute('aria-disabled'), 'true');

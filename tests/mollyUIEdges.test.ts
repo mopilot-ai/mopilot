@@ -14,6 +14,7 @@ mock.module('../src/lib/flags.ts', {
 });
 mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (route: any) => navigations.push(route) } });
+mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 let openThreadImpl: () => Promise<void> = async () => undefined;
 mock.module('../src/store/threads.ts', { namedExports: { openThread: () => openThreadImpl() } });
 mock.module('../src/store/core.ts', {
@@ -195,8 +196,15 @@ test('Chats opens the Home Chat, lists a chat and shows one open', async (t) => 
   };
   const second = await page(t, listed, {}, 'chats');
   assert.match(second.view.host.textContent ?? '', /Home Chat/);
-  await click(byText(second.view.host, 'Home Chat'));
-  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'c1' });
+  // the Home Chat that exists opens in the Chat tab, from the button and from its row, without opening another
+  navigations.length = 0;
+  await click(byText(second.view.host, 'Open Home Chat'));
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
+  const row = [...second.view.host.querySelectorAll('button')].filter((b) => b.textContent?.startsWith('Home Chat')).at(-1);
+  navigations.length = 0;
+  await click(row);
+  assert.deepEqual(navigations, [{ name: 'bots', botId: 'b1', tab: 'chat' }]);
+  assert.equal(second.native.callsTo('molly.openChat').length, 0);
   await second.view.unmount();
 
   const open = await page(t, listed, {}, 'chats', 'c1');
@@ -338,7 +346,7 @@ test('settings can keep the bot after opening Delete, and a bot without a purpos
   assert.match(settings.view.host.textContent ?? '', /Paused/);
   await click(byText(settings.view.host, 'Chats'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats' });
-  await click(byText(settings.view.host, 'Home', 'button'));
+  await click(byText(settings.view.host, 'Items', 'button'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'home' });
   await type(settings.view.host.querySelector('#bot-name'), 'Scout');
   await type(settings.view.host.querySelector('#bot-purpose'), 'Find bugs');

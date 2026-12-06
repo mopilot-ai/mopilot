@@ -107,7 +107,8 @@ function parseUsage(output, now) {
   /** @type {import('./common.cjs').Window[]} */
   const windows = [];
   for (const group of groups) {
-    const name = isRecord(group) ? text(group.name) : null;
+    // sentence case: agy writes "Gemini Models" beside "Claude and GPT models"
+    const name = isRecord(group) ? text(group.name)?.replace(/(?<=\s)Models\b/g, 'models') : null;
     if (!name) continue;
     for (const raw of isRecord(group) && Array.isArray(group.buckets) ? group.buckets : []) {
       const w = bucketWindow(raw, name, now);
