@@ -12,13 +12,13 @@ import { useMomoHome } from './useMomoHome';
 
 export type { MomoFocus };
 
-export function MomoEntry(props: ComponentProps<typeof Momo>) {
+export function MomoEntry({ accountInvited, ...props }: ComponentProps<typeof Momo> & { accountInvited?: boolean | null }) {
   const theme = useTheme();
-  const home = useMomoHome(props.runtime, props.state.phase === 'online');
+  const home = useMomoHome(props.runtime, props.state.phase === 'online', undefined, undefined, accountInvited, props.focus?.direct);
   // MoMo's channels, Pause and its page live on the classic screen: a push tap on a channel, or More on the home, opens it
   const [classic, setClassic] = useState(false);
-  if (classic) return <Momo {...props} back={() => setClassic(false)} />;
-  if (typeof props.focus?.channel === 'string') return <Momo {...props} />;
+  if (!props.focus?.direct && (classic || typeof props.focus?.channel === 'string'))
+    return <Momo {...props} back={classic ? () => setClassic(false) : props.back} />;
   // a computer that is online and does not answer is said so, with Try again
   if (home.failed)
     return (
@@ -43,7 +43,7 @@ export function MomoEntry(props: ComponentProps<typeof Momo>) {
       back={props.back}
       drafts={props.drafts}
       focus={props.focus}
-      classic={() => setClassic(true)}
+      classic={props.focus?.direct ? undefined : () => setClassic(true)}
       pairId={props.state.selectedPair}
       voice={
         props.media ? { runtime: props.runtime, media: props.media, listed: home.voice, online: props.state.phase === 'online' } : undefined

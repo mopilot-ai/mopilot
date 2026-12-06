@@ -41,7 +41,7 @@
 //   SETTINGS     the current mode and config values
 //   EXT <method> a harness extension request to the client, its answer in the reply
 //   /<name>      a listed command runs: the reply is "ran /<name>"
-//   LATE         after the prompt ends: a tool call and a permission request with no prompt running
+//   LATE, WAKE   after the prompt ends, work with no prompt running (fake-acp-late.mjs)
 // - session/cancel ends the running prompt with stopReason "cancelled" (profile ignoreCancel: true never does; a number ignores that many first).
 // Every message in and out, and each MCP connection, is appended to $FAKE_ACP_LOG (JSONL), after a first line with the argv and env keys (kind 'argv').
 import fs from 'node:fs';
@@ -56,6 +56,7 @@ import { withoutMomoContext } from '../e2e/fixtures/fake-control-text.mjs';
 import { heldNext, released } from '../e2e/fixtures/fake-turn-details.mjs';
 import { savedSession, sessionAnswers } from './fake-acp-state.mjs';
 import { cardSteps } from './fake-acp-cards.mjs';
+import { late, wake } from './fake-acp-late.mjs';
 
 const VERSION = '0.0.0-fake';
 // FAKE_STAY: a child that does not leave when its parent goes (stdin closing), as a stuck agent does not
@@ -362,17 +363,10 @@ async function prompt({ sessionId, prompt: blocks }) {
       s.history.push({ prompt: text, reply });
       save(sessionId, s);
     }
-    if (text.includes('LATE')) setTimeout(() => late(sessionId), 150);
+    const after = { sessionId, notify, ask, log, options: OPTIONS, stepMs: STEP_MS };
+    if (text.includes('LATE')) setTimeout(() => late(after), 150);
+    if (text.includes('WAKE')) setTimeout(() => wake({ ...after, file: /WAKE (\S+)/.exec(text)?.[1] }), 150);
   }
-}
-
-/** Work with no prompt running: a tool call, then a permission request. */
-async function late(sessionId) {
-  const toolCallId = `call-${randomUUID()}`;
-  const toolCall = { toolCallId, title: 'Late action', kind: 'execute', status: 'pending', rawInput: { command: 'touch late' } };
-  notify('session/update', { sessionId, update: { sessionUpdate: 'tool_call', ...toolCall } });
-  const res = await ask('session/request_permission', { sessionId, toolCall, options: OPTIONS }).catch(() => null);
-  log({ kind: 'latePermit', outcome: res?.outcome ?? null });
 }
 
 const { configOptions, reopened } = sessionAnswers(PROFILE);

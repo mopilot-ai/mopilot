@@ -5,6 +5,7 @@ import { formatCredits } from '../lib/credits';
 import { COPY } from './copy';
 import { HARNESS_LABEL, claudePlanLabel, type HarnessId, type HarnessStatus, type UsageWindow } from './types';
 import {
+  limitedWindow,
   managedWindows,
   NO_USAGE_TEXT,
   RESET_SINCE_READ,
@@ -13,7 +14,6 @@ import {
   USAGE_STALE_MS,
   usedNow,
   windowLabel,
-  windowLimited,
 } from './usageWindows';
 import { usageOfLogin } from './claudeUsage';
 
@@ -204,7 +204,7 @@ const snapshotOf = (u: HarnessStatus['usage'] | null | undefined, apiKey: boolea
         ...(u.fetchState ? { fetchState: u.fetchState, fetchError: u.fetchError ?? null } : {}),
       };
 const limitOf = (u: HarnessStatus['usage'] | null | undefined) => {
-  const w = u?.windows.find(windowLimited);
+  const w = u ? limitedWindow(u.windows) : null;
   return w ? { resetsAt: w.resetsAt ?? null } : null;
 };
 

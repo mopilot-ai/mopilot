@@ -9,7 +9,8 @@ export default ({ relay }) => {
   };
   return {
     handlers: {
-      'host.relayEnroll': (/** @type {any} */ p) => linked().enroll(p),
+      'host.relayEnroll': (/** @type {any} */ { createOnly, ...p }) =>
+        createOnly ? linked().enroll(p, { createOnly: true }) : linked().enroll(p),
       'host.relayForget': (/** @type {any} */ p) => linked().forget(p),
       'host.relayStatus': () => linked().status(),
     },

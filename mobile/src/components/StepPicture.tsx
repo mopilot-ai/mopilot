@@ -1,5 +1,5 @@
 // The screenshot a step took, under its row: small while you read on, full width on a tap (the Mac's full capture, when it has one), small again on another.
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Image, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
@@ -11,38 +11,52 @@ export const SMALL_WIDTH = 132;
 /** Reads a step's full capture from the Mac by its call id; null when there is none, and the inline picture stays. */
 type LoadPicture = (callId: string) => Promise<string | null>;
 const Loader = createContext<LoadPicture | null>(null);
+const Owner = createContext<string | undefined>(undefined);
 
 /** The chat screen hands its way to the Mac's captures to every step picture below it. */
-export function StepPictureProvider({ load, children }: { load?: LoadPicture; children: ReactNode }) {
-  return <Loader.Provider value={load ?? null}>{children}</Loader.Provider>;
+export function StepPictureProvider({ load, owner, children }: { load?: LoadPicture; owner?: string; children: ReactNode }) {
+  return (
+    <Loader.Provider value={load ?? null}>
+      <Owner.Provider value={owner}>{children}</Owner.Provider>
+    </Loader.Provider>
+  );
 }
 
-export function StepPicture({ uri, callId }: { uri: string; callId?: string }) {
+export function StepPicture(props: { uri: string; callId?: string }) {
+  const owner = useContext(Owner);
+  return <Capture key={JSON.stringify([owner, props.callId])} {...props} />;
+}
+
+function Capture({ uri, callId }: { uri: string; callId?: string }) {
   const theme = useTheme();
   const load = useContext(Loader);
   const [big, setBig] = useState(false);
   // the full capture once the Mac sent it (the inline thumbnail is small and heavily compressed); one ask per picture
   const [full, setFull] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const asked = useRef(false);
-  async function toggle() {
-    const next = !big;
-    setBig(next);
-    if (!next || asked.current || !load || !callId) return;
-    asked.current = true;
+  useEffect(() => {
+    if (!big || full || !load || !callId) {
+      setLoading(false);
+      return;
+    }
+    let live = true;
     setLoading(true);
-    const picture = await load(callId);
-    setLoading(false);
-    // a picture the Mac could not give (away, none kept) is asked for again on the next enlarge; the inline one shows meanwhile
-    if (picture) setFull(picture);
-    else asked.current = false;
-  }
+    const done = (picture: string | null) => {
+      if (!live) return;
+      if (picture) setFull(picture);
+      setLoading(false);
+    };
+    void load(callId).then(done, () => done(null));
+    return () => {
+      live = false;
+    };
+  }, [big, full, load, callId]);
   return (
     <Tap
       accessibilityRole="button"
       accessibilityLabel={big ? 'Show the screenshot smaller' : 'Show the screenshot larger'}
       accessibilityState={{ busy: loading }}
-      onPress={() => void toggle()}
+      onPress={() => setBig((was) => !was)}
       style={{ marginLeft: 22, marginTop: 2, marginBottom: 6, alignSelf: big ? 'stretch' : 'flex-start' }}
     >
       <Image

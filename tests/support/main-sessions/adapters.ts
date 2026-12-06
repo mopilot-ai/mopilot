@@ -134,8 +134,8 @@ export function registerHarnessAdapters() {
     const notifier = h.mod('platform/notify.cjs').registerNotify.mock.calls[0].result;
     // a chat with nowhere to move at its limit is told to the controller, whose hook main's limit continuation joins
     ctl.onLimit = mock.fn();
-    o.limitHit('c');
-    assert.deepEqual(calls(ctl.onLimit), [['c']]);
+    o.limitHit('c', { noAccountFallback: true });
+    assert.deepEqual(calls(ctl.onLimit), [['c', { noAccountFallback: true }]]);
     o.notifyLimit('c', 'expired');
     o.notifyLimit('c', 'limited');
     assert.deepEqual(

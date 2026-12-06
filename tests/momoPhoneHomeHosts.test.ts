@@ -1,6 +1,7 @@
 // The phone's Hosts for MoMo's home: the machines it holds an enrollment with as the shared home reads them, one request on a machine's own session, and the grant only when an account is signed in.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deferred } from './support/async-scenarios.ts';
 
 const hostsPath = '../mobile/src/momoPhone/phoneHome/hosts';
 const { phoneMomoHosts } = await import(hostsPath);
@@ -31,7 +32,7 @@ const rig = (account: string | null = 'acct-1', more: object = {}) => {
     session: async (id: string) => ({
       request: async (method: string, params?: object) => {
         sent.push([id, method, params ?? {}]);
-        return { ok: id };
+        return method === 'host.momoGrant' ? { granted: true } : { ok: id };
       },
     }),
   };
@@ -70,6 +71,7 @@ test('a call is one request on that machine’s own session, and the grant names
   await hosts.grant('studio');
   assert.deepEqual(sent, [
     ['studio', 'host.momoHomeLook', {}],
+    ['mini', 'host.momoGrant', { account: 'acct-1', features: ['momo'] }],
     ['mini', 'host.momoStatus', {}],
     ['studio', 'host.momoGrant', { account: 'acct-1', features: ['momo'] }],
   ]);
@@ -106,4 +108,155 @@ test('with the account service, each grant carries the token signed for that mac
   const down = rig('acct-1', { entitlement: async () => Promise.reject(new Error('HTTP 503')) });
   await down.hosts.grant('studio');
   assert.deepEqual(down.sent, [['studio', 'host.momoGrant', { account: 'acct-1', features: ['momo'] }]]);
+});
+
+test('an entitlement or direct session that completes after the account leaves sends nothing', async () => {
+  let user: string | null = 'acct-1';
+  const sent: string[] = [];
+  let finishSession = () => {};
+  const { hosts } = rig('acct-1', {
+    account: () => user,
+    entitlement: async () => {
+      await Promise.resolve();
+      return { entitlement: 'tok', expiresAt: 10 * 86_400_000 };
+    },
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio' }],
+      session: async () => {
+        await new Promise<void>((resolve) => (finishSession = resolve));
+        return { request: async (method: string) => void sent.push(method) };
+      },
+    },
+  });
+  const grant = hosts.grant('studio');
+  user = null;
+  await assert.rejects(grant, /another computer/);
+  await assert.rejects(hosts.call('studio', 'host.momoStatus'));
+  user = 'acct-2';
+  const status = hosts.call('studio', 'host.momoStatus');
+  user = null;
+  finishSession();
+  await assert.rejects(status);
+  assert.deepEqual(sent, []);
+});
+
+test('a granted Host does not reveal MoMo data until it accepts this phone account', async () => {
+  const sent: string[] = [];
+  const { hosts } = rig('other-account', {
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio', pairId: 'direct-studio' }],
+      session: async () => ({
+        request: async (method: string) => {
+          sent.push(method);
+          if (method === 'host.momoGrant') throw new Error('Host refused this account');
+          return { holds: 'home', grantLive: true };
+        },
+      }),
+    },
+  });
+  await hosts.call('studio', 'host.momoHomeLook');
+  const reads = await Promise.allSettled([hosts.call('studio', 'host.momoStatus'), hosts.call('studio', 'host.momoRows')]);
+  assert.deepEqual(
+    reads.map((r) => r.status),
+    ['rejected', 'rejected'],
+  );
+  assert.deepEqual(sent, ['host.momoHomeLook', 'host.momoGrant']);
+});
+
+test('a direct read cannot publish after its pairing is replaced, and the replacement needs its own grant', async () => {
+  let pairId = 'old';
+  const reading = deferred<void>();
+  const oldReply = deferred<{ home: string }>();
+  const seen: string[] = [];
+  const { hosts } = rig('acct-1', {
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio', pairId }],
+      session: async () => {
+        const route = pairId;
+        return {
+          request: async (method: string) => {
+            seen.push(`${route}:${method}`);
+            if (method === 'host.momoGrant') return { granted: true };
+            if (route === 'new') return { home: 'new owner' };
+            reading.resolve();
+            return oldReply.promise;
+          },
+        };
+      },
+    },
+  });
+  const old = hosts.call('studio', 'host.momoStatus');
+  await reading.promise;
+  pairId = 'new';
+  assert.deepEqual(await hosts.call('studio', 'host.momoStatus'), { home: 'new owner' });
+  assert.deepEqual(await hosts.call('studio', 'host.momoRows'), { home: 'new owner' });
+  oldReply.resolve({ home: 'retired owner' });
+  await assert.rejects(old, /another computer/);
+  assert.deepEqual(seen, ['old:host.momoGrant', 'old:host.momoStatus', 'new:host.momoGrant', 'new:host.momoStatus', 'new:host.momoRows']);
+});
+
+test('a grant reply without explicit acceptance cannot allow sensitive reads and can be retried', async () => {
+  const sent: string[] = [];
+  let accepted = false;
+  const { hosts } = rig('acct-1', {
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio' }],
+      session: async () => ({
+        request: async (method: string) => {
+          sent.push(method);
+          return method === 'host.momoGrant' ? (accepted ? { granted: true } : null) : { rows: [] };
+        },
+      }),
+    },
+  });
+  await assert.rejects(hosts.call('studio', 'host.momoRows'), /reachable/i);
+  accepted = true;
+  assert.deepEqual(await hosts.call('studio', 'host.momoRows'), { rows: [] });
+  assert.deepEqual(sent, ['host.momoGrant', 'host.momoGrant', 'host.momoRows']);
+});
+
+test('a pending session cannot dispatch a read once its enrollment is replaced', async () => {
+  const session = deferred<{ request: () => Promise<never> }>();
+  let pairId = 'old';
+  const { hosts } = rig('acct-1', {
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio', pairId }],
+      session: () => session.promise,
+    },
+  });
+  const read = hosts.call('studio', 'host.momoHomeLook');
+  pairId = 'new';
+  session.resolve({ request: async () => assert.fail('the retired session must never dispatch the read') });
+  await assert.rejects(read, /another computer/);
+});
+
+test('a retired grant cannot be kept when pairing changes between its reply and proof publication', async () => {
+  const started = deferred<void>();
+  const reply = deferred<{ granted: true }>();
+  let pairId = 'old';
+  const asked: string[] = [];
+  const { hosts } = rig('acct-1', {
+    sessions: {
+      records: () => [{ machineId: 'studio', hostKey: 'host-studio', pairId }],
+      session: async () => ({
+        request: (method: string) => {
+          asked.push(`${pairId}:${method}`);
+          assert.equal(method, 'host.momoGrant');
+          if (pairId === 'new') return Promise.resolve({ granted: true });
+          started.resolve();
+          return reply.promise;
+        },
+      }),
+    },
+  });
+  const granting = hosts.grant('studio');
+  await started.promise;
+  reply.resolve({ granted: true });
+  queueMicrotask(() => {
+    pairId = 'new';
+  });
+  await assert.rejects(granting, /another computer/);
+  await hosts.grant('studio', { force: false });
+  await hosts.grant('studio', { force: false });
+  assert.deepEqual(asked, ['old:host.momoGrant', 'new:host.momoGrant']);
 });

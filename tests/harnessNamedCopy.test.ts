@@ -78,7 +78,7 @@ const NAMED: Record<string, { lines: number; why: string }> = {
     why: "Codex's app server quitting and restarting (and a restart that fails), and adding a ChatGPT account",
   },
   'src/components/accounts/settings.tsx': { lines: 7, why: "each harness's own accounts and sign-in" },
-  'src/components/harness/ResetCards.tsx': { lines: 5, why: "each harness's own usage resets: Claude's and Codex's reset pages" },
+  'src/components/harness/ResetCards.tsx': { lines: 6, why: "each harness's own usage resets: Claude's and Codex's reset pages" },
   'src/components/harness/Usage.tsx': { lines: 1, why: "Codex credits, Codex's own usage row" },
   'src/components/pages/CloudTask.tsx': { lines: 2, why: 'Codex Cloud tasks, opened in ChatGPT' },
   'src/components/pages/Login.tsx': { lines: 11, why: 'connecting to Codex, updating it, and the "Needs Codex" gate for Codex-only pages' },

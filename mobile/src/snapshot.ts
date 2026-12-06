@@ -2,6 +2,30 @@
 import type { MobileSnapshot } from './contracts';
 
 export type MobileState = Omit<MobileSnapshot, 'pairCleanup' | 'pairingCommit'>;
+
+/** State is changed synchronously; a compound transition tells subscribers only once its final snapshot is ready. */
+export function snapshotUpdates(notify: () => void) {
+  let depth = 0;
+  let dirty = false;
+  return {
+    changed() {
+      if (depth) dirty = true;
+      else notify();
+    },
+    batch(change: () => void) {
+      depth++;
+      try {
+        change();
+      } finally {
+        if (--depth === 0 && dirty) {
+          dirty = false;
+          notify();
+        }
+      }
+    },
+  };
+}
+
 export function phoneSnapshot(state: MobileState, pairingStatus?: string, processingFrame?: boolean): MobileSnapshot {
   const waiting = state.phase === 'pairing' && pairingStatus === 'waiting';
   const committing =

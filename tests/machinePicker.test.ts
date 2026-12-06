@@ -1,4 +1,4 @@
-// src/lib/machinePicker.ts: a machine's agents as the model picker's rows (#4907): models named by the version in the Host's description, the default shown as the model it is (or saying the Host did not report it), each login's account, billing and usage, and the agent rows' states.
+// src/harness/machinePicker.ts: a machine's agents as the model picker's rows (#4907): models named by the version in the Host's description, the default shown as the model it is (or saying the Host did not report it), each login's account, billing and usage, and the agent rows' states.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,7 +11,7 @@ import {
   machineChoices,
   reportedCliLoginState,
   resolvedDefault,
-} from '../src/lib/machinePicker.ts';
+} from '../src/harness/machinePicker.ts';
 
 const model = (id: string, name: string, over: Record<string, unknown> = {}) => ({
   id,
@@ -121,12 +121,36 @@ test('a ready agent says who it runs as and what is left, else how the machine h
     { label: '5h', usedPercent: 20, resetsAt: null },
     { label: '7d', usedPercent: 84, resetsAt: 5 },
   ];
-  assert.equal(agentLine(agent({ logins: [login({ usage })] }), 'box'), 'me@work.com · 16% left');
+  assert.equal(agentLine(agent({ logins: [login({ usage })] }), 'box'), 'me@work.com · 16% left (7d)');
+  assert.equal(
+    agentLine(
+      agent({
+        logins: [
+          login({
+            usage: [
+              { label: '5h', usedPercent: 80, resetsAt: null },
+              { label: 'Weekly', usedPercent: 20, resetsAt: null },
+            ],
+          }),
+        ],
+      }),
+      'box',
+    ),
+    'me@work.com · 20% left (5h)',
+  );
   assert.equal(
     agentLine(agent({ logins: [login({ usage: [{ label: 'x', usedPercent: 100, resetsAt: null }] })] }), 'box'),
-    'me@work.com · 0% left',
+    'me@work.com · 0% left (x)',
+  );
+  assert.equal(
+    agentLine(agent({ logins: [login({ usage: [{ label: 'Limit', usedPercent: 40, resetsAt: null }] })] }), 'box'),
+    'me@work.com · 60% left',
   );
   assert.equal(agentLine(agent({ logins: [login({ limited: true })] }), 'box'), 'me@work.com · Limited');
+  assert.equal(
+    agentLine(agent({ logins: [login({ limited: true, usage: [{ label: 'Weekly', usedPercent: 100, resetsAt: null }] })] }), 'box'),
+    'me@work.com · Limited (weekly)',
+  );
   assert.equal(agentLine(agent({ logins: [login()] }), 'box'), 'me@work.com');
   // what a chat started now would use comes before the machine's own login
   assert.equal(agentLine(agent({ using: 'key', logins: [login()] }), 'box'), 'Using the key this Mac lends');
@@ -193,7 +217,7 @@ test("an agent's logins as account rows: the account, how it is billed, and its 
   assert.deepEqual(
     rows.map((r) => [r.rowKey, r.name, r.desc, r.tone, r.checked]),
     [
-      ['a', 'me@work.com', 'Subscription · 60% left', 'ok', true],
+      ['a', 'me@work.com', 'Subscription · 60% left (5h)', 'ok', true],
       ['b', 'key', 'API key · Signed in', 'ok', false],
       ['c', 'old@x.com', 'Subscription · Signed out', 'warn', false],
       ['d', 'gone@x.com', 'Subscription · Expired', 'warn', false],

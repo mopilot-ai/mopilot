@@ -10,7 +10,7 @@ const CHILD_METHOD = 'opencode/session/child_update';
 const CANCELLED_COMPACTION = new Set(['aborted', 'compaction.interrupted']);
 
 /**
- * @typedef {{ id: string, parentID: string, depth: number, title?: string }} Child
+ * @typedef {{ id: string, parentID: string, depth: number, title?: string, status: 'running' | 'completed' | 'interrupted' | 'failed' }} Child
  * @typedef {{ sessionID: string, id: string, name: string, input: any, done?: boolean }} Tool
  * @typedef {{ id: string, cwd: string, servers: string[], tools: Map<string, Tool>, children: Map<string, Child>,
  *   compactions: Map<string, string>, said: Map<string, number>, whole: Set<string> | null }} Folded what the translation
@@ -180,6 +180,7 @@ function updatesOf(/** @type {Folded} */ s, /** @type {any} */ event) {
   }
 }
 
+/** @type {Record<string, NonNullable<Child['status']>>} */
 const CHILD_STATUS = {
   'session.execution.started': 'running',
   'session.execution.succeeded': 'completed',
@@ -196,16 +197,28 @@ function translate(s, event) {
   if (event.type === 'session.created') {
     const parent = data.parentID === s.id ? null : s.children.get(data.parentID);
     if (data.parentID !== s.id && !parent) return [];
-    const child = { id: data.sessionID, parentID: data.parentID, depth: parent ? parent.depth + 1 : 1, title: data.title };
+    const child = /** @type {Child} */ ({
+      id: data.sessionID,
+      parentID: data.parentID,
+      depth: parent ? parent.depth + 1 : 1,
+      title: data.title,
+      status: 'running',
+    });
     s.children.set(child.id, child);
     return [childNote(s, child, { type: 'status', status: 'created' })];
   }
   const child = s.children.get(data.sessionID);
   if (!child && data.sessionID !== s.id) return [];
   const status = child ? CHILD_STATUS[/** @type {keyof typeof CHILD_STATUS} */ (event.type)] : undefined;
-  if (child && status) return [childNote(s, child, { type: 'status', status, ...(data.error ? { error: data.error } : {}) })];
+  if (child && status) {
+    child.status = status;
+    return [childNote(s, child, { type: 'status', status, ...(data.error ? { error: data.error } : {}) })];
+  }
   // a sub-agent's title is its launch's, not the chat's
-  if (child && event.type === 'session.renamed') return [];
+  if (child && event.type === 'session.renamed') {
+    if (typeof data.title === 'string' && data.title) child.title = data.title;
+    return [];
+  }
   return updatesOf(s, event).map((update) => route(s, child, update));
 }
 

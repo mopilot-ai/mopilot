@@ -58,7 +58,7 @@ test('a surface showing a harness asks for it when it opens, and draws its view;
   await act(async () => root.render(h(Probe, { id: 'kimi', open: false })));
   await act(async () => root.unmount());
   assert.deepEqual(fake.callsTo('acp.usage'), [['kimi', 'surface']]);
-  assert.ok(seen.includes('60% left'));
+  assert.ok(seen.includes('60% left (5h)'));
   assert.ok(seen.includes(null));
   // a store from before main sent any reads as empty
   set({ basicUsage: undefined as any });

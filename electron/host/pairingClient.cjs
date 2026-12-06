@@ -24,6 +24,21 @@ function makePair() {
     privateKey: /** @type {string} */ (privateKey.export({ format: 'pem', type: 'pkcs8' })),
   };
 }
+
+/** Sign exactly the Host challenge shared by stored and one-use owner identities. @param {KeyPair} pair @param {'pair' | 'auth'} purpose @param {string} hostId @param {string} nonce */
+function challengeSignature(pair, purpose, hostId, nonce) {
+  return crypto.sign(null, Buffer.from(`${purpose}\n${hostId}\n${nonce}`), crypto.createPrivateKey(pair.privateKey)).toString('base64');
+}
+
+/** A one-use owner identity for a terminal operation. Its private key is never saved or given to the caller. */
+function ephemeralHostIdentity() {
+  const pair = makePair();
+  return {
+    publicKey: pair.publicKey,
+    /** @param {'pair' | 'auth'} purpose @param {string} hostId @param {string} nonce */
+    sign: (purpose, hostId, nonce) => challengeSignature(pair, purpose, hostId, nonce),
+  };
+}
 /** The PEM of a base64 SPKI DER key, as a manifest carries a key to add. @param {string} publicKey */
 const pemOf = (publicKey) =>
   crypto
@@ -105,8 +120,6 @@ function loadIdentity(file, safe) {
       noteIgnored('seal this app’s Host key', error);
     }
   }
-  const sign = (/** @type {KeyPair} */ pair, /** @type {Buffer} */ bytes) =>
-    crypto.sign(null, bytes, crypto.createPrivateKey(pair.privateKey)).toString('base64');
   return {
     /** The key this app connects with and signs updates with now. */
     get publicKey() {
@@ -119,7 +132,7 @@ function loadIdentity(file, safe) {
     /** The signature of an update manifest made for one Host (shared/host/updateSignature.mjs): the Host takes an update from the app it is paired with. A manifest that names its key (`keyId`) names the current one. @param {Parameters<typeof signManifest>[0]} facts */
     signManifest: (facts) => signManifest(facts, crypto.createPrivateKey(saved.privateKey)),
     /** The proof of holding the key for one challenge of one Host: a signature over the purpose, that Host's name and the nonce, so a proof made for one Host is worth nothing to another. @param {'pair' | 'auth'} purpose @param {string} hostId @param {string} nonce */
-    sign: (purpose, hostId, nonce) => sign(saved, Buffer.from(`${purpose}\n${hostId}\n${nonce}`)),
+    sign: (purpose, hostId, nonce) => challengeSignature(saved, purpose, hostId, nonce),
     /**
      * The signature (64 bytes) pairing by code needs: this key over a run's proof message (shared/host/codePair.mjs), which is refused unless it is one, so it cannot be a signature over anything else this key signs.
      * @param {Uint8Array} message
@@ -181,7 +194,7 @@ async function challengeOf(request) {
 /**
  * Register this install with a Host using the code the machine printed (or the user pasted). Answers the Host's result and its name, which the caller keeps: a later proof is made only for that Host.
  * @param {Request} request
- * @param {Identity} identity
+ * @param {Pick<Identity, 'publicKey' | 'sign'>} identity
  * @param {unknown} code
  * @param {string} [name] what the Host lists this install as (default: this Mac's name)
  */
@@ -245,6 +258,7 @@ module.exports = {
   deviceName,
   pinned,
   loadIdentity,
+  ephemeralHostIdentity,
   pairWith,
   authenticate,
   normalizeCode,

@@ -50,24 +50,38 @@ export function messageOf(items: ThreadItem[]): { text: string; attachments: Att
     : null;
 }
 
-/** The pictures of a message on a machine, fetched back from it into files this app can send again; null (and why) when one cannot be had, so the message is never sent without it. */
-async function recoverPictures(chatId: string, urls: string[]): Promise<{ files: Attachment[] } | { failed: string }> {
+/**
+ * The pictures of a message with no file for them here (Claude Code's data URL, a machine's reference fetched back from
+ * it), saved as files this app can send again, in their order; why not when one cannot be had, so the message is
+ * never sent without it. Retry and the composer's ↑ history (src/components/composer/useComposerHistory.ts) use it.
+ */
+export async function recoverPictures(
+  chatId: string,
+  urls: string[],
+  keepGoing: () => boolean = () => true,
+): Promise<{ files: Attachment[] } | { failed: string }> {
   const files: Attachment[] = [];
   for (const url of urls) {
+    if (!keepGoing()) break;
     // a data URL is the picture itself; a machine's reference is read back from the machine
-    let reply: { picture: string } | { gone: true } = { picture: url };
+    let reply: unknown = { picture: url };
     if (!url.startsWith('data:')) {
       try {
-        reply = (await native.host.picture(chatId, url)) as typeof reply;
+        reply = await native.host.picture(chatId, url);
       } catch (error) {
         ignoring('read a picture back from its machine for Retry')(error);
-        reply = { gone: true };
+        reply = null;
       }
     }
-    if (!('picture' in reply)) return { failed: 'a picture is not available from its machine right now' };
+    if (!keepGoing()) break;
+    const picture =
+      reply && typeof reply === 'object' && typeof (reply as { picture?: unknown }).picture === 'string'
+        ? (reply as { picture: string }).picture
+        : '';
+    if (!picture) return { failed: 'a picture is not available from its machine right now' };
     let path: string | null = null;
     try {
-      path = await native.fs.saveTempImage(reply.picture);
+      path = await native.fs.saveTempImage(picture);
     } catch (error) {
       ignoring('save a picture for Retry')(error);
     }

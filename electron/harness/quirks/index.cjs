@@ -57,8 +57,9 @@
 //   refuseText(text)       why a message must not be sent (a command its ACP server doesn't serve), else null
 //   lateReplies            true when replies may arrive after the turn ended: they join the turn that last ended
 //   lateWork               true when the harness keeps working after its prompt has answered (opencode 2.x's background
-//                          children and shells, a finished shell waking the session): every update joins the turn that
-//                          last ended instead of counting as an unattended harness (acp/quirkHooks.cjs)
+//                          children and shells, a finished shell waking the session): each burst of its own work is a
+//                          turn of its own, ended once it goes quiet; a child's update joins the turn that launched it.
+//                          None counts as an unattended harness (acp/lateWork.cjs, acp/quirkHooks.cjs)
 //   preferResume           true when a session is reopened with session/resume although session/load is offered too
 //   staleUsageAfterCompact true when a compaction's usage_update carries the total from before it
 //   instructionsFiles      files it reads instructions from

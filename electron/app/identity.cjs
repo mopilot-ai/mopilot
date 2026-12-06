@@ -17,6 +17,7 @@ const { createConsent } = require('../remote/consent.cjs');
 const { codePairHostFor } = require('../host/codePairHost.cjs');
 const { openHostAccess, updateHostAccess } = require('../host/access.cjs');
 const { openPhoneAccess, updatePhoneAccess, onPhoneAccess } = require('../remote/phoneAccess.cjs');
+const { wireCodexAutoPlan } = require('./codexAutoPlan.cjs');
 const path = require('node:path');
 
 /**
@@ -55,6 +56,8 @@ function createIdentity({
   const syncProviders = () =>
     codexProviders
       .sync(accounts?.providerInput() ?? null, accounts?.keyInputs() ?? [])
+      // a key's provider route ready (or gone) decides whether Auto chats can run on a ChatGPT login (autoPlan.cjs)
+      .then(() => accounts?.replan())
       .catch((error) => noteIgnored("use the Codex account's own provider", error));
   /** At app ready, once the login shell's env is known: the Codex accounts, their providers and the relay app-server runs on. */
   async function openAccounts(/** @type {AbortSignal} */ signal) {
@@ -92,6 +95,8 @@ function createIdentity({
           status: 'usageLimited',
         }),
     });
+    // Auto chats prefer a ChatGPT login to an added key (electron/app/codexAutoPlan.cjs)
+    wireCodexAutoPlan({ accounts, providers: codexProviders, readState, live });
     // the next thread/start goes without a provider until the next sync
     syncProviders();
     server.threadConfig = (
@@ -196,7 +201,7 @@ function createIdentity({
     updatePhoneAccess(mopilot.status());
     claude.setGatewayKeyProvider(() => mopilot.gatewayKey());
     claude.setGatewayCapsProvider(() => mopilot.modelCaps());
-    identity = new IdentityRegistry();
+    identity = new IdentityRegistry({ mopilot });
     identity.register(new CodexDriver(accounts));
     // the marks belong to the Claude sessions, which open after this registry
     identity.register(new ClaudeDriver({ ...claude.identity, marks: () => live.claudeTurns?.marks }));

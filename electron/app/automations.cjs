@@ -107,8 +107,8 @@ function createAutomations({
       try {
         await live.codex.connect();
         const r = await live.codex.accountRead();
-        // with saved accounts, an expired sign-in is the re-verify banner's business, not a reason not to run
-        return !!r?.account || !r?.requiresOpenaiAuth || !!live.accounts?.view().accounts?.length;
+        // signed out, a saved account must still sign its requests, or they go unsigned (a 401): accounts/routing.cjs
+        return !!r?.account || !r?.requiresOpenaiAuth || live.accounts?.servesNewChat?.() === true;
       } catch (error) {
         noteIgnored('check Codex for a scheduled task', error);
         return false;

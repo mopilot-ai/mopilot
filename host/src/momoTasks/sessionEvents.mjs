@@ -38,7 +38,8 @@ export function createTurnReader() {
      * @returns {{ end: import('../../../shared/momoTasks/types.ts').SessionEvent | null } | null}
      */
     read(chatId, e) {
-      if (!texts.has(chatId)) return null;
+      // a late turn (the harness's own work after its prompt) is not the turn a task waits on
+      if (!texts.has(chatId) || e.late) return null;
       if (e.kind === 'turnStart') texts.set(chatId, '');
       else if (e.kind === 'update' && e.update?.sessionUpdate === 'agent_message_chunk')
         texts.set(chatId, /** @type {string} */ (texts.get(chatId)) + String(e.update.content?.text ?? ''));

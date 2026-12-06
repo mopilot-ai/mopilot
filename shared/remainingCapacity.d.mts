@@ -1,6 +1,6 @@
 /** What a harness has left (remainingCapacity). */
 export interface Capacity {
-  /** every plan login it could run on is out until a reset */
+  /** every plan login it could run on is out until a reset, or the pay per use it runs on is (credits with no balance) */
   limited: boolean;
   /** the billing of the pay-per-use instance it runs on now ('apiKey', 'credits'), or null on its plan logins */
   payPerUse: string | null;
@@ -29,3 +29,4 @@ export function remainingCapacity(
     | undefined,
   kind: string,
 ): Capacity | null;
+export function signInLapsed(instances: Parameters<typeof remainingCapacity>[0], kind: string): boolean;

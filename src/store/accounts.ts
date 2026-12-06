@@ -4,9 +4,12 @@ import { codexApi } from '../harness/adapters/codexApi';
 import { native, type AccountsEvent } from '../lib/native';
 import { errorText, ignoring } from '../lib/ignored';
 import { switchNoteText } from '../../shared/switch.mjs';
+import { noticeFamily } from '../../shared/autoRoute.mjs';
 import { set, get, toast } from './core';
-import { chatOf, accountNote } from './chats';
-import { codexThreadOf } from '../harness/family';
+import { chatOf, accountNote, chatFamily, newChatFamily } from './chats';
+import { focusedChat } from './split';
+import { sessionOf } from './session/useSession';
+import { codexThreadOf, harnessFamily, isCodexFamily } from '../harness/family';
 import { ensureCodex, refreshAccount, refreshRateLimits } from './connection';
 import { navigate } from './panes';
 import type { UsageReason } from '../harness/types';
@@ -128,6 +131,15 @@ export async function inheritCodexPin(parentChatId: string, childThread: string)
   if (pin?.pinned) set({ accounts: await native.accounts.pinChat(childThread, pin.id) });
 }
 
+/** Whether Codex's active-account notices (expired sign-in, pool exhausted) apply to the focused view. */
+function codexNoticeInPlay() {
+  const s = get();
+  const chatId = focusedChat(s);
+  const pending = chatId ? (sessionOf(chatId).pendingSwitch ?? sessionOf(chatId).switching)?.harness : undefined;
+  const family = chatId ? (pending ? harnessFamily(pending, null) : chatFamily(chatId)) : newChatFamily(s);
+  return isCodexFamily(noticeFamily(chatId, family, s));
+}
+
 export function onAccountsEvent(e: AccountsEvent) {
   if (e.type === 'changed') {
     const prev = get().accounts.active;
@@ -156,12 +168,16 @@ export function onAccountsEvent(e: AccountsEvent) {
       break;
     }
     case 'exhausted':
-      toast('All your accounts have reached their usage limits', 'error', {
-        action: { label: 'View usage', run: () => navigate({ name: 'settings', section: 'account' }) },
-      });
+      if (codexNoticeInPlay())
+        toast('All your accounts have reached their usage limits', 'error', {
+          action: { label: 'View usage', run: () => navigate({ name: 'settings', section: 'account' }) },
+        });
       break;
     case 'expired':
-      toast(`Sign-in expired for ${accountLabel(e.email)}`, 'error', { action: { label: 'Sign in again', run: () => signInAgain(e.id) } });
+      if (codexNoticeInPlay())
+        toast(`Sign-in expired for ${accountLabel(e.email)}`, 'error', {
+          action: { label: 'Sign in again', run: () => signInAgain(e.id) },
+        });
       break;
     case 'signedIn':
       if (e.mismatch)

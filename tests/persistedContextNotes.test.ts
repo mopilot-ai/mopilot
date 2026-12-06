@@ -33,6 +33,9 @@ test('only reviewed notes are written into a Codex thread’s additionalContext'
     [
       'electron/capabilities/channels/codexConfig.cjs',
       'electron/capabilities/channels/codexThreadContracts.cjs',
+      // a Claude Code PostToolUse hook's additionalContext (the task-list reminder): read by that session's own model,
+      // never written into a Codex thread (Codex's reminder is a developer item), so it never outlives the session
+      'electron/harness/claude/sessionTools.cjs',
       'electron/harness/codexConnection.cjs',
       // the memories a user shares with a message (shared/computerHistory.mjs)
       'electron/harness/codexParams.cjs',

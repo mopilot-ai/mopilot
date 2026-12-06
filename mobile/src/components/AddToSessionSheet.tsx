@@ -268,19 +268,24 @@ export function AddToSessionSheet({
               <PhotoImage source={{ uri: photo.uri }} contentFit="cover" style={{ width: TILE, height: TILE }} />
               {on && (
                 <View
+                  testID="photo-selection"
+                  pointerEvents="none"
                   style={{
                     position: 'absolute',
                     top: 8,
                     right: 8,
-                    width: 28,
-                    height: 28,
-                    borderRadius: 14,
-                    backgroundColor: '#ffffff',
+                    zIndex: 1,
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    borderWidth: 2,
+                    borderColor: '#ffffff',
+                    backgroundColor: '#1a1a18',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <Icon name="checkmark" glyph="✓" size={15} color="#1a1a18" />
+                  <Icon name="checkmark" glyph="✓" size={16} color="#ffffff" />
                 </View>
               )}
             </Tap>

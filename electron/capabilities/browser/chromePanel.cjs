@@ -55,6 +55,7 @@ class ChromePanel {
    * @param {() => object} [o.accounts] this Mac's logins per harness and their auto-switch setting, without credentials
    * @param {(p: { harness: string, on: boolean }) => object} [o.setAutoSwitch] turns a harness's auto-switch on or off
    * @param {() => Promise<{ id: string, label: string }[]>} o.harnesses the harnesses a new chat can run on now
+   * @param {() => import('../../../shared/harnessStart.mjs').StartPrefs} [o.newChatStart] where this Mac's prefs start a new chat, for the phone to follow the same rule
    * @param {() => Promise<object[]>} [o.harnessStates] every harness with its state and whether a chat can move to it
    * @param {(harness: string) => Promise<boolean>} o.usable whether that one harness can start a chat now
    * @param {(o: { harness?: string, chatId?: string }) => Promise<object>} o.options the model, effort and permission menus

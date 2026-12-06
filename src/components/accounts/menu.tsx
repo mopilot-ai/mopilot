@@ -21,6 +21,7 @@ import { chooseBasicConfig, useBasicSelection } from '../../session/acpControls'
 import { selectValues } from '../../../shared/acpMode.mjs';
 import { groupModelOptions, modelText } from '../../harness/modelLabel';
 import { useProviderModels } from '../../session/harness/providerModels';
+import { useBasicUsage } from '../../session/harness/basicUsage';
 import { setAutoMode, useAutoMode } from '../../session/harness/autoRoute';
 
 import { AccountAvatar, accountAvatars } from './presentation';
@@ -94,12 +95,16 @@ export function HarnessAccountsMenu({ h }: { h: HarnessId }) {
     <span>{[view.empty?.title, view.empty?.hint].filter(Boolean).join(' · ')}</span>
   );
   const n = accounts.length;
+  // what is left, on the right as on every harness's row: a plan's "62% left" or "Limit reached", MoPilot credits'
+  // "$12.34 left" ("Balance unknown" before it is read, as in the picker); a lapsed, checking or unconfirmed login says
+  // so in its description instead
+  const left = active && (active.state === 'signed-in' || active.state === 'limited' || active.state === 'billed') ? active.short : null;
   return (
     <SubMenu
       icon={<HarnessIcon h={h} size={15} />}
       label={HARNESS_LABEL[h]}
       description={description}
-      shortcut={active && (active.state === 'signed-in' || active.state === 'limited') ? (active.short ?? undefined) : undefined}
+      shortcut={left ?? undefined}
       width={290}
     >
       <MenuLabel>{n > 1 ? `${HARNESS_LABEL[h]} · ${n} accounts` : `${HARNESS_LABEL[h]} account`}</MenuLabel>
@@ -140,12 +145,14 @@ const AUTO_NOTE = 'Auto picks the model for new chats';
  * An installed basic (ACP) harness in the profile menu: it signs in and bills on its own, so its row says that and
  * whether it is signed in. A ready one opens its models (the one new chats on it start with is checked; picking one
  * makes it that), the default-for-new-chats choice and its settings; one that isn't ready opens Other harnesses, where
- * its sign-in lives.
+ * its sign-in lives. A ready one's plan figure ("62% left"), where MoPilot reads it, sits on the right as Claude Code's
+ * and Codex's do (docs/acp-usage.md).
  */
 export function BasicHarnessMenuRow({ b: harness }: { b: BasicHarness }) {
   const b = basicAccountView(harness);
+  const left = useBasicUsage(harness.state === 'admitted' ? harness.id : null)?.shortcut ?? undefined;
   const description = <span className={`acct-line acct-status ${b.tone}`}>{b.line}</span>;
-  if (harness.state === 'admitted') return <ReadyBasicMenu id={b.id} label={b.label} description={description} />;
+  if (harness.state === 'admitted') return <ReadyBasicMenu id={b.id} label={b.label} description={description} left={left} />;
   return (
     <MenuItem
       dataAccount={`acp:${b.id}`}
@@ -159,7 +166,7 @@ export function BasicHarnessMenuRow({ b: harness }: { b: BasicHarness }) {
   );
 }
 
-function ReadyBasicMenu({ id, label, description }: { id: string; label: string; description: ReactNode }) {
+function ReadyBasicMenu({ id, label, description, left }: { id: string; label: string; description: ReactNode; left?: string }) {
   const kind = `acp:${id}` as const;
   // the defaults a new chat on it starts with, not a chat's own
   const sel = useBasicSelection(null, id);
@@ -194,6 +201,7 @@ function ReadyBasicMenu({ id, label, description }: { id: string; label: string;
       icon={<BasicHarnessIcon id={id} size={15} />}
       label={label}
       description={<span data-account={kind}>{description}</span>}
+      shortcut={left}
       width={290}
     >
       <MenuLabel>{`${label} models`}</MenuLabel>

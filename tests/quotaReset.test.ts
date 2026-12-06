@@ -28,4 +28,8 @@ test('quotaResetOf: when a harness that is out has usage again, from its loginsâ
     3,
     'another harnessâ€™s login is not its',
   );
+  // MoPilot credits with no balance come back when topped up, not at a reset: no time, never Infinity from no plan logins
+  const credits = { account: 'mopilot', status: 'ok', limited: true, billing: 'credits', active: true };
+  assert.equal(quotaResetOf([credits], 'codex'), null);
+  assert.equal(quotaResetOf([plan('a', true, 9), credits], 'codex'), null);
 });

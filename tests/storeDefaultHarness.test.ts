@@ -150,12 +150,19 @@ test('new chats start on the harness last used, or on the saved default once a f
   assert.equal(st().newChatHarnessPick, null);
 });
 
-test("a last used harness that can't run now falls back like the saved default, and says so", () => {
+test("a last used harness that can't run now gives way to the saved default while it runs, and says so", () => {
   set({ conn: 'ready', requiresAuth: false, claude: { status: { state: 'ready' } as any, models: [] }, basicHarnesses: [] });
   S.setDefaultHarness('claude');
   S.setPrefs({ lastHarness: 'acp:opencode' });
+  assert.deepEqual(S.defaultHarness(), { saved: 'acp:opencode', kind: 'claude', firstTier: 'claude', fallback: 'missing' });
+  assert.equal(S.defaultHarnessFallbackNote(), 'opencode isn’t installed; new chats start in Claude Code');
+  // the saved default can't run either: the rule's own stand-in
+  set({ claude: { status: { state: 'signin' } as any, models: [] } });
   assert.deepEqual(S.defaultHarness(), { saved: 'acp:opencode', kind: 'codex', firstTier: 'codex', fallback: 'missing' });
-  assert.equal(S.defaultHarnessFallbackNote(), 'opencode isn’t installed; new chats start in Codex');
+  // a pick in the draft is never second-guessed by the saved default
+  set({ claude: { status: { state: 'ready' } as any, models: [] } });
+  S.pickNewChatHarness('acp:gone');
+  assert.equal(S.defaultHarness().kind, 'codex');
 });
 
 test('choosing the default anywhere is the latest choice while new chats follow the last used, and moves a fixed default', () => {

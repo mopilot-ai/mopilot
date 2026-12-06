@@ -17,7 +17,7 @@ const { followCodexReadState } = require('../harness/codexReadState.cjs');
 const { codexCompaction, claudeCompaction } = require('../harness/compactionSignals.cjs');
 const { observeCompaction, retireCompaction } = require('./compactionQueue.cjs');
 const { noteTurnProgress, codexProgress, claudeProgress } = require('./turnProgress.cjs');
-const { turnSource } = require('./controllerSwitch.cjs');
+const { turnSource, lateWork } = require('./controllerSwitch.cjs');
 const { receivePromptSuggestion, retirePromptSuggestion } = require('./promptSuggestions.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
@@ -229,16 +229,16 @@ class ControllerEvents extends ControllerFailures {
       case 'turnStart':
         // a chat nobody has named yet is known by its first words, as a local chat's notification does (a Host's name arrives after the first turn)
         if (e.user) this.rememberName(chatId, provisionalTitle(textOfUser(e.user)), true);
-        if (!turnSource(this, chatId, { kind: 'acp', key: e.key })) return;
+        if (e.late || !turnSource(this, chatId, { kind: 'acp', key: e.key })) return lateWork(this, chatId, e);
         this.turnSnapshots?.begin(chatId, e.key, e.cwd, e.turnId);
         r.token = e.turnId;
         if (pending(s) && s.activeTurn.compact)
           return void this.state.patch(chatId, { turn: 'running', activeTurn: { ...s.activeTurn, id: e.turnId } });
         return void this.state.step(chatId, 'start', { turnId: e.turnId, human: !!e.human });
       case 'turnEnd': {
-        if (!turnSource(this, chatId, { kind: 'acp', key: e.key })) return;
+        if (e.late || !turnSource(this, chatId, { kind: 'acp', key: e.key })) return lateWork(this, chatId, e);
         if (!busy(s)) return;
-        if (e.turnId && !pending(s) && s.activeTurn?.id !== e.turnId) return;
+        if (e.turnId && (e.late || !pending(s)) && s.activeTurn?.id !== e.turnId) return;
         if (e.stopReason === 'cancelled') r.interrupted = true;
         // as the chat reads it (shared/acpStop.mjs): a cut-off reply is complete, with a note the notification repeats
         const stop = acpStop(e.stopReason, stopErrorText(e.error));
@@ -280,6 +280,10 @@ class ControllerEvents extends ControllerFailures {
       case 'state':
         if (!this.isCurrentSource(chatId, { kind: 'acp', key: e.key })) return;
         return void this.patchAcp(chatId, { ...(s.acp ?? { modes: null, configOptions: null, commands: null, usage: null }), ...e.state });
+      case 'work':
+        // a harness that lists its own background work (opencode's server): its count keeps a window that opens later polling
+        if (!this.isCurrentSource(chatId, { kind: 'acp', key: e.key })) return;
+        return void this.state.patch(chatId, { backgroundWork: e.work });
       case 'update': {
         if (!this.isCurrentSource(chatId, { kind: 'acp', key: e.key })) return;
         this.turnSnapshots?.acpUpdate(chatId, e.key, e.update);

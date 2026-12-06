@@ -4,12 +4,24 @@ const { parseKind } = require('../../shared/harnessKind.mjs');
 const { makeProjectlessFolder, projectlessRoot, slugOf } = require('../platform/projectlessFolder.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
+/** @typedef {{ model?: string, effort?: string }} InitialPick */
 /** A new chat on each harness family, in `cwd` (ChatStarter); `basic` names the basic harness. */
 const START = {
-  claude: (/** @type {any} */ s, /** @type {string} */ cwd, /** @type {string} */ _basic, /** @type {string | null} */ of) =>
-    s.startClaude(cwd, of),
-  codex: (/** @type {any} */ s, /** @type {string} */ cwd, /** @type {string} */ _basic, /** @type {string | null} */ of) =>
-    s.startCodex(cwd, of),
+  claude: (
+    /** @type {any} */ s,
+    /** @type {string} */ cwd,
+    /** @type {string} */ _basic,
+    /** @type {string | null} */ of,
+    /** @type {InitialPick} */ pick,
+  ) => s.startClaude(cwd, of, pick),
+  codex: (
+    /** @type {any} */ s,
+    /** @type {string} */ cwd,
+    /** @type {string} */ _basic,
+    /** @type {string | null} */ of,
+    /** @type {InitialPick} */ pick,
+  ) => s.startCodex(cwd, of, pick),
+  // ACP applies the picks to its native session with the first prompt, not via MoPilot's chat metadata.
   acp: (/** @type {any} */ s, /** @type {string} */ cwd, /** @type {string} */ basic, /** @type {string | null} */ of) =>
     s.startAcp(basic, cwd, of),
 };
@@ -102,9 +114,10 @@ async function startChat(
   /** @type {any} */ starts,
   /** @type {{ kind: any, worktreeOf: string | null, apply: (chatId: string) => void }} */ { kind, worktreeOf, apply },
   /** @type {string} */ cwd,
+  /** @type {InitialPick} */ pick = {},
 ) {
   try {
-    const chatId = await START[/** @type {'claude' | 'codex' | 'acp'} */ (kind.family)](starts, cwd, kind.basic ?? '', worktreeOf);
+    const chatId = await START[/** @type {'claude' | 'codex' | 'acp'} */ (kind.family)](starts, cwd, kind.basic ?? '', worktreeOf, pick);
     apply(chatId);
     return chatId;
   } catch (error) {

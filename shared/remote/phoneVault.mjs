@@ -156,8 +156,21 @@ export function createPhoneVault(o) {
       }),
     /** The phone's own enrollments with Hosts, by the machine's id on the Mac (P3). */
     getHosts: () => mutate((s) => s.hosts ?? {}),
-    putHost: (machineId, record) =>
+    putHost: (
+      machineId,
+      record,
+      /** @type {string | null} */ phoneId = null,
+      /** @type {string | null | undefined} */ expectedHostId = undefined,
+    ) =>
       mutate((s) => {
+        if (phoneId !== null && s.account?.deviceId !== phoneId) throw new Error('The phone account changed.');
+        const hosts = s.hosts ?? {};
+        if (
+          expectedHostId !== undefined &&
+          ((hosts[machineId]?.hostId ?? null) !== expectedHostId ||
+            Object.entries(hosts).some(([id, h]) => id !== machineId && !!record.hostKey && h.hostKey === record.hostKey))
+        )
+          throw new Error('The machine changed while pairing. Make a new pairing code.');
         s.hosts = { ...(s.hosts ?? {}), [machineId]: copy(record) };
       }),
     /** The chats this phone started on each Host (by machine id), kept so it can open them again after a restart; the Mac does not list them. */
@@ -169,8 +182,9 @@ export function createPhoneVault(o) {
         s.started = chats.length ? { ...rest, [machineId]: copy(chats) } : rest;
       }),
     /** Forgets one enrollment, and the chats started on it; false when there was none. */
-    removeHost: (machineId) =>
+    removeHost: (machineId, /** @type {string | undefined} */ expectedHostId = undefined) =>
       mutate((s) => {
+        if (expectedHostId !== undefined && s.hosts?.[machineId]?.hostId !== expectedHostId) return false;
         if (s.started) delete s.started[machineId];
         if (!s.hosts || !Object.prototype.hasOwnProperty.call(s.hosts, machineId)) return false;
         delete s.hosts[machineId];

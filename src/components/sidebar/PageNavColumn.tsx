@@ -1,4 +1,4 @@
-// The sidebar column for a page with its own nav (Scheduled, Plugins, Code Review): a way back to the chats, the page's nav, and the account footer.
+// The sidebar column for a page with its own nav (Scheduled, Plugins, Code Review, Bots): a way back to the chats, the page's nav, and the account footer.
 import type { ReactNode } from 'react';
 import { navigate } from '../../store/panes';
 import { ArrowLeft } from '../ui/icons';

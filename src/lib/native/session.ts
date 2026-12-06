@@ -55,6 +55,13 @@ declare module '../native' {
       acpNew(key: string, info: { cwd?: string | null }): Promise<boolean>;
       /** Stop on an ACP chat: session/cancel; `turnId`: only that turn (else 'retired') */
       acpCancel(key: string, turnId?: string): Promise<boolean | 'retired'>;
+      /** a chat's background work when its harness lists it (opencode's own server), or null for one with no list */
+      acpTasks(key: string): Promise<{
+        shells: { id: string; command: string }[];
+        agents: { id: string; title: string | null; depth: number }[];
+      } | null>;
+      /** stop one of them: a running shell, or a sub-agent's session */
+      acpStopTask(key: string, kind: 'shell' | 'agent', id: string): Promise<boolean>;
       /** what the chat can do now, resolved in main; `hint`: what this window knows and main doesn't yet */
       caps(chatId: string | null, hint?: CapsHint): Promise<ChatCaps | null>;
       onCapsChanged(cb: () => void): () => void;

@@ -6,6 +6,7 @@ import { setSession, useSession } from '../../store/session/useSession';
 import { acpModelName, basicLabel, optionValues } from '../../session/harness/acp';
 import { automaticEligible, chooseBasicAutomatic, chooseBasicConfig, useBasicSelection } from '../../session/acpControls';
 import { switchTargetOf } from '../../session/switchTarget';
+import { autoModelRow } from '../../session/harness/autoRoute';
 import { basicAccountView } from '../../harness/accountView';
 import { modelText } from '../../harness/modelLabel';
 import { basicIdOf } from '../../harness/defaultHarness';
@@ -195,7 +196,8 @@ export function BasicSwitch({
 }: {
   threadId: string;
   anchor: ComponentProps<typeof Popover>['anchor'];
-  sheet: { id: string; model: BasicModelPick | null };
+  /** auto: the harness's Auto model was picked, so the switch chip names it rather than the model the harness starts on */
+  sheet: { id: string; model: BasicModelPick | null; auto?: boolean };
   onClose: () => void;
   /** a model picked by hand ends Auto, which would otherwise pick over it; none picked: only Auto (all harnesses) ends */
   onApplied: (picked: boolean) => void;
@@ -212,9 +214,8 @@ export function BasicSwitch({
         onConfirm={(choices) => {
           const config: SwitchConfig | null = sheet.model && switchConfigOf(sheet.model, basicLabel(sheet.id));
           onClose();
-          void applySwitch(threadId, { target, model: switchModel(target)!, config, label: remembered }, choices, () =>
-            onApplied(!!config),
-          );
+          const label = sheet.auto ? autoModelRow().label : remembered;
+          void applySwitch(threadId, { target, model: switchModel(target)!, config, label }, choices, () => onApplied(!!config));
         }}
       />
     </Popover>

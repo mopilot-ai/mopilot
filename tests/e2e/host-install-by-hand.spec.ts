@@ -47,7 +47,7 @@ test('Cursor is not on the machine and its Host cannot install it: the note offe
   await expect(dialog.locator('.host-picker-path')).toHaveText(ROOT, { timeout: 45_000 });
   await dialog.getByRole('button', { name: 'Use this folder' }).click();
   const note = page.locator('[data-host-agent-note]');
-  await expect(note).toContainText('Cursor: Not installed on box', { timeout: 45_000 });
+  await expect(note).toContainText('Cursor isn’t installed on box', { timeout: 45_000 });
   await expect(note.locator('code.install-cmd')).toHaveText('curl https://cursor.com/install -fsS | bash');
   await expect(note.getByRole('button', { name: /^Install on/ })).toHaveCount(0);
   await note.getByRole('button', { name: 'Copy the Cursor command' }).click();

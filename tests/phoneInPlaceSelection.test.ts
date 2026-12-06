@@ -176,7 +176,9 @@ test('beside native runs a long press on a quote opens Copy and Select Text, on 
     g.__actionSheet = undefined;
     nativeGate.touch(false);
     // the reply as a whole, the quote and the code block: each opens its menu when no native view is under the finger
-    const holders = all.filter((b) => b !== table);
+    // the rebuilt code block also answers on its header (the language and Copy), which the classic one does not have
+    const header = (b: any) => !!b.querySelector('button[aria-label="Copy"]') && !b.querySelector('[data-horizontal]');
+    const holders = all.filter((b) => b !== table && !header(b));
     assert.equal(holders.length, 3);
     const options = async (holder: any) => {
       await act(async () => holder.__press.onLongPress());
@@ -242,6 +244,21 @@ test('a long press is never left with nothing: the sheet opens on React text, be
     await act(async () => g.__nativeRuns.at(-1).onSelect());
     await act(async () => mock.timers.tick(MENU_WAIT + MENU_GRACE));
     assert.equal(g.__actionSheet, undefined, 'a selection in progress');
+    // a link held in the run raises the link's menu and no second one over it, whether the view reports it before or after the message's press (iPhone 13)
+    const LINK = ['Open in browser', 'Copy link', 'Cancel'];
+    for (const order of ['press first', 'link first']) {
+      g.__actionSheet = undefined;
+      await act(async () => outer.__touchStartCapture());
+      await act(async () => run.__touchStartCapture());
+      const link = () => g.__nativeRuns.at(-1).onLinkPress({ nativeEvent: { url: 'https://a.io/y', menu: '1' } });
+      if (order === 'link first') await act(async () => link());
+      await act(async () => holder().__press.onLongPress());
+      if (order === 'press first') await act(async () => link());
+      const raised = g.__actionSheet;
+      assert.deepEqual(raised.options, LINK, order);
+      await act(async () => mock.timers.tick(MENU_WAIT + MENU_GRACE));
+      assert.equal(g.__actionSheet, raised, `${order}: the link's menu only`);
+    }
     // the view shows nothing (a blank stretch of it, a recogniser that failed): the sheet, once, within the wait
     assert.deepEqual(await pressed({ onRun: true }), SHEET, 'a shown native run that answers nothing');
     assert.deepEqual(await pressed({ onRun: true, lifts: true }), SHEET, 'and with the finger up');

@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/autoRouteService.test.ts": {
+      "maxLines": 620,
+      "reason": "One suite for Auto's router service: routing, fallback selection, Global harness choice, ACP restore, per-turn route recording and its bound all share a single fake controller, chat record and router world; splitting them would duplicate that harness and couple the halves that must be edited together."
+    }
+  }
+}

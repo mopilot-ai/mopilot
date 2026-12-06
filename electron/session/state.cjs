@@ -80,6 +80,8 @@ function emptySession() {
      * background commands and running sub-agents, electron/harness/codexBackgroundWork.cjs): {source, shells, agents}, or null
      */
     backgroundWork: null,
+    /** an ACP harness working after its prompt answered (electron/harness/acp/lateWork.cjs): {source: {kind, key}, turnId}, or null */
+    lateWork: null,
     /** Claude's ultracode as getSettings reports it: {on, available, probe}; null before a session ran */
     ultracode: null,
     /** Claude's Remote Control link as its session reports it: {state, url, error, wanted}; null before a session ran */
@@ -235,7 +237,8 @@ class SessionStore {
   step(chatId, name, args = {}, extra = {}) {
     if (typeof chatId !== 'string' || !chatId) return false;
     const plain = { turnId: args.turnId ?? null, human: !!args.human, reason: args.reason ?? null };
-    const values = name === 'end' ? extra : { ...extra, promptSuggestion: null };
+    // a turn of the chat's own supersedes late work it was doing, even one whose end never comes (a left segment, a moved Host)
+    const values = name === 'end' ? extra : { ...extra, promptSuggestion: null, ...(name === 'start' ? { lateWork: null } : {}) };
     return this.decide(chatId, values, 'session.step', (given) => ({ step: name, args: plain, extra: given }));
   }
   /** A decided change: approval and writer lifetimes, the mirror, the revision, and the patch windows apply. */

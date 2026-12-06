@@ -11,6 +11,8 @@ export const hostAgents = (machine: Machine): Harness[] =>
     id: a.id,
     label: a.label,
     detail: agentLine(a, machine.name),
+    state: a.state,
+    ...(a.checking && { checking: true }),
     ...(a.state === 'ready' ? {} : { unavailable: true }),
   }));
 

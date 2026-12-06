@@ -1,8 +1,9 @@
-// Reset MoMo's chats (#2291), the 'chats' store electron/app/momo.cjs registers: every MoMo chat deleted through the app's own deletion, one that fails never keeping the rest from going, a chat its harness no longer has counted as deleted (session/chatDeletion.cjs), and each deleted chat's record taken off the disk; MoMo's workspace and its main chat's state go once no chat is left.
+// Reset MoMo's chats (#2291), the 'chats' store electron/app/momo.cjs registers: every MoMo chat deleted through the app's own deletion, one that fails never keeping the rest from going, a chat its harness no longer has counted as deleted (session/chatDeletion.cjs), and each deleted chat's record taken off the disk; MoMo's workspace, its main chat's state and its kept tool server name go once no chat is left.
 const { fs } = require('../platform/ports/fs.cjs');
 const path = require('node:path');
 const { noteIgnored } = require('../ignored.cjs');
 const { momoWorkspace } = require('./stores.cjs');
+const { FILE: TOOL_SERVER_NAME } = require('./toolServerName.cjs');
 
 /** How often the chats are read again for one made while Reset ran (a main chat a start had under way). */
 const PASSES = 3;
@@ -28,6 +29,8 @@ async function resetMomoChats({ live, ids, clear, dir, mainChat }) {
   mainChat.savedId = undefined;
   if (left) throw new Error(`${left} of MoMo's chats couldn't be deleted`);
   fs.rmSync(path.join(dir, 'state.json'), { force: true });
+  // the erased chats' transcripts held this name: the new MoMo gets another
+  fs.rmSync(path.join(dir, TOOL_SERVER_NAME), { force: true });
   fs.rmSync(momoWorkspace(dir), { recursive: true, force: true });
 }
 

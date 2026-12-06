@@ -1,4 +1,4 @@
-// A runner-local fake Mac holds start/send replies until XCTest explicitly releases them; no accounts or relay are involved.
+// A runner-local fake Mac controls send replies and a repeatable link-loss journey; no accounts or real relay are involved.
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { messageIdentity } from '../../../shared/remote/messageIdentity.mjs';
@@ -15,6 +15,7 @@ export async function startPhoneSendMac() {
   let first = nothing();
   let latest = nothing();
   let started = false;
+  let listingDeferred = false;
   let count = 0;
   let startIds = [];
   let users = [];
@@ -27,6 +28,9 @@ export async function startPhoneSendMac() {
   let uploads = [];
   let streams = {};
   let imageReads = 0;
+  let reconnectState = 'none';
+  let pendingFollow;
+  let sawOffline = false;
   const json = (response, value) => response.end(JSON.stringify(value));
   const release = (pending, value) => {
     if (!pending) throw new Error('No pending request');
@@ -46,6 +50,8 @@ export async function startPhoneSendMac() {
   const state = () => ({
     pendingStart: !!start,
     pendingSend: !!send,
+    pendingFollow: !!pendingFollow,
+    sawOffline,
     recordCount: count,
     startIds,
     startAttachments,
@@ -64,6 +70,10 @@ export async function startPhoneSendMac() {
           case 'reset':
             if (start) json(start, { error: 'Test reset' });
             if (send) json(send, { error: 'Test reset' });
+            if (pendingFollow) json(pendingFollow, { error: 'Test reset' });
+            pendingFollow = undefined;
+            reconnectState = 'none';
+            sawOffline = false;
             start = send = undefined;
             first = latest = nothing();
             hosts = legacy = false;
@@ -74,6 +84,7 @@ export async function startPhoneSendMac() {
             streams = {};
             imageReads = 0;
             started = false;
+            listingDeferred = false;
             count = 0;
             startIds = [];
             users = [];
@@ -88,6 +99,13 @@ export async function startPhoneSendMac() {
             release(start, { error: 'Fake Mac refused this start.' });
             start = undefined;
             break;
+          case 'deferListing':
+            listingDeferred = true;
+            break;
+          case 'publishListing':
+            listingDeferred = false;
+            events.push({ ev: 'chats.changed' });
+            break;
           case 'ackSend':
             release(send, {});
             send = undefined;
@@ -97,6 +115,44 @@ export async function startPhoneSendMac() {
             count += 1;
             // A noncurrent transcript event asks the real follow service for a fresh authoritative snapshot.
             events.push({ ev: 'items.append', chatId: 'claude:native-send', feedSeq: events.length + 1, live: false, items: [] });
+            break;
+          case 'seedReconnect':
+            started = true;
+            users = [
+              { id: 'held-native', role: 'user', text: 'Earlier native message' },
+              { id: 'photo-native', role: 'user', text: 'Earlier native photo', images: 1 },
+              { id: 'anchor-native', role: 'assistant', text: 'Native transcript anchor' },
+            ];
+            break;
+          case 'pauseLink':
+            reconnectState = 'away';
+            events.push({ fixtureLink: 'offline' });
+            break;
+          case 'restoreLink':
+            reconnectState = 'returning';
+            events.push({ fixtureLink: 'online' });
+            break;
+          case 'releaseBlankFollow':
+            release(pendingFollow, {
+              rev: 2,
+              feedSeq: events.length,
+              session: { turn: 'idle', cards: [] },
+              itemsShape: 'rows',
+              items: [],
+              historyStale: true,
+            });
+            pendingFollow = undefined;
+            break;
+          case 'releaseFollow':
+            release(pendingFollow, {
+              rev: 2,
+              feedSeq: events.length,
+              session: { turn: 'idle', cards: [] },
+              itemsShape: 'rows',
+              items: [users.at(-1), { role: 'step', text: 'Replacement follow applied' }],
+            });
+            pendingFollow = undefined;
+            reconnectState = 'returned';
             break;
           case 'hosts':
             hosts = true;
@@ -116,6 +172,9 @@ export async function startPhoneSendMac() {
       for await (const chunk of request) body += chunk;
       const { method, params = {} } = JSON.parse(body);
       switch (method) {
+        case 'fixture.sawOffline':
+          sawOffline = true;
+          return json(response, {});
         case 'machine.hello':
           return json(response, {
             capabilities: {
@@ -164,7 +223,10 @@ export async function startPhoneSendMac() {
           });
         case 'chats.recent':
           return json(response, {
-            chats: started ? [{ id: 'claude:native-send', title: 'Native send chat', state: 'idle', harness: 'claude' }] : [],
+            chats:
+              started && !listingDeferred
+                ? [{ id: 'claude:native-send', title: 'Native send chat', state: 'idle', harness: 'claude' }]
+                : [],
           });
         case 'chat.start':
           if (start) throw new Error('Overlapping starts');
@@ -187,12 +249,22 @@ export async function startPhoneSendMac() {
           send = response;
           return;
         case 'chat.follow':
+          if (reconnectState === 'returning') {
+            if (pendingFollow) throw new Error('Overlapping reconnect follow');
+            pendingFollow = response;
+            return;
+          }
           return json(response, {
             rev: 1,
             feedSeq: events.length,
             session: { turn: 'idle', cards: [] },
             itemsShape: 'rows',
-            items: [...users, { role: 'step', text: count ? `Record ${count} applied` : 'Running without user record' }],
+            items: [
+              ...users,
+              ...(users.some((row) => row.id === 'anchor-native')
+                ? []
+                : [{ role: 'step', text: count ? `Record ${count} applied` : 'Running without user record' }]),
+            ],
           });
         default:
           return json(response, {});

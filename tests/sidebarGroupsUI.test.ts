@@ -21,6 +21,7 @@ import {
   mountSidebar,
   label,
   probe,
+  toggleActivity,
 } from './support/shell-sidebar-kit.ts';
 
 const { markWindowReady } = await import('../src/lib/windowReady.ts');
@@ -399,7 +400,7 @@ test('folder groups show parent hints, start chats in their folder, and sort by 
   assert.match(view.$('aside').className, /leaving/);
   // A thread with no preview and no reply shows an empty snippet.
   assert.equal(view.$('.priority-snippet').textContent, '');
-  await click(view.$('[aria-label="View activity"]'));
+  await toggleActivity(view);
   // Unranked groups follow the custom order.
   assert.deepEqual(
     view.$$('.project-row .side-row-label').map((e) => e.textContent),

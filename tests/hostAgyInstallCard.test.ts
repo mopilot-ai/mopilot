@@ -1,4 +1,4 @@
-// A machine that lacks Antigravity (agy) offers its one-click Install in the machine picker when the person runs agy on This Mac, as for any agent the Host installs itself (6024); one it cannot install has none, and an agent the person does not run is left to Settings' Install an agent.
+// A machine that lacks Antigravity (agy) offers its one-click Install in the machine picker when the chat wants agy, as for any agent the Host installs itself (6024); one it cannot install has none, and an agent the chat does not want is left to Settings' Install an agent, even one the person runs on This Mac.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -12,6 +12,7 @@ const pick = { id: 'box', name: 'Box', path: '/remote' };
 let state: any = { newChatHost: pick, chatConfig: {} };
 let machines: any[] = [];
 let basic: string | null = 'host-claude';
+let want = 'claude';
 mockSource('src/store/core.ts', {
   toast: () => undefined,
   useStore: (sel: any) => sel(state),
@@ -39,7 +40,7 @@ mockSource('src/store/machineChatSwitch.ts', {
 });
 mockSource('src/lib/hostMachines.ts', { useHostMachines: () => ({ machines }) });
 mockSource('src/session/useHostAgentChoice.ts', {
-  useHostAgentChoice: () => ({ pick, want: 'claude', choice: { harness: 'claude' } }),
+  useHostAgentChoice: () => ({ pick, want, choice: { harness: want } }),
 });
 const fake = fakeNative({
   host: {
@@ -69,13 +70,17 @@ const setMachines = (installable: string[], basicHarnesses: object[] = [AGY]) =>
   ];
 };
 
-test('a missing Antigravity the machine installs has Install on its row, and the click asks the Host to install it; one it cannot install has none', async () => {
+test('a missing Antigravity the chat wants and the machine installs has Install on its row, and the click asks the Host to install it; one it cannot install has none', async () => {
+  // a new chat wants it by its draft, a started chat by being on it
+  want = 'antigravity';
+  basic = 'antigravity';
   for (const threadId of [null, 'c']) {
     setMachines(['antigravity']);
     const m = await mount(withShell(h(HostModelPicker, { threadId, hostId: 'box' })));
     try {
+      // a chat on an agent the machine lacks has no model: its picker opens on the harness list itself
       await click($('button[aria-label="Select model"]'));
-      await click($('button[aria-label="Select harness and model"]'));
+      assert.equal($('button[aria-label="Select harness and model"]'), null);
       const install = $$('.hp-mini', rowOf('Antigravity')).find((b) => b.getAttribute('aria-label') === 'Install on Box');
       assert.ok(install, `Install on Box for threadId=${threadId}`);
       await click(install);
@@ -88,15 +93,17 @@ test('a missing Antigravity the machine installs has Install on its row, and the
   const m = await mount(withShell(h(HostModelPicker, { threadId: 'c', hostId: 'box' })));
   try {
     await click($('button[aria-label="Select model"]'));
-    await click($('button[aria-label="Select harness and model"]'));
+    assert.ok(rowOf('Antigravity'), 'the wanted agent keeps its row');
     assert.equal($$('.hp-mini', rowOf('Antigravity')).length, 0);
   } finally {
     await m.unmount();
   }
 });
 
-test('an agent the Host could install but the person does not run on This Mac is not listed in the menu', async () => {
-  setMachines(['antigravity', 'cline'], []);
+test('an agent the Host could install but the chat does not want is not listed in the menu, even one the person runs on This Mac', async () => {
+  want = 'claude';
+  basic = 'host-claude';
+  setMachines(['antigravity', 'cline']);
   machines[0].agents.push({ id: 'cline', label: 'Cline', state: 'missing', reason: 'Not installed on Box' });
   const m = await mount(withShell(h(HostModelPicker, { threadId: 'c', hostId: 'box' })));
   try {

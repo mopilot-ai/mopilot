@@ -113,9 +113,18 @@ export function createDirectHosts(o: {
     phones,
     cards,
     chat: kit,
-    /** Asks every enrolled Host now, so a machine's row is right before its page is opened (launch and foreground, #4604); a Host that does not answer reads Offline. */
-    async probe() {
+    /** Read before publishing the signed-in snapshot, so an already paired phone skips initial setup. */
+    async restore() {
       await phones.load().catch(() => undefined);
+      void this.probe(true);
+    },
+    async afterSignOut() {
+      phones.background();
+      await phones.load().catch(() => undefined);
+    },
+    /** Asks every enrolled Host now, so a machine's row is right before its page is opened (launch and foreground, #4604); a Host that does not answer reads Offline. */
+    async probe(loaded = false) {
+      if (!loaded) await phones.load().catch(() => undefined);
       await kit.restore(phones.records().map((r: { machineId: string }) => r.machineId));
       await Promise.all(
         phones.records().map(async (r: { machineId: string }) => {

@@ -72,10 +72,10 @@ export function registerUnified() {
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'High');
     assert.equal($('.effort-thumb').textContent, 'High');
     // Automatic on the waiting switch: the switch carries no effort, and the bar names the level it follows meanwhile
-    await click($('.hp-effort-auto'));
+    await fire($('.effort-pop'), new (window as any).KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     assert.equal(sessionOf('c').pendingSwitch.config.effort, null);
     assert.equal(sessionOf('c').pendingSwitch.harness, 'acp:opencode');
-    assert.equal($('.hp-effort-auto').getAttribute('aria-pressed'), 'true');
+    assert.ok($('.effort-zone.lead.on'), 'the bar rests on Auto');
     assert.equal($('[role=slider]').getAttribute('aria-valuetext'), 'Automatic · Low');
     assert.equal(btn.querySelector('.model-effort')!.textContent, 'Low');
     // the target's models are in its flyout, none checked: nothing is this chat's choice there yet

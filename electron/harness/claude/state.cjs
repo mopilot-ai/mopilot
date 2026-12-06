@@ -12,7 +12,8 @@ const { electron } = require('../../platform/ports/electronApi.cjs');
  * MoPilot tools a session with Claude in Chrome must not see (Your Chrome's, so one Chrome has one controller).
  * @typedef {{ registry: InstanceType<typeof import('../../capabilities/contract/registry.cjs').Registry>,
  *             sessions: Pick<InstanceType<typeof import('../../capabilities/contract/session.cjs').ToolSessions>, 'open' | 'end'>,
- *             enabled?: () => boolean, nativeChrome?: () => boolean, hideTool?: ((name: string) => boolean) & { message?: (name: string) => string } }} SageTools
+ *             enabled?: () => boolean, nativeChrome?: () => boolean, hideTool?: ((name: string) => boolean) & { message?: (name: string) => string },
+ *             listReminder?: (chatId: string) => string | null }} SageTools
  */
 
 /** @typedef {{ handedOff?: (chatId: string | undefined, url: string) => boolean, preferHighestCli?: () => boolean, markOwn?: boolean, sdk?: () => Promise<any>, spawn?: (o: import('@anthropic-ai/claude-agent-sdk').SpawnOptions, stderr: (data: string) => void, key: string) => import('@anthropic-ai/claude-agent-sdk').SpawnedProcess }} HarnessOptions */
@@ -58,6 +59,8 @@ function createState({ sdk, spawn, markOwn = false } = {}) {
     chatOf: /** @type {(key: string) => string} */ ((key) => key),
     /** The chat is kept apart from the coding side (MoMo's): its sessions read no CLAUDE.md and keep no auto memory; set by main. */
     isolated: /** @type {(chatId: string) => boolean} */ ((_chatId) => false),
+    /** The tool server name an isolated chat keeps across app runs, or null for the run's own; set by main (momo/toolServerName.cjs). */
+    keptName: /** @type {(chatId: string) => string | null} */ ((_chatId) => null),
     /** The chat is a task MoMo's home on another machine started here (a Host's home gate): its sessions read none of this machine's settings or MCP servers (isolation.cjs withoutMachineRules). */
     apart: /** @type {(chatId: string) => boolean} */ ((_chatId) => false),
     /** The warm title CLI per login (titleHelper.cjs), made with the queries; a composer's prewarm starts it. */

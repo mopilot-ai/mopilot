@@ -146,8 +146,8 @@ test('an offline machine reads as it does today, with no action', async () => {
   await r.unmount();
 });
 
-function RowProbe() {
-  const line = useRowMachineLine('chat');
+function RowProbe({ heading }: { heading?: string }) {
+  const line = useRowMachineLine('chat', heading);
   return h('div', { 'data-machine': line?.id }, line?.word ? h(ThreadMachineLine, { word: line.word }) : null);
 }
 
@@ -171,6 +171,19 @@ test('the row uses only the attention word; clearing attention or turning the fl
   machine = null;
   await r.rerender(h(RowProbe));
   assert.equal(r.host.firstElementChild?.hasAttribute('data-machine'), false);
+  await r.unmount();
+});
+
+test('under a heading for its own Host the row leaves Offline to the heading but keeps its attention word', async () => {
+  machine = { id: 'ssh:box', name: 'build-box', away: true };
+  const r = await render(h(RowProbe, { heading: 'ssh:box' }));
+  await act(tick);
+  assert.equal(r.host.textContent, '', 'the heading says it once');
+  await act(async () => listener!({ chatId: 'chat', attention: { kind: 'approval', since: 1 } }));
+  assert.equal(r.host.textContent, 'Needs you');
+  await act(async () => listener!({ chatId: 'chat', attention: null }));
+  await r.rerender(h(RowProbe, { heading: 'ssh:other' }));
+  assert.equal(r.host.textContent, 'Offline', 'a heading for another Host says nothing of this one');
   await r.unmount();
 });
 

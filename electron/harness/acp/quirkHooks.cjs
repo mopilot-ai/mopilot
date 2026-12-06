@@ -13,7 +13,8 @@ const REPLY_KINDS = new Set(['agent_message_chunk', 'agent_thought_chunk']);
 function turnOf(q, chat, update) {
   if (chat.prompting) return chat.prompting.turnId;
   if (!chat.lastTurnId) return null;
-  // background work outliving its prompt (opencode's shells and children) is still that turn's, never an unattended harness
+  // what of a harness's work after its prompt opens no turn of its own (a child's update, a setting: acp/lateWork.cjs) is
+  // the turn that last ended, never an unattended harness
   if (q?.lateWork) return chat.lastTurnId;
   return q?.lateReplies && REPLY_KINDS.has(update?.sessionUpdate) ? chat.lastTurnId : null;
 }

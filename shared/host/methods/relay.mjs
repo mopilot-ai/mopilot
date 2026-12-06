@@ -31,6 +31,7 @@ export default ({ bad, matchOf }) => {
           pairId: matchOf(p.pairId, RELAY_PAIR, 'That is not a relay pair id.'),
           appPub: keyOf32(p.appPub),
           appEphPub: keyOf32(p.appEphPub),
+          ...(p.createOnly === true ? { createOnly: true } : {}),
           // the client the enrollment belongs to (a phone's, P2): where a push for its pair goes
           ...(p.client == null ? {} : { client: matchOf(p.client, /^[0-9a-f]{64}$/, 'That is not a client.') }),
         }),

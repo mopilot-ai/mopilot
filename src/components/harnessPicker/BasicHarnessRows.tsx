@@ -11,6 +11,7 @@ import { useBasicUsage } from '../../session/harness/basicUsage';
 import { MenuList, MenuRow } from '../ui/MenuList';
 import { BasicHarnessIcon } from './badges';
 import { modelText } from '../../harness/modelLabel';
+import { usageTooltip } from '../../harness/usageWindows';
 import { OptionValues } from './BasicRows';
 import { AccountChoiceRow, HarnessRowView } from './pickerViews';
 
@@ -28,7 +29,7 @@ export { OWN_DEFAULT };
 /** Whether `threadId` is a chat on the basic harness `id`. */
 export const onIt = (threadId: string | null, id: string) => !!threadId && chatBasicHarness(threadId) === id;
 
-/** Whether a pick for `id` here is the new chat's or the chat on it (Auto is offered there); another chat switches to it with the pick. */
+/** Whether a pick for `id` here is the new chat's or the chat on it (Automatic is offered there); another chat switches to it with the pick. */
 const choosable = (threadId: string | null, id: string) => !threadId || onIt(threadId, id);
 
 /** A model picked for a switch to its harness: the value the switch sets on the session it opens, and the model's name the switch chip says. */
@@ -98,16 +99,19 @@ function BasicHarnessRow({
   rowRef: (kind: BasicKind, el: HTMLElement | null) => void;
 }) {
   const kind: BasicKind = `acp:${id}`;
-  // the model a chat on it runs, else the one new chats on it start with (a switch to it too, unless one is picked),
-  // after what its plan has left when MoPilot reads that (docs/acp-usage.md)
+  // what its plan has left when MoPilot reads that (docs/acp-usage.md), like the Codex and Claude Code rows; only
+  // without it, the model a chat on it runs, else the one new chats on it start with (its flyout checks the model)
   const model = modelText(acpModelName(useBasicSelection(threadId, id).options), basicLabel(id));
-  const left = useBasicUsage(id)?.short;
+  const usage = useBasicUsage(id);
+  const left = usage?.short;
   return (
     <HarnessRowView
       harnessId={id}
       icon={<BasicHarnessIcon id={id} size={18} />}
       title={basicLabel(id)}
-      usage={left ? (model ? `${left} · ${model}` : left) : model || OWN_DEFAULT}
+      usage={left || model || OWN_DEFAULT}
+      // every limit and when it resets, behind the figure, as on the Codex and Claude Code rows
+      usageTitle={(left && usageTooltip(usage.windows)) || undefined}
       usageKey={kind}
       trailing={<UpdateAvailable kind={kind} />}
       disabled={false}
@@ -186,7 +190,8 @@ export function BasicFlyout({
             harness={label}
             harnessId={id}
             onPick={(value) => onPick({ sel, configId: shown.id, value })}
-            auto={allowAutomatic && here ? { on: autoOn, pick: onAuto } : undefined}
+            // Auto on every harness: another chat switches to it with Auto on (FirstTierPicker's autoBasic)
+            auto={allowAutomatic ? { on: autoOn, pick: onAuto } : undefined}
             automatic={
               allowAutomatic && here && automaticEligible(shown)
                 ? { on: !autoOn && sel.automatic.includes(shown.id), pick: () => onPick({ sel, configId: shown.id, value: null }) }

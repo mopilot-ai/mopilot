@@ -90,7 +90,8 @@ function rowState(
     ? session.turn === 'crashed'
     : !running && (thread.status?.type === 'systemError' || runtime?.error || runtime?.failed);
   if (error) return 'error';
-  if (running || runningTaskCount(thread.id, session, adapterTasks) > 0) return 'working';
+  // an ACP harness still working after its prompt answered (opencode's woken session) is working too
+  if (running || session.lateWork || runningTaskCount(thread.id, session, adapterTasks) > 0) return 'working';
   if (elsewhere?.running || session.runningElsewhere) return 'elsewhereRunning';
   const how = linked?.lastReport?.how;
   if (how === 'failed' || how === 'lost') return 'failed';

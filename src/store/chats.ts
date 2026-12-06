@@ -10,7 +10,8 @@ import { codexState } from '../harness/codexState';
 import type { ChatNote } from '../lib/chatMeta';
 import type { PermissionMode, ThreadItem, StatusNoteItem } from './types';
 import { admittedBasics } from '../harness/launch';
-import { basicIdOf, defaultHarnessNote, resolveDefaultHarness, type DefaultFallback, type DefaultHarness } from '../harness/defaultHarness';
+import { basicIdOf, defaultHarnessBlocked, defaultHarnessNote, resolveDefaultHarness } from '../harness/defaultHarness';
+import type { DefaultFallback, DefaultHarnessInput } from '../harness/defaultHarness';
 import { ownTable } from '../../shared/ownTable.mjs';
 import { currentNativeId } from '../harness/ownership';
 import { HARNESS_IDS, HARNESS_LABEL, acpHarnessOf, type HarnessId, type HarnessModel } from '../harness/types';
@@ -29,6 +30,7 @@ import { reportedTokenUsage } from './contextUsage';
 import { limitNoteText } from '../harness/limitNote';
 import { clearLimitDetail, limitDetailOf, limitDetailText, noteLimitDetail, type LimitDetail } from '../harness/limitDetail';
 import { switchHarnessAtLimit } from '../../shared/limitPolicy.mjs';
+import { autoModeOf } from '../../shared/autoRoute.mjs';
 import { ALREADY_ENDED, ALREADY_SWITCHED } from './liveAction';
 import { runtime } from './runtime';
 import { defaultChoicePrefs, replaceDraftHarness, startingKind } from './draftHarness';
@@ -128,22 +130,27 @@ export const savedDefaultHarness = (s: AppState = get()): HarnessKind => s.prefs
  * The default harness for new chats, resolved against what can run now (harness/defaultHarness.ts): every page that
  * shows or uses the default reads it here. A selector takes a field of it, never the object (a new one each call).
  */
-const resolveFor = (saved: HarnessKind, s: AppState): DefaultHarness =>
-  resolveDefaultHarness({
-    saved,
-    usable: { codex: harnessUsable('codex', s), claude: harnessUsable('claude', s) },
-    pending: { codex: harnessPending('codex', s), claude: harnessPending('claude', s) },
-    why: { codex: FIRST_TIER.codex.why(s), claude: FIRST_TIER.claude.why(s) },
-    basics: s.basicHarnesses,
-  });
+const startInputFor = (saved: HarnessKind, s: AppState): DefaultHarnessInput => ({
+  saved,
+  usable: { codex: harnessUsable('codex', s), claude: harnessUsable('claude', s) },
+  pending: { codex: harnessPending('codex', s), claude: harnessPending('claude', s) },
+  why: { codex: FIRST_TIER.codex.why(s), claude: FIRST_TIER.claude.why(s) },
+  basics: s.basicHarnesses,
+  settling: s.conn === 'idle' || !s.basicListed,
+});
 /** Where a new chat starts before its draft picks: the last used harness or the saved default (draftHarness.ts startingKind). */
 export const startingHarness = (s: AppState = get()): HarnessKind => startingKind(s, savedDefaultHarness(s));
+/** The draft asks for its pick, else startingHarness; with no pick, a last used one that can't run gives way to the saved default. */
+const draftWant = (s: AppState): HarnessKind => s.newChatHarnessPick ?? startingHarness(s);
+const draftOrElse = (s: AppState): HarnessKind | null => (s.newChatHarnessPick ? null : savedDefaultHarness(s));
 /** The harness the next new chat starts on: this draft's pick in the model picker, else startingHarness. */
-export const defaultHarness = (s: AppState = get()): DefaultHarness => resolveFor(s.newChatHarnessPick ?? startingHarness(s), s);
+export const defaultHarness = (s: AppState = get()) => resolveDefaultHarness(startInputFor(draftWant(s), s), draftOrElse(s));
 /** The saved default alone, resolved: what Settings and scheduled tasks use, whatever the open draft picked. */
-export const savedDefaultResolved = (s: AppState = get()): DefaultHarness => resolveFor(savedDefaultHarness(s), s);
+export const savedDefaultResolved = (s: AppState = get()) => resolveDefaultHarness(startInputFor(savedDefaultHarness(s), s));
 /** What a page showing the default says while it can't run and another harness stands in, or null (a selector can read it). */
 export const defaultHarnessFallbackNote = (s: AppState = get()) => defaultHarnessNote(defaultHarness(s));
+/** Why the next new chat on this Mac can't start (harness/defaultHarness.ts defaultHarnessBlocked), else null. */
+export const newChatBlocked = (s: AppState = get()) => defaultHarnessBlocked(startInputFor(draftWant(s), s), draftOrElse(s));
 /** Make `kind` the harness new chats start on. Existing chats keep their own harness. */
 export const setDefaultHarness = (kind: HarnessKind) => {
   set((s) => replaceDraftHarness(s, null));
@@ -410,7 +417,7 @@ const harnessIdentity = (chatId: string, family: HarnessFamily): string => {
 
 /**
  * When a chat's harness runs out of quota, note it once and point at continuing on another harness (design §05). Main
- * may switch when opted in (Settings → General, electron/session/limitContinue.cjs), so its toast stays away. The note
+ * may switch when opted in or in Global Auto (Settings → General, electron/session/limitContinue.cjs), so its toast stays away. The note
  * offers recovery until main confirms a switch; `transient`: a pause that names no end of quota.
  */
 export function suggestOtherHarness(chatId: string, from: HarnessFamily, note = true, transient = false, detail?: LimitDetail) {
@@ -419,7 +426,9 @@ export function suggestOtherHarness(chatId: string, from: HarnessFamily, note = 
   const way = wayForward(chatId, from);
   const rt = get().runtime[chatId];
   const last = rt?.turns[rt.turns.length - 1];
-  const auto = !transient && !!way.canAutoSwitch && switchHarnessAtLimit(get().prefs);
+  // a chat in Global Auto switches on its own, the preference or not (electron/app/limitContinue.cjs)
+  const allowed = switchHarnessAtLimit(get().prefs) || autoModeOf(get().chatConfig?.[chatId]) === 'global';
+  const auto = !transient && !!way.canAutoSwitch && allowed;
   if (auto && last) {
     if (limitSeen.has(`${chatId}:${last.id}`)) return;
     limitSeen.add(`${chatId}:${last.id}`);

@@ -14,6 +14,8 @@ module.exports = {
   clearApiKey: invoke('claude:clearApiKey'),
   probe: invoke('claude:probe', 2),
   usage: invoke('claude:usage', 3),
+  resetCredits: invoke('claude:resetCredits', 1),
+  consumeResetCredit: invoke('claude:consumeResetCredit', 2),
   accounts: invoke('claude:accounts'),
   refreshAccounts: invoke('claude:refreshAccounts', 1),
   addAccount: invoke('claude:addAccount', 1),

@@ -1,5 +1,5 @@
-// The sidebar's app rows (src/components/sidebar/SidebarNav.tsx): New chat with Quick chat, Search, and the pages
-// the left rail used to hold, each marked while it is open.
+// The sidebar's app rows (src/components/sidebar/SidebarNav.tsx): New chat with Quick chat, MoMo for an invited account,
+// Bots (components/bots/BotsRow.tsx, stubbed here), and the Scheduled and Plugins pages, each marked while it is open.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -36,6 +36,9 @@ installNativeStub({
   },
 });
 mockSource('src/components/sidebar/ChatLists.tsx', { newStandaloneChat: () => calls.push(['newChat']) });
+mockSource('src/components/bots/BotsRow.tsx', {
+  BotsRow: () => createElement('button', { className: 'side-row' }, createElement('span', { className: 'side-row-label' }, 'Bots')),
+});
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
 
 const { SidebarNav } = await import('../src/components/sidebar/SidebarNav.tsx');
@@ -51,14 +54,14 @@ const rows = (host: Element) => [...host.querySelectorAll('.sidebar-nav > .side-
 const label = (row: Element) => row.querySelector('.side-row-label')!.textContent;
 const row = (host: Element, name: string) => rows(host).find((r) => label(r) === name)!;
 
-test('New chat, Search and the four pages, in that order; New chat stays the first row button', async () => {
+test('New chat, Bots and the two pages, in that order; Search, All projects and Code Review are in the header, not rows', async () => {
   reset();
   const { host, unmount } = await render(createElement(Nav));
-  assert.deepEqual(rows(host).map(label), ['New chat', 'Search', 'Scheduled', 'Plugins', 'All projects', 'Code Review']);
+  assert.deepEqual(rows(host).map(label), ['New chat', 'Bots', 'Scheduled', 'Plugins']);
   assert.equal(host.querySelector('.side-row[role=button]')!.getAttribute('aria-label'), 'New chat');
-  // the shortcuts read beside their rows
+  assert.equal(host.querySelector('[aria-label="Search"]'), null);
+  // New chat's shortcut reads beside it
   assert.ok(row(host, 'New chat').querySelector('.side-row-kbd')!.textContent);
-  assert.ok(row(host, 'Search').querySelector('.side-row-kbd')!.textContent);
   await unmount();
 });
 
@@ -69,8 +72,6 @@ test('each page row opens its page and is the one marked while it is open', asyn
   for (const [name, route] of [
     ['Scheduled', 'scheduled'],
     ['Plugins', 'plugins'],
-    ['All projects', 'projects'],
-    ['Code Review', 'review'],
   ]) {
     await click(row(host, name));
     assert.deepEqual(store.getState().route, { name: route });
@@ -78,14 +79,6 @@ test('each page row opens its page and is the one marked while it is open', asyn
     assert.deepEqual(marked.map(label), [name]);
     assert.equal(marked[0].getAttribute('aria-current'), 'page');
   }
-  await unmount();
-});
-
-test('Search opens the palette', async () => {
-  reset();
-  const { host, unmount } = await render(createElement(Nav));
-  await click(host.querySelector('[aria-label="Search"]'));
-  assert.equal(store.getState().searchOpen, true);
   await unmount();
 });
 
@@ -111,12 +104,12 @@ test('New chat is marked on a home with no project, starts a chat by click or ke
   await unmount();
 });
 
-test('MoMo: no row for an account that was not invited; invited, its row sits between New chat and Search and opens MoMo', async () => {
+test('MoMo: no row for an account that was not invited; invited, its row sits between New chat and Bots and opens MoMo', async () => {
   reset();
   const { host, unmount } = await render(createElement(Nav));
-  assert.deepEqual(rows(host).map(label).slice(0, 3), ['New chat', 'Search', 'Scheduled']);
+  assert.deepEqual(rows(host).map(label).slice(0, 3), ['New chat', 'Bots', 'Scheduled']);
   await act(async () => pushMomo(true));
-  assert.deepEqual(rows(host).map(label).slice(0, 3), ['New chat', 'MoMo', 'Search']);
+  assert.deepEqual(rows(host).map(label).slice(0, 3), ['New chat', 'MoMo', 'Bots']);
   assert.ok(row(host, 'MoMo').querySelector('.momo-dot'));
   assert.ok(row(host, 'MoMo').querySelector('.side-row-kbd')!.textContent, 'its shortcut reads beside it');
   await click(row(host, 'MoMo'));
@@ -125,6 +118,6 @@ test('MoMo: no row for an account that was not invited; invited, its row sits be
   await click(row(host, 'MoMo'));
   assert.deepEqual(store.getState().route, { name: 'momo' }, 'already there: nothing changes');
   await act(async () => pushMomo(false));
-  assert.deepEqual(rows(host).map(label).slice(0, 2), ['New chat', 'Search'], 'revoked: the row goes');
+  assert.deepEqual(rows(host).map(label).slice(0, 2), ['New chat', 'Bots'], 'revoked: the row goes');
   await unmount();
 });

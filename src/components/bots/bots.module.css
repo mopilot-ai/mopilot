@@ -1,4 +1,4 @@
-/* The Bots page: one bot's Chat (its Home Chat, or a greeting before it), items, chats, activity, memory and settings, and the sidebar's Bots section. */
+/* The Bots page: one bot's Chat (its Home Chat, or a greeting before it), items, chats, activity, memory and settings, the sidebar's Bots row and the page's Bots nav. */
 .page {
   display: flex;
   flex-direction: column;

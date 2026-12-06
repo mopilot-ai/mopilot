@@ -18,6 +18,7 @@ let joinGate: Promise<void> | null = null;
 let pairAttempt: object | null = null;
 /** Runs as the relay's hello arrives, before the runtime's connect resumes (React Native can deliver the next socket message in the same batch). */
 let onHello: (() => void) | null = null;
+let helloOnline = true;
 let pairReadError: Error | null = null;
 mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
 mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
@@ -85,11 +86,11 @@ mock.module('../shared/remote/phoneRelay.mjs', {
       relayOptions = o;
       return {
         close() {},
-        join: async () => {
-          if (joinGate) await joinGate;
-        },
+        join: async () => (joinGate ? await joinGate : undefined),
         connect: async () => {
-          const hello = { pairs: pairs.map((p) => ({ pair: p.pairId, joined: true, peerOnline: true, presence: 'online' })) };
+          const hello = {
+            pairs: pairs.map((p) => ({ pair: p.pairId, joined: true, peerOnline: helloOnline, presence: helloOnline ? 'online' : 'gone' })),
+          };
           onHello?.();
           return hello;
         },
@@ -131,6 +132,7 @@ async function setup() {
   joinGate = null;
   pairAttempt = null;
   pairReadError = null;
+  helloOnline = true;
   const runtime = createMobileRuntime(TEST_RELAY);
   await runtime.start();
   return runtime;
@@ -439,6 +441,11 @@ test('a computer that goes away as the hello arrives stays away: the stale hello
     await runtime.connect('p_first000');
     assert.equal(runtime.snapshot().phase, 'online');
     assert.equal(runtime.snapshot().presence.p_first000.state, 'online');
+    helloOnline = false;
+    onHello = () => relayOptions.onEvent({ ev: 'machine.presence', pair: 'p_first000', state: 'online' });
+    await runtime.connect('p_first000');
+    assert.equal(runtime.snapshot().phase, 'online', 'a newer online event overrides a stale offline hello');
+    assert.equal(runtime.snapshot().reconnect, null);
   } finally {
     onHello = null;
     runtime.disconnect();
@@ -450,9 +457,7 @@ test('a failed inactive receive and an unknown frame leave the selected computer
   try {
     await runtime.connect('p_first000');
     const inactive = sessions.get('p_second00');
-    receives.set('p_second00', async () => {
-      throw new Error('retired ratchet');
-    });
+    receives.set('p_second00', async () => Promise.reject(new Error('retired ratchet')));
     relayOptions.onFrame({ pair: 'p_second00', ctr: 1 });
     await tick();
     assert.equal(inactive.closed, true);
@@ -460,9 +465,7 @@ test('a failed inactive receive and an unknown frame leave the selected computer
     relayOptions.onFrame({ pair: 'unknown', ctr: 1 });
     await tick();
     assert.equal(runtime.snapshot().phase, 'online');
-    receives.set('p_first000', async () => {
-      throw new Error('active receive failed');
-    });
+    receives.set('p_first000', async () => Promise.reject(new Error('active receive failed')));
     relayOptions.onFrame({ pair: 'p_first000', ctr: 1 });
     await tick();
     assert.equal(runtime.snapshot().phase, 'error');

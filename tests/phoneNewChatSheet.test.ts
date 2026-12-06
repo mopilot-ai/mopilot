@@ -1,41 +1,12 @@
 // The "+ New session" capsule on the Chats home and the sheet it opens: shown only where a chat can be started, never offering full access, and honest about a start that may have gone through.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click, inputText } from './support/phone/component-kit';
-import { scripted, fakeMedia } from './support/phone/m3';
-const appPath = '../mobile/src/MobileApp';
+import { act, flush, click, inputText } from './support/phone/component-kit';
+import { fakeMedia } from './support/phone/m3';
+import { mount, online } from './support/phone/newChatSheet';
 const unconfirmedPath = '../mobile/src/remote/unconfirmed';
-const { MobileApp } = await import(appPath);
 const { unconfirmedNotice } = await import(unconfirmedPath);
 
-const online = {
-  phase: 'online',
-  generation: 1,
-  user: { id: 'u', name: 'Dana' },
-  pairs: [{ pairId: 'p', macId: 'm', name: 'Studio Mac' }],
-  selectedPair: 'p',
-  error: null,
-};
-const mounted: any[] = [];
-async function mount(handler: (m: string, p: any) => unknown = () => undefined, props: any = {}, snap: any = online) {
-  for (const old of mounted.splice(0)) await act(async () => old.root.unmount()), old.host.remove();
-  const s = scripted((m, p) => (m === 'chats.recent' ? { chats: [{ id: 'c1', title: 'A chat', state: 'idle' }] } : handler(m, p)), snap);
-  s.runtime.start = async () => {};
-  const listeners = new Set<() => void>();
-  s.runtime.subscribe = (f: () => void) => (listeners.add(f), () => listeners.delete(f));
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  mounted.push({ root, host });
-  await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime, ...props })));
-  await flush();
-  const change = async (patch: object) => {
-    s.state.snap = { ...s.state.snap, ...patch };
-    await act(async () => listeners.forEach((f) => f()));
-    await flush();
-  };
-  return { host, s, change };
-}
 const capsule = (host: HTMLElement) => host.querySelector('button[aria-label="New session"]') as HTMLButtonElement | null;
 
 test('the floating pill is on the Chats home from the first frame, whatever the connection, and not on the Settings sheet', async () => {
@@ -384,8 +355,10 @@ test('Start opens the chat page at once with your message; the answer names the 
   await inputText('Describe a task or ask a question', 'Fix it');
   await click('Start chat');
   // the Mac has not answered: the chat page is up with the message
-  assert.ok(v.host.querySelector('[data-screen^="starting:"]'));
-  assert.match(v.host.querySelector('[data-screen^="starting:"]')!.textContent!, /Fix it/);
+  const pending = v.host.querySelector('[data-screen^="starting:"]')!;
+  assert.equal(pending.getAttribute('data-presentation'), 'modal', 'the waiting page is presented above the existing iOS modal');
+  assert.match(pending.textContent!, /Fix it/);
+  assert.match(pending.textContent!, /Starting session/);
   await act(async () =>
     answer({
       chatId: 'claude:new',

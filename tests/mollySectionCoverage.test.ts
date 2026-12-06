@@ -1,4 +1,4 @@
-// The sidebar Bots section: hidden while off, empty or unloaded, then its rows, pause mark, Needs-you badge and nested chats.
+// The Bots page's nav column (src/components/bots/BotsNav.tsx): hidden while off, unloaded or failed, a header with New bot before the first bot, then its rows, pause mark, Needs-you badge and nested chats.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
@@ -16,25 +16,27 @@ mock.module('../src/components/bots/useMolly.ts', {
   namedExports: { useMollyEnabled: () => enabled, useMollyState: () => snapshot },
 });
 
-const { BotsSection } = await import('../src/components/bots/BotsSection.tsx');
+const { BotsNav } = await import('../src/components/bots/BotsNav.tsx');
 
 const bot = (patch: any = {}) => ({ id: 'b1', name: 'Molly', paused: false, counts: { needs_you: 0 }, chats: [], ...patch });
 
-test('nothing draws while off, unloaded, empty or failed', async () => {
-  const off = await render(h(BotsSection));
+test('nothing draws while off, unloaded or failed; before the first bot only the header with New bot', async () => {
+  const off = await render(h(BotsNav));
   enabled = false;
-  await off.rerender(h(BotsSection));
+  await off.rerender(h(BotsNav));
   assert.equal(off.host.textContent, '');
   enabled = true;
   snapshot = { state: null, loading: true };
-  await off.rerender(h(BotsSection));
+  await off.rerender(h(BotsNav));
   assert.equal(off.host.textContent, '');
   snapshot = { state: { ok: false, error: { code: 'off', message: 'x' } }, loading: false };
-  await off.rerender(h(BotsSection));
+  await off.rerender(h(BotsNav));
   assert.equal(off.host.textContent, '');
   snapshot = { state: { ok: true, bots: [] }, loading: false };
-  await off.rerender(h(BotsSection));
-  assert.equal(off.host.textContent, '');
+  await off.rerender(h(BotsNav));
+  assert.equal(off.host.querySelector('.sidebar-title')!.textContent, 'Bots');
+  assert.ok(off.host.querySelector('.sidebar-header-actions [aria-label="New bot"]'));
+  assert.equal(off.host.querySelectorAll('.side-row').length, 0);
   await off.unmount();
 });
 
@@ -59,7 +61,7 @@ test('a paused bot with work, selected, lists its home and worker and opens them
     },
     loading: false,
   };
-  const view = await render(h(BotsSection));
+  const view = await render(h(BotsNav));
   assert.match(view.host.textContent ?? '', /paused/);
   // the badge's number is read as words, in the row's own name
   const molly = byText(view.host, 'Molly');
@@ -96,22 +98,22 @@ test('the row of the chat the page shows is the current one, and the bot row on 
     { name: 'bots', botId: 'b1' },
   ]) {
     route = shown;
-    const view = await render(h(BotsSection));
+    const view = await render(h(BotsNav));
     assert.deepEqual(current(view.host), [['Home Chat', true]]);
     await view.unmount();
   }
   // a worker chat open in the Chats tab marks its row
   route = { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' };
-  const worker = await render(h(BotsSection));
+  const worker = await render(h(BotsNav));
   assert.deepEqual(current(worker.host), [['Worker #4', true]]);
   // a chat the sidebar does not list (a side chat) leaves the bot's row current
   route = { name: 'bots', botId: 'b1', tab: 'chats', chatId: 's1' };
-  await worker.rerender(h(BotsSection));
+  await worker.rerender(h(BotsNav));
   assert.deepEqual(current(worker.host), [['Molly', true]]);
   await worker.unmount();
   // another tab marks the bot's row, and its chats still list under it
   route = { name: 'bots', botId: 'b1', tab: 'settings' };
-  const settings = await render(h(BotsSection));
+  const settings = await render(h(BotsNav));
   assert.deepEqual(current(settings.host), [['Molly', true]]);
   assert.match(settings.host.textContent ?? '', /Home Chat/);
   await click(byText(settings.host, 'Molly'));
@@ -124,18 +126,18 @@ test('with no bot in the route the first bot is selected, and off the page the r
   enabled = true;
   snapshot = { state: { ok: true, bots: [bot({ chats: [] })] }, loading: false };
   route = { name: 'bots' };
-  const selected = await render(h(BotsSection));
+  const selected = await render(h(BotsNav));
   await click(byText(selected.host, 'Molly'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await selected.unmount();
   route = { name: 'home' };
-  const elsewhere = await render(h(BotsSection));
+  const elsewhere = await render(h(BotsNav));
   await click(byText(elsewhere.host, 'Molly'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await elsewhere.unmount();
   // off the page, the Groups row and the New bot action are not the current page
   snapshot = { state: { ok: true, bots: [bot()], groups: [{ id: 'g1' }] }, loading: false };
-  const groups = await render(h(BotsSection));
+  const groups = await render(h(BotsNav));
   const row = byText(groups.host, 'Groups');
   assert.doesNotMatch(row.className, /selected/);
   assert.equal(row.getAttribute('aria-current'), null);

@@ -1,6 +1,7 @@
 // Codex's lapsed-sign-in banner (its parts' Banner): only where Codex's login is in play, never in another harness's chat.
 import { useStore } from '../../../store/core';
 import { switchAccount, addAccount } from '../../../store/accounts';
+import { noticeFamily } from '../../../../shared/autoRoute.mjs';
 import { focusedChat } from '../../../store/split';
 import { useAccountView } from '../../../session/harness/useAccountView';
 import { useComposerFamily } from '../../../session/harness/select';
@@ -10,8 +11,10 @@ import { AlertTriangle } from '../../ui/icons';
 export function CodexExpiredBanner() {
   const view = useAccountView('codex');
   const activeId = useStore((s) => s.accounts.active);
-  // a Claude Code or basic harness's chat runs on no ChatGPT login, so Codex's lapsed one is not its banner
-  const family = useComposerFamily(useStore(focusedChat));
+  const chatId = useStore(focusedChat);
+  // a Claude Code, basic harness, or Global Auto view runs on no single ChatGPT login, so Codex's lapsed one is not its banner
+  const composer = useComposerFamily(chatId);
+  const family = useStore((s) => noticeFamily(chatId, composer, s));
   // the pooled login in use whose sign-in expired (the app-server's own login signs in on its own page)
   const a = view.active?.account.id === activeId && view.active.account.status === 'expired' ? view.active.account : null;
   // another login that is signed in and has usage left to move to

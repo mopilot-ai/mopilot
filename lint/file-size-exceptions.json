@@ -21,8 +21,8 @@
       "reason": "Registers computer tool handlers over the shared permission anchor and control services. Refusal handling stays at the tool boundary."
     },
     "tests/appShell.test.ts": {
-      "maxLines": 605,
-      "reason": "App-shell commands and render-scope cases share one mounted shell, store and native bridge. Keep the scenario matrix with that fixture. The tray's New Chat also starts its draft from Settings' fixed default (session/newChatStart.ts), checked on the same shortcut sequence. The terminal pane shortcut cases live in tests/support/shortcut-terminal-cases.ts and add only their import and registration here. The lib/platform stub lists each export the mounted routes read, including shortcutLabel for the Bots page's tooltip (one line). Review this change at exactly 605 lines."
+      "maxLines": 620,
+      "reason": "App-shell commands and render-scope cases share one mounted shell, store and native bridge. Keep the scenario matrix with that fixture. The tray's New Chat also starts its draft from Settings' fixed default (session/newChatStart.ts), checked on the same shortcut sequence. The terminal pane shortcut cases live in tests/support/shortcut-terminal-cases.ts and add only their import and registration here. The lib/platform stub lists each export the mounted routes read, including shortcutLabel for the Bots page's tooltip (one line). The route map also shows the Bots page's own nav column while the molly flag is on, which the stub flags answer. Review this change at exactly 620 lines."
     },
     "tests/quickChatUI.test.ts": {
       "maxLines": 532,

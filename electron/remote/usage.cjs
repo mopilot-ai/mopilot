@@ -100,4 +100,4 @@ async function readPhoneUsage(live, claude, now = Date.now(), reason = 'surface'
   return { scope: 'local', accounts };
 }
 
-module.exports = { readPhoneUsage };
+module.exports = { readPhoneUsage, claudeReading };

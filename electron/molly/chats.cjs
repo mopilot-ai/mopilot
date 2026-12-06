@@ -26,11 +26,21 @@ const START = {
 };
 
 /**
- * @param {{ chats: any, chatStarter: any, controller: any, root: string, fsOps: any, send: (chatId: string, item: object) => Promise<any>,
+ * @param {{ chats: any, chatStarter: any, controller: any, root: string, fsOps: any, homeOf?: (bot: any) => string, send: (chatId: string, item: object) => Promise<any>,
  *           changed: (chatId: string) => void, confines?: (kind: string) => boolean }} o `confines`: whether a request chat on a
  *           harness kind is kept apart (requestChats.cjs); without it none is made
  */
-function createBotChats({ chats, chatStarter, controller, root, fsOps, send, changed, confines = () => false }) {
+function createBotChats({
+  chats,
+  chatStarter,
+  controller,
+  root,
+  fsOps,
+  homeOf = (bot) => path.join(root, bot.slug),
+  send,
+  changed,
+  confines = () => false,
+}) {
   const isUsable = (id) => {
     if (typeof id !== 'string' || !id || chats.isDeleted?.(id)) return false;
     const meta = chats.records.get(id)?.meta;
@@ -67,7 +77,7 @@ function createBotChats({ chats, chatStarter, controller, root, fsOps, send, cha
     // working folder without a card, and SOUL.md, MEMORY.md and the skills there reach every other chat of the bot
     // each its own, so what one conversation writes there never loads into another's
     const apart = role === 'ask' ? path.join(REQUESTS, bot.id, crypto.randomUUID()) : null;
-    const folder = path.join(root, apart ?? bot.slug);
+    const folder = apart ? path.join(root, apart) : homeOf(bot);
     if (apart) fsOps.mkdirSync(folder, { recursive: true, mode: 0o700 });
     const meta = { ...botChatMeta({ botId: bot.id, role, item }), ...(apart ? { [APART_KEY]: true } : {}) };
     const options = {

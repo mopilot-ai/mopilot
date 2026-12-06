@@ -118,11 +118,20 @@ export async function openMessagePath(path: string, cwd?: string | null, span: L
   // a page opens as a page, in the browser tab main allows for that one file; a file with no preview is shown in Finder
   if (route === 'finder') return revealPath(found.path);
   if (route === 'browser') {
+    let page;
     try {
-      const url = await native.browser.allowLocalPage(found.path);
-      if (url) return openPaneTab('browser', { url, title: basename(found.path) });
+      page = await native.browser.allowLocalPage(found.path);
     } catch (e) {
       return toastFailure(`Couldn't open ${basename(found.path)}`)(e);
+    }
+    if (typeof page === 'string') return openPaneTab('browser', { url: page, title: basename(found.path) });
+    // a dev server's entry (a Vite index.html) would sit on its placeholder forever as a file: its source is what's there
+    if (page?.needsServer) {
+      toast(
+        `${basename(found.path)} loads its scripts from a dev server, so it can't open as a page from the disk. Showing its source.`,
+        'info',
+      );
+      span = { line: 1 };
     }
   }
   openPaneTab('file', { path: found.path, line: span.line, endLine: span.endLine, cwd: cwd ?? undefined, title: basename(found.path) });

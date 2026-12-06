@@ -1,5 +1,6 @@
-// The plan limits of the harness the composer's picker names, in one shape for every harness: a Codex or Claude Code login's (the chat's, or one picked with a pending switch), or a basic harness's own as main reads it (docs/acp-usage.md).
+// The plan limits of the harness the composer's picker names, in one shape for every harness: a Codex or Claude Code login's (the chat's, or one picked with a pending switch), a basic harness's own as main reads it (docs/acp-usage.md), or, for a chat on a machine, the login there as its Host reports it.
 import { parseKind } from '../../../shared/harnessKind.mjs';
+import { machineChatAgent } from '../../../shared/host/permissions.mjs';
 import { identityKey } from '../../../shared/identityKey.mjs';
 import { accountName, accountStatusText, MOPILOT_PLAN } from '../../harness/accounts';
 import type { HarnessKind } from '../../harness/adapter';
@@ -8,11 +9,14 @@ import { currentFamily, firstTierOf } from '../../harness/family';
 import { firstTierKind } from '../../harness/ownership';
 import { harnessInfo, hostFamilyLabel } from '../../harness/registry';
 import { HARNESS_LABEL, type HarnessId, type UsageReason, type UsageWindow } from '../../harness/types';
+import { useHostMachines } from '../../lib/hostMachines';
 import { noteIgnored } from '../../lib/ignored';
+import { activeLogin } from '../../harness/machinePicker';
 import { chatBasicHarness } from '../../store/chats';
 import { useStore } from '../../store/core';
 import { useSessionField } from '../../store/session/useSession';
 import { switchTargetOf } from '../switchTarget';
+import { useHostAgentChoice } from '../useHostAgentChoice';
 import { refreshBasicUsage, useBasicUsage } from './basicUsage';
 import { useChatAccountView } from './chatAccountView';
 import { refreshPlanUsage } from './planUsage';
@@ -32,6 +36,8 @@ export type ComposerPlanUsage = {
   login: boolean;
   /** the windows speak for the whole harness, so the ring may call it low or out; false when they meter only some models */
   ring: boolean;
+  /** the machine whose login the windows are, as its Host reported them: this Mac can neither read them again nor show them in its Usage pane */
+  machine?: string;
 };
 
 /** The plan to draw, and a key that changes with whose it is (never with whether there is one), so an open panel is not carried over to another's. */
@@ -91,4 +97,50 @@ export function useComposerPlan(threadId: string | null, selection: HarnessKind 
     login: true,
     ring: true,
   });
+}
+
+/**
+ * The plan of the login the agent of a chat on machine `machineId` (a new chat there when `threadId` is null) runs on, as
+ * the machine's Host reports it with its logins (shared/host/logins.mjs `usage`, read again on each status). No plan with
+ * no machine, for an agent there that runs on a key or an organization's access, a key login or one that is signed out,
+ * and for an agent other than Claude Code and Codex (the basic agents' own plans are not reported by a Host).
+ */
+export function useMachinePlan(threadId: string | null, machineId: string | null): ComposerPlan {
+  const { machines } = useHostMachines();
+  const draft = useHostAgentChoice();
+  // a chat the Host moved to another agent: the one it said, else the one the chat's id names (as its model picker reads it)
+  const chatAgent = useStore((s) =>
+    machineId && threadId
+      ? machineChatAgent({
+          hostAgent: s.chatConfig[threadId]?.hostAgent,
+          ownBasic: chatBasicHarness(threadId, s),
+          harness: s.segments?.[threadId]?.length ? firstTierOf(currentFamily(s.segments[threadId], threadId)) : null,
+        })
+      : null,
+  );
+  const agentId = !machineId ? null : threadId ? chatAgent : (draft?.choice?.harness ?? draft?.want ?? null);
+  const machine = machineId ? machines.find((m) => m.id === machineId) : undefined;
+  const agent = machine?.agents.find((a) => a.id === agentId);
+  const login = agent && agent.using !== 'key' && agent.using !== 'org' ? activeLogin(agent) : null;
+  const owner = identityKey('machine', machineId, agentId, login?.id ?? null);
+  const harness = agentId === 'claude' || agentId === 'codex' ? agentId : null;
+  if (!machine || !harness || !login || login.billing === 'apiKey' || login.state !== 'ok') return { plan: null, owner };
+  const windows = login.usage ?? [];
+  // the CLI's own record (of its own login only) names the login where the Host only calls it the machine's
+  const record = login.id === 'default' ? agent?.loginAccount : undefined;
+  const name = login.label.includes('@') ? login.label : (record?.email ?? record?.name ?? null);
+  return {
+    plan: {
+      harness,
+      label: HARNESS_LABEL[harness],
+      windows,
+      identity: [name, record?.plan, `on ${machine.name}`].filter(Boolean).join(' · '),
+      note: windows.length ? null : { text: `Usage not reported by ${machine.name}.`, tone: 'ok' },
+      at: null,
+      login: true,
+      ring: true,
+      machine: machine.name,
+    },
+    owner,
+  };
 }

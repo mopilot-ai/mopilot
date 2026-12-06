@@ -467,6 +467,35 @@ class ControllerSends extends ControllerQueue {
   }
 
   /**
+   * A chat's background work when its harness lists it (a native opencode server's running shells and child sessions),
+   * or null. The count is kept on the chat so a window that opens later polls for the tasks.
+   * @this {ChatController}
+   * @param {string} key
+   */
+  async acpTasks(key) {
+    const chatId = this.chatOf(key);
+    if (!chatId || !this.state.has(chatId) || !this.isCurrentSource(chatId, { kind: 'acp', key })) return null;
+    const pending = this.acp?.backgroundTasks?.(key);
+    if (!pending) return null;
+    const tasks = await pending.catch((error) => (noteIgnored("read a chat's background tasks", error), null));
+    if (!tasks) return null;
+    const shells = tasks.shells.length;
+    const agents = tasks.agents.length;
+    this.state.patch(chatId, { backgroundWork: shells + agents ? { source: { kind: 'acp', key }, shells, agents } : null });
+    return tasks;
+  }
+
+  /**
+   * Stop one of that chat's background tasks; false when its harness has no such list or the server refuses.
+   * @this {ChatController}
+   */
+  async acpStopTask(key, kind, id) {
+    const stopping = this.acp?.stopBackgroundTask?.(key, kind, id);
+    if (!stopping) return false;
+    return (await stopping.catch((error) => (noteIgnored('stop a background task', error), false))) === true;
+  }
+
+  /**
    * Whether `turnId` (main's id for the turn a Stop button showed, as the window last heard it) is the chat's running
    * turn: its id, or the token it started under before the harness named it. No id: whatever runs. @this {ChatController}
    * @param {string} chatId

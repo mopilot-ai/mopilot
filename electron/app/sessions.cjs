@@ -324,7 +324,7 @@ function createChatSessions({
       emit: claudeEmit,
       setGoal: writeGoal,
       ...saved,
-      limitHit: (chatId) => controller.onLimit(chatId),
+      limitHit: (chatId, info) => controller.onLimit(chatId, info),
       notifyLimit: (chatId, reason) =>
         live.notifier?.notify('goal', chatId, {
           title: 'Claude Code',
@@ -433,7 +433,7 @@ function createChatSessions({
       parents: live.codexTools?.parents,
       // a crash and Stop abort the chat's running tool calls; every end lets go once
       ...turnEnds.hooks,
-      beforeDispatch: chatFolderGuard({ chatProject: (chatId) => chatProject(chatId), state: readState, chats: () => live.chats }),
+      beforeDispatch: chatFolderGuard({ chatProject: (id) => chatProject(id), state: readState, chats: () => live.chats, live }),
       notify: (kind, chatId, opts) => live.notifier?.notify(kind, chatId, remoteNotice(live.remoteOwners, chatId, opts, kind)),
       retract: (chatId) => live.notifier?.retract(chatId),
       chatTitle: (chatId) => codex?.chatName(chatId) || null,

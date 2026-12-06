@@ -10,10 +10,6 @@ export const rememberPick = (pairId: string | null, host: string, pick: StartPic
 /** An account leaving the phone takes its picks with it. */
 export const forgetPicks = () => kept.clear();
 
-/** The remembered agent when the computer lists it ready now, else null (the screen keeps its own rule). */
-export const rememberedHarness = (pick: StartPick | null, harnesses: readonly { id: string; unavailable?: boolean }[]) =>
-  pick && harnesses.some((h) => h.id === pick.harness && !h.unavailable) ? pick.harness : null;
-
 /**
  * The remembered model and effort for `harness` when its options still list that model, else null: the effort only while
  * the model offers it, else the effort the options already chose for that model, else the model's own default.

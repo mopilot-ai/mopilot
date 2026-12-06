@@ -134,7 +134,7 @@ test('an agent nobody asks for stays out, a signed-out one keeps its Sign in row
   }
 });
 
-test('the agents added on This Mac are listed on the machine too: a missing one reads Not installed with its fix, an installed one keeps its own row', async () => {
+test('an agent added on This Mac that the machine lacks is not listed there; an installed one keeps its own row', async () => {
   reset([
     { id: 'opencode', label: 'opencode', state: 'missing', reason: '' },
     { id: 'gemini', label: 'Gemini', state: 'signin', reason: 'Sign in on Box' },
@@ -146,36 +146,22 @@ test('the agents added on This Mac are listed on the machine too: a missing one 
       { id: 'opencode', label: 'opencode', state: 'admitted' },
       { id: 'antigravity', label: 'Antigravity', state: 'admitted' },
       { id: 'gemini', label: 'Gemini', state: 'admitted' },
-      { id: 'fake', label: 'fake', state: 'admitted' },
-      { id: 'kimi', label: 'Kimi', state: 'missing' },
     ],
   };
   const m = await openList(null);
   try {
     assert.deepEqual(
       titles().map((t) => t.replace(/\s+/g, ' ')),
-      ['Claude Code', 'Gemini', 'opencode', 'Antigravity'],
+      ['Claude Code', 'Gemini'],
     );
-    for (const label of ['opencode', 'Antigravity']) {
-      const row = rowOf(label)!;
-      assert.equal($('.hp-badge', row)!.textContent, 'Not installed', label);
-      assert.match($('.menu-desc', row)!.textContent!, new RegExp(`^Install ${label} on Box\\.$`));
-    }
     assert.ok(
       $$('.hp-mini', rowOf('Gemini')!).some((b) => b.textContent === 'Sign in'),
       'a reported agent is listed once, as reported',
     );
-    assert.equal(rowOf('Kimi'), undefined, 'an agent not added on This Mac stays out');
-  } finally {
-    await m.unmount();
-  }
-  // a machine that has not reported yet invents none of them
-  machines[0].agents = [];
-  const waiting = await openList(null);
-  try {
+    assert.equal(rowOf('opencode'), undefined, 'a missing agent added on This Mac is installed from Settings, not this menu');
     assert.equal(rowOf('Antigravity'), undefined);
   } finally {
-    await waiting.unmount();
+    await m.unmount();
   }
 });
 

@@ -114,7 +114,8 @@ function controlFailed(s: Step): boolean {
   // a step Stop cut off reads "Interrupted", not as a failure
   if ((s.item as { cutOff?: boolean }).cutOff === true) return false;
   const status = (s.item as WithStatus).status;
-  return status === 'failed' || status === 'declined' || !!stepControl(s)?.problem;
+  const control = stepControl(s);
+  return status === 'failed' || status === 'declined' || !!(control?.problem || control?.failure);
 }
 
 /**

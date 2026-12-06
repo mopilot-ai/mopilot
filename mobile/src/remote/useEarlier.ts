@@ -5,18 +5,12 @@ import { type Owned, explain, str } from './client';
 import { usePagesHeld } from './usePagesHeld';
 import { useGestureQueue } from './useGestureQueue';
 import { AppState } from 'react-native';
-import { AHEAD_PAGE, earlierRow, keptAbove, newRows, oldestId, readEarlier } from './earlier';
+import { AHEAD_PAGE, earlierRow, keptAbove, newRows, oldestId, readEarlier, snapshotRows } from './earlier';
+import { earlierScroll, type Scrolled } from './earlierScroll';
 import type { PageCache, PageSnapshot } from './pageCache';
 
-/** A scroll within this many points of the top, under a finger, asks for the page before. */
-export const NEAR_TOP = 120;
-/** A scroll within this many screens of the top (and at least AHEAD_MIN points) asks for the page before with no finger needed, so the rows are there before the reader arrives. */
-export const AHEAD_SCREENS = 3;
-export const AHEAD_MIN = 1500;
-/** Pages asked for one after another with no finger on the list: past this, a list that does not hold the reader's place would run down to the start of the chat (#4734), so a finger must ask. */
-export const MAX_CHAIN = 4;
-/** After a page lands, scroll reports made before the screen drew it (an offset from before the page) ask for nothing for this long (ms). */
-export const SETTLE_MS = 300;
+export { NEAR_TOP, AHEAD_SCREENS, AHEAD_MIN, MAX_CHAIN, SETTLE_MS } from './earlierScroll';
+
 /**
  * The rows filled above the snapshot in the background: a page of BACKFILL_PAGE every `gap` ms, at most `rows` rows and `bytes` of their text
  * held. The fill is silent (it shows no row and no error) and polite: it waits while a turn streams, while the app is not in front, while a
@@ -31,8 +25,6 @@ const STREAMING = new Set(['running', 'inProgress']);
 const inBackground = () => AppState.currentState === 'background' || AppState.currentState === 'inactive';
 /** What a page that adds nothing, though the computer says the chat goes back further, shows. */
 const NO_PROGRESS = 'Earlier messages did not load. Try again.';
-const snapshotRows = (thread: Thread) => (thread.shape === 'rows' ? thread.items : thread.history);
-type Scrolled = { nativeEvent?: { contentOffset?: { y?: number }; layoutMeasurement?: { height?: number } } };
 /** Rows already on the phone that are not mounted yet: how many, and the way to mount a page of them; `holds` false: the list cannot keep the reader's place while rows join above (a sent message is pinned), so none are added. */
 type Local = { hidden: number; reveal: () => void; holds?: boolean; opening?: () => boolean };
 
@@ -121,7 +113,6 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       // the cursor moves on when the page ARRIVES, not when it joins: a new drag at the top before the finger lifted asks for the page after this one, never this one again
       oldest.current = str(arrived[0]?.id) ?? oldest.current;
       bytes.current += arrived.reduce((n, r) => n + JSON.stringify(r).length, 0);
-      ended.current = !page.more;
       // a page that says there is more but adds nothing would be asked for again as it is: a failure to retry, not the end of the chat
       if (page.more && arrived.length === 0) throw new Error(NO_PROGRESS);
       fails.current = 0;
@@ -132,6 +123,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
         if (mine !== era.current) return;
         const shown = new Set([...held.current, ...snapshotRows(thread)].map((r) => str(r.id)).filter((id): id is string => !!id));
         commit([...newRows(page.rows, shown), ...held.current]);
+        ended.current = !page.more;
         setMore(page.more);
         setOmitted(page.omitted);
         if (askedWhileWaiting) setBusy(false);
@@ -165,16 +157,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   const scrolled = (thread: Thread, event: Scrolled, local?: Local) => {
     // rows joining above would move the reader: none are added while the list cannot hold the place
     if (local?.holds === false || local?.opening?.()) return;
-    const y = event.nativeEvent?.contentOffset?.y ?? Infinity;
-    const view = event.nativeEvent?.layoutMeasurement?.height ?? 0;
-    const atTop = armed.current && y <= NEAR_TOP;
-    // the list's size is known, the reader is within a few screens of the top, the chain is short and no page has just landed
-    const ahead =
-      !atTop &&
-      view > 0 &&
-      y <= Math.max(AHEAD_MIN, view * AHEAD_SCREENS) &&
-      chain.current < MAX_CHAIN &&
-      Date.now() - landed.current > SETTLE_MS;
+    const { atTop, ahead } = earlierScroll(event, armed.current, chain.current, Date.now() - landed.current);
     if (!atTop && !ahead) return;
     // rows the phone holds but has not mounted come first; the computer is asked once they are all shown
     if (local?.hidden) {
@@ -430,14 +413,22 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       seed.current = null;
       if (!previous && saved && settle(saved, next)) return;
       // the rows above the new snapshot: those paged back and those of the old snapshot it no longer reaches (the computer caps a read at 200 blocks)
-      const kept = previous?.shape === 'rows' ? keptAbove([...held.current, ...previous.items], next) : null;
+      const savedBefore = previous ? snapshotRows(previous) : [];
+      const kept = savedBefore.length && previous?.epoch === next.epoch ? keptAbove([...held.current, ...savedBefore], next) : null;
       if (!kept) return reset();
+      // A page in flight (including one queued behind a touch) belonged to the previous snapshot, even if their first rows match.
+      era.current++;
+      running.current = false;
+      wanted.current = false;
+      queue.clear();
+      setBusy(false);
+      base.current = oldestId(next);
       oldest.current = str(kept[0]?.id);
       bytes.current = kept.reduce((n, r) => n + JSON.stringify(r).length, 0);
       // a prefix of the same rows with the same length is the same rows: nothing to redraw
       if (kept.length !== held.current.length) commit(kept);
     },
-    [reset, commit, settle],
+    [reset, commit, settle, queue.clear],
   );
   return {
     rows,

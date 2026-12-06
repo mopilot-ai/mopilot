@@ -65,7 +65,7 @@ const HARNESS = {
   },
 } as const;
 
-function world(usageIdentity?: any) {
+function world(usageIdentity?: any, o: { prefs?: any; host?: any } = {}) {
   const calls: any[] = [];
   const holder: { panel?: any } = {};
   const state = new SessionStore({ publish: (p: any) => holder.panel?.service.onSessionPatch(p) });
@@ -101,7 +101,7 @@ function world(usageIdentity?: any) {
     sources: {},
     projectsFile: projectsFileOf(scratch),
     home: scratch,
-    prefs: () => ({ projectlessFolder: path.join(scratch, 'chats') }),
+    prefs: () => ({ projectlessFolder: path.join(scratch, 'chats'), ...o.prefs }),
     usable: async () => true,
     starter: {
       prefs: () => ({}),
@@ -114,7 +114,7 @@ function world(usageIdentity?: any) {
     send: async (chatId: string, item: any) => (calls.push(['send', chatId, item.text]), { action: 'started', id: 'x' }),
     open: () => undefined,
     now: () => new Date('2026-10-26T10:00:00Z'),
-    remote: { momoAllowed: () => false, version: '9.9' },
+    remote: { momoAllowed: () => false, version: '9.9', ...(o.host ? { host: () => o.host } : {}) },
   });
   holder.panel = panel;
   const link = createMemoryLink();
@@ -292,6 +292,21 @@ test('phone usage reaches the production operation factory and preserves surface
     ['claude', 'work', 'now'],
     ['codex', 'work', 'now'],
   ]);
+});
+
+test("harnesses.list says where the Mac's prefs start a new chat, each machine's last agent only for an account with Host", async () => {
+  const prefs = {
+    defaultHarness: 'claude',
+    lastHarness: 'acp:kimi',
+    newChatStart: 'default',
+    hostPicks: { box: { agent: 'codex', model: 'm' } },
+  };
+  const plain = await world(undefined, { prefs }).ask('harnesses.list');
+  assert.deepEqual(plain.result.start, { saved: 'claude', last: 'acp:kimi', followLast: false, machines: {} });
+  const host = await world(undefined, { prefs, host: { allowed: () => true } }).ask('harnesses.list');
+  assert.deepEqual(host.result.start, { saved: 'claude', last: 'acp:kimi', followLast: false, machines: { box: 'codex' } });
+  // prefs with no saved default name Codex, and follow the last used
+  assert.deepEqual((await world().ask('harnesses.list')).result.start, { saved: 'codex', last: null, followLast: true, machines: {} });
 });
 
 test('harnesses.list with states names every agent with its state and whether a chat can move to it; without states the list is as before', async () => {

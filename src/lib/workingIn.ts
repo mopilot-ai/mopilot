@@ -17,6 +17,8 @@ export interface WorkingApp {
   shot: string | null;
   /** computer use refused the app (MoPilot itself, a blocked app): its name, "Refused", no live view */
   refused?: boolean;
+  /** The latest step failed, but the app itself may still be used. */
+  failed?: boolean;
 }
 
 export interface WorkingIn {
@@ -28,7 +30,16 @@ export interface WorkingIn {
 
 export type WorkingEvent =
   | { type: 'start'; turnId: string }
-  | { type: 'step'; turnId: string; app: string; path: WorkingPath; step: string; shot?: string | null; refused?: boolean }
+  | {
+      type: 'step';
+      turnId: string;
+      app: string;
+      path: WorkingPath;
+      step: string;
+      shot?: string | null;
+      refused?: boolean;
+      failed?: boolean;
+    }
   | { type: 'end'; turnId: string; outcome: Exclude<WorkingStatus, 'working'> };
 
 /**
@@ -49,6 +60,7 @@ export function reduceWorkingIn(s: WorkingIn | null, e: WorkingEvent): WorkingIn
     step: e.step,
     shot: e.shot ?? prev?.shot ?? null,
     ...(e.refused ? { refused: true } : {}),
+    ...(e.failed ? { failed: true } : {}),
   };
   return { ...s, apps: [next, ...s.apps.filter((a) => a !== prev)] };
 }
@@ -91,7 +103,15 @@ export function workingEvents(turn: TurnLike, prior?: NarrationContext, refused:
       continue;
     }
     const running = (item as { status?: unknown }).status === 'inProgress' && turn.status === 'inProgress';
-    out.push({ type: 'step', turnId: turn.id, app, path, step: running ? s.doing : s.done, shot: controlThumbnail(item) });
+    out.push({
+      type: 'step',
+      turnId: turn.id,
+      app,
+      path,
+      step: running ? s.doing : s.done,
+      shot: controlThumbnail(item),
+      ...(s.failure ? { failed: true } : {}),
+    });
   }
   if (turn.status !== 'inProgress') out.push({ type: 'end', turnId: turn.id, outcome: OUTCOME[turn.status] });
   return out;

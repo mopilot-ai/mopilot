@@ -144,6 +144,28 @@ test('MoPilot path: the background strip’s live thumbnail and bundle id win; s
   assert.ok(v.$('.working-in-badge.failed'));
 });
 
+test('a refused Retry click is not a green success even when the turn completes', async () => {
+  const shot = sage('desktop_app_screenshot', { app: 'iPhone Mirroring' });
+  const click = sage('desktop_left_click', { coordinate: [277, 200] });
+  showTurn('inProgress', [shot, { ...click, status: 'inProgress' }]);
+  const v = await render(h(WorkingInStack, { threadId: T }));
+  assert.equal(v.$('.working-in-step-text')!.textContent, 'Clicking on the screen');
+
+  const reason = 'That point is on MoPilot, which MoPilot never controls';
+  const record = JSON.stringify({ action: 'left_click', effect: 'refused', route: 'global', reason });
+  const refused = { ...click, result: { isError: true, content: [{ type: 'text', text: `${reason}\n${record}` }] } };
+  await settle(() => showTurn('completed', [shot, refused]));
+  assert.equal(v.$('.working-in-stack')!.dataset.status, 'done', 'the turn ended normally');
+  assert.equal(v.$('.working-in-card')!.dataset.status, 'failed', 'the particular action did not');
+  assert.equal(v.$('.working-in-step-text')!.textContent, 'Action refused');
+  assert.equal(v.$('.working-in-badge.ok'), null);
+  assert.ok(v.$('.working-in-front'), 'the targeted app is not itself forbidden');
+
+  await settle(() => showTurn('completed', [shot, refused, click]));
+  assert.equal(v.$('.working-in-card')!.dataset.status, 'done');
+  assert.equal(v.$('.working-in-step-text')!.textContent, 'Clicked on the screen');
+});
+
 test('no picture: the step’s screenshot, else a window glyph with the app icon beside its name; failures leave what was shown', async () => {
   const shot = { type: 'image', data: 'U0hPVA==', mimeType: 'image/jpeg' };
   thumbAnswer = { thumbnail: null, bundleId: null };

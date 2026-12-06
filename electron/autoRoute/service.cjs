@@ -4,6 +4,8 @@
 // through the ordinary pending switch. Whatever fails leaves the chat's own (Default) selection to run the turn. On an
 // ACP agent, whose settings outlive the turn, the chat's next message sets its own model and effort back (acpRestore.cjs).
 const { autoModeOf, costTierOf, COST_WEIGHT, effortFor, tierModels } = require('../../shared/autoRoute.mjs');
+const { turnIdentity } = require('../../shared/chatNotes.mjs');
+const { isJsonRecord } = require('../../shared/jsonRecord.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { saveMeta } = require('../../shared/metaSave.mjs');
 const { settleTier } = require('./sticky.cjs');
@@ -24,6 +26,8 @@ const ROUTE_HISTORY = 5;
 const KEEP_CHARS = 8000;
 /** How many chats Auto remembers; the least recently routed is forgotten first. */
 const MEMORY_CHATS = 200;
+/** How many routed turns a chat keeps in its saved meta `autoRoutes`; the oldest goes past this. */
+const AUTO_ROUTES_KEPT = 200;
 
 const clip = (/** @type {string} */ s) => (s.length > KEEP_CHARS ? s.slice(0, KEEP_CHARS) : s);
 const errorText = (/** @type {any} */ e) => String(e?.message ?? e);
@@ -32,7 +36,7 @@ const errorText = (/** @type {any} */ e) => String(e?.message ?? e);
  * @param {object} o
  * @param {any} o.controller the ChatController: state, ref
  * @param {any} o.chats the ChatsStore: records, patchMeta
- * @param {{ catalogOf(id: string, kind?: string): Promise<{ id: string, efforts: string[], resolved?: string }[]>,
+ * @param {{ catalogOf(id: string, kind?: string): Promise<{ id: string, label?: string, efforts: string[], resolved?: string }[]>,
  *   switchHarness(id: string, o: { harness: string }): Promise<unknown>,
  *   settingsOf(id: string): { model?: string | null, effort?: string | null } | null }} o.settings
  * @param {() => Promise<{ route(input: any): Promise<any> } | null>} o.router the loaded router, or null where it can't run
@@ -74,16 +78,60 @@ function createAutoRoute({
   const mem = (/** @type {string} */ id) => {
     let m = memory.get(id);
     if (m) memory.delete(id);
-    else m = { users: [], answer: '', usage: {}, routeHistory: [], applied: null, down: null, failed: false, failures: 0, started: null };
+    else
+      m = {
+        users: [],
+        answer: '',
+        usage: {},
+        routeHistory: [],
+        applied: null,
+        down: null,
+        failed: false,
+        failures: 0,
+        started: null,
+        pendingTurn: null,
+      };
     memory.set(id, m);
     if (memory.size > MEMORY_CHATS) memory.delete(/** @type {string} */ (memory.keys().next().value));
     return m;
   };
   const show = (/** @type {string} */ id, /** @type {any} */ decision) => {
     try {
-      controller.state.patch(id, { autoRoute: { ...decision, at: now() } });
+      controller.state.patch(id, { autoRoute: { ...decision, at: decision.at ?? now() } });
     } catch (error) {
       noteIgnored('show the Auto decision', error);
+    }
+  };
+  /** Persist what Auto picked (or fell back to) for a started turn, keyed by its stable turn identity. */
+  const recordTurnRoute = (/** @type {string} */ chatId, /** @type {string} */ turnId, /** @type {any} */ decision) => {
+    try {
+      const key = turnIdentity(turnId);
+      const prev = chats.records.get(chatId)?.meta?.autoRoutes;
+      const kept = /** @type {[string, { at: number }][]} */ (
+        Object.entries(isJsonRecord(prev) ? prev : {}).filter(([k, v]) => k !== key && isJsonRecord(v) && typeof v.at === 'number')
+      )
+        .sort(([, a], [, b]) => a.at - b.at)
+        .slice(-(AUTO_ROUTES_KEPT - 1));
+      const next = Object.fromEntries([...kept, [key, decision]]);
+      if (saveMeta(chats, chatId, { autoRoutes: next })) changed(chatId);
+    } catch (error) {
+      noteIgnored('save the Auto route for a turn', error);
+    }
+  };
+  /** The chat's own configured model and effort, read on fallback so the turn footer still says what ran when known. */
+  const readOwn = (/** @type {string} */ chatId, /** @type {readonly { id: string, label?: string }[]} */ catalog) => {
+    try {
+      const own = settings.settingsOf?.(chatId);
+      const model = typeof own?.model === 'string' && own.model ? own.model : null;
+      const modelLabel = model ? (catalog.find((x) => x.id === model)?.label ?? null) : null;
+      const effort = typeof own?.effort === 'string' && own.effort ? own.effort : null;
+      return {
+        ...(model ? { model, ...(modelLabel ? { modelLabel } : {}) } : {}),
+        ...(effort ? { effort } : {}),
+      };
+    } catch (error) {
+      noteIgnored('read the chat selection for an Auto fallback', error);
+      return {};
     }
   };
   const routable = (/** @type {any} */ item) => !!item?.opts && !item.opts.compact && !item.opts.goalRestart;
@@ -140,7 +188,7 @@ function createAutoRoute({
     const harness = controller.ref(chatId).kind;
     const family = parseKind(harness)?.family ?? harness;
     const explicit = { model: item.opts.model, effort: item.opts.effort };
-    const pick = await route(chatId, item, family, retry);
+    const pick = await route(chatId, item, harness, family, retry);
     // on an agent, what an earlier Auto turn left goes back with this message, and this pick is written down
     if (family !== 'acp') return;
     const restore = acp.prepare(chatId, { pick, explicit });
@@ -151,23 +199,31 @@ function createAutoRoute({
    * This turn's model and effort, set on the message; undefined where the turn runs on the chat's own selection.
    * @param {string} chatId
    * @param {any} item
+   * @param {string} harness
    * @param {string} family
    * @param {boolean} retry
    * @returns {Promise<{ model: string, effort: string | null } | undefined>}
    */
-  async function route(chatId, item, family, retry) {
+  async function route(chatId, item, harness, family, retry) {
     const mode = modeOf(chatId, item);
     // a model or effort someone chose (a scheduled task, a Host send) wins
-    if (!mode || item.opts.model || item.opts.effort) return;
+    if (!mode || item.opts.model || item.opts.effort) {
+      const existing = memory.get(chatId);
+      if (existing?.pendingTurn && !existing.pendingTurn.started) existing.pendingTurn = null;
+      return;
+    }
     const m = mem(chatId);
     // the retry is routed as the same turn, not as one more request after it
     if (retry && m.before?.item === item.id) Object.assign(m, m.before.state);
     const text = String(item.text ?? '').trim();
+    /** @type {{ id: string, label?: string, efforts: string[], resolved?: string }[]} */
+    let catalog = [];
     const fallback = (/** @type {string} */ reason) => {
-      show(chatId, { mode, fallback: true, reason });
+      const record = { mode, harness, ...readOwn(chatId, catalog), fallback: true, reason, at: now() };
+      m.pendingTurn = { itemId: item.id, route: record, started: false };
+      show(chatId, record);
       return undefined;
     };
-    let catalog = [];
     try {
       catalog = await settings.catalogOf(chatId);
     } catch (error) {
@@ -185,7 +241,8 @@ function createAutoRoute({
     const settled = settleTier(m.applied ? { tier: m.applied.tier, down: m.down } : null, decision.tier, { failed: m.failed });
     const model = table[/** @type {'C0'} */ (settled.tier)];
     // the ladder only holds models the catalog lists
-    const effort = effortFor(decision.thinking, /** @type {{ efforts: string[] }} */ (catalog.find((x) => x.id === model)).efforts);
+    const chosen = /** @type {{ id: string, label?: string, efforts: string[] }} */ (catalog.find((x) => x.id === model));
+    const effort = effortFor(decision.thinking, chosen.efforts);
     item.opts.model = model;
     if (effort) item.opts.effort = effort;
     item.opts.autoRoute = { tier: settled.tier, routerTier: decision.tier, thinking: decision.thinking, intent: decision.intent };
@@ -202,8 +259,43 @@ function createAutoRoute({
     m.failed = false;
     m.started = now();
     const held = settled.held ? ` Stays on ${settled.tier} until a cheaper tier is asked for again.` : '';
-    show(chatId, { mode, model, effort, tier: settled.tier, intent: decision.intent, reason: `${decision.reason ?? ''}${held}`.trim() });
+    const record = {
+      mode,
+      harness,
+      model,
+      ...(chosen.label ? { modelLabel: chosen.label } : {}),
+      effort,
+      tier: settled.tier,
+      intent: decision.intent,
+      reason: `${decision.reason ?? ''}${held}`.trim(),
+      at: m.started,
+    };
+    m.pendingTurn = { itemId: item.id, route: record, started: false };
+    show(chatId, record);
     return { model, effort };
+  }
+
+  /**
+   * ChatController onDispatchResult: save the routed turn's decision under its native turn id once the harness accepts it;
+   * a turn named later (Codex's goal start) waits until finished() brings its final turn id.
+   * @param {{ chatId: string, kind?: string, item?: any, result?: { started?: boolean, turnId?: string | null } }} delivery
+   */
+  function dispatched({ chatId, kind, item, result }) {
+    if (kind !== 'turn') return;
+    const m = memory.get(chatId);
+    if (!m?.pendingTurn || m.pendingTurn.itemId !== item?.id) return;
+    if (!result?.started) {
+      m.pendingTurn = null;
+      return;
+    }
+    const turnId = typeof result.turnId === 'string' && result.turnId && !result.turnId.startsWith('pending-') ? result.turnId : null;
+    if (turnId) {
+      const { route: saved } = m.pendingTurn;
+      m.pendingTurn = null;
+      recordTurnRoute(chatId, turnId, saved);
+    } else {
+      m.pendingTurn.started = true;
+    }
   }
 
   /**
@@ -215,6 +307,11 @@ function createAutoRoute({
     const taken = !String(turnId ?? '').startsWith('pending-');
     acp.afterTurn(chatId, taken);
     const m = memory.get(chatId);
+    if (m?.pendingTurn) {
+      const pending = m.pendingTurn;
+      m.pendingTurn = null;
+      if (taken && pending.started && typeof turnId === 'string' && turnId) recordTurnRoute(chatId, turnId, pending.route);
+    }
     if (!m?.started || !taken) return;
     m.answer = clip(String(text ?? ''));
     m.usage = { duration_ms: Math.max(0, now() - m.started) };
@@ -307,7 +404,7 @@ function createAutoRoute({
     show(chatId, { mode: 'global', harness: verdict.target ?? current, reason: verdict.reason });
   }
 
-  return { beforeDispatch, beforeStart, finished, forget: (/** @type {string} */ id) => memory.delete(id) };
+  return { beforeDispatch, dispatched, beforeStart, finished, forget: (/** @type {string} */ id) => memory.delete(id) };
 }
 
-module.exports = { createAutoRoute, ROUTE_TIMEOUT_MS, GLOBAL_TIMEOUT_MS, MEMORY_CHATS };
+module.exports = { createAutoRoute, ROUTE_TIMEOUT_MS, GLOBAL_TIMEOUT_MS, MEMORY_CHATS, AUTO_ROUTES_KEPT };

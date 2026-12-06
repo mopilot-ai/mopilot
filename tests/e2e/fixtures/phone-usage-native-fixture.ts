@@ -1,7 +1,7 @@
 // Deterministic Mac boundary for the native Settings usage journey, exercised by the production client decoders.
 
-const snapshot = {
-  phase: 'online',
+let snapshot = {
+  phase: 'error',
   generation: 1,
   user: { id: 'isolated-usage', name: 'Native' },
   pairs: [{ pairId: 'pair', macId: 'mac', name: 'Fake computer' }],
@@ -11,9 +11,10 @@ const snapshot = {
   pairCleanup: false,
   presence: { mac: { online: true } },
   reconnect: null,
-  error: null,
+  error: "Can't reach MoPilot. Check your connection and try again." as string | null,
   outbox: [],
 };
+const listeners = new Set<() => void>();
 const methods = ['usage.get', 'chat.follow', 'chat.unfollow', 'harnesses.list', 'projects.list', 'options.get'];
 const FAR = 4102444800; // 2100-01-01 UTC: a reset that never lapses during the run
 const window = (label: string, usedPercent: number, extra: object = {}) => ({
@@ -27,11 +28,15 @@ const window = (label: string, usedPercent: number, extra: object = {}) => ({
 });
 export const runtime: any = {
   snapshot: () => snapshot,
-  subscribe: () => () => {},
+  subscribe: (listener: () => void) => (listeners.add(listener), () => listeners.delete(listener)),
   onEvent: () => () => {},
   features: async () => ['phone'],
   start: async () => {},
-  connect: async () => {},
+  connect: async (pairId: string) => {
+    if (pairId !== 'pair') throw new Error('Unexpected retry target');
+    snapshot = { ...snapshot, phase: 'online', generation: snapshot.generation + 1, error: null };
+    for (const listener of listeners) listener();
+  },
   send: () => {},
   request: async (method: string, p: any) => {
     if (method === 'chats.recent') return { chats: [] };

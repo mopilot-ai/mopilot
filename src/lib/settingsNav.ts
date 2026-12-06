@@ -57,6 +57,11 @@ export const ROWS_MAX_GROWTH = 10;
  */
 export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[] = [
   {
+    pr: 6270,
+    rows: 1,
+    why: 'Settings › General › Auto prefers your subscription: the switch that lets Auto chats run on a signed-in Claude subscription rather than an API key, MoPilot credits or a cloud account; a billing choice no existing row covers',
+  },
+  {
     pr: 6175,
     rows: 2,
     why: 'Settings › General › Fallback order and its first place: the switch and the order of agents or logins a failing chat goes through, shown only while shared.fallback.chain is on (docs/acp-chat-switching.md)',

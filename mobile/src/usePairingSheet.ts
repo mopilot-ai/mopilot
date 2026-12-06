@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MobileSnapshot } from './contracts';
 
-export function usePairingSheet(state: MobileSnapshot, canOffer = true, onPaired?: () => void) {
+export function usePairingSheet(state: MobileSnapshot, canOffer = true, onPaired?: () => void, hasDirectHost = false) {
   const [open, setOpen] = useState(false);
   const signedIn = !!state.user;
   const computers = state.pairs.length;
@@ -21,14 +21,14 @@ export function usePairingSheet(state: MobileSnapshot, canOffer = true, onPaired
     if (added) pairing.current = false;
   }, [state.pendingPair, state.pairingCommit, computers, open]);
   const offered = useRef(false);
-  const noComputer = signedIn && state.phase === 'ready' && !computers && !state.pendingPair && !state.pairingCommit;
+  const noComputer = signedIn && state.phase === 'ready' && !computers && !hasDirectHost && !state.pendingPair && !state.pairingCommit;
   useEffect(() => {
     if (!signedIn) offered.current = false;
-    else if (computers) offered.current = true;
+    else if (computers || hasDirectHost) offered.current = true;
     else if (noComputer && canOffer && !offered.current) {
       offered.current = true;
       setOpen(true);
     }
-  }, [signedIn, computers, noComputer, canOffer]);
+  }, [signedIn, computers, hasDirectHost, noComputer, canOffer]);
   return [open, setOpen] as const;
 }

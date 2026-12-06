@@ -202,12 +202,13 @@ export const SEEDS = [
     ago: 8 * 60_000,
     rows: [
       ['user', 'The checkout total is off by a cent when a discount applies. Can you look at src/price.ts?'],
-      ['step', 'Read src/price.ts'],
+      // a saved step says what it read or ran, as the Mac's rows do, so a tap on it has something to open
+      ['step', 'Read src/price.ts', { detail: 'Input (preview)\n"src/price.ts"' }],
       [
         'assistant',
         'The total multiplies before rounding, so a 10% discount on 3 × 9.99 drifts. I rounded once at the end and added a `discount` parameter.',
       ],
-      ['step', 'Edited src/price.ts'],
+      ['step', 'Edited src/price.ts', { detail: 'Result (preview)\nRounded once, after the discount.' }],
       ['assistant', 'Done. `git diff` shows the change; the test still passes.'],
     ],
   },

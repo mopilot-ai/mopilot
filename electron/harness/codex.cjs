@@ -1,12 +1,12 @@
 // The Codex adapter in main: CodexAdapter's state over its layer modules (codexConnection to codexTurns), and its exports. @host-portable: loads in the Host process without Electron (host/boundary.json).
 const { clock } = require('../platform/ports/clock.cjs');
 const { NativeCodexLifecycle, chatCleanupState } = require('../capabilities/contract/codexLifecycle.cjs');
-const { CodexIsolation } = require('./codexIsolation.cjs');
+const { CodexIsolation, ISOLATED_THREAD } = require('./codexIsolation.cjs');
 const { probeCodex } = require('./versions.cjs');
 const { provisionalTitle } = require('../../shared/title.mjs');
 const { withSelections } = require('../../shared/selections.mjs');
 const { AppServer } = require('./codexProcess.cjs');
-const { permissionParams, sandboxPolicyFor, buildInput, turnParams, chatPrefs } = require('./codexParams.cjs');
+const { permissionParams, sandboxPolicyFor, buildInput, turnParams, chatPrefs, developerItem } = require('./codexParams.cjs');
 const { RpcError, BACKOFF_MS } = require('./codexConnection.cjs');
 const { ThreadLocked, RELEASE_IDLE_MS } = require('./codexLeases.cjs');
 const { CODEX_API } = require('./codexApi.cjs');
@@ -14,7 +14,9 @@ const { CodexTurns, goalErrorMessage } = require('./codexTurns.cjs');
 const { CodexTurnCommands } = require('./codexTurnCommands.cjs');
 const { CodexBackgroundWork } = require('./codexBackgroundWork.cjs');
 const { CodexRemoteControl } = require('./codexRemoteControl.cjs');
+const { CodexPredictions } = require('./codexPromptSuggestion.cjs');
 const { identityKey } = require('../../shared/identityKey.mjs');
+const { PLAN_PROVIDER } = require('../identity/contract/codexProvider.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { unrecordedError } = require('./codexUnrecorded.cjs');
 const { userError } = require('../../shared/userError.mjs');
@@ -127,8 +129,10 @@ class CodexAdapter extends CodexTurns {
     this.realtime = new Set();
     /** The main app-server's Remote Control link to the user's devices (codexRemoteControl.cjs). */
     this.remoteControl = new CodexRemoteControl({ request: (method, params) => this.request(method, params), note: noteIgnored });
+    /** Codex's own composer predictions waiting for their thread/prediction/updated (codexPromptSuggestion.cjs). */
+    this.predictions = new CodexPredictions();
     /** What reads each server event before the adapter does (electron/session/voice.cjs ends a writer its server closed). */
-    this.serverObservers = new Set();
+    this.serverObservers = new Set([(evt) => evt.kind === 'message' || this.predictions.clear()]);
     /**
      * MoPilot's tools for each thread (capabilities/channels/codexConfig.cjs): sage-mcp added
      * to thread/start, fork and resume, its token rotated on each resume, and the thread's control path
@@ -216,6 +220,9 @@ class CodexAdapter extends CodexTurns {
       });
     /** the model provider a new thread gets (identity/contract/codexProvider.cjs): independent of the tools, so it also applies without sage-mcp */
     this.provider = o.provider ?? (() => o.providers?.current() ?? null);
+    /** a thread opening's provider: an Auto chat's runs on the main app-server's ChatGPT login (codexProvider.cjs planThread), else provider(); a chat kept apart from the coding side never does */
+    this.threadProvider = (method, params, helper) =>
+      !params?.[ISOLATED_THREAD] && o.providers?.planThread?.(method, params, helper) ? PLAN_PROVIDER : this.provider();
     /** a key still being stored for that provider: a thread opened meanwhile waits for it (codexConnection call) */
     this.providerPending = () => o.providers?.pending() ?? null;
     /** every added key's provider definition, so a thread that ran on a key resumes on it (#2213) */
@@ -314,6 +321,14 @@ class CodexAdapter extends CodexTurns {
     this.server.stderrListeners?.add((text) => this.remoteControl.onStderr(text));
     // its answers' hooks run before main's intercept chain reads the answer (a switch claims the thread it started)
     this.server.ahead?.add((msg) => this.answerHook(msg));
+  }
+
+  /**
+   * A note the thread's model reads and the user doesn't see, added to its history; a running turn reads it at its next
+   * request to the model.
+   */
+  noteModel(/** @type {string} */ threadId, /** @type {string} */ text) {
+    return this.request('thread/inject_items', { threadId, items: [developerItem(text)] });
   }
 
   /** The chats kept apart from the coding side (MoMo's), set by main once MoMo's services are made (app/momo.cjs). */

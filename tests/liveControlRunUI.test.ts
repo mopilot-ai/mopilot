@@ -40,8 +40,8 @@ for (const harness of ['codex', 'claude', 'acp:opencode']) {
     // the row says what the run did so far, in Claude Desktop's words; a failure counts until a later step gets past it
     const said = [
       'Clicked, captured screen in Calculator',
-      'Clicked 2 times (1 failed), captured screen in Calculator',
-      'Clicked 2 times, captured screen 2 times in Calculator',
+      'Clicked, captured screen, attempted an action (1 failed) in Calculator',
+      'Clicked, captured screen 2 times, attempted an action in Calculator',
     ];
     for (let n = 2; n <= steps.length; n++) {
       await settle(() => update(steps.slice(0, n)));
@@ -72,3 +72,22 @@ for (const ux of ['dots', 'shimmer'] as const) {
     assert.equal(v.$('.step-text'), null);
   });
 }
+
+test('a completed but refused desktop action is a failure in the transcript run and its row', async (t) => {
+  const click = call('desktop_left_click', { coordinate: [277, 200] });
+  const refused = {
+    ...click,
+    result: {
+      isError: true,
+      content: [{ type: 'text', text: 'That point is on MoPilot\n{"action":"left_click","effect":"refused","route":"global"}' }],
+    },
+  };
+  const items = [call('desktop_app_screenshot', { app: 'Notes' }), refused];
+  const v = await render(h(StepGroup, { items: items as any, cwd: '/w', active: false }));
+  t.after(() => v.unmount());
+  const summary = v.$('.step-row.summary')!;
+  assert.match(summary.textContent!, /action refused/i);
+  assert.doesNotMatch(summary.textContent!, /clicked/i);
+  await settle(() => summary.querySelector<HTMLElement>('.step-row-hit')!.click());
+  assert.equal(v.$('.step-list .step.failed .step-text')!.textContent, 'Action refused');
+});

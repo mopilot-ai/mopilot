@@ -57,7 +57,7 @@ export const MOMO_CHAT = 'momo';
 export const needsLine = (n: number) => `${n} need${n === 1 ? 's' : ''} you`;
 
 /** The card a tapped MoMo push named (null: the end of the chat) and the channel it waits in (null: Main), with a new id per tap so a second tap scrolls again. */
-export type MomoFocus = { card: string | null; channel?: string | null; tap: number };
+export type MomoFocus = { card: string | null; channel?: string | null; tap: number; direct?: import('../push/route').DirectMomoPush };
 
 export function Momo({
   runtime,

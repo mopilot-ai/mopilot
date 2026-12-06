@@ -85,6 +85,10 @@ class OpencodeAgent extends EventEmitter {
     this.feed = null;
     /** @type {Map<string, Session>} */
     this.sessions = new Map();
+    /** where the server runs: the fallback location for work it lists (a session's moved folder wins) */
+    this.cwd = o.cwd;
+    /** the folder each listed background shell belongs to, for stopping it (shell ids are location-scoped) */
+    this.shellDirs = new Map();
     /** @type {Promise<{ origin: string, authorization: string }> | null} */
     this.listening = null;
   }
@@ -172,6 +176,51 @@ class OpencodeAgent extends EventEmitter {
   api() {
     if (!this.client || this.exited) throw new Error(`${this.harness} is not running`);
     return this.client;
+  }
+
+  /**
+   * The chat's background work: the server's running shell commands in each session's folder, and its sub-agent
+   * (child) sessions still running. A server that is gone raises, and the host says nothing changed.
+   * @returns {Promise<{ shells: { id: string, command: string }[], agents: { id: string, title: string | null, depth: number }[] }>}
+   */
+  async backgroundTasks() {
+    const api = this.api();
+    /** @type {{ id: string, command: string }[]} */
+    const shells = [];
+    this.shellDirs.clear();
+    for (const directory of new Set([...this.sessions.values()].map((s) => s.cwd))) {
+      const answer = await api.call('shell.list', { directory });
+      const list = Array.isArray(answer) ? answer : Array.isArray(answer?.data) ? answer.data : [];
+      for (const shell of list) {
+        const id = typeof shell?.id === 'string' ? shell.id : null;
+        if (!id) continue;
+        this.shellDirs.set(id, directory);
+        shells.push({ id, command: typeof shell.command === 'string' ? shell.command : '' });
+      }
+    }
+    const agents = [...this.sessions.values()]
+      .flatMap((s) => [...s.children.values()])
+      .filter((c) => c.status === 'running')
+      .map((c) => ({ id: c.id, title: c.title ?? null, depth: c.depth }));
+    return { shells, agents };
+  }
+
+  /**
+   * Stop one piece of background work: a running shell is removed (its process terminated) or a sub-agent's session is
+   * interrupted. False for anything else, or when the server refuses.
+   * @param {'shell' | 'agent'} kind @param {string} id
+   */
+  async stopBackgroundTask(kind, id) {
+    const api = this.api();
+    if (kind === 'shell') {
+      await api.call('shell.remove', { path: { id }, directory: this.shellDirs.get(id) ?? this.cwd });
+      return true;
+    }
+    if (kind !== 'agent') return false;
+    const owner = [...this.sessions.values()].find((s) => s.children.has(id));
+    if (!owner) return false;
+    await api.call('session.interrupt', { path: { sessionID: id }, directory: owner.cwd, query: { resume: false } });
+    return true;
   }
 
   /** @returns {Session} */

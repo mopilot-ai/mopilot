@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { TEST_RELAY } from './support/phone/testRelay.ts';
 import { mock, test } from 'node:test';
 import { withRelay } from './support/phoneAuthFake.ts';
+import { deferred } from './support/async-scenarios.ts';
 const runtimeModulePath = '../mobile/src/runtime.ts';
 
 let returnToFront: ((awayMs: number) => void) | null = null;
 let probes = 0;
+let restoreDirect = async () => {};
+let retireDirect = async () => {};
 let restored: { user: { id: string } } | null = { user: { id: 'user' } };
 mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
 mock.module('../mobile/src/platform/lifecycle.ts', {
@@ -21,6 +24,7 @@ mock.module('../shared/remote/phoneVault.mjs', {
       getPending: async () => null,
       claimCleanup: async () => null,
       getLastPair: async () => null,
+      setLastPair: async () => undefined,
       getOutbox: async () => null,
       setOutbox: async () => undefined,
     }),
@@ -42,7 +46,17 @@ mock.module('../shared/remote/phonePairing.mjs', {
 });
 // the phone's own paths are checked in their own tests; here only that the runtime opens and asks them (#4604)
 mock.module('../mobile/src/remote/directHosts.ts', {
-  namedExports: { createDirectHosts: (options: any) => ({ options, probe: () => void probes++ }) },
+  namedExports: {
+    createDirectHosts: (options: any) => ({
+      options,
+      async restore() {
+        await restoreDirect();
+        this.probe();
+      },
+      afterSignOut: () => retireDirect(),
+      probe: () => void probes++,
+    }),
+  },
 });
 const { createMobileRuntime } = await import(runtimeModulePath);
 
@@ -69,6 +83,33 @@ test('the phone’s own paths exist once the vault is open, and not before', asy
   assert.equal(runtime.direct, null);
   await runtime.start();
   assert.ok(runtime.direct);
+});
+
+test('the signed-in snapshot waits for local Host records, and sign-out waits for the old connections to retire', async () => {
+  const reading = deferred<void>();
+  const read = deferred<void>();
+  const retiring = deferred<void>();
+  const retired = deferred<void>();
+  restoreDirect = () => (reading.resolve(), read.promise);
+  retireDirect = () => (retiring.resolve(), retired.promise);
+  try {
+    const runtime = createMobileRuntime(TEST_RELAY);
+    const start = runtime.start();
+    await reading.promise;
+    assert.equal(runtime.snapshot().user, null, 'do not render signed-in onboarding before local Host records are available');
+    read.resolve();
+    await start;
+    assert.equal(runtime.snapshot().user?.id, 'user');
+    const signOut = runtime.signOut();
+    await retiring.promise;
+    assert.equal(runtime.snapshot().user?.id, 'user');
+    retired.resolve();
+    await signOut;
+    assert.equal(runtime.snapshot().phase, 'signedOut');
+  } finally {
+    restoreDirect = async () => {};
+    retireDirect = async () => {};
+  }
 });
 
 test('the host-chat flag the app hands the runtime is loaded with the vault and given to the phone’s own paths', async () => {

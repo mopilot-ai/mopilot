@@ -1,5 +1,6 @@
 // Auto model routing's shared vocabulary: the chat's saved mode (meta.config.autoRoute), the menu row that stands for it,
 // how a model id ranks by size class and version, and how a router thinking level maps onto a harness's effort scale.
+import { turnIdentity } from './chatNotes.mjs';
 
 /** The modes a chat can be in: Auto inside its harness, or Auto above all harnesses (which also picks the harness). */
 export const AUTO_MODES = Object.freeze(['harness', 'global']);
@@ -33,6 +34,31 @@ export function autoModeOf(config) {
 }
 
 /**
+ * The chat's Auto mode from store state, or what new chats start in when there is no chat.
+ * @param {string | null} chatId
+ * @param {{ chatConfig?: Record<string, { autoRoute?: unknown } | null | undefined> | null, prefs?: { autoRouteNewChats?: unknown } | null } | null | undefined} state
+ * @returns {'harness' | 'global' | null}
+ */
+export function autoModeFor(chatId, state) {
+  if (chatId) return autoModeOf(state?.chatConfig && Object.hasOwn(state.chatConfig, chatId) ? state.chatConfig[chatId] : null);
+  return autoModeOf({ autoRoute: state?.prefs?.autoRouteNewChats });
+}
+
+/**
+ * The harness family whose active-account notices (lapsed sign-in banners, paid-access limit offers) are in play for
+ * the focused view: null under Global Auto (Auto across all harnesses owns no single harness and routes around lapsed
+ * or exhausted ones), else the composer's family (`codex`, `claude`, or `acp`).
+ * @template {string} F
+ * @param {string | null} chatId
+ * @param {F} family
+ * @param {{ chatConfig?: Record<string, { autoRoute?: unknown } | null | undefined> | null, prefs?: { autoRouteNewChats?: unknown } | null } | null | undefined} state
+ * @returns {F | null}
+ */
+export function noticeFamily(chatId, family, state) {
+  return autoModeFor(chatId, state) === 'global' ? null : family;
+}
+
+/**
  * The cost tier Global Auto weighs prices with: the saved one, else medium.
  * @param {{ autoRouteCost?: unknown } | null | undefined} prefs
  * @returns {'low' | 'medium' | 'high'}
@@ -40,6 +66,16 @@ export function autoModeOf(config) {
 export function costTierOf(prefs) {
   const tier = prefs?.autoRouteCost;
   return tier === 'low' || tier === 'high' ? tier : 'medium';
+}
+
+/**
+ * Whether an Auto chat runs on a signed-in subscription login rather than the pay-per-use billing its harness is set to:
+ * on unless the user turned it off (Settings → General).
+ * @param {{ autoPreferSubscription?: unknown } | null | undefined} prefs
+ * @returns {boolean}
+ */
+export function prefersSubscription(prefs) {
+  return prefs?.autoPreferSubscription !== false;
 }
 
 /**
@@ -152,4 +188,20 @@ export function tierModels(models, override) {
     if (typeof own === 'string' && ids.includes(own)) table[/** @type {'C0'} */ (tier)] = own;
   }
   return table;
+}
+
+/**
+ * The Auto decision recorded for one turn of a chat (meta.autoRoutes), matched by its stable turn identity so live
+ * Claude turns (`ct-<uuid>`) and reloaded history turns (`h-<uuid>`) read the same record.
+ * @param {Record<string, Record<string, any>> | null | undefined} byChat
+ * @param {string} chatId
+ * @param {string} turnId
+ */
+export function turnAutoRouteOf(byChat, chatId, turnId) {
+  if (!byChat || !chatId || !turnId || !Object.hasOwn(byChat, chatId)) return null;
+  const routes = byChat[chatId];
+  if (!routes || typeof routes !== 'object') return null;
+  const key = turnIdentity(turnId);
+  const entry = Object.hasOwn(routes, key) ? routes[key] : Object.hasOwn(routes, turnId) ? routes[turnId] : null;
+  return entry && typeof entry === 'object' && typeof entry.harness === 'string' && autoModeOf({ autoRoute: entry.mode }) ? entry : null;
 }

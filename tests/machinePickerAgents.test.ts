@@ -1,4 +1,4 @@
-// The agents the machine's Harness menu lists (shared/host/machineLine.mjs shownWithWanted): the installed ones, the wanted one, and the ones added on This Mac, each once.
+// The agents the machine's Harness menu lists (shared/host/machineLine.mjs shownWithWanted): the installed ones, Claude Code and Codex, and the wanted one, each once.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { shownWithWanted } from '../shared/host/machineLine.mjs';
@@ -11,27 +11,26 @@ const reported = [
 ];
 const ids = (list: { id: string }[]) => list.map((a) => a.id);
 
-test("with no wanted agent, This Mac's added agents follow the shown ones: reported ones as reported, unnamed ones as missing, test agents never", () => {
-  const own = [
-    { id: 'opencode', label: 'OpenCode' },
-    { id: 'antigravity', label: 'Antigravity' },
-    { id: 'gemini', label: 'Gemini' },
-    { id: 'fake', label: 'fake' },
-  ];
-  const shown = shownWithWanted(reported, null, own);
-  assert.deepEqual(ids(shown), ['claude', 'codex', 'gemini', 'opencode', 'antigravity']);
-  assert.equal(shown[3], reported[2], "the Host's own entry, with its words");
-  assert.deepEqual(shown[4], { id: 'antigravity', label: 'Antigravity', state: 'missing', reason: '' });
+test('with no wanted agent the menu lists only the installed agents and the core ones: no other missing agent', () => {
+  assert.deepEqual(ids(shownWithWanted(reported, null)), ['claude', 'codex', 'gemini']);
 });
 
-test('the wanted agent comes before the added ones and is listed once', () => {
-  const shown = shownWithWanted(reported, { id: 'kimi', label: 'Kimi' }, [
-    { id: 'kimi', label: 'Kimi' },
-    { id: 'opencode', label: 'opencode' },
-  ]);
-  assert.deepEqual(ids(shown), ['claude', 'codex', 'gemini', 'kimi', 'opencode']);
+test("a wanted agent the Host reports missing is listed with the Host's own words", () => {
+  const shown = shownWithWanted(reported, { id: 'opencode', label: 'OpenCode' });
+  assert.deepEqual(ids(shown), ['claude', 'codex', 'gemini', 'opencode']);
+  assert.equal(shown[3], reported[2]);
+});
+
+test('a wanted agent the Host does not name is listed as missing', () => {
+  const shown = shownWithWanted(reported, { id: 'kimi', label: 'Kimi' });
+  assert.deepEqual(shown[3], { id: 'kimi', label: 'Kimi', state: 'missing', reason: '' });
+});
+
+test('a wanted agent already shown is listed once, and a wanted test agent never', () => {
+  assert.deepEqual(ids(shownWithWanted(reported, { id: 'gemini', label: 'Gemini' })), ['claude', 'codex', 'gemini']);
+  assert.deepEqual(ids(shownWithWanted(reported, { id: 'fake', label: 'fake' })), ['claude', 'codex', 'gemini']);
 });
 
 test('a machine that has reported nothing invents no rows', () => {
-  assert.deepEqual(shownWithWanted([], { id: 'kimi', label: 'Kimi' }, [{ id: 'opencode', label: 'opencode' }]), []);
+  assert.deepEqual(shownWithWanted([], { id: 'kimi', label: 'Kimi' }), []);
 });

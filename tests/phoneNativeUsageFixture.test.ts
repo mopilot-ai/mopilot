@@ -1,13 +1,16 @@
-// The native usage journey's fake Mac satisfies the production usage parser and reader before a Xcode build is dispatched.
+// The native Retry and usage fixture exercises the production home recovery UI and usage decoders before Xcode runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import './support/phone/register.ts';
+import { act, click, createElement, createRoot } from './support/phone/component-kit';
 import { runtime } from './e2e/fixtures/phone-usage-native-fixture';
 const clientPath = '../mobile/src/remote/client';
 const usagePath = '../mobile/src/remote/usage';
 const { ownedRequest } = await import(clientPath);
 const { loadUsage, usageLines } = await import(usagePath);
+const journey = readFileSync('tests/e2e/fixtures/PhoneUsageUITests.swift', 'utf8');
+const retryJourney = /  func retryConnection\(\) \{\n[\s\S]*?\n  \}/.exec(journey)?.[0];
+const waitedLabels = /\b(element|containing|tap)\("([^"]+)"\)/g;
 
 test('native fixture serves accounts, a sign-in state, both reset forms and a changed fresh read', async () => {
   const request = ownedRequest(runtime);
@@ -47,14 +50,54 @@ test('every label the native Usage journey waits for is one the page draws from 
       }
     }
   }
-  const journey = readFileSync('tests/e2e/fixtures/PhoneUsageUITests.swift', 'utf8');
-  // the menu's and Settings' own controls, on the way to the page and back
+  assert.ok(retryJourney, 'the connection journey has its own label guard');
+  // The menu and Settings controls are on the way to the page, and Retry belongs to the home screen.
   const elsewhere = new Set(['Open menu', 'Settings', 'Back']);
-  const waited = [...journey.matchAll(/\b(element|containing|tap)\("([^"]+)"\)/g)].filter((m) => !elsewhere.has(m[2]!));
+  const waited = [...journey.replace(retryJourney, '').matchAll(waitedLabels)].filter((m) => !elsewhere.has(m[2]!));
   assert.ok(waited.length >= 15);
   for (const [, how, label] of waited)
     assert.ok(
       [...drawn].some((line) => (how === 'containing' ? line.includes(label!) : line === label)),
       `the page draws no ${how === 'containing' ? 'label containing' : 'label'} "${label}"`,
     );
+});
+
+test('the native Retry labels come from HomeStatus and tapping Retry reconnects the fixture pair', async (t) => {
+  assert.ok(retryJourney);
+  const [error, retry] = [...retryJourney.matchAll(waitedLabels)].map((m) => m[2]!);
+  assert.ok(error && retry);
+  const homePath = '../mobile/src/screens/HomeStatus';
+  const { HomeStatus } = await import(homePath);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const before = runtime.snapshot();
+  const paint = () =>
+    root.render(
+      createElement(HomeStatus, {
+        state: runtime.snapshot(),
+        runtime,
+        busy: false,
+        error: null,
+        pushUi: {},
+        run: (connect: () => Promise<void>) => connect(),
+        pair: () => {},
+        signOut: () => {},
+      }),
+    );
+  const unsubscribe = runtime.subscribe(paint);
+  t.after(async () => {
+    unsubscribe();
+    await act(async () => root.unmount());
+    host.remove();
+  });
+  await act(async () => paint());
+  assert.equal(before.phase, 'error');
+  assert.ok(host.textContent?.includes(error));
+  await click(retry);
+  assert.equal(runtime.snapshot().phase, 'online');
+  assert.equal(runtime.snapshot().selectedPair, before.selectedPair);
+  assert.equal(runtime.snapshot().generation, before.generation + 1);
+  assert.ok(!host.textContent?.includes(error));
+  assert.ok(!host.textContent?.includes(retry));
 });

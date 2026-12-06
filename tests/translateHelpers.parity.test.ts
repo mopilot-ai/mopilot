@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { blockText, toolItem, toolOutput } from '../shared/acpItems/toolItems.mjs';
-import { editChanges, patchChanges, replaceDiff } from '../shared/acpItems/editChanges.mjs';
+import { editChanges, fileDiff, patchChanges, replaceDiff } from '../shared/acpItems/editChanges.mjs';
 import { acpStop, isLimitError } from '../shared/acpStop.mjs';
 import { compactionItem, COMPACT_COMMAND } from '../shared/compaction.mjs';
 import { contentBlocks, normalizeContentBlock } from '../shared/contentBlocks.mjs';
@@ -18,6 +18,7 @@ const HELPERS: Record<string, (...args: any[]) => unknown> = {
   compactionItem,
   contentBlocks,
   editChanges: (tc: unknown) => editChanges(tc),
+  fileDiff,
   isLimitError,
   normalizeContentBlock,
   patchChanges,

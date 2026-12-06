@@ -120,6 +120,7 @@ function rig(
     pump,
     later,
     hostStream: () => hostStream,
+    waitingFrames: () => toApp.length,
     cut: () => (connected = false),
   };
 }
@@ -319,6 +320,30 @@ test('a second connect replaces the first, and an unreachable relay fails a conn
   const dead = rig();
   dead.cut();
   await assert.rejects(dead.phone.connect(), () => true);
+});
+
+test('a feature renegotiation answered just before close cannot publish on the retired stream', async () => {
+  let hellos = 0;
+  const r = rig({
+    handler(m) {
+      if (m.method === 'host.challenge') return { result: { nonce: 'old', hostId: HOST_KEY } };
+      if (m.method === 'host.hello') {
+        if (++hellos > 1) return 'silent';
+        return { result: { protocol: PROTOCOL, features: [...FEATURES, ...CARD_FEATURES] } };
+      }
+      return { result: {} };
+    },
+  });
+  await r.connect();
+  const hello = r.phone.request('host.momoGrant', { account: 'a1', features: ['momo'] });
+  const rejected = assert.rejects(hello, { code: 'closed', message: 'The Host connection changed.' });
+  await waitFor(() => (r.pump(), hellos === 2), 'the pending hello');
+  r.hostStream().write(enc.encode(`${JSON.stringify({ id: r.seen.at(-1).id, result: { protocol: PROTOCOL, features: [] } })}\n`));
+  await waitFor(() => r.waitingFrames() > 0, 'the hello response');
+  r.pump();
+  r.phone.close('The enrollment was replaced.');
+  await rejected;
+  assert.equal(r.phone.negotiated, null);
 });
 
 test('the chat requests of a full client name their methods and carry their params', async () => {

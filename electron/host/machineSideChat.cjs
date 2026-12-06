@@ -45,10 +45,12 @@ function machineSideChat({ ownerOf, kindOf, row, start, active, retire, live }) 
       const { chats, controller } = live();
       const config = chats?.get(sourceId)?.meta?.config;
       const mode = controller?.state?.get(sourceId)?.permission;
-      const permission = hostPermissionOf(config?.hostPermission, hostId, harness) ?? (isHostPermission(mode) ? mode : null);
+      const picked = config?.hostPermission?.fromHost === true ? null : hostPermissionOf(config?.hostPermission, hostId, harness);
+      const permission = picked ?? (isHostPermission(mode) ? mode : null);
       const model = config?.hostSelection;
       const ownConfig = {
-        ...(permission ? { hostPermission: { hostId, harness, value: permission } } : {}),
+        // a mode copied from the Host's report is marked: it never stands for the user's pick on this Mac (this_mac_control)
+        ...(permission ? { hostPermission: { hostId, harness, value: permission, ...(picked ? {} : { fromHost: true }) } } : {}),
         ...(model?.hostId === hostId && model?.harness === harness ? { hostSelection: model } : {}),
       };
       // This is the child's request for its first send. Only the Host reports its running mode.

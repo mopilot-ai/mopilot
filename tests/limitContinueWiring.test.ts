@@ -20,6 +20,7 @@ function wire(
     instances?: any[] | null;
     quotas?: Record<string, any>;
     usable?: string[];
+    configs?: Record<string, any>;
   } = {},
 ) {
   const calls: any[] = [];
@@ -35,6 +36,7 @@ function wire(
     controller,
     chats: {
       record: () => ({ meta: {} }),
+      records: new Map(Object.entries(o.configs ?? {}).map(([id, config]) => [id, { meta: { config } }])),
       patchMeta: (...a: any[]) => (patched.push(a), true),
       get: (id: string) => ({ id }),
     },
@@ -95,6 +97,45 @@ test('automatic switching waits until every source account is exhausted, while A
       assert.equal(t.calls.length, Number(kind === 'acp:kimi' || pooledExhausted), `${kind}: ${JSON.stringify(instances)}`);
     }
   }
+});
+
+test('a Global Auto chat switches harness at its limit with the preference off; other chats follow the preference', async () => {
+  const exhausted = [
+    { account: 'a', status: 'ok', billing: 'subscription', limited: true },
+    { account: 'b', status: 'ok', billing: 'subscription', limited: true },
+  ];
+  const configs = { global: { autoRoute: 'global' }, harness: { autoRoute: 'harness' }, plain: {}, off: { autoRoute: null } };
+  for (const [chatId, switched] of [
+    ['global', true],
+    ['harness', false],
+    ['plain', false],
+    ['off', false],
+    ['unknown', false],
+  ] as const) {
+    const t = wire({ prefs: { autoContinueOnLimit: false }, instances: exhausted, configs });
+    assert.equal(t.limit.switchEnabled(chatId), switched, chatId);
+    const owner = { chatId, kind: 'codex', afterSwitch: false };
+    t.limit.owners.set(chatId, owner);
+    await t.limit.settle(owner);
+    assert.equal(t.calls.length, Number(switched), `${chatId}: Continue sent on the other harness`);
+    if (switched) assert.equal(t.calls[0][0], chatId);
+  }
+  // no chat (the generic check) reads only the preference
+  assert.equal(wire({ configs }).limit.switchEnabled(''), false);
+  assert.equal(wire({ configs, prefs: { autoSwitchHarnessOnLimit: true } }).limit.switchEnabled('harness'), true);
+  // Global Auto still needs every account of the harness out, and the billing setting still bounds the destination
+  const left = wire({ prefs: { autoContinueOnLimit: false }, instances: [exhausted[0], { ...exhausted[1], limited: false }], configs });
+  const owner = { chatId: 'global', kind: 'codex', afterSwitch: false };
+  left.limit.owners.set('global', owner);
+  await left.limit.settle(owner);
+  assert.equal(left.calls.length, 0, 'an account with quota left keeps the chat on its harness');
+  const paid = wire({
+    prefs: { autoContinueOnLimit: false },
+    instances: exhausted,
+    configs,
+    quotas: { claude: { limited: false, payPerUse: 'apiKey', fraction: null, units: null } },
+  });
+  assert.equal(await paid.limit.choose('global', 'codex'), null, 'subscriptions only still refuses an API key');
 });
 
 test('automatic switching reads the same model preferences as the composer', () => {

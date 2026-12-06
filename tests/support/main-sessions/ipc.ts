@@ -258,6 +258,10 @@ export function registerIpc() {
       ['1', undefined],
       ['k', 't1'],
     ]);
+    await h.invoke('session:acpTasks', 'k');
+    await h.invoke('session:acpStopTask', 'k', 'shell', 's1');
+    assert.deepEqual(calls(ctl.acpTasks), [['k']]);
+    assert.deepEqual(calls(ctl.acpStopTask), [['k', 'shell', 's1']]);
     const sw = h.one('SwitchRunner');
     sw.summaryNote = mock.fn(async () => 'summary');
     assert.deepEqual(await h.invoke('session:handoffNote', 1, 2), { text: 'summary' });

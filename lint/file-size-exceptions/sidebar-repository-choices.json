@@ -6,7 +6,7 @@
     },
     "src/store/chats.ts": {
       "maxLines": 503,
-      "reason": "A new chat clears its repository draft alongside other execution defaults in the existing atomic state update. The harness a new chat starts on (last used or saved default) is read beside savedDefaultHarness, the only reader of the saved default (tests/defaultHarnessReaders.test.ts). Review this change at exactly 503 lines."
+      "reason": "A new chat clears its repository draft alongside other execution defaults in the existing atomic state update. The harness a new chat starts on (last used or saved default) is read beside savedDefaultHarness, the only reader of the saved default (tests/defaultHarnessReaders.test.ts). The draft's start (its pick, else the last used giving way to the saved default) and newChatBlocked share startInputFor, which reads this module's private per-harness state (FIRST_TIER), so they stay here; the rule itself lives in shared/harnessStart.mjs. Review this change at exactly 503 lines."
     }
   }
 }

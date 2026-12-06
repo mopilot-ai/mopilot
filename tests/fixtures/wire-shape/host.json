@@ -248,7 +248,7 @@
     "host.pair": {"reads":["code","name","nonce","publicKey","signature"]},
     "host.pending": {"reads":[],"requires":["approvals2"]},
     "host.policy": {"reads":["doc","doc.*","doc.approvals","doc.approvals.pauseMinutes","doc.approvals.remindMinutes","doc.notify","doc.notify.*","doc.notify.detail","doc.notify.quiet","doc.notify.quiet.end","doc.notify.quiet.start","doc.notify.quiet.tz","doc.permissionMax","doc.version"],"requires":["policy"]},
-    "host.relayEnroll": {"reads":["appEphPub","appPub","client","hostId","pairId","relayUrl","secret"],"requires":["relay"]},
+    "host.relayEnroll": {"reads":["appEphPub","appPub","client","createOnly","hostId","pairId","relayUrl","secret"],"requires":["relay"]},
     "host.relayForget": {"reads":["hostId"],"requires":["relay"]},
     "host.relayStatus": {"reads":[],"requires":["relay"]},
     "host.scheduleRuns": {"reads":["after"],"requires":["schedules"]},

@@ -180,6 +180,10 @@ export function titleBarLayoutTests({
           assert.equal(text.textContent, title, id);
           await act(async () => text.dispatchEvent(new window.MouseEvent('dblclick', { bubbles: true })));
           const input = host.querySelector<HTMLInputElement>('.tb-rename')!;
+          // sized by its text, not a fixed width; the floor never exceeds a narrow bar
+          assert.equal(getComputedStyle(input).getPropertyValue('field-sizing'), 'content', id);
+          // happy-dom drops calc-size(), so the floor is read from the rule itself
+          assert.match(appCss(), /\.tb-rename \{[^}]*\swidth: calc-size\(auto, max\(size, 120px\)\);/, id);
           assert.match(getComputedStyle(input).minWidth, /^0(?:px)?$/, id);
           assert.equal(getComputedStyle(input).maxWidth, '100%', id);
           assert.equal(input.value, title, id);

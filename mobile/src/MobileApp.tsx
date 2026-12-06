@@ -1,7 +1,7 @@
 // Mobile Remote's account, computer and chat navigation, backed by the shared runtime.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import type { FirstMessage, MobileRuntime, MobileSnapshot } from './contracts';
+import type { MobileRuntime, MobileSnapshot } from './contracts';
 import { ScreenFrame } from './components/ui';
 import { NativeStack } from './components/NativeStack';
 import { HomeRoute, useHomeActions } from './screens/HomeRoute';
@@ -10,7 +10,6 @@ import { chatListKey, chatPairOf, useChatList, useLastPair } from './useChatList
 import { useOpenChatList } from './useOpenChatList';
 import { useHomeFolds } from './useHomeFolds';
 import { PairingRoute } from './screens/PairingRoute';
-import { useLanding } from './useLanding';
 import { usePairingSheet } from './usePairingSheet';
 import { usePhoneInvite } from './usePhoneInvite';
 import { ReviewHost } from './components/ReviewHost';
@@ -20,13 +19,13 @@ import { ScreenBoundary } from './components/ScreenBoundary';
 import { Settings } from './screens/Settings';
 import { deleteThenLeave } from './components/DeleteAccount';
 import { useOpenChat, usePushUi } from './push/usePushUi';
-import type { PushController } from './push/controller';
+import { directMomoEnrolled, type PushController } from './push/controller';
 import { MomoEntry, type MomoFocus } from './screens/momoPhone/MomoEntry';
 import { useMomoAccess } from './momo/useMomoAccess';
 import type { MomoCache } from './momo/cache';
 import type { PagedChatCache } from './remote/pageCache';
 import { NewChatRoute } from './screens/NewChatRoute';
-import { useAskedNewChat } from './useAskedNewChat';
+import { useSessionStart } from './useSessionStart';
 import { Starting } from './screens/Starting';
 import { Review } from './screens/Review';
 import { Scheduled } from './screens/Scheduled';
@@ -80,14 +79,11 @@ export function MobileApp({
 }) {
   const pushUi = usePushUi(push);
   const [state, setState] = useState<MobileSnapshot>(() => withoutOutbox(runtime.snapshot()));
-  // every draft, outside the React state: typing writes here, and only the composer that shows the text renders
   const [drafts] = useState(createDraftStore);
-  const { invite, host } = usePhoneInvite(runtime, state.user?.id);
-  const [creatingFor, setCreatingFor] = useState<string | undefined>(); // the account that opened New chat: another account starts at the home list
-  const { creating, asked, ask: askNewChat } = useAskedNewChat(creatingFor, state.user?.id);
-  const landing = useLanding(creating, () => setCreatingFor(state.user?.id)); // a computer this phone just paired lands on its new-chat page, keyboard up
-  // it waits for the answer: an uninvited account has nothing to scan
-  const [pairing, setPairing] = usePairingSheet(state, invite === 'invited' || invite === 'unknown', landing.arrive);
+  const { invite, host, momo: momoInvited } = usePhoneInvite(runtime, state.user?.id);
+  const { creating, asked, landing, starting, sending, openStart, closeNewChat, createChat, firstFor, newChatKey } = useSessionStart(state);
+  const hasDirectHost = (runtime.direct?.phones.records().length ?? 0) > 0;
+  const [pairing, setPairing] = usePairingSheet(state, invite === 'invited' || invite === 'unknown', landing.arrive, hasDirectHost);
   const { settings, setSettings, settingsPage, closeSettings, openMachine, openNewChat } = useSettingsRoute();
   const awayNewChat = useAwayNewChat(runtime, !!state.user && state.phase !== 'online', openNewChat, () => setSettings(true));
   // Settings belongs to the account that opened it: no account, or another one, starts at the home list
@@ -106,16 +102,8 @@ export function MobileApp({
     startDraft(drafts.of(draftKey(state.user?.id, chatPair, id)), selected), setReviewId(null), pushChat(id, reviewId ?? undefined)
   );
   const [momo, setMomo] = useState<Promise<MomoCache | null> | null>(null);
-  // the card a tapped MoMo push named (null: the end of the chat), with a new id per tap so a second tap scrolls again
   const [momoFocus, setMomoFocus] = useState<MomoFocus | null>(null);
   const momoDraft = draftKey(state.user?.id, 'momo', 'momo');
-  // Start was tapped and the computer has not said which chat it is: the message the chat's page shows meanwhile
-  const [starting, setStarting] = useState<{ id: string; text: string; pictures?: string[] } | null>(null);
-  // the chat that was just started with this message (and the computer's warning), so its page shows it from the first frame
-  const [first, setFirst] = useState<(FirstMessage & { chatId: string; owner: string }) | null>(null);
-  // New chat closed (a lost connection, another account): no start page is left behind for the next time it opens
-  if (starting !== null && !creating) setStarting(null);
-  if (first && first.owner !== JSON.stringify([state.user?.id, state.selectedPair])) setFirst(null);
   const [reviewing, setReviewing] = useState(false);
   const [scheduled, setScheduled] = useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null); // the waiting chat whose requests are being answered in the quick review
@@ -133,11 +121,18 @@ export function MobileApp({
   const listKey = chatListKey(state, lastPair.current);
   const homeFolds = useHomeFolds(homeLayout);
   const list = useChatList({ runtime, lifetime, reads, owner: () => owner(runtime.snapshot()), key: listKey, setError, lists: listsSetup });
-  const { chats, more: moreChats, loading: loadingMore, loadMore } = list;
+  const { chats: listedChats, display: chats, more: moreChats, loading: loadingMore, loadMore } = list;
   const taps = homeTaps(hostWaiting, state.phase === 'online', runtime, chats, openMachine, showChat, setReviewId);
   const rowCache = useResolved(rowsSetup);
   const pictureCache = useResolved(picturesSetup);
-  useDiskCaches({ rowCache, pictureCache, chats, whole: list.fresh && !list.more, account: state.user?.id, pair: state.selectedPair });
+  useDiskCaches({
+    rowCache,
+    pictureCache,
+    chats: listedChats,
+    whole: list.fresh && !list.more,
+    account: state.user?.id,
+    pair: state.selectedPair,
+  });
   useEffect(() => {
     const life = ++lifetime.current;
     let lastOwner = owner(runtime.snapshot());
@@ -165,36 +160,36 @@ export function MobileApp({
   }, [runtime]);
   const stateOwner = owner(state);
   const tapped = pushUi.target;
+  const directTap = tapped?.momo?.homeId && directMomoEnrolled(runtime, tapped.pairId, tapped.momo.homeId);
   useEffect(() => {
-    if (!push || !tapped || state.phase !== 'online' || state.selectedPair !== tapped.pairId) return;
+    if (!push || !tapped || !accountId) return;
+    if (tapped.momo?.homeId ? !directTap || momoInvited !== true : state.phase !== 'online' || state.selectedPair !== tapped.pairId) return;
+    if ((tapped.momo && momoSetup) || tapped.chatId) {
+      closeSettings();
+      setScheduled(false);
+      setReviewId(null);
+    }
     if (tapped.momo && momoSetup) {
-      closeSettings();
-      setScheduled(false);
-      setReviewId(null);
       setMomo(momoSetup.cache);
-      setMomoFocus({ card: tapped.momo.card ?? null, channel: tapped.momo.channel ?? null, tap: Date.now() });
+      const { card = null, channel = null, homeId } = tapped.momo;
+      setMomoFocus({ card, channel, tap: Date.now(), direct: homeId ? { pairId: tapped.pairId, homeId } : undefined });
     } else if (tapped.chatId) {
-      closeSettings();
-      setScheduled(false);
-      setReviewId(null);
-      // MoMo is a screen over the list: a chat opened under it would stay hidden
       setMomo(null);
       showChat(tapped.chatId);
       const { chatId, draft } = tapped;
-      // a reply typed into the notification is kept as a draft to review and send, after any draft already there
       if (draft) {
-        const key = draftKey(state.user?.id, tapped.pairId, chatId);
+        const key = draftKey(accountId, tapped.pairId, chatId);
         const held = drafts.of(key);
         held.set(held.get() ? `${held.get()}\n${draft}` : draft);
       }
     }
     push.consumeTarget();
-  }, [push, tapped, state.phase, state.selectedPair, state.user?.id, showChat, momoSetup, closeSettings, drafts]);
-  // the new chat's first message survives a dropped connection; it is kept per account and computer like a chat draft
-  const newChatKey = draftKey(state.user?.id, state.selectedPair, '\u0000new');
+  }, [push, tapped, state.phase, state.selectedPair, accountId, showChat, momoSetup, closeSettings, drafts, directTap, momoInvited]);
   // a computer being waited for, or a list painted from disk before the first connection, keeps the open chat; it is followed when the connection returns
   const waiting = (state.phase === 'offline' && !!state.reconnect) || (state.phase === 'ready' && !!chats);
   const momoAllowed = useMomoAccess(runtime, !!momoSetup, state.phase === 'online');
+  const directMomo = momoInvited === true && hasDirectHost;
+  const momoReachable = state.phase === 'online' || state.phase === 'offline' || (state.phase === 'ready' && directMomo);
   useEffect(() => {
     if (state.phase !== 'online') {
       ++reads.current;
@@ -213,11 +208,19 @@ export function MobileApp({
   }, [list.read, list.leave, state.phase, stateOwner, waiting, clearChat]);
   // the list is read on connect and by pull-to-refresh, and again each time the open chat changes (see useOpenChatList)
   const reread = useCallback(() => void list.read(false, stateOwner), [list.read, stateOwner]);
-  useOpenChatList({ chat, chats, more: moreChats, loading: loadingMore, loadMore, online: state.phase === 'online', reread });
-  // MoMo stays open while the computer is away so its saved memory can be read
+  useOpenChatList({
+    chat,
+    chats: listedChats,
+    knownTitle: chats !== listedChats && chats?.some((row) => row.id === chat),
+    more: moreChats && !list.reading,
+    loading: loadingMore,
+    loadMore,
+    online: state.phase === 'online',
+    reread,
+  });
   useEffect(() => {
-    if (state.phase !== 'online' && state.phase !== 'offline') setMomo(null);
-  }, [state.phase]);
+    if (!momoReachable) setMomo(null);
+  }, [momoReachable]);
   // leaves the account on this phone: the push registration, the session, and the saved MoMo memory that belongs to the account
   const leave = () =>
     leaveAccount({ push, runtime, rowCache, listCache: list.cache, pictureCache, momoCache: momoSetup?.cache, phoneHome: phoneHomeRows });
@@ -245,7 +248,7 @@ export function MobileApp({
       setPulling(false);
     }
   }
-  const momoOpen = !!momo && (state.phase === 'online' || state.phase === 'offline');
+  const momoOpen = !!momo && momoReachable;
   const settingsOpen = !momoOpen && settings && !!state.user;
   const inFlow =
     !momoOpen &&
@@ -290,8 +293,8 @@ export function MobileApp({
   const popped = (route: Route) => {
     if (route.kind === 'momo') setMomo(null);
     else if (route.kind === 'settings') closeSettings();
-    else if (route.kind === 'starting') setStarting(null);
-    else if (route.kind === 'newChat') setCreatingFor(undefined);
+    else if (route.kind === 'starting') sending(null);
+    else if (route.kind === 'newChat') closeNewChat();
     else if (route.kind === 'scheduled') setScheduled(false);
     else if (route.kind === 'answer') {
       setReviewId(null);
@@ -307,20 +310,21 @@ export function MobileApp({
     review: taps.review,
     machine: openMachine,
     showChat,
-    momo: () => momoSetup && setMomo(momoSetup.cache),
+    momo: () => momoSetup && (setMomoFocus(null), setMomo(momoSetup.cache)),
     scheduled: () => setScheduled(true),
     settings: () => {
       setError(null);
       setSettings(true);
     },
     computers: () => setSettings(true),
-    createChat: (id: string) => (askNewChat(id), setCreatingFor(id)),
+    createChat,
     away: () => awayNewChat?.(),
     pair: () => setPairing(true),
     signOut: () => void run(leave),
     run,
     refresh: () => void refresh(),
-    loadMore: () => chats && void loadMore(chats),
+    loadMore: () => listedChats && !list.reading && void loadMore(listedChats),
+    archived: list.forgetStart,
   });
   const render = (route: Route) => {
     if (route.kind === 'momo')
@@ -329,7 +333,7 @@ export function MobileApp({
           runtime={runtime}
           state={state}
           cache={momo!}
-          {...{ focus: momoFocus, media, computers: momoComputers(setMomo, openMachine, setPairing) }}
+          {...{ accountInvited: momoInvited, focus: momoFocus, media, computers: momoComputers(setMomo, openMachine, setPairing) }}
           back={() => setMomo(null)}
           drafts={drafts.of(momoDraft)}
         />
@@ -369,9 +373,7 @@ export function MobileApp({
               await pictureCache?.prune((key) => (JSON.parse(key) as string[])[1] !== pairId).catch(() => undefined);
             });
           }}
-          signOut={() => {
-            void run(leave);
-          }}
+          signOut={() => void run(leave)}
           // the account is deleted at the service first; the phone then leaves as Sign out does (a failure stays on the Delete card); busy meanwhile, and not signed out if another account's by then
           deleteAccount={async (confirm) => {
             const key = owner(runtime.snapshot());
@@ -392,21 +394,20 @@ export function MobileApp({
         <NewChatRoute
           {...{ state, runtime, media, busy, error, run, focus: landing.focus }}
           drafts={drafts.of(newChatKey)}
-          close={() => setCreatingFor(undefined)}
+          close={closeNewChat}
           pair={() => setPairing(true)}
           computers={() => setSettings(true)}
-          sending={(text, startId, pictures) => setStarting(text !== null && startId ? { id: startId, text, pictures } : null)}
+          sending={sending}
+          created={list.rememberStart}
           open={(id, sent) => {
             drafts.of(newChatKey).set('');
-            setStarting(null);
-            setFirst({ chatId: id, owner: JSON.stringify([state.user?.id, state.selectedPair]), ...sent });
-            setCreatingFor(undefined);
+            openStart(id, sent);
             showChat(id);
             void refresh();
           }}
         />
       );
-    if (route.kind === 'starting') return <Starting text={starting!.text} pictures={starting!.pictures} back={() => setStarting(null)} />;
+    if (route.kind === 'starting') return <Starting text={starting!.text} pictures={starting!.pictures} back={() => sending(null)} />;
     if (route.kind === 'answer')
       return (
         <ReviewHost
@@ -416,9 +417,7 @@ export function MobileApp({
           go={setReviewId}
           openChat={showChat}
           askChanges={showChat}
-          done={() => {
-            void refresh();
-          }}
+          done={() => void refresh()}
         />
       );
     if (route.kind === 'scheduled') return <Scheduled key={state.generation} runtime={runtime} back={() => setScheduled(false)} />;
@@ -447,7 +446,8 @@ export function MobileApp({
           fresh={list.fresh}
           waiting={waiting}
           hasMedia={!!media}
-          hasMomo={!!(momoAllowed && momoSetup)}
+          hasMomo={!!(momoSetup && (momoAllowed || directMomo))}
+          hasDirectHost={hasDirectHost}
           hasAway={!!awayNewChat}
           hasMore={!!moreChats}
           loadingMore={loadingMore}
@@ -468,13 +468,13 @@ export function MobileApp({
             media={media}
             {...chatNav}
             changed={() => void refresh()}
-            archived={() => (closeChat(), void refresh())}
+            archived={() => (list.forgetStart(chat), closeChat(), void refresh())}
             where={() => setSettings(true)}
             runtime={runtime}
             chatId={chat}
             askChanges={ask}
-            {...{ push, pushUi }}
-            first={first?.chatId === chat && first.owner === JSON.stringify([state.user?.id, state.selectedPair]) ? first : undefined}
+            {...{ push, pushUi, chats, fresh: list.fresh }}
+            first={firstFor(chat)}
             back={closeChat}
             // the chat's own rows and draft, kept by the computer it is on: while that computer is away, the last one selected
             historyKey={draftKey(state.user?.id, chatPair, chat)}

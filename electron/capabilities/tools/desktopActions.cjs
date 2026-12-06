@@ -215,6 +215,7 @@ class DesktopActions extends DesktopGate {
       if (problem) throw new ToolError(problem, 'bad_args');
     }
     await this.stage(chatId);
+    this.clearHost([point, end]);
     // letting go of the left button is never refused: holding it down any longer would be worse
     const g = action === 'left_mouse_up' ? this.anyGranted(chatId) : await this.gate(chatId, action, args, point);
     if (end) {
@@ -279,6 +280,7 @@ class DesktopActions extends DesktopGate {
           });
           if (r?.ok) return done('confirmed', 'ax', { element: el.index });
           if (r?.center) point = { x: r.center.x, y: r.center.y };
+          this.clearHost([point]);
         }
         const clicked = P.clickOutcome(
           await helper.click(point.x, point.y, { button, count, ...(modifiers ? { modifiers } : {}), ...only }),
@@ -346,6 +348,7 @@ class DesktopActions extends DesktopGate {
           if (r?.ok) focused = true;
           else {
             const c = r?.center || { x: el.frame.x + el.frame.w / 2, y: el.frame.y + el.frame.h / 2 };
+            this.clearHost([c]);
             await helper.click(c.x, c.y, { button: 'left', count: 1, ...only });
           }
         }

@@ -237,7 +237,7 @@ function describeMachine(name: string, state: { agents: object[] }, seed: { user
       await page.getByRole('button', { name: 'Select harness and model' }).click();
       await expect(page.locator('.hp-row .hp-title').first()).toHaveText(/Claude Code/);
       await expect(page.locator('.hp-row', { hasText: 'Claude Code' }).locator('.menu-desc').first()).toHaveText(
-        'dev@mopilot.ai · 16% left',
+        'dev@mopilot.ai · 16% left (5h)',
       );
       await expect(page.getByRole('menuitemradio', { name: /^Opus 5\.5/ })).toHaveAttribute('aria-checked', 'true');
       await expect(page.getByRole('menuitemradio', { name: /^Fable 5\.2/ })).toBeVisible();

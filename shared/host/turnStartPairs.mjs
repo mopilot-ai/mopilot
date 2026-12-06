@@ -80,7 +80,8 @@ function createStartPairs(/** @type {{ unasked?: (key?: string) => string | unde
         ];
       }
       if (event.kind === 'turnStart') {
-        if (isObject(event.user)) {
+        // a late start (the harness's own work after its prompt) asks nothing: it is drawn at once, with no message
+        if (isObject(event.user) || event.late) {
           said.delete(event.turnId);
           keep(complete, event.turnId, true);
           return [event];

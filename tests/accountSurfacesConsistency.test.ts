@@ -165,9 +165,9 @@ const SCENARIOS: { name: string; state: any; accounts: Record<string, Expect>; e
     name: 'signed in',
     state: state(),
     accounts: {
-      'codex:a': { name: 'a@x.com', plan: 'Pro', status: '70% left (5h)', short: '70% left', meters: ['70% left', '90% left'] },
-      'codex:b': { name: 'b@x.com', plan: 'Plus', status: '70% left (5h)', short: '70% left', meters: ['70% left', '90% left'] },
-      'claude:default': { name: 'c@x.com', plan: 'Max', status: '60% left (weekly)', short: '60% left', meters: ['60% left'] },
+      'codex:a': { name: 'a@x.com', plan: 'Pro', status: '70% left (5h)', short: '70% left (5h)', meters: ['70% left', '90% left'] },
+      'codex:b': { name: 'b@x.com', plan: 'Plus', status: '70% left (5h)', short: '70% left (5h)', meters: ['70% left', '90% left'] },
+      'claude:default': { name: 'c@x.com', plan: 'Max', status: '60% left (weekly)', short: '60% left (weekly)', meters: ['60% left'] },
     },
   },
   {
@@ -260,8 +260,13 @@ const SCENARIOS: { name: string; state: any; accounts: Record<string, Expect>; e
       claude: { claudeUsage: { default: weekly(100, RESET) } },
     }),
     accounts: {
-      'codex:a': { name: 'a@x.com', plan: 'Pro', status: 'Limit reached · resets in 2h 0m', short: 'Limit reached' },
-      'claude:default': { name: 'c@x.com', plan: 'Max', status: 'Limit reached · resets in 2h 0m', short: 'Limit reached' },
+      'codex:a': { name: 'a@x.com', plan: 'Pro', status: 'Limit reached (5h) · resets in 2h 0m', short: 'Limit reached (5h)' },
+      'claude:default': {
+        name: 'c@x.com',
+        plan: 'Max',
+        status: 'Limit reached (weekly) · resets in 2h 0m',
+        short: 'Limit reached (weekly)',
+      },
     },
   },
 ];

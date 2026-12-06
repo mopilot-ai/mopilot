@@ -73,3 +73,21 @@ test('same computer reconnect retires queued work', async () => {
   await assert.rejects(second, /computer changed/);
   assert.deepEqual(calls, ['chat.follow']);
 });
+
+test('a replacement connection follows immediately while a request on the closed connection has not settled', async () => {
+  let generation = 1;
+  let release!: (value: string) => void;
+  const runtime = {
+    snapshot: () => ({ selectedPair: 'p', generation }),
+    request: () => (generation === 1 ? new Promise<string>((resolve) => (release = resolve)) : Promise.resolve('replacement')),
+  } as unknown as MobileRuntime;
+  const old = followRequest(runtime, 'chat', 'chat.follow');
+  generation++;
+  const next = followRequest(runtime, 'chat', 'chat.follow');
+  try {
+    assert.equal(await Promise.race([next, new Promise((resolve) => setImmediate(() => resolve('still waiting')))]), 'replacement');
+  } finally {
+    release('old');
+    await Promise.all([old, next]);
+  }
+});

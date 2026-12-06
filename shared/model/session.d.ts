@@ -113,6 +113,7 @@ export interface QueuedMessage {
 export interface AutoRouteDecision {
   mode: 'harness' | 'global';
   model?: string;
+  modelLabel?: string | null;
   effort?: string | null;
   tier?: 'C0' | 'C1' | 'C2' | 'C3';
   intent?: 'new_task' | 'continue' | 'redo';
@@ -120,6 +121,11 @@ export interface AutoRouteDecision {
   reason?: string;
   fallback?: true;
   at: number;
+}
+
+/** What Auto picked for one finished turn, kept in the chat's main-only meta `autoRoutes` by turn identity. */
+export interface TurnAutoRoute extends AutoRouteDecision {
+  harness: string;
 }
 
 export interface SessionState {
@@ -178,6 +184,8 @@ export interface SessionState {
   tasks: BackgroundTask[];
   /** what the chat runs after its turn that only an adapter can list, as main last read it (main only; Codex), or null */
   backgroundWork: BackgroundWork | null;
+  /** an ACP harness working after its prompt answered, a turn of its own the controller leaves alone (main only), or null */
+  lateWork: { source: { kind: 'acp'; key: string }; turnId: string } | null;
   ultracode: { on: boolean; available: boolean; probe: 'ok' | 'missing' | 'failed' } | null;
   /** Claude's Remote Control link (electron/claudeRemoteControl.cjs); null before a session ran */
   remoteControl: RemoteControlView | null;

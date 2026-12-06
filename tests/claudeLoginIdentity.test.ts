@@ -11,7 +11,7 @@ import { claudeAccountsWorld, flush, profile } from './support/claude-accounts-k
 
 const { tmp, shared, make } = claudeAccountsWorld('sage-claude-identity-');
 const req = createRequire(import.meta.url);
-const { LoginIdentity: CliLoginIdentity, identityOf, loginFile } = req('../electron/harness/claude/loginIdentity.cjs');
+const { LoginIdentity: CliLoginIdentity, identityOf, loginFile, loginPlan } = req('../electron/harness/claude/loginIdentity.cjs');
 const { recentIgnored, clearIgnored } = req('../electron/ignored.cjs');
 
 const writeShared = (cfg: object) => fs.writeFileSync(path.join(shared, '.claude.json'), JSON.stringify(cfg));
@@ -36,6 +36,16 @@ const folder = (id: string) => {
   const dir = path.join(tmp, `cli-${id}-${n++}`);
   return new CliLoginIdentity(dir, { waitMs: 0 });
 };
+
+test('the cached plan carries the config organization a reset claim needs', () => {
+  const { m } = make({ accounts: [{ id: 'b1', loggedIn: true }] });
+  const file = m.configFile('b1');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount: { emailAddress: 'a@example.com', organizationUuid: 'org-1' } }));
+  assert.equal(loginPlan(m, 'b1')?.organizationUuid, 'org-1');
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount: {} }));
+  assert.equal(loginPlan(m, 'b1')?.organizationUuid, null);
+});
 
 test('a config names an account only with its uuid; email and fetch time are optional', () => {
   assert.equal(identityOf(null), null);

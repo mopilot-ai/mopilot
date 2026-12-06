@@ -156,7 +156,11 @@ function chatPrefs(prefs, config) {
   return out;
 }
 
+/** A developer message in a Codex thread's model-visible history (thread/inject_items takes Responses API items). */
+const developerItem = (/** @type {string} */ text) => ({ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] });
+
 module.exports = {
+  developerItem,
   permissionParams,
   permissionSettings,
   permissionKey,

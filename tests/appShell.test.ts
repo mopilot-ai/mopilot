@@ -37,6 +37,8 @@ let projectId: string | null = 'p1';
 let winOpenResult: unknown;
 let folderResult: Promise<string | null> | undefined, projectResult: Promise<string | null> | undefined;
 let groupsValue: any = { groups: [{ threads: [{ id: 'a' }, { id: 'b' }] }], recents: [{ id: 'c' }] };
+// the flags a case turns on, as Settings or a launch argument would (src/lib/flags.ts)
+const enabledFlags = new Set<string>();
 
 function reset(over: any = {}) {
   state = {
@@ -139,6 +141,8 @@ installNativeStub({
   },
   dialog: { openFolder: async () => folderResult ?? folder },
   app: { onCommand: (cb: any) => ((onCommand = cb), () => calls.push(['offCommand'])) },
+  // a flag switch reads the set above; the app only needs reading for the page its route shows
+  flags: { isEnabled: (key: string) => enabledFlags.has(key), all: () => ({}), onChanged: () => () => {} },
   momo: { access: async () => true, onAccess: () => () => {} },
 });
 const envReads = controlledReads<any>();
@@ -177,6 +181,11 @@ mock.module('../src/components/titleBar/TitleBar.tsx', { namedExports: stubs('Ti
 mock.module('../src/components/sidebar/PageNavColumn.tsx', { namedExports: stubs('PageNavColumn') });
 mock.module('../src/components/momo/MomoNav.tsx', { namedExports: stubs('MomoNav') });
 mock.module('../src/components/momo/MomoRoute.tsx', { namedExports: { MomoRoute: () => null } });
+mock.module('../src/components/bots/BotsNav.tsx', { namedExports: stubs('BotsNav') });
+// the real page draws nothing on another route; the stub does the same so it cannot stand in other pages' snapshots
+mock.module('../src/components/bots/BotsRoute.tsx', {
+  namedExports: { BotsRoute: ({ route }: any) => (route.name === 'bots' ? stub('BotsRoute')({}) : null) },
+});
 // the sidebar's groups follow every chat's metadata, as the real hook does
 mock.module('../src/components/sidebar/Sidebar.tsx', {
   namedExports: { ...stubs('Sidebar'), useProjectGroups: () => (useStore((s) => s.threads), groupsValue) },
@@ -315,6 +324,11 @@ test('each route shows its page', async () => {
   assert.match(await page({ name: 'review' }), /PageNavColumn ReviewNav .*Review SummarySlot/);
   assert.match(await page({ name: 'momo', tab: 'memory' }), /PageNavColumn MomoNav/);
   assert.equal(props('MomoNav').tab, 'memory');
+  // the Bots page's own nav column shows while the bots are turned on; off, the page keeps no rail
+  enabledFlags.add('molly');
+  assert.match(await page({ name: 'bots' }), /PageNavColumn BotsNav .*BotsRoute/);
+  enabledFlags.delete('molly');
+  assert.doesNotMatch(await page({ name: 'bots' }), /PageNavColumn BotsNav/);
   assert.doesNotMatch(await page({ name: 'review' }, { sidebarOpen: false }), /ReviewNav/);
   assert.match(shown(), /Review/);
   assert.match(await page({ name: 'projects' }, { sidebarOpen: true }), /Projects/);

@@ -25,6 +25,7 @@ const empty = (): ChatMaps => ({
   chatInitialTitles: {},
   chatRewoundAt: {},
   chatFallback: {},
+  chatAutoRoutes: {},
   pinned: {},
   unread: {},
   worktreeOf: {},
@@ -50,6 +51,7 @@ test('snapshot construction matches sparse incremental maps for every field and 
   // where the fallback order moved the chat (electron/session/fallbackMoves.cjs)
   const place = (harness: string) => ({ harness, account: null, label: harness });
   const fallback = { home: place('codex'), on: place('claude'), reason: 'overload', tried: [], at: 1 };
+  const autoRoutes = { t1: { mode: 'global' as const, harness: 'claude', model: 'opus', modelLabel: 'Opus', effort: 'high', at: 2 } };
   const segments: ChatView['segments'] = [{ harness: 'codex', nativeId: 'native', start: 0, count: null, model: null, handoff: null }];
   const chats = {
     'cx-1': view(
@@ -71,6 +73,7 @@ test('snapshot construction matches sparse incremental maps for every field and 
         initialTitle: '  Login timing  ',
         rewoundAt: 8,
         fallback,
+        autoRoutes,
       },
       segments,
     ),
@@ -84,6 +87,7 @@ test('snapshot construction matches sparse incremental maps for every field and 
       archived: 'invalid' as unknown as number,
       initialTitle: 42 as unknown as string,
       rewoundAt: 'invalid' as unknown as number,
+      autoRoutes: 'invalid' as unknown as Record<string, never>,
     }),
   };
   const snapshot = { chats, newer: ['claude:2'] };
@@ -98,6 +102,9 @@ test('snapshot construction matches sparse incremental maps for every field and 
   assert.deepEqual(maps.chatInitialTitles, { 'cx-1': 'Login timing' });
   assert.deepEqual(maps.chatRewoundAt, { 'cx-1': 8 });
   assert.deepEqual(maps.chatFallback, { 'cx-1': fallback });
+  assert.deepEqual(maps.chatAutoRoutes, { 'cx-1': autoRoutes });
+  assert.deepEqual(applyChat(maps, 'cx-1', view({ autoRoutes: {} })).chatAutoRoutes, {});
+  assert.deepEqual(applyChat(maps, 'cx-1', view({ autoRoutes: null })).chatAutoRoutes, {});
   for (const rewoundAt of [0, -1, NaN, Infinity, null]) assert.deepEqual(applyChat(maps, 'cx-1', view({ rewoundAt })).chatRewoundAt, {});
   // the Claude Code model a MoMo chat's brain names (#2304)
   assert.deepEqual(maps.momoModels, { 'cx-1': 'claude-opus-4-7' });

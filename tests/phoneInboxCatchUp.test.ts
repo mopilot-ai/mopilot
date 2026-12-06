@@ -35,6 +35,49 @@ test('a connection that was replaced meanwhile is left alone', async () => {
   assert.deepEqual(log, []);
 });
 
+test('a connection replaced before the queued recovery microtask never opens a socket', async () => {
+  let generation = 1;
+  const recover = createCatchUp(
+    { delayMs: () => 0 },
+    async () => assert.fail('opened the retired socket'),
+    assert.fail,
+    () => generation,
+  );
+  const work = recover(1);
+  generation++;
+  await work;
+});
+
+test('overlapping recovery triggers use one socket replacement, even before the quiet gap elapses', async () => {
+  let done!: () => void;
+  const gate = new Promise<void>((resolve) => (done = resolve));
+  const { log, catchUp } = rig(undefined, () => gate);
+  const a = catchUp(1);
+  const b = catchUp(1);
+  done();
+  await Promise.all([a, b]);
+  assert.deepEqual(log, [`sleep ${CATCH_UP_GAP_MS}`, 'reopen 1']);
+});
+
+test('an overflow from a replacement socket delivered within its open gets its own paced recovery', async () => {
+  let tripped = false;
+  let opens = 0;
+  const delays: number[] = [];
+  const recover = createCatchUp(
+    { delayMs: () => (opens === 0 ? 0 : undefined), retryOverflow: () => tripped },
+    async () => {
+      tripped = ++opens === 1;
+      if (tripped) void recover(1);
+    },
+    assert.fail,
+    () => 1,
+    async (ms) => void delays.push(ms),
+  );
+  await recover(1);
+  assert.equal(opens, 2);
+  assert.deepEqual(delays, [CATCH_UP_GAP_MS]);
+});
+
 test('only a failed reopen of the current connection is reported, with its message or a fallback', async () => {
   const named = rig(0, async () => {
     throw new Error('relay down');

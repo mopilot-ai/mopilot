@@ -308,9 +308,20 @@ test('the banner stays hidden until the login lapsed, then offers the other acco
   store.set({ route: { name: 'thread', id: 'acp:kimi:1' } });
   await flush(1);
   assert.equal(r.host.querySelector('[role=alert]')?.textContent ?? null, null);
+  // Global Auto owns no single harness and skips lapsed logins, on home and in a Claude chat; Harness Auto stays on Claude
+  composer = 'claude';
+  store.set({ route: { name: 'home' }, prefs: { claudeBin: null, autoRouteNewChats: 'global' }, chatConfig: {} });
+  await flush(1);
+  assert.equal(r.host.querySelector('[role=alert]')?.textContent ?? null, null);
+  store.set({ route: { name: 'thread', id: 't1' }, chatConfig: { t1: { autoRoute: 'global' } } });
+  await flush(1);
+  assert.equal(r.host.querySelector('[role=alert]')?.textContent ?? null, null);
+  store.set({ route: { name: 'thread', id: 't1' }, chatConfig: { t1: { autoRoute: 'harness' } } });
+  await flush(1);
+  assert.equal(r.host.querySelector('[role=alert]')?.textContent?.includes('Claude Code sign-in has expired'), true);
   composer = 'claude';
   signedOut = null;
-  store.set({ route: { name: 'home' } });
+  store.set({ route: { name: 'home' }, prefs: { claudeBin: null }, chatConfig: {} });
   await r.unmount();
 });
 

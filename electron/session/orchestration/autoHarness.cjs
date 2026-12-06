@@ -43,7 +43,9 @@ const quotaOf = (instances, kind) => remainingCapacity(instances, kind);
  * @returns {number | null} ms since the epoch
  */
 function quotaResetOf(instances, kind) {
-  if (quotaOf(instances, kind)?.limited !== true) return null;
+  const cap = quotaOf(instances, kind);
+  // credits with no balance come back when topped up, not at a plan's reset
+  if (cap?.limited !== true || cap.payPerUse) return null;
   const basic = parseKind(kind)?.basic;
   const plans = /** @type {NonNullable<typeof instances>} */ (instances).filter(
     (i) => i?.status === 'ok' && (!basic || i.account === basic) && (i.billing === 'subscription' || i.billing === 'harness'),
@@ -62,7 +64,9 @@ async function unfit(o, kind, needs) {
   if (!(await o.usable(kind))) return 'not available now (not installed, not signed in, or switched off)';
   const lacking = needs.filter((n) => o.lacks?.(kind, n) === true);
   if (lacking.length) return `can't use ${lacking.map((n) => NEED_WORDS[n]).join(' or ')} now`;
-  if (o.quota?.(kind)?.limited === true) return 'at its usage limit';
+  if (o.lapsed?.(kind) === true) return 'signed out (its sign-in expired)';
+  const cap = o.quota?.(kind);
+  if (cap?.limited === true) return cap.payPerUse === 'credits' ? 'out of MoPilot credits' : 'at its usage limit';
   return null;
 }
 
@@ -297,4 +301,16 @@ async function offerRestart(orch, childId) {
   return id;
 }
 
-module.exports = { quotaOf, quotaResetOf, chooseHarness, billingOf, billingWords, requireNeeds, ranOut, offerRestart, NEEDS, RESTART_DAYS };
+module.exports = {
+  quotaOf,
+  unfit,
+  quotaResetOf,
+  chooseHarness,
+  billingOf,
+  billingWords,
+  requireNeeds,
+  ranOut,
+  offerRestart,
+  NEEDS,
+  RESTART_DAYS,
+};

@@ -56,6 +56,22 @@ test('machines.list: this Mac first as local, then each machine in the Mac’s w
   assert.deepEqual(there.agents, [], 'an agent the machine reported no state for is not shown, as on the Mac');
 });
 
+test('machines.list says an agent the machine is still checking, so New chat may yet start on it', async () => {
+  const agents = [
+    { id: 'claude', label: 'Claude Code', state: 'signin', reason: 'Checking on box…', checking: true },
+    { id: 'codex', label: 'Codex', state: 'ready', checking: 'no' },
+  ];
+  const r = rig({ host: () => ({ ...fakeHost().host, rows: () => [row({ agents })] }) });
+  const [, there] = ok(await r.phone('p1').ask('machines.list')).machines;
+  assert.deepEqual(
+    there.agents.map((a: any) => [a.id, a.checking]),
+    [
+      ['claude', true],
+      ['codex', undefined],
+    ],
+  );
+});
+
 test('machines.list carries what a chat on each agent would use, what else exists, and whether it holds several logins, only when the Host reports them', async () => {
   const sources = { own: true, key: true, org: false };
   const agents = [

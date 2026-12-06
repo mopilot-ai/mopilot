@@ -20,15 +20,16 @@ test('a read again keeps the held rows that come before its first row, and nothi
     keptAbove(held, snap('rows', rows('r4', 'r5', 'r6')) as any)?.map((r) => r.id),
     ['r1', 'r2', 'r3'],
   );
-  assert.equal(
+  assert.deepEqual(
     keptAbove(held, snap('rows', rows('r1', 'r2')) as any),
-    null,
+    [],
     'the new snapshot reaches the oldest held row: nothing is above it',
   );
   assert.equal(keptAbove(held, snap('rows', rows('x9')) as any), null, 'a first row that was never held: the history changed');
   assert.equal(keptAbove(held, snap('rows', [{ role: 'user', text: 'no id' }]) as any), null);
   assert.equal(keptAbove(held, snap('rows', []) as any), null);
-  assert.equal(keptAbove(held, snap('items', rows('r4')) as any), null, 'only a snapshot of rows can be placed among them');
+  assert.equal(keptAbove(held, snap('items', rows('r4')) as any), null, 'native live items cannot establish a history boundary');
+  assert.deepEqual(keptAbove(held, { ...snap('items', []), history: rows('r4') } as any), held.slice(0, 3));
   assert.equal(
     keptAbove([{ role: 'step', text: 'no id' }, ...rows('r2', 'r3')], snap('rows', rows('r3')) as any),
     null,

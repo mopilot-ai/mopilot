@@ -59,6 +59,8 @@ export interface FakeHelper {
   ocr: boolean;
   /** what input.idle answers: seconds since the last physical input */
   idle: { seconds: number };
+  /** the fake display's size in points, one screenshot pixel each: a spec that aims at a place on the screen sets it */
+  size: { width: number; height: number };
   /** true: an app.batch gets no answer until main cancels it (app.cancel), as a long batch Stop interrupts */
   holdBatches: boolean;
   /** method -> ms: the answer to that method waits this long (a slow helper); 0 or absent: at once */
@@ -103,6 +105,7 @@ export async function startFakeHelper(socket: string): Promise<FakeHelper> {
   const conns = new Set<net.Socket>();
   const control = { controlling: false, paused: null as string | null };
   const idle = { seconds: 1 };
+  const size = { width: 1, height: 1 };
   const ocrState = { on: true };
   const eventkit = {
     calendar: 'notDetermined',
@@ -141,14 +144,13 @@ export async function startFakeHelper(socket: string): Promise<FakeHelper> {
           return {
             jpeg: PNG,
             mimeType: 'image/jpeg',
-            width: 1,
-            height: 1,
-            display: { id: 1, x: 0, y: 0, width: 1, height: 1 },
+            ...size,
+            display: { id: 1, x: 0, y: 0, ...size },
             pixelsPerPoint: 1,
             included,
           };
         }
-        return { png: PNG, width: 1, height: 1, display: { id: 1, x: 0, y: 0, width: 1, height: 1 }, pixelsPerPoint: 1 };
+        return { png: PNG, ...size, display: { id: 1, x: 0, y: 0, ...size }, pixelsPerPoint: 1 };
       // desktop control (the desktop_* tools): Notes is installed, running and frontmost; TextEdit runs behind it
       case 'apps.list':
         return { apps: APPS.map((a) => ({ ...a, frontmost: a === NOTES, hidden: false })) };
@@ -164,7 +166,7 @@ export async function startFakeHelper(socket: string): Promise<FakeHelper> {
       case 'apps.open':
         return { ...NOTES, frontmost: true };
       case 'displays.list':
-        return { displays: [{ id: 1, x: 0, y: 0, width: 1, height: 1, scale: 1, main: true, name: 'Fake display' }] };
+        return { displays: [{ id: 1, x: 0, y: 0, ...size, scale: 1, main: true, name: 'Fake display' }] };
       case 'input.cursor':
         return { x: 0, y: 0 };
       case 'ax.press':
@@ -405,6 +407,7 @@ export async function startFakeHelper(socket: string): Promise<FakeHelper> {
     eventkit,
     speech,
     idle,
+    size,
     get enforcePermissions() {
       return enforce.on;
     },

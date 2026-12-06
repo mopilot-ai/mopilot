@@ -16,7 +16,18 @@ export const { assertCodexRef } = require('../../../electron/harness/codexRef.cj
 // done: an adapter's start ({started, turnId?}) or the switcher's handoff ({ready, prefix?, note?, after?})
 type Exec = { chatId: string; kind: string; item: any; ref: any; origin: number | null; done: (r: Record<string, unknown>) => void };
 
-export function setup(o: { auto?: boolean; graceMs?: number; notify?: (...a: any[]) => void; retract?: (chatId: string) => void } = {}) {
+export function setup(
+  o: {
+    auto?: boolean;
+    graceMs?: number;
+    notify?: (...a: any[]) => void;
+    retract?: (chatId: string) => void;
+    /** a native server's background work (a chat whose harness lists tasks) */
+    acpTasks?: (key: string) => any;
+    /** whether a background task's stop reaches the server */
+    acpStop?: boolean;
+  } = {},
+) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sage-controller-'));
   const chats = new ChatsStore(path.join(dir, 'threads'));
   const state = new SessionStore();
@@ -27,6 +38,8 @@ export function setup(o: { auto?: boolean; graceMs?: number; notify?: (...a: any
   const claudeCrashes: string[] = [];
   const acpSends: any[] = [];
   const acpCancels: string[] = [];
+  const acpTaskReads: string[] = [];
+  const acpStops: any[] = [];
   // a step as an adapter or the switcher runs it; `auto` answers that it started (or is ready)
   const step = (kind: string, chatId: string, item: any, ref: any, origin: number | null) =>
     new Promise((done) => {
@@ -68,9 +81,28 @@ export function setup(o: { auto?: boolean; graceMs?: number; notify?: (...a: any
     switcher: { perform: (chatId: string, ps: any, origin: number | null) => step('handoff', chatId, ps, null, origin) },
     claude: { send: async (...a: any[]) => (claudeSends.push(a), { elsewhere: [] }) },
     onCrash: (chatId: string) => crashes.push(chatId),
-    acp: { send: async (...a: any[]) => (acpSends.push(a), { turnId: 'at-x' }), cancel: (key: string) => (acpCancels.push(key), true) },
+    acp: {
+      send: async (...a: any[]) => (acpSends.push(a), { turnId: 'at-x' }),
+      cancel: (key: string) => (acpCancels.push(key), true),
+      backgroundTasks: async (key: string) => (acpTaskReads.push(key), o.acpTasks?.(key) ?? { shells: [], agents: [] }),
+      stopBackgroundTask: async (key: string, kind: string, id: string) => (acpStops.push([key, kind, id]), o.acpStop ?? true),
+    },
   });
-  return { c, state, chats, execs, claudeSends, acpSends, acpCancels, crashes, stops, claudeCrashes, s: (id: string) => state.get(id) };
+  return {
+    c,
+    state,
+    chats,
+    execs,
+    claudeSends,
+    acpSends,
+    acpCancels,
+    acpTaskReads,
+    acpStops,
+    crashes,
+    stops,
+    claudeCrashes,
+    s: (id: string) => state.get(id),
+  };
 }
 export const codex = (method: string, params: any, id?: number) => ({ method, params, ...(id != null ? { id } : {}) });
 

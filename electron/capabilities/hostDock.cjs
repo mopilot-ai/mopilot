@@ -6,13 +6,38 @@ const { noteIgnored } = require('../ignored.cjs');
 const PANEL = { width: 520, height: 720, margin: 12 };
 
 /**
- * The panel's place in a display's work area (below the menu bar, beside the Dock): its top-right corner.
+ * The panel's place in a display's work area (below the menu bar, beside the Dock): its top-right corner, or another one.
  * @param {{ x: number, y: number, width: number, height: number }} area
  */
-function panelBounds(area) {
+function panelBounds(area, { left = false, bottom = false } = {}) {
   const width = Math.min(PANEL.width, area.width - 2 * PANEL.margin);
   const height = Math.min(PANEL.height, area.height - 2 * PANEL.margin);
-  return { x: area.x + area.width - width - PANEL.margin, y: area.y + PANEL.margin, width, height };
+  return {
+    x: left ? area.x + PANEL.margin : area.x + area.width - width - PANEL.margin,
+    y: bottom ? area.y + area.height - height - PANEL.margin : area.y + PANEL.margin,
+    width,
+    height,
+  };
+}
+
+const CORNERS = [{}, { left: true }, { bottom: true }, { left: true, bottom: true }];
+
+const contains = (b, p) => p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+
+/**
+ * Moves the docked panel off the points a desktop action is about to touch: it sits above every app, so a click there
+ * would land on MoPilot and be refused. False when it covers none of them, or no corner is clear of all of them.
+ * @param {ReturnType<typeof dock>} saved
+ * @param {{ x: number, y: number }[]} points global points
+ */
+function avoid({ w, area }, points) {
+  if (!area || w.isDestroyed()) return false;
+  const clear = (b) => !points.some((p) => contains(b, p));
+  if (clear(w.getBounds())) return false;
+  const next = CORNERS.map((corner) => panelBounds(area, corner)).find(clear);
+  if (!next) return false;
+  w.setBounds(next);
+  return true;
 }
 
 /**
@@ -30,10 +55,13 @@ function dock(electron, w, chatId) {
     protected: typeof w.isContentProtected === 'function' ? w.isContentProtected() : false,
     // the app window's minimum size (760 wide) would keep it wider than the panel
     min: typeof w.getMinimumSize === 'function' ? w.getMinimumSize() : null,
+    /** @type {{ x: number, y: number, width: number, height: number } | undefined} the work area it docked in */
+    area: undefined,
   };
   if (saved.min) w.setMinimumSize(PANEL.width - 2 * PANEL.margin, 320);
   const area = electron.screen?.getDisplayMatching?.(saved.bounds)?.workArea;
   if (area) w.setBounds(panelBounds(area));
+  Object.assign(saved, { area });
   w.setAlwaysOnTop(true, 'floating');
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   w.setContentProtection(true);
@@ -61,4 +89,4 @@ function undock(saved) {
   }
 }
 
-module.exports = { dock, undock, panelBounds, PANEL };
+module.exports = { dock, undock, avoid, panelBounds, PANEL };

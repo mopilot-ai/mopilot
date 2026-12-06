@@ -24,7 +24,7 @@ const ONLY_PLANS = 'only harnesses billed per use could take it, and automatic s
  * per use, as start_session's harness "auto" does. Of the harnesses that can take the turn now, only those of the best
  * billing go on to be scored; under "subscriptions only" (shared/limitPolicy.mjs, the default) another harness that isn't
  * a subscription never does, while the chat's own still may. `leave` says why the chat's own harness is out: it can't
- * take the turn now (not available, or at its usage limit), or another is billed better. `nowhere` says why no other
+ * take the turn now (not available, signed out, or out of usage or credits), or another is billed better. `nowhere` says why no other
  * harness takes it when none is left: none can, or the setting left out every one that could.
  * @template {{ kind: string, billing: string }} C
  * @param {C[]} fit the harnesses that can take the turn now, each with its billing tier
@@ -41,7 +41,7 @@ function byBilling(fit, current, paid) {
   if (!own)
     return {
       candidates,
-      leave: `${current} can’t take this turn now (not available, or at its usage limit)`,
+      leave: `${current} can’t take this turn now (not available, signed out, or out of usage or credits)`,
       nowhere: fit.length ? ONLY_PLANS : 'no other harness can take it',
     };
   if (candidates.includes(own)) return { candidates, leave: null };

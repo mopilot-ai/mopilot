@@ -328,8 +328,8 @@ test('Retry of a machine chat read from its saved history fetches the pictures b
   // a picture only (no words) is still a message
   turn([{ type: 'image', url: REF }]);
   assert.equal(await retryFailedTurn('c1', 't1'), true);
-  // the machine cannot give a picture back (away, gone, or the request fails): nothing is sent, the message goes back to the composer with what was had, and the person is told
-  for (const answer of [{ offline: 'Studio' }, 'throws']) {
+  // the machine cannot give a picture back (away, gone, malformed, or the request fails): nothing is sent, the message goes back to the composer with what was had, and the person is told
+  for (const answer of [{ offline: 'Studio' }, null, 'bad', { picture: '' }, 'throws']) {
     turn([
       { type: 'text', text: 'again' },
       { type: 'image', url: REF },

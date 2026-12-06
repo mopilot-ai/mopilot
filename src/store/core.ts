@@ -128,6 +128,7 @@ export const useStore = create<AppState>(() => ({
   chatInitialTitles: {},
   chatRewoundAt: {},
   chatFallback: {},
+  chatAutoRoutes: {},
   momoChats: {},
   botChats: {},
   momoModels: {},
@@ -342,9 +343,9 @@ export function upsertThread(t: Thread, bump = false) {
   });
 }
 
-/** Activity in a chat now: it moves up the sidebar (lib/chatActivity.ts). */
-export function touchChat(chatId: string, started?: { text: string }, now = Date.now() / 1000) {
-  set((s) => touched(s, chatId, now, started));
+/** Activity in a chat now; a starting turn or another `edge` moves it up the sidebar (lib/chatActivity.ts). */
+export function touchChat(chatId: string, started?: { text: string }, now = Date.now() / 1000, edge = !!started) {
+  set((s) => touched(s, chatId, now, started, edge));
 }
 
 export function threadTitle(t: Thread | undefined | null, initialTitles = get().chatInitialTitles) {

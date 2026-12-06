@@ -10,6 +10,7 @@ use crate::agents::parent_of;
 use crate::blocks::{block_text, content_blocks, normalize, tool_output};
 use crate::compaction::{compaction_item, is_compact_command};
 use crate::edits::{edit_changes, patch_changes, replace_diff};
+use crate::file_diff::file_diff;
 use crate::replay::replay;
 use crate::routes::{reply, step};
 use crate::stop::{acp_stop, is_limit_error};
@@ -132,6 +133,7 @@ fn answer(function: &str, args: &[Value]) -> Result<String, String> {
         "parentOf" => json(&parent_of(args.first().and_then(Value::as_object))?.map_or(Value::Null, Value::String)),
         "patchChanges" => list(patch_changes(args.first())),
         "replaceDiff" => json(&Value::String(replace_diff(args.first(), arg(1))?)),
+        "fileDiff" => json(&Value::String(file_diff(args.first(), arg(1))?)),
         // the last of the helpers: the test below holds the names to the fixture's
         _ => {
             let stop = acp_stop(arg(0), arg(1), arg(2))?;

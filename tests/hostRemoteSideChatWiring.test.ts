@@ -44,9 +44,24 @@ test('a different agent or machine’s settings are ignored and the parent’s l
     patchMeta: (...p: unknown[]) => (writes.push(p), true),
   };
   const { value } = await w.handlers.get('host:openSideChat')(null, parent);
-  const config = { hostPermission: { hostId: 'box', harness: 'kimi', value: 'read-only' } };
+  // the mode copied from the Host's report is marked, so it never counts as the user's pick on this Mac
+  const config = { hostPermission: { hostId: 'box', harness: 'kimi', value: 'read-only', fromHost: true } };
   assert.deepEqual(value.config, config);
   assert.deepEqual(writes, [[value.chatId, { config }]]);
+});
+
+test('a parent’s mode copied from its Host is not passed on as a pick: the side chat takes the reported mode, marked', async (t) => {
+  const w = startWorld(t);
+  w.own().set(parent, parentOwner);
+  w.live.controller.ref = () => ({ kind: 'acp:kimi' });
+  w.live.controller.state.get = () => ({ queue: [], permission: 'default' });
+  w.live.chats = {
+    records: new Map(),
+    get: () => ({ meta: { config: { hostPermission: { hostId: 'box', harness: 'kimi', value: 'full-access', fromHost: true } } } }),
+    patchMeta: () => true,
+  };
+  const { value } = await w.handlers.get('host:openSideChat')(null, parent);
+  assert.deepEqual(value.config, { hostPermission: { hostId: 'box', harness: 'kimi', value: 'default', fromHost: true } });
 });
 
 test('a parent on a machine with a signed-out agent still opens a draft and defers login checks to delivery', async (t) => {

@@ -2,6 +2,11 @@
 import readline from 'node:readline';
 import { callHost } from './server.mjs';
 
+/** Reads answers typed or pasted by the owner at a terminal, not a Host protocol stream. @param {NodeJS.ReadableStream} input */
+export function promptLines(input) {
+  return readline.createInterface({ input, terminal: false, crlfDelay: Infinity });
+}
+
 /**
  * @param {{ paths: { socketPath: string }, harness?: string, methodId?: string, out: (l: string) => void, err: (l: string) => void, signals: NodeJS.Process, stdin?: (NodeJS.ReadableStream & { isTTY?: boolean }) | null, ports: { openExternal: (url: string) => unknown }, pollMs: number, usage: string }} o
  * @returns {Promise<number>}
@@ -20,7 +25,7 @@ export async function loginCommand({ paths, harness, methodId, out, err, signals
   const cancel = () => void callHost(paths.socketPath, 'loginCancel', { harness });
   signals.once('SIGINT', cancel);
   // at a terminal, a line the person types goes to the sign-in (a pipe or service never waits on input): Claude Code asks for the code its page shows to be pasted
-  const typed = stdin?.isTTY ? readline.createInterface({ input: stdin }) : null;
+  const typed = stdin?.isTTY ? promptLines(stdin) : null;
   typed?.on('line', (text) => void callHost(paths.socketPath, 'loginInput', { harness, text }));
   try {
     const shown = new Set();

@@ -81,13 +81,13 @@ test('activity sets both timestamps; only a starting turn leads the list and fil
     },
     threadOrder: ['b', 'a', 'side'],
   };
-  // a turn ending (or an answer) is activity, but doesn't reshuffle which chats the list holds
+  // an answer is a write: it records the time, holds the chat's place and leaves the list's order
   const ended = touched(s, 'a', 50);
-  assert.deepEqual(ended, { threads: { ...s.threads, a: { updatedAt: 50, recencyAt: 50, preview: '' } } });
+  assert.deepEqual(ended, { threads: { ...s.threads, a: { updatedAt: 50, recencyAt: 50, turnEdgeAt: 5, preview: '' } } });
   assert.equal('threadOrder' in ended, false);
   // a starting turn: first in the list, named by its message only when the chat has no preview yet
   assert.deepEqual(touched(s, 'a', 60, { text: 'hello' }), {
-    threads: { ...s.threads, a: { updatedAt: 60, recencyAt: 60, preview: 'hello' } },
+    threads: { ...s.threads, a: { updatedAt: 60, recencyAt: 60, turnEdgeAt: 60, preview: 'hello' } },
     threadOrder: ['a', 'b', 'side'],
   });
   assert.equal(touched(s, 'b', 60, { text: 'other' }).threads?.b.preview, 'kept');

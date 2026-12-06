@@ -2,10 +2,13 @@
 const { claudePermissionFor } = require('../../../shared/claudeSettings.mjs');
 const { claudeDefaultModel } = require('../../../shared/claudeModels.mjs');
 const { chatModelChoice, chatEffortChoice } = require('../../../shared/modelChoice.mjs');
+const { claudePlanLogin } = require('./own.cjs');
 
 function claudeTurnSettings(adapter, chatId, opts) {
   const prefs = adapter.prefs() || {};
   const account = adapter.accountOf(chatId);
+  // an Auto chat on a subscription login runs on that plan whatever the key setting (own.cjs claudePlanLogin)
+  const plan = !!claudePlanLogin(adapter, chatId);
   const saved = adapter.savedSettings(chatId) || {};
   const base = { ...(prefs.claudeSelection || { model: null, effort: null, fast: false }), ...saved };
   const own = adapter.own.get(chatId);
@@ -35,6 +38,7 @@ function claudeTurnSettings(adapter, chatId, opts) {
   const blocked = adapter.fastBlocked ?? probe?.fastBlocked ?? null;
   return {
     account,
+    plan,
     prefs,
     model: requested ?? recommended,
     selectionModel: requested,

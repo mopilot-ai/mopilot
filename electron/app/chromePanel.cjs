@@ -28,6 +28,8 @@ const { ProjectsStore, phoneProjects } = require('../platform/projects.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { answerLiveAcpCard } = require('../harness/acp/cardAnswer.cjs');
 const { HARNESS_LABEL } = require('../../shared/handoff.mjs');
+const { savedHarnessKind } = require('../../shared/defaultHarness.mjs');
+const { startPrefsOf } = require('../../shared/harnessStart.mjs');
 const { noteIgnored, messageOf } = require('../ignored.cjs');
 const { addHook } = require('../session/hookChain.cjs');
 const { momoAllowed } = require('../momo/access.cjs');
@@ -311,6 +313,8 @@ function createChromePanel({
     setChatAccount: createChatAccount({ live, kindOf, labelOf, broadcast }),
     setAutoSwitch: (p) => setPhoneAutoSwitch(live, claude.identity, p),
     harnesses,
+    // where a new chat starts as this Mac's prefs say: the phone follows the app's rule with it (shared/harnessStart.mjs)
+    newChatStart: () => startPrefsOf(prefs(), savedHarnessKind(prefs())),
     harnessStates,
     usable: usableNow,
     dictation: createPanelDictation({ live, prefs }),
@@ -348,7 +352,8 @@ function createChromePanel({
       const shaped = await shapeStart({ live, starts, harness, project: project ?? null, account, worktree });
       const made = chatFolder(shaped, { folder, prefs, home, now, text });
       if (!made.ok) throw new Error(`Couldn't create the chat folder: ${made.error}`);
-      const chatId = await startChat(starts, shaped, made.path);
+      // Explicit picks belong to the chat before it is listed, followed or sent to. An omitted pick keeps the starter's defaults.
+      const chatId = await startChat(starts, shaped, made.path, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
       // Set the chat's mode before its first message can run.
       if (permission !== undefined) await menus.permit({ chatId, value: permission });
       // filed under its project, as one started in the project from the app

@@ -19,6 +19,7 @@ test('a parsed limit counts until the reset the CLI printed, in the zone it name
   const before = claudeAccounts(status(usage)).active!;
   assert.deepEqual(before.limited, { resetsAt: weekly.resetsAt });
   assert.equal(accountStatusText(before).text, 'Limit reached · resets in 3d 11h');
+  assert.equal(harnessAccountView(status(usage), claudeAccounts(status(usage))).active?.short, 'Limit reached (weekly)');
   // the week started over: the same reading no longer limits the account, and none of the new week is used
   t.mock.timers.setTime(Date.UTC(2026, 9, 18, 18, 1));
   const after = claudeAccounts(status(usage)).active!;
@@ -26,7 +27,7 @@ test('a parsed limit counts until the reset the CLI printed, in the zone it name
   assert.equal(after.left, 100);
   assert.match(accountStatusText(after).text, /^100% left · updated \d+m ago$/);
   // the picker's short form says the same
-  assert.equal(harnessAccountView(status(usage), claudeAccounts(status(usage))).active?.short, '100% left');
+  assert.equal(harnessAccountView(status(usage), claudeAccounts(status(usage))).active?.short, '100% left (5h)');
 });
 
 test('a Codex account whose window passed its reset is not limited, and that window counts as started over', () => {

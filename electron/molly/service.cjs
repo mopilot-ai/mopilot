@@ -5,8 +5,9 @@ const { isBotMeta, botOfMeta, botRoleOf, botItemOf } = require('../../shared/mol
 const { cleanName, cleanPurpose, slugOf, starterSoul } = require('../../shared/molly/soul.mjs');
 const { savedHarnessKind } = require('../../shared/defaultHarness.mjs');
 const { cleanLine } = require('../../shared/molly/items.mjs');
-const { ensureHome, botFolder, writeSkills } = require('./home.cjs');
-const { templateOf, TEMPLATE_SKILLS } = require('../../shared/molly/templates.mjs');
+const { ensureHome, botFolder } = require('./home.cjs');
+const { createBotHomes } = require('./homeRestore.cjs');
+const { templateOf } = require('../../shared/molly/templates.mjs');
 const { createBotChats } = require('./chats.cjs');
 const { holdReason, chatPermission } = require('../session/peerHold.cjs');
 const { createBotMemory } = require('./memory.cjs');
@@ -68,13 +69,15 @@ function createMolly({
   /** @type {Error | null} */
   let error = null;
   let ticking = false;
-  const folderOf = (bot) => botFolder(root, bot.slug);
+  const homes = createBotHomes({ fsOps, root, store: () => store, onError, chats, bots: (id) => sync()?.bots.get(id) ?? null });
+  const { folderOf, addTemplateSkills } = homes;
   const botChats = createBotChats({
     chats,
     chatStarter,
     controller,
     root,
     fsOps,
+    homeOf: folderOf,
     send,
     changed: (id) => broadcast('chats:changed', { id, chat: chats.get(id) }),
     confines: confinesRequests,
@@ -177,7 +180,7 @@ function createMolly({
       broadcast('molly:changed');
       return bot;
     }
-    writeSkills(fsOps, folderOf(bot), Object.fromEntries(from.skills.map((k) => [k, TEMPLATE_SKILLS[k]])));
+    addTemplateSkills(from.id, folderOf(bot));
     const saved = s.bots.setSettings(bot.id, { template: from.id });
     broadcast('molly:changed');
     return saved;
@@ -207,7 +210,7 @@ function createMolly({
     const bot = requireBot(id);
     s.bots.remove(id);
     broadcast('molly:changed');
-    return { ...bot, home: folderOf(bot) };
+    return { ...bot, home: botFolder(root, bot.slug) };
   }
 
   function botOfChat(chatId) {
@@ -343,6 +346,9 @@ function createMolly({
     list: () => need().bots.list(),
     bot: (id) => need().bots.get(id),
     botOfChat,
+    // the folder a bot chat works in, put back before a send, and the home it always works in
+    restoreHome: homes.restoreChat,
+    workspaceOf: homes.workspaceOf,
     context,
     // chats
     listChats: (botId) => botChats.list(botId),

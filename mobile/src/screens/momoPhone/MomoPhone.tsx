@@ -56,14 +56,14 @@ function useNow(clock: () => number): number {
 }
 
 /** A push tap's card: the chat tab shows it, outlined. */
-type Focus = { card: string | null; tap: number } | null;
+type Focus = Pick<import('../Momo').MomoFocus, 'card' | 'tap' | 'direct'> | null;
 
 export function MomoPhone({
   store,
   back,
   drafts,
   focus = null,
-  pairId = null,
+  pairId: desktopPair = null,
   voice = undefined,
   clock = Date.now,
   classic,
@@ -86,6 +86,7 @@ export function MomoPhone({
   const insets = useSafeAreaInsets();
   useLoaded(store);
   const raw = useView(store);
+  const pairId = focus?.direct ? (raw?.view.home.homeMachineId === focus.direct.homeId ? focus.direct.pairId : null) : desktopPair;
   const failure = useFailure(store);
   const turns = useTurns(store);
   const cached = useCached(store);

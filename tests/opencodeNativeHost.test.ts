@@ -213,3 +213,35 @@ test('a chat kept apart stays on ACP, whatever the flag', async (t) => {
   t.after(() => agent.kill());
   assert.deepEqual([sp.procs.length, serve.children.length], [1, 0]);
 });
+
+test('the chat lists its server’s background work and stops it by id', async (t) => {
+  const { host, serve, events } = hostWith(t, { native: true });
+  const listed = () => ({ location: { directory: dir }, data: [{ id: 'sh1', command: 'sleep 99' }] });
+  serve.routes['shell.list'] = listed;
+  serve.routes['shell.remove'] = () => null;
+  await host.send(KEY, { blocks: [{ type: 'text', text: 'go' }], cwd: dir });
+  await waitFor(() => serve.called('session.prompt').length);
+  serve.turn('ses_1', 'msg_1');
+  await waitFor(() => events.some((e) => e.kind === 'turnEnd'));
+  // the turn end says how much still runs, so a window that opens after it polls for the tasks
+  await waitFor(() => events.some((e) => e.kind === 'work' && e.work?.shells === 1));
+  assert.equal(events.find((e) => e.kind === 'work').work.source.key, KEY);
+  assert.deepEqual((await host.backgroundTasks(KEY)).shells, [{ id: 'sh1', command: 'sleep 99' }]);
+  assert.equal(await host.stopBackgroundTask(KEY, 'shell', 'sh1'), true);
+  assert.equal(serve.called('shell.remove')[0].params.id, 'sh1');
+  // a harness with no such list says so instead of pretending
+  const plain = hostWith(t, { native: false });
+  assert.equal(plain.host.backgroundTasks(KEY), null);
+  assert.equal(await plain.host.stopBackgroundTask(KEY, 'shell', 'x'), false);
+  // when the last one ends, the turn's next read says nothing runs
+  serve.routes['shell.list'] = () => ({ location: { directory: dir }, data: [] });
+  host.refreshWork(host.chats.get(KEY));
+  await waitFor(() => events.some((e) => e.kind === 'work' && e.work === null));
+  // a read that fails changes nothing, and one that lands after its chat closed is not published
+  host.refreshWork({ key: KEY, agent: { backgroundTasks: async () => Promise.reject(new Error('gone')) } });
+  let resolve!: (tasks: any) => void;
+  host.refreshWork({ key: 'acp:opencode:gone', agent: { backgroundTasks: () => new Promise((r) => (resolve = r)) } });
+  resolve({ shells: [{ id: 'late' }], agents: [] });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(events.filter((e) => e.kind === 'work').length, 2, 'turn end, then none left');
+});

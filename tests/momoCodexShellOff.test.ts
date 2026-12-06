@@ -97,6 +97,10 @@ test('#2139: each request that opens a thread is listed here with why it never o
     'electron/harness/codexIsolation.cjs': 'the gate that marks resume and fork',
     'electron/harness/codexIsolatedServer.cjs': 'routes a marked start and every request naming one of its threads',
     'electron/capabilities/channels/codexConfig.cjs': 'the config of every opening request, isolated when marked',
+    'electron/identity/contract/codexProvider.cjs':
+      'planThread only names which provider an opening request runs on; the isolation mark and gate reach it untouched',
+    'electron/app/codexAutoPlan.cjs':
+      'decides that provider from the window marker and the chat’s Auto mode, and drops a plan pin on resume; it never opens a thread',
   };
   const found: string[] = [];
   const walk = (dir: string) => {
@@ -178,7 +182,7 @@ test('#2139: the check reads a switch the answer doesn’t list as off, or an an
 });
 
 test('#2139: a thread warmed for a composer can never be claimed for a MoMo chat: isolated params make no prewarm key', () => {
-  const hook = codexPrewarm({ adapter: { provider: () => 'openai' } as any });
+  const hook = codexPrewarm({ adapter: { threadProvider: () => 'openai' } as any });
   const params = { cwd: '/momo', model: 'm' };
   // the mark is a symbol: JSON keys drop it, so these two reads of the same start would be one warm thread
   assert.equal(typeof hook.key({ kind: 'codex', params }), 'string');

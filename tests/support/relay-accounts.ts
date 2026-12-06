@@ -21,6 +21,8 @@ export function createRelayAccounts(apiBase: string) {
       keyRoute: (session: string | null) => (o.keyRoute ? o.keyRoute(session) : null),
       noteUsageHeaders: (acct: any) => calls.push(['usage', acct.id]),
       markLimited: (acct: any, at: any) => calls.push(['limited', acct.id, at]),
+      // the ChatGPT logins, with their status (an expired one reads `status: 'expired'`)
+      subscriptions: () => o.subscriptions ?? list,
     };
   }
 

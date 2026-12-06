@@ -25,7 +25,7 @@ const CJK_PUNCTUATION = /[\u2018-\u201f\u2026\u3001-\u3004\u3008-\u3011\u3014-\u
 const CJK_LETTER = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/u;
 
 /** Where the sentence takes over from a bare address: the first full-width punctuation, or the first word that follows the host with no space (`https://a.com看看`). -1 when it does not. */
-function sentenceStart(address) {
+export function sentenceStart(address) {
   const scheme = /^https?:\/\//i.exec(address)?.[0].length ?? 0;
   const path = address.slice(scheme).search(/[/?#]/);
   const hostEnd = path < 0 ? address.length : scheme + path;

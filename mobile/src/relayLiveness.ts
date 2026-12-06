@@ -30,36 +30,45 @@ export function createRelayLiveness(o: {
 }) {
   const timers = o.timers ?? realTimers;
   let timer: unknown = null;
-  let asking = false;
-  const check = (owner: number) => {
-    if (asking || owner !== o.generation() || o.quietFor() < QUIET_MS) return;
-    asking = true;
+  let watched: { owner: number; asking: boolean } | null = null;
+  const check = (watch: NonNullable<typeof watched>, foreground = false) => {
+    const current = () => watched === watch && watch.owner === o.generation();
+    if (!current() || watch.asking || (!foreground && o.quietFor() < QUIET_MS)) return;
+    watch.asking = true;
     let limit: ReturnType<typeof setTimeout> | undefined;
     const silence = new Promise<never>((_, reject) => {
       limit = setTimeout(() => reject(new Error('relay did not answer')), ANSWER_MS);
     });
     Promise.race([o.probe(), silence])
       .then(
-        () => o.heard(),
         () => {
-          if (owner === o.generation()) o.dead(owner);
+          if (current()) o.heard();
+        },
+        () => {
+          if (current()) o.dead(watch.owner);
         },
       )
       .finally(() => {
         clearTimeout(limit);
-        asking = false;
+        watch.asking = false;
       });
   };
   return {
     /** Watches the connection `owner`; a new call replaces the watch. */
     start(owner: number) {
       this.stop();
-      timer = timers.setEvery(() => check(owner), QUIET_MS);
+      const watch = { owner, asking: false };
+      watched = watch;
+      timer = timers.setEvery(() => check(watch), QUIET_MS);
+    },
+    /** Returning from the background checks the existing socket before replacing it. */
+    foreground(owner: number) {
+      if (watched?.owner === owner) check(watched, true);
     },
     stop() {
       if (timer !== null) timers.clear(timer);
       timer = null;
-      asking = false;
+      watched = null;
     },
   };
 }

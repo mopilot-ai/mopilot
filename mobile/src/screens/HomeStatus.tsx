@@ -39,6 +39,7 @@ export function HomeStatus({
   signOut,
   listed = false,
   uninvited = false,
+  hasDirectHost = false,
 }: {
   state: MobileSnapshot;
   runtime: MobileRuntime;
@@ -55,6 +56,8 @@ export function HomeStatus({
   listed?: boolean;
   /** The account service says this account has no Mobile Remote. */
   uninvited?: boolean;
+  /** A direct Host already counts as a computer even if the phone has never paired with a Mac. */
+  hasDirectHost?: boolean;
 }) {
   const styles = useStyles();
   // a Retry that ends on the same line says so, so a repeat is not mistaken for nothing happening; the Retry's own connect leaves this screen
@@ -170,6 +173,7 @@ export function HomeStatus({
         !state.pairingCommit &&
         state.phase !== 'online' &&
         state.pairs.length === 0 &&
+        !hasDirectHost &&
         (uninvited ? (
           <Text
             style={[styles.muted, { paddingTop: 8 }]}

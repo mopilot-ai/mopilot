@@ -19,6 +19,7 @@ test('every harness family’s turn adapter answers sessionGone', () => {
 test('Claude Code: gone only when nothing started it this run, no CLI holds it and no transcript is on disk', async () => {
   const claude = Object.create(ClaudeAdapter.prototype);
   claude.sessions = new Map();
+  claude.fresh = require('../electron/harness/claude/freshSessions.cjs').freshSessions(null);
   let live = false;
   let transcript = false;
   claude.api = { isLive: () => live, hasTranscript: async () => transcript };

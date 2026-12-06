@@ -245,7 +245,7 @@ class Relay {
       if (!res.writableFinished) upstream?.destroy();
     });
 
-    const r = await this.withAccounts(
+    let r = await this.withAccounts(
       session,
       (acct, tok) =>
         new Promise((resolve) => {
@@ -303,6 +303,7 @@ class Relay {
         }),
     );
     if (r.done || res.headersSent) return;
+    r = explainExpired(r, this.accounts);
     // every answer that reaches here is an attempt's buffered one: headers and body are always set
     res.writeHead(r.status, stripHop(r.headers));
     res.end(r.raw ?? r.body);
@@ -420,6 +421,7 @@ class Relay {
     } else r = await this.withAccounts(session, attempt);
     // done: the handshake was answered (a live socket) or the client already left
     if (r.done || socket.destroyed) return;
+    r = explainExpired(r, this.accounts);
     let reply = `HTTP/1.1 ${r.status} ${http.STATUS_CODES[r.status] || ''}\r\n`;
     // every refusal that reaches here was buffered by an attempt: headers and body are always set
     const raw = r.raw ?? r.body;
@@ -438,10 +440,32 @@ const NO_ACCOUNT = Object.freeze({
   raw: null,
 });
 
+const SIGN_IN_EXPIRED = Object.freeze({
+  status: 401,
+  headers: { 'content-type': 'application/json' },
+  body: Buffer.from(
+    JSON.stringify({ error: { message: 'Your ChatGPT sign-in for Codex expired. Sign in again in Settings → Accounts & billing.' } }),
+  ),
+  raw: null,
+});
+
+/**
+ * A 401 the backend gave while every ChatGPT login is expired says why in words the person can act on: the request went
+ * out unsigned, and the backend's own text ("Missing bearer or basic authentication in header") hides that the sign-in
+ * expired. Any other answer is passed on as it came.
+ * @param {any} r an attempt's buffered answer
+ * @param {{ subscriptions: () => { status?: string }[] }} accounts
+ */
+function explainExpired(r, accounts) {
+  if (r.status !== 401) return r;
+  const subs = accounts.subscriptions();
+  return subs.length && subs.every((a) => a.status === 'expired') ? SIGN_IN_EXPIRED : r;
+}
+
 const alwaysCurrent = () => true;
 const LOGIN_CHANGED = Object.freeze({
   ...NO_ACCOUNT,
   body: Buffer.from(JSON.stringify({ error: { message: 'The login changed. Retry with the current sign-in.' } })),
 });
 
-module.exports = { Relay, usageLimit, upstreamBase };
+module.exports = { Relay, usageLimit, upstreamBase, explainExpired };

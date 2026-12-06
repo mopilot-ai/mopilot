@@ -2,6 +2,7 @@
 export const MAX_TEXT: number;
 export const UPDATE_EXTENSION: string;
 export const MAX_RECENT: number;
+export const MAX_RECENT_OFFSET: number;
 export const MAX_CHAT_TITLE: number;
 export const MAX_CHUNK: number;
 export const MAX_CHUNKS: number;

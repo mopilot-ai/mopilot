@@ -3,12 +3,31 @@ import { createRelaySession } from '../host/relaySession.mjs';
 import { PROTOCOL, negotiate } from '../host/protocol.mjs';
 import { toBase64, toHex, utf8 } from './envelope.mjs';
 
+/**
+ * The clock `watch` ticks on: the system's. A timer a Node process hands back is let go so a watch nobody stopped does not hold a test open;
+ * the phone's own timers are numbers, with nothing to let go.
+ * @param {(fn: () => void, ms: number) => any} [every]
+ */
+export function systemClock(every = (fn, ms) => setInterval(fn, ms)) {
+  return {
+    setInterval: (/** @type {() => void} */ fn, /** @type {number} */ ms) => {
+      const id = every(fn, ms);
+      if (typeof id?.unref === 'function') id.unref();
+      return id;
+    },
+    clearInterval: (/** @type {any} */ id) => clearInterval(id),
+    now: () => Date.now(),
+  };
+}
+
 /** How long a request waits for the Host's reply. */
 export const REQUEST_MS = 30_000;
 /** The most a line may hold before the Host is cut off (the Host's own frame cap). */
 const MAX_LINE = 8 * 1024 * 1024;
 /** The DER prefix of an Ed25519 public key: the Host registers a client by its base64 SPKI. */
 const ED_SPKI = Uint8Array.of(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00);
+/** @param {Uint8Array} key */
+export const phoneHostPublicKey = (key) => toBase64(Uint8Array.of(...ED_SPKI, ...key));
 /** What the phone needs of a Host for a card: without these it says "Update <machine>". */
 export const CARD_FEATURES = Object.freeze(['epoch', 'dedupe', 'approvals2']);
 
@@ -67,7 +86,7 @@ export const REPLACED = 'A new connection replaced this one.';
  * @param {number} [o.maxLine]
  */
 export function createPhoneHost({ prim, enrollment, identity, send, onState, onEvent, requestMs = REQUEST_MS, maxLine = MAX_LINE }) {
-  const publicKey = toBase64(Uint8Array.of(...ED_SPKI, ...identity.pk));
+  const publicKey = phoneHostPublicKey(identity.pk);
   const encoder = new TextEncoder();
   /** @type {Map<number, { resolve: (v: any) => void, reject: (e: Error) => void, timer: any }>} */
   const waiting = new Map();
@@ -167,6 +186,16 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     });
   }
 
+  /** Re-negotiate features after the Host unveils a newly granted or newly started MoMo. */
+  async function hello() {
+    const current = stream;
+    const mine = { protocol: { ...PROTOCOL }, features: [...new Set([...PHONE_FEATURES, ...CARD_FEATURES])] };
+    const theirs = await request('host.hello', mine);
+    if (stream !== current) throw new PhoneHostError('closed', 'The Host connection changed.');
+    negotiated = negotiate(mine, { protocol: theirs.protocol ?? { minor: 0, floor: 0 }, features: theirs.features ?? [] });
+    return { ...negotiated, hello: theirs };
+  }
+
   /** Opens the session, proves the key, says hello. Answers what both ends can do. */
   async function connect() {
     // always a fresh session: a connect that finds one open or opening replaces it, and its requests fail
@@ -191,16 +220,7 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
         nonce: c.nonce,
         signature: toBase64(sig),
       });
-      const mineHello = {
-        protocol: { ...PROTOCOL },
-        features: [...new Set([...PHONE_FEATURES, ...CARD_FEATURES])],
-      };
-      const theirs = await request('host.hello', mineHello);
-      negotiated = negotiate(mineHello, {
-        protocol: theirs.protocol ?? { minor: 0, floor: 0 },
-        features: theirs.features ?? [],
-      });
-      return { ...negotiated, hello: theirs };
+      return await hello();
     } catch (e) {
       if (stream === s) {
         stream = null;
@@ -234,7 +254,12 @@ export function createPhoneHost({ prim, enrollment, identity, send, onState, onE
     },
     supportsCards,
     supportsChatList,
-    request,
+    async request(method, params = {}) {
+      const current = stream;
+      const answer = await request(method, params);
+      if (stream === current && method === 'host.momoGrant') await hello();
+      return answer;
+    },
     /** What the Host reports of itself: its agents (harnesses) installed and signed in, among others. */
     status: () => request('host.status'),
     /** The chats the Host holds, newest activity first, at most `limit` (feature `chatList`). @param {{ limit?: number }} [p] */

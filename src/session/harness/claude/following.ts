@@ -141,8 +141,10 @@ export function createClaudeFollowing({
       const was = getState().elsewhere[id];
       if (turns.at(-1)?.status === 'inProgress') setElsewhere(id, { app: was?.app ?? 'other', running: true, hard: false });
       else if (was?.running) otherAppDone(id);
-      // only another app's new writes are activity; re-reading an unchanged transcript (opening the chat) must not reorder the sidebar
-      if (moved) touchChat(id);
+      // only another app's new writes are activity (not an unchanged re-read, as on opening the chat), and
+      // only its turn starting or ending moves the chat; writes within a running turn hold its place
+      const midTurn = !!was?.running && turns.at(-1)?.status === 'inProgress';
+      if (moved) touchChat(id, undefined, undefined, !midTurn);
       clearTimeout(refreshTimers.get(id));
       if (turns.at(-1)?.status === 'inProgress')
         refreshTimers.set(
