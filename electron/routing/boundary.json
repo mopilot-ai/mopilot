@@ -1,9 +1,7 @@
 {
   "layer": "L2",
   "public": [
-    "configs.cjs",
-    "providerKeys.cjs",
-    "router.cjs"
+    "providerKeys.cjs"
   ],
   "mayImport": [
     "L0",

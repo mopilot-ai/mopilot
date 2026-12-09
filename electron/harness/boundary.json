@@ -1,18 +1,12 @@
 {
   "layer": "L3",
   "public": [
-    "remoteItemFeed.cjs",
-    "claude/index.cjs",
-    "items/acp.cjs",
     "items/acpTranslator.cjs",
-    "items/claude.cjs",
     "acp.cjs",
-    "acp/cardAnswer.cjs",
     "acp/inheritedPermission.cjs",
     "acp/nativeFork.cjs",
     "bindings.cjs",
     "claude/accounts.cjs",
-    "claude/desktopLineage.cjs",
     "claude/message.cjs",
     "claude/tasks.cjs",
     "codexIsolation.cjs",
@@ -23,14 +17,9 @@
     "family.cjs",
     "instructionFiles.cjs",
     "quirks/index.cjs",
-    "opencode/index.cjs",
-    "planUsage/index.cjs",
     "routeReader.cjs",
     "versions.cjs",
-    "terminalTurns.cjs",
-    "terminal/chats.cjs",
-    "terminal/store.cjs",
-    "terminal/hooks.cjs"
+    "terminalTurns.cjs"
   ],
   "mayImport": [
     "L0",

@@ -1,8 +1,6 @@
 {
   "layer": "L5",
-  "public": [
-    "index.cjs"
-  ],
+  "public": [],
   "mayImport": [
     "L0",
     "L1",

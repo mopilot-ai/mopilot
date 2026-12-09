@@ -3,14 +3,8 @@
   "public": [
     "orchestration/family.cjs",
     "orchestration/childSetup.cjs",
-    "orchestration/userRemoval.cjs",
     "userWords.cjs",
-    "voice.cjs",
-    "harnessCaps.cjs",
     "viewing.cjs",
-    "attentionFeed.cjs",
-    "queueItem.cjs",
-    "quickChat.cjs",
     "authoredInput.cjs",
     "peerHold.cjs",
     "controller.cjs",
@@ -18,7 +12,6 @@
     "orchestration/service.cjs",
     "state.cjs",
     "switch.cjs",
-    "switchRestart.cjs",
     "switchAccount.cjs"
   ],
   "mayImport": [
