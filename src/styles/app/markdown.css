@@ -193,7 +193,7 @@
    always underlined */
 .md-path {
   color: var(--accent);
-  text-decoration: underline;
+  text-decoration: underline dotted;
   text-underline-offset: 2px;
   cursor: pointer;
 }

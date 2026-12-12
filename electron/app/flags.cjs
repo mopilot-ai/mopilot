@@ -26,6 +26,7 @@ function openFlags({ app, ipcMain, broadcastAll, capsChanged, chromeState, live 
       syncProbe(snap['shared.perf.probe'], app.getPath('userData'), coreLoaded);
       live.computerUse?.sync();
       live.computerAccess?.sync();
+      live.menuStatus?.sync();
       broadcastAll('flags:changed', snap);
       // the MoMo kill switch (electron/momo/access.cjs)
       recomputeMomoAccess();

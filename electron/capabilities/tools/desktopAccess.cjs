@@ -40,10 +40,17 @@ class DesktopAccess {
     const already = [];
     const always = [];
     const ask = new Map();
+    // a helper that can only look (Linux's) marks what it resolves: view only, and no input extras on the card
+    const viewOnly = resolved.some((r) => r.viewOnly);
     for (const r of resolved) {
       const a = r.app;
       if (!a) {
-        denied.push({ app: r.query, reason: 'no app with that name or bundle id is installed' });
+        // the user's own list reads as that, not as a rule of MoPilot's
+        const blocked = r.blocked || P.anyMatch(deny, r.query);
+        const never = r.refused ? `MoPilot never controls ${r.refused}` : (r.reason ?? 'no app with that name or bundle id is installed');
+        denied.push({ app: r.query, reason: blocked ? 'blocked in Settings → Computer use' : never });
+        if (blocked) noteNoGo({ reason: 'blocked', app: r.query, name: r.query });
+        else if (r.refused) noteNoGo({ reason: r.refused === SELF_NAME ? 'self' : 'builtIn', app: r.query, name: r.query });
         continue;
       }
       const name = a.name || a.displayName || a.bundleId;
@@ -56,18 +63,19 @@ class DesktopAccess {
         }
         continue;
       }
-      if (r.refused) {
-        denied.push({ app: name, bundleId: a.bundleId, reason: `MoPilot never controls ${r.refused}` });
-        noteNoGo({ reason: 'builtIn', app: r.query, name });
-        continue;
-      }
+      // before the helper's refusal: it refuses the user's blocked apps too
       if (P.anyMatch(deny, a.bundleId)) {
         denied.push({ app: name, bundleId: a.bundleId, reason: 'blocked in Settings → Computer use' });
         noteNoGo({ reason: 'blocked', app: r.query, name });
         continue;
       }
+      if (r.refused) {
+        denied.push({ app: name, bundleId: a.bundleId, reason: `MoPilot never controls ${r.refused}` });
+        noteNoGo({ reason: 'builtIn', app: r.query, name });
+        continue;
+      }
       const k = a.bundleId.toLowerCase();
-      const tier = P.tierOf(a.bundleId);
+      const tier = r.viewOnly ? 'read' : P.tierOf(a.bundleId);
       if (have.has(k) && P.tierRank(have.get(k).tier) >= P.tierRank(tier)) {
         const g = have.get(k);
         // remembered and not yet this chat's: granted without a card, kept for the rest of the chat (a later
@@ -89,11 +97,12 @@ class DesktopAccess {
           running: !!a.running,
         });
     }
-    const flags = ['clipboardRead', 'clipboardWrite', 'systemKeyCombos'].filter((f) => args[f] === true && !s[f]);
+    const extras = viewOnly ? [] : ['clipboardRead', 'clipboardWrite', 'systemKeyCombos'];
+    const flags = extras.filter((f) => args[f] === true && !s[f]);
     // the mouse and keyboard on the same card, as Claude Desktop asks once per task: only when the agent says it will
     // use the screen tools; background (desktop_app_*) work never needs it, and a chat that didn't ask gets the
     // just-in-time card on its first screen input (preflight)
-    if (args.screenControl === true && !s.consent) flags.push('screenControl');
+    if (args.screenControl === true && !s.consent && !viewOnly) flags.push('screenControl');
     const granted = [];
     /** the answer to the access card, when one was asked */
     let answer = null;
@@ -141,6 +150,7 @@ class DesktopAccess {
       screenControl: s.consent,
       tiers: 'read: screenshots only; click: left click and scroll only; full: everything',
     };
+    if (viewOnly) out.tiers = 'read: view only. On this computer that means listing windows with desktop_app_list_windows.';
     if (teach) return this.startTeach(chatId, out, answer);
     if (always.length) out.alwaysAllowed = always;
     if (self) out.instead = `MoPilot: ${P.SELF_PANE_HINT}`;
@@ -151,7 +161,7 @@ class DesktopAccess {
       // permission status unknown: no setup hint (a missing permission still fails the action with its guide)
       noteIgnored('check the macOS permissions for desktop control', error);
     }
-    if (out.granted.length)
+    if (out.granted.length && !viewOnly)
       out.next =
         'Work in an app in the background with desktop_app_screenshot and the other desktop_app_* tools; use desktop_open_application and desktop_screenshot only for display-scope control.';
     return [{ type: 'text', text: JSON.stringify(out, null, 1) }];
@@ -243,7 +253,9 @@ class DesktopAccess {
     }
     const apps = g.map((a) => {
       const r = running.get(a.bundleId.toLowerCase());
-      return { app: a.name, bundleId: a.bundleId, tier: a.tier, running: !!r, frontmost: !!r?.frontmost };
+      // a helper that can't tell which app is in front says null
+      const frontmost = r?.frontmost === null ? null : !!r?.frontmost;
+      return { app: a.name, bundleId: a.bundleId, tier: a.tier, running: !!r, frontmost };
     });
     return [
       {

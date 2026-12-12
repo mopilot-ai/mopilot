@@ -2,12 +2,39 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { APPROVAL_OPTIONS, approvalAnswer, createCodexStream, isApproval } from '../host/src/codexStream.mjs';
+import { createThreadRows } from '../shared/host/threadRows.mjs';
+import { toldEnd } from '../shared/host/interrupted.mjs';
+import { recordOf } from '../shared/host/fold.mjs';
 
 function setup(chats: Record<string, string | null> = { th: 'chat' }) {
   const events: any[] = [];
   const stream = createCodexStream({ chatOf: (t: string) => chats[t] ?? null, emit: (e: any) => events.push(e) });
   return { stream, events };
 }
+
+test('direct phone threads receive hard Codex quota evidence before the Host flattens its error', () => {
+  for (const [signal, quota] of [
+    ['usageLimitExceeded', true],
+    ['rateLimitExceeded', false],
+    ['sessionBudgetExceeded', false],
+  ] as const) {
+    const { stream, events } = setup();
+    stream.started('chat', 't');
+    stream.notification({
+      method: 'turn/completed',
+      params: { threadId: 'th', turn: { id: 't', status: 'failed', error: { codexErrorInfo: signal, message: 'HTTP 400' } } },
+    });
+    const event = events.find((e) => e.kind === 'turnEnd');
+    assert.equal(event.quotaExhausted === true, quota);
+    const thread = createThreadRows();
+    const live = thread.push(recordOf(toldEnd(event), 1));
+    const note = live.flatMap((e) => e.items ?? []).find((item) => item.kind === 'limit');
+    const saved = thread.rows().find((r) => r.limit);
+    assert.equal(!!saved, quota);
+    assert.equal(!!note, quota);
+    if (quota) assert.equal(note.rowId, saved.id);
+  }
+});
 
 test('approvals: which requests are asked, and the answer each option sends', () => {
   assert.equal(isApproval('item/commandExecution/requestApproval'), true);

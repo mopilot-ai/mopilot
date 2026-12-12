@@ -222,7 +222,7 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
       const body = typeof f.description === 'string' ? f.description : '';
       const where = `${found.key} (${found.url})${found.state ? `, ${found.state.toLowerCase()}` : ''}`;
       const intro = forTool ? `Jira issue ${where}, as the tool read it.` : `This chat starts from Jira issue ${where}.`;
-      return { ...found, context: quotedTask({ intro, where: 'Jira', title: f.summary, body, forTool }) };
+      return { ...found, context: quotedTask({ link: found.url, intro, where: 'Jira', title: f.summary, body, forTool }) };
     },
     /**
      * The issue's state and the transitions it offers now, by name: what the transition tool's card names.

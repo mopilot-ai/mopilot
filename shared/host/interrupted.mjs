@@ -4,6 +4,7 @@ import { isLimitError } from '../acpStop.mjs';
 import { isAuthText } from '../acpAuth.mjs';
 import { stopErrorText } from '../acpStop.mjs';
 import { TURN_ERROR_CODES, ledAs } from './turnErrorCode.mjs';
+import { usageLimitFailure } from '../failureReason.mjs';
 
 const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -52,7 +53,14 @@ function toldEnd(event) {
   if (event?.kind !== 'turnEnd' || event.error == null) return event;
   const text = /** @type {string} */ (stopErrorText(event.error));
   const code = isObject(event.error) && TURN_ERROR_CODES.includes(event.error.code) ? event.error.code : undefined;
-  return { ...event, error: ledAs(text, code), ...(code ? { turnErrorCode: code } : {}), onMachine: true };
+  const quotaExhausted = event.stopReason !== 'cancelled' && (event.quotaExhausted === true || usageLimitFailure(code, text));
+  return {
+    ...event,
+    error: ledAs(text, code),
+    ...(code ? { turnErrorCode: code } : {}),
+    ...(quotaExhausted ? { quotaExhausted: true } : {}),
+    onMachine: true,
+  };
 }
 
 export { shownInterruption, toldEnd };

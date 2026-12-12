@@ -74,6 +74,31 @@ test('the default CLI is the newest release: a newer prerelease ranks below it, 
   assert.equal(await createCli({} as never, { cleanEnv: () => ({}) } as never).findBinary(), pre);
 });
 
+test("a Claude desktop CLI deleted by the app's update is found again: the newer copy, no restart", async (t) => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'desktop-'));
+  const saved = { HOME: process.env.HOME, CLAUDE_BIN: process.env.CLAUDE_BIN };
+  process.env.HOME = dir;
+  delete process.env.CLAUDE_BIN;
+  t.after(() => {
+    process.env.HOME = saved.HOME;
+    if (saved.CLAUDE_BIN === undefined) delete process.env.CLAUDE_BIN;
+    else process.env.CLAUDE_BIN = saved.CLAUDE_BIN;
+  });
+  const root = path.join(dir, 'Library/Application Support/Claude/claude-code');
+  const bundled = (version: string, hash: string) =>
+    fakeBin(path.relative(tmp, path.join(root, version, hash, 'claude.app/Contents/MacOS/claude')), version);
+  const old = bundled('2.1.325', 'aaa');
+  const { createCli } = await import('../electron/harness/claude/cli.cjs');
+  const cli = createCli({} as never, { cleanEnv: () => ({}) } as never);
+  assert.equal(await cli.findBinary(), old);
+  // the desktop app updates: it installs the new version and deletes the one MoPilot found
+  const next = bundled('2.1.337', 'bbb');
+  fs.rmSync(path.join(root, '2.1.325'), { recursive: true });
+  assert.equal(await cli.findBinary(), next);
+  // a set path that is gone falls back to the same fresh answer
+  assert.equal(await cli.findBinary(old), next);
+});
+
 test('opt-in Claude Code selection finds shadowed copies, honors a pin, and sees an install before the next use', async (t) => {
   const stable = home(t, '2.1.310');
   const extraDir = path.join(tmp, 'highest-claude-bin');

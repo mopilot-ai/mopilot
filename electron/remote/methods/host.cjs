@@ -72,6 +72,7 @@ module.exports = {
   'machines.signInCancel': (svc, _client, p) => refusing(async () => hostOf(svc).agents.signInCancel(p.id, p.harness)),
   'machines.agentStatus': (svc, _client, p) => refusing(async () => hostOf(svc).agents.status(p.id, p.harness)),
   'machines.update': (svc, _client, p) => refusing(() => hostOf(svc).agents.update(p.id)),
+  'machines.usage': (svc, _client, p) => refusing(async () => hostOf(svc).usage(p.id, { refresh: p.refresh })),
   'chat.move': async (svc, client, p) => {
     if (!svc.ops.reachable(p.chatId)) throw new RemoteError('gone', svc.goneText);
     const host = hostOf(svc);

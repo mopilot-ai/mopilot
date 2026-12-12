@@ -203,6 +203,12 @@ export function readFloor(dataDir) {
   }
 }
 
+/** The exit code of `update --expect-floor` when the Host took another update first: nothing was taken, and the caller may try again later. */
+export const UPDATE_DEFERRED_EXIT = 75;
+
+/** Whether this Host still has the update floor `seq` (0: none) and no version staged: no update was taken since that floor was read. @param {string} dataDir @param {number} seq */
+export const floorStill = (dataDir, seq) => (readFloor(dataDir)?.seq ?? 0) === seq && !fs.existsSync(updatePaths(dataDir).next);
+
 /**
  * The tar that unpacks an update. On Windows it is the system's own (bsdtar, in every Windows since 10 1803): a Git for Windows GNU tar
  * found first on PATH would read `C:\…` as a remote host.

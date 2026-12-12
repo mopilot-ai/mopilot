@@ -19,7 +19,7 @@ test('a turn that ended on the limit switches to the other harness and sends Con
   assert.equal(t.sent.length, 1);
   assert.equal(t.sent[0].item.text, 'Continue');
   assert.equal(t.sent[0].item.id, 'authored-1');
-  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: 'opus', modelLabel: 'Opus', mode: 'auto' });
+  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: 'opus', modelLabel: 'Opus', mode: 'auto', auto: true });
   assert.deepEqual(t.limit.own.size, 0, 'the item is only its own while it is being sent');
 });
 
@@ -27,7 +27,7 @@ test('an older continuation caller with no preference reader captures the destin
   const t = await rig({ prefs: false });
   await t.limited();
   await t.settle();
-  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: null, modelLabel: '', mode: 'auto' });
+  assert.deepEqual(t.sent[0].ps, { harness: 'claude', model: null, modelLabel: '', mode: 'auto', auto: true });
   assert.equal(t.sent[0].item.text, 'Continue');
 });
 

@@ -17,6 +17,8 @@ import { chatChips, chatStateLabel, nestedState } from '../presentation/chatChip
 import { chatWindow, PROJECT_FIRST, PROJECT_STEP } from '../presentation/chatWindow';
 import { rowProject, sectionByProject, sectionByState } from '../presentation/chatStates';
 import { ComputerCards } from '../components/ComputerCards';
+import { EmptyChats } from '../components/EmptyChats';
+import { emptyStateOn } from '../presentation/emptyStateFlag';
 import { useNow } from '../remote/useNow';
 import { useTheme } from '../theme';
 import { useHomeFolds, type HomeFolds } from '../useHomeFolds';
@@ -35,7 +37,10 @@ export function ChatList({
   machine,
   folds,
   rowMenu,
+  next,
 }: {
+  /** The next step an empty list teaches, while the computer is connected; absent while no claim can be made about it. */
+  next?: { computer?: string; newChat?: () => void };
   /** What a long press on a row opens its menu with (Pin, Rename, Archive); absent where the chats cannot be acted on now. */
   rowMenu?: RowMenuOwner;
   /** The folds kept above the list; the list keeps its own when absent. */
@@ -88,8 +93,15 @@ export function ChatList({
   const { unfolded, setUnfolded, revealed, reveal, layout, setLayout } = folds ?? own;
   const byProject = layout === 'project';
   const query = search.open ? needle : '';
-  const groups = chats && !byProject ? sectionByState(chats, query, now, offline) : null;
-  const projects = chats && byProject ? sectionByProject(chats, query, now, offline) : null;
+  const groups = useMemo(
+    () => (chats && !byProject ? sectionByState(chats, query, now, offline) : null),
+    [chats, byProject, query, now, offline],
+  );
+  const projects = useMemo(
+    () => (chats && byProject ? sectionByProject(chats, query, now, offline) : null),
+    [chats, byProject, query, now, offline],
+  );
+  const teachEmpty = next && chats?.length === 0 && emptyStateOn();
   const searching = query.trim() !== '';
   // `target`: the chat a tap goes to, the row's own unless a sub-session is what waits for you
   const row = (chat: ChatListItem, nested = false, family: ReturnType<typeof nestedState> = null, target = chat, inProject = false) => {
@@ -173,10 +185,12 @@ export function ChatList({
           />
         </View>
       )}
-      {!groups && !projects ? (
+      {(!groups && !projects) || (teachEmpty && failed) ? (
         <Text accessibilityLiveRegion="polite" style={[styles.muted, { paddingHorizontal: 24, paddingTop: 18 }]}>
           {failed ? 'Could not load chats. Pull down to try again.' : 'Loading chats…'}
         </Text>
+      ) : teachEmpty ? (
+        <EmptyChats {...next} />
       ) : chats?.length === 0 ? (
         <Text style={[styles.muted, { paddingHorizontal: 24, paddingTop: 18 }]}>No recent chats on this computer.</Text>
       ) : listed.length === 0 ? (

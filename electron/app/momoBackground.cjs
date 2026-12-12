@@ -29,8 +29,10 @@ const { registerTasksIpc } = require('../momo/tasksIpc.cjs');
 const { openTaskMarks } = require('./momoTaskMarks.cjs');
 const { openSuggestions, registerMomoSuggestions } = require('./momoSuggestions.cjs');
 const { nextRun } = require('../platform/scheduler.cjs');
+const { isEnabled } = require('../platform/flags.cjs');
 const { waitingCards } = require('../momo/tasks.cjs');
 const { authoredInput } = require('../session/authoredInput.cjs');
+const { writeRoutineNote } = require('../momo/routineCardNote.cjs');
 
 /** What MoMo's chat is told of a routine's run that Pause stopped. */
 const PAUSED_TEXT = 'MoMo was paused, so the run was stopped.';
@@ -153,6 +155,12 @@ function openMomoBackground(core, { ipcMain, live, readState, broadcastAll, appW
     mainChatId: async () => (await mainChat.ensureMainChat()).chatId,
     send,
     authored,
+    // momo.routineCards (#6243): a run's result as a note, not a message, read live; held back for a paired phone whose
+    // build hasn't said it can render one (phoneCardSupport, electron/remote/service.cjs) — no phones paired is never a reason to hold it back
+    cardsOn: () => isEnabled('momo.routineCards') && (live.chromePanel?.service?.phoneCardSupport('routine') ?? true),
+    // the chat's last known turn (electron/session/goalOutcomeNotes.cjs): spares the note a whole-history read, as a nudge's already can't
+    lastTurnOf: (chatId) => live.lastTurnOf?.(chatId) ?? null,
+    writeNote: (chatId, note) => writeRoutineNote({ chats: live.chats, broadcastAll, needsYou: notices.needsYou }, chatId, note),
   });
   /** @type {any} the nudge check (app/momoNudges.cjs), made below once the day's budget is */
   let nudges = null;
@@ -172,6 +180,10 @@ function openMomoBackground(core, { ipcMain, live, readState, broadcastAll, appW
     allowed,
     prefs,
     mainBrain: () => roleBrain(momoPrefs()),
+    // a run never starts to find its declared sources not connected, or macOS refusing them (sources/hub.cjs ready): #6243,
+    // behind the momo.routinePreflight flag (read live, every run, never cached)
+    sourcesReady: (id) => sources.hub.ready(id),
+    preflightOn: () => isEnabled('momo.routinePreflight'),
     usable: (kind, o) => usable(kind, o),
     atLimit: limitOf,
     startChat,
@@ -303,13 +315,18 @@ function openMomoBackground(core, { ipcMain, live, readState, broadcastAll, appW
   live.momoPushBodyOn = pushBody.on;
   live.momoPushBody = pushBody.body;
 
-  // a routine's run reads only the sources its routine names; one whose routine went reads none. A chat whose record is
-  // gone is matched by its open run. MoMo's main chat isn't limited here (sources/hub.cjs setScope, read at each check of a read).
+  // a routine's run reads only the sources its routine names, and (#6243, behind the momo.routinePreflight flag, read
+  // live) only the ones ready now: a partial run's prompt (routines.cjs routinePrompt) and this scope agree, so a
+  // source that went unready mid-run is refused here too, not just left unread by the model's own word. The flag off
+  // is exactly the declared list, as before this flag. One whose routine went reads none. A chat whose record is gone
+  // is matched by its open run. MoMo's main chat isn't limited here (sources/hub.cjs setScope, read at each check of a read).
   sources.hub.setScope(async (/** @type {string} */ chatId) => {
     const routineId = routineOfChat(chatId);
     if (!routineId) return null;
     const r = routineStore.get(routineId);
-    return r ? { sources: r.sources ?? [], name: r.name } : { sources: [], name: null };
+    if (!r) return { sources: [], name: null };
+    const declared = r.sources ?? [];
+    return { sources: isEnabled('momo.routinePreflight') ? declared.filter((id) => sources.hub.ready(id)) : declared, name: r.name };
   });
   // a turn's end and a harness's quit, for every chat: a run reports and ends
   const quietly =

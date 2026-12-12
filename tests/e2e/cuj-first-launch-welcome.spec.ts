@@ -2,6 +2,7 @@
 // explained, a failed check is said under its row, and after Continue and a relaunch the page stays away; Settings then
 // reads a never-signed-in Claude Code as Not signed in and the signed-in basic harness offers Sign in again. An older
 // install whose default can't run says why on Home. (The welcome page with nothing usable: welcome.spec.)
+// e2e-covers: src/components/pages/settings/AccountsBilling.tsx src/components/pages/settings/OtherAgentsAccounts.tsx
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';

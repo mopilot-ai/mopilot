@@ -1,0 +1,20 @@
+{
+  "source": "https://github.com/stablyai/orca",
+  "commit": "175cc6785d17d9c84c7d4eb908a2c77c85078c34",
+  "licence": "MIT",
+  "copyright": "Copyright (c) 2026 Lovecast Inc.",
+  "files": [
+    {
+      "path": "orcaScripts.mjs",
+      "from": "src/shared/workspace-setup/orca-yaml.ts",
+      "blob": "305bdf22ad6aeaf625fe9f65e8d699b830a2e705",
+      "change": "trimmed to scripts.setup and scripts.archive, with the file and field limits of orca-yaml-file-limit.ts; js-yaml instead of yaml; says why a file is refused; types in a .d.mts"
+    },
+    {
+      "path": "sparsePresets.mjs",
+      "from": "src/shared/worktree/creation/sparse-directory-paths.ts",
+      "blob": "aa84e6cc550f831ff9664d95331b38fd9be38254",
+      "change": "with the name and folder checks of sparse-preset-draft-rules.ts (blob bbb930af449f8da269bb1c97b11134d24cee4347); also refuses . and .git segments and caps the count; MoPilot's wording"
+    }
+  ]
+}

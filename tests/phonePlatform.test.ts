@@ -49,6 +49,7 @@ mock.module(require.resolve('expo-secure-store'), {
 mock.module(require.resolve('expo-sqlite'), {
   namedExports: {
     openDatabaseAsync: async () => ({
+      getFirstAsync: async () => (value === undefined ? null : { value }),
       execAsync: async () => {
         if (inside) throw new Error('database is locked');
       },
@@ -176,6 +177,16 @@ test('locks before accessing key and writes encrypted row', async () => {
   });
 });
 
+test('the row is read without a lock, after the writes already queued', async () => {
+  const storage = await openVaultStorage();
+  const wrote = storage.transaction((row) => row.write('newest'));
+  assert.equal(await storage.read(), 'newest');
+  assert.equal(inside, false);
+  await wrote;
+  value = undefined as any;
+  assert.equal(await storage.read(), null, 'no row yet reads as none');
+});
+
 mock.module(require.resolve('react-native-libsodium'), { defaultExport: { marker: 'sodium' } });
 mock.module('../shared/remote/phonePrimitives.mjs', {
   namedExports: { createPhonePrimitives: (sodium: any, noble: any) => ({ sodium, noble }) },
@@ -189,6 +200,9 @@ test('native cryptography adapter supplies the shared primitive boundary', async
   assert.equal(typeof result.noble.hmac, 'function');
 });
 
+mock.module(require.resolve('@react-native-community/netinfo'), {
+  defaultExport: { configure: () => {}, addEventListener: () => () => {} },
+});
 let appStateListener: ((state: string) => void) | null = null,
   removed = false;
 mock.module(require.resolve('react-native'), {

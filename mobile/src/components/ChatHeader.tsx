@@ -21,6 +21,7 @@ import { usePerfRender } from '../perfLog';
 import { SUB_SESSION } from '../useChatTrail';
 import { chatV2 } from '../ui/chatFlag';
 import { HeaderLine } from '../ui/transcript/HeaderLine';
+import { useUsageRing } from './useUsageRing';
 
 type Sheet = 'permissions' | 'rename' | 'move' | null;
 
@@ -73,6 +74,7 @@ export function useChatHeader({
   changed,
   archived,
   where,
+  find,
   controls,
   reload,
   unsupported,
@@ -100,6 +102,8 @@ export function useChatHeader({
   archived?: () => void;
   /** opens where the chat runs (the Mac's row) */
   where?: () => void;
+  /** opens Find in this chat; absent in a build without it */
+  find?: () => void;
   /** the chat's controls as read for this screen (useChatControls); null greys the settings */
   controls: ChatControls | null;
   /** reads the controls again after a change */
@@ -139,8 +143,17 @@ export function useChatHeader({
   const machineName = hostId ? machines?.find((m) => m.id === hostId)?.name : undefined;
   const methods = controls?.methods;
   const options = controls?.options;
+  // the plan this chat's next message spends: read anew when its agent, model or login changes, or a pick is accepted
+  const ring = useUsageRing({
+    request,
+    online: mac.online,
+    target: { chatId },
+    identity: JSON.stringify([controls?.harness?.id, options?.model, options?.account, controls?.saving]),
+    macName: mac.name,
+  });
   const value = changesValue(lines);
   const screens: ChatMenuItem[] = [];
+  if (find) screens.push({ label: 'Find', icon: 'magnifyingglass', onPress: find });
   if (review) screens.push({ label: value ? `Changes  ${value}` : 'Changes', icon: 'plus.forwardslash.minus', onPress: review });
   if (terminal) screens.push({ label: 'Terminal', icon: 'apple.terminal', onPress: terminal });
   const rename: ChatMenuItem = {
@@ -219,6 +232,7 @@ export function useChatHeader({
           }
           right={
             <>
+              {ring.button}
               {!v2 && (
                 <GlassCircle label={machineLabel} badge={mac.online ? 'on' : 'off'} onPress={openWhere}>
                   <Icon name={mac.online ? 'laptopcomputer' : 'laptopcomputer.slash'} glyph="💻" size={18} />
@@ -237,6 +251,7 @@ export function useChatHeader({
     ),
     sheets: (
       <>
+        {ring.sheet}
         <BottomSheet open={sheet === 'permissions'} title="Permissions" onClose={() => setSheet(null)}>
           {options && (
             <>
@@ -248,6 +263,7 @@ export function useChatHeader({
                     // a mode the Mac cannot use now says why instead of what it does
                     detail={p.disabled ?? (p.detail || undefined)}
                     end={p.id === options.permission ? 'check' : 'none'}
+                    muted={!!p.disabled}
                     onPress={
                       p.disabled
                         ? undefined

@@ -2,6 +2,7 @@
 // still names the same window later) and their control-view descendants, with AX roles, frames in points and no
 // password values; plus pressing, focusing and the focused text element.
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
@@ -214,38 +215,69 @@ sealed class Uia
     }
 
     /// <summary>The selection's offset and length in the element's text, through the Text pattern; null when it has none.</summary>
-    static (int?, int?) Selection(AutomationElement e)
+    static (int?, int?) Selection(AutomationElement e) =>
+        SelectionText(e) is { } s ? (s.Before.Length, s.Selected.Length) : (null, null);
+
+    /// <summary>The element's text before the selection, and the selected text.</summary>
+    static (string Before, string Selected)? SelectionText(AutomationElement e)
     {
         try
         {
-            if (!e.TryGetCurrentPattern(TextPattern.Pattern, out var tp)) return (null, null);
+            if (!e.TryGetCurrentPattern(TextPattern.Pattern, out var tp)) return null;
             var text = (TextPattern)tp;
             var sel = text.GetSelection();
-            if (sel.Length == 0) return (null, null);
+            if (sel.Length == 0) return null;
             var before = text.DocumentRange.Clone();
             before.MoveEndpointByRange(TextPatternRangeEndpoint.End, sel[0], TextPatternRangeEndpoint.Start);
-            return (before.GetText(-1).Length, sel[0].GetText(-1).Length);
+            return (before.GetText(-1), sel[0].GetText(-1));
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException) { return (null, null); }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException) { return null; }
     }
 
-    /// <summary>Replaces the focused element's selection: its value with the selection swapped for `text` (UI Automation
-    /// has no "replace the selection"), so only where both the Value and Text patterns answer.</summary>
-    public bool Insert(string text)
+    /// <summary>Replaces the focused text field's selection: its value with the selection swapped for `text` (UI
+    /// Automation has no "replace the selection"), the caret left after it. Rejected, with nothing written, for what
+    /// TextWrite does not take and where the Value pattern or the selection (Text pattern) does not answer or agree.</summary>
+    public TextInsert Insert(string text)
     {
-        if (FocusedElement() is not { } e) return false;
+        if (FocusedElement() is not { } e) return TextInsert.Rejected;
         try
         {
-            if (!e.TryGetCurrentPattern(ValuePattern.Pattern, out var vp)) return false;
+            if (!TextWrite.Takes(e.Current.ControlType.ProgrammaticName, e.Current.FrameworkId)) return TextInsert.Rejected;
+            if (!e.TryGetCurrentPattern(ValuePattern.Pattern, out var vp)) return TextInsert.Rejected;
             var value = (ValuePattern)vp;
-            if (value.Current.IsReadOnly) return false;
+            if (value.Current.IsReadOnly) return TextInsert.Rejected;
             var current = value.Current.Value ?? "";
-            var (start, length) = Selection(e);
-            var s = Math.Clamp(start ?? current.Length, 0, current.Length);
-            var l = Math.Clamp(length ?? 0, 0, current.Length - s);
-            value.SetValue(current[..s] + text + current[(s + l)..]);
+            // without a selection that agrees with the value the caret is unknown, and keystrokes still find it
+            if (SelectionText(e) is not { } sel || !TextWrite.SelectionMatches(current, sel.Before, sel.Selected)) return TextInsert.Rejected;
+            var (next, leading) = TextWrite.Splice(current, sel.Before.Length, sel.Selected.Length, text);
+            value.SetValue(next);
+            return PlaceCaret(e, leading) ? TextInsert.Written : TextInsert.CaretUnplaced;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException) { return TextInsert.Rejected; }
+    }
+
+    /// <summary>Puts the caret after `leading`: a value write can reset it to the start, where the next insert or
+    /// keystroke would land. False when it could not; never throws, since the text is already written.</summary>
+    static bool PlaceCaret(AutomationElement e, string leading)
+    {
+        try
+        {
+            if (!e.TryGetCurrentPattern(TextPattern.Pattern, out var tp)) return false;
+            var document = ((TextPattern)tp).DocumentRange;
+            TextPatternRange Prefix(int positions)
+            {
+                var range = document.Clone();
+                range.MoveEndpointByRange(TextPatternRangeEndpoint.End, range, TextPatternRangeEndpoint.Start);
+                range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, positions);
+                return range;
+            }
+            // only a position whose preceding text reads as `leading` is selected
+            if (TextWrite.FindCaret(leading, n => Prefix(n).GetText(-1)) is not { } at) return false;
+            var caret = Prefix(at);
+            caret.MoveEndpointByRange(TextPatternRangeEndpoint.Start, caret, TextPatternRangeEndpoint.End);
+            caret.Select();
             return true;
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException) { return false; }
+        catch (Exception ex) when (ex is InvalidOperationException or ElementNotAvailableException or ElementNotEnabledException or ArgumentException or COMException or NotSupportedException) { return false; }
     }
 }

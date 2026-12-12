@@ -6,6 +6,7 @@ const { mergePullRequest } = require('../../prMerge.cjs');
 const { createPrStacker } = require('../../prStack.cjs');
 const { findPullRequest, fetchPullRequest } = require('../../prSource.cjs');
 const { findIssue, fetchIssue } = require('../../issueSource.cjs');
+const { readPullRequestPage, readPullRequestDiff } = require('../github/page.cjs');
 const { githubEvents } = require('../../../../shared/triggers/githubEvents.mjs');
 
 /** @typedef {import('../../prCreate.cjs').Run} Run */
@@ -49,6 +50,9 @@ module.exports = {
   findStartSource,
   fetchPullRequest,
   fetchIssue,
+  // optional (docs/code-hosts.md "Pages"): the pull request page's read and diff
+  readPullRequestPage,
+  readPullRequestDiff,
   // optional (docs/code-hosts.md "Watching for events"): a scheduled task's trigger looks at the signed-in account's events
   watchEvents: githubEvents,
 };

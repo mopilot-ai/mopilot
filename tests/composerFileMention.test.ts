@@ -54,7 +54,8 @@ test('a draft naming a file shows it as one uneditable chip holding the @path, a
   try {
     const chip = m.el.querySelector('.composer-file-token') as HTMLElement;
     assert.ok(chip);
-    assert.equal(chip.textContent, '@Design1_MenggeWang.pdf');
+    assert.equal(chip.textContent, 'Design1_MenggeWang.pdf');
+    assert.equal(chip.querySelector('svg')!.getAttribute('data-kind'), 'pdf');
     assert.equal(chip.contentEditable, 'false');
     assert.equal(chip.dataset.sessionToken, '@Design1_MenggeWang.pdf');
     assert.equal(chip.dataset.filePath, 'Design1_MenggeWang.pdf');
@@ -82,8 +83,29 @@ test('picking a file from the @ menu inserts the chip through the editor, caret 
     };
     await act(() => m.el.replaceRange(5, 9, '@docs/Design.pdf '));
     assert.equal(m.value, 'read @docs/Design.pdf ');
-    assert.equal(m.el.querySelector('.composer-file-token').textContent, '@docs/Design.pdf');
+    assert.equal(m.el.querySelector('.composer-file-token').textContent, 'Design.pdf');
+    assert.equal(m.el.querySelector('.composer-file-token svg').getAttribute('data-kind'), 'pdf', 'a picked chip gets its icon too');
     assert.equal(m.el.selectionStart, 'read @docs/Design.pdf '.length);
+  } finally {
+    document.execCommand = original;
+    await m.close();
+  }
+});
+
+test('keys typed after a picked file follow its chip even when the browser leaves the caret before the chip', async () => {
+  const m = await mount('read @par');
+  const original = document.execCommand;
+  try {
+    (document as any).execCommand = (_command: string, _ui: boolean, html: string) => {
+      const range = window.getSelection()!.getRangeAt(0);
+      range.deleteContents();
+      range.insertNode(range.createContextualFragment(html));
+      range.collapse(true);
+      return true;
+    };
+    await act(() => m.el.replaceRange(5, 9, '@src/parser.ts '));
+    assert.equal(m.value, 'read @src/parser.ts ');
+    assert.equal(m.el.selectionStart, 'read @src/parser.ts '.length);
   } finally {
     document.execCommand = original;
     await m.close();
@@ -100,7 +122,7 @@ test('names, mail and versions stay text; chat and tab tokens keep their own chi
       [...m.el.querySelectorAll('[data-session-token]')].map((n: any) => n.className),
       ['composer-session-token', 'composer-session-token composer-tab-token', 'composer-file-token'],
     );
-    assert.equal(m.el.querySelector('.composer-file-token').textContent, '@src/a.ts');
+    assert.equal(m.el.querySelector('.composer-file-token').textContent, 'a.ts');
     assert.equal(m.el.value, text);
   } finally {
     await m.close();
@@ -109,4 +131,39 @@ test('names, mail and versions stay text; chat and tab tokens keep their own chi
     references(text).map((r) => r.kind),
     ['chat', 'tab', 'file'],
   );
+});
+
+test('chips show the base name with the type icon: Chinese names, folders and nested paths; the title holds the whole path', async () => {
+  const m = await mount('@docs/九州行程方案汇总.html 和 @src/lib/ 和 @a/b/c.tsx');
+  try {
+    const chips = [...m.el.querySelectorAll('.composer-file-token')] as HTMLElement[];
+    assert.deepEqual(
+      chips.map((c) => c.textContent),
+      ['九州行程方案汇总.html', 'lib', 'c.tsx'],
+    );
+    assert.deepEqual(
+      chips.map((c) => c.querySelector('svg')!.getAttribute('data-kind')),
+      ['html', 'folder', 'react'],
+    );
+    assert.deepEqual(
+      chips.map((c) => c.title),
+      ['docs/九州行程方案汇总.html', 'src/lib/', 'a/b/c.tsx'],
+    );
+  } finally {
+    await m.close();
+  }
+});
+
+test('deleting a chip removes its whole @path from the draft', async () => {
+  const m = await mount('see @docs/Design.pdf now');
+  try {
+    assert.equal(m.el.querySelectorAll('.composer-file-token svg').length, 1, 'the chip draws its icon');
+    m.el.querySelector('.composer-file-token').remove();
+    await act(async () => void m.el.dispatchEvent(new window.Event('input', { bubbles: true })));
+    assert.equal(m.value, 'see  now');
+    assert.equal(m.el.querySelector('.composer-file-token'), null);
+    assert.equal(m.el.querySelector('svg'), null, 'the icon went with the chip');
+  } finally {
+    await m.close();
+  }
 });

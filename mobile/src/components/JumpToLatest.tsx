@@ -4,7 +4,16 @@ import { Tap } from '../ui/ds/Tap';
 import { Icon } from './Icon';
 import { useTheme } from '../theme';
 
-export function JumpToLatest({ onPress, answer = false }: { onPress: () => void; answer?: boolean }) {
+export function JumpToLatest({
+  onPress,
+  answer = false,
+  lift = 0,
+}: {
+  onPress: () => void;
+  answer?: boolean;
+  /** Clears a composer that floats over the list instead of docking under it (plan R6/D13); 0 is the arrow's old place, just above a docked composer. */
+  lift?: number;
+}) {
   const theme = useTheme();
   return (
     <Tap
@@ -16,7 +25,7 @@ export function JumpToLatest({ onPress, answer = false }: { onPress: () => void;
       style={{
         position: 'absolute',
         alignSelf: 'center',
-        bottom: 12,
+        bottom: 12 + lift,
         width: 36,
         height: 36,
         alignItems: 'center',

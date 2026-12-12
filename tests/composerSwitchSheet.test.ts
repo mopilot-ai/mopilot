@@ -42,7 +42,15 @@ mock.module('../src/session/harness/select.ts', {
   },
 });
 // the harness the chat is on now
-mock.module('../src/store/chats.ts', { namedExports: { chatFamily: () => family } });
+mock.module('../src/store/chats.ts', {
+  namedExports: {
+    chatFamily: () => family,
+    chatBasicHarness: () => null,
+    chatHarnessLabel: () => ({ claude: 'Claude Code', codex: 'Codex' })[family] ?? family,
+  },
+});
+// the chat's access after the switch (#6336 A1): not this file's concern, off so the sheet renders as it did before
+mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => false } });
 mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => `Basic ${id}` } });
 // what main says a switch changes about who controls each surface (its own tests: controllerChangesHook.test.ts)
 let controls: string[] = [];
@@ -85,7 +93,7 @@ beforeEach(() => {
   status = { email: 'me@x.test' };
   source = { effort: 'high' };
   vendors = { codex: { vendor: 'OpenAI' }, claude: { vendor: 'Anthropic' } };
-  store.reset({ prefs: { permission: 'default' }, segments: {}, runtime: {} });
+  store.reset({ prefs: { permission: 'default' }, segments: {}, runtime: {}, chatConfig: {}, basicHarnesses: [] });
   controls = [];
   own = null;
   quick = false;
@@ -282,7 +290,14 @@ test('Automatic effort carries over as Automatic and is named so; a MoMo chat na
   assert.equal(s.confirmed[0].effort, null);
   await s.unmount();
   // MoMo's brain names its effort: the sheet maps the level as before
-  store.reset({ prefs: { permission: 'default' }, segments: {}, runtime: {}, momoModels: { c1: 'brain' } });
+  store.reset({
+    prefs: { permission: 'default' },
+    segments: {},
+    runtime: {},
+    momoModels: { c1: 'brain' },
+    chatConfig: {},
+    basicHarnesses: [],
+  });
   s = await sheet();
   await click($$('.btn.primary').at(-1)!);
   assert.equal(s.confirmed[0].effort, 'high');

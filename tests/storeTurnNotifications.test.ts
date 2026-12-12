@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 
 test('turn started and completed: pending turns get their id, unread when off screen, limits suggest the other harness', async () => {
+  set({ prefs: { ...st().prefs, shareUsageData: true } });
   item({ kind: 'turnStarting', chatId: 't', clientId: 'k', text: 'x', attachments: [], opts: {} });
   note('turn/started', { threadId: 't', turn: { id: 'T1', status: 'inProgress' } });
   assert.deepEqual(

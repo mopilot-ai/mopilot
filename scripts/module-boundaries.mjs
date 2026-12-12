@@ -281,8 +281,15 @@ export function baseTree(git, base = 'origin/main', repoRoot = root) {
   return { sha, dir, cleanup };
 }
 
-/** Whether this checkout has only the newest commit (the public runner's on main): there is no merge base to compare. */
-export const isShallow = (/** @type {(args: string[]) => string} */ git) => git(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+/**
+ * Whether this checkout has only the newest commit, so there is no merge base to compare: a shallow clone (the public
+ * runner's on main) or a repository whose HEAD has no parent (the projected open-source tree, which
+ * `scripts/oss-projected.mjs prepare` commits as the only commit of a new repository).
+ * @param {(args: string[]) => string} git
+ */
+export const onlyNewestCommit = (git) =>
+  git(['rev-parse', '--is-shallow-repository']).trim() === 'true' ||
+  !git(['rev-list', '--parents', '-n', '1', 'HEAD']).trim().includes(' ');
 
 export function main(
   /** @type {string[]} */ args,

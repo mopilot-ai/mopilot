@@ -25,6 +25,20 @@ const card = (requestId: string, chatId = 'c1'): HostCardWire => ({
   at: 1,
 });
 
+test('removing a Host drops its cards and pending authority, while sign-out clears them all', () => {
+  const s = createCardStore();
+  s.setPending('a', [card('r')]);
+  s.setPending('b', []);
+  s.forget('a');
+  assert.equal(s.hasPending('a'), false);
+  assert.equal(s.hasPending('b'), true);
+  assert.deepEqual(s.list(), []);
+  s.setPending('b', [card('r')]);
+  s.forget();
+  assert.equal(s.hasPending('b'), false);
+  assert.deepEqual(s.list(), []);
+});
+
 test('a card is one card whichever path delivered it, keyed by (Host key, chat, request)', () => {
   const s = createCardStore();
   s.addMac('hk', card('r1'));

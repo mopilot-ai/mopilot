@@ -1,5 +1,6 @@
 // The Codex binary main runs (the user's choice, else the newest release installed, past copies that kept quitting)
 // and the one app-server process for it.
+const { sessionEnvFor } = require('../platform/worktreeAgentEnv.cjs');
 const path = require('node:path');
 const { fs } = require('../platform/ports/fs.cjs');
 const os = require('node:os');
@@ -176,7 +177,8 @@ function createCodexServer({ app, APP_NAME, isWin, shellEnv, readState, preferHi
     copies: { copyOf, fallBack },
     // GUI apps launched from Finder get a minimal env; codex gets the login shell's.
     // loopback stays off the user's proxy, so the account relay sees the app-server itself (relayPeers.cjs)
-    env: () => loopbackDirect(shellEnv.childEnv()),
+    // one app-server serves every thread: variables inherited from a worktree's terminal must not reach them all
+    env: () => sessionEnvFor(loopbackDirect(shellEnv.childEnv()), undefined),
     onCrashReport: (code, signal, stderr) =>
       live.telemetry?.error({ message: `codex app-server exited (${code ?? signal})`, stack: stderr.slice(-2000), process: 'codex' }),
   });

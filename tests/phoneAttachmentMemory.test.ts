@@ -15,6 +15,8 @@ const { CHUNK, connectionLost, computerAway } = await import(uploadPath);
 const { INTERRUPTED } = await import(memoryPath);
 const { ownedRequest } = await import(clientPath);
 const { Thread } = await import(threadPath);
+const keeperPath = '../mobile/src/keptFiles';
+const { provideKeptFiles } = await import(keeperPath);
 
 async function mount(node: any) {
   const host = document.createElement('div');
@@ -41,6 +43,19 @@ async function screen(runtime: any, key?: string) {
   return { api: () => api, done: v.done };
 }
 const file = (name: string) => ({ name, mime: 'image/jpeg', base64: 'QUJD' });
+
+test('a confirmed upload caches the original bytes under the selected pair', async (t) => {
+  const { runtime } = scripted(() => undefined);
+  const uploaded: unknown[][] = [];
+  provideKeptFiles({ uploaded: (...args: unknown[]) => void uploaded.push(args) } as never);
+  t.after(() => provideKeptFiles(null));
+  const v = await screen(runtime, 'u:p:keep-by-pair');
+  t.after(v.done);
+  const picked = file('owned.jpg');
+  await act(async () => v.api().add(picked));
+  await flush();
+  assert.deepEqual(uploaded, [[runtime.snapshot().selectedPair, '0123456789abcdef', picked]]);
+});
 
 test('attachments come back after the screen is rebuilt, with what the Mac confirmed, and later picks do not reuse a key', async () => {
   const { runtime } = scripted(() => undefined);

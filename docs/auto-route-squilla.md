@@ -79,3 +79,22 @@ The CI unit tests use only checked-in data:
 
 ONNX quantization rounding differs between CPUs, as OpenSquilla's `PROVENANCE.md` records. These checks bound fixed
 cases; they do not guarantee identical decisions on every input.
+
+## Replaying your own turns
+
+`npm run auto-route:replay` reads the human turns in your local Claude Code (`~/.claude/projects`) and Codex
+(`~/.codex/sessions`) transcripts and asks each candidate router what it would have picked: what ran (`own`),
+today's harness Auto (`squilla`: the same router input, sticky downgrades and tier ladder as the service, which a
+unit test checks against `service.cjs` itself; it has no time limit, ignores per-tier overrides from Settings and
+reads one effort list per harness where the app reads each model's own), `squilla-floor` (the same picks with no model below the standard size), scenario `rules`, and fixed
+standard and large baselines. `--decisions name=picks.jsonl` adds another router's picks for the exported
+`turns.jsonl`, by turn id.
+
+A turn is a request a person typed: compaction summaries, notifications, slash commands, Codex goal and automation
+turns, and subagent sessions are not turns, and work after a notification belongs to none. Each turn is labelled
+from what happened: heavy (many tool calls, many output tokens or a long run), light, and
+trouble (stopped, or the next request corrects it). The report scores how often a router underpowers heavy or
+trouble turns, how often it picks below what you chose, a list-price cost index with the tokens held fixed, how its
+pick order tracks the turn's real work, and SquillaRouter's warm latency. These are proxies: a replay cannot show
+how a different model would have done. Turns, picks and reports stay in `--out` (a temp folder by default) because
+they hold your requests' text.

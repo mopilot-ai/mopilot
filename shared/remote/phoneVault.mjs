@@ -1,76 +1,268 @@
-// Atomic encrypted phone state over an injected transactional row and device-only key store.
-import { fromBase64, fromUtf8, toBase64, utf8 } from './envelope.mjs';
+// Atomic encrypted phone state: a cached decrypted blob for reads, and the per-pair ratchets held in memory with a reserved send block.
+import { RemoteCryptoError, createCrypto } from './crypto.mjs';
+import { fromBase64, fromHex, toBase64, toHex } from './envelope.mjs';
+import { aad, copy, createRowFormat, entryOf, higher, own, ratchetAad, ratchetTag, snapshot } from './phoneVaultRow.mjs';
 
-const aad = utf8('mopilot-phone-vault-v1');
-const copy = (value) => JSON.parse(JSON.stringify(value));
+/** How many send counters one durable write reserves. A crash skips at most this many (the receiver walks gaps, far below its bound) and never reuses one. */
+export const TX_RESERVE = 64;
 
 /**
- * The transaction acquires a cross-process write lock before invoking its callback. It commits the row only when the
- * callback succeeds. A key that exists may be read ahead of the lock and kept (the adapter does: a keychain read inside the lock is slow on a
- * device); a missing key is asked for again while the lock is held, and is only made and written there; a missing key with an existing row
- * fails closed.
- * @param {{ prim: import('./crypto.mjs').Primitives, transaction: (fn: (row: {read: () => Promise<string | null>, write: (value: string) => Promise<void>}) => Promise<any>) => Promise<any>, key: {get: () => Promise<string | null>, set: (value: string) => Promise<void>} }} o
+ * The row is `{ nonce, box, ratchet? }`: the sealed blob of everything but the ratchets, and the sealed ratchets of every pair (own AAD, so one cannot
+ * stand in for the other). The transaction acquires a cross-process write lock before invoking its callback and commits the row only when the callback
+ * succeeds. A key that exists may be read ahead of the lock and kept (the adapter keeps it, so the key store is asked once: a keychain read inside the lock is slow on a device); a missing
+ * key is asked for again while the lock is held, and is only made and written there; a missing key with an existing row fails closed.
+ *
+ * Reads decrypt the blob once and serve it from memory while the stored blob is the one that was decrypted; they never write. The ratchet state is owned
+ * by the vault object that loaded it: the send side is used only up to a counter that is already durable (a block is reserved ahead, and a restart
+ * resumes from the reserved end), and the receive side is saved by `flushRx` before a frame is acknowledged. A write that finds another writer's ratchet
+ * in the row fails closed.
+ * @param {{ prim: import('./crypto.mjs').Primitives, transaction: (fn: (row: {read: () => Promise<string | null>, write: (value: string) => Promise<void>}) => Promise<any>) => Promise<any>, read?: () => Promise<string | null>, key: {get: () => Promise<string | null>, set: (value: string) => Promise<void>}, note?: (name: string, fields: Record<string, number | boolean>) => void, now?: () => number, txReserve?: number }} o
  */
 export function createPhoneVault(o) {
-  const mutate = (/** @type {(state: any) => any} */ fn) =>
-    o.transaction(async (row) => {
-      const encrypted = await row.read();
-      let encodedKey = await o.key.get();
-      if (!encodedKey) {
-        if (encrypted !== null) throw new Error('phone vault key unavailable');
-        encodedKey = toBase64(o.prim.randomBytes(32));
-        await o.key.set(encodedKey);
-      }
-      const key = fromBase64(encodedKey);
-      if (key.length !== 32) throw new Error('invalid phone vault key');
-      let state = { identity: null, pending: null, pairs: {}, account: null };
-      if (encrypted !== null) {
-        let blob;
-        try {
-          blob = JSON.parse(encrypted);
-        } catch {
-          throw new Error('invalid phone vault');
-        }
-        const nonce = fromBase64(blob.nonce);
-        if (nonce.length !== 24) throw new Error('invalid phone vault');
-        const plain = o.prim.aeadOpen(key, nonce, fromBase64(blob.box), aad);
-        if (!plain) throw new Error('invalid phone vault');
-        try {
-          state = JSON.parse(fromUtf8(plain));
-        } catch {
-          throw new Error('invalid phone vault');
-        }
-        if (!state || typeof state !== 'object' || !state.pairs || typeof state.pairs !== 'object') throw new Error('invalid phone vault');
-      }
-      const result = await fn(state);
-      const nonce = o.prim.randomBytes(24);
-      const box = o.prim.aeadSeal(key, nonce, utf8(JSON.stringify(state)), aad);
-      await row.write(JSON.stringify({ nonce: toBase64(nonce), box: toBase64(box) }));
-      return copy(result ?? null);
+  const crypto = createCrypto(o.prim);
+  const reserveSize = o.txReserve ?? TX_RESERVE;
+  const now = o.now ?? Date.now;
+  const { invalid, envelope, sealBox, openBox, ratchetsOf } = createRowFormat(o.prim);
+  const changed = () => new Error('phone ratchet changed elsewhere');
+  const empty = () => ({ identity: null, pending: null, pairs: {}, account: null });
+  /** @type {{ tag: string, state: any } | null} */
+  let cache = null;
+  /** @type {null | { tag: string, live: Record<string, any>, want: Record<string, any>, hstate: Record<string, any>, version: number, saved: number, epoch: number, chain: Promise<any> }} */
+  let rat = null;
+  /** The send state last used for each pair, kept when the ratchets are dropped and loaded again. @type {Record<string, any>} */
+  const floors = {};
+  /** Counts the ratchet states this object has loaded: what was committed in one is not saved by a flush after another replaced it. */
+  let epochs = 0;
+  /** @type {Promise<void> | null} */
+  let loading = null;
+
+  async function keyFor(/** @type {boolean} */ exists) {
+    let encoded = await o.key.get();
+    if (!encoded) {
+      if (exists) throw new Error('phone vault key unavailable');
+      encoded = toBase64(o.prim.randomBytes(32));
+      await o.key.set(encoded);
+    }
+    const key = fromBase64(encoded);
+    if (key.length !== 32) throw new Error('invalid phone vault key');
+    return key;
+  }
+  /** The decrypted blob of this row: the cached one when the stored blob is the one that was decrypted. Never to be changed by the caller. */
+  function mainOf(/** @type {any} */ env, /** @type {Uint8Array} */ key) {
+    const tag = String(env.nonce) + String(env.box);
+    if (cache?.tag === tag) return cache.state;
+    const state = openBox(key, env, aad);
+    if (!state || typeof state !== 'object' || !state.pairs || typeof state.pairs !== 'object') throw invalid();
+    cache = { tag, state };
+    return state;
+  }
+  function build(/** @type {string} */ tag, /** @type {Record<string, any>} */ pairs) {
+    const live = {},
+      want = {},
+      hstate = {};
+    for (const [id, entry] of Object.entries(pairs)) {
+      // a restart resumes at the reserved end: the counters in between may have been used
+      live[id] = copy(entry);
+      // and the row may be older than what this object already sent: its counters never go back
+      if (floors[id] && floors[id].ctr > entry.tx.ctr) live[id].tx = copy(floors[id]);
+      want[id] = copy(entry.tx);
+      hstate[id] = copy(entry.tx);
+    }
+    return { tag, live, want, hstate, version: 0, saved: 0, epoch: ++epochs, chain: Promise.resolve() };
+  }
+  /** Another writer changed the ratchets, or this object's view was replaced: nothing is written, and the next call loads what is stored. */
+  function guard(/** @type {any} */ env, /** @type {NonNullable<typeof rat>} */ r) {
+    if (rat !== r || ratchetTag(env) !== r.tag) {
+      if (rat === r) rat = null;
+      throw changed();
+    }
+  }
+  /** What a finished write made durable. */
+  function confirm(/** @type {NonNullable<typeof rat>} */ r, /** @type {number} */ version, /** @type {Record<string, any>} */ tx) {
+    r.saved = Math.max(r.saved, version);
+    for (const [id, state] of Object.entries(tx)) if (r.hstate[id] && state.ctr > r.hstate[id].ctr) r.hstate[id] = state;
+  }
+
+  /** Loads the ratchets into memory, moving the ones an older app kept inside the blob into their own box in one write. */
+  function ensureLoaded() {
+    if (rat) return Promise.resolve();
+    loading ??= load().finally(() => {
+      loading = null;
     });
+    return loading;
+  }
+  async function load() {
+    await o.transaction(async (row) => {
+      const raw = await row.read();
+      const key = raw === null ? null : await keyFor(true);
+      const env = envelope(raw);
+      if (!env || !key) {
+        rat = build('', {});
+        return;
+      }
+      const main = copy(mainOf(env, key));
+      const stored = ratchetsOf(env, key);
+      let moved = false;
+      for (const [id, pair] of Object.entries(main.pairs)) {
+        const legacy = pair && (pair.tx || pair.rx) ? entryOf(pair) : null;
+        const kept = own(stored.pairs, id) ? entryOf(stored.pairs[id]) : null;
+        // both present (an older app ran in between): the counters never go back
+        const entry = legacy && kept ? { tx: higher(kept.tx, legacy.tx), rx: higher(kept.rx, legacy.rx) } : (legacy ?? kept);
+        if (!entry) continue; // a record with no ratchets cannot send or receive
+        if (legacy) {
+          delete pair.tx;
+          delete pair.rx;
+          moved = true;
+        }
+        stored.pairs[id] = entry;
+      }
+      for (const id of Object.keys(stored.pairs)) if (!own(main.pairs, id)) delete stored.pairs[id], (moved = true);
+      const r = build(ratchetTag(env), stored.pairs);
+      rat = r;
+      if (!moved) return;
+      const next = { ...env, ...sealBox(key, main, aad), ratchet: sealBox(key, snapshot(r), ratchetAad) };
+      try {
+        await row.write(JSON.stringify(next));
+      } catch (error) {
+        rat = null;
+        throw error;
+      }
+      r.tag = ratchetTag(next);
+      cache = { tag: next.nonce + next.box, state: main };
+    });
+  }
+
+  const note = (/** @type {number} */ started, /** @type {number} */ bytes, /** @type {boolean} */ ratchet) =>
+    o.note?.('vault-mutate', { ms: now() - started, bytes, ratchet });
+
+  /** Reads through the cache; writes nothing. A blob an older app left with ratchets inside is migrated first. */
+  async function view(/** @type {(state: any) => any} */ fn) {
+    const raw = o.read ? await o.read() : await o.transaction((row) => row.read());
+    const key = raw === null ? null : await keyFor(true);
+    const env = envelope(raw);
+    if (!env || !key) return copy(fn(empty()) ?? null);
+    const state = mainOf(env, key);
+    if (!rat && Object.values(state.pairs).some((pair) => pair && (pair.tx || pair.rx))) {
+      await ensureLoaded();
+      return view(fn);
+    }
+    return copy(fn(state) ?? null);
+  }
+
+  const mutate = async (/** @type {(state: any) => any} */ fn) => {
+    await ensureLoaded();
+    const started = now();
+    let bytes = 0,
+      moved = false;
+    /** What this write changed in memory: counted durable only once the transaction has committed, and dropped if it does not. */
+    /** @type {{ r: NonNullable<typeof rat>, version: number, tx: Record<string, any> }[]} */
+    const applied = [];
+    const result = await o
+      .transaction(async (row) => {
+        const raw = await row.read();
+        const key = await keyFor(raw !== null);
+        const env = envelope(raw);
+        const r = rat;
+        if (!r) throw changed();
+        if (env) guard(env, r);
+        const state = env ? copy(mainOf(env, key)) : empty();
+        const out = await fn(state);
+        // the ratchets of a pair that was added are taken out of its record; those of a pair that is gone go with it; a record never sets a ratchet
+        const added = {};
+        for (const [id, pair] of Object.entries(state.pairs)) {
+          if (!pair || !(pair.tx || pair.rx)) continue;
+          if (!own(r.live, id)) added[id] = entryOf(pair);
+          delete pair.tx;
+          delete pair.rx;
+        }
+        const gone = Object.keys(r.live).filter((id) => !own(state.pairs, id));
+        moved = !!gone.length || !!Object.keys(added).length;
+        const written = { ...(env ?? {}), ...sealBox(key, state, aad) };
+        if (moved) {
+          for (const id of gone) delete r.live[id], delete r.want[id], delete r.hstate[id], delete floors[id];
+          for (const [id, entry] of Object.entries(added)) {
+            delete floors[id];
+            r.live[id] = entry;
+            r.want[id] = copy(entry.tx);
+            r.hstate[id] = copy(entry.tx);
+          }
+          written.ratchet = sealBox(key, snapshot(r), ratchetAad);
+        }
+        const text = JSON.stringify(written);
+        if (moved) applied.push({ r, version: r.version, tx: { ...r.want } });
+        await row.write(text);
+        bytes = text.length;
+        cache = { tag: written.nonce + written.box, state };
+        if (moved) r.tag = ratchetTag(written);
+        return out;
+      })
+      .catch((error) => {
+        // the ratchets in memory were changed for a write that did not happen: what is stored is loaded again on the next call
+        if (applied[0] && rat === applied[0].r) rat = null;
+        throw error;
+      });
+    if (applied[0]) confirm(applied[0].r, applied[0].version, applied[0].tx);
+    note(started, bytes, moved);
+    return copy(result ?? null);
+  };
+
+  const reserve = async (/** @type {string} */ id) => {
+    const r = /** @type {NonNullable<typeof rat>} */ (rat);
+    const ahead = crypto
+      .createSender({ pair: id, dir: 'p2m', ctr: r.live[id].tx.ctr, chain: fromHex(r.live[id].tx.chain) })
+      .peek(reserveSize);
+    const target = { ctr: ahead.ctr, chain: toHex(ahead.chain) };
+    if (target.ctr > r.want[id].ctr) r.want[id] = target;
+    await persist(r);
+  };
+  /** Writes the ratchets of one load (the reserved send ends and the received counters), and then counts them durable. */
+  async function persist(/** @type {NonNullable<typeof rat>} */ r) {
+    const started = now();
+    let version = 0,
+      tx = {},
+      bytes = 0;
+    await o.transaction(async (row) => {
+      const raw = await row.read();
+      if (raw === null) throw invalid();
+      const key = await keyFor(true);
+      const env = envelope(raw);
+      guard(env, r);
+      version = r.version;
+      tx = { ...r.want };
+      const text = JSON.stringify({ ...env, ratchet: sealBox(key, snapshot(r), ratchetAad) });
+      await row.write(text);
+      bytes = text.length;
+      r.tag = ratchetTag(JSON.parse(text));
+    });
+    confirm(r, version, tx);
+    note(started, bytes, true);
+  }
   return {
     async getIdentity() {
-      const identity = await mutate((s) => {
-        if (!s.account?.deviceId) throw new Error('phone account required');
-        if (!s.identity) {
-          const sk = o.prim.randomBytes(32);
-          const ed = o.prim.edKeypair();
-          s.identity = {
-            phoneId: s.account.deviceId,
-            x: { sk: toBase64(sk), pk: toBase64(o.prim.x25519Base(sk)) },
-            ed: { sk: toBase64(ed.sk), pk: toBase64(ed.pk) },
-          };
-        }
-        return s.identity;
-      });
+      const identity =
+        (await view((s) => s.identity)) ??
+        (await mutate((s) => {
+          if (!s.account?.deviceId) throw new Error('phone account required');
+          if (!s.identity) {
+            const sk = o.prim.randomBytes(32);
+            const ed = o.prim.edKeypair();
+            s.identity = {
+              phoneId: s.account.deviceId,
+              x: { sk: toBase64(sk), pk: toBase64(o.prim.x25519Base(sk)) },
+              ed: { sk: toBase64(ed.sk), pk: toBase64(ed.pk) },
+            };
+          }
+          return s.identity;
+        }));
       return {
         phoneId: identity.phoneId,
         x: { sk: fromBase64(identity.x.sk), pk: fromBase64(identity.x.pk) },
         ed: { sk: fromBase64(identity.ed.sk), pk: fromBase64(identity.ed.pk) },
       };
     },
-    getInstallId: () =>
-      mutate((s) => {
+    getInstallId: async () =>
+      (await view((s) => s.installId ?? null)) ??
+      (await mutate((s) => {
         if (!s.installId) {
           const bytes = o.prim.randomBytes(16);
           bytes[6] = (bytes[6] & 15) | 64;
@@ -79,8 +271,8 @@ export function createPhoneVault(o) {
           s.installId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
         }
         return s.installId;
-      }),
-    getPending: () => mutate((s) => s.pending),
+      })),
+    getPending: () => view((s) => s.pending),
     claimPending: (pending) =>
       mutate((s) => {
         if (s.pending) return false;
@@ -135,7 +327,7 @@ export function createPhoneVault(o) {
         s.pairs[pair.pairId] = copy(pair);
         s.pending = null;
       }),
-    getPair: (id) => mutate((s) => (Object.prototype.hasOwnProperty.call(s.pairs, id) ? s.pairs[id] : null)),
+    getPair: (id) => view((s) => (Object.prototype.hasOwnProperty.call(s.pairs, id) ? s.pairs[id] : null)),
     /** Forgets a paired computer and its ratchet state for good; false when it was not paired. */
     removePair: (id) =>
       mutate((s) => {
@@ -146,7 +338,7 @@ export function createPhoneVault(o) {
         if (s.outbox) s.outbox.items = s.outbox.items.filter((item) => item?.pairId !== id);
         return true;
       }),
-    pairs: () => mutate((s) => Object.values(s.pairs)),
+    pairs: () => view((s) => Object.values(s.pairs)),
     updatePair: (id, fn) =>
       mutate(async (s) => {
         if (!Object.prototype.hasOwnProperty.call(s.pairs, id)) throw new Error('unknown pair');
@@ -155,7 +347,7 @@ export function createPhoneVault(o) {
         return result.value;
       }),
     /** The phone's own enrollments with Hosts, by the machine's id on the Mac (P3). */
-    getHosts: () => mutate((s) => s.hosts ?? {}),
+    getHosts: () => view((s) => s.hosts ?? {}),
     putHost: (
       machineId,
       record,
@@ -174,7 +366,7 @@ export function createPhoneVault(o) {
         s.hosts = { ...(s.hosts ?? {}), [machineId]: copy(record) };
       }),
     /** The chats this phone started on each Host (by machine id), kept so it can open them again after a restart; the Mac does not list them. */
-    getStarted: () => mutate((s) => s.started ?? {}),
+    getStarted: () => view((s) => s.started ?? {}),
     /** Keeps the chats started on one Host, replacing what was kept for it; an empty list forgets them. */
     setStarted: (machineId, chats) =>
       mutate((s) => {
@@ -190,19 +382,68 @@ export function createPhoneVault(o) {
         delete s.hosts[machineId];
         return true;
       }),
-    getAccount: () => mutate((s) => s.account),
+    getAccount: () => view((s) => s.account),
     /** The computer connected to last, which the app connects to again when it starts; null when none, or the user left it. */
-    getLastPair: () => mutate((s) => s.lastPair ?? null),
+    getLastPair: () => view((s) => s.lastPair ?? null),
     setLastPair: (id) =>
       mutate((s) => {
         s.lastPair = id ?? null;
       }),
     /** The messages typed for a chat and not yet accepted by a computer, with the account they belong to; null when there are none. */
-    getOutbox: () => mutate((s) => s.outbox ?? null),
+    getOutbox: () => view((s) => s.outbox ?? null),
     setOutbox: (outbox) =>
       mutate((s) => {
         s.outbox = outbox ? copy(outbox) : null;
       }),
+    /**
+     * Seals one message with the send chain of a pair. `fn` gets the chain's `{ ctr, chain }` and returns the chain after the message and the value to give
+     * back; it runs only when the counter it will use is already durable (a block of them is reserved first), and it moves the chain in memory only.
+     */
+    async sealTx(id, fn) {
+      for (;;) {
+        await ensureLoaded();
+        const r = /** @type {NonNullable<typeof rat>} */ (rat);
+        if (!own(r.live, id)) throw new Error('unknown pair');
+        if (r.live[id].tx.ctr + 1 > r.hstate[id].ctr) {
+          await reserve(id);
+          continue;
+        }
+        const { state, value } = fn(copy(r.live[id].tx));
+        if (!(state.ctr > r.live[id].tx.ctr && state.ctr <= r.hstate[id].ctr)) throw new Error('counter beyond the reserved block');
+        r.live[id].tx = copy(state);
+        floors[id] = copy(state);
+        return value;
+      }
+    },
+    /** The receive chain of a pair as `{ ctr, chain }`, from memory. */
+    async rxState(id) {
+      await ensureLoaded();
+      if (!rat || !own(rat.live, id)) throw new Error('unknown pair');
+      return copy(rat.live[id].rx);
+    },
+    /** Moves the receive chain on in memory, from the counter `from`, and says in which epoch; it is durable (and a frame may be acknowledged) only after `flushRx` resolves in that same epoch. */
+    commitRx(id, from, next) {
+      if (!rat || !own(rat.live, id) || rat.live[id].rx.ctr !== from || !(next.ctr > from))
+        throw new RemoteCryptoError('state', 'the saved counter moved');
+      rat.live[id].rx = copy(next);
+      rat.version++;
+      return rat.epoch;
+    },
+    /** Which load of the ratchets is in memory (-1 when none): a frame committed in an epoch that is gone is not saved, and must not be acknowledged. */
+    epoch: () => rat?.epoch ?? -1,
+    /** Saves every receive counter committed so far, in one write that serves every caller waiting for it; resolves when they are durable. */
+    flushRx() {
+      const r = rat;
+      if (!r) return Promise.resolve();
+      const target = r.version;
+      const done = r.chain.then(() => (r.saved >= target ? undefined : persist(r)));
+      // only the order is kept here: a failure goes to the callers through `done`, and the next flush tries again
+      r.chain = done.then(
+        () => undefined,
+        () => undefined,
+      );
+      return done;
+    },
     claimRefresh: (expected) =>
       mutate((s) => {
         if (!s.account || s.account.refreshToken !== expected) throw new Error('account changed');

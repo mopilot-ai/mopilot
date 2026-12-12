@@ -23,12 +23,12 @@ const MAX_RESET_MS = 45 * 86_400_000;
  *   platform?: NodeJS.Platform,
  *   fetch: (url: string, init: { headers: Record<string, string>, signal: AbortSignal }) => Promise<{ ok: boolean, status: number, text: () => Promise<string>, headers: { get: (k: string) => string | null } }>,
  *   bin: string | null,
- *   run: (argv: string[], o: { env: Record<string, string | undefined>, timeoutMs: number }) => Promise<{ code: number | null, output: string, timedOut: boolean }> }} ReadContext
+ *   run: (argv: string[], o: { env: Record<string, string | undefined>, timeoutMs: number, maxOutput?: number }) => Promise<{ code: number | null, output: string, timedOut: boolean }> }} ReadContext
  */
 
-/** @param {string} reason @returns {Reading} */
+/** @param {string} reason @returns {{ state: 'unavailable', reason: string }} */
 const unavailable = (reason) => ({ state: 'unavailable', reason });
-/** @param {string} reason @returns {Reading} */
+/** @param {string} reason @returns {{ state: 'error', reason: string }} */
 const failed = (reason) => ({ state: 'error', reason });
 
 /** @param {unknown} v @returns {v is Record<string, unknown>} */

@@ -53,9 +53,9 @@ test("CM-Q17: the user's idle time is what the input guard saw of a person since
   assert.match(core, /\.filter \{ hidIdle \+ 0\.05 >= \$0 \}\n\s*guard let post = posts\.min\(\) else \{ return hidIdle \}/);
   assert.match(core, /if let watched = sinceTapInstalled \{ return max\(hidIdle, min\(sinceUserInput \?\? watched, watched\)\) \}/);
   assert.match(swiftTests, /func testUserIdleIsWhatTheGuardSawWhileItWatches\(\)/);
-  // the brief foreground's start and restore, and input.idle, all read it
+  // the brief foreground's start and restore, input.idle, and the take-over check before replace mode writes a field again, all read it
   const sources = readComputerHelperSources();
-  assert.equal([...sources.matchAll(/guardTap\.userIdle\(hidIdle:/g)].length, 3);
+  assert.equal([...sources.matchAll(/guardTap\.userIdle\(hidIdle:/g)].length, 4);
 });
 
 test('CM-Q18: every event the helper posts, at the HID tap or to an app process, is stamped as its own on the way out', () => {

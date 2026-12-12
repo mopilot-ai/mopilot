@@ -6,12 +6,14 @@ export function ConsequenceConfirm({
   title,
   lines,
   action,
+  cancel = 'Cancel',
   onConfirm,
   onCancel,
 }: {
   title: string;
   lines: readonly string[];
   action: string;
+  cancel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -30,7 +32,7 @@ export function ConsequenceConfirm({
         </div>
         <div className="acct-dialog-actions">
           <button className="btn sm" autoFocus onClick={onCancel}>
-            Cancel
+            {cancel}
           </button>
           <span style={{ flex: 1 }} />
           <button className="btn danger sm" onClick={onConfirm}>

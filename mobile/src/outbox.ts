@@ -1,5 +1,7 @@
 // The phone's outgoing messages: kept per computer and chat while the computer is away, sent in order once it is back, each under one send id so a message the Mac already took is never sent twice.
 import { updateLine } from '../../shared/compat.mjs';
+import { usageLimitFailure } from '../../shared/failureReason.mjs';
+import { t } from './ui/i18n/catalog';
 import { lostInFlight } from './remote/unconfirmed';
 import { markSend } from './launchTrace';
 import { channelOfKey } from './momo/channelsContract';
@@ -34,6 +36,8 @@ export type QueuedSend = {
   restored?: boolean;
   /** It has been in flight at least once, so the computer may hold it: its words are never changed, whatever its status is now. */
   attempted?: boolean;
+  /** Its files are kept on the phone (keptFiles.ts), so after a restart they are uploaded again and it can still go. */
+  kept?: true;
 };
 
 /** How long a message may wait on the phone: the Mac keeps what it answers a repeat with for a week, so a message older than that could be taken twice. */
@@ -45,6 +49,7 @@ export const STALE = 'This message waited longer than a week. Copy it if you sti
 export const NO_ID = `This computer cannot take messages typed before the app was closed. ${updateLine('this computer')} Copy this message, then cancel it.`;
 export const FILES_LOST = 'Its attachments were not kept. Send the text, or cancel.';
 export const WAS_SENDING = 'The app closed while this was sending. Check the chat, then send it again if it is missing.';
+const KEPT_UNCONFIRMED = 'This message may already be in the chat. Check there before attaching the files again.';
 
 const ID = /^[\w-]{8,64}$/;
 /** A skill's name and how many a message carries, as the computer accepts them. */
@@ -105,11 +110,17 @@ export function restoreItems(saved: unknown, o: { now: number; pairs: Set<string
       restored: true,
       ...(raw.attempted === true ? { attempted: true } : {}),
     };
+    const files: unknown[] = Array.isArray(raw.attachments) ? raw.attachments : [];
+    // files kept on the phone go with their message again; the ids only say how many, and are replaced before it is sent
+    if (raw.kept === true && files.length && files.every((id) => typeof id === 'string'))
+      Object.assign(item, { attachments: files, kept: true });
     // a time far ahead of the clock is a clock that was wrong when it was typed, so its age is not known
     if (o.now - item.at > MAX_AGE_MS || item.at - o.now > CLOCK_SLACK_MS)
       Object.assign(item, { status: 'failed', error: STALE, final: true });
+    else if (item.kept && (item.attempted || item.uncertain || raw.status === 'sending'))
+      Object.assign(item, { status: 'failed', error: KEPT_UNCONFIRMED, uncertain: true, final: true });
     else if (raw.status === 'sending') Object.assign(item, { status: 'failed', error: WAS_SENDING });
-    else if (Array.isArray(raw.attachments) && raw.attachments.length) Object.assign(item, { status: 'failed', error: FILES_LOST });
+    else if (files.length && !item.kept) Object.assign(item, { status: 'failed', error: FILES_LOST });
     else if (raw.status === 'failed')
       Object.assign(item, {
         status: 'failed',
@@ -130,7 +141,7 @@ export const isUnconfirmed = (item: Pick<QueuedSend, 'status' | 'error' | 'uncer
   item.status === 'failed' && (item.uncertain === true || item.error === UNSURE || item.error === WAS_SENDING);
 
 /** A typed server uncertainty or unfamiliar code never becomes a false assertion of non-delivery. */
-function failedSend(error: unknown, wasUncertain?: true, fallback = 'The message was not sent.'): Partial<QueuedSend> {
+export function failedSend(error: unknown, wasUncertain?: true, fallback = 'The message was not sent.'): Partial<QueuedSend> {
   const value = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
   const code = typeof value === 'string' ? value : undefined;
   // the last four are a Host's refusals before it did anything (host/src/ledger.mjs NOT_DONE): the message was not taken, and the same one may be sent again
@@ -149,9 +160,14 @@ function failedSend(error: unknown, wasUncertain?: true, fallback = 'The message
     'unknown_client',
   ];
   const uncertain = wasUncertain === true || (code !== undefined && !safe.includes(code));
+  const message = error instanceof Error ? error.message : fallback;
   return {
     status: 'failed',
-    error: uncertain ? UNCONFIRMED : error instanceof Error ? error.message : fallback,
+    error: uncertain
+      ? UNCONFIRMED
+      : usageLimitFailure(code, message)
+        ? `${t('chat.usageLimitTitle')} ${t('chat.usageLimitRecovery')}`
+        : message,
     ...(code === undefined ? {} : { errorCode: code }),
     ...(uncertain ? { uncertain: true as const } : {}),
     ...(uncertain || code === 'send_conflict' || code === 'stale' ? { final: true } : {}),
@@ -214,6 +230,7 @@ export function createOutbox(o: {
       } catch (error) {
         if (!current()) return;
         if (!has(next.id)) continue;
+        if (o.lost(error)) return; // the connection went before the message left: it waits, and goes once the pair is back
         // the computer did not say what it can do: the message is not sent blind, and can be sent again
         patch(next.id, failedSend(error, next.uncertain, 'The computer did not answer.'));
         continue;
@@ -334,6 +351,12 @@ export function createOutbox(o: {
       return true;
     },
     flush,
+    /** A queued message's files are now kept on the phone. */
+    markKept(id: string) {
+      if (!has(id)) return false;
+      patch(id, { kept: true });
+      return true;
+    },
     /** Puts back what was saved before the app closed. */
     restore(saved: QueuedSend[]) {
       if (saved.length) set([...saved, ...items]);

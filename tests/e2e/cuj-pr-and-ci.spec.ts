@@ -217,14 +217,12 @@ test('code-review: the Code Review page lists my pull request, shows its diff an
   const row = page.locator('.review-pr-row', { hasText: 'Fix the parser' });
   await expect(row).toBeVisible();
   await row.click();
-  await page
-    .locator('.tabs-seg')
-    .getByRole('button', { name: /^Files/ })
-    .click();
+  // e2e runs with every toggle flag on, so this is the pull request page (cuj-pr-page.spec.ts walks its states)
+  await page.getByRole('tab', { name: /^Files/ }).click();
   await expect(page.getByText('parser.js').first()).toBeVisible();
-  await page.locator('.tabs-seg').getByRole('button', { name: 'Checks' }).click();
+  await page.getByRole('tab', { name: /^Checks/ }).click();
   await expect(page.getByText('unit-tests').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Review in a new chat', exact: true }).click();
+  await page.getByRole('button', { name: 'Review in new chat', exact: true }).click();
   await expect(
     transcript(page)
       .getByText(new RegExp(`Review pull request ${PR_URL.replace(/[/.]/g, '\\$&')}`))

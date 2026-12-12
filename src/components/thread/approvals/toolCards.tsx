@@ -1,5 +1,10 @@
 // ACP permission requests and Claude tool/plan approval cards.
 import type { PendingRequest } from '../../../store/types';
+import { toastFailure } from '../../../store/core';
+import { resolveRequest } from '../../../store/notifications';
+import { removeQueued } from '../../../store/send';
+import { useSession } from '../../../store/session/useSession';
+import { isUserQueued } from '../../../lib/queued';
 import { prettyCommand } from '../../../lib/format';
 import { InlineDiff, fileChangeToDiff, type DiffFile } from '../../diff/DiffView';
 import { Globe, SquareTerminal, Pencil, Plug, ListChecks, Palette } from '../../ui/icons';
@@ -103,18 +108,8 @@ export function AcpPermission({
 /** Claude Code tools without a Codex equivalent (WebFetch, MCP tools, ExitPlanMode, …). */
 export function ClaudeToolApproval({ req }: { req: PendingRequest<'claude/toolApproval'>; cwd: string }) {
   const p = req.params;
-  // the plan and its file are the plan card above (one copy); this card only asks
-  if (p.toolName === 'ExitPlanMode')
-    return (
-      <Card
-        req={req}
-        icon={<ListChecks size={18} strokeWidth={1.6} />}
-        kind="Plan"
-        message="Ready to start on this plan?"
-        primary={{ label: 'Approve plan', result: { decision: 'accept' } }}
-        deny={{ decision: 'decline' }}
-      />
-    );
+  // the plan and its file are the plan card above (one copy); this card asks and lets queued follow-ups feed back into planning
+  if (p.toolName === 'ExitPlanMode') return <ExitPlanApproval req={req} />;
   const mcp = String(p.toolName).startsWith('mcp__') ? String(p.toolName).split('__') : null;
   const name = mcp ? `${mcp[1]} · ${mcp.slice(2).join('__')}` : p.toolName;
   const url = p.toolName === 'WebFetch' ? p.input?.url : null;
@@ -150,6 +145,56 @@ export function ClaudeToolApproval({ req }: { req: PendingRequest<'claude/toolAp
         !url && <div className="approval-cmd">{JSON.stringify(p.input ?? {}, null, 2).slice(0, 4000)}</div>
       )}
       {p.blockedPath && <div className="approval-cwd">needs access to {p.blockedPath}</div>}
+    </Card>
+  );
+}
+
+/** ExitPlanMode card: offers folding plain-text queued follow-ups back into planning so they are not deferred past plan exit. */
+function ExitPlanApproval({ req }: { req: PendingRequest<'claude/toolApproval'> }) {
+  const queue = useSession(req.threadId ?? null).queue ?? [];
+  const notes = req.threadId
+    ? queue.filter(
+        (q) =>
+          isUserQueued(q) &&
+          q.opts?.plan === true &&
+          !q.opts?.compact &&
+          !q.opts?.goal &&
+          !q.steered &&
+          q.text.trim() !== '' &&
+          q.attachments.length === 0 &&
+          !q.pendingStart &&
+          !q.waitingFor,
+      )
+    : [];
+  const reviseWithQueued = () => {
+    const threadId = req.threadId as string;
+    const ids = notes.map((q) => q.id);
+    // keep the rows until main takes the denial: an answer it drops must not take the user's words with it
+    resolveRequest(req.id, { decision: 'decline', reason: notes.map((q) => q.text.trim()).join('\n\n') }, () => {
+      for (const id of ids) void removeQueued(threadId, id).catch(toastFailure("Couldn't remove the queued message"));
+    });
+  };
+  return (
+    <Card
+      req={req}
+      icon={<ListChecks size={18} strokeWidth={1.6} />}
+      kind="Plan"
+      message="Ready to start on this plan?"
+      primary={{ label: 'Approve plan', result: { decision: 'accept' } }}
+      deny={{ decision: 'decline' }}
+    >
+      {notes.length > 0 && (
+        <div className="approval-cwd">
+          <span>
+            {notes.length === 1
+              ? '1 queued message waits until after this plan.'
+              : `${notes.length} queued messages wait until after this plan.`}{' '}
+          </span>
+          <button type="button" className="btn-pill" onClick={() => void reviseWithQueued()}>
+            Keep planning with queued
+          </button>
+        </div>
+      )}
     </Card>
   );
 }

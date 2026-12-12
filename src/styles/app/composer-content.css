@@ -181,6 +181,9 @@
   color: var(--text);
   white-space: nowrap;
 }
+.mention-name.mention-file {
+  font-weight: 600;
+}
 .mention-name b {
   color: var(--accent);
   font-weight: 600;

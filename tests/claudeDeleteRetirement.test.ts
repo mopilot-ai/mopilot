@@ -172,6 +172,7 @@ test('real archive retirement and repeated retire do not let deletion skip the e
       './readOnlyBoundary.cjs',
       '../../platform/processTree.cjs',
       '../../platform/winbin.cjs',
+      '../../platform/worktreeAgentEnv.cjs',
     ].map((name) => [name, name === './tasks.cjs' ? { keepAlive: () => false } : {}]),
   );
   deps['./directoryGrants.cjs'] = { addDirectories };

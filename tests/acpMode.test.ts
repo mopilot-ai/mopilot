@@ -1,7 +1,15 @@
 // shared/acpMode.mjs: a basic harness's mode from session modes or a mode config option, and select values with groups.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { acpCurrentMode, acpInPlanMode, acpModeControl, acpPlanExit, selectValues } from '../shared/acpMode.mjs';
+import {
+  acpCurrentMode,
+  acpHasPermissionModes,
+  acpInPlanMode,
+  acpModeControl,
+  acpPlanExit,
+  anchoredRows,
+  selectValues,
+} from '../shared/acpMode.mjs';
 
 test('selectValues: groups flattened; no options, or entries that are not objects, give none', () => {
   assert.deepEqual(
@@ -83,4 +91,29 @@ test('plan mode: only a mode called plan, and it is left for the mode that asks,
     configOptions: [{ id: 'm', category: 'mode', type: 'select', currentValue: 'plan', options: [{ value: 'plan' }, { value: 'ask' }] }],
   };
   assert.deepEqual(acpPlanExit({ ...cfg, anchors }), { via: 'config', configId: 'm', modeId: 'ask' });
+});
+
+test("acpHasPermissionModes: true only when a session declares a mode that is not one of the agent's own", () => {
+  assert.equal(acpHasPermissionModes(null, []), false, 'no mode control at all');
+  assert.equal(
+    acpHasPermissionModes({ modes: { currentModeId: 'build', availableModes: [{ id: 'build' }] } }, ['build']),
+    false,
+    "every declared mode is the agent's own",
+  );
+  assert.equal(
+    acpHasPermissionModes({ modes: { currentModeId: 'build', availableModes: [{ id: 'build' }, { id: 'ask' }] } }, ['build']),
+    true,
+    "one declared mode is not the agent's own: permissions are usable",
+  );
+});
+
+test("anchoredRows: skips a mode that is the agent's own even when it is anchored, and one with no anchor at all", () => {
+  const options = [{ id: 'build' }, { id: 'ask' }, { id: 'mystery' }];
+  const anchors = { build: 'full', ask: 'ask' };
+  assert.deepEqual(anchoredRows(options, anchors, ['build']), [{ id: 'ask', permission: 'default' }]);
+});
+
+test('anchoredRows: a harness declaring no anchors at all gives no rows, not a crash', () => {
+  assert.deepEqual(anchoredRows([{ id: 'build' }], null, []), []);
+  assert.deepEqual(anchoredRows([{ id: 'build' }], undefined, []), []);
 });

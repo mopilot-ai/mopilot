@@ -3,11 +3,13 @@ import { BlockedStrip } from '../thread/BlockedStrip';
 import { BrowserCredentialSheet } from '../thread/BrowserCredentialSheet';
 import { HandoffStrip } from '../thread/HandoffStrip';
 import { HostLineStrip } from './HostAttentionStrip';
+import { NewChatHostAwayStrip } from './NewChatHostAwayStrip';
 import { GitSignInNote } from './GitSignInNote';
 import { HostSigninCard } from './HostSigninCard';
+import { WorktreeSetupCard } from './WorktreeSetupCard';
 import { ErrandStrip } from './ErrandStrip';
 
-/** @param agent the chat's agent (a first-tier harness or a basic agent's id), for the machine sign-in card; the new chat (no `threadId`) shows only that card */
+/** @param agent the chat's agent (a first-tier harness or a basic agent's id), for the machine sign-in card; the new chat (no `threadId`) shows only that card and its picked machine being offline */
 export function ComposerStrips({ threadId, agent }: { threadId: string | null; agent: string | null }) {
   return (
     <>
@@ -15,8 +17,9 @@ export function ComposerStrips({ threadId, agent }: { threadId: string | null; a
       {threadId && <HandoffStrip threadId={threadId} />}
       {threadId && <BlockedStrip threadId={threadId} />}
       {threadId && <ErrandStrip threadId={threadId} />}
-      {threadId && <HostLineStrip threadId={threadId} />}
+      {threadId ? <HostLineStrip threadId={threadId} /> : <NewChatHostAwayStrip />}
       {threadId && <GitSignInNote threadId={threadId} />}
+      {threadId && <WorktreeSetupCard threadId={threadId} />}
       <HostSigninCard threadId={threadId} agent={agent} />
     </>
   );

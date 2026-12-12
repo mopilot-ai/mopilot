@@ -41,7 +41,7 @@ test('retired Claude messages and terminal events cannot reach a replacement wit
 });
 
 for (const failed of [false, true])
-  test(`intentional retirement still publishes its own ${failed ? 'error' : 'close'} and task cleanup`, async () => {
+  test(`intentional retirement still publishes its own close${failed ? ', never an error,' : ''} and task cleanup`, async () => {
     const t = load();
     fakes.onQuery = (q: any) => {
       q.reply = null;
@@ -55,7 +55,9 @@ for (const failed of [false, true])
     await t.claude.retire(key, 0);
     q.end(failed ? new Error('native failure') : undefined);
     await flush();
-    assert.equal(t.events.filter((e: any) => e.kind === (failed ? 'error' : 'closed')).length, 1);
+    // ended on purpose: whatever its exit, the chat hears it closed, not crashed (no "quit unexpectedly" toast)
+    assert.equal(t.events.filter((e: any) => e.kind === 'closed').length, 1);
+    assert.equal(t.events.filter((e: any) => e.kind === 'error').length, 0);
     assert.equal(t.events.filter((e: any) => e.kind === 'tasks').at(-1).tasks[0].status, 'stopped');
   });
 

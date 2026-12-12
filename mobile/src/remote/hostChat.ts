@@ -4,6 +4,8 @@ import { createPhoneChats } from '../../../shared/remote/phoneChats.mjs';
 import type { createPhoneHosts } from '../../../shared/remote/phoneHosts.mjs';
 import type { MobileRuntime } from '../contracts';
 import { createOutbox, sendActions, sendLost, type QueuedSend } from '../outbox';
+import { runsOnLine } from '../../../shared/runsOn.mjs';
+import { cardTargetOn } from './cardTargetFlag';
 import { CARD_ANSWERED } from '../../../shared/remote/cardAnswered.mjs';
 import { answeredState, failureState, type createCardStore, type ShownCard } from './hostCards';
 import { FORM_CHOICES, formCard, formContent, formOf } from './hostForm';
@@ -36,13 +38,15 @@ export type ThreadCard = {
   kind: string;
   where: 'phone' | 'mac-only';
   waitingCopy?: string;
+  /** The Host's name, not an inferred working directory, on a build that shows it (cardTargetFlag.ts). */
+  runsOn?: string;
   choices: { key: string; label: string; deny?: boolean }[];
   /** A form card's questions and plain fields, as the thread's question card reads them. */
   questions?: { id: string; question: string; options: { label: string }[]; multiSelect: boolean; isOther: boolean }[];
   schema?: { properties: Record<string, { title: string; description?: string; type: string }> };
 };
 
-export function threadCards(shown: ShownCard[], chatId: string, machineName: string): ThreadCard[] {
+export function threadCards(shown: ShownCard[], chatId: string, machineName: string, nameTarget = false): ThreadCard[] {
   return shown
     .filter((c) => (c.card.chatId === chatId || appChatId(c.card.chatId) === chatId) && c.state.kind !== 'closed')
     .map((c) => {
@@ -55,6 +59,7 @@ export function threadCards(shown: ShownCard[], chatId: string, machineName: str
         title: c.card.summary.line,
         detail: c.card.summary.tool,
         kind: c.card.cardKind,
+        ...(nameTarget && c.card.cardKind === 'permission' ? { runsOn: runsOnLine({ computer: machineName }) } : {}),
         where: answerable ? ('phone' as const) : ('mac-only' as const),
         viaMachine: true as const,
         ...(answerable ? {} : { waitingCopy: `Answer this on ${machineName}.` }),
@@ -268,6 +273,11 @@ export function createHostChatKit(o: {
       o.changed();
     },
     cards: o.cards,
+    /** Cards belonging to the enrolled Host now, regardless of how they arrived. */
+    cardsOn(machineId: string) {
+      const key = o.phones().hostKeyOf(machineId);
+      return key ? o.cards.list(key) : [];
+    },
     /** Whether machine chats go through the machine itself: the flag's phone side. */
     enabled: o.enabled ?? (() => false),
     /** Why the switch is as it is: 'saved' (an override), 'build', 'mac' or 'off'. */
@@ -292,7 +302,7 @@ export const heldByMachine = (
     | {
         hostOf(chatId: string): string | undefined;
         items(): { pairId: string; chatId: string }[];
-        cards: { list(): { state: { kind: string }; card: { chatId: string } }[] };
+        cardsOn(machineId: string): { state: { kind: string }; card: { chatId: string } }[];
       }
     | undefined,
   machineId: string | undefined,
@@ -303,7 +313,7 @@ export const heldByMachine = (
   !!chatId &&
   (kit.hostOf(chatId) === machineId ||
     kit.items().some((i) => i.pairId === machineId && i.chatId === chatId) ||
-    kit.cards.list().some((c) => c.state.kind === 'waiting' && (c.card.chatId === chatId || appChatId(c.card.chatId) === chatId)));
+    kit.cardsOn(machineId).some((c) => c.state.kind === 'waiting' && (c.card.chatId === chatId || appChatId(c.card.chatId) === chatId)));
 
 /** Whether this chat is read and written through the machine itself right now: the switch is on, the phone is enrolled with the machine, and the Mac is away (or the machine holds the chat, `heldByMachine`). */
 export const goesDirect = (o: {
@@ -345,7 +355,19 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
   let rev = 0;
   /** The agent each chat moves to with its next message, and the permission mode this phone last set: the Host holds both, and tells the phone only when it is asked. */
   const { moving, permits } = kit.held;
-  const cardsOf = (chatId: string) => threadCards(kit.cards.list(), chatId, machineName);
+  /** The controls of a chat on this machine: a switch the Host has settled (its journal says so) is no longer held, the chat runs on the agent it moved to. */
+  const controlsOf = (chatId: string) => {
+    const running = kit.chats.agentOf(chatId) ?? kit.harnessOf(chatId);
+    if (moving.get(chatId) === running) moving.delete(chatId);
+    return hostControls({
+      machineName,
+      agents: phones.agents(machineId) as never,
+      current: running,
+      pending: moving.get(chatId),
+      permission: permits.get(chatId),
+    });
+  };
+  const cardsOf = (chatId: string) => threadCards(kit.cardsOn(machineId), chatId, machineName, cardTargetOn());
   return {
     ...base,
     get direct() {
@@ -384,7 +406,11 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
         case 'card.answer': {
           const { cardId, key, values } = params as { cardId: string; key: string; values?: Record<string, unknown> };
           // a question the Host asked as a form is answered as that form: Skip cancels it, Send accepts the values the person gave
-          const form = formOf(kit.cards.list().find((c) => c.id === cardId)?.card.form);
+          const shown = kit
+            .cardsOn(machineId)
+            .find((c) => c.id === cardId && (c.card.chatId === chatId || appChatId(c.card.chatId) === chatId));
+          if (!shown) throw new Error('This request is no longer available on this computer.');
+          const form = formOf(shown.card.form);
           const answer = form
             ? key === 'cancel'
               ? { action: 'cancel' }
@@ -417,15 +443,7 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
         case 'options.get': {
           if (kit.hostOf(chatId) !== machineId) return base.request(method, params);
           // a switch the Host has settled (its journal says so) is no longer held: the chat runs on the agent it moved to
-          const running = kit.chats.agentOf(chatId) ?? kit.harnessOf(chatId);
-          if (moving.get(chatId) === running) moving.delete(chatId);
-          return hostControls({
-            machineName,
-            agents: phones.agents(machineId) as never,
-            current: running,
-            pending: moving.get(chatId),
-            permission: permits.get(chatId),
-          });
+          return controlsOf(chatId);
         }
         case 'chat.switch': {
           if (kit.hostOf(chatId) !== machineId) return base.request(method, params);
@@ -434,7 +452,8 @@ export function facade(base: MobileRuntime, kit: HostChatKit, machineId: string,
           // the chat's own agent takes an earlier choice back; any other is held until its next message
           if (done?.pending?.harness) moving.set(chatId, done.pending.harness);
           else moving.delete(chatId);
-          return done;
+          // the chat's controls as they are now ride on the answer, so the phone does not read them back
+          return { ...done, controls: controlsOf(chatId) };
         }
         case 'options.set': {
           if (kit.hostOf(chatId) !== machineId) return base.request(method, params);

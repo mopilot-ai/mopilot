@@ -19,7 +19,9 @@ async function idle(page: Page, chat: string) {
     .toMatchObject({ turn: 'idle' });
 }
 
-test.use({ harnesses: 'both', acp: { opencode: { loadSession: true } } });
+// the fake opencode declares no modes: with chat.switchKeepsAccess the chat may not move to it unasked (#6336 A1,
+// switch-keeps-access.spec.ts); this restart walks the switch as it ships, flag off
+test.use({ harnesses: 'both', env: { MOPILOT_FLAGS: 'chat.switchKeepsAccess=0' }, acp: { opencode: { loadSession: true } } });
 
 test('editing the last message on opencode restarts from the turns before it', async ({ harness }, testInfo) => {
   const page = harness.page;

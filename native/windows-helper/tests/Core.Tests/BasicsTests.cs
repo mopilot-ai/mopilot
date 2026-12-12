@@ -31,6 +31,139 @@ public class KeysTests
     [InlineData("")]
     public void RefusesUnknownNames(string spec) => Assert.Null(Keys.Parse(spec));
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void WindowRestoreOnlyWhenMinimized(bool isIconic, bool restore) => Assert.Equal(restore, WindowRestore.ShouldRestore(isIconic));
+
+    [Fact]
+    public void AppPathsTakesTheFirstRegisteredExeThatExists()
+    {
+        var asked = new List<string>();
+        IEnumerable<string?> Values(string exe)
+        {
+            asked.Add(exe);
+            return [null, @"C:\gone\winword.exe", "\"C:\\Office\\WINWORD.EXE\""];
+        }
+        Assert.Equal(@"C:\Office\WINWORD.EXE", AppPaths.Resolve(" winword ", Values, p => !p.Contains("gone")));
+        Assert.Equal(@"C:\Office\WINWORD.EXE", AppPaths.Resolve("winword.exe", Values, p => !p.Contains("gone")));
+        Assert.Equal(["winword.exe", "winword.exe"], asked);
+    }
+
+    [Theory]
+    [InlineData("winword.exe")]
+    [InlineData(@"relative\app.exe")]
+    [InlineData(@"C:\docs\readme.txt")]
+    [InlineData("")]
+    public void AppPathsTakesOnlyAFullPathToAnExe(string value) => Assert.Null(AppPaths.Resolve("x", _ => [value], _ => true));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(@"..\x")]
+    [InlineData("a/b")]
+    [InlineData("C:x")]
+    public void AppPathsLooksUpBareNamesOnly(string query) => Assert.Null(AppPaths.Resolve(query, _ => [@"C:\a.exe"], _ => true));
+
+    [Fact]
+    public void AppPathsNeverAsksForAnOverLongName() =>
+        Assert.Null(AppPaths.Resolve(new string('a', 252), _ => throw new ArgumentException("too long"), _ => true));
+
+    [Fact]
+    public void AnInsertNeedsTheValueToAgreeWithTheSelection()
+    {
+        Assert.True(TextWrite.SelectionMatches("hello", "he", "ll"));
+        Assert.False(TextWrite.SelectionMatches("hello", "he", "xx"));
+        Assert.False(TextWrite.SelectionMatches("a\r\nbc", "a\nb", ""));
+        Assert.False(TextWrite.SelectionMatches("ab", "ab", "c"));
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("a\r\nb\r\nc")]
+    [InlineData("x\U0001F600e\u0301")]
+    public void TheCaretIsFoundHoweverTheProviderCounts(string leading)
+    {
+        var document = leading + "tail";
+        // a provider with one position per UTF-16 unit, and one with a position per text element
+        Assert.Equal(leading.Length, TextWrite.FindCaret(leading, n => document[..Math.Min(n, document.Length)]));
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(document);
+        Assert.Equal(TextWrite.CaretPositions(leading), TextWrite.FindCaret(leading, n => n < starts.Length ? document[..starts[n]] : document));
+    }
+
+    [Fact]
+    public void NoCaretWhereTheTextNeverReadsAsWritten()
+    {
+        Assert.Null(TextWrite.FindCaret("a\nb", n => "a\rbc"[..Math.Min(n, 4)]));
+        Assert.Null(TextWrite.FindCaret("abc", _ => ""));
+    }
+
+    [Theory]
+    [InlineData("ControlType.Edit", "WinForm", true)]
+    [InlineData("ControlType.Document", "WPF", true)]
+    [InlineData("ControlType.Edit", null, true)]
+    [InlineData("ControlType.Edit", "Chrome", false)]
+    [InlineData("ControlType.Document", "Chrome", false)]
+    [InlineData("ControlType.ListItem", "Win32", false)]
+    [InlineData("ControlType.TreeItem", "Win32", false)]
+    [InlineData("ControlType.ComboBox", "WinForm", false)]
+    [InlineData(null, "Win32", false)]
+    public void OnlyTextFieldsOutsideChromiumTakeAValueWrite(string? type, string? framework, bool takes) =>
+        Assert.Equal(takes, TextWrite.Takes(type, framework));
+
+    [Fact]
+    public void AnInsertReplacesTheSelectionAndSaysWhereItEnds()
+    {
+        Assert.Equal(("heyo", "hey"), TextWrite.Splice("hello", 1, 3, "ey"));
+        Assert.Equal(("ab!", "ab!"), TextWrite.Splice("ab", 99, 5, "!"));
+        // a surrogate pair, a combining sequence and a CRLF are one caret position each
+        Assert.Equal(4, TextWrite.CaretPositions("a\U0001F600e\u0301\r\n"));
+    }
+
+    [Theory]
+    [InlineData("page_up", 0x21, Mods.None)]
+    [InlineData("Page_Down", 0x22, Mods.None)]
+    [InlineData("ArrowLeft", 0x25, Mods.None)]
+    [InlineData("ctrl+arrowup", 0x26, Mods.Ctrl)]
+    [InlineData("arrowright", 0x27, Mods.None)]
+    [InlineData("shift+arrowdown", 0x28, Mods.Shift)]
+    [InlineData("forward_delete", 0x2E, Mods.None)]
+    [InlineData("delete", 0x08, Mods.None)]
+    [InlineData("?", 0xBF, Mods.Shift)]
+    [InlineData("!", 0x31, Mods.Shift)]
+    [InlineData("ctrl+?", 0xBF, Mods.Ctrl | Mods.Shift)]
+    [InlineData("shift+!", 0x31, Mods.Shift)]
+    [InlineData("~", 0xC0, Mods.Shift)]
+    public void ParsesOtherSpellingsAndShiftedPunctuation(string spec, int vk, Mods mods)
+    {
+        var c = Keys.Parse(spec)!.Value;
+        Assert.Equal((vk, mods), ((int)c.Vk, c.Mods));
+    }
+
+    [Theory]
+    [InlineData("ctrl+alt+forward_delete", "the secure attention sequence")]
+    [InlineData("win+arrowleft", "a Windows-key shortcut")]
+    [InlineData("meta+page_up", "a Windows-key shortcut")]
+    [InlineData("super+?", "a Windows-key shortcut")]
+    [InlineData("win+!", "a Windows-key shortcut")]
+    public void NewSpellingsDoNotSlipPastTheSystemCombos(string spec, string what) =>
+        Assert.Equal(what, Keys.SystemCombo(Keys.Parse(spec)!.Value));
+
+    [Fact]
+    public void NoPunctuationCharacterIsAKeyTheSystemCombosRefuse()
+    {
+        // Tab, Escape, F4, Delete and the Windows keys
+        ushort[] reserved = [0x09, 0x1B, 0x73, 0x2E, 0x5B, 0x5C];
+        for (var ch = '!'; ch <= '~'; ch++)
+        {
+            // '+' separates the parts of a spec
+            if (char.IsLetterOrDigit(ch) || ch == '+') continue;
+            var bare = Keys.Parse(ch.ToString())!.Value;
+            Assert.DoesNotContain(bare.Vk, reserved);
+            Assert.Null(Keys.SystemCombo(bare));
+            Assert.Equal("a Windows-key shortcut", Keys.SystemCombo(Keys.Parse("win+" + ch)!.Value));
+        }
+    }
+
     [Fact]
     public void NavigationKeysAreExtended()
     {

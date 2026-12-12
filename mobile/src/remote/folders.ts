@@ -11,9 +11,20 @@ const entry = (raw: unknown): FolderEntry[] => {
 };
 
 /** One folder's listing on machine `id` (its roots when `path` is null); a reply that is not one is refused. */
-export async function loadFolders(request: Owned, id: string, path: string | null): Promise<Folders> {
-  const r = rec(await request('machines.folders', path ? { id, path } : { id }));
-  if (!r || !Array.isArray(r.entries)) return bad('the folders on that machine');
+export const loadFolders = async (request: Owned, id: string, path: string | null) =>
+  folderList(await request('machines.folders', path ? { id, path } : { id }), 'the folders on that machine');
+
+/** One folder's listing on the Mac itself (its home folder when `path` is null), from a Mac that offers `folders.list`: the first by name of the folders whose names hold `query`, and how many there are. */
+export async function loadMacFolders(request: Owned, path: string | null, query = ''): Promise<Folders & { total: number }> {
+  const reply = await request('folders.list', { ...(path ? { path } : {}), ...(query ? { query } : {}) });
+  const listed = folderList(reply, 'the folders on your Mac');
+  const total = rec(reply)?.total;
+  return { ...listed, total: typeof total === 'number' && total > listed.entries.length ? total : listed.entries.length };
+}
+
+function folderList(reply: unknown, what: string): Folders {
+  const r = rec(reply);
+  if (!r || !Array.isArray(r.entries)) return bad(what);
   return {
     path: str(r.path),
     // a root given as a plain path is named by its last part

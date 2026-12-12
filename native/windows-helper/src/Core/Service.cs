@@ -320,8 +320,7 @@ public sealed class Service : IDisposable
                         var info = J.Obj(("bundleId", app.AppId), ("name", app.Name), ("displayName", app.DisplayName), ("path", app.Path), ("running", app.Running));
                         if (app.Pid is { } pid) info["pid"] = pid;
                         var o = J.Obj(("query", q), ("app", info));
-                        if (pol.Deny.RuleFor(new Target(app.Pid, app.AppId, Path.GetFileName(app.Path).ToLowerInvariant())) is { } rule) o["refused"] = rule.Reason;
-                        if (app.Pid is { } ap && pol.ProtectedPids.Contains(ap)) o["refused"] = "MoPilot";
+                        if (RefusalOf(app, pol) is { } why) o["refused"] = why;
                         return o;
                     }))));
                 }
@@ -332,6 +331,9 @@ public sealed class Service : IDisposable
                     RequireDefaultDesktop();
                     if (Policy.Deny.RuleFor(id) is { } rule) throw HelperError.Refused(rule.Reason);
                     Throw(Grants.Restrict([new Target(null, id)], J.Strs(p["bundleIds"])));
+                    // the id may be a name that leads to another exe (App Paths, a Start menu shortcut): the floor holds
+                    // for what would really open
+                    if (desktop.FindApp(id) is { } found && RefusalOf(found, Policy) is { } refused) throw HelperError.Refused(refused);
                     return desktop.OpenApp(id);
                 }
             case "text.focused":
@@ -573,7 +575,12 @@ public sealed class Service : IDisposable
                     CheckInput([f.Target], p, InputKind.Insert);
                     if (f.Info.IsPassword) throw HelperError.Refused("a password field");
                     if (!f.Settable) return J.Obj(("ok", false), ("reason", "not_settable"));
-                    return desktop.InsertText(text) ? J.Obj(("ok", true), ("route", "ax")) : J.Obj(("ok", false), ("reason", "rejected"));
+                    var done = desktop.InsertText(text);
+                    if (done == TextInsert.Rejected) return J.Obj(("ok", false), ("reason", "rejected"));
+                    var result = J.Obj(("ok", true), ("route", "ax"));
+                    // written, so never typed again; main must not report it as done
+                    if (done == TextInsert.CaretUnplaced) result["caret"] = false;
+                    return result;
                 }
             case "input.paste":
                 {
@@ -586,6 +593,13 @@ public sealed class Service : IDisposable
             default:
                 throw HelperError.Unsupported(method);
         }
+    }
+
+    /// <summary>Why an app FindApp named may not be used: MoPilot's own process, or the deny floor on its id or exe.</summary>
+    static string? RefusalOf(InstalledApp app, TargetPolicy pol)
+    {
+        if (app.Pid is { } pid && pol.ProtectedPids.Contains(pid)) return "MoPilot";
+        return pol.Deny.RuleFor(new Target(app.Pid, app.AppId, Path.GetFileName(app.Path).ToLowerInvariant()))?.Reason;
     }
 
     public void Dispose()

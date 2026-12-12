@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { createPhoneSession } from '../shared/remote/phoneSession.mjs';
 import { createCrypto } from '../shared/remote/crypto.mjs';
 import { toHex, toWire, utf8 } from '../shared/remote/envelope.mjs';
+import { ratchetsOver } from './support/ratchetsOver.ts';
 import { prim, deferred } from './support/phonePairingFixture.ts';
 
 test('persists ratchets before send and dispatch and rejects replays', async () => {
@@ -15,13 +16,10 @@ test('persists ratchets before send and dispatch and rejects replays', async () 
   const session = createPhoneSession({
     prim,
     pairId: 'p_12345678',
-    vault: {
-      async updatePair(_id: string, fn: any) {
-        const result = fn(structuredClone(pair));
-        pair = result.pair;
-        return result.value;
-      },
-    },
+    vault: ratchetsOver(
+      () => pair,
+      (p) => (pair = p),
+    ),
     send: async (frame: any) => {
       assert.equal(pair.tx.ctr, 1);
       sent.push(frame);
@@ -48,7 +46,7 @@ test('does not send after close while persistence is pending', async () => {
   const session = createPhoneSession({
     prim,
     pairId: 'p_12345678',
-    vault: { updatePair: () => gate.promise },
+    vault: { sealTx: () => gate.promise },
     send: async () => {
       sent = true;
     },
@@ -72,13 +70,10 @@ test('a message waits only for its own ratchet save, not for the relay to acknow
   const session = createPhoneSession({
     prim,
     pairId: 'p_12345678',
-    vault: {
-      async updatePair(_id: string, fn: any) {
-        const result = fn(structuredClone(pair));
-        pair = result.pair;
-        return result.value;
-      },
-    },
+    vault: ratchetsOver(
+      () => pair,
+      (p) => (pair = p),
+    ),
     send: (frame: any) => {
       handed.push(frame.ctr);
       const ack = deferred();
@@ -116,13 +111,10 @@ test('an authentic but malformed message is dropped, the ratchet moves on, and t
   const session = createPhoneSession({
     prim,
     pairId: 'p_12345678',
-    vault: {
-      async updatePair(_id: string, fn: any) {
-        const result = fn(structuredClone(pair));
-        pair = result.pair;
-        return result.value;
-      },
-    },
+    vault: ratchetsOver(
+      () => pair,
+      (p) => (pair = p),
+    ),
     send: async () => undefined,
     acker: { enabled: () => true, settle: (_f: any, outcome: string) => (settled.push(outcome), true) },
     onMessage: (m: any) => received.push(m),
@@ -146,7 +138,10 @@ test('an authentic but malformed message is dropped, the ratchet moves on, and t
   const quiet = createPhoneSession({
     prim,
     pairId: 'p_12345678',
-    vault: { updatePair: async (_i: string, fn: any) => fn(structuredClone(pair)).value },
+    vault: ratchetsOver(
+      () => pair,
+      (p) => (pair = p),
+    ),
     send: async () => undefined,
     onMessage: () => undefined,
   });

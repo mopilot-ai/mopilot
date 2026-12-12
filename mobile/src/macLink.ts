@@ -1,5 +1,5 @@
 // The paired Mac's link as every screen draws it: Connected or Offline, its real name, and the baseline's offline words (no page changes shape).
-import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MobileRuntime, MobileSnapshot } from './contracts';
 import { followMachines, withDirect, type Machine } from './remote/machines';
 import { useDirect } from './remote/useDirect';
@@ -106,7 +106,7 @@ function useFollowedMachines(runtime: MobileRuntime | undefined, state: MobileSn
   }, [runtime, connected, shown]);
   const answered = !!connected && answer?.for === connected;
   const pending = !!runtime && !!connected && !answered && gaveUp !== connected;
-  const machines = answer?.list ?? null;
+  const machines = answered ? (answer?.list ?? null) : null;
   // the phone's own paths join the Mac's list: they stay when the Mac is away (X3)
   const direct = useDirect(runtime);
   // the one fact the phone cannot read from its own path: which machines the Mac reaches now, so a Host that does not answer while the Mac reaches it is enrolled again (#4721)
@@ -121,11 +121,12 @@ function useFollowedMachines(runtime: MobileRuntime | undefined, state: MobileSn
 /** Set once by the app from its snapshot; every row, header, transcript note and approval card below reads the same link and machines. */
 export function MacLinkProvider({ state, runtime, children }: { state: MobileSnapshot; runtime?: MobileRuntime; children?: ReactNode }) {
   const machines = useFollowedMachines(runtime, state);
-  return createElement(
-    MacLinkContext.Provider,
-    { value: macLink(state) },
-    createElement(MachinesContext.Provider, { value: machines }, children),
-  );
+  const link = macLink(state);
+  // one object while its fields hold, so the rows' memo below survives a root render that changed nothing about the link
+  const held = useRef(link);
+  if (!(Object.keys(link) as (keyof MacLink)[]).every((key) => Object.is(held.current[key], link[key]))) held.current = link;
+  const value = held.current;
+  return createElement(MacLinkContext.Provider, { value }, createElement(MachinesContext.Provider, { value: machines }, children));
 }
 
 /** The selected Mac's link, for a glyph that turns gray, a chip that says Offline, a queued note or a disabled approval. */

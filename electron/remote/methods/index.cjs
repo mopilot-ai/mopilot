@@ -18,5 +18,6 @@ module.exports = {
   ...require('./steps.cjs'),
   ...require('./host.cjs'),
   ...require('./chatsManage.cjs'),
+  ...require('./tasks.cjs'),
   ...require('./folders.cjs'),
 };

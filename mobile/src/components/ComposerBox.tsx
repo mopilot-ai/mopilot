@@ -52,7 +52,17 @@ export function ComposerButton({
 }
 
 /** The model pill in the bar: the model's name and a quieter second word (the effort). */
-export function ModelPill({ model, detail, onPress }: { model: string; detail?: string; onPress: () => void }) {
+export function ModelPill({
+  model,
+  detail,
+  stacked = false,
+  onPress,
+}: {
+  model: string;
+  detail?: string;
+  stacked?: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   return (
     <Tap
@@ -72,13 +82,17 @@ export function ModelPill({ model, detail, onPress }: { model: string; detail?: 
           gap: 5,
           backgroundColor: theme.sunken,
         },
+        stacked && { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 0, paddingVertical: 3 },
       ]}
     >
-      <Text numberOfLines={1} style={{ ...typo.subhead, color: theme.ink, flexShrink: 1 }}>
+      <Text
+        numberOfLines={1}
+        style={[{ ...typo.subhead, color: theme.ink, flexShrink: 1 }, stacked && { flexShrink: 0, maxWidth: '100%' }]}
+      >
         {model}
       </Text>
       {!!detail && (
-        <Text numberOfLines={1} style={{ ...typo.subhead, color: theme.ink2 }}>
+        <Text numberOfLines={1} style={{ ...(stacked ? typo.caption : typo.subhead), color: theme.ink2 }}>
           {detail}
         </Text>
       )}

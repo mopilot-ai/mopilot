@@ -1,6 +1,6 @@
 // How main starts the computer-use helper on each system: macOS opens the helper app through LaunchServices and talks
-// on a unix socket; Windows spawns MoPilotComputerUse.exe (native/windows-helper) and talks on a named pipe, and the
-// helper on that pipe must be the process it spawned.
+// on a unix socket; Windows spawns MoPilotComputerUse.exe (native/windows-helper) and talks on a named pipe; Linux runs
+// the Node helper (native/linux-helper) on a unix socket. A spawned helper must be the process that answers.
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { openHelper } = require('./computerContract.cjs');
@@ -21,8 +21,16 @@ function windowsHelperPath({ packaged = false, resourcesPath = process.resources
     : path.join(repoRoot, 'native/windows-helper/build', WINDOWS_HELPER_EXE);
 }
 
-/** What a checkout runs to build its helper. @param {string} platform */
+/** The Linux helper's entry (native/linux-helper): beside the app's resources when packaged (not shipped yet), the checkout's source otherwise. @param {{ packaged?: boolean, resourcesPath?: string, repoRoot: string }} o */
+function linuxHelperPath({ packaged = false, resourcesPath = process.resourcesPath, repoRoot }) {
+  return packaged
+    ? path.join(resourcesPath, 'computer-use', 'linux-helper', 'bridge.mjs')
+    : path.join(repoRoot, 'native/linux-helper/bridge.mjs');
+}
+
+/** What a checkout runs to build (Linux's is source: to get back) its helper. @param {string} platform */
 function buildHint(platform) {
+  if (platform === 'linux') return 'run git checkout -- native/linux-helper';
   return platform === 'win32' ? `run ${WINDOWS_BUILD}` : 'run node scripts/build-helper.mjs';
 }
 
@@ -43,7 +51,7 @@ function helperSocketPath(dir, platform, random = () => crypto.randomBytes(16).t
  * @returns {Promise<{ until: <T>(p: Promise<T>) => Promise<T>, check: (hello: any) => void }>}
  */
 async function launchHelper(spawn, platform, appPath, configPath) {
-  if (platform !== 'win32') {
+  if (platform !== 'win32' && platform !== 'linux') {
     await openHelper(spawn, appPath, configPath);
     return {
       until: (p) => p,
@@ -52,12 +60,14 @@ async function launchHelper(spawn, platform, appPath, configPath) {
       },
     };
   }
-  const child = spawn(appPath, ['--launch', configPath], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-    windowsHide: true,
-    // the helper is self-contained; should its bundle fail to start, .NET writes why to stderr (reported below), never a dialog
-    env: { ...process.env, DOTNET_DISABLE_GUI_ERRORS: '1' },
-  });
+  const launch = ['--launch', configPath];
+  // Linux's helper is a script, run by this app's own binary as Node. Windows' exe is self-contained: should its bundle
+  // fail to start, .NET writes why to stderr (reported below), never a dialog
+  const [command, args, env] =
+    platform === 'linux'
+      ? [process.execPath, [appPath, ...launch], { ELECTRON_RUN_AS_NODE: '1' }]
+      : [appPath, launch, { DOTNET_DISABLE_GUI_ERRORS: '1' }];
+  const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: { ...process.env, ...env } });
   let stderr = '';
   child.stderr?.on('data', (d) => (stderr = (stderr + d).slice(-2000)));
   /** @type {Error | null} */
@@ -105,6 +115,7 @@ module.exports = {
   WINDOWS_HELPER_EXE,
   WINDOWS_BUILD,
   windowsHelperPath,
+  linuxHelperPath,
   buildHint,
   helperSocketPath,
   launchHelper,

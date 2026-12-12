@@ -30,6 +30,8 @@ export type ComposerPlanUsage = {
   identity: string | null;
   /** what the meters can't say: why there are none, or that they are old */
   note: BasicUsageView['note'];
+  /** what it counted on this computer; null for a login, or when it counted nothing */
+  local: string | null;
   /** when the windows were read (ms); null when not known */
   at: number | null;
   /** a subscription login, shown even before its windows are read */
@@ -51,8 +53,8 @@ export function refreshComposerUsage(harness: HarnessKind, reason: UsageReason) 
 
 /**
  * The plan the next message spends: that of the harness `selection` names (before a switched chat's session changes),
- * else of chat `threadId`'s current session. No plan when not `here` (another machine's chat, Momo), for a key or
- * MoPilot-billed login, and for a terminal agent.
+ * else of chat `threadId`'s current session. No plan when not `here` (another machine's chat, Momo, Global Auto), for
+ * a key or MoPilot-billed login, and for a terminal agent.
  */
 export function useComposerPlan(threadId: string | null, selection: HarnessKind | null, here: boolean): ComposerPlan {
   const picked = !!selection || !threadId;
@@ -79,6 +81,7 @@ export function useComposerPlan(threadId: string | null, selection: HarnessKind 
       windows: own.windows,
       identity: own.plan,
       note: own.note,
+      local: own.local,
       at: own.at,
       login: false,
       ring: !own.partial,
@@ -94,6 +97,7 @@ export function useComposerPlan(threadId: string | null, selection: HarnessKind 
     identity: [account && accountName(account), view.plan].filter(Boolean).join(' · ') || null,
     note: view.windows.length || !account ? null : { text: accountStatusText(account).text, tone: 'ok' },
     at: view.at,
+    local: null,
     login: true,
     ring: true,
   });
@@ -136,6 +140,7 @@ export function useMachinePlan(threadId: string | null, machineId: string | null
       windows,
       identity: [name, record?.plan, `on ${machine.name}`].filter(Boolean).join(' · '),
       note: windows.length ? null : { text: `Usage not reported by ${machine.name}.`, tone: 'ok' },
+      local: null,
       at: null,
       login: true,
       ring: true,

@@ -114,10 +114,16 @@ test('Switch to… moves the chat with its next message, says so, and Stay on ca
   const m = mac();
   const v = await mount(m.runtime);
   await click('Model, M1 Low');
-  await click('Codex');
+  const codex = v.host.querySelector('button[aria-label="Codex"]') as HTMLButtonElement;
+  assert.ok(codex);
+  act(() => {
+    codex.click();
+    codex.click();
+  });
+  await flush();
   assert.deepEqual(switches(m), [['chat.switch', { chatId: 'c', harness: 'codex' }]]);
   assert.equal(text(v.host).includes('Select model'), false, 'the sheet closes after a switch');
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   assert.match(text(v.host), /This chat moves to Codex with your next message\./);
   assert.equal(v.host.querySelector('button[aria-label="Codex"]') !== null, false, 'the agent it is moving to is not offered again');
   await click('Stay on Claude Code');
@@ -127,16 +133,16 @@ test('Switch to… moves the chat with its next message, says so, and Stay on ca
 test('Stay on names an agent the list lacks by its id, and is not offered when the chat’s own agent is unknown', async () => {
   const named = mac({ state: { harnessId: 'codex', switching: true } });
   const v = await mount(named.runtime, { ownHarness: 'acp:gemini-cli' });
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   assert.ok(v.host.querySelector('button[aria-label^="Stay on "]'));
   const known = await mount(mac({ state: { harnessId: 'codex', switching: true } }).runtime, { ownHarness: 'acp:x' });
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   assert.ok(known.host.querySelector('button[aria-label="Stay on Gemini"]'));
   const bare = await mount(mac({ state: { harnessId: 'codex', switching: true } }).runtime, { ownHarness: 'acp:' });
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   assert.ok(bare.host.querySelector('button[aria-label="Stay on acp:"]'), 'an id with no name reads as it is');
   const unknown = await mount(mac({ state: { harnessId: 'acp:x', switching: true } }).runtime, { ownHarness: '' });
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   assert.match(text(unknown.host), /moves to Codex/);
   assert.equal(unknown.host.querySelector('button[aria-label^="Stay on"]'), null);
 });

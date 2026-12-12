@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { resolveEnvironment } = require('./environmentSource.cjs');
+const { scripts } = require('./worktreeScripts.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
 /**
@@ -14,11 +15,18 @@ const { noteIgnored } = require('../ignored.cjs');
  * @param {string} repo
  * @param {string} [platform]
  * @param {(context: string, error: unknown) => void} [warn]
+ * @param {string} [dir] the worktree about to be set up
+ * @param {string} [project] the project approvals belong to, when `repo` is a checkout of it pinned to a commit
  */
-function setupScriptOf(repo, platform = process.platform, warn = noteIgnored) {
-  const resolved = resolveEnvironment(repo, platform);
+function setupScriptOf(repo, platform = process.platform, warn = noteIgnored, dir = '', project = repo) {
+  const resolved = resolveEnvironment(repo, platform, project);
   if (resolved.error !== null) throw new Error(resolved.error);
-  if (resolved.notice) warn("read the project's Conductor config for its setup script", new Error(resolved.notice));
+  if (resolved.notice) warn("read the project's config for its setup script", new Error(resolved.notice));
+  // nobody is there to ask: the worktree at `dir` goes without a setup script not yet approved, and its chat says so
+  if (dir) {
+    if (resolved.pending?.setup) scripts.noteSkipped(dir, project);
+    else scripts.clearSkipped(dir);
+  }
   return resolved.setup;
 }
 
@@ -79,7 +87,7 @@ class ChatStarter {
       return null;
     }
     this.preparedWorktrees.set(wt.path, wt);
-    const script = setupScriptOf(baseCommit ? wt.worktree : wt.repo);
+    const script = setupScriptOf(baseCommit ? wt.worktree : wt.repo, undefined, undefined, wt.worktree, wt.repo);
     if (script) {
       const result = await this.o.script(wt.worktree, script);
       if (result.exitCode !== 0) throw new Error(`Setup script failed (exit ${result.exitCode}): ${String(result.output ?? '').trim()}`);

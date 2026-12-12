@@ -24,7 +24,7 @@ export const forwarderCommand = (node, port, to) =>
  * @property {Function} runSteps
  * @property {any[]} STEPS
  * @property {(ctx: any) => Promise<{ request: (method: string, params?: object) => Promise<any>, close: () => void }>} session a paired, said-hello connection
- * @property {(ctx: any) => Promise<unknown>} provideFakeAgent
+ * @property {(ctx: any, o?: { second?: boolean }) => Promise<unknown>} provideFakeAgent
  * @property {(ctx: any) => Promise<unknown>} restart
  * @property {(ctx: any) => Promise<unknown>} hostUp
  * @property {(ctx: any, o?: { restartHost?: boolean }) => Promise<unknown>} removeTestAgent
@@ -63,9 +63,10 @@ export async function startRealHost({
   for (const row of rows) log(`host: ${row.id} ${row.status} ${row.title}${row.status === 'FAIL' ? `: ${row.detail}` : ''}`);
   const failed = rows.find((r) => r.status === 'FAIL');
   if (failed) throw new Error(`The Host could not be set up on ${vm}: ${failed.id} ${failed.title}: ${failed.detail}`);
-  await kit.provideFakeAgent(ctx);
-  // the test agent is signed in on the Host, as the Host lane's own specs set it up: an agent the phone's picker does not know is then a real case
-  await ctx.m.run(`cat > "${ctx.state.dataDir}/signed-in.json"`, Buffer.from(JSON.stringify({ fake: true })));
+  // twice, so a phone can move a machine chat from one agent to another without any account on the machine
+  await kit.provideFakeAgent(ctx, { second: true });
+  // the test agents are signed in on the Host, as the Host lane's own specs set it up: an agent the phone's picker does not know is then a real case
+  await ctx.m.run(`cat > "${ctx.state.dataDir}/signed-in.json"`, Buffer.from(JSON.stringify({ fake: true, 'fake-two': true })));
   await kit.restart(ctx);
   await kit.hostUp(ctx);
   const forwarder = await ctx.m.run(forwarderCommand(ctx.state.nodePath, relayPort, gateway));
@@ -89,10 +90,12 @@ export async function startRealHost({
     const c = await kit.session(ctx);
     try {
       const status = await c.request('status');
-      // the test agent is part of the run's own setup: signed out, it is not an agent the machine needs a login for. The rows are the Mac's own (shared agentsOf), so
+      // a test agent is part of the run's own setup: signed out, it is not an agent the machine needs a login for. The rows are the Mac's own (shared agentsOf), so
       // what the Host reports of an agent (`using`, `sources`, `logins`, `models`) reaches the phone as it does through a real Mac
       return hostAgentsOf(
-        (status.harnesses ?? []).filter((/** @type {{ id: string, signedIn: boolean }} */ h) => h.id !== 'fake' || h.signedIn),
+        (status.harnesses ?? []).filter(
+          (/** @type {{ id: string, signedIn: boolean }} */ h) => !['fake', 'fake-two'].includes(h.id) || h.signedIn,
+        ),
         vm,
       );
     } finally {

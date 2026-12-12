@@ -29,22 +29,38 @@ export const sameOutbox = (a: readonly QueuedSend[], b: readonly QueuedSend[]) =
 /** The snapshot without its outbox: what the app root holds, since it draws nothing from the messages themselves. */
 export const withoutOutbox = (snapshot: MobileSnapshot): MobileSnapshot => ({ ...snapshot, outbox: NONE });
 
-/** Whether a publish changed the outbox and nothing else (a snapshot is copied whole each time, so its fields are compared by what they say); a publish that changed nothing is not one. */
-export function onlyOutboxChanged(before: MobileSnapshot, after: MobileSnapshot): boolean {
-  if (sameOutbox(outboxOf(before), outboxOf(after))) return false;
-  const { outbox: _b, ...a } = before;
-  const { outbox: _a, ...b } = after;
-  return JSON.stringify(a) === JSON.stringify(b);
+/** Two values that say the same thing (a snapshot is copied whole each publish): same shape, same leaves; walks both once and stops at the first difference. */
+export function sameValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keys = Object.keys(x);
+  if (keys.length !== Object.keys(y).length) return false;
+  return keys.every((key) => key in y && sameValue(x[key], y[key]));
 }
 
-/** Tells `onChange` of each publish except the ones that changed only the outbox (a send's progress, which the chat and the home's Unsent messages read themselves); it gets the snapshot without its outbox. */
+/** Whether two snapshots say the same apart from their outbox. */
+export function sameBesidesOutbox(before: MobileSnapshot, after: MobileSnapshot): boolean {
+  const { outbox: _b, ...a } = before;
+  const { outbox: _a, ...b } = after;
+  return sameValue(a, b);
+}
+
+/** Whether a publish changed the outbox and nothing else; a publish that changed nothing is not one. */
+export function onlyOutboxChanged(before: MobileSnapshot, after: MobileSnapshot): boolean {
+  return !sameOutbox(outboxOf(before), outboxOf(after)) && sameBesidesOutbox(before, after);
+}
+
+/** Tells `onChange` of each publish that changed something the root draws (not an outbox-only one, a send's progress which the chat and the home's Unsent messages read themselves, and not one that changed nothing: presence and liveness publish copies); it gets the snapshot without its outbox. */
 export function watchSnapshots(runtime: MobileRuntime, onChange: (next: MobileSnapshot) => void): () => void {
   let held = runtime.snapshot();
   return runtime.subscribe(() => {
     const next = runtime.snapshot();
-    const outboxOnly = onlyOutboxChanged(held, next);
+    const same = sameBesidesOutbox(held, next);
     held = next;
-    if (!outboxOnly) onChange(withoutOutbox(next));
+    if (!same) onChange(withoutOutbox(next));
   });
 }
 

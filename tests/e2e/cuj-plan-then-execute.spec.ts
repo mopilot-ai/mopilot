@@ -128,14 +128,14 @@ test('plan-then-execute on Claude Code: Plan on, the plan on one card, Approve p
   await expect(page.locator('.changes-pane .cp-file-head', { hasText: 'hello.txt' })).toBeVisible();
 
   // edit the message: files and conversation are rewound to before it
-  page.on('dialog', (d) => d.accept());
   const msg = transcript(page).getByText('PLAN EDITFILE add a hello file', { exact: true });
   await msg.hover();
   const edit = transcript(page).getByRole('button', { name: 'Edit message' }).last();
   await expect(edit).toBeEnabled();
   await edit.click();
+  await page.getByRole('dialog', { name: 'Rewind to this message?' }).getByRole('button', { name: 'Restore files' }).click();
   await expect(composer(page)).toHaveText('PLAN EDITFILE add a hello file');
   await expect(page.locator('.plan-card')).toHaveCount(0);
   const rewinds = harness.claudeLog().filter((e: any) => e.kind === 'rewind') as any[];
-  expect(rewinds.map((r) => r.dryRun)).toEqual([true, false]);
+  expect(rewinds.map((r) => r.dryRun)).toEqual([true, true, false]);
 });

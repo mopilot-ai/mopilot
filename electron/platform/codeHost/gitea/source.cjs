@@ -109,7 +109,7 @@ async function findIssue(repo, number, withText) {
   if (!withText) return out;
   const name = nameOf(repo);
   const intro = `This chat starts from ${name} issue #${number} in ${repo.path} (${issue.html_url}), ${state.toLowerCase()}.`;
-  return { ...out, context: quotedTask({ intro, where: name, title, body: issue.body ?? '' }) };
+  return { ...out, context: quotedTask({ link: issue.html_url, intro, where: name, title, body: issue.body ?? '' }) };
 }
 
 /**

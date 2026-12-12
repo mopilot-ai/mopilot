@@ -1,0 +1,5 @@
+{
+  "direct": [],
+  "runtimeRoots": [],
+  "notices": [{ "title": "Orca: computer use blocked shortcuts and paste text limit", "path": "electron/capabilities/contract/desktopBlockedKeys.NOTICE" }]
+}

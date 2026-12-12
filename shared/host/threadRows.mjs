@@ -19,8 +19,11 @@ const errorText = (error) => String(error?.message ?? error);
 
 /**
  * @typedef {{ kind: 'text', id: string, text: string } | { kind: 'step', call: any }} Part
- * @typedef {{ turnId: string, user: { text: string, clientId?: string } | null, parts: Part[], ended: null | { status: string, error: string | null }, note?: string }} Turn
+ * @typedef {{ turnId: string, user: { text: string, clientId?: string } | null, parts: Part[], ended: null | { status: string, error: string | null, quota: boolean }, note?: string }} Turn
  */
+
+/** A live and saved notice uses the same id. @param {string} turnId */
+const quotaRow = (turnId) => ({ id: `quota-${turnId}`, text: 'Usage limit reached.' });
 
 /** One chat's turns, in order. */
 export function createThreadRows() {
@@ -71,7 +74,8 @@ export function createThreadRows() {
         ...(failed ? { state: 'failed' } : {}),
       });
     }
-    if (turn.ended?.error)
+    if (turn.ended?.quota) rows.push({ ...quotaRow(turn.turnId), role: 'note', limit: true });
+    else if (turn.ended?.error)
       rows.push({ role: 'step', text: turn.ended.error, kind: 'other', ms: null, state: 'failed', id: `e-${turn.turnId}` });
     return rows;
   }
@@ -122,7 +126,12 @@ export function createThreadRows() {
       if (rec.t === 'end') {
         const turn = turnOf(rec.turnId, events);
         const status = rec.stopReason === 'cancelled' ? 'interrupted' : rec.error ? 'failed' : 'completed';
-        turn.ended = { status, error: rec.error ? errorText(rec.error) : null };
+        const quota = status === 'failed' && rec.quotaExhausted === true;
+        turn.ended = { status, error: rec.error ? errorText(rec.error) : null, quota };
+        if (quota) {
+          const note = quotaRow(rec.turnId);
+          events.push({ ev: 'items.append', items: [{ ...note, rowId: note.id, type: 'statusNote', kind: 'limit' }] });
+        }
         // the phone reads the saved rows again once the turn is over
         events.push({ ev: 'turn.state', status, turnId: rec.turnId, live: false });
         return events;

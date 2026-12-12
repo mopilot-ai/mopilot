@@ -279,13 +279,17 @@ test('theme changes preserve source mode without rereading the file', async () =
 /** A preview with a deletion callback; `reread` presses Refresh preview, as the 2s watch would read again. */
 async function mountWatched(path: string) {
   const gone: string[] = [];
+  const shown: string[] = [];
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host as any);
-  await act(async () => root.render(createElement(FilePreview, { path, cwd: '/repo', onGone: () => gone.push(path) })));
+  const onGone = () => gone.push(path);
+  const onShown = (text: string) => shown.push(text);
+  await act(async () => root.render(createElement(FilePreview, { path, cwd: '/repo', onGone, onShown })));
   return {
     host,
     gone,
+    shown,
     reread: async () => {
       const button = host.querySelector('[aria-label="Refresh preview"]') as HTMLButtonElement;
       await act(async () => button.click());
@@ -309,6 +313,11 @@ test('a shown file that is deleted closes its tab after two missing reads', asyn
     assert.equal(m.host.querySelector('[role="alert"]')?.textContent, 'This file was deleted. Showing the last readable version.');
     await m.reread();
     assert.deepEqual(m.gone, ['/repo/.momo-preview/index.md']);
+    // each read that showed text said so, for its tab to remember (src/store/fileTabMainCopy.ts)
+    assert.deepEqual(m.shown, ['# Preview']);
+    // a further missing read reports it again, for a tab that waits
+    await m.reread();
+    assert.deepEqual(m.gone, ['/repo/.momo-preview/index.md', '/repo/.momo-preview/index.md']);
   } finally {
     await m.close();
   }

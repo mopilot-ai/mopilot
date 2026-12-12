@@ -51,6 +51,7 @@ public final class TurnGate {
         let thread: String
     }
     private var holder: TurnToken?
+    private var running: (method: String, token: TurnToken?) = ("", nil)
 
     public init() {}
 
@@ -59,6 +60,18 @@ public final class TurnGate {
         guard let token, !TurnGate.givesBack.contains(method) else { return true }
         lock.lock(); defer { lock.unlock() }
         return isCurrent(token)
+    }
+
+    /// `admits`, for a request about to run on a serial queue: it is remembered so that it can ask again mid-way.
+    public func begins(_ method: String, _ token: TurnToken?) -> Bool {
+        lock.lock(); running = (method, token); lock.unlock()
+        return admits(method, token)
+    }
+
+    /// Whether the request that last began may still act: its turn can be revoked while it waits.
+    public func runningStillAdmitted() -> Bool {
+        lock.lock(); let (method, token) = running; lock.unlock()
+        return admits(method, token)
     }
 
     /// The desktop lock was granted to `token` (nil: a request with no turn, which is never revoked).

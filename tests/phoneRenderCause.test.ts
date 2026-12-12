@@ -102,7 +102,7 @@ test('A: the report keeps the commonest causes of a screen, and About has a swit
   await act(async () => root.unmount());
 });
 
-test('A: tracing a chat that opens names the thread arriving as the state that changed', async () => {
+test('A: tracing a chat that opens names the thread arriving (its facts in the store) as the state that changed', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -130,7 +130,7 @@ test('A: tracing a chat that opens names the thread arriving as the state that c
   const why = Object.keys(perf.report().why.Thread ?? {});
   assert.ok(why.includes('first render'), why.join(' | '));
   assert.ok(
-    why.some((cause) => /^state \d+ null→\{owner,value,link\}$/.test(cause)),
+    why.some((cause) => /^state \d+ \{loaded,displayed,status,cards\}→\{loaded,displayed,status,cards\}$/.test(cause)),
     why.join(' | '),
   );
   await act(async () => root.unmount());

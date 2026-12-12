@@ -7,12 +7,15 @@ import { createLatestLoader } from './latestLoader';
 let status: MoPilotStatus = { signedIn: false, signingIn: false, user: null, balanceMicros: null, shareUsageData: null, modelCaps: null };
 const listeners = new Set<() => void>();
 let started = false;
+// false until the first status arrives: before it, signedIn: false is a placeholder, not "signed out"
+let known = false;
 
 function start() {
   if (started) return;
   started = true;
   const publish = (s: MoPilotStatus) => {
     status = s;
+    known = true;
     listeners.forEach((l) => l());
   };
   // This window-owned reader outlives individual subscribers. Events retire an older initial snapshot.
@@ -35,5 +38,8 @@ export function useMoPilot() {
 }
 
 export const getMoPilot = () => status;
+
+/** Whether the status has been read at least once (useMoPilot re-renders when it is). */
+export const isMoPilotKnown = () => known;
 
 export { formatCredits } from './credits';

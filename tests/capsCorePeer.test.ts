@@ -130,11 +130,20 @@ test('the http channel: lsof names the peer, and the core alone says who started
   };
   const tcpSocket = { _handle: { fd: 12 }, localPort: 1, remotePort: 2 };
   const c = fakeCore({ 'caps.ancestry': [9, 8, 7] });
-  assert.equal(await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, execFile: exec, addon: c.addon }), null);
-  assert.match(await verifyTcpPeer({ socket: tcpSocket, harnessPid: 6, execFile: exec, addon: c.addon }), /not the harness/);
+  assert.equal(await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, platform: 'darwin', execFile: exec, addon: c.addon }), null);
+  assert.match(
+    await verifyTcpPeer({ socket: tcpSocket, harnessPid: 6, platform: 'darwin', execFile: exec, addon: c.addon }),
+    /not the harness/,
+  );
   // a core that fails is a refusal
-  assert.match(await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, execFile: exec, addon: null }), /not the harness/);
+  assert.match(
+    await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, platform: 'darwin', execFile: exec, addon: null }),
+    /not the harness/,
+  );
   const failing = fakeCore({ 'caps.ancestry': new Error('no table') });
-  assert.match(await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, execFile: exec, addon: failing.addon }), /not the harness/);
+  assert.match(
+    await verifyTcpPeer({ socket: tcpSocket, harnessPid: 7, platform: 'darwin', execFile: exec, addon: failing.addon }),
+    /not the harness/,
+  );
   assert.deepEqual(new Set(runs), new Set(['/usr/sbin/lsof']));
 });

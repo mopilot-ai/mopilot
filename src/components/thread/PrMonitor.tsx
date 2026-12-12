@@ -20,6 +20,7 @@ import {
   ExternalLink,
   GitMerge,
   GitPullRequest,
+  GitPullRequestArrow,
   GitPullRequestClosed,
   Layers,
   MessageSquare,
@@ -31,6 +32,7 @@ import {
 import { prLabel, type usePrMonitor } from './usePrMonitor';
 import { pullRequestAccess, pullRequestHostName } from '../../../shared/pullRequest.mjs';
 import { PrStackPicker } from './PrStackPicker';
+import { usePullRequestPages } from '../pages/pullRequest/openPage';
 import styles from './prMonitor.module.css';
 
 /** What a row's CI icon says (its tooltip and label), and its tone. */
@@ -168,6 +170,15 @@ function Row({
   );
 }
 
+/** "View PR page", where the pull request has one. */
+function PageItem({ open }: { open: (() => void) | null }) {
+  return open ? (
+    <MenuItem icon={<GitPullRequestArrow size={15} />} onSelect={open}>
+      View PR page
+    </MenuItem>
+  ) : null;
+}
+
 /** The rows over a monitor read the caller owns (the Changes card's, which its attach form also writes through). */
 export function PrMonitorRows({
   chatId,
@@ -182,6 +193,7 @@ export function PrMonitorRows({
 }) {
   const { state, error, busy, mutate } = monitor;
   const menu = useAnchor();
+  const pageOf = usePullRequestPages();
   const [stackUrl, setStackUrl] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [earlierOpen, setEarlierOpen] = useState(false);
@@ -254,6 +266,7 @@ export function PrMonitorRows({
   // the chat's own PR: everything its ⋯ offers, from the ⋯ or a right-click
   const trackedItems = (close: () => void) => (
     <>
+      <PageItem open={pageOf(state.url)} />
       <MenuItem icon={<ExternalLink size={15} />} onSelect={() => open(state.url)}>
         Open on {pullRequestHostName(state.url)}
       </MenuItem>
@@ -409,6 +422,7 @@ export function PrMonitorRows({
             trackedItems(closeContext)
           ) : (
             <>
+              <PageItem open={pageOf(context.row.url)} />
               <MenuItem icon={<ExternalLink size={15} />} onSelect={() => open(context.row.url)}>
                 Open on {pullRequestHostName(context.row.url)}
               </MenuItem>

@@ -12,6 +12,7 @@ const { guardInput } = require('../../session/contract/inputGuard.cjs');
 const { registerPrStack } = require('./prStack.cjs');
 const { registerPrActions } = require('./prActions.cjs');
 const { registerPrSource } = require('./prSource.cjs');
+const { registerCodePages } = require('./codePages.cjs');
 const { attachReviewAutoFix } = require('../reviewAutoFix.cjs');
 const { addHook } = require('../../session/hookChain.cjs');
 const { authoredInput } = require('../../session/authoredInput.cjs');
@@ -173,6 +174,7 @@ function register(ipcMain, { app, live, run, broadcastAll, execWindows, isFlagEn
   };
   registerPrStack(ipcMain, { live, monitor, run, scope, validWindow, github });
   registerPrSource(ipcMain, { run, validWindow, github });
+  registerCodePages(ipcMain, { app, run, validWindow, github, isFlagEnabled });
   ipcMain.handle('prMonitor:snapshot', (event, id) => {
     validWindow(event);
     return monitor.snapshot(id);

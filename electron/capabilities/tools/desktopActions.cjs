@@ -361,7 +361,9 @@ class DesktopActions extends DesktopGate {
                 reason:
                   'the field reads differently from the text typed (autocorrect, an input mask or a length limit may have changed it, or the text went elsewhere); take a screenshot',
               }
-            : {};
+            : r.caretUnplaced
+              ? { reason: 'the text was written, but the cursor could not be placed after it; click where you want it before typing more' }
+              : {};
         return done(r.effect, focused || r.method === 'ax' ? 'ax' : 'global', {
           characters: r.typed,
           method: r.method,
@@ -437,6 +439,8 @@ class DesktopActions extends DesktopGate {
         const after = await this.readField(only);
         // reported done, yet the field reads as before: the app ignored it, so type it instead
         if (before && after && after.value === before.value) continue;
+        // written, but the cursor is somewhere else: not done, and never typed a second time
+        if (r.caret === false) return { method: 'ax', typed: count, effect: 'unverifiable', caretUnplaced: true };
         return { method: 'ax', typed: count, effect: P.typingEffect(before, after, text) };
       }
     }

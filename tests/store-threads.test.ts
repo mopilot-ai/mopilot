@@ -710,7 +710,7 @@ test('createChatThread picks the folder and harness for the new chat', async () 
   await S.createChatThread('x');
   assert.deepEqual(callsOf('git.worktreeAdd').at(-1), ['/w/p', { prefix: 'mopilot/', root: '/home/me/.mopilot/worktrees' }]);
   assert.deepEqual(callsOf('env.runScript').at(-1), ['/wt/p1', 'npm i']);
-  assert.ok(st().toasts.some((t) => t.text === 'Setup script failed (exit 2): npm ERR!'));
+  assert.ok(!st().toasts.some((t) => t.text.startsWith('Setup script failed'))); // the flow's card says it
   assert.ok(st().toasts.some((t) => t.text === 'Working in worktree on mopilot/a'));
   // an environment.toml that is there but can't be read: said, and the worktree goes on without its script
   impl['env.resolve'] = async () => resolvedEnvironment({ source: 'environment', error: 'EACCES: permission denied' });

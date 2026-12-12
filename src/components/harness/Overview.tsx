@@ -144,6 +144,7 @@ export function AccountCard({ h }: { h: HarnessId }) {
           ) : (
             <div className="acct-card-note">{parts.usageHint}</div>
           ))}
+        {parts.OwnSubscription && <parts.OwnSubscription account={active.account} />}
         <div className="acct-card-foot">
           <span>{n === 1 ? '1 account' : `${n} accounts`}</span>
           <button className="text-link" onClick={() => manageAccounts(h, active.account.id)}>

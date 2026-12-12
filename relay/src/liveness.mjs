@@ -6,6 +6,17 @@ import { isHostKind, peerChanged } from './hosts.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 
+/** A Mac's presence as the relay holds it; a line is logged when it changes. @param {Hub} hub @param {string} deviceId @param {'online' | 'sleeping'} state */
+export function setPresence(hub, deviceId, state) {
+  if (hub.presence.get(deviceId)?.state !== state) hub.log('presence', { device: deviceId, state });
+  hub.presence.set(deviceId, { state, at: hub.now() });
+}
+
+/** Drops a device's presence, logging `gone` when it had one. @param {Hub} hub @param {string} deviceId */
+export function forgetPresence(hub, deviceId) {
+  if (hub.presence.delete(deviceId)) hub.log('presence', { device: deviceId, state: 'gone' });
+}
+
 /** Every ping interval: ping each socket, end the ones that missed `missedPings`, and end the ones whose token ran out without a refresh. */
 export function tickHub(/** @type {Hub} */ hub, /** @type {number} */ missedPings, /** @type {number} */ graceMs) {
   const now = hub.now();
@@ -17,6 +28,7 @@ export function tickHub(/** @type {Hub} */ hub, /** @type {number} */ missedPing
       // a socket the relay stopped reading cannot be heard answering a ping; it is judged again once it is read
       conn.missed = 0;
     } else if (conn.missed >= missedPings) {
+      conn.why ??= 'ping_miss';
       conn.socket.terminate();
       afterTick(hub, conn, 1006);
     } else {
@@ -120,9 +132,11 @@ export async function closeHub(
       1,
       'Sockets closed, by close code (a code a client chose is counted as client)',
     );
+    // logged for a replaced socket too. `reason` is what the relay did (ping_miss, token_expired, replaced, ...), set where it ended the socket, never inferred from the code
+    if (!conn.logged) hub.log('close', { device: deviceId, kind, code, ageMs: hub.now() - conn.openedAt, reason: conn.why ?? 'client' });
+    conn.logged = true;
     if (hub.conns.get(deviceId) !== conn) return;
     hub.conns.delete(deviceId);
-    hub.log('close', { device: deviceId, code });
 
     // the other end of a Host pair, and a phone's Mac, is told this end went (a shutdown tells nobody: everyone reconnects)
     if ((isHostKind(kind) || kind === 'phone') && !hub.draining) await peerChanged(hub, conn, await hub.pairsOf(deviceId), false);
@@ -130,7 +144,7 @@ export async function closeHub(
     if (kind !== 'desktop' || hub.draining) return;
     // a Mac that said it was sleeping stays "sleeping"; otherwise it is gone, and a Mac that vanished raises machineOffline
     if (hub.presence.get(deviceId)?.state === 'sleeping') return;
-    hub.presence.delete(deviceId);
+    forgetPresence(hub, deviceId);
     await hub.broadcastPresence(deviceId);
     if (clean.has(code) || (code >= 4000 && code < 5000)) return;
     for (const p of await hub.store.phonesOfMac(deviceId)) {

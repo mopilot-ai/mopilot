@@ -1,6 +1,7 @@
 // Holds a message's attachments: each picked file uploads on its own with progress, cancel, retry and remove; with a `memoryKey` they outlive the screen's rebuild for a new connection (a send or a removal forgets them), and without one nothing does.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { explain, type Owned } from './client';
+import { keptFiles } from '../keptFiles';
 import { INTERRUPTED, recall, remember, streamsOf } from './attachmentMemory';
 import {
   Cancelled,
@@ -129,6 +130,7 @@ export function useAttachments(request: Owned, memoryKey?: string) {
           try {
             const done = await upload(request, file, progress, controller.signal, resume);
             resumes.current.delete(key);
+            if (computer) keptFiles()?.uploaded(computer, done.id, file);
             patch(key, { state: 'done', id: done.id });
             note.result = 'done';
             return;

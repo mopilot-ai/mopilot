@@ -278,6 +278,13 @@ test('a basic harness: ready, sign in through its own login, set up or re-check;
   await r.render(h(BasicRow, { b: basic({}) }));
   assert.equal(r.host.querySelector('[data-pill]'), null);
   assert.equal(text(r.host.querySelector('[data-known-issue]')), 'opencode 1.18 drops images. Update to 2.0 to fix it.');
+  // with no known problem the pill and its flow show; on Accounts & billing (updates off) neither does
+  delete issues['acp:oc'];
+  await r.render(h(BasicRow, { b: basic({}) }));
+  assert.ok(r.host.querySelector('[data-pill="acp:oc"]') && r.host.querySelector('[data-flow="acp:oc"]'));
+  await r.render(h(BasicRow, { b: basic({}), updates: false }));
+  assert.equal(r.host.querySelector('[data-pill]'), null);
+  assert.equal(r.host.querySelector('[data-flow]'), null);
   await r.unmount();
 });
 

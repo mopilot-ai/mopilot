@@ -16,5 +16,5 @@
     "noEmit": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["electron", "shared", "relay", "host", "scripts", "bench", "tests/*.ts", "src/lib/native/*.ts"]
+  "include": ["electron", "shared", "relay", "host", "native/linux-helper", "scripts", "bench", "tests/*.ts", "src/lib/native/*.ts"]
 }

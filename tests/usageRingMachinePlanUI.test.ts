@@ -86,7 +86,7 @@ function session(harness: HarnessId, hostAgent?: string) {
 
 function reset() {
   resetContextSnapshots();
-  store.set({ runtime: {}, segments: {}, chatConfig: {} });
+  store.set({ runtime: {}, segments: {}, chatConfig: {}, prefs: {} });
   accounts = [mine];
   ctx.hostDraft = null;
   ctx.location = ON_BOX;
@@ -187,6 +187,8 @@ test("a new chat on a machine shows the plan of the agent it would start on ther
   reset();
   ctx.machines = box({ logins: [login()] });
   ctx.hostDraft = { want: 'claude', choice: null };
+  // Global Auto is a This Mac mode: a remote machine draft still shows the remote agent's plan
+  store.set({ prefs: { autoRouteNewChats: 'global' } });
   const r = await render(usageRing(null, null));
   assert.equal(one(r.host, '.context-ring').getAttribute('aria-label'), 'Plan usage: Weekly · All models, 70% used');
   ctx.hostDraft = { want: 'codex', choice: { harness: 'claude' } };

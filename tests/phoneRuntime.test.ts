@@ -16,6 +16,7 @@ let failSend = false,
   failRefresh = false;
 let finishError: Error | null = null;
 let sendGate: Promise<void> | null = null;
+let flushGate: Promise<void> | null = null;
 let authorizeGate: Promise<void> | null = null;
 let usePairTransport = false,
   joinCount = 0;
@@ -115,6 +116,11 @@ mock.module('../shared/remote/phoneSession.mjs', {
         },
         receive: async (frame: any) => {
           session.received.push(frame);
+        },
+        flushes: 0,
+        flush: async () => {
+          session.flushes++;
+          if (flushGate) await flushGate;
         },
       };
       sessions.set(options.pairId, session);
@@ -569,8 +575,8 @@ test('relay revocation and close report a lost connection, malformed frames are 
   assert.equal(runtime.snapshot().phase, 'error');
   sessions.clear();
   await runtime.connect('p_first');
-  relayOptions.onClose();
-  assert.equal(runtime.snapshot().phase, 'offline');
+  relayOptions.onClose(); // reopened quietly first, not shown as a loss (tests/phoneRuntimeReturn.test.ts)
+  runtime.disconnect();
 });
 
 test('native socket uses a bearer header and encrypted send reaches the relay', async () => {
@@ -659,5 +665,34 @@ test('a malformed reply fails only its request; a malformed message with no requ
   old.options.onMalformed({ inReplyTo: fresh.sent[0].id });
   fresh.options.onMessage({ kind: 'reply', inReplyTo: fresh.sent[0].id, ok: true, result: 'fine' });
   assert.equal(await next, 'fine');
+  runtime.disconnect();
+});
+
+test('received frames are saved and acknowledged once per batch, and a frame that comes while that save runs is still taken', async () => {
+  sessions.clear();
+  const runtime = createMobileRuntime(TEST_RELAY);
+  await runtime.start();
+  await runtime.connect('p_first');
+  const session = sessions.get('p_first');
+  const settle = async () => {
+    for (let i = 0; i < 2000; i++) await Promise.resolve();
+  };
+  const base = session.flushes;
+  for (let ctr = 1; ctr <= 130; ctr++) relayOptions.onFrame({ pair: 'p_first', ctr });
+  await settle();
+  assert.equal(session.received.length, 130);
+  assert.equal(session.flushes - base, 2, 'once after 128 frames and once for the 2 left');
+  let release!: () => void;
+  flushGate = new Promise<void>((resolve) => (release = resolve));
+  relayOptions.onFrame({ pair: 'p_first', ctr: 131 });
+  await settle();
+  relayOptions.onFrame({ pair: 'p_first', ctr: 132 });
+  await settle();
+  assert.equal(session.received.length, 131, 'the second waits for the save of the first');
+  flushGate = null;
+  release();
+  await settle();
+  assert.equal(session.received.length, 132, 'and is not left behind once it ends');
+  assert.equal(session.flushes - base, 4);
   runtime.disconnect();
 });

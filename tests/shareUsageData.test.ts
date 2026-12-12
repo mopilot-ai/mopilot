@@ -47,9 +47,9 @@ test("a choice main didn't get says so, so uploads aren't left on the old choice
   }
 });
 
-test('preference loading enables missing or unset choices but preserves an explicit opt-out', () => {
-  for (const saved of [undefined, {}, { shareUsageData: null }, { shareUsageData: true }]) {
-    assert.equal(loadPrefs(saved).shareUsageData, true);
+test('preference loading shares only an explicit opt-in: missing or unset is off', () => {
+  for (const saved of [undefined, {}, { shareUsageData: null }, { shareUsageData: false }]) {
+    assert.equal(loadPrefs(saved).shareUsageData, false);
   }
-  assert.equal(loadPrefs({ shareUsageData: false }).shareUsageData, false);
+  assert.equal(loadPrefs({ shareUsageData: true }).shareUsageData, true);
 });

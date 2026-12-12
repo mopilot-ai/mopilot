@@ -1,5 +1,6 @@
 // The Codex adapter's writer leases (design §07): a thread is loaded only to write, and let go once idle.
 const { clock } = require('../platform/ports/clock.cjs');
+const { needsFolderFor } = require('../platform/worktreeAgentEnv.cjs');
 const { codexUnfinished, localTurnRunning } = require('../session/contract/reconcile.cjs');
 const { assertCodexRef } = require('./codexRef.cjs');
 const { CodexRunPermission } = require('./codexRunPermission.cjs');
@@ -80,7 +81,9 @@ class CodexLeases extends CodexRunPermission {
   }
   /** @this {CodexAdapter} */
   resume(threadId) {
-    return this.request('thread/resume', { threadId, excludeTurns: true })
+    const send = () => this.request('thread/resume', { threadId, excludeTurns: true });
+    // the folder decides the thread's worktree variables (codexOutgoing.cjs): read it first when this run hasn't seen it
+    return (needsFolderFor(this.cwdOf(threadId)) ? this.folderOf(threadId).then(send) : send())
       .then((r) => {
         this.hold(threadId, r?.thread ?? null);
         this.planChip(threadId, r?.collaborationMode);

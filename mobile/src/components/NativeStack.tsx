@@ -6,6 +6,7 @@ import { ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { useTheme } from '../theme';
 import { useScreenInsets } from './ui';
 import type { Route } from '../stack';
+import { beginTransition, endTransition } from '../transition';
 
 /**
  * `popped` runs when the system took a screen away (a swipe back, a sheet pulled down), so the app's state follows.
@@ -24,6 +25,8 @@ export function NativeStack({
   const colors = useTheme();
   const insets = useScreenInsets();
   const current = useRef(routes);
+  // said while rendering, so it is known before the new screen's own effects ask whether to wait
+  if (routes.length > current.current.length) beginTransition();
   current.current = routes;
   const dismissed = (route: Route) => {
     if (current.current.some((open) => open.key === route.key)) popped(route);
@@ -46,6 +49,7 @@ export function NativeStack({
             route.kind !== 'home' && (!route.sheet || Platform.OS === 'android') && insets,
           ]}
           onDismissed={() => dismissed(route)}
+          onAppear={endTransition}
         >
           {render(route)}
         </ScreenStackItem>

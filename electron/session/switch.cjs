@@ -67,6 +67,7 @@ class SwitchRunner {
    * @param [o.rollouts] - { history(threadId) }: a Codex thread's turns from its rollout file, for while the app-server
    *   is down (electron/harness/codexRollout.cjs by default)
    * @param [o.isolated] (chatId) => boolean: the chat is kept apart from the coding side (MoMo's)
+   * @param [o.flag] (key) => boolean: whether a feature flag is on (off for every flag when absent)
    * @param [o.continues] - { pending(chatId), done(chatId) }: the handoffs of chats that came back to this Mac from another Host
    * @param [o.workspaceOf] (chatId) => string | null: the folder an isolated chat always runs in (MoMo's workspace), whatever
    *   its old session says; null for any other chat
@@ -94,6 +95,7 @@ class SwitchRunner {
     this.isolated = o.isolated ?? (() => false);
     this.workspaceOf = o.workspaceOf ?? (() => null);
     this.continues = o.continues ?? null;
+    this.flag = o.flag ?? (() => false);
   }
 
   /** The continue waiting for the chat's next message (it came back to this Mac from another Host), shaped as the pending switch the controller settles first. */
@@ -368,7 +370,10 @@ class SwitchRunner {
     const n = turns.length;
     const cur = segs[segs.length - 1];
     cur.count = n - cur.start;
-    const carry = carried(this, chatId, cur, ps.harness);
+    const carry = carried(this, chatId, cur, ps.harness, ps.access, !!ps.auto);
+    // a switch that would widen access waits for the user's tap (chat.switchKeepsAccess)
+    const refused = carry.refuse();
+    if (refused) return this.toast('error', refused, origin), { ready: false, error: unsettled(refused) };
 
     // returning to a harness this chat used before: resume that session and hand over only what it missed
     const prev = [...segs].reverse().find((x) => x.kind === ps.harness);

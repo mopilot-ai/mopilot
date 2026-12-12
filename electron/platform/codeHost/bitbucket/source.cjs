@@ -111,7 +111,7 @@ async function findIssue(repo, number, withText) {
   const out = { ok: /** @type {const} */ (true), kind: /** @type {const} */ ('issue'), number, title, url, state };
   if (!withText) return out;
   const intro = `This chat starts from Bitbucket issue #${number} in ${repo.path} (${url}), ${state.toLowerCase()}.`;
-  return { ...out, context: quotedTask({ intro, where: 'Bitbucket', title, body: issue.content?.raw ?? '' }) };
+  return { ...out, context: quotedTask({ link: url, intro, where: 'Bitbucket', title, body: issue.content?.raw ?? '' }) };
 }
 
 /** A found pull request as the GitHub provider answers it: without the repository its head comes from. */

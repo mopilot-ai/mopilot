@@ -23,9 +23,9 @@ autoMock('src/components/ui/Popover.tsx', 'popover', {
   MenuItem: ({ onSelect, children }: any) => h('button', { 'data-item': children, onClick: onSelect }, children),
 });
 autoMock('src/components/ui/FileMenu.tsx', 'menu', {
-  useFileMenu: (path: string, { extra }: { extra?: unknown }) => ({
-    target: { 'data-menu-for': path },
-    menu: h('span', { 'data-menu': path }, extra as any),
+  useFileMenu: (path: string, { kind }: { kind?: string }) => ({
+    target: { 'data-menu-for': path, 'data-menu-kind': kind ?? '' },
+    menu: h('span', { 'data-menu': path }),
   }),
 });
 autoMock('src/components/thread/PeerMessages.tsx', 'peer', { PeerContext: (await import('react')).createContext([]) });
@@ -35,11 +35,11 @@ const { UserMessage, linkify } = await import('../src/components/thread/view/Use
 const { resetMessagePaths } = await import('../src/lib/messagePaths.ts');
 const { RemoteFolderContext } = await import('../src/lib/remoteFolder.ts');
 
-const MENU_ITEM = 'Open with default app';
 const asked: [string, string | null][] = [];
 const answers: Record<string, any> = {
   'Design1_MenggeWang.pdf': { path: '/repo/Design1_MenggeWang.pdf', kind: 'file' },
   'src/a.ts': { path: '/repo/src/a.ts', kind: 'file' },
+  'docs/My Notes.pdf': { path: '/repo/docs/My Notes.pdf', kind: 'file' },
 };
 beforeEach(() => {
   resetStore();
@@ -69,12 +69,13 @@ test('the reported message: the file reads as a link with its @, opens in the ch
   await settle();
   const link = v.$('.user-bubble a.bubble-file-link') as HTMLAnchorElement;
   assert.ok(link, 'a link, not plain text');
-  assert.equal(link.textContent, '@Design1_MenggeWang.pdf');
+  assert.equal(link.textContent, 'Design1_MenggeWang.pdf', 'the name without its @, after the type icon');
+  assert.equal(link.querySelector('svg')!.getAttribute('data-kind'), 'pdf');
   assert.equal(link.getAttribute('href'), 'Design1_MenggeWang.pdf');
-  assert.equal(link.title, '/repo/Design1_MenggeWang.pdf');
+  assert.equal(link.title, 'Design1_MenggeWang.pdf', 'the bubble tooltip is the name, not the path');
   assert.equal(link.getAttribute('data-menu-for'), '/repo/Design1_MenggeWang.pdf', 'right-click: the path menu');
   // the stubbed menu draws its item inline; the bubble's own text reads as sent
-  assert.equal(v.$('.user-bubble')!.textContent!.replace(MENU_ITEM, ''), '@Design1_MenggeWang.pdf 看看这个');
+  assert.equal(v.$('.user-bubble')!.textContent!, 'Design1_MenggeWang.pdf 看看这个');
   assert.deepEqual(asked, [['Design1_MenggeWang.pdf', '/repo']]);
   await settle(() => link.click());
   assert.deepEqual(callsTo('open:openMessagePath'), [['Design1_MenggeWang.pdf', '/repo', { line: undefined, endLine: undefined }, false]]);
@@ -82,8 +83,7 @@ test('the reported message: the file reads as a link with its @, opens in the ch
     link.dispatchEvent(new (link.ownerDocument.defaultView as any).MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })),
   );
   assert.equal(callsTo('open:openMessagePath').at(-1)![3], true);
-  await settle(() => v.$('[data-item="Open with default app"]')!.click());
-  assert.deepEqual(callsTo('open:openFile'), [['/repo/Design1_MenggeWang.pdf']]);
+  assert.equal(link.getAttribute('data-menu-kind'), 'file', 'the shared path menu offers the file items');
   await v.unmount();
 });
 
@@ -93,11 +93,29 @@ test('a file named in Chinese (an HTML page) reads as a link too and opens besid
   await settle();
   const link = v.$('.user-bubble a.bubble-file-link') as HTMLAnchorElement;
   assert.ok(link, 'a link, not plain text');
-  assert.equal(link.textContent, '@九州行程方案汇总.html');
+  assert.equal(link.textContent, '九州行程方案汇总.html');
+  assert.equal(link.querySelector('svg')!.getAttribute('data-kind'), 'html');
   assert.deepEqual(asked, [['九州行程方案汇总.html', '/repo']]);
   await settle(() => link.click());
   assert.deepEqual(callsTo('open:openMessagePath'), [['九州行程方案汇总.html', '/repo', { line: undefined, endLine: undefined }, false]]);
   await v.unmount();
+});
+
+test('a name with a space: the quoted mention and the markdown link Codex sends are the same chip, opened by the path as written', async () => {
+  for (const text of ['@"docs/My Notes.pdf" 看看', '[My Notes.pdf](docs/My Notes.pdf) 看看']) {
+    moduleCalls.length = 0;
+    const v = await render(message(text));
+    await settle();
+    const link = v.$('.user-bubble a.bubble-file-link') as HTMLAnchorElement;
+    assert.ok(link, text);
+    assert.equal(link.textContent, 'My Notes.pdf');
+    assert.equal(link.querySelector('svg')!.getAttribute('data-kind'), 'pdf');
+    assert.equal(link.title, 'My Notes.pdf');
+    await settle(() => link.click());
+    assert.deepEqual(callsTo('open:openMessagePath'), [['docs/My Notes.pdf', '/repo', { line: undefined, endLine: undefined }, false]]);
+    assert.equal(v.$('.user-bubble')!.textContent!, 'My Notes.pdf 看看');
+    await v.unmount();
+  }
 });
 
 test('a mention of nothing there stays text; a name or mail is never looked up', async () => {
@@ -115,11 +133,11 @@ test('files, web links and chat tokens in one bubble each keep their own link', 
   const files = v.$$('a.bubble-file-link');
   assert.deepEqual(
     files.map((a) => a.textContent),
-    ['@src/a.ts', '@src/a.ts'],
+    ['a.ts', 'a.ts'],
   );
   assert.equal(v.$('a.bubble-link[href="https://x.test/a"]')!.textContent, 'https://x.test/a');
   assert.equal(v.$('a.composer-session-token')!.textContent, 'Chat');
-  assert.ok(v.$('p')!.textContent!.replaceAll(MENU_ITEM, '').endsWith('about @src/a.ts.'), 'the full stop stays text after the link');
+  assert.ok(v.$('p')!.textContent!.endsWith('about a.ts.'), 'the full stop stays text after the link');
   await v.unmount();
 });
 

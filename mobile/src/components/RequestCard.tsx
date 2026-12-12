@@ -17,6 +17,8 @@ export type CardData = {
   title: string;
   rev: number;
   detail?: string | null;
+  /** Where an approval's action runs, "<computer> · <folder>" (shared/runsOn.mjs): sent by a Mac with `chat.approvalTarget` on, or worded here for a machine's own card. */
+  runsOn?: string;
   /** An approval's destination as the Mac words it (a sanitised site label, never a url); a card without one has no line. */
   to?: string;
   inApp?: boolean;

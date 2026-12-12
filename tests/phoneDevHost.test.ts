@@ -77,7 +77,12 @@ test('the Expo config gains the dev host and the local-network exception only wh
     delete process.env.MOPILOT_DEV_HOST;
     const plain = appConfig(base);
     assert.equal(plain.extra.devHost, undefined);
-    assert.equal(plain.ios.infoPlist, base.config.ios.infoPlist, 'production keeps the Info.plist it had');
+    assert.equal(plain.ios.infoPlist.Keep, 1, 'production keeps the Info.plist it had');
+    assert.deepEqual(
+      Object.keys(plain.ios.infoPlist).sort(),
+      ['Keep', 'NSSpeechRecognitionUsageDescription'],
+      'and gains no dev exception',
+    );
 
     process.env.MOPILOT_DEV_HOST = 'http://192.168.86.228:8787';
     const dev = appConfig(base);

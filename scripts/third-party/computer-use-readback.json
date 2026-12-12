@@ -1,0 +1,5 @@
+{
+  "direct": [],
+  "runtimeRoots": [],
+  "notices": [{ "title": "Orca: computer use text insertion readback", "path": "native/helper/TextReadback.NOTICE" }]
+}

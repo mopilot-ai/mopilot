@@ -1,4 +1,5 @@
 // Full access answers Claude Code's own asks (a safety check it raises even in bypassPermissions) without a card; questions and the user's ask rules still reach them.
+const { restoreMode } = require('./sessionOptions.cjs');
 
 /** Tools whose ask is a question for the user or a plan to accept, never an approval Full access stands in for. */
 const NEEDS_USER = new Set(['AskUserQuestion', 'ExitPlanMode']);
@@ -22,10 +23,16 @@ function fullAccessAllow(s, toolName, input, options) {
 /**
  * The chat's permission choice now, which its CLI may take only later (a move into or out of read-only, or out of plan). Sent with
  * each turn and by every permission change (permissions.cjs noteDesiredPermission); anything but a choice is ignored.
- * @param {{ permission?: string }} s @param {unknown} permission @returns {true}
+ * @param {{ permission?: string, nativeMode?: string, restoreMode?: string }} s @param {unknown} permission @returns {true}
  */
 function notePermission(s, permission) {
-  if (typeof permission === 'string') s.permission = permission;
+  if (typeof permission === 'string') {
+    const inPlan = s.nativeMode === 'plan' || s.permission === 'plan';
+    s.permission = permission;
+    // while in plan mode or moving to read-only, reconcilePermission does not call setPermissionMode on the CLI,
+    // so ExitPlanMode's restore target must track the chat's newly chosen permission here
+    if (permission !== 'plan' && (inPlan || permission === 'read-only')) s.restoreMode = restoreMode(permission);
+  }
   return true;
 }
 

@@ -20,8 +20,20 @@ public static class Keys
         ["win"] = VkLWin,
         ["home"] = 0x24, ["end"] = 0x23, ["pageup"] = 0x21, ["pagedown"] = 0x22,
         ["left"] = 0x25, ["up"] = 0x26, ["right"] = 0x27, ["down"] = 0x28,
+        // computer_key sends the model's spelling as it is
+        ["page_up"] = 0x21, ["page_down"] = 0x22, ["forward_delete"] = 0x2E,
+        ["arrowleft"] = 0x25, ["arrowup"] = 0x26, ["arrowright"] = 0x27, ["arrowdown"] = 0x28,
         ["=" ] = 0xBB, ["-"] = 0xBD, [","] = 0xBC, ["."] = 0xBE, ["/"] = 0xBF, ["`"] = 0xC0, [";"] = 0xBA,
         ["["] = 0xDB, ["\\"] = 0xDC, ["]"] = 0xDD, ["'"] = 0xDE,
+    };
+
+    /// <summary>The characters a US layout types with Shift, as the key under them (the OEM codes above are US too).
+    /// None of these keys is one SystemCombo refuses, with or without the added Shift; keep it so.</summary>
+    static readonly Dictionary<char, ushort> Shifted = new()
+    {
+        ['!'] = '1', ['@'] = '2', ['#'] = '3', ['$'] = '4', ['%'] = '5', ['^'] = '6', ['&'] = '7', ['*'] = '8',
+        ['('] = '9', [')'] = '0', ['_'] = 0xBD, ['{'] = 0xDB, ['}'] = 0xDD, ['|'] = 0xDC, [':'] = 0xBA,
+        ['"'] = 0xDE, ['<'] = 0xBC, ['>'] = 0xBE, ['?'] = 0xBF, ['~'] = 0xC0,
     };
 
     /// <summary>Keys sent with KEYEVENTF_EXTENDEDKEY (the navigation block), so they are not read as the numeric pad's.</summary>
@@ -59,8 +71,11 @@ public static class Keys
             else return null;
             parts = parts[..^1];
         }
-        if (VkOf(key) is not { } vk) return null;
         var mods = Mods.None;
+        ushort vk;
+        if (key.Length == 1 && Shifted.TryGetValue(key[0], out var under)) (vk, mods) = (under, Mods.Shift);
+        else if (VkOf(key) is { } named) vk = named;
+        else return null;
         foreach (var m in parts[..^1])
         {
             if (!Modifier.TryGetValue(m.Trim(), out var f)) return null;

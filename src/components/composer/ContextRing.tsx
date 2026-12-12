@@ -1,9 +1,11 @@
 // The composer's usage ring: the plan's tightest window outside and, once both are known, the chat's context inside, a low window named beside it, a tooltip row per figure, and one popover with the chat's context and the plan limits of the harness (for Codex and Claude Code, the login; on a machine, the login there) its next message uses.
 import { useId, useRef } from 'react';
+import { autoModeFor } from '../../../shared/autoRoute.mjs';
 import { identityKey } from '../../../shared/identityKey.mjs';
 import type { HarnessKind } from '../../harness/adapter';
 import { tightestWindow } from '../../harness/usageWindows';
 import { contextLevel, contextShare, contextTokens } from '../../lib/contextFormat';
+import { useStore } from '../../store/core';
 import { contextPercent, contextTip, type ContextReading } from '../../store/contextUsage';
 import { useNewChatContext } from '../../store/prewarm';
 import { withKeys } from '../../lib/listKeys';
@@ -37,12 +39,15 @@ export function ContextRing({
   const auto = useContextSnapshot(threadId, "read a chat's context use for the composer")?.autoCompact;
   const owner = useContextOwner(threadId)?.owner ?? null;
   const { machineId, pending: locating } = useComposerLocation(threadId);
+  // Global Auto picks the harness on each send across all available harnesses, so no single harness's plan or warmed
+  // session speaks for the next message
+  const globalAuto = useStore((s) => autoModeFor(threadId, s) === 'global');
   // a new chat shows what its warmed session holds before any message, as Claude Code does: only while the composer
-  // would still start that session on this Mac (useNewChatContext), never another machine's chat's or Momo's
-  const warmed = useNewChatContext(!threadId && !momo && !machineId && !locating);
+  // would still start that session on this Mac (useNewChatContext), never another machine's chat's, Momo's or Global Auto's
+  const warmed = useNewChatContext(!threadId && !momo && !machineId && !locating && !globalAuto);
   const context = threadId ? chatContext : warmed;
   const autoThreshold = threadId ? (auto?.enabled ? auto.threshold : null) : (warmed?.autoCompactAt ?? null);
-  const local = useComposerPlan(threadId, selection, !momo && !machineId && !locating);
+  const local = useComposerPlan(threadId, selection, !momo && !machineId && !locating && !globalAuto);
   // a chat on a machine spends the plan of the login there, as its Host reports it
   const remote = useMachinePlan(threadId, momo || locating ? null : (machineId ?? null));
   const { plan, owner: planOwner } = machineId ? remote : local;

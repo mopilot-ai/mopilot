@@ -52,7 +52,7 @@ function readingAge(at: number | null): string | null {
 }
 
 export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: ComposerPlanUsage; threadId: string | null; onDone: () => void }) {
-  const { harness, label, windows, identity, note, at, machine } = usage;
+  const { harness, label, windows, identity, note, local, at, machine } = usage;
   const age = readingAge(at);
   // a machine's login is read by its Host, and this Mac's Usage pane shows this Mac's logins: neither applies to it
   const pane = machine ? null : threadId;
@@ -85,6 +85,7 @@ export function ComposerPlanLimits({ usage, threadId, onDone }: { usage: Compose
           {note.text}
         </span>
       )}
+      {local && <span className="ctx-sub">{local}</span>}
       {(age || pane) && (
         <div className="ctx-limits-foot">
           {age && <span className="ctx-sub">{age}</span>}

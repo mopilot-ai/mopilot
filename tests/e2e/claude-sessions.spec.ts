@@ -182,15 +182,17 @@ test('editing the last message rewinds its files and the conversation; Fork chat
   await send(page, 'first step');
   await send(page, 'second step');
 
-  page.on('dialog', (d) => d.accept());
   const edit = transcript(page).getByRole('button', { name: 'Edit message' });
   await transcript(page).getByText('second step', { exact: true }).hover();
   await expect(edit).toBeEnabled();
   await edit.click();
+  // the rewind question (chat.rewindKeepFiles, on in development): restore the file it lists
+  await page.getByRole('dialog', { name: 'Rewind to this message?' }).getByRole('button', { name: 'Restore files' }).click();
   await expect(composer(page)).toHaveText('second step');
   await expect(transcript(page).getByText('fake-claude: second step', { exact: true })).toHaveCount(0);
   const rewinds = harness.claudeLog().filter((e: any) => e.kind === 'rewind') as any[];
-  expect(rewinds.map((r) => r.dryRun)).toEqual([true, false]);
+  // listed, read again by Restore, then restored
+  expect(rewinds.map((r) => r.dryRun)).toEqual([true, true, false]);
 
   await send(page, 'second step, better');
   // the new process resumed just before the edited message

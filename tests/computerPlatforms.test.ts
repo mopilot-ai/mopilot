@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 import { CAPABILITY_REASONS } from '../shared/capabilityReasons.mjs';
 
 const require = createRequire(import.meta.url);
-const { computerSupport } = require('../electron/capabilities/computerPlatforms.cjs');
+const { computerSupport, helperLimits } = require('../electron/capabilities/computerPlatforms.cjs');
 const { computerHealth } = require('../electron/capabilities/capabilityHealth.cjs');
 const { ComputerHelper } = require('../electron/capabilities/computer.cjs');
 
@@ -87,4 +87,20 @@ test('the protocol seam stays open: a helper already listening is used on Window
   } finally {
     server.close();
   }
+});
+
+test('helperLimits: judged on the live helper, never guessed from the switch and this system alone', () => {
+  // no helper known yet (computer use not set up): nothing to limit
+  assert.equal(helperLimits(null), null);
+  assert.equal(helperLimits(undefined), null);
+  // a helper already connected and listening (connectTo: the e2e fake, a checkout's SAGE_CU_FAKE_HELPER) is judged
+  // on what it reports, whatever its platform and the Linux switch say
+  assert.equal(helperLimits({ platform: 'linux', connectTo: '/tmp/fake.sock' }, true), null);
+  assert.equal(helperLimits({ platform: 'win32', connectTo: '/tmp/fake.sock' }, true), null);
+  // the real Linux observe helper (no connectTo): limited while its switch is on, not while it's off or elsewhere
+  assert.match(helperLimits({ platform: 'linux', connectTo: null }, true) ?? '', /only list running apps/);
+  assert.equal(helperLimits({ platform: 'linux', connectTo: null }, false), null);
+  assert.equal(helperLimits({ platform: 'darwin', connectTo: null }, true), null);
+  // a helper that names no system is not taken for a limited one
+  assert.equal(helperLimits({ connectTo: null }, true), null);
 });

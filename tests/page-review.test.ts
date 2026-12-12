@@ -2,7 +2,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
-import { fakeStore, popoverExports, render, click, byText, maybeText, type, press, flush } from './support/pages-kit.ts';
+import { fakeStore, popoverExports, render, click, byText, maybeText, type, press, flush, markdownStub } from './support/pages-kit.ts';
 import { installNativeStub } from './support/ports/native.ts';
 import { stubStore } from './support/stubs.ts';
 
@@ -45,7 +45,7 @@ installNativeStub({
   },
 });
 mock.module('../src/session/open.ts', { namedExports: { openLink: (u: string) => calls.push(['open', u]) } });
-mock.module('../src/components/markdown/Markdown.tsx', { namedExports: { Markdown: (p: any) => h('div', { 'data-md': true }, p.text) } });
+mock.module('../src/components/pages/pullRequest/HostMarkdown.tsx', { namedExports: { HostMarkdown: markdownStub } });
 mock.module('../src/components/diff/DiffView.tsx', {
   namedExports: {
     parseUnifiedDiff: (d: string) => d.split(',').map((path) => ({ path })),
@@ -53,7 +53,7 @@ mock.module('../src/components/diff/DiffView.tsx', {
   },
 });
 mock.module('../src/components/ui/Popover.tsx', { namedExports: popoverExports });
-mock.module('../src/lib/format.ts', { namedExports: { relativeTime: (t: number) => `t${t}` } });
+mock.module('../src/lib/format.ts', { namedExports: { relativeTime: (t: number) => `t${t}`, pluralize: String, formatDuration: String } });
 const Review = await import('../src/components/pages/Review.tsx');
 const { ReviewNav, Review: ReviewPage } = Review;
 

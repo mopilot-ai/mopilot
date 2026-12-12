@@ -1,6 +1,7 @@
 {
   "layer": "L3",
   "public": [
+    "peerLinux.cjs",
     "peerWindows.cjs",
     "sageMcpReady.cjs",
     "sdkMcp.cjs",

@@ -57,7 +57,8 @@ test("the service reads the admission list and the login shell's environment, fe
   });
   t.after(() => installClock(previous));
   const sent: unknown[][] = [];
-  const live = { acpAdmission: { list: () => [{ id: 'grok', state: 'admitted' }] } };
+  let told = 0;
+  const live = { acpAdmission: { list: () => [{ id: 'grok', state: 'admitted' }] }, menuStatus: { usageChanged: () => told++ } };
   const service = openBasicUsage({
     live,
     shellEnv: { childEnv: () => ({ GROK_HOME: '/nowhere' }) },
@@ -68,6 +69,7 @@ test("the service reads the admission list and the login shell's environment, fe
   assert.deepEqual(service.readable(), ['grok']);
   await service.refresh('grok', 'now');
   assert.deepEqual(sent[0][0], 'acp:usage');
+  assert.equal(told, 1, 'the menu-bar item hears the news');
   assert.equal((sent[0][1] as any).usage.grok.fetchState, 'unavailable');
   assert.equal(await service.o.fetch('https://u', { a: 1 }), 'answer');
   assert.deepEqual(fetched, [['https://u', { a: 1 }]]);
@@ -160,4 +162,15 @@ test("the identity registry's ACP driver reads each basic harness's plan usage t
   assert.equal(signIns.identity.driver('acp').readAt('kimi'), null);
   live.acpAdmission = null;
   assert.deepEqual(signIns.identity.instances('acp'), []);
+});
+
+test('a reader may ask for a longer answer than a plan takes', async () => {
+  const long = 'x'.repeat(70 * 1024);
+  const spawn = (_a: string[], _o: unknown, on: any) => {
+    on.onData(long);
+    on.onExit({ exitCode: 0 });
+    return { kill() {} };
+  };
+  assert.equal((await runQuiet(['x'], { env: {}, timeoutMs: 1 }, spawn)).output.length, 64 * 1024);
+  assert.equal((await runQuiet(['x'], { env: {}, timeoutMs: 1, maxOutput: 100_000 }, spawn)).output.length, long.length);
 });

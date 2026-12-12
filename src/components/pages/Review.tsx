@@ -12,7 +12,14 @@ import { isEnter } from '../../lib/focus';
 import { useReview, gh, FIELDS, loadLists, type PR } from './review/state';
 import { PRView } from './review/PullRequestView';
 import { LocalReview } from './review/LocalReview';
+import { PrPage } from './pullRequest/PrPage';
+import { useFlag } from '../../lib/flags';
+import { githubPullRequestUrl } from '../../../shared/pullRequest.mjs';
 export { noChecksReported } from './review/PullRequestView';
+
+/** Whether the list's row is the pull request picked: a chat's menu picks it by its canonical (lowercased) link. */
+const samePullRequest = (picked: PR | null, row: PR) =>
+  !!picked && (picked.url === row.url || githubPullRequestUrl(picked.url) === (githubPullRequestUrl(row.url) ?? row.url));
 
 export function ReviewNav() {
   const { lists, selected, error, teamError, query } = useReview();
@@ -32,7 +39,13 @@ export function ReviewNav() {
           : ['pr', 'view', m[1], '--json', FIELDS.replace(',repository', '')];
       const pr = JSON.parse(await gh(args));
       useReview.setState({
-        selected: { ...pr, repository: { nameWithOwner: m.length === 3 ? m[1] : '', name: m.length === 3 ? m[1].split('/')[1] : '' } },
+        selected: {
+          ...pr,
+          repository: {
+            nameWithOwner: m.length === 3 ? m[1] : '',
+            name: m.length === 3 ? m[1].split('/')[1] : '',
+          },
+        },
       });
     } catch (e) {
       toast(errorText(e), 'error');
@@ -59,7 +72,7 @@ export function ReviewNav() {
       {filt(list).map((p) => (
         <button
           key={p.url}
-          className={`review-pr-row ${selected?.url === p.url ? 'selected' : ''}`}
+          className={`review-pr-row ${samePullRequest(selected, p) ? 'selected' : ''}`}
           onClick={() => useReview.setState({ selected: p })}
         >
           <span className="review-pr-title">{p.title}</span>
@@ -110,7 +123,14 @@ export function ReviewNav() {
 
 export function Review() {
   const selected = useReview((s) => s.selected);
-  return <div className="page review-page">{selected ? <PRView key={selected.url} pr={selected} /> : <LocalReview />}</div>;
+  const pages = useFlag('shared.codeHost.pages');
+  const view = () => {
+    if (!selected) return <LocalReview />;
+    // the page reads by a canonical github.com link; any other (GitHub Enterprise) keeps the view that reads by repository
+    const url = pages ? githubPullRequestUrl(selected.url) : null;
+    return url ? <PrPage key={url} url={url} /> : <PRView key={selected.url} pr={selected} />;
+  };
+  return <div className="page review-page">{view()}</div>;
 }
 
 export { projectForThread, MenuSeparator, Tooltip };

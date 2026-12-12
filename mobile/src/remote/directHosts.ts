@@ -1,6 +1,7 @@
 // The phone's direct path to its Hosts, made once per signed-in vault (X3): the Host lane on the relay (`?as=hostlink`, the account's token), the sessions of shared/remote/phoneHosts.mjs on it, and the card store the machine page reads.
 import { createPhoneRelay } from '../../../shared/remote/phoneRelay.mjs';
 import { createPhoneHosts } from '../../../shared/remote/phoneHosts.mjs';
+import { createRelayLiveness, pingRelay } from '../relayLiveness';
 import { createCardStore } from './hostCards';
 import { createHostChatKit, type StartedChat } from './hostChat';
 
@@ -9,6 +10,9 @@ type Vault = Parameters<typeof createPhoneHosts>[0]['vault'];
 
 /** The Host lane's address for the relay's WebSocket URL. */
 export const hostLaneUrl = (url: string) => `${url}${url.includes('?') ? '&' : '?'}as=hostlink`;
+
+/** Why the sessions on a lane that closed or went silent end. */
+const LANE_LOST = 'The relay connection was lost.';
 
 const bytesHex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -59,6 +63,8 @@ export function createDirectHosts(o: {
   });
   // the Host's own list of a machine's chats is read once when the machine first answers in a session (a new pairing, a Host that came back), and
   // again at each probe; a machine that cannot list is not asked again by every change, and a read in flight is shared
+  // the Host lane made last, so a network change can ask it whether it still works
+  let current: { check(): void; connect(): Promise<void>; connected(): boolean } | null = null;
   const synced = new Set<string>();
   const reading = new Map<string, Promise<boolean>>();
   const sync = (machineId: string) => {
@@ -75,9 +81,10 @@ export function createDirectHosts(o: {
     onEvent: kit.chats.onEvent,
     onSessionEnd: ended,
     // direct access given up: the machine's chats go, and when it is enrolled again its list is read again (not skipped as already read)
-    onForget: (machineId: string) => {
+    onForget: (machineId: string, key?: string) => {
       synced.delete(machineId);
       kit.forgetStarted(machineId);
+      if (key) cards.forget(key);
     },
     prim: o.prim,
     vault: o.vault,
@@ -87,15 +94,42 @@ export function createDirectHosts(o: {
         open: o.open,
         onFrame: (frame: unknown) => phones.handleFrame(frame),
         onEvent: (event: unknown) => phones.handleEvent(event as Parameters<typeof phones.handleEvent>[0]),
-        onClose: () => undefined,
+        // a lane the relay closed leaves its sessions with nothing on them: they end, and the next use opens a fresh one
+        onClose: () => phones.background(LANE_LOST),
+        onHeard: () => (heard = Date.now()),
       });
-      return {
-        connect: async () => void (await relay.connect(hostLaneUrl(o.relayUrl), await o.auth.relayToken())),
+      let heard = Date.now();
+      let laneOwner = 0;
+      // a lane retired while its token was being fetched stays retired: it must not open a socket nobody holds
+      let retired = false;
+      // a lane that goes quiet is asked to prove it is alive; one that does not answer is retired, so sessions end and the next use reconnects
+      const alive = createRelayLiveness({
+        probe: () => pingRelay((m) => relay.request(m)),
+        dead: () => phones.background(LANE_LOST), // closes this lane too
+        generation: () => laneOwner,
+        quietFor: () => Date.now() - heard,
+        heard: () => (heard = Date.now()),
+      });
+      const made = {
+        connect: async () => {
+          const token = await o.auth.relayToken();
+          if (retired) throw new Error(LANE_LOST);
+          await relay.connect(hostLaneUrl(o.relayUrl), token);
+          heard = Date.now();
+          alive.start(++laneOwner);
+        },
         request: (m: Parameters<typeof relay.request>[0]) => relay.request(m),
         send: (f: Parameters<typeof relay.send>[0]) => relay.send(f),
-        close: () => relay.close(),
+        close: () => {
+          retired = true;
+          alive.stop();
+          relay.close();
+        },
         connected: () => relay.connected(),
+        check: () => alive.foreground(laneOwner),
       };
+      current = made;
+      return made;
     },
     macEnroll: (hostId: string, params: object) => o.request('machines.enroll', { ...params, hostId }),
     macForget: (hostId: string) => o.request('machines.forget', { hostId }),
@@ -118,9 +152,14 @@ export function createDirectHosts(o: {
       await phones.load().catch(() => undefined);
       void this.probe(true);
     },
+    /** The phone's network changed: the Host lane's socket, if one is open, is asked now whether it still works. */
+    checkLane: () => current?.check(),
+    /** The Host lane made last, if any. */
+    lane: () => current,
     async afterSignOut() {
       phones.background();
       await phones.load().catch(() => undefined);
+      cards.forget();
     },
     /** Asks every enrolled Host now, so a machine's row is right before its page is opened (launch and foreground, #4604); a Host that does not answer reads Offline. */
     async probe(loaded = false) {

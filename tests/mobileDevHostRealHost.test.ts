@@ -37,10 +37,10 @@ test('the Host is set up through the acceptance steps, given the fake agent, res
   const f = fakeKit();
   const log: string[] = [];
   const real = await start(f.k, log);
-  assert.deepEqual(f.calls, [['makeCtx', VM], ['runSteps', ['A5'], true], ['provideFakeAgent'], ['restart'], ['hostUp']]);
+  assert.deepEqual(f.calls, [['makeCtx', VM], ['runSteps', ['A5'], true], ['provideFakeAgent', { second: true }], ['restart'], ['hostUp']]);
   assert.ok(
     f.ran.some((c) => c.includes('signed-in.json')),
-    'the test agent is signed in on the Host',
+    'the test agents are signed in on the Host',
   );
   assert.match(log.join('\n'), /host: A5 PASS Pair/);
   assert.match(log.join('\n'), /runs a real Host \(ssh:mopilot-bench\)/);
@@ -227,9 +227,10 @@ test('the enrollment the log shows has no credential, and the Host sees the rela
 
 test('the real kit makes a context as host-accept does, and realHostFor sets the Host up with the kit it is given', async () => {
   const ctx = kit.makeCtx(VM);
+  // The root is this checkout wherever it lives: the open-source tree is a temporary folder without the repository's name (#6389).
   assert.deepEqual(
-    [ctx.target, ctx.root.endsWith('mopilot') || ctx.root.includes('mopilot'), typeof ctx.m.run, Object.keys(ctx.state).length],
-    [VM, true, 'function', 0],
+    [ctx.target, path.resolve(ctx.root), typeof ctx.m.run, Object.keys(ctx.state).length],
+    [VM, path.resolve(import.meta.dirname, '..'), 'function', 0],
   );
   fs.rmSync(ctx.outDir, { recursive: true, force: true });
   const f = fakeKit();

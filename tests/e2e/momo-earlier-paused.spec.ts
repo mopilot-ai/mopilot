@@ -13,11 +13,18 @@ import { momoChat, momoNav, openMomo } from './fixtures/momo';
 const MODE = {
   id: 'mode',
   name: 'Mode',
+  // without category: 'mode' (every other spec's MODE has it, e.g. acp-cards-grammar.spec.ts) acpModeControl never
+  // recognizes this option at all (shared/acpMode.mjs), so #6336 A1 reads the target as having no mode control to
+  // carry a row onto — zero rows, same as a real "no safe row" block, whatever the options below say
+  category: 'mode',
   type: 'select',
   currentValue: 'build',
   options: [
     { value: 'build', name: 'Build' },
-    { value: 'momo', name: 'MoMo' },
+    // 'mopilot-ask' (not a made-up id): the mode MoPilot's own env config actually injects (electron/harness/quirks/opencode.cjs
+    // anchors it at Ask); #6336 A1's anchoredRows only offers a row it knows the real risk of, so an invented id like the
+    // old 'momo' value here left this switch with no safe row at all and stuck the message in the queue
+    { value: 'mopilot-ask', name: 'MoMo' },
   ],
 };
 // opencode is MoMo's brain only with a provider of its own (free models alone can't run MoMo, #2357)

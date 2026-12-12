@@ -26,7 +26,7 @@ function tellSessionPatch(live, taps, p) {
 /**
  * The taps electron/app/sessions.cjs feeds: Codex's emitted events and raw messages, the ACP host's events; Claude Code's
  * events reach both through claude.observe, and a quit writes what each holds.
- * @param {Parameters<typeof openRequestLedger>[0] & Parameters<typeof openContextService>[0] & { live: { chats: any }, broadcastAll: (channel: string, payload: any) => void }} o
+ * @param {Parameters<typeof openRequestLedger>[0] & Parameters<typeof openContextService>[0] & { live: { chats: any, lastTurnOf?: (chatId: string) => string | null }, broadcastAll: (channel: string, payload: any) => void }} o
  */
 function openHarnessTaps(o) {
   const ledger = openRequestLedger(o);
@@ -39,9 +39,14 @@ function openHarnessTaps(o) {
   // this app keeps: record() would make one for any id
   const kept = { ...chats, record: (id) => (o.live.chats.get(id) ? o.live.chats.record(id) : undefined) };
   const goalOutcomes = new GoalOutcomeNotes({ chats: kept, changed });
+  const lastTurnOf = (/** @type {string} */ chatId) => goalOutcomes.lastTurnOf(chatId);
+  // sessions.cjs has no line of its own for this (its file-size ceiling is already spent): a routine's note (momoBackground.cjs)
+  // needs the chat's last turn id after activeTurn already cleared to null, so this sets it on live directly
+  o.live.lastTurnOf = lastTurnOf;
   return {
     ledger,
     context,
+    lastTurnOf,
     /** @param {any} e */
     codexEmitted: (e) => hear('record an emitted event in the request ledger', () => ledger.codex.emitted(e)),
     /** @param {any} msg */

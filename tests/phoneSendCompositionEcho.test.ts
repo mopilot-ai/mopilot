@@ -71,7 +71,8 @@ test('I: words the app puts back in the draft at once after a send are kept (Edi
 
 test('I: an Ask quote and a marked composition: the message goes with the quote, and the field’s report of the words alone does not come back', async () => {
   const t = await mount();
-  await act(async () => t.draft.set(joinDraft(['> quoted words'], 'hii')));
+  await act(async () => t.draft.set(joinDraft(['> quoted words'], '')));
+  await inputText(PLACEHOLDER, 'hii'); // the composition: what is typed in the field under the quote
   await click('Send');
   await flush();
   assert.deepEqual(t.sent, ['> quoted words\n\nhii']);

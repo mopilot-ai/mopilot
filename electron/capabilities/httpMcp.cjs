@@ -3,7 +3,8 @@
 // with `Authorization: Bearer <token>`, its session's token (./contract/session.cjs). Initialize and ping are answered here,
 // as sage-mcp answers them, and tools/list and tools/call as the unix socket does (socket.cjs answerToolRequest). A
 // request goes through only when its token belongs to a live session and the process holding the other end of
-// its TCP connection is that session's harness or a process it started (lsof names it, netstat on Windows; the core reads its ancestry).
+// its TCP connection is that session's harness or a process it started (lsof names it on macOS, /proc on Linux, netstat on Windows;
+// the core reads its ancestry).
 // Each initialize opens an MCP session (Mcp-Session-Id), so two clients of one harness session keep their calls apart.
 const crypto = require('node:crypto');
 const http = require('node:http');
@@ -14,6 +15,7 @@ const { messageOf, noteIgnored } = require('../ignored.cjs');
 const { answerToolRequest, cancelToolCall, startedBy } = require('./mcp/socket.cjs');
 const { core } = require('../platform/core.cjs');
 const { tcpOwnerWindows } = require('./mcp/peerWindows.cjs');
+const { tcpOwnerLinux } = require('./mcp/peerLinux.cjs');
 
 const HOST = '127.0.0.1';
 const PATH = '/mcp';
@@ -22,7 +24,7 @@ const VERSION = '1.0.0';
 /** The MCP revisions whose Streamable HTTP this endpoint serves (JSON answers), newest first. */
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
-/** What verifyTcpPeer says when lsof listed no process for the connection: unknown, which is not someone else. */
+/** What verifyTcpPeer says when the system listed no process for the connection: unknown, which is not someone else. */
 const PEER_NOT_FOUND = 'the connecting process was not found';
 
 const run = (cmd, args, exec) =>
@@ -52,27 +54,29 @@ function parseLsof(out) {
 
 /**
  * Whether the process at the far end of `socket` (a TCP connection to 127.0.0.1) is `harnessPid` or one of its
- * descendants. lsof names the process holding the connection's other end (netstat on Windows). Returns null when it is, or why not.
- * @param {{ socket: any, harnessPid: number, execFile?: typeof proc.execFile, addon?: ReturnType<typeof core> | null, platform?: NodeJS.Platform }} o
+ * descendants (tcpPeerPid names the process holding the connection's other end). Returns null when it is, or why not.
+ * @param {{ socket: any, harnessPid: number, execFile?: typeof proc.execFile, addon?: ReturnType<typeof core> | null, platform?: NodeJS.Platform, procRoot?: string }} o
  */
-async function verifyTcpPeer({ socket, harnessPid, execFile, addon = core(), platform = process.platform }) {
+async function verifyTcpPeer({ socket, harnessPid, execFile, addon = core(), platform = process.platform, procRoot }) {
   const exec = execFile ?? proc.execFile;
   if (!Number.isInteger(harnessPid)) return 'the session has no harness process';
-  const peer = await tcpPeerPid(socket, exec, platform);
+  const peer = await tcpPeerPid(socket, exec, platform, procRoot);
   if (typeof peer === 'string') return peer;
   return (await startedBy(peer, harnessPid, addon)) ? null : `process ${peer} is not the harness or one it started`;
 }
 
 /**
- * The pid of the process at the far end of `socket` (a TCP connection to 127.0.0.1), as lsof names it; a reason when
- * there is none: 'no socket', or PEER_NOT_FOUND when lsof listed nothing for it; null when it listed no process for it.
- * Windows has no lsof: netstat's TCP table names the owner there (./mcp/peerWindows.cjs).
+ * The pid of the process at the far end of `socket` (a TCP connection to 127.0.0.1), as lsof names it on macOS; a
+ * reason when there is none: 'no socket', or PEER_NOT_FOUND when nothing was listed for it; null when lsof listed no
+ * process for it. Linux reads /proc (./mcp/peerLinux.cjs) and Windows netstat's TCP table (./mcp/peerWindows.cjs).
+ * @param {any} socket @param {typeof proc.execFile} [exec] @param {NodeJS.Platform} [platform] @param {string} [procRoot]
  * @returns {Promise<number | null | string>}
  */
-async function tcpPeerPid(socket, exec = proc.execFile, platform = process.platform) {
+async function tcpPeerPid(socket, exec = proc.execFile, platform = process.platform, procRoot = undefined) {
   const { remotePort, localPort } = socket;
   if (!remotePort || !localPort) return 'no socket';
   if (platform === 'win32') return (await tcpOwnerWindows(socket, exec)) ?? PEER_NOT_FOUND;
+  if (platform === 'linux') return (await tcpOwnerLinux(socket, procRoot)) ?? PEER_NOT_FOUND;
   const end = `${HOST}:${remotePort}->${HOST}:${localPort}`;
   const list = async () =>
     parseLsof(await run('/usr/sbin/lsof', ['-nP', `-iTCP@${HOST}:${remotePort}`, '-sTCP:ESTABLISHED', '-F', 'pn'], exec));
@@ -108,7 +112,8 @@ const json = (res, status, body) => {
 const refuse = (res, status, message, code = -32001) => json(res, status, { jsonrpc: '2.0', id: null, error: { code, message } });
 
 /**
- * Events: 'connected' ({key, serverName, pid: null}) on each initialize a session's harness sends; 'rejected' ({reason}).
+ * Events: 'connected' ({key, serverName, pid: null}) on each initialize a session's harness sends; 'rejected' ({reason},
+ * with the session's key when its connection couldn't be verified).
  */
 class ToolHttp extends EventEmitter {
   /**
@@ -229,7 +234,7 @@ class ToolHttp extends EventEmitter {
     }
     const why = await peer.check;
     if (why) {
-      this.emit('rejected', { reason: why });
+      this.emit('rejected', { reason: why, key: s.key });
       return refuse(res, 403, 'Not allowed');
     }
     // the token may have been rotated or revoked while the peer was being checked or the body read

@@ -411,7 +411,7 @@ test('SidePane: every kind of tab renders only in front where it should, and a t
   });
   await act(async () => fixture.update({ paneActive: 'file-cwd' }));
   assert.equal(JSON.parse(host.querySelector('[data-panel="FilePreview"]')!.getAttribute('data-props')!).cwd, '/other');
-  shownProps.FilePreview.onGone(); // its file was deleted
+  for (const on of ['onShown', 'onGone']) shownProps.FilePreview[on]('x'); // read, then deleted, in no worktree: closes
   assert.deepEqual(fixture.calls.at(-1), ['closePaneTab', 'file-cwd']);
   await act(async () => fixture.update({ paneActive: 'term' }));
   assert.deepEqual(

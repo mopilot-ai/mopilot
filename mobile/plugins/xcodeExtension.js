@@ -50,4 +50,38 @@ function addOwnGroup(project, paths, name) {
   return group;
 }
 
-module.exports = { addAppExtension, findTarget };
+/**
+ * Compile more files into a target that is already there, each once, and set build settings on its configurations. Files are named
+ * from ios/.
+ * @param {any} project
+ * @param {string} name
+ * @param {string[]} paths
+ * @param {Record<string, unknown>} buildSettings
+ */
+function addSources(project, name, paths, buildSettings) {
+  const [uuid, target] = Object.entries(project.pbxNativeTargetSection()).find(
+    ([, t]) => typeof t === 'object' && t.name?.replace(/"/g, '') === name,
+  );
+  const phase = project.pbxSourcesBuildPhaseObj(uuid);
+  for (const path of paths) {
+    const file = new PBXFile(path);
+    if (phase.files.some((entry) => entry.comment === `${file.basename} in Sources`)) continue;
+    Object.assign(file, { uuid: project.generateUuid(), fileRef: project.generateUuid(), target: uuid });
+    project.addToPbxBuildFileSection(file);
+    project.addToPbxFileReferenceSection(file);
+    project.addToPbxSourcesBuildPhase(file);
+  }
+  const configs = project.pbxXCBuildConfigurationSection();
+  for (const entry of project.pbxXCConfigurationList()[target.buildConfigurationList].buildConfigurations) {
+    Object.assign(configs[entry.value].buildSettings, buildSettings);
+  }
+  return project;
+}
+
+/** The app's own target, by what it builds. */
+const appTargetName = (project) =>
+  Object.values(project.pbxNativeTargetSection())
+    .find((t) => typeof t === 'object' && t.productType?.includes('product-type.application'))
+    .name.replace(/"/g, '');
+
+module.exports = { addAppExtension, addSources, appTargetName, findTarget };

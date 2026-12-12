@@ -82,11 +82,20 @@ test('capabilities read methods and ceiling, with safe defaults', async () => {
     archiveChats: false,
     olderRowsHeld: false,
     sideChats: false,
+    runningTasks: false,
   });
   assert.doesNotThrow(() => client.needs(null, 'diff.list', 'x'));
   assert.doesNotThrow(() => client.needs({ methods: null, ceiling: 'a' }, 'diff.list', 'x'));
   assert.doesNotThrow(() => client.needs({ methods: new Set(['diff.list']), ceiling: 'a' }, 'diff.list', 'x'));
   assert.throws(() => client.needs({ methods: new Set(), ceiling: 'a' }, 'diff.list', 'review'), client.Unavailable);
+});
+
+test('machine.hello carries this build’s own cardKinds (#6243), so an older build (no params sent) reads as supporting none', async () => {
+  const { runtime, calls } = runtimeOf(() => ({ capabilities: {} }));
+  await client.capabilities(client.ownedRequest(runtime));
+  const [method, params] = calls.find(([m]) => m === 'machine.hello')!;
+  assert.equal(method, 'machine.hello');
+  assert.deepEqual(params, { cardKinds: ['routine'] });
 });
 
 test('start menus keep only well-formed harnesses and projects', async () => {

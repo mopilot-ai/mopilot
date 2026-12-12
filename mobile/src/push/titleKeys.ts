@@ -8,6 +8,10 @@ export interface SecretPort {
 const INDEX = 'title-key-index';
 const itemKey = (pairId: string) => `title-key.${pairId}`;
 const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+const bytesOf = (value: string | null) =>
+  value && /^[0-9a-f]{64}$/.test(value)
+    ? Uint8Array.from({ length: 32 }, (_, i) => Number.parseInt(value.slice(i * 2, i * 2 + 2), 16))
+    : null;
 
 /**
  * Items live under one keychain service so the extension finds them by service and access group alone. SecureStore cannot list its
@@ -42,14 +46,15 @@ export function createTitleKeys(o: { secrets: SecretPort; options: object }) {
         await o.secrets.remove(itemKey(pairId), o.options);
         await o.secrets.set(INDEX, JSON.stringify((await ids()).filter((id) => id !== pairId)), o.options);
       }),
+    /** One computer's key, or null when the phone holds none it can use. */
+    of: (pairId: string) => serial(async () => bytesOf(await o.secrets.get(itemKey(pairId), o.options).catch(() => null))),
     /** Every stored key; an unreadable or malformed item is skipped, never fatal. */
     all: () =>
       serial(async () => {
         const out: Uint8Array[] = [];
         for (const id of await ids()) {
-          const value = await o.secrets.get(itemKey(id), o.options).catch(() => null);
-          if (value && /^[0-9a-f]{64}$/.test(value))
-            out.push(Uint8Array.from({ length: 32 }, (_, i) => Number.parseInt(value.slice(i * 2, i * 2 + 2), 16)));
+          const key = bytesOf(await o.secrets.get(itemKey(id), o.options).catch(() => null));
+          if (key) out.push(key);
         }
         return out;
       }),

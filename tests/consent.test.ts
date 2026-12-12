@@ -21,10 +21,10 @@ test('consent merge: either side off means off; an answer given before sign-in r
   // answered here before the account had a value
   assert.deepEqual(mergeConsent(true, null), { value: true, put: true, write: false });
   assert.deepEqual(mergeConsent(false, undefined), { value: false, put: true, write: false });
-  // not answered here: off in the account is taken, on or unanswered defaults on
+  // not answered here: unanswered is off, so the account's on is not taken and its off is
   assert.deepEqual(mergeConsent(null, false), { value: false, put: false, write: true });
-  assert.deepEqual(mergeConsent(null, true), { value: true, put: false, write: true });
-  assert.deepEqual(mergeConsent(null, null), { value: true, put: true, write: true });
+  assert.deepEqual(mergeConsent(null, true), { value: false, put: true, write: true });
+  assert.deepEqual(mergeConsent(null, null), { value: false, put: true, write: true });
 });
 
 test('reply rating: an event for every harness but Codex, whatever the sharing choice (the click is consent)', () => {

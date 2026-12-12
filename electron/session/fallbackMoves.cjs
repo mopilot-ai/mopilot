@@ -1,6 +1,7 @@
 // A chat's moves along the user's fallback order (Settings → General, shared/fallbackChain.mjs): which agent or login takes over when one can't answer, moving ahead of a nearly used quota, and going back to the first choice once it recovers. The chat's saved record (meta `fallback`) is what every window shows, and no move is made without one. What a turn owns and sends stays limitContinue.cjs's; a machine's chats are not this one's (the Host composes its own).
 const { loginKey, nextSteps, NEARLY_EXHAUSTED } = require('../../shared/fallbackChain.mjs');
 const { failureReason, failurePhrase } = require('../../shared/failureReason.mjs');
+const { isAccessHeld } = require('../../shared/switchAccess.mjs');
 const { configuredSwitchModel } = require('../../shared/switchModel.mjs');
 const { modelLabel } = require('../../shared/modelLabels.mjs');
 const { isJsonRecord } = require('../../shared/jsonRecord.mjs');
@@ -177,22 +178,25 @@ class FallbackMoves {
   }
 
   /**
-   * Why a message did not start, as far as it says anything about the agent: a start in a folder that is gone does not.
+   * Why a message did not start, as far as it says anything about the agent: a start in a folder that is gone does not,
+   * and neither does a switch an auto path held rather than widen (#6336 A1 review) — its own `say` names the reason.
    * @param {string} chatId @param {unknown} error
    */
   async startReason(chatId, error) {
+    if (isAccessHeld(error)) return 'access-held';
     const why = failureReason({ message: error, phase: 'start' });
     return why === 'will-not-start' && (await this.o.folderGone?.(chatId)) ? 'other' : why;
   }
 
   /**
-   * A step that was picked did not start: it rests when its error is the agent's.
+   * A step that was picked did not start: it rests when its error is the agent's own, never for a switch an auto path
+   * held instead of widening the chat's access — the step itself is healthy, so the chain tries it again later.
    * @param {string} chatId @param {FallbackStep} step @param {unknown} error
    * @returns {Promise<string>} the reason
    */
   async rest(chatId, step, error) {
     const why = await this.startReason(chatId, error);
-    this.o.rests.record(loginKey(step), why);
+    if (why !== 'access-held') this.o.rests.record(loginKey(step), why);
     return why;
   }
 
@@ -209,6 +213,7 @@ class FallbackMoves {
         model,
         modelLabel: model ? modelLabel(model) : '',
         mode: 'auto',
+        auto: true,
         fallback: kind,
         ...(cause ? { cause } : {}),
         ...(step.account && step.pinned !== false ? { account: step.account } : {}),

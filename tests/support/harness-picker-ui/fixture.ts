@@ -42,6 +42,9 @@ stubStore({
   // no folder on another machine is picked here (tests/modelPickerOnMachine.test.ts has one)
   newChatHostPick: () => null,
   chatBasicHarness: (id: string, s = store.get()) => s.basicOf[id] ?? null,
+  // src/session/switchAccess.ts's useSwitchAccess (#6336 A1) reads the chat's own harness label for its blocked say;
+  // no badges.ts case asserts on it, so the chat's basic id or family stands in for the real registry lookup
+  chatHarnessLabel: (id: string, s = store.get()) => s.basicOf[id] ?? s.harnessOf[id] ?? 'codex',
   ensureHarness: rec('ensure'),
   refreshHarnessModels: rec('refreshModels'),
   pauseGoal: (id: string) => (events.push(['pause', id]), fx.pauseFails ? Promise.reject(new Error('x')) : Promise.resolve()),
@@ -67,7 +70,14 @@ mock.module('../../../src/store/session/useSession.ts', {
 mock.module('../../../src/store/session/useCaps.ts', {
   namedExports: { useChatCaps: (id: any, hint: any) => (events.push(['caps', id, hint]), { provider: fx.provider }) },
 });
-mock.module('../../../src/lib/flags.ts', { namedExports: { useEnabledHarnesses: () => fx.enabled } });
+// useFlag: src/session/switchAccess.ts (#6336 A1) reads chat.switchKeepsAccess through it; off by default, matching
+// the flag's own shipped default, but a case may turn it on via fx.switchAccessOn to exercise that path for real.
+mock.module('../../../src/lib/flags.ts', {
+  namedExports: {
+    useEnabledHarnesses: () => fx.enabled,
+    useFlag: (name: string) => (name === 'chat.switchKeepsAccess' ? !!fx.switchAccessOn : false),
+  },
+});
 // the route's own wording and header rule are real; only main's answer is the fixture's (tests/harnessRouteUI.test.ts has the store)
 // a query makes it a module of its own, which the mock below does not replace
 const realRoutesUrl = '../../../src/harness/routes.ts?picker-real';
@@ -84,7 +94,7 @@ mock.module('../../../src/session/harness/switch.ts', {
 });
 mock.module('../../../src/session/harness/acp.ts', {
   namedExports: {
-    basicLabel: (id: string) => id[0].toUpperCase() + id.slice(1),
+    basicLabel: (id: string) => (id ? id[0].toUpperCase() + id.slice(1) : id),
     optionValues: (o: any) => o.options ?? [],
     acpModelName: (config: any) => {
       const model = config?.find((o: any) => o.category === 'model');
@@ -236,6 +246,7 @@ beforeEach(() => {
     },
     choices: { mode: 'auto', goal: null, multiAgent: false, queued: 'send', effort: 'high' },
     pauseFails: false,
+    switchAccessOn: false,
   };
 });
 afterEach(() => {

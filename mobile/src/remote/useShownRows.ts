@@ -22,13 +22,17 @@ export function useShownRows(o: {
   counts: SavedChanges | null | undefined;
   linked: Parameters<typeof waitingForRecord>[0];
   pending: Parameters<typeof waitingForRecord>[2];
+  /** `running` is the Mac's current word (the chat is read, not only shown from a view held over a dropped link). */
+  live?: boolean;
+  /** The Mac cannot be asked now (offline, the read lost, the chat gone): a saved turn state is no news either. */
+  away?: boolean;
 }) {
-  const { rows, loaded, running } = o;
+  const { rows, loaded, running, live = loaded, away = false } = o;
   // the turn whose steps were folded by a tap: the key of your message that began it, so the next turn shows its steps again
   const [foldedTurn, setFoldedTurn] = useState<string | null>(null);
   // kept as the chat opens again: unfolded (as it opens), with the chip it had
   const unfolded = useMemo(() => fold(rows, { running, foldedTurn: null }), [rows, running]);
-  const { rows: saved, changes } = useChatRows(o.historyKey, o.rowCache, loaded ? unfolded : null, o.counts);
+  const { rows: saved, changes, working } = useChatRows(o.historyKey, o.rowCache, loaded ? unfolded : null, o.counts, running, live);
   const shown = loaded ? rows : saved;
   const turn = useMemo(() => lastTurn(shown), [shown]);
   const waiting = waitingForRecord(o.linked, shown, o.pending);
@@ -36,5 +40,7 @@ export function useShownRows(o: {
     ? fold(withPendingRows(rows, waiting), { running, foldedTurn })
     : savedView(withPendingRows(saved, waiting), foldedTurn);
   const toggle = list.activity > 0 ? () => setFoldedTurn(foldedTurn === list.turnKey ? null : list.turnKey) : undefined;
-  return { saved, shown, changes, turn, waiting, list, folded: foldedTurn === list.turnKey, toggle };
+  // before the Mac answers, the turn the saved rows were left in is still under way; its answer then says which line it is (and with no answer to wait for, the rows are not claimed to be running)
+  const turnRunning = live ? running : !!working && saved.length > 0 && !away;
+  return { saved, shown, changes, turn, waiting, list, folded: foldedTurn === list.turnKey, toggle, turnRunning };
 }

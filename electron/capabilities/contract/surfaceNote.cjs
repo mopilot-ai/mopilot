@@ -124,7 +124,13 @@ function surfaceNote(names, { yourChrome: userChrome, ownChrome = false, naming 
       `- The user's own Chrome, where they are signed in: no tool in this chat acts in it${look}. When a task needs their Chrome, tell the user it can't be done from this chat instead of retrying or asking for more access, and that choosing Your Chrome in Settings → Browser (Preferred browser) lets a chat use it.`,
     );
   }
-  if (has('desktop_')) {
+  // a helper that only lists (Linux's): neither screenshot tool of the desktop set is offered
+  const listOnly = names.includes('desktop_app_list_windows') && !names.some((n) => /^desktop_(app_)?screenshot$/.test(n));
+  if (listOnly)
+    lines.push(
+      `- Apps on this computer: computer use here is a preview that can only list running apps and their windows (load and call ${name('desktop_request_access')} first, then ${name('desktop_app_list_windows')}). It can't see the screen, click or type; say so instead of trying.`,
+    );
+  else if (has('desktop_')) {
     const access = names.includes('desktop_request_access') ? `load and call ${name('desktop_request_access')} for the apps first; ` : '';
     const background = has('desktop_app_') ? `the ${family('desktop_app_')} tools work in an app in the background, and ` : '';
     lines.push(

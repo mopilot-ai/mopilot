@@ -5,7 +5,9 @@ import { act, flush, click } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
 import { mount, has, button, chip, tap, typeIn, row } from './support/phone/newchat-kit';
 const newChatPath = '../mobile/src/screens/NewChat';
-const { greeting, projectChip } = await import(newChatPath);
+const { greeting } = await import(newChatPath);
+const macProjectPath = '../mobile/src/components/MacProjectSheets';
+const { projectChip } = await import(macProjectPath);
 
 test('the greeting uses the first word of the account name, and the project chip names its branch or the new worktree', () => {
   assert.equal(greeting('Dax Hill'), 'Back at it, Dax');

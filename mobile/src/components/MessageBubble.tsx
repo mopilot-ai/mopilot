@@ -174,7 +174,7 @@ export const MessageBubble = memo(function MessageBubble({
     () => (role === 'assistant' || role === 'preview' ? heartbeatMessage(rawText, streaming) : rawText),
     [rawText, role, streaming],
   );
-  const menu = useMessageMenu(text, () => (mine ? text : selectableText(text)));
+  const menu = useMessageMenu(text, () => (mine ? text : selectableText(text)), mine || (role === 'assistant' && !streaming));
   // a reply still streaming keeps its React blocks and their per-word fade; it becomes a native run you select in place once the turn has ended
   const native = inPlaceSelection() && !streaming;
   // what MoPilot itself wrote into the chat is a one-line card, never a bubble of envelope text

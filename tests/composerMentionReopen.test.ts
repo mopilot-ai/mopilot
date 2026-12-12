@@ -46,3 +46,19 @@ test('a picked file mention does not reopen the list when the caret moves after 
     await m.unmount();
   }
 });
+
+test('a picked file whose name holds a space is inserted quoted, one chip, and the list stays closed', async () => {
+  fx.files = [{ path: '/home/My Notes.pdf', file_name: 'My Notes.pdf', indices: null }];
+  const m = await mountComposer({ threadId: null });
+  try {
+    await m.type('see @My');
+    await settle(130);
+    await m.key('Enter');
+    await settle(5);
+    assert.equal(m.text, 'see @"/home/My Notes.pdf" ');
+    assert.equal(m.editor().querySelector('.composer-file-token')!.textContent, 'My Notes.pdf');
+    assert.ok(!$('.composer-popup'));
+  } finally {
+    await m.unmount();
+  }
+});

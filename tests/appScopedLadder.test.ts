@@ -106,6 +106,37 @@ test('typing that changed nothing goes up to a brief foreground, which is rememb
   assert.equal(n, 1);
 });
 
+test('text the helper read back and could not prove is never typed again, even when nothing else was seen to change', async () => {
+  const l = ladder();
+  const r = rig({ apps: { ladder: l } });
+  await r.shoot();
+  // a write that changed the field and was reverted: the probes before and after look the same
+  r.helper.answers['app.setText'] = () => ({ ok: true, route: 'ax', effect: 'unverifiable', readback: true, ...noChange });
+  const out = await r.record('desktop_app_type', { app: 'Notes', element_index: 2, text: 'hi' });
+  assert.deepEqual([out.effect, out.rung], ['unverifiable', 'background']);
+  // nor does another change confirm a partial write
+  r.helper.answers['app.setText'] = () => ({
+    ok: true,
+    route: 'ax',
+    effect: 'unverifiable',
+    readback: true,
+    verify: { effect: 'confirmed' },
+  });
+  assert.equal((await r.record('desktop_app_type', { app: 'Notes', element_index: 2, text: 'hi' })).effect, 'unverifiable');
+  assert.equal(r.callsOf('app.setText').length, 2);
+});
+
+test('foreground keystrokes the helper saw change nothing are no success, and the foreground rung is not remembered', async () => {
+  const l = ladder();
+  const r = rig({ apps: { ladder: l } });
+  await r.shoot();
+  r.helper.answers['app.setText'] = (p: any) => ({ ok: true, route: p.foreground ? 'pid' : 'ax', effect: 'ineffective', ...noChange });
+  const out = await r.record('desktop_app_type', { app: 'Notes', element_index: 2, text: 'hi' });
+  assert.deepEqual([out.effect, out.rung, out.background_effect], ['ineffective', 'foreground', 'ineffective']);
+  assert.match(out.ladder, /^Brief foreground didn't help either/);
+  assert.deepEqual(l.remembered, []);
+});
+
 test('a background success says so; the setting off, a weaker tier or another action never escalate', async () => {
   const l = ladder();
   const r = rig({ apps: { ladder: l } });

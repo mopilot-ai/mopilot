@@ -1,6 +1,7 @@
 // An account deleted on mopilot.ai: everything the relay holds for the user goes.
 
 import { createHash } from 'node:crypto';
+import { forgetPresence } from './liveness.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 
@@ -32,7 +33,7 @@ export async function purgeAccount(hub, { userId, deviceIds }) {
   for (const conn of [...hub.conns.values()]) {
     if (conn.identity.userId !== userId) continue;
     hub.conns.delete(conn.identity.deviceId);
-    hub.presence.delete(conn.identity.deviceId);
+    forgetPresence(hub, conn.identity.deviceId);
     hub.drop(conn, 4403, 'revoked');
   }
   const done = { devices: deviceIds.length, pairs: removed + left.length };

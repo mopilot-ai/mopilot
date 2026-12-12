@@ -1,11 +1,21 @@
 // Whether this account has Mobile Remote and Host, on the phone (mobile/src/usePhoneInvite.ts): every signed-in account since they left the closed alpha; the service is asked at sign-in and on coming back, and an answer that can't be had blocks nothing.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 
 const invitePath = '../mobile/src/usePhoneInvite';
 const { usePhoneInvite } = await import(invitePath);
+const laterPath = '../mobile/src/foregroundLater';
+const { FOREGROUND_LATER } = await import(laterPath);
 const g = globalThis as any;
+
+/** Back in front, and past the wait this reader holds itself back for. */
+const comeBack = () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  g.__phoneForeground();
+  mock.timers.tick(FOREGROUND_LATER.invite);
+  mock.timers.reset();
+};
 
 async function rig(features: () => unknown, first: string | undefined = 'u1') {
   let invite = '';
@@ -29,15 +39,15 @@ test('MoMo needs a positive invite for the current account; late reads cannot re
   const r = await rig(() => answer());
   assert.equal(r.momo(), true);
   answer = () => new Promise<string[]>((resolve) => (release = resolve));
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   answer = () => [];
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   await flush();
   assert.equal(r.momo(), false);
   await act(async () => release(['momo']));
   assert.equal(r.momo(), false);
   answer = () => ['momo'];
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   await flush();
   assert.equal(r.momo(), true);
   answer = () => null;
@@ -76,11 +86,11 @@ test('no answer is not a no: the first read leaves it unknown, and a later one k
   const r = await rig(async () => answer);
   assert.equal(r.invite(), 'unknown');
   answer = ['phone'];
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   await flush();
   assert.equal(r.invite(), 'invited', 'it is read again on coming back');
   answer = null;
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   await flush();
   assert.equal(r.invite(), 'invited');
   answer = () => {
@@ -104,7 +114,7 @@ test('a read that fails keeps a known answer; signing out starts over; a late an
   });
   assert.equal(r.invite(), 'invited');
   fail = true;
-  await act(async () => g.__phoneForeground());
+  await act(async () => comeBack());
   await flush();
   assert.equal(r.invite(), 'invited');
   await r.show(undefined);

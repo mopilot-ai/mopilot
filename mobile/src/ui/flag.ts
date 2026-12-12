@@ -38,7 +38,8 @@ export function createPhoneUiFlag(store: FlagStore, buildDefault: string | null 
     async load() {
       if (!development) {
         loaded = null;
-        await store.write(null).catch(() => undefined);
+        // cleared behind the launch: the first frame does not wait on the keychain
+        void store.write(null).catch(() => undefined);
         return;
       }
       loaded = await store.read().catch(() => null);

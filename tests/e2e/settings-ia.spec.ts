@@ -43,7 +43,8 @@ test('harness pages: three sections, accounts only link to Accounts & billing', 
   await expect(page.locator('.settings-row', { hasText: /New chats use|Pay with/ })).toHaveCount(0);
   await page.getByRole('main').getByRole('button', { name: 'Manage accounts' }).first().click();
   await expect(page.locator('.settings-title')).toHaveText('Accounts & billing');
-  await expect(page.locator('.provider-head')).toContainText(['MoPilot', 'Anthropic', 'OpenAI']);
+  // both fakes signed in, MoPilot not: the providers signed in to first
+  await expect(page.locator('.provider-head')).toContainText(['Anthropic', 'OpenAI', 'MoPilot']);
 
   // Advanced opens config.toml, and no longer offers the codex CLI's own approval and sandbox settings:
   // chats in MoPilot use the permission menu in the message box

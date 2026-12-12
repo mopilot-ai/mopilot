@@ -5,6 +5,7 @@ const { resolveProfile } = require('./config/profile');
 const { privacyManifests } = require('./config/privacy');
 const { readVersion } = require('./config/version');
 const { buildCommit } = require('./config/commit');
+const { phoneTargets } = require('./config/phoneTargets');
 const edition = require('./config/edition.json');
 
 /**
@@ -25,12 +26,17 @@ const BLOCKED_PERMISSIONS = [
   'android.permission.FOREGROUND_SERVICE_MICROPHONE',
 ];
 
+const DICTATION_SPEECH = 'Allow MoPilot to turn your speech into text on this iPhone when you dictate.';
+const DICTATION_MICROPHONE = 'Allow MoPilot to hear you when you dictate or record a voice note.';
+
 /** @param {{ config: any }} o */
 module.exports = ({ config }) => {
   const ids = resolveIdentifiers(process.env);
   const devHost = devHostFromEnv(process.env);
   const profile = resolveProfile(process.env, devHost !== null);
+  const dictation = (process.env.EXPO_PUBLIC_MOPILOT_DICTATION ?? '').trim() === '1';
   const { version, buildNumber } = readVersion();
+  const targets = phoneTargets(process.env, ids);
   return {
     ...config,
     name: edition.name,
@@ -47,14 +53,16 @@ module.exports = ({ config }) => {
         ...config.ios?.entitlements,
         ...(!ids.deviceBuild && { 'com.apple.developer.usernotifications.time-sensitive': true }),
       },
-      // a dev host speaks plain http/ws on the local network: allow exactly that (not arbitrary loads) and ask for the Local Network permission iOS needs
-      ...(devHost && {
-        infoPlist: {
-          ...config.ios?.infoPlist,
+      // a dev host speaks plain http/ws on the local network: allow exactly that (not arbitrary loads) and ask for the Local Network permission iOS needs;
+      // every build carries the Speech Recognition string: the dictation module is linked even with the flag off, and App Store Connect refuses a build whose code references the API without it (90683)
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        ...(devHost && {
           NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
           NSLocalNetworkUsageDescription: 'This development build connects to the Mobile Remote dev host on your network.',
-        },
-      }),
+        }),
+        NSSpeechRecognitionUsageDescription: DICTATION_SPEECH,
+      },
     },
     android: {
       ...config.android,
@@ -69,6 +77,7 @@ module.exports = ({ config }) => {
       ...config.extra,
       push: { keychainAccessGroup: ids.deviceBuild ? undefined : ids.keychainAccessGroup },
       buildCommit: buildCommit(process.env, __dirname),
+      ...targets.extra,
       // MOPILOT_HOST_CHAT=1 makes a build that reaches a machine's chat itself whatever the Mac says (the device check); otherwise the Mac's host.phoneChat flag decides
       ...((process.env.MOPILOT_HOST_CHAT ?? '').trim() === '1' && { hostChat: true }),
       // development builds only (resolveProfile refuses the dev signals in a store build): they carry the developer switches, a store build has none
@@ -82,7 +91,10 @@ module.exports = ({ config }) => {
     plugins: [
       // registered first so its mod runs last, after every other plugin has added what it removes
       ['./plugins/withReleaseHardening', profile],
-      ...(config.plugins ?? []),
+      // the microphone string names dictation only in a build that dictates (the voice note's own words otherwise)
+      ...(config.plugins ?? []).map((plugin) =>
+        dictation && Array.isArray(plugin) && plugin[0] === 'expo-audio' ? [plugin[0], { ...plugin[1], microphonePermission: DICTATION_MICROPHONE }] : plugin,
+      ),
       // A free Apple account cannot sign the push, App Group or keychain-group entitlements, so a device build skips the plugins that add them.
       ...(ids.deviceBuild
         ? []
@@ -101,6 +113,8 @@ module.exports = ({ config }) => {
             ['./plugins/withNotificationServiceExtension', ids],
             ['./plugins/withLiveActivity', ids],
           ]),
+      // the optional targets (config/targets/), each off unless asked for
+      ...targets.plugins,
     ],
   };
 };

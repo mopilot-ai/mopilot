@@ -7,6 +7,7 @@ import { set as setState, toastFailure, useStore } from '../../store/core';
 import type { Thread } from '../../store/types';
 import { openChat, OPEN_IN } from '../../session/openChat';
 import { openLink } from '../../session/open';
+import { usePullRequestPages } from '../pages/pullRequest/openPage';
 import { readPullRequest } from '../../session/pullRequestReader';
 import { deleteChatQuestion, deleteMachineName } from '../../lib/deleteChatQuestion';
 import { hostAgentOf } from '../../store/hostAgent';
@@ -35,7 +36,10 @@ export function ThreadMenu({
 }) {
   const nativeId = useStore(() => nativeOf(thread.id));
   const completed = useStore((s) => s.runtime[thread.id]?.turns?.findLast((turn) => turn.status === 'completed'));
-  const version = historyVersion(thread.updatedAt, nativeId);
+  // the turn structure, not updatedAt: a running turn's deltas must not re-read its whole history while the menu is open
+  const version = useStore((s) =>
+    historyVersion(s.threads?.[thread.id]?.updatedAt ?? thread.updatedAt, nativeId, s.runtime[thread.id]?.turns),
+  );
   const folder = useFolderHere(thread.id, thread.cwd);
   const { machine, pending: machinePending } = useChatMachine(thread.id);
   // this Mac's folder, or the chat's machine's (its Host says the branch): one reader answers both
@@ -65,6 +69,7 @@ export function ThreadMenu({
     : result.owner === owner
       ? result.pr
       : null;
+  const page = usePullRequestPages()(pr?.url);
   return (
     <Menu anchor={anchor} open={open} onClose={onClose} placement={placement} width={220}>
       <MenuLetters>
@@ -73,6 +78,7 @@ export function ThreadMenu({
             Open PR
           </LetterItem>
         )}
+        {page && <MenuItem onSelect={page}>View PR page</MenuItem>}
         <SubMenu label={OPEN_IN.menu}>
           <MenuItem onSelect={() => openChat(thread.id, 'split')}>{OPEN_IN.split}</MenuItem>
           <MenuItem onSelect={() => openChat(thread.id, 'window')}>{OPEN_IN.window}</MenuItem>

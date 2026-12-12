@@ -81,7 +81,7 @@ export function SidebarFooter() {
         </Tooltip>
       </div>
 
-      <Menu anchor={profile.anchor} open={profile.open} onClose={profile.close} placement="top-start" width={290}>
+      <Menu anchor={profile.anchor} open={profile.open} onClose={profile.close} placement="top-start" width={316}>
         <MenuLabel>{identity.label}</MenuLabel>
         {!hasMoPilotService() ? null : credits.signedIn ? (
           <>

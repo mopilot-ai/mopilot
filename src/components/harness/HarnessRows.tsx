@@ -167,9 +167,11 @@ export function HarnessRow({ h }: { h: HarnessId }) {
 }
 
 /** An installed basic harness: it signs in and bills on its own, so its row says so, or what it needs. */
-export function BasicRow({ b }: { b: BasicHarness }) {
+/** `updates`: false where the row is about its account (Accounts & billing), so no update pill or flow is offered. */
+export function BasicRow({ b, updates = true }: { b: BasicHarness; updates?: boolean }) {
   const kind = `acp:${b.id}`;
-  const u = useHarnessUpdate(kind, b.label);
+  const update = useHarnessUpdate(kind, b.label);
+  const u = updates ? update : null;
   const state = basicRowState({ label: b.label, state: b.state, reason: b.reason, signsIn: b.authMethods.length > 0 || !!b.login });
   // what its plan has left, when MoPilot reads it (docs/acp-usage.md)
   const usage = useBasicUsage(b.state === 'admitted' ? b.id : null);

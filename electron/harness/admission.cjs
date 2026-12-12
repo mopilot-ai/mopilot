@@ -34,7 +34,7 @@ const { nativeCompatibility } = require('./acp/nativeCompatibility.cjs');
 const { initialModels } = require('./acp/initialModels.cjs');
 
 const PROBE_TIMEOUT_MS = 30_000;
-const NO_TOOLS = (label) => `MoPilot can't give ${label} computer and browser control`;
+const NO_TOOLS = (label, why = '') => `MoPilot can't give ${label} computer and browser control${why}`;
 /**
  * A harness that reads signed out is checked again at most this often (a window's focus comes and goes often), and
  * half as often after each check that still finds it signed out (one installed but never signed in), up to 2^6 times.
@@ -131,7 +131,7 @@ async function probe(id, o, bin = o.resolveBin(id)) {
     // a session with no model, or no key to run it on, answers no prompt: it asks for no sign-in, so nothing else says so
     if ((q.setup?.model && !hasModel(session)) || !(await setUp(q, { ...ctx, env: agentEnv })))
       return { ...out, state: 'signin', reason: q.setup.reason };
-    if (!(await o.tools.admission(key))) return { ...out, state: 'unsupported', reason: NO_TOOLS(q.label) };
+    if (!(await o.tools.admission(key))) return { ...out, state: 'unsupported', reason: NO_TOOLS(q.label, o.tools.unverified?.(key)) };
     if (caps.close && session?.sessionId)
       // the probe session is discarded either way
       agent
@@ -267,6 +267,8 @@ class Admission {
     // which of its modes stand for the composer's permission rows, from its quirks
     const permissionModes = q?.permissionModes ?? {};
     const agentModes = q?.agentModes ?? [];
+    // every mode's real risk, even one of the agent's own, static from its quirks (#6336 A1, switchPermission.cjs)
+    const anchors = q?.anchors ?? {};
     const bin = this.o.resolveBin(id);
     // its primary sign-in method, when its quirks name one: the rest and the terminal login are secondary
     const signIn = {
@@ -290,6 +292,7 @@ class Admission {
         images: null,
         permissionModes,
         agentModes,
+        anchors,
       };
     const stamp = binStamp(bin);
     const c = cachedFor(this.cache[id], bin, stamp);
@@ -324,6 +327,7 @@ class Admission {
         images,
         permissionModes,
         agentModes,
+        anchors,
         ...signIn,
         ...offPath,
       };
@@ -340,6 +344,7 @@ class Admission {
       images,
       permissionModes,
       agentModes,
+      anchors,
       ...(c.state === 'admitted' && c.plan ? { plan: c.plan } : {}),
       ...signIn,
       ...offPath,

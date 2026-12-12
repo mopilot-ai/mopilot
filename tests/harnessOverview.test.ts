@@ -47,7 +47,12 @@ mock.module('../src/components/accounts/menu.tsx', {
 mock.module('../src/components/harnessPicker/HarnessPicker.tsx', { namedExports: { signInHarness: record('signInHarness') } });
 mock.module('../src/components/pages/Settings.tsx', { namedExports: { Group: settingsStubs.Group } });
 // the state labels are the real ones (harness/accountView.ts is pure)
-mock.module('../src/components/harness/parts.tsx', { namedExports: { PARTS: { codex: parts, claude: parts } } });
+// (Claude Code's card also has the slot for its own subscription: what fills it is tests/claudeOwnSubscription.test.ts)
+// (inheriting from `parts`, so what a test sets on it, like LoginTerm, shows here too)
+const claudeParts = Object.assign(Object.create(parts), {
+  OwnSubscription: ({ account }: any) => h('em', { 'data-own-plan': account.ownPlan ?? '' }),
+});
+mock.module('../src/components/harness/parts.tsx', { namedExports: { PARTS: { codex: parts, claude: claudeParts } } });
 let warning: string | null = null;
 mock.module('../src/harness/registry.ts', { namedExports: { harnessInfo: (id: string) => ({ versions: { id } }) } });
 mock.module('../src/harness/compat.ts', {
@@ -225,6 +230,17 @@ test('one account: Add account instead of Switch; a key or credits say how they 
   await r.render(h(AccountCard, { h: 'codex' }));
   assert.equal(text(r.host.querySelector('.acct-card-note')), 'Shown after the first turn');
   assert.equal(!!r.host.querySelector('.acct-limits'), false);
+  await r.unmount();
+});
+
+test("a harness with a slot for the login's own subscription shows it under the account, one without shows nothing", async () => {
+  status = { state: 'apikey' };
+  const credits = acct({ kind: 'apiKey', plan: 'API key', left: null, ownPlan: 'Claude Max' });
+  view = { active: credits, accounts: [credits], multi: true };
+  const r = await mount(h(AccountCard, { h: 'claude' }));
+  assert.equal(r.host.querySelector('[data-own-plan]')?.getAttribute('data-own-plan'), 'Claude Max');
+  await r.render(h(AccountCard, { h: 'codex' }));
+  assert.equal(!!r.host.querySelector('[data-own-plan]'), false);
   await r.unmount();
 });
 

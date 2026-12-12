@@ -3,7 +3,7 @@
 // tool handlers (electron/capabilities/tools/computer.cjs) do the asking.
 
 const { prefixUnits } = require('../../../shared/textPrefix.mjs');
-const { acpCurrentMode } = require('../../../shared/acpMode.mjs');
+const { acpCurrentMode, acpPlanOn } = require('../../../shared/acpMode.mjs');
 const { keySequence } = require('./desktopPolicy.cjs');
 
 /** Grant levels, weakest first. View only: screenshots and the element list. Click: plain clicks and scrolling. */
@@ -197,6 +197,7 @@ const READ_ONLY = new Set(['plan', 'read-only', 'readOnly', 'dontAsk']);
 function anchorOf(o = {}) {
   const kind = String(o.harness || '');
   if (kind.startsWith('acp')) {
+    if (acpPlanOn(o.acp)) return 'readOnly';
     const id = acpCurrentMode(o.acp);
     const a = id != null ? o.acp?.anchors?.[id] : null;
     return a === 'readOnly' || a === 'auto' || a === 'full' ? a : 'ask';

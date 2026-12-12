@@ -17,6 +17,8 @@ export type ChatControls = {
   saving?: true;
   /** While a pick shows: the agent and held move as the Mac last said them, which the pick's own change must not count as the chat changing. */
   asRead?: { agent: string | undefined; held: boolean };
+  /** The chat's next message that carries the held move is on its way: the pill says "Moving" until the Mac has moved the chat (see useChatControls). */
+  sending?: true;
   /** The person moved the chat to another agent and the menus above are still the old agent's until they are read again. */
   moved?: { from: string | undefined };
   /** Per control: the method this Mac sets it with, or null when it has none (the screen then says to update the Mac). */
@@ -31,6 +33,10 @@ export type ChatControls = {
     sideChat: boolean;
   };
 };
+
+/** A pick's answer that is the chat's controls (a move's, from a Mac that sends them). */
+export const isControls = (answer: unknown): answer is ChatControls =>
+  !!answer && typeof answer === 'object' && 'options' in answer && 'methods' in answer && 'harnesses' in answer;
 
 /** What a control says when this Mac lacks the method behind it. */
 export const UPDATE = {
@@ -63,24 +69,40 @@ export async function loadChatControls(request: Owned, chatId: string, known?: K
   const caps = await capabilities(request).catch((): Capabilities => ({ methods: null, ceiling: 'auto-review' }));
   needs(caps, 'options.get', UPDATE.all);
   const reply = await request('options.get', { chatId });
+  return controlsFromReply(request, reply, caps, known);
+}
+
+/** The agents of this Mac a read last got, per connection, so a controls answer that rides on a switch needs no list of its own. */
+const lastAgents = new Map<string, KnownAgents>();
+const agentsKey = (request: Owned) => JSON.stringify([request.pair, request.generation]);
+/** Keeps the latest list of one pair only: a reconnect (a new generation) replaces the pair's old entry instead of adding to the map. */
+function rememberAgents(request: Owned, harnesses: KnownAgents['harnesses']) {
+  for (const key of lastAgents.keys()) if (JSON.parse(key)[0] === request.pair) lastAgents.delete(key);
+  lastAgents.set(agentsKey(request), { harnesses, at: Date.now() });
+}
+
+/** A chat's controls from an `options.get` answer, or from the `controls` a `chat.switch` answer carries (the same shape). */
+async function controlsFromReply(request: Owned, reply: unknown, caps: Capabilities, known?: KnownAgents | null): Promise<ChatControls> {
   const options = readOptions(reply, caps.ceiling);
   const r = rec(reply);
   const id = str(r?.harnessId);
   // switching needs the agent the chat is on: a Mac that does not name it keeps the rest of the controls
   const canSwitch = !!id && has(caps, 'chat.switch');
   const machine = machineOf(r?.machine);
+  const reuse = known ?? lastAgents.get(agentsKey(request));
   // a chat on a machine moves among that machine's agents; any other among this Mac's
   const harnesses = !canSwitch
     ? []
     : machine
       ? machine.agents
-      : known && Date.now() - known.at < AGENTS_FRESH_MS
-        ? known.harnesses
+      : reuse && Date.now() - reuse.at < AGENTS_FRESH_MS
+        ? reuse.harnesses
         : list(rec(await request('harnesses.list'))?.harnesses).flatMap((x) => {
             const h = rec(x);
             const hid = str(h?.id);
             return hid ? [{ id: hid, label: str(h?.label) ?? hid }] : [];
           });
+  if (harnesses.length && !machine && harnesses !== reuse?.harnesses) rememberAgents(request, harnesses);
   return {
     options,
     harness: id ? { id, label: str(r?.harness) ?? id } : null,
@@ -127,10 +149,79 @@ export async function setPermission(request: Owned, method: string, chatId: stri
   await request(method, { chatId, value });
 }
 
-/** Moves a chat to another agent with its next message; its own agent again cancels a move that waits. */
-export async function switchAgent(request: Owned, chatId: string, harness: string, account?: string | null) {
+// A switch's RPC belongs to a chat on one connection, not to the sheet or screen that initiated it.
+const switchingAgents = new Map<string, { harness: string; open: number }>();
+const switchChains = new Map<string, Promise<unknown>>();
+const switchListeners = new Set<() => void>();
+const switchKey = (request: Owned, chatId: string) => JSON.stringify([request.pair, request.generation, chatId]);
+/** A move tapped while another pick of the chat is still saving: asked for, not sent yet, with what it changes on the controls. */
+export type QueuedSwitch = { harness: string; apply: (controls: ChatControls) => ChatControls };
+const queuedSwitches = new Map<string, QueuedSwitch[]>();
+/** The newest move of a chat that waits its turn. */
+export const queuedSwitch = (request: Owned, chatId: string) => queuedSwitches.get(switchKey(request, chatId))?.at(-1);
+/** Counts a waiting move from its tap; the returned call takes it back, once it is sent or dropped. */
+export function queueSwitch(request: Owned, chatId: string, entry: QueuedSwitch): () => void {
+  const key = switchKey(request, chatId);
+  queuedSwitches.set(key, [...(queuedSwitches.get(key) ?? []), entry]);
+  publishSwitch();
+  return () => {
+    // taken back once, so the list that holds it is still there
+    const rest = queuedSwitches.get(key)!.filter((other) => other !== entry);
+    if (rest.length) queuedSwitches.set(key, rest);
+    else queuedSwitches.delete(key);
+    publishSwitch();
+  };
+}
+/** The agent a chat was asked to move to and the Mac has not answered, waiting its turn or sent: until then a message is not sent. */
+export const pendingAgentSwitch = (request: Owned, chatId: string) =>
+  queuedSwitch(request, chatId)?.harness ?? switchingAgents.get(switchKey(request, chatId))?.harness;
+export const watchAgentSwitch = (listener: () => void) => {
+  switchListeners.add(listener);
+  return () => {
+    switchListeners.delete(listener);
+  };
+};
+const publishSwitch = () => switchListeners.forEach((listener) => listener());
+/** How many moves of a chat have been asked for and not answered; a read that began before this changed saw the chat mid-move. */
+const switchEpochs = new Map<string, number>();
+export const switchEpoch = (request: Owned, chatId: string) => switchEpochs.get(switchKey(request, chatId)) ?? 0;
+
+/**
+ * Moves a chat to another agent with its next message; its own agent again cancels a move that waits. A move asked for while another
+ * is still being sent goes after it, in order. Resolves the chat's controls as the Mac read them after the move (an older Mac or Host
+ * sends none: null, and the caller reads them again).
+ */
+export async function switchAgent(request: Owned, chatId: string, harness: string, account?: string | null): Promise<ChatControls | null> {
   // `account`: a login of the agent it moves to, null for that agent's own choice; left out, the move names none
-  await request('chat.switch', { chatId, harness, ...(account !== undefined && { account }) });
+  const key = switchKey(request, chatId);
+  const entry = switchingAgents.get(key) ?? { harness, open: 0 };
+  entry.harness = harness;
+  entry.open += 1;
+  switchingAgents.set(key, entry);
+  switchEpochs.set(key, switchEpoch(request, chatId) + 1);
+  publishSwitch();
+  const run = async () => {
+    const answer = rec(await request('chat.switch', { chatId, harness, ...(account !== undefined && { account }) }));
+    if (!answer?.controls) return null;
+    const caps = await capabilities(request).catch((): Capabilities => ({ methods: null, ceiling: 'auto-review' }));
+    // the Mac moved the chat whatever its controls look like: a payload that does not read is the read-back path, never a failed move
+    return controlsFromReply(request, answer.controls, caps).catch((): null => null);
+  };
+  // the first move goes out in the tap itself; one asked for while another is out goes after it
+  const earlier = switchChains.get(key);
+  const turn = earlier !== undefined ? earlier.catch(() => undefined).then(run) : run();
+  switchChains.set(key, turn);
+  try {
+    return await turn;
+  } finally {
+    entry.open -= 1;
+    switchEpochs.set(key, switchEpoch(request, chatId) + 1);
+    if (!entry.open) {
+      switchingAgents.delete(key);
+      switchChains.delete(key);
+    }
+    publishSwitch();
+  }
 }
 
 /** Puts a chat on one login of its agent (null: the agent's own choice again); the Mac applies it from the chat's next message and refuses a login its agent cannot use. */

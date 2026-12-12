@@ -21,5 +21,8 @@ module.exports = {
   worktreeRestore: invoke('git:worktreeRestore', 4),
   worktreePrune: invoke('git:worktreePrune', 3),
   worktreeArchive: invoke('git:worktreeArchive', 1),
+  worktreeCleanupList: invoke('git:worktreeCleanupList', 2),
+  worktreeCleanupRead: invoke('git:worktreeCleanupRead', 3),
+  worktreeCleanupRemove: invoke('git:worktreeCleanupRemove', 4),
   applyPatch: invoke('git:applyPatch', 3),
 };

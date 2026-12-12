@@ -33,7 +33,9 @@ const {
   EMPTY_SESSION,
 } = f;
 storeRef = store;
-const { autoButtonLabel, autoModelRow, autoRunsOnPlan, codexRunsOnPlan } = await import('../src/session/harness/autoRoute.ts');
+const { autoButtonLabel, autoModelRow, autoRunsOnPlan, codexRunsOnPlan, latestSavedDecision } = await import(
+  '../src/session/harness/autoRoute.ts'
+);
 
 const modelsList = () => $$('.hp-models .menu-item').map((x) => x.textContent);
 const globalRow = () => $$('.menu-item').find((x) => x.querySelector('.menu-title')?.textContent === 'Auto')!;
@@ -333,6 +335,52 @@ test('a Claude Code chat in Auto drops the API chip while it runs on a signed-in
   await m.unmount();
 });
 
+test('the chip says what the chat is billed to, and where to change it', async () => {
+  const { publishClaudeKey } = await import('../src/harness/claudeKeyState.ts');
+  const { billedNote } = await import('../src/components/harnessPicker/billingChip.tsx');
+  const key = (mode: string) =>
+    publishClaudeKey({ set: false, hint: '', mode, baseUrl: null, cloudEnv: false, cloudDetected: false } as any);
+  f.fx.status = { claude: { state: 'apikey' } };
+  key('mopilot');
+  store.set({ harnessOf: { c: 'claude' }, chatConfig: {} });
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  assert.equal($('.api-chip')?.textContent, 'Credits');
+  // it opens Accounts & billing, where Pay with is
+  await click($('.api-chip'));
+  assert.deepEqual(events.at(-1), ['navigate', { name: 'settings', section: 'accounts' }]);
+  key('apiKey');
+  await flush();
+  assert.equal($('.api-chip')?.textContent, 'API');
+  await m.unmount();
+  // Codex reads its own account pool, not Claude Code's key setting
+  f.fx.status = { codex: { state: 'apikey' } };
+  store.set({ harnessOf: { x: 'codex' }, chatConfig: {}, accounts: { active: 's1', accounts: [{ id: 's1', mopilot: true }] } });
+  const x = await mount(createElement(ModelPicker, { threadId: 'x' }));
+  assert.equal($('.api-chip')?.textContent, 'Credits');
+  await x.unmount();
+  assert.equal(billedNote('mopilot'), 'Billed to your MoPilot credits. Change it in Accounts & billing → Pay with.');
+  assert.equal(billedNote('routed'), 'Billed per token by your own provider. Change it in Accounts & billing → Pay with.');
+  assert.equal(billedNote('apiKey'), 'Billed per token to your API key. Change it in Accounts & billing → Pay with.');
+  assert.equal(billedNote(undefined), 'Billed per token to your API key. Change it in Accounts & billing → Pay with.');
+});
+
+test('the chip survives the chat switching harness without a remount: the same hooks run either way', async () => {
+  const { publishClaudeKey } = await import('../src/harness/claudeKeyState.ts');
+  publishClaudeKey({ set: false, hint: '', mode: 'mopilot', baseUrl: null, cloudEnv: false, cloudDetected: false } as any);
+  f.fx.status = { claude: { state: 'apikey' }, codex: { state: 'apikey' } };
+  store.set({ harnessOf: { c: 'claude' }, chatConfig: {}, accounts: { active: 's1', accounts: [{ id: 's1', mopilot: false }] } });
+  // the same ModelPicker instance, not a fresh one: a real harness switch never remounts the composer
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  assert.equal($('.api-chip')?.textContent, 'Credits');
+  store.set({ harnessOf: { c: 'codex' } });
+  await m.render(createElement(ModelPicker, { threadId: 'c' }));
+  assert.equal($('.api-chip')?.textContent, 'API', "Codex's own account carries no credits here");
+  store.set({ harnessOf: { c: 'claude' } });
+  await m.render(createElement(ModelPicker, { threadId: 'c' }));
+  assert.equal($('.api-chip')?.textContent, 'Credits', 'back on Claude Code, its key setting still bills credits');
+  await m.unmount();
+});
+
 test('a Codex chat in Auto drops the API chip while main holds a ChatGPT login for Auto chats beside the key', async () => {
   f.fx.status = { codex: { state: 'apikey' } };
   store.set({ harnessOf: { x: 'codex' }, chatConfig: { x: { autoRoute: 'global' } }, accounts: { accounts: [], planMain: 's1' } });
@@ -368,4 +416,50 @@ test('the Auto row and button label', () => {
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'g4', modelLabel: 'Gemini 4 Neon', at: 1 }), 'Auto · Gemini 4 Neon');
   assert.equal(autoButtonLabel({ mode: 'harness', model: 'old', at: 1 }, [{ id: 'old', label: 'Old' } as any]), 'Auto · Old');
   void fx;
+});
+
+test('the newest valid saved turn route counts only on the harness it ran on', () => {
+  assert.equal(latestSavedDecision(undefined, 'claude'), null);
+  assert.equal(latestSavedDecision({}, 'claude'), null);
+  const older = { mode: 'harness', model: 'a', modelLabel: 'Old', at: 1, harness: 'claude' } as any;
+  const newer = { mode: 'harness', model: 'b', modelLabel: 'Haiku 5.5', effort: 'medium', at: 5, harness: 'claude' } as any;
+  assert.equal(latestSavedDecision({ t1: older, t2: newer }, 'claude'), newer);
+  assert.equal(latestSavedDecision({ t2: newer, t1: older }, 'claude'), newer);
+  assert.equal(autoButtonLabel(latestSavedDecision({ t1: older, t2: newer }, 'claude')), 'Auto · Haiku 5.5');
+  const fallback = { mode: 'harness', fallback: true, at: 9, harness: 'claude' } as any;
+  assert.equal(autoButtonLabel(latestSavedDecision({ t1: newer, t2: fallback }, 'claude')), 'Auto');
+  // the user switched harness since: the newest route names no model here, not an older one or another harness's
+  const codex = { mode: 'global', model: 'gpt', at: 7, harness: 'codex' } as any;
+  assert.equal(latestSavedDecision({ t1: newer, t2: codex }, 'claude'), null);
+  assert.equal(latestSavedDecision({ t1: newer, t2: codex }, 'codex'), codex);
+  // entries turnAutoRouteOf would refuse are skipped, as is one with no usable time
+  const junk = {
+    a: null,
+    b: { ...newer, at: 20, harness: 3 },
+    c: { ...newer, at: 21, mode: 'off' },
+    d: { ...newer, at: Number.NaN },
+    e: { ...newer, at: '30' },
+  } as any;
+  assert.equal(latestSavedDecision({ ...junk, t1: older }, 'claude'), older);
+});
+
+test('a reopened chat with no live decision names the saved route, and a live decision wins', async () => {
+  const saved = { mode: 'harness', model: 'saved-only', modelLabel: 'Saved', effort: 'medium', at: 5, harness: 'codex' };
+  store.set({
+    harnessOf: { c: 'codex' },
+    chatConfig: { c: { autoRoute: 'harness' } },
+    sessions: { c: { ...EMPTY_SESSION } },
+    chatAutoRoutes: { c: { t1: saved } },
+  });
+  const m = await mount(createElement(ModelPicker, { threadId: 'c' }));
+  assert.equal(label(), 'Auto · Saved');
+  assert.equal(effortShown(), 'Medium');
+  store.set({ sessions: { c: { ...EMPTY_SESSION, autoRoute: { mode: 'harness', model: 'new', effort: 'high', at: 9 } } } });
+  await flush();
+  assert.equal(label(), 'Auto · New');
+  store.set({ sessions: { c: { ...EMPTY_SESSION } }, chatAutoRoutes: { c: { t1: { ...saved, harness: 'claude' } } } });
+  await flush();
+  assert.equal(label(), 'Auto', 'a route that ran on another harness names no model here');
+  await m.unmount();
+  store.set({ chatAutoRoutes: {} });
 });

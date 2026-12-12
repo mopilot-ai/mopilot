@@ -1,7 +1,7 @@
 // Reopening a long chat finds its older rows in the sealed page cache (#5379): they are placed above the first snapshot when its first row is one of them, with no request, without remounting the rows the reader sees; and they are only a first paint (a stale copy is not placed and is replaced, a deleted chat's copy goes, a Mac that is away is not asked).
-import { afterEach, test } from 'node:test';
+import { afterEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot } from './support/phone/component-kit';
+import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 import { at, id, KEY, macWith, memory, mount, mounted, rig, rows, row, shown, wait } from './support/phone/pages-kit';
 // the paths are variables, so the root typecheck does not take the whole phone app in with this file
 const earlierPath = '../mobile/src/remote/useEarlier';
@@ -165,15 +165,22 @@ test('a key that does not answer, or no pages cache at all, opens the chat as it
 
 test('the rows are also saved a while after the chat settles, not only when it is left, and a change before then waits again', async () => {
   const saveDelay = backfill.save;
-  backfill.save = 40;
+  backfill.save = 400;
+  // the delay runs on the mocked clock: only the ticks move it, so a slow mount cannot reach it (setImmediate, which the mount flushes with, is not mocked)
+  mock.timers.enable({ apis: ['setTimeout'] });
   try {
     const { rowCache, saved } = memory();
     const { runtime } = rig(300);
     await mount(runtime, rowCache);
     assert.equal(saved(), undefined, 'not at once');
-    await wait(120);
+    await act(async () => mock.timers.tick(399));
+    await flush();
+    assert.equal(saved(), undefined, 'not just before the delay');
+    await act(async () => mock.timers.tick(1));
+    await flush();
     assert.ok(saved(), 'saved while the chat is still open');
   } finally {
+    mock.timers.reset();
     backfill.save = saveDelay;
   }
 });

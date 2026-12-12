@@ -7,6 +7,7 @@ const { harnessPhase, phaseLabelOf, harnessAccountView, servingRow, standInRow, 
   '../src/harness/accountView.ts'
 );
 const { MOPILOT_PLAN } = await import('../src/harness/accounts.ts');
+const { resetDate } = await import('../src/harness/usageWindows.ts');
 
 const win = (label: string, usedPercent: number) => ({ label, usedPercent, resetsAt: null });
 const acct = (p: any = {}) => ({
@@ -38,6 +39,27 @@ test('a harness phase from its status: idle is "not started", never "checking"',
   assert.deepEqual(phaseLabelOf({ state: 'detecting', idle: true }), { text: 'Starts on first use', tone: '' });
   assert.deepEqual(phaseLabelOf({ state: 'signin' }), { text: 'Signed out', tone: 'warn' });
   assert.deepEqual(phaseLabelOf({ state: 'missing' }), { text: 'Not installed', tone: 'err' });
+});
+
+test("a menu row's meter: the figure's window with its reset date, the limit's reset, none without a figure", () => {
+  const now = Date.now() / 1000;
+  const rowOf = (p: any) => harnessAccountView(ready, viewOf([acct(p)])).active!;
+  const reset = now + 3 * 86400;
+  const weekly = { label: 'Weekly', usedPercent: 80, resetsAt: reset };
+  // the figure's own window (the tightest), with the same percent the figure says
+  assert.deepEqual(rowOf({ left: 20, usage: { windows: [win('5h', 10), weekly], source: 'polled', at: null } }).meter, {
+    left: 20,
+    reset: resetDate(weekly),
+  });
+  // a figure with no window to date it
+  assert.deepEqual(rowOf({ left: 70, usage: { windows: [], source: 'polled', at: null } }).meter, { left: 70, reset: null });
+  // a reached limit: empty, until the limit's reset
+  const lifts = now + 7200;
+  assert.deepEqual(rowOf({ left: 0, limited: { resetsAt: lifts } }).meter, { left: 0, reset: resetDate({ resetsAt: lifts }) });
+  // nothing known left, a lapsed login, a key billed per use: no meter
+  assert.equal(rowOf({ left: null }).meter, null);
+  assert.equal(rowOf({ status: 'expired' }).meter, null);
+  assert.equal(rowOf({ kind: 'apiKey', plan: 'API key', left: null, usage: { windows: [], source: 'none', at: null } }).meter, null);
 });
 
 test('each account state reads one way: status, short form, meters and the main action', () => {

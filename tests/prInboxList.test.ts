@@ -10,6 +10,7 @@ import {
   prs,
   listed,
   listedReads,
+  listedVersions,
   monitors,
   lastAnswers,
   ComposerPills,
@@ -48,6 +49,17 @@ test('a chat with no session lists its own PRs, older merges included', async ()
   assert.equal(text(count(v)), '1 merged PR · 1 open PR');
   await click(count(v)!);
   assert.equal(session(tray()!, 'PR 1'), '#1·this chat');
+  await v.unmount();
+});
+
+test("a chat's PR list reads by its turn structure, not its updatedAt", async () => {
+  reset();
+  threads('top');
+  store.setState({ runtime: { top: { loaded: true, turns: [{ id: 't1', status: 'inProgress' }] } } });
+  await show({});
+  const v = await render(h(Inbox, { threadId: 'top' }));
+  await settle();
+  assert.ok(listedVersions.includes(JSON.stringify(['t1', null, 'top'])));
   await v.unmount();
 });
 

@@ -1,15 +1,68 @@
 # Computer use on Windows and Linux
 
-MoPilot's computer use runs on macOS, and on Windows behind a switch that ships off: main talks to the macOS helper (`native/helper`) over a private socket, or to the Windows helper (`native/windows-helper`) over a named pipe, with the same newline-delimited JSON-RPC 2.0 (`electron/capabilities/computer.cjs`, the launch in `computerLaunch.cjs`). One module decides which systems have a helper, `electron/capabilities/computerPlatforms.cjs`, and every surface reads it: capability health (Settings, the welcome page, what works), the helper's start, and the briefs that need computer use (`electron/app/orchestration.cjs` `harnessLacks`).
+MoPilot's computer use runs on macOS, and on Windows and (observe only) Linux behind switches that ship off: main talks to the macOS helper (`native/helper`) or the Linux helper (`native/linux-helper`) over a private socket, or to the Windows helper (`native/windows-helper`) over a named pipe, with the same newline-delimited JSON-RPC 2.0 (`electron/capabilities/computer.cjs`, the launch in `computerLaunch.cjs`). One module decides which systems have a helper, `electron/capabilities/computerPlatforms.cjs`, and every surface reads it: capability health (Settings, the welcome page, what works), the helper's start, and the briefs that need computer use (`electron/app/orchestration.cjs` `harnessLacks`).
 
 | System | State | Reason code | What it says |
 |---|---|---|---|
 | macOS | supported | — | the helper's own states (permissions, missing, starting) |
 | Windows, switch off (the default) | unavailable | `computer.windows` | "Computer use on Windows is in preview and turned off." (#5881 said "isn’t built for Windows yet" until the helper existed) |
 | Windows, switch on | supported | — | the Windows helper's states (missing, starting); it has no permissions to grant |
-| Linux and the rest | unavailable | `computer.platform` | "Computer use isn’t available on this system." (health: "unavailable on Linux") |
+| Linux, switch off (the default), and the rest | unavailable | `computer.platform` | "Computer use isn’t available on this system." (health: "unavailable on Linux") |
+| Linux, switch on | supported, with limits | — | the Linux helper's states (missing, couldn't start); only the app and window list tools are shown |
 
 The tools are hidden where it is unavailable, and a brief that needs computer use is not given to a harness there (`harnessLacks` reads the system only, so this holds even while a fake helper is connected). A helper that is already listening (`connectTo`, the e2e tests' fake helper) is still used by the tools on any system and judged on what it reports: that is the seam a Windows helper plugs into. A Host's own desktop (docs/host.md, "The Host's own desktop") keeps its own macOS gate in `host/src/helperClient.mjs`, and a Host without its helper reports `desktop: false`, so the app offers nothing there.
+
+## The Linux helper (observe only)
+
+`native/linux-helper` is a Node helper speaking the same protocol. It runs only while
+`shared.computerUse.linuxHelper` (a `toggle` flag, off) and `shared.computerUse.enabled` are both on; in an unpackaged
+build, `MOPILOT_FLAGS=shared.computerUse.linuxHelper=1`. **It is not packaged**: only a checkout has it, so the vendored runtime has no entry in the shipped notices; packaging it needs one (`scripts/third-party/`). It reads the
+desktop through Orca's AT-SPI runtime, vendored byte for byte in `native/linux-helper/vendor/orca` (MIT,
+`ORCA_FILES.md`, `tests/linuxHelperVendor.invariant.test.ts`), one `/usr/bin/python3` process per read, which needs
+PyGObject, the AT-SPI introspection data and a running accessibility bus (`hello` fails with the runtime's reason
+without them).
+
+**Observe only.** Linux has no Esc or take-over guard here, so nothing may act. The helper serves `hello`, `ping`,
+`shutdown`, `deny.set`, `permissions.*` (there are none to grant), `apps.list`, `apps.resolve`, `app.windows` and
+`ax.snapshot` (which needs a pid). `control.state`, `control.release` and `turn.revoke` only report that nothing is
+held. Every other method, so every input, clipboard, control-taking, launch and script method, answers `unsupported`
+(code 15). The runtime is only ever asked for `handshake`, `list_apps`, `list_windows` and `get_app_state`, never to
+restore (focus) a window or take a screenshot.
+
+**Tools.** The runtime cannot say which app is in front, what displays there are or where the pointer is, so neither
+the `computer_*` tools nor the screen-level `desktop_*` tools can work. Offered: `desktop_request_access` (view tier,
+running apps only), `desktop_list_granted_applications`, `desktop_app_list_windows` and `desktop_app_release`. The
+rest are hidden and refused with the reason, and a brief that needs computer use is not given to a harness. No tool
+reaches `ax.snapshot` yet. What cannot be told (frontmost, main or minimized window) is `null`.
+
+**Screenshots are off** (`screenshot`, `app.screenshot`, `app.zoom`): a window's capture is a region of the screen, and
+without a trustworthy stacking order the helper cannot prove no denied window is in it.
+
+**The floor.** An app is identified from `/proc/<pid>`: its executable, or for an interpreter the script or module it
+runs (every argument is checked too), plus its accessible name. Never shown: MoPilot (main's and the helper's process trees, and anything named
+MoPilot), password managers, password and authentication prompts (polkit agents, sudo front ends, pinentry, keyrings and secret services, askpass, network, Bluetooth, disk and online-account sign-ins), the
+desktop shells that draw such prompts and lock screens (GNOME Shell, Cinnamon), system settings, screen lockers,
+greeters and desktop portals, and main's own deny ids. Fail closed: another user's process, a sandbox proxy (Flatpak) or wrapper, `wine` and
+emulators, inline interpreter code, and runtimes whose arguments do not name the app (Java, Mono, .NET, a shared
+Electron and others) are not shown at all. The rules go by name, so a prompt or manager they do not name can still be
+listed. The runtime's own
+password-manager check also refuses an app with such a window title, nothing that names or hides a secret carries a value, a secure field (a password box or secret input) also loses everything below it; selected
+text is never forwarded. To list apps the runtime does read every app's name and top-level windows, denied ones
+included; nothing of a denied app leaves the helper.
+
+**Launch and transport.** Main runs `bridge.mjs --launch <config>` with its own binary as Node. The config and the
+socket sit in main's private folder; the helper refuses a config or folder open to others, deletes the config once
+read, makes the socket `0600`, requires `hello` with the token first and serves one connection at a time. Node gives no
+peer credentials on a unix socket, so unlike the macOS and Windows helpers it **cannot check that the connecting
+process is main**; main does check that the `hello` pid is the process it spawned. The helper exits when main exits or
+disconnects, or after 30 seconds without a connection. One request's
+reads take at most 25 s in all, under main's 30 s call timeout, and errors never carry the runtime's output or a
+traceback. Running the script with main's binary needs Electron's `RunAsNode` fuse: a packaged build with that fuse
+off could not start the helper, which packaging has to settle. It keeps no turn gate (it holds nothing and main refuses a
+stopped call itself) and carries no build stamp. On Wayland, window positions are not claimed.
+
+**Not verified.** Its tests use a fake `/proc` and a stand-in runtime. It has not run on any real Linux desktop, X11
+or Wayland, and no CI lane runs the vendored Python tests.
 
 ## Shortcuts refused by default
 
@@ -63,7 +116,8 @@ the real keyboard, so they run on CI's Windows runner and never on a person's co
   (ApplicationFrameHost) counts as the app it hosts. An Explorer window showing the Control Panel is
   `microsoft.windows.controlpanel`; if the shell cannot answer, the window counts as Control Panel, so the floor fails
   closed. `shared/computerWindowsApps.json` holds the deny floor and the tiers. The helper embeds it, and main's
-  `desktopPolicy.cjs` reads the same file for `tierOf`.
+  `desktopPolicy.cjs` reads the same file for `tierOf`. An app that is not running is found in the Start menu, on the
+  PATH or in the registry's App Paths (`winword`), and `apps.open` checks the floor against the exe that would open.
 - **The floor.** The helper never sends input to, reads or shows any of these: MoPilot (its pids, `mopilot.exe`,
   `ai.mopilot.code*`), User Account Control (`consent.exe`), credential prompts (`credentialuibroker.exe`), Credential
   Manager and the Control Panel, Windows Settings, the sign-in and lock screens, Windows Security, Microsoft sign-in
@@ -89,8 +143,11 @@ the real keyboard, so they run on CI's Windows runner and never on a person's co
   changes between a screenshot and a press, handles don't), then child indexes. Control types map onto AX roles, a
   password box is `AXTextField` with subrole `AXSecureTextField`, and `element_changed` compares role, title and
   description as on macOS. `ax.press` uses Invoke, Toggle, SelectionItem or ExpandCollapse, and `text.insert`
-  replaces the selection through the Value and Text patterns.
-- **Keys and the clipboard.** `cmd` means Ctrl, so main's `cmd+v` pastes. `win` is the Windows key. The helper refuses
+  replaces the selection through the Value and Text patterns, leaving the caret after it. It writes only into Edit and
+  Document controls outside Chromium; anything else answers `rejected` or `not_settable`, and main types instead. A write whose caret could not be placed
+  answers `caret: false`, and main reports it as unverified.
+- **Keys and the clipboard.** `cmd` means Ctrl, so main's `cmd+v` pastes. `win` is the Windows key. Shifted
+  punctuation (`?`, `!`) presses the US layout's key with Shift. The helper refuses
   combinations Windows itself takes: Windows-key shortcuts, alt+tab, alt+f4, ctrl+alt+del, ctrl+shift+esc and
   ctrl+esc. Text is typed as Unicode, whatever the keyboard layout. `pasteboard.save` keeps every clipboard format
   that is a memory block; bitmaps and metafiles come back through their memory-block twins.

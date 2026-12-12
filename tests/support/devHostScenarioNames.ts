@@ -11,6 +11,7 @@ export const SCENARIO_NAMES = [
   'overflow',
   'long-history',
   'links',
+  'usage-limit',
   'answered-elsewhere',
   'child-ask',
   'projects',

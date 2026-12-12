@@ -26,6 +26,7 @@ export const realPaths = [
   'src/components/composer/machineSlashItems.ts',
   'src/harness/composerGoalMessage.ts',
   'src/lib/composerSkills.ts',
+  'src/lib/mentionFiles.ts',
   'src/lib/composerSendKeys.ts',
   'src/lib/focus.ts',
   'src/lib/platform.ts',

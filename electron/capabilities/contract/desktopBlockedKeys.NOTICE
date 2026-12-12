@@ -2,6 +2,9 @@ electron/capabilities/contract/desktopBlockedKeys.cjs: the blocked-key table is 
 src/main/computer/action-contracts/computer-blocked-key-combos.ts) under the license below. That file states its design is ported from
 vercel-labs/agent-desktop (Apache-2.0).
 
+electron/capabilities/contract/desktopPasteText.cjs: the paste size limit and its check are ported from the same commit
+(src/main/computer/action-contracts/computer-clipboard-paste-validation.ts and src/shared/clipboard/clipboard-text.ts) under the same license.
+
 MIT License
 
 Copyright (c) 2026 Lovecast Inc.

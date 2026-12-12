@@ -109,7 +109,7 @@ async function findIssue(repo, number, withText) {
   const out = { ok: /** @type {const} */ (true), kind: /** @type {const} */ ('issue'), number, title, url, state };
   if (!withText) return out;
   const intro = `This chat starts from Azure DevOps work item #${number} in ${repo.org}/${repo.project} (${url}), ${fields['System.State'].toLowerCase()}.`;
-  return { ...out, context: quotedTask({ intro, where: 'Azure DevOps', title, body: fields['System.Description'] ?? '' }) };
+  return { ...out, context: quotedTask({ link: url, intro, where: 'Azure DevOps', title, body: fields['System.Description'] ?? '' }) };
 }
 
 /** A found pull request as the GitHub provider answers it: without the fork's clone link. */

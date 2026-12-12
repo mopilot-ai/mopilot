@@ -61,6 +61,12 @@ Gmail and Calendar, read only. Sign-in finishes on the home: the home makes a on
 
 Causes the connector reports: `revoked`, `testing_expired` (Google ends Testing-mode sign-ins about weekly), `scope_missing`, `client_rejected`. Each shows "Gmail needs you to sign in again" with Reconnect; notes are kept. Disconnect revokes at Google and erases tokens and cursors on the home. Change detection uses cursors (a per-thread version for Gmail, an etag plus date for Calendar); a cursor that is too old resyncs and shows progress, not an error.
 
+## Routines and the scheduler
+
+**Landed** (`electron/momo/routines.cjs`, `routineStore.cjs`, the app's one scheduler, `schedulerTasks.cjs`). A routine runs in a fresh, isolated, unattended chat on MoMo's one brain on its schedule; a finished run tells MoMo's main chat one paragraph (`routineRuns.cjs`). This is the Mac app's own, ahead of the Host's `host/src/momoRuns.mjs`, which runs the same `MomoRoutines` with no sources check (below).
+
+Before a run starts (scheduled or the user's Run now), the routine's declared sources (the local sources hub's `SOURCE_IDS`: calendar, reminders, files) are checked ready, behind the `momo.routinePreflight` flag read live on every run (#6243). All of them unready: a scheduled run starts no chat, makes no model call and records no run; it is paused with a `blocked` mark on the routine, and MoMo's main chat is told once per mark (`<sources> aren't connected, so this routine is paused…`) — told again only if that telling itself failed, or the missing sources change; a manual Run now refuses outright instead, with nothing posted. Some of them ready: the run goes ahead, but its prompt and the sources hub's scope agree on naming only the ready ones, and say the rest are out of bounds. Once every declared source is ready again, the next due time runs normally and the mark clears by itself — no replay of what was missed. Readiness is only ever checked at a due time, never continuously: a source fixed and then broken again before the next due time was never seen ready by any check, so the existing mark (and its `toldAt`) survives untouched and is not retold. The flag off (its default until rolled out) leaves every run exactly as before this check existed.
+
 ## Notice pipeline and limits
 
 **Core landed** (`shared/momoNotice/`: sender check, limits, brief builder, nothing wired to a Host). **Not landed:** scheduling, the day claim, push delivery and the fixed lock-screen text (#4835, #4843). The 50-mail brief note is the core's.
@@ -72,6 +78,14 @@ Change detection (no model) feeds narrow pre-checks that may only say quiet, the
 - Sender check: before a tell-now about money or credentials, Gmail's own `Authentication-Results` from `mx.google.com` must report `dmarc=pass` for the From domain; otherwise the card says it may not be from the sender and offers no reply draft.
 - Brief: one per day claimed atomically on the local day key; runs only if on, outside quiet hours, the user was active in the last 7 days, and there is something to say. A quiet day sends nothing. It lists what it could not check and says when more than 50 mails matched. After a sleep or restart the home posts one catch-up card instead of per-item pushes.
 - Push: kinds reply, question, approval, brief, catch-up on the existing needs-you wire kind; the lock-screen text is the fixed "MoMo needs you" unless previews are on; answering on one device clears the others.
+
+## Routine results
+
+A MoMo routine's result, or why it didn't finish, reaches the main chat as a note behind the `momo.routineCards` flag (default off, #6243): the mechanism its nudges already use (`electron/momo/routineCardNote.cjs`, `electron/app/momoNudges.cjs`). It shows as MoMo's, starts no model turn, and grows the transcript by one note instead of a reply; the model still sees its routines' recent results in its turn context (`shared/momoContext.mjs`), so it can answer "what did my briefing say?" Off, a run's result is still sent as a message that starts a turn, as before this flag; a Host's own reporter (`host/src/momoRuns.mjs`) always takes that path.
+
+The note carries a real `turnId` (`electron/session/goalOutcomeNotes.cjs` `lastTurnOf`, exposed on `live` by `app/sessions.cjs`) whenever the main chat has had any turn, so opening it never forces a whole-history read the way a turn-id-less note would (`shared/chatNotes.mjs` `notesNeedWholeHistory`); its own text and what reaches the model are both clipped (`NOTE_TEXT_MAX`, `CONTEXT_NOTE_MAX` and a `CONTEXT_TOTAL_MAX` budget across the recent results). The card opens the run's own chat when it had one (`chatId`, archived, not deleted, right after); Open Sources shows only when `reason` is `'blocked'` (its declared sources weren't connected), never for any other reason a run didn't finish. The note also marks the chat as needing the user and pushes, by their notification setting, the same way a nudge does (`notices.needsYou`).
+
+Not yet gated by client capability: an older paired phone that cannot render a `role: 'note'` routine card today has no advertised-capability fallback to the older message card — this needs a wire-protocol addition (the phone has no existing channel to tell this Mac which note kinds it can render) and is tracked as follow-up work under #6243, not part of this flag's own PR.
 
 ## Notes
 

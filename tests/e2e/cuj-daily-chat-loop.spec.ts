@@ -196,6 +196,7 @@ test('daily-chat-loop on Codex: image attached, a follow-up queued and sent with
   expect(harness.codexLog().filter((e) => e.method === 'turn/start' && steered(e))).toHaveLength(0);
 
   // edit the last message: the chat goes back to before it, the text returns to the composer, and a new send replaces it
+  page.on('dialog', (d) => d.accept());
   await send(page, 'update the docs');
   await expect(transcript(page).getByText('fake-codex: update the docs', { exact: true })).toBeVisible();
   const last = transcript(page).getByText('update the docs', { exact: true });
@@ -256,7 +257,6 @@ test('daily-chat-loop on Claude Code: image attached, a follow-up queued and tak
   expect(claudeUsers(harness).map(textOf)).not.toContain('also check the docs');
 
   // edit the last message: files and conversation go back to its checkpoint
-  page.on('dialog', (d) => d.accept());
   await send(page, 'update the docs');
   await expect(transcript(page).getByText('fake-claude: update the docs', { exact: true })).toBeVisible();
   const last = transcript(page).getByText('update the docs', { exact: true });
@@ -264,6 +264,7 @@ test('daily-chat-loop on Claude Code: image attached, a follow-up queued and tak
   const edit = transcript(page).getByRole('button', { name: 'Edit message' }).last();
   await expect(edit).toBeEnabled();
   await edit.click();
+  await page.getByRole('dialog', { name: 'Rewind to this message?' }).getByRole('button', { name: 'Restore files' }).click();
   await expect(composer(page)).toHaveText('update the docs');
   await expect(transcript(page).getByText('fake-claude: update the docs', { exact: true })).toHaveCount(0);
   expect(harness.claudeLog().filter((e: any) => e.kind === 'rewind')).not.toHaveLength(0);

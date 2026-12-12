@@ -475,7 +475,7 @@ test("the @ menu puts the chat's browser tabs first; picking one by key or mouse
     const rows = () => [...m.host.querySelectorAll('.menu-item')];
     assert.deepEqual(
       rows().map((r) => r.textContent),
-      ['Chat one', 'a.tssrc/a.ts'],
+      ['Chat one', 'a.tssrc'],
     );
     await act(async () => {
       rows()[1].dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true }) as any);

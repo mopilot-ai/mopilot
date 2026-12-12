@@ -19,6 +19,7 @@ import { ConnectionLogView } from './ConnectionLogView';
 import { MachineView, type MachineViewModel } from './MachineView';
 import { checksReport, machineNotice, runChecks, toLineMachine, type Check, type Diagnosis, type SupportInput } from './supportModel';
 import { TroubleshootView } from './Troubleshoot';
+import { useMachineUpdate } from '../../remote/machineUpdate';
 
 /** The machine page for one Host, as MachineView draws it; the direct-access hooks are the old page's. */
 export function MachineScreen({
@@ -47,6 +48,15 @@ export function MachineScreen({
   useEffect(() => {
     if (enrolled) void latest.current?.refresh(machine.id);
   }, [enrolled, machine.id]);
+  useLanguage();
+  const update = useMachineUpdate(runtime, machine, {
+    outOfDate: t('machine.outOfDate'),
+    update: t('machine.update'),
+    updating: (percent) => (percent === undefined ? t('machine.updating') : t('machine.updatingPercent', { percent })),
+    waits: t('machine.updateWaits'),
+    failed: t('machine.updateFailed'),
+    tryAgain: t('machine.tryAgain'),
+  });
   const presence = (mac.pairId && runtime?.snapshot?.().presence[mac.pairId]?.state) || null;
   const vm: MachineViewModel = {
     name: machine.name,
@@ -64,6 +74,7 @@ export function MachineScreen({
       presence,
     ),
     waiting: machine.waiting ?? 0,
+    update,
     newChat: newChat && machine.agents.some((a) => a.state === 'ready') ? newChat : null,
     agents: machine.agents.map((a) => ({
       id: a.id,

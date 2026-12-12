@@ -1,6 +1,6 @@
 // The phone's moving parts: rows that fade in and make room, a chevron that turns, and Claude's thinking dots.
 import { Icon } from './Icon';
-import type { ReactNode } from 'react';
+import type { ComponentRef, ReactNode, RefCallback } from 'react';
 import { View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LayoutAnimationConfig, LinearTransition } from 'react-native-reanimated';
 import { dur, ease } from '../motion';
@@ -25,7 +25,9 @@ export function Enter({
   leave = true,
   rise = false,
   hold = false,
+  glide = true,
   onLayout,
+  nativeRef,
   style,
 }: {
   children: ReactNode;
@@ -34,7 +36,10 @@ export function Enter({
   rise?: boolean;
   /** True for a render in which earlier messages joined above the row: its place changes by what joined, and it must jump there with the list's offset, not glide (a glide carries the reader's text away, #4696, #4734). */
   hold?: boolean;
+  /** False for a row away from the end of the list: the rows around it do not glide when it changes, they jump (a layout animation on every row of a long list costs a native layout pass per row). */
+  glide?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
+  nativeRef?: RefCallback<ComponentRef<typeof View>>;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
@@ -42,8 +47,10 @@ export function Enter({
       style={style}
       entering={fade ? (rise ? rising : entering) : undefined}
       exiting={leave ? leaving : undefined}
-      layout={hold ? undefined : layout}
+      layout={hold || !glide ? undefined : layout}
       onLayout={onLayout}
+      ref={nativeRef}
+      collapsable={nativeRef ? false : undefined}
     >
       {children}
     </Animated.View>

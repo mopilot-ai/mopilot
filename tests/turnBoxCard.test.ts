@@ -43,7 +43,7 @@ test('the task card and the wrap-up are MoPilot turn box cards across the full c
       assert.equal(s.padding, '16px', `${card} padding`);
       assert.equal(s.borderRadius, '12px', `${card} corners`);
       assert.match(s.borderTopWidth, /^(0px|0)$/, `${card} draws its edge as a ring, not a border`);
-      assert.equal(s.boxShadow, 'inset 0 0 0 1px rgba(238, 241, 246, 0.1)', `${card} ring`);
+      assert.equal(s.boxShadow, 'inset 0 0 0 1px rgba(240, 239, 236, 0.1)', `${card} ring`);
     }
     assert.equal(f.style$('.turn-box.with-tasks').marginTop, '15px', 'the turn gap above the task list');
     assert.equal(f.style$('.turn-box:not(.with-tasks)').marginBlock, '4px 12px', 'a recap alone follows the turn margin');

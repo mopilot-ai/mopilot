@@ -30,7 +30,9 @@ async function idle(page: Page, chat: string, timeout = 10_000) {
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
 }
 
-test.use({ harnesses: 'both', acp: { opencode: { loadSession: true }, kimi: {} } });
+// the fake opencode and Kimi declare no modes: with chat.switchKeepsAccess an Ask chat may not move to them unasked
+// (#6336 A1, switch-keeps-access.spec.ts); this walk covers the switch as it ships, flag off
+test.use({ harnesses: 'both', env: { MOPILOT_FLAGS: 'chat.switchKeepsAccess=0' }, acp: { opencode: { loadSession: true }, kimi: {} } });
 
 test('Codex → OpenCode → Kimi → OpenCode → Claude → Codex keeps one chat and restores every segment after restart', async ({
   harness,

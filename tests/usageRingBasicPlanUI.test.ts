@@ -99,7 +99,8 @@ const basic = (windows: UsageWindow[], extra: Record<string, unknown> = {}) => (
 test("a basic harness's plan draws the same ring and row as a login's, and Refresh reads it", async (t) => {
   const native = useFakeNative(t, basicBridge);
   reset([]);
-  store.set({ basicUsage: { readable: ['kimi'], partial: [], usage: { kimi: basic([limit('5h', 40)], { plan: 'Kimi Pro' }) } } });
+  const local = { kimi: { days: 30, tokens: 500, costUsd: null, at: Date.now() } };
+  store.set({ basicUsage: { readable: ['kimi'], partial: [], usage: { kimi: basic([limit('5h', 40)], { plan: 'Kimi Pro' }) }, local } });
   // a draft: the plan alone draws the ring
   const r = await render(usageRing('acp:kimi', null));
   const ring = one(r.host, '.context-ring');
@@ -107,7 +108,10 @@ test("a basic harness's plan draws the same ring and row as a login's, and Refre
   await act(() => ring.click());
   await settle(act);
   assert.equal(one(panel(), '.ctx-limits .ctx-title').textContent, 'Kimi Code usage limits');
-  assert.equal(one(panel(), '.ctx-limits .ctx-sub').textContent, 'Kimi Pro');
+  assert.deepEqual(
+    [...panel().querySelectorAll('.ctx-limits > .ctx-sub')].map((e) => e.textContent),
+    ['Kimi Pro', 'Last 30 days · 500 tokens'],
+  );
   assert.equal(one(panel(), '.usage-limit-value').textContent, '40% used');
   assert.equal(panel().querySelector('[role="status"]'), null);
   native.calls.length = 0;

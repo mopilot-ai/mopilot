@@ -52,6 +52,31 @@ export function permissionOf(permissionModes, id) {
  */
 export const isAgentMode = (agentModes, id) => Array.isArray(agentModes) && agentModes.includes(id);
 
+/** The permission row each anchor stands for; main and the renderer share this so a mode's risk reads the same everywhere (#6336 A1). */
+export const ROW_OF_ANCHOR = { readOnly: 'read-only', ask: 'default', auto: 'auto-review', full: 'full-access' };
+
+/**
+ * The row a mode truly stands for, by its quirks' anchors (an unlisted mode counts as 'ask', same as main's own anchor
+ * lookup) — even one of the agent's own modes, whose real risk is still worth naming though it is no selectable row.
+ * @param {Record<string, string> | null | undefined} anchors
+ * @param {string} id
+ */
+export const rowOfMode = (anchors, id) => ROW_OF_ANCHOR[anchors && Object.hasOwn(anchors, id) ? anchors[id] : 'ask'];
+
+/**
+ * The target's modes that a switch may set as the chat's row: not one of the agent's own, and anchored by its quirks —
+ * an unanchored mode's restriction isn't known, so it carries no access (electron/session/switchPermission.cjs:targetModes,
+ * src/session/switchAccess.ts share this so they can't derive different rows for the same harness).
+ * @param {{ id: string }[]} options
+ * @param {Record<string, string> | null | undefined} anchors
+ * @param {readonly string[] | null | undefined} agentModes
+ */
+export function anchoredRows(options, anchors, agentModes) {
+  return options
+    .filter((m) => !isAgentMode(agentModes, m.id) && Object.hasOwn(anchors ?? {}, m.id))
+    .map((m) => ({ id: m.id, permission: rowOfMode(anchors, m.id) }));
+}
+
 /**
  * Whether the session declares a mode that isn't one of the agent's own: what makes permissions usable on a basic
  * harness.
@@ -69,18 +94,44 @@ export function acpCurrentMode(acp) {
 }
 
 /**
- * Whether the session is in the agent's plan mode (its mode is "plan": agy's and opencode's), so a turn sent now ends in a plan.
- * @param {{ modes?: any, configOptions?: any } | null | undefined} acp
+ * Whether the basic harness is in the mode, or has the config value, its quirks mark as plan.
+ * @param {{ modes?: any, configOptions?: any, plan?: { mode?: string, configOption?: string, value?: unknown } | null } | null | undefined} acp
+ * @param {{ mode?: string, configOption?: string, value?: unknown } | null | undefined} [marker]
  */
-export const acpInPlanMode = (acp) => /^plan$/i.test(acpModeControl(acp)?.current ?? '');
+export function acpPlanOn(acp, marker = acp?.plan) {
+  if (!marker || !acp) return false;
+  if (typeof marker.mode === 'string') return acp.modes?.currentModeId === marker.mode;
+  if (typeof marker.configOption === 'string')
+    return (
+      (Array.isArray(acp.configOptions) ? acp.configOptions : []).find((o) => o?.id === marker.configOption)?.currentValue === marker.value
+    );
+  return false;
+}
 
 /**
- * How a plan mode session leaves plan mode: the mode that asks before it acts (the quirks' `ask` anchor), through the
- * call its mode takes. Null when the session is not planning or declares no such mode.
- * @param {{ modes?: any, configOptions?: any, anchors?: Record<string, string> | null } | null | undefined} acp
+ * Whether the session is in the agent's plan mode (its quirks' plan marker, or a mode called "plan"), so a turn sent now ends in a plan.
+ * @param {{ modes?: any, configOptions?: any, plan?: { mode?: string, configOption?: string, value?: unknown } | null } | null | undefined} acp
+ */
+export const acpInPlanMode = (acp) => acpPlanOn(acp) || /^plan$/i.test(acpModeControl(acp)?.current ?? '');
+
+/**
+ * How a plan mode session leaves plan mode: the non-plan value of a separate plan config option (codex-acp's collaboration_mode),
+ * or the mode that asks before it acts (the quirks' `ask` anchor), through the call its mode takes. Null when not planning or no exit exists.
+ * @param {{ modes?: any, configOptions?: any, anchors?: Record<string, string> | null, plan?: { mode?: string, configOption?: string, value?: unknown } | null } | null | undefined} acp
  * @returns {{ via: 'mode' | 'config', configId: string | null, modeId: string } | null}
  */
 export function acpPlanExit(acp) {
+  const marker = acp?.plan;
+  if (marker && typeof marker.configOption === 'string') {
+    if (!acpPlanOn(acp, marker)) return null;
+    // active above means the marker's option was found among this session's config options
+    const opt = acp.configOptions.find((o) => o?.id === marker.configOption && o.type === 'select');
+    if (opt && opt.category !== 'mode') {
+      const vals = selectValues(opt).filter((v) => typeof v.value === 'string' && v.value !== marker.value);
+      const next = vals.find((v) => v.value === 'default') ?? vals[0];
+      return next ? { via: 'config', configId: opt.id, modeId: /** @type {string} */ (next.value) } : null;
+    }
+  }
   const control = acpModeControl(acp);
   if (!control || !acpInPlanMode(acp)) return null;
   const anchors = acp?.anchors ?? {};

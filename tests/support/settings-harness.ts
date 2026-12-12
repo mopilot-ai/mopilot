@@ -2,6 +2,7 @@
 // native bridge and heavy child components, and offers small DOM helpers. Call setup() once per
 // test file, before anything imports the units under test.
 import { remoteControlStubs } from './remote-control-stubs.ts';
+import { popoverStubs } from './settings-popover-stubs.ts';
 import { resolvedEnvironment } from './environment.ts';
 import { registerHooks } from 'node:module';
 import { window } from './dom.ts';
@@ -369,6 +370,8 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
   });
   m('components/panels/TerminalPanel.tsx', { TermView: stub('TermView') });
   m('harness/adapters/codex.ts');
+  // Settings → Git's worktree cleanup reads the open chats' folders
+  m('store/openChatFolders.ts', { openChatFolders: async () => [] });
   m('session/updates.ts', { useUpdateState: () => ctl.update });
   m('session/voice.ts', {
     currentDictationEngine: async () => {
@@ -400,28 +403,7 @@ export async function setup(platform: { isMac?: boolean; isWin?: boolean } = {})
     writeEnvironment: record('writeEnvironment', (...a: any[]) => ctl.writeEnv(...a)),
     envPath: (root: string) => `${root}/.codex/environments/environment.toml`,
   });
-  m('components/ui/Popover.tsx', {
-    Popover: ({ open, children }: any) => (open ? h('div', { className: 'popover' }, children) : null),
-    Menu: ({ open, children }: any) => (open ? h('div', { className: 'menu' }, children) : null),
-    MenuItem: ({ children, checked, onSelect, icon, description, right, disabled, title }: any) =>
-      h(
-        'button',
-        { className: 'menu-item', 'aria-checked': checked == null ? undefined : String(!!checked), disabled, title, onClick: onSelect },
-        icon,
-        children,
-        description,
-        right,
-      ),
-    SubMenu: ({ label, description, shortcut, icon, children }: any) =>
-      h('div', { className: 'submenu' }, h('div', { className: 'submenu-label' }, icon, label, description, shortcut), children),
-    MenuSeparator: () => h('hr'),
-    MenuLabel: ({ children }: any) => h('header', null, children),
-    useAnchor: () => {
-      const [open, setOpen] = React.useState(false);
-      return { ref: () => {}, anchor: null, open, setOpen, toggle: () => setOpen((o: boolean) => !o), close: () => setOpen(false) };
-    },
-    Tooltip: ({ children }: any) => children,
-  });
+  m('components/ui/Popover.tsx', popoverStubs(React));
   // a component that imports a store slice gets the store's stand-ins there
   for (const [rel, all] of Object.entries(storeSliceStubs(storeStubs))) m(rel, { ...all, ...mocks[url(rel)] });
   (globalThis as any).confirm = (msg: string) => {

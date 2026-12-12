@@ -34,8 +34,16 @@ const agyUsage = JSON.stringify({
   },
 });
 
+const opencodeStats = JSON.stringify({
+  tokens: { input: 900_000, output: 100_000, reasoning: 0, cache: { read: 200_000, write: 0 } },
+  cost: 3.1,
+});
+const LOCAL = 'Last 30 days · 1.2M tokens · $3.10 reported';
+
 test.use({
   harnesses: 'codex',
+  // the fake opencode says it is 2.x (its statistics are asked only of that), and speaks ACP, not 2.x's own server
+  env: { MOPILOT_FLAGS: 'harness.opencode.native=0' },
   acp: {
     muse: {
       usage: true,
@@ -44,7 +52,7 @@ test.use({
       cli: { '--help': 'Usage: muse\n\nCommands:\n  usage  Show plan usage\n', 'usage --json': museUsage },
     },
     antigravity: { usage: true, cli: { '--version': '1.5.20\n', '-p /usage --output-format json --print-timeout 20s': agyUsage } },
-    opencode: { usage: true },
+    opencode: { usage: true, cli: { '--version': 'opencode v2.4.3\n', 'stats --days 30 --json --standalone': opencodeStats } },
   },
   // a stand-in for the token file whose presence alone lets Antigravity's usage be asked; its content is never read
   seed: {
@@ -115,6 +123,7 @@ test('every harness shows its plan limits the same way, and says when none are a
   await expect(limits.getByRole('group', { name: 'opencode plan limits' })).toContainText(
     'Usage not available · No OpenCode Go plan to meter',
   );
+  await expect(limits.getByRole('group', { name: 'opencode plan limits' })).toContainText(LOCAL);
   await expect(limits.getByRole('group').first()).toHaveAttribute('aria-label', 'Muse plan limits');
   await shot(page, info, '3-side-pane-every-harness');
   // a name with no room is cut with an ellipsis, a gap off its value; the provider's own two fit whole
@@ -159,5 +168,6 @@ test('every harness shows its plan limits the same way, and says when none are a
   const row = popover(page).getByRole('region', { name: 'Usage limits' });
   await expect(row).toContainText('Usage not available · No OpenCode Go plan to meter');
   await expect(row.getByRole('meter')).toHaveCount(0);
+  await expect(row).toContainText(LOCAL);
   await shot(page, info, '5-opencode-not-available');
 });

@@ -2,6 +2,7 @@
   "id": "cursor",
   "label": "Cursor",
   "vendor": "Anysphere",
+  "billedBy": "Anysphere",
   "bins": [
     "cursor-agent",
     "agent"

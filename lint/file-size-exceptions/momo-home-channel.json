@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/remote/service.cjs": {
-      "maxLines": 525,
-      "reason": "The phone channel's one service: it also offers MoMo's home to phones (momo.home.* hidden unless MoMo is allowed and the flag is on, the hello field, and the change event forwarded to every paired phone), which are its own gate and its own event beside the others it already holds (the gate and event helpers are the same ones every method uses, so they stay beside them); the change event is sent only to a phone the Mac lets read the view (the same permission check the read makes). It also permits the `mopilot` command line's client (kind 'cli') only the methods electron/remote/cliMethods.cjs lists, in the same permitted() gate every client goes through, so the command line reuses the phone's operations rather than a second copy of them."
+      "maxLines": 511,
+      "reason": "The phone channel's one service: it also offers MoMo's home to phones (momo.home.* hidden unless MoMo is allowed and the flag is on, the hello field, and the change event forwarded to every paired phone), which are its own gate and its own event beside the others it already holds (the gate and event helpers are the same ones every method uses, so they stay beside them); the change event is sent only to a phone the Mac lets read the view (the same permission check the read makes). It also permits the `mopilot` command line's client (kind 'cli') only the methods electron/remote/cliMethods.cjs lists, in the same permitted() gate every client goes through, so the command line reuses the phone's operations rather than a second copy of them. phoneCardSupport (#6243) is one more small query over this class's own state of every paired client, alongside followers/paired/offered/methodsFor already there."
     }
   }
 }

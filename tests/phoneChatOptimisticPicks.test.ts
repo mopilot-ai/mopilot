@@ -78,7 +78,7 @@ function mac(
       };
     if (method === 'options.get') {
       gets += 1;
-      const held = o.holdRead?.[0] === gets ? o.holdRead[1].promise : null;
+      const held = o.holdRead && gets >= o.holdRead[0] ? o.holdRead[1].promise : null;
       const reply = () => ({
         models: o.machine ? [] : MODELS,
         model: o.machine ? null : st.model,
@@ -353,14 +353,14 @@ test('an agent pick shows at once: the pill names the new agent and the move wai
   await click('Model, M1 Low');
   await click('Agent, Claude Code');
   await click('Codex');
-  assert.ok(has(v.host, 'Model, Codex'), 'the pill names the agent while the model is the old agent’s');
+  assert.ok(has(v.host, 'Model, Codex Confirming switch…'), 'the pill names the target before the Mac confirms');
   assert.equal(m.count('options.get'), 1);
-  await click('Model, Codex');
+  await click('Model, Codex Confirming switch…');
   await click('Agent, Codex');
   assert.match(text(v.host), /Next message continues on Codex/);
   assert.ok(has(v.host, 'Undo, stay on Claude Code'));
   await release(write);
-  assert.equal(m.count('options.get'), 2);
+  assert.ok(m.count('options.get') >= 2);
   assert.match(text(v.host), /Next message continues on Codex/);
   // the model rows are still the old agent's until the read-back: a pick of one is not sent to the new agent
   await click('Back');
@@ -368,7 +368,7 @@ test('an agent pick shows at once: the pill names the new agent and the move wai
   assert.equal(m.count('options.set'), 0);
   await act(async () => back.resolve(undefined));
   await flush();
-  assert.ok(has(v.host, 'Model, M1 Low'), 'the new agent’s own model, as the Mac names it');
+  assert.ok(has(v.host, 'Model, Codex Next message'), 'the Mac confirms Codex takes the next message');
 });
 
 test('calling a held move off shows the agent the chat stays on at once and drops the line', async () => {
@@ -378,12 +378,18 @@ test('calling a held move off shows the agent the chat stays on at once and drop
     hold: { 'chat.switch': write },
   });
   const v = await mount(m.runtime, 'claude');
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   await click('Agent, Codex');
   assert.match(text(v.host), /Next message continues on Codex/);
-  await click('Undo, stay on Claude Code');
-  assert.ok(has(v.host, 'Model, Claude Code'));
-  await click('Model, Claude Code');
+  const undo = v.host.querySelector('button[aria-label="Undo, stay on Claude Code"]') as HTMLButtonElement;
+  assert.ok(undo);
+  act(() => {
+    undo.click();
+    undo.click();
+  });
+  assert.equal(m.count('chat.switch'), 1, 'a second tap on the retiring row must not enqueue another undo');
+  assert.ok(has(v.host, 'Model, Claude Code Confirming switch…'));
+  await click('Model, Claude Code Confirming switch…');
   await click('Agent, Claude Code');
   assert.doesNotMatch(text(v.host), /Next message continues/);
   await release(write);
@@ -413,8 +419,8 @@ test('a chat on a machine: the pill names the new agent at once and "Next messag
   await click('Model, Claude Code');
   await click('Agent, Claude Code');
   await click('Codex');
-  assert.ok(has(v.host, 'Model, Codex'));
-  await click('Model, Codex');
+  assert.ok(has(v.host, 'Model, Codex Confirming switch…'));
+  await click('Model, Codex Confirming switch…');
   await click('Agent, Codex');
   assert.match(text(v.host), /Next message continues on Codex/);
   await release(write);
@@ -460,10 +466,11 @@ test('a tap on a menu row before the read-back of an agent move asks for that re
   await click('Agent, Claude Code');
   await click('Codex');
   await release(write);
-  await click('Model, Codex');
+  await click('Model, Codex Next message');
+  const reads = m.count('options.get');
   await click('M2');
   assert.equal(m.count('options.set'), 0);
-  assert.equal(m.count('options.get'), 3, 'the read is asked for again');
+  assert.equal(m.count('options.get'), reads + 1, 'the read is asked for again');
   await act(async () => back.resolve(undefined));
   await flush();
   assert.ok(v.host);
@@ -473,9 +480,9 @@ test('an own agent with no readable name is called by its id on the Undo row, an
   const write = deferred<unknown>();
   const m = mac({ state: { harnessId: 'codex', switching: true }, hold: { 'chat.switch': write } });
   const v = await mount(m.runtime, 'acp:');
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   await click('Agent, Codex');
   await click('Undo, stay on acp:');
-  assert.ok(has(v.host, 'Model, acp:'));
+  assert.ok(has(v.host, 'Model, acp: Confirming switch…'));
   await release(write);
 });

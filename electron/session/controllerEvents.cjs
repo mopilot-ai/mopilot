@@ -1,6 +1,8 @@
 // Harness event interpretation on the shared ChatController owner: Codex, ACP and Claude turn, approval and task events.
 const { clock } = require('../platform/ports/clock.cjs');
 const { acpSessionState, acpStateUpdate } = require('../../shared/acpSessionState.mjs');
+const { acpPlanOn } = require('../../shared/acpMode.mjs');
+const { applyAcpPlan, applyClaudePlan } = require('./planTurn.cjs');
 const { leaveLinkedPlan } = require('./linkedPlan.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { ControllerFailures } = require('./turnFailures.cjs');
@@ -107,6 +109,7 @@ class ControllerEvents extends ControllerFailures {
       retireCompaction(this, chatId);
       // a turn the harness started itself (a goal's next round, an automation): no one is watching it
       r.token = id;
+      r.turnPlan = s.permission === 'plan';
       this.state.step(chatId, 'start', { turnId: id });
       return;
     }
@@ -232,6 +235,7 @@ class ControllerEvents extends ControllerFailures {
         if (e.late || !turnSource(this, chatId, { kind: 'acp', key: e.key })) return lateWork(this, chatId, e);
         this.turnSnapshots?.begin(chatId, e.key, e.cwd, e.turnId);
         r.token = e.turnId;
+        r.turnPlan = acpPlanOn(s.acp, this.acpPlan?.(this.kindOf?.(chatId)));
         if (pending(s) && s.activeTurn.compact)
           return void this.state.patch(chatId, { turn: 'running', activeTurn: { ...s.activeTurn, id: e.turnId } });
         return void this.state.step(chatId, 'start', { turnId: e.turnId, human: !!e.human });
@@ -317,10 +321,8 @@ class ControllerEvents extends ControllerFailures {
   patchAcp(chatId, next) {
     const s = this.state.get(chatId);
     const marker = this.acpPlan(this.ref(chatId).kind);
-    const before = acpPlanOn(s.acp, marker);
-    const after = acpPlanOn(next, marker);
     // only a change in that mode or value moves the chip, so a turn's usage update can't undo a toggle in flight
-    this.state.patch(chatId, before !== after ? { acp: next, plan: after } : { acp: next });
+    applyAcpPlan(this, chatId, s, next, marker, busy(s));
   }
 
   /** @this {ChatController} */
@@ -365,11 +367,13 @@ class ControllerEvents extends ControllerFailures {
             .trim();
           if (ours) this.claudeReplied(r, m, text);
         }
-        if (m.type === 'system' && m.subtype === 'init' && m.permissionMode)
+        if (m.type === 'system' && m.subtype === 'init' && m.permissionMode) {
+          if (busy(s)) r.turnPlan = m.permissionMode === 'plan';
           this.state.patch(chatId, {
             permission: m.permissionMode,
             ...(m.permissionMode === 'plan' && this.chats.records.get(chatId)?.meta?.config?.permission === 'plan' ? { plan: true } : {}),
           });
+        }
         // a mode change (setPermissionMode, EnterPlanMode, an approved plan): plan follows what Claude reports
         if (m.type === 'system' && m.subtype === 'status' && m.permissionMode) {
           try {
@@ -377,7 +381,7 @@ class ControllerEvents extends ControllerFailures {
           } catch (error) {
             noteIgnored('save a linked chat leaving plan mode', error);
           }
-          this.state.patch(chatId, { permission: m.permissionMode, plan: m.permissionMode === 'plan' });
+          applyClaudePlan(this, chatId, r, s, m.permissionMode, busy(s));
         }
         // a session a switch is leaving neither starts nor ends the chat's turn
         if (!ours) return;
@@ -400,6 +404,7 @@ class ControllerEvents extends ControllerFailures {
           r.outstanding = 1;
           r.interrupted = false;
           r.token = `auto-${crypto.randomUUID()}`;
+          r.turnPlan = s.permission === 'plan';
           // the CLI is already running for it: its 'idle' ends this turn too (claudeTurnOver)
           r.cliRanFor = r.token;
           this.state.step(chatId, 'start', { turnId: r.token });
@@ -448,11 +453,11 @@ class ControllerEvents extends ControllerFailures {
         // finished tasks stay listed across the session's processes (electron/harness/claude/tasks.cjs)
         return void this.updateSourceTasks(chatId, e.key, e.tasks);
       case 'processStarted':
-        if (this.isCurrentSource(chatId, { kind: 'claude', key: e.key })) {
-          retireCompaction(this, chatId);
-          retirePromptSuggestion(this, chatId);
-        }
-        return;
+        if (!this.isCurrentSource(chatId, { kind: 'claude', key: e.key })) return;
+        retireCompaction(this, chatId);
+        retirePromptSuggestion(this, chatId);
+        // Remote Control was the old process's (a CLI on credits answers "unavailable", locking the switch): the new one asks again
+        return void this.state.patch(chatId, { remoteControl: null });
       case 'settings':
         if (!this.isCurrentSource(chatId, { kind: 'claude', key: e.key })) return;
         return void this.state.patch(chatId, { ultracode: { on: !!e.ultracode, available: !!e.available, probe: e.probe ?? 'ok' } });
@@ -496,15 +501,6 @@ function noteSubagentCalls(r, m) {
   if (m.type !== 'assistant' || !Array.isArray(m.message?.content)) return;
   for (const b of m.message.content) if (b?.type === 'tool_use' && b.id) calls.add(b.id);
   while (calls.size > SUBAGENT_CALLS_MAX) calls.delete(calls.values().next().value);
-}
-
-/** Whether the basic harness is in the mode, or has the config value, its quirks mark as plan. */
-function acpPlanOn(acp, marker) {
-  if (!marker || !acp) return false;
-  if (typeof marker.mode === 'string') return acp.modes?.currentModeId === marker.mode;
-  if (typeof marker.configOption === 'string')
-    return (acp.configOptions ?? []).find((o) => o.id === marker.configOption)?.currentValue === marker.value;
-  return false;
 }
 
 module.exports = { ControllerEvents, LABEL, crashText, busy, needsCrashCleanup, pending, noteSubagentCalls, acpPlanOn, acpStateUpdate };

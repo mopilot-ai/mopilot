@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { basicUsageView } from '../src/harness/basicUsageView.ts';
-import { USAGE_STALE_MS } from '../src/harness/usageWindows.ts';
+import { resetDate, USAGE_STALE_MS } from '../src/harness/usageWindows.ts';
 
 const NOW = Date.now();
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -26,9 +26,11 @@ test('a fresh reading: its tightest window as percent left with window name, and
     windows: [w(30), w(62, null, 'Weekly')],
     partial: false,
     plan: null,
+    local: null,
     at: NOW,
     short: '38% left (weekly)',
     shortcut: '38% left (weekly)',
+    meter: { left: 38, reset: null },
     status: null,
     note: null,
   });
@@ -54,7 +56,8 @@ test('a full window is out until its reset, or just out when the reset is not kn
   assert.equal(view(entry({ windows: [w(100, null, 'Limit')] })).short, 'Out of usage');
   const groupedOut = view(entry({ windows: [w(100, sec(NOW + 2 * 3_600_000), 'Gemini models · 5h')] }));
   assert.match(String(groupedOut.short), /^Out \(Gemini models · 5h\) · resets in /);
-  assert.match(String(groupedOut.shortcut), /^Out \(5h\) · resets in /);
+  // the menu row's compact figure leaves the reset to its meter
+  assert.equal(groupedOut.shortcut, 'Out of usage (5h)');
   assert.equal(view(entry({ windows: [w(100, sec(NOW - 60_000))] })).short, null);
 });
 
@@ -66,7 +69,7 @@ test("a quota notice's reset says the harness is out until then, over any readin
   // with an exhausted window known, the notice's figure still says which window is out
   const known = view(entry({ windows: [w(100, sec(NOW + 3_600_000), '5h')], limitedUntil: NOW + 3_600_000 }));
   assert.match(String(known.short), /^Out \(5h\) · resets in /);
-  assert.match(String(known.shortcut), /^Out \(5h\) · resets in /);
+  assert.equal(known.shortcut, 'Out of usage (5h)');
   // a notice whose reset is another window's names none, rather than pairing the wrong window with its reset
   const other = view(entry({ windows: [w(100, sec(NOW + 72 * 3_600_000), 'Weekly')], limitedUntil: NOW + 3_600_000 }));
   assert.match(String(other.short), /^Out · resets in /);
@@ -87,7 +90,7 @@ test("a quota notice's reset says the harness is out until then, over any readin
 });
 
 test('the line under the meters: reading, nothing to meter, a failed read with or without old windows, an old reading', () => {
-  const empty = { windows: [], partial: false, plan: null, at: null, short: null, shortcut: null };
+  const empty = { windows: [], partial: false, plan: null, local: null, at: null, short: null, shortcut: null, meter: null };
   const reading = { text: 'Reading plan limits…', tone: 'ok' };
   assert.deepEqual(view(undefined), { readable: true, ...empty, status: reading, note: reading });
   // a harness MoPilot reads nothing of is not available, never zero
@@ -119,6 +122,25 @@ test('the line under the meters: reading, nothing to meter, a failed read with o
   assert.equal(view(entry({ windows: [w(1)], at: NOW + 60_000 })).status, null);
 });
 
+test("the menu row's meter: the figure's window and its reset date, an exhausted window's, a quota notice's", () => {
+  const reset = sec(NOW + 3 * 86_400_000);
+  // the tightest window, with the date it resets
+  assert.deepEqual(view(entry({ windows: [w(30, sec(NOW + 3_600_000)), w(62, reset, 'Weekly')] })).meter, {
+    left: 38,
+    reset: resetDate({ resetsAt: reset }, NOW),
+  });
+  // a window that ran out: empty, with its reset
+  assert.deepEqual(view(entry({ windows: [w(100, reset)] })).meter, { left: 0, reset: resetDate({ resetsAt: reset }, NOW) });
+  // a quota notice, matched to a window or not: empty until the notice's reset
+  const notice = NOW + 2 * 3_600_000;
+  assert.deepEqual(view(entry({ windows: [w(20)], limitedUntil: notice })).meter, {
+    left: 0,
+    reset: resetDate({ resetsAt: sec(notice) }, NOW),
+  });
+  // no figure, no meter
+  assert.equal(view(entry({ windows: [] })).meter, null);
+});
+
 test('a quota notice on a harness with nothing to meter is not also called not available', () => {
   const v = view(entry({ fetchState: 'unavailable', fetchError: 'No OpenCode Go plan to meter', limitedUntil: NOW + 3_600_000 }));
   assert.match(v.note!.text, /^Out of usage · resets in/);
@@ -139,4 +161,14 @@ test('a plan only some models use says so, and carries its name and when it was 
   assert.equal(view(entry({ windows: [w(1)], at: 0 })).at, null);
   // a read that succeeded with nothing to draw is not available
   assert.deepEqual(view(entry()).note, { text: 'Usage not available', tone: 'ok' });
+});
+
+test('what it counted here is its own line: tokens, the cost it reports, and how old an old count is', () => {
+  const line = (l?: Record<string, unknown>) =>
+    basicUsageView('opencode', { readable: ['opencode'], usage: {}, ...(l ? { local: { opencode: l as any } } : {}) }, NOW).local;
+  assert.equal(line({ days: 30, tokens: 1_200_000, costUsd: 3.1, at: NOW }), 'Last 30 days · 1.2M tokens · $3.10 reported');
+  assert.equal(line({ days: 30, tokens: 500, costUsd: null, at: NOW - 3 * 3_600_000 }), 'Last 30 days · 500 tokens · as of 3h 0m ago');
+  // nothing counted, or no count at all: no line, never a zero
+  assert.equal(line({ days: 30, tokens: 0, costUsd: null, at: NOW }), null);
+  assert.equal(line(), null);
 });

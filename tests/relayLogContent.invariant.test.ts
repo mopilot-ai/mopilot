@@ -10,7 +10,7 @@ const dir = new URL('../relay/src/', import.meta.url);
 const files = readdirSync(dir).filter((f) => f.endsWith('.mjs'));
 const source = (f: string) => readFileSync(new URL(f, dir), 'utf8');
 
-/** device and pair ids, the first ten characters of a boot id (checked against its pattern before it is kept: `b_` and base64url), close and error codes, counts, ports and signals, and for a dry run the platform, the kind's fixed title and the size of the payload, and for a push the outcome and the provider's own HTTP status and short reason word (cut to 64 characters): nothing a client sent as content. */
+/** device and pair ids, a socket's age in ms, whether a connect replaced one, a presence state and a log level, the first ten characters of a boot id (checked against its pattern before it is kept: `b_` and base64url), close and error codes, counts, ports and signals, and for a dry run the platform, the kind's fixed title and the size of the payload, and for a push the outcome and the provider's own HTTP status and short reason word (cut to 64 characters): nothing a client sent as content. */
 const FIELDS = new Set([
   'device',
   'pair',
@@ -34,6 +34,10 @@ const FIELDS = new Set([
   'at',
   'apns',
   'boot',
+  'ageMs',
+  'replaced',
+  'state',
+  'level',
 ]);
 
 test('every log call in relay/src names only fields that cannot carry content', () => {

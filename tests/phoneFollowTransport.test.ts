@@ -5,6 +5,8 @@ import { act, createElement, createRoot, flush } from './support/phone/component
 
 const path = '../mobile/src/remote/useFollowedTranscript';
 const { useFollowedTranscript } = await import(path);
+const storePath = '../mobile/src/remote/threadStore';
+const { createThreadStore, useThreadView } = await import(storePath);
 
 test('the very first render on a new transport keeps the old history but never reports its controls as live', async () => {
   let generation = 1;
@@ -25,15 +27,17 @@ test('the very first render on a new transport keeps the old history but never r
   const earlier = { reread: () => undefined, reset: () => undefined };
   const resetCards = { current: () => undefined };
   const setError = () => undefined;
+  const store = createThreadStore();
   let refresh!: () => void;
   const frames: [number, boolean, boolean, boolean][] = [];
   function Sample() {
     const {
-      thread,
-      viewThread,
+      transcriptOwner,
+      link,
       followSent,
       refresh: rerun,
     } = useFollowedTranscript({
+      store,
       base: runtime,
       runtime,
       chatId: 'c',
@@ -42,6 +46,7 @@ test('the very first render on a new transport keeps the old history but never r
       resetCards,
       setError,
     });
+    const { thread, viewThread } = useThreadView(store, transcriptOwner, link, false);
     refresh = rerun;
     frames.push([generation, !!thread, !!viewThread, followSent]);
     return null;
@@ -84,11 +89,21 @@ test('a retiring follow cannot publish a late snapshot or a late failure before 
           : Promise.resolve({}),
     };
     const earlier = { reread: () => assert.fail('retired answer applied'), reset: () => assert.fail('retired failure reset history') };
+    const store = createThreadStore();
     const seen: (string | null)[] = [];
     const setError = (error: string | null) => seen.push(error);
     const resetCards = { current: () => undefined };
     function Sample() {
-      const { lost } = useFollowedTranscript({ base: runtime, runtime, chatId: 'c', offline: false, earlier, resetCards, setError });
+      const { lost } = useFollowedTranscript({
+        store,
+        base: runtime,
+        runtime,
+        chatId: 'c',
+        offline: false,
+        earlier,
+        resetCards,
+        setError,
+      });
       seen.push(lost);
       return null;
     }

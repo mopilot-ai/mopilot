@@ -18,6 +18,18 @@ mock.module(require.resolve('react-native'), {
     AppState: AppStateMock,
   },
 });
+const network: { fire: ((state: object) => void) | null; removed: number } = { fire: null, removed: 0 };
+const configured: { reachabilityShouldRun(): boolean }[] = [];
+mock.module(require.resolve('@react-native-community/netinfo'), {
+  defaultExport: {
+    configure: (c: { reachabilityShouldRun(): boolean }) => void configured.push(c),
+    addEventListener: (fn: (state: object) => void) => {
+      network.fire = fn;
+      fn({ type: 'wifi' }); // NetInfo reports the state it starts in as soon as it is listened to
+      return () => void network.removed++;
+    },
+  },
+});
 const { isActive, onForeground } = await import(lifecycleModulePath);
 
 test('the listener is told how long the app was away, counted from the first time it left the front', () => {
@@ -48,4 +60,30 @@ test('the app is in front only while its state is active', () => {
   assert.equal(isActive(), false);
   AppStateMock.currentState = 'active';
   assert.equal(isActive(), true);
+});
+
+test('a network change is told once the starting state has been reported, and listening ends with the foreground', () => {
+  let changes = 0;
+  const off = onForeground(
+    () => undefined,
+    0,
+    () => void changes++,
+  );
+  assert.equal(changes, 0, 'the state it starts in is not a change');
+  network.fire!({ type: 'cellular' });
+  network.fire!({ type: 'none' });
+  assert.equal(changes, 2);
+  off();
+  assert.equal(network.removed, 1);
+  // a listener that asks for no network news does not listen to it
+  network.removed = 0;
+  onForeground(() => undefined)();
+  assert.equal(network.removed, 0);
+});
+
+test('the network library is told to make no reachability requests of its own', () => {
+  assert.deepEqual(
+    configured.map((c) => c.reachabilityShouldRun()),
+    [false],
+  );
 });

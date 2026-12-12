@@ -1,7 +1,9 @@
 // A goal that ends while it was running leaves a line in its chat (achieved, impossible, stopped, paused at a limit), kept
 // as a chat note so it survives a reload. Main sees every goal change, with or without a window: the session patches
 // (Claude Code's adapter, a window's Codex report) and Codex's own goal messages. One goal per chat is followed, so the
-// line is written once.
+// line is written once. Its per-chat `turns` map (lastTurnOf) is also the one place main cheaply knows a chat's last
+// turn once activeTurn clears to null: electron/app/harnessTaps.cjs exposes it for other late notes (a routine's
+// result, momoRoutineCardNote.cjs) that would otherwise carry no turn id and force a whole-history read to place.
 const { goalOutcomeText } = require('../../shared/goalOutcome.mjs');
 
 class GoalOutcomeNotes {
@@ -31,6 +33,11 @@ class GoalOutcomeNotes {
     this.goals.set(chatId, next);
     const text = goalOutcomeText(prev, next);
     if (text) this.write(chatId, next, text);
+  }
+
+  /** The chat's last known turn id, or null when none ran yet: for a note written after activeTurn is already gone. */
+  lastTurnOf(/** @type {string} */ chatId) {
+    return this.turns.get(chatId) ?? null;
   }
 
   /**

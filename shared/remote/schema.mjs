@@ -1,5 +1,6 @@
 // Input validation for every remote client method, shared by the Chrome side panel and phones so the two cannot drift: each parser takes a request's params and returns the normalized ones or throws a SchemaError whose message the client may show.
 import { reviewParsers } from './reviewSchema.mjs';
+import { taskParsers } from './taskSchema.mjs';
 import { credentialOf } from '../host/logins.mjs';
 import { momoParsers } from './momoSchema.mjs';
 import { botsParsers } from './botsSchema.mjs';
@@ -256,7 +257,12 @@ const queryOf = (/** @type {any} */ p) => (typeof p.query === 'string' ? p.query
 
 /** @type {Record<string, (p: any) => any>} each method's params, checked and normalized */
 export const PARSERS = {
-  'machine.hello': () => ({}),
+  ...taskParsers({ chatOf, bad }),
+  // cardKinds: the role:'note' kinds this phone's build knows how to render (#6243 routine cards); an older phone
+  // sends none, which the Mac reads as support for nothing — the safe default when it doesn't yet know to ask
+  'machine.hello': (p) => ({
+    cardKinds: Array.isArray(p?.cardKinds) ? p.cardKinds.filter((k) => typeof k === 'string').slice(0, 20) : [],
+  }),
   'chats.recent': (p) => ({
     limit: Number.isInteger(p.limit) ? Math.max(1, Math.min(MAX_RECENT, p.limit)) : 20,
     archived: p.archived === true,
@@ -283,6 +289,10 @@ export const PARSERS = {
   'scheduled.list': () => ({}),
   'harnesses.list': (p) => ({ states: p.states === true }),
   'usage.get': (p) => ({ refresh: p.refresh === true }),
+  'usage.glance': (p) => ({
+    ...(p.chatId == null && p.harness == null ? {} : targetOf(p)),
+    ...(p.model == null ? {} : { model: optionOf(p.model) }),
+  }),
   'accounts.get': () => ({}),
   'accounts.autoSwitch': (p) => {
     if (typeof p.harness !== 'string' || !p.harness) throw bad('Pick an agent.');

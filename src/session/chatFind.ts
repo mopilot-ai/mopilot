@@ -1,9 +1,9 @@
 // Find in the chat (⌘F): where a term occurs in a thread's prompts and replies, read from its turns so a turn the long
 // thread's window has not rendered is found too, and the folding both sides of the match share (case, runs of space).
 import { turnEntries } from './threadNavigation';
-import { foldTerm, foldText, occurrences } from '../lib/textFind';
+import { foldTerm, foldText, occurrences, shownText } from '../lib/textFind';
 
-export { foldText, foldTerm, occurrences, stepMatch } from '../lib/textFind';
+export { foldText, foldTerm, occurrences, stepMatch, shownText } from '../lib/textFind';
 
 /** A turn as the navigation entries read it (src/lib may not import the store's types). */
 type Turn = Parameters<typeof turnEntries>[0];
@@ -15,25 +15,6 @@ export interface ChatFindMatch {
   entryId: string | null;
   /** its place among the turn's own occurrences, in the order the turn draws them */
   ordinal: number;
-}
-
-/**
- * Markdown as the reply draws it, near enough for counting: emphasis, code and link syntax gone, a link or image as its
- * text, no heading, quote or list markers. What is left over (a table's pipes) is drawn too.
- */
-export function shownText(markdown: string): string {
-  return markdown
-    .split('\n')
-    .filter((line) => !/^\s*(```|~~~)/.test(line))
-    .map((line) =>
-      line
-        .replace(/^\s{0,3}#{1,6}\s+/, '')
-        .replace(/^\s*(>\s?)+/, '')
-        .replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, ''),
-    )
-    .join('\n')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|~~|`)/g, '');
 }
 
 /** Each turn's count for the last term asked, by turn object: a streamed delta recounts only the turn it changed. */

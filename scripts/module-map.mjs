@@ -13,7 +13,7 @@ import { treeFiles } from './source-tree.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const OUT = 'docs/module-map.md';
-const DIRS = ['electron', 'shared', 'relay', 'host', 'src', 'scripts', 'bench', 'core', 'mobile/src'];
+const DIRS = ['electron', 'shared', 'relay', 'host', 'native/linux-helper', 'src', 'scripts', 'bench', 'core', 'mobile/src'];
 const SOURCE = /\.(?:[cm]?js|[cm]?ts|tsx|rs)$/;
 // generated protocol types and declaration files describe other modules; they have no behavior of their own
 const SKIP = /^src\/protocol\/|\.d\.[cm]?ts$/;

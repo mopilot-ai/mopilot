@@ -105,6 +105,19 @@ for (const [kind, req] of CARDS) {
   });
 }
 
+test('work an answered card releases runs only when main took the answer', async () => {
+  const taken: string[] = [];
+  state.pending = [card('cperm-work', 'item/commandExecution/requestApproval')];
+  resolveRequest('cperm-work', {}, () => taken.push('taken'));
+  await tick();
+  assert.deepEqual(taken, ['taken']);
+  replies.claude = async () => false;
+  state.pending = [card('cperm-retired', 'item/commandExecution/requestApproval')];
+  resolveRequest('cperm-retired', {}, () => taken.push('retired'));
+  await tick();
+  assert.deepEqual(taken, ['taken'], 'a retired answer releases nothing');
+});
+
 test('a retired question card leaves no answered-questions note; a taken one does', async () => {
   replies.claude = async () => false;
   state.pending = [card('cperm-q', 'item/tool/requestUserInput')];

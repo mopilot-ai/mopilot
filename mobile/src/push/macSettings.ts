@@ -2,6 +2,7 @@
 import { updateLine } from '../../../shared/compat.mjs';
 import { PUSH_SETTINGS } from '../../../shared/remote/pushSettings.mjs';
 import { Unavailable, bad, rec, type Owned } from '../remote/client';
+import { computerTitlesSaved } from '../widgets/signals';
 
 export type NotifyMode = 'unfocused' | 'always' | 'needed' | 'never';
 export type QuietHours = { start: string; end: string };
@@ -92,7 +93,9 @@ export function checkPatch(patch: MacPushPatch): MacPushPatch {
 
 /** Applies a patch on the Mac and returns the full settings it now has. */
 export async function saveMacSettings(request: Owned, patch: MacPushPatch, momo = true): Promise<MacPushSettings> {
-  return parseSettings(await request('push.settings.set', checkPatch(patch)), momo);
+  const saved = parseSettings(await request('push.settings.set', checkPatch(patch)), momo);
+  if (patch.titlesInPush !== undefined) computerTitlesSaved(request.pair ?? null, saved.titlesInPush);
+  return saved;
 }
 
 /** The settings as they will read once the Mac has applied a patch: shown at once, replaced by the Mac's own answer. */

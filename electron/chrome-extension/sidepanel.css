@@ -1,6 +1,6 @@
 /* The side panel's look (src/sidePanel.mjs), on panel.css's colors: a bar, one state or the chat, and the composer at the bottom.
    Every colour is a token in a :root block (light here, dark in the prefers-color-scheme block below); tests/chromePanelDarkTokens.invariant.test.ts fails on a colour literal anywhere else. */
-:root { --bg: #fbfcfe; --fg: #181e2a; --soft: #f0f1f3; --card: #fff; --accent: #3b6ff5;
+:root { --bg: #fcfcfb; --fg: #0b0b0b; --soft: #f0f0ef; --card: #fff; --accent: #c6613f;
   /* surfaces and marks that differ per scheme, on the app's own light palette (src/styles/tokens.css, shared/defaultPalette.mjs); dark is below */
   --bubble: var(--soft); --hover: var(--soft); --info-bg: var(--soft); --code-bg: var(--soft); --code-ic-bg: var(--soft); --code-ic-fg: currentcolor; --link: currentcolor;
   --menu-bg: var(--bg); --line-strong: var(--line); --danger-bg: #f9edeb; --danger-fg: #c9332a; --rec: #d33; --on-rec: #fff;
@@ -9,13 +9,13 @@
   /* the app's chevron (ChevronDown, 2px stroke), drawn in the text's color: a font's ⌄ or ▾ sits below the text's middle */
   --chev: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
 .chev, #perm::after, .steps > summary::after { content: ''; display: inline-block; flex: none; width: 10px; height: 10px; margin-left: 4px; vertical-align: -1px; background: currentColor; -webkit-mask: var(--chev) center / contain no-repeat; mask: var(--chev) center / contain no-repeat; }
-/* Dark, on the app's own dark palette (src/styles/tokens.css): the page is the app's main surface #171a21, the composer card, menus, user bubble, code block and
-   the default info banner its raised surface #22252c, text #eef1f6, hairlines white at .1 and .2, and the hover fill the next step up (#35383f), so a hover still shows on a
+/* Dark, on the app's own dark palette (src/styles/tokens.css): the page is the app's main surface #151515, the composer card, menus, user bubble, code block and
+   the default info banner its raised surface #202020, text #f0efec, hairlines white at .1 and .2, and the hover fill the next step up (#343433), so a hover still shows on a
    menu or the card. Links and inline code keep the text colour, as in light. Errors and the danger banner use the app's red text #f06a62 on #361f1e (that red at 16% over the page).
-   The muted grey is panel.css's own dark #a8adb7, 4.5:1 or better on every surface. The accent is the app's blue #3b6ff5. */
+   The muted grey is panel.css's own dark #a0a0a0, 4.5:1 or better on every surface. The accent is the app's clay #c6613f. */
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #171a21; --fg: #eef1f6; --soft: #22252c; --card: #22252c; --muted: #a8adb7; --line: rgb(255 255 255 / 0.1); --line-strong: rgb(255 255 255 / 0.2);
-    --bubble: #22252c; --hover: #35383f; --info-bg: #22252c; --code-bg: #22252c; --code-ic-bg: rgb(255 255 255 / 0.06); --code-ic-fg: currentcolor; --link: currentcolor; --menu-bg: #22252c; --danger-bg: #361f1e; --danger-fg: #f06a62;
+  :root { --bg: #151515; --fg: #f0efec; --soft: #202020; --card: #202020; --muted: #a0a0a0; --line: rgb(255 255 255 / 0.1); --line-strong: rgb(255 255 255 / 0.2);
+    --bubble: #202020; --hover: #343433; --info-bg: #202020; --code-bg: #202020; --code-ic-bg: rgb(255 255 255 / 0.06); --code-ic-fg: currentcolor; --link: currentcolor; --menu-bg: #202020; --danger-bg: #361f1e; --danger-fg: #f06a62;
     --shadow-card: 0 2px 10px rgb(0 0 0 / 0.24), 0 0 0 0.5px rgb(255 255 255 / 0.1);
     --shadow-header-menu: 0 8px 24px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.2); --shadow-row-menu: 0 8px 24px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.2); --shadow-menu: 0 8px 24px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.2); --shadow-jump: 0 2px 8px rgb(0 0 0 / 0.24); }
   /* the banner's Copy sits on the danger fill, where the page's grey is 3.9:1: it takes the banner's text colour (in light the grey is 4.6:1 there, so light is left as B6 drew it) */

@@ -13,6 +13,7 @@ import { useMacLink } from '../macLink';
 import { canSetUpDirect, reachLabel } from '../remote/reach';
 import { useDirect, useDirectWatch } from '../remote/useDirect';
 import { agentLine, type Machine, type MachineTone } from '../remote/machines';
+import { useMachineUpdate } from '../remote/machineUpdate';
 import { useTheme } from '../theme';
 import { useHardwareBack } from '../useHardwareBack';
 import { typo } from '../typography';
@@ -89,6 +90,7 @@ function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps
   const down = machine.directDown === true && enrolled;
   const word = reachLabel(reach, mac.name, down);
   const [confirming, setConfirming] = useState(false);
+  const update = useMachineUpdate(runtime, machine);
   // the Mac listing the machine as up is what makes a repair possible: it introduces the phone to the Host again
   const macUp = mac.online && machine.status === 'online';
   return (
@@ -108,6 +110,12 @@ function ClassicMachine({ machine, back, runtime, chats, newChat }: MachineProps
         {word !== null && <GroupItem key="reach" title="Reach" value={word} detail={down ? downLine(machine.name, macUp) : undefined} />}
         {machine.keepRunning !== null && <GroupItem key="keep" title="Keep running" value={machine.keepRunning ? 'On' : 'Off'} />}
       </Group>
+      {update && (
+        <Group>
+          <GroupItem key="update-state" title={update.line} detail={update.detail ?? undefined} />
+          {update.action && <GroupItem key="update" title={update.action} tone="link" onPress={update.press} />}
+        </Group>
+      )}
       {direct && enrolled && (
         <MachineApprovals
           cards={direct.cards(machine.id)}

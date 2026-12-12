@@ -143,3 +143,6 @@ export async function press(el: Element | null, key: string) {
   await act(async () => el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true })));
   await flush();
 }
+
+/** A Markdown renderer's stand-in: its text, marked so a test can find it. */
+export const markdownStub = (p: { text: string }) => createElement('div', { 'data-md': true }, p.text);

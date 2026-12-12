@@ -2,6 +2,7 @@
   "id": "gemini",
   "label": "Gemini",
   "vendor": "Google",
+  "billedBy": "Google",
   "bins": [
     "gemini"
   ],

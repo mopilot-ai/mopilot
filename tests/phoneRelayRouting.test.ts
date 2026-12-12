@@ -321,3 +321,55 @@ test('an unreadable frame ends the selected or connecting pair, and only closes 
   await without.routing.receive({ pair: 'p_conn' });
   assert.deepEqual(without.closed, ['p_conn']);
 });
+
+test('a save that fails when the received frames are acknowledged ends the selected or connecting pair, and only closes the channel of any other', async () => {
+  const boom = new Error('disk full');
+  const make = (connecting?: () => string | null) => {
+    const closed: string[] = [];
+    const flushed: string[] = [];
+    const channels = new Map<string, any>(
+      ['p_sel', 'p_conn', 'p_other', 'p_ok'].map((id) => [
+        id,
+        {
+          receive: async () => {},
+          flush: async () => (id === 'p_ok' ? void flushed.push(id) : Promise.reject(boom)),
+          close: () => void closed.push(id),
+        },
+      ]),
+    );
+    const routing = createRelayRouting({
+      channels,
+      selectedPair: () => 'p_sel',
+      ...(connecting ? { connecting } : {}),
+      interrupt: () => {},
+      generation: () => 1,
+      refreshPairs: async () => {},
+      reconciliationError: () => {},
+      pairingSettled: () => {},
+    } as any);
+    return { routing, closed, flushed, channels };
+  };
+  const withConnecting = make(() => 'p_conn');
+  await assert.rejects(withConnecting.routing.flush(), boom);
+  assert.deepEqual(withConnecting.closed, [], 'the selected pair is first and ends the flush');
+  withConnecting.channels.delete('p_sel');
+  await assert.rejects(withConnecting.routing.flush(), boom);
+  withConnecting.channels.delete('p_conn');
+  await withConnecting.routing.flush();
+  assert.deepEqual(withConnecting.closed, ['p_other']);
+  assert.deepEqual(withConnecting.flushed, ['p_ok']);
+  const without = make();
+  without.channels.delete('p_sel');
+  await without.routing.flush();
+  assert.deepEqual(without.closed, ['p_conn', 'p_other']);
+  // a channel replaced while its flush failed is left alone
+  const swapped = make();
+  swapped.channels.get('p_other').flush = async () => {
+    swapped.channels.set('p_other', { receive: async () => {}, flush: async () => {}, close() {} });
+    throw boom;
+  };
+  swapped.channels.delete('p_sel');
+  swapped.channels.delete('p_conn');
+  await swapped.routing.flush();
+  assert.equal(swapped.channels.has('p_other'), true);
+});

@@ -1,4 +1,4 @@
-// DEV ONLY: the `long-history` and `links` scenarios: a chat with a very long saved history (plain, rich, or a long finished Claude Code style chat with and without code blocks and tables), and one reply with every kind of link.
+// DEV ONLY: the `long-history`, `links` and `usage-limit` scenarios: a chat with a very long saved history (plain, rich, or a long finished Claude Code style chat with and without code blocks and tables), one reply with every kind of link, and a chat that stopped on a usage limit.
 import { EDGE_USER, LINKS_REPLY, edgeReply, insightReply, richReply } from './fakeData.mjs';
 
 /**
@@ -50,6 +50,18 @@ export function historyScenarios(app, chatFor, toNumber) {
         const chat = chatFor('links', 'Show me every kind of link.', 'claude');
         app.row(chat, 'assistant', LINKS_REPLY);
         return `chat ${chat.id}: one reply with five links; tap and long-press each on the phone`;
+      },
+    },
+    'usage-limit': {
+      usage: 'usage-limit [hours=2]',
+      about: 'a Claude chat that stopped on a usage limit resetting in `hours` (0 names no time); the limit note says when (#4205)',
+      run(/** @type {string[]} */ args) {
+        const hours = args[0] === '0' ? 0 : toNumber(args[0], 2, 200);
+        const chat = chatFor('usage limit', 'Keep going on the checkout fix.', 'claude');
+        app.row(chat, 'assistant', 'I changed the rounding and ran the tests.');
+        app.row(chat, 'note', 'Usage limit reached.', undefined, { limit: true });
+        if (hours > 0) chat.limitResetsAt = Date.now() + hours * 3_600_000;
+        return `chat ${chat.id}: ends on a usage limit that resets in ${hours} h; open it on the phone`;
       },
     },
   };

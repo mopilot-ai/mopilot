@@ -2,11 +2,18 @@
 const { clock } = require('../platform/ports/clock.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { methodMissing } = require('./versions.cjs');
+const { isCodexAgentSpawn } = require('../../shared/codexAgentRelations.mjs');
 
 /** How often a thread with a background command running is read again, as a window polls an open chat (src/store/codexTasks.ts). */
 const POLL_MS = 3000;
 /** A list read that doesn't answer in time leaves the count as it was; the next tick reads again. */
 const READ_MS = 10_000;
+/** The most commands and sub-agents whose start or name is remembered for a phone's task list; the oldest go first. */
+const REMEMBERED = 500;
+const remember = (map, key, value) => {
+  map.set(key, value);
+  if (map.size > REMEMBERED) map.delete(map.keys().next().value);
+};
 
 /**
  * Codex runs a chat's background terminals and sub-agents in main's app-server, and says nothing when one starts or
@@ -29,6 +36,7 @@ class CodexBackgroundWork {
    * @param {(threadId: string, work: { shells: number, agents: number }) => void} o.publish
    * @param {{ setInterval: typeof setInterval, clearInterval: typeof clearInterval }} [o.timers]
    * @param {number} [o.pollMs]
+   * @param {() => number} [o.now]
    */
   constructor({
     list,
@@ -39,6 +47,7 @@ class CodexBackgroundWork {
     publish,
     timers = { setInterval: clock.setInterval, clearInterval: clock.clearInterval },
     pollMs = POLL_MS,
+    now = clock.now,
   }) {
     this.list = list;
     this.turning = turning;
@@ -48,6 +57,11 @@ class CodexBackgroundWork {
     this.publish = publish;
     this.timers = timers;
     this.pollMs = pollMs;
+    this.now = now;
+    /** command item -> when it started; sub-agent thread -> the first line of what it was asked, and when its turn started */
+    this.commandStarts = new Map();
+    this.agentNames = new Map();
+    this.agentStarts = new Map();
     /** thread -> its background commands as last read, and its read in flight (`again`: a trigger came during it) */
     this.shells = new Map();
     /** threads whose work was published as running: each is published again once it ends */
@@ -65,6 +79,7 @@ class CodexBackgroundWork {
     const threadId = p?.threadId;
     if (typeof threadId !== 'string') return;
     const root = this.rootOf(threadId);
+    this.note(method, p, threadId, root);
     if (method === 'thread/closed') {
       // unloaded: its terminals went with it; a sub-agent's link is already gone (codexParents.cjs), so every chat
       // that counted work is counted again
@@ -78,6 +93,38 @@ class CodexBackgroundWork {
     if (method !== 'turn/started' && method !== 'turn/completed') return;
     if (root !== threadId) return this.changed(root);
     if (method === 'turn/completed' && this.shown(threadId)) this.read(threadId);
+  }
+
+  /** What a phone's task list names a command or sub-agent by, and when it started: only what was seen to start is timed. */
+  note(method, p, threadId, root) {
+    const item = p.item;
+    if (item?.type === 'commandExecution' && item.id) {
+      if (method === 'item/started') remember(this.commandStarts, item.id, this.now());
+    } else if (isCodexAgentSpawn(item) && typeof item.prompt === 'string')
+      for (const id of item.receiverThreadIds ?? []) remember(this.agentNames, String(id), item.prompt.trim().split('\n')[0]);
+    else if (method === 'turn/started' && root !== threadId) remember(this.agentStarts, threadId, this.now());
+    else if (method === 'turn/completed' || method === 'thread/closed') this.agentStarts.delete(threadId);
+  }
+
+  /** The thread's running background commands (as last listed) and sub-agents, each named for a phone. */
+  tasks(threadId) {
+    const commands = (this.shells.get(threadId)?.rows ?? []).map((t) => ({
+      id: `command:${t.processId}`,
+      kind: 'command',
+      title: t.command,
+      startedAt: this.commandStarts.get(t.itemId),
+      processId: t.processId,
+    }));
+    const agents = [...this.turning()]
+      .filter((id) => id !== threadId && this.rootOf(id) === threadId)
+      .map((id) => ({
+        id: `agent:${id}`,
+        kind: 'agent',
+        title: this.agentNames.get(id),
+        startedAt: this.agentStarts.get(id),
+        threadId: id,
+      }));
+    return [...agents, ...commands];
   }
 
   /** The thread's background commands and running sub-agents now. */
@@ -101,7 +148,7 @@ class CodexBackgroundWork {
     if (this.unlisted) return;
     let rec = this.shells.get(threadId);
     if (!rec) {
-      rec = { count: 0, reading: false, again: false };
+      rec = { count: 0, rows: [], reading: false, again: false };
       this.shells.set(threadId, rec);
     }
     if (rec.reading) return void (rec.again = true);
@@ -113,9 +160,10 @@ class CodexBackgroundWork {
         (r) => {
           if (!current()) return;
           const rows = r?.data ?? r?.terminals;
-          rec.count = (Array.isArray(rows) ? rows : []).filter(
+          rec.rows = (Array.isArray(rows) ? rows : []).filter(
             (t) => t && t.processId != null && !this.ownCommand(threadId, String(t.itemId ?? '')),
-          ).length;
+          );
+          rec.count = rec.rows.length;
         },
         (error) => {
           // a list that can't be read settles nothing: the count stays, and the next tick asks again
@@ -167,6 +215,9 @@ class CodexBackgroundWork {
     this.gen++;
     this.unlisted = false;
     this.shells.clear();
+    this.commandStarts.clear();
+    this.agentNames.clear();
+    this.agentStarts.clear();
     this.sync();
     for (const id of [...this.published]) this.changed(id);
   }

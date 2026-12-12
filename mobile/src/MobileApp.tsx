@@ -7,7 +7,8 @@ import { NativeStack } from './components/NativeStack';
 import { HomeRoute, useHomeActions } from './screens/HomeRoute';
 import { stackOf, type NavState, type Route } from './stack';
 import { chatListKey, chatPairOf, useChatList, useLastPair } from './useChatList';
-import { useOpenChatList } from './useOpenChatList';
+import { useChatStackProps } from './useChatStackProps';
+import { OpenChatListWatcher } from './OpenChatListWatcher';
 import { useHomeFolds } from './useHomeFolds';
 import { PairingRoute } from './screens/PairingRoute';
 import { usePairingSheet } from './usePairingSheet';
@@ -33,7 +34,7 @@ import { Terminal } from './screens/Terminal';
 import { MacLinkProvider } from './macLink';
 import { ChatLinkContext } from './chatLinks';
 import { useResolved } from './useResolved';
-import { chatHeader, useChatTrail } from './useChatTrail';
+import { useChatTrail } from './useChatTrail';
 import type { Media } from './platform/media';
 import { createDraftStore, draftKey, startDraft } from './presentation/drafts';
 import { forgetPairRows } from './presentation/threadCache';
@@ -121,7 +122,7 @@ export function MobileApp({
   const listKey = chatListKey(state, lastPair.current);
   const homeFolds = useHomeFolds(homeLayout);
   const list = useChatList({ runtime, lifetime, reads, owner: () => owner(runtime.snapshot()), key: listKey, setError, lists: listsSetup });
-  const { chats: listedChats, display: chats, more: moreChats, loading: loadingMore, loadMore } = list;
+  const { chats: listedChats, display: chats, more: moreChats, loadMore } = list;
   const taps = homeTaps(hostWaiting, state.phase === 'online', runtime, chats, openMachine, showChat, setReviewId);
   const rowCache = useResolved(rowsSetup);
   const pictureCache = useResolved(picturesSetup);
@@ -206,18 +207,8 @@ export function MobileApp({
       ++reads.current;
     };
   }, [list.read, list.leave, state.phase, stateOwner, waiting, clearChat]);
-  // the list is read on connect and by pull-to-refresh, and again each time the open chat changes (see useOpenChatList)
+  // the list is read on connect and by pull-to-refresh, and again each time the open chat changes (OpenChatListWatcher, kept after the screens so chat.follow goes first)
   const reread = useCallback(() => void list.read(false, stateOwner), [list.read, stateOwner]);
-  useOpenChatList({
-    chat,
-    chats: listedChats,
-    knownTitle: chats !== listedChats && chats?.some((row) => row.id === chat),
-    more: moreChats && !list.reading,
-    loading: loadingMore,
-    loadMore,
-    online: state.phase === 'online',
-    reread,
-  });
   useEffect(() => {
     if (!momoReachable) setMomo(null);
   }, [momoReachable]);
@@ -257,25 +248,25 @@ export function MobileApp({
   useOpenChat(push, state.selectedPair, inFlow ? chat : null);
   const pairingScreen = pairing && !state.pendingPair && !state.pairingCommit;
   // the header every screen of the open chat shares: its title and where it runs, and the ⋯ that opens Changes and Terminal
-  const go = (screen: 'review' | 'terminal') => () => {
-    // one screen of the open chat at a time: showing one clears the other
-    setReviewing(screen === 'review');
-    setMirror(screen === 'terminal' ? screen : null);
-  };
-  const chatNav = {
-    ...chatHeader(chats, chat, trail),
-    // a chat this phone started on a machine is called what it was asked until the machine names it
-    ...(chat && !chats?.some((c) => c.id === chat) ? { title: runtime.direct?.chat?.titleOf(chat) } : {}),
-    // Changes and Terminal open only while the computer is there
-    ...(state.phase === 'online' ? { review: go('review'), terminal: go('terminal') } : {}),
-    ownHarness: chats?.find((c) => c.id === chat)?.harness,
-    hostId: chats?.find((c) => c.id === chat)?.hostId ?? (chat ? runtime.direct?.chat?.hostOf(chat) : undefined),
-  };
   const closeChat = () => {
     popChat();
     setReviewing(false);
     setMirror(null);
   };
+  const topChat = chat;
+  const stack = useChatStackProps({
+    runtime,
+    chats,
+    chat,
+    trail,
+    online: state.phase === 'online',
+    setReviewing,
+    setMirror,
+    forget: list.forgetStart,
+    close: closeChat,
+    refresh: () => void refresh(),
+    openSettings: () => setSettings(true),
+  });
   // one flow at a time, as a native stack over the home list; each flag already accounts for the connection
   const nav: NavState = {
     momo: momoOpen,
@@ -323,7 +314,7 @@ export function MobileApp({
     signOut: () => void run(leave),
     run,
     refresh: () => void refresh(),
-    loadMore: () => listedChats && !list.reading && void loadMore(listedChats),
+    loadMore: () => listedChats && !list.status.get().reading && void loadMore(listedChats),
     archived: list.forgetStart,
   });
   const render = (route: Route) => {
@@ -400,7 +391,6 @@ export function MobileApp({
           sending={sending}
           created={list.rememberStart}
           open={(id, sent) => {
-            drafts.of(newChatKey).set('');
             openStart(id, sent);
             showChat(id);
             void refresh();
@@ -450,32 +440,48 @@ export function MobileApp({
           hasDirectHost={hasDirectHost}
           hasAway={!!awayNewChat}
           hasMore={!!moreChats}
-          loadingMore={loadingMore}
+          status={list.status}
           act={homeAct}
         />
       );
     // the chat and its screens: what is left are the routes that carry their chat
     const chat = route.chatId;
     if (route.kind === 'review')
-      return <Review key={`${state.generation}:${chat}`} runtime={runtime} chatId={chat} {...chatNav} back={() => setReviewing(false)} />;
+      return (
+        <Review
+          key={`${state.generation}:${chat}`}
+          runtime={runtime}
+          chatId={chat}
+          {...stack.navFor(chat)}
+          back={() => setReviewing(false)}
+        />
+      );
     if (route.kind === 'terminal')
-      return <Terminal key={`${state.generation}:${chat}`} runtime={runtime} chatId={chat} {...chatNav} back={() => setMirror(null)} />;
+      return (
+        <Terminal
+          key={`${state.generation}:${chat}`}
+          runtime={runtime}
+          chatId={chat}
+          {...stack.navFor(chat)}
+          back={() => setMirror(null)}
+        />
+      );
     if (route.kind === 'chat')
       return (
         <ScreenBoundary key={`${state.user?.id}:${chatPair}:${chat}`} back={closeChat}>
           <ChatRoute
             pair={state.selectedPair ?? lastPair.current}
             media={media}
-            {...chatNav}
-            changed={() => void refresh()}
-            archived={() => (list.forgetStart(chat), closeChat(), void refresh())}
-            where={() => setSettings(true)}
+            {...stack.navFor(chat)}
+            changed={stack.changed}
+            archived={stack.archivedOf(chat)}
+            where={stack.where}
             runtime={runtime}
             chatId={chat}
-            askChanges={ask}
+            askChanges={chat === topChat ? ask : null}
             {...{ push, pushUi, chats, fresh: list.fresh }}
             first={firstFor(chat)}
-            back={closeChat}
+            back={stack.back}
             // the chat's own rows and draft, kept by the computer it is on: while that computer is away, the last one selected
             historyKey={draftKey(state.user?.id, chatPair, chat)}
             rowCache={rowCache}
@@ -495,6 +501,12 @@ export function MobileApp({
           <NativeStack routes={stackOf(nav)} render={render} popped={popped} />
         </ChatLinkContext.Provider>
       </MacLinkProvider>
+      <OpenChatListWatcher
+        {...{ chat, chats: listedChats, loadMore, reread, status: list.status }}
+        knownTitle={chats !== listedChats && chats?.some((row) => row.id === chat)}
+        more={moreChats}
+        online={state.phase === 'online'}
+      />
     </ScreenFrame>
   );
 }

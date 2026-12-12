@@ -94,6 +94,20 @@ MoPilot does not scrape an agent's terminal screen. Antigravity's quota comes fr
 (no model turn, no self-update), and Cursor's from the sign-in its app keeps with the dashboard request that app sends.
 The token cursor-agent keeps only in the system keychain is not read: sign in with the Cursor app for its plan limits.
 
+## Local usage
+
+What an agent itself counted on this computer, terminal sessions included, shown under its plan limits as
+"Last 30 days · 1.2M tokens · $3.10 reported" (`electron/harness/localUsage/<id>.cjs`, found by the agent's id):
+
+| Agent | Source |
+| --- | --- |
+| opencode 2.x | `opencode stats --days 30 --json --standalone`, run only after `opencode --version` says 2.x; MoPilot opens none of its database, auth file or keys |
+
+The probe runs a private opencode server for that one answer, which like any opencode run keeps its own database and
+logs up to date. No reading waits for it: the line arrives when the count does. Tokens include cached ones. A cost shows only when the agent reports one. It follows the plan reads' schedule; a
+failed count keeps the last figures and, after two hours, says how old they are. An agent that can't say, or counted
+nothing, shows no line. It is never added to Estimated cost, which would count MoPilot's own turns twice.
+
 ## Vendor survey (2026-12-01)
 
 From each vendor's own docs. "Interactive only" means a slash command or panel with no documented machine-readable

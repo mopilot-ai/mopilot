@@ -29,6 +29,35 @@ function rig(failures: unknown[], idempotent = false) {
   return { box, start, tick, sent, items: () => items };
 }
 
+test('an explicit usage limit in a 400 explains recovery without discarding the draft or retry identity', async () => {
+  const r = rig([requestError({ code: 'failed', message: 'HTTP 400 {"code":"usage_limit_reached"}' })]);
+  r.start();
+  await r.tick();
+  const row = r.items()[0];
+  assert.match(row.error!, /^Usage limit reached\. Switch agents/);
+  assert.equal(row.text, 'my words');
+  assert.equal(row.id, r.sent[0].id);
+  assert.equal(row.final, undefined);
+  const generic = rig([requestError({ code: 'failed', message: 'HTTP 400: invalid input' })]);
+  generic.start();
+  await generic.tick();
+  assert.equal(generic.items()[0].error, 'HTTP 400: invalid input');
+});
+
+test('a headless send uses the same active language as the phone UI', async () => {
+  const catalogPath = '../mobile/src/ui/i18n/catalog';
+  const { showLocale } = await import(catalogPath);
+  await showLocale('zh-Hans');
+  try {
+    const r = rig([requestError({ code: 'failed', message: 'HTTP 400 {"code":"usage_limit_reached"}' })]);
+    r.start();
+    await r.tick();
+    assert.match(r.items()[0].error!, /^使用额度已用完。 切换到其他智能体/);
+  } finally {
+    await showLocale('en');
+  }
+});
+
 for (const code of ['send_uncertain', 'future_protocol_code', 'reply_unreadable', 'send_conflict', 'stale']) {
   test(`${code} retains its code and refuses generic retry`, async () => {
     const r = rig([requestError({ code, message: 'Connection closed' })]);

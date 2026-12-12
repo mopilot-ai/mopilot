@@ -45,8 +45,11 @@ stubStore({
   openInSplit: record('split'),
   toastFailure: () => () => undefined,
   toast: record('toast'),
+  navigate: record('navigate'),
 });
+let pages = false;
 installNativeStub({
+  flags: { isEnabled: () => pages, onChanged: () => () => undefined },
   app: { installed: async () => ({ finder: true, cursor: true }), icon: async () => null },
   shell: { openPath: record('finder'), openIn: record('editor'), openExternal: record('link') },
   win: { open: record('window') },
@@ -106,6 +109,19 @@ test('Open in on a machine chat keeps split and window, and greys one folder ite
   );
   assert.ok(calls.some(([name]) => name === 'split'));
   await view.unmount();
+});
+
+test("the menu reads by the chat's turn structure, not its updatedAt", async () => {
+  const thread = chat('claude-local', '/work/app');
+  store.setState({
+    threads: { [thread.id]: { ...thread, updatedAt: 9 } },
+    runtime: { [thread.id]: { loaded: true, turns: [{ id: 't1', status: 'inProgress' }] } },
+  });
+  const view = await open(thread);
+  const read = calls.find(([name]) => name === 'read')!;
+  assert.equal(read[4], JSON.stringify(['t1', null, thread.id]));
+  await view.unmount();
+  store.setState({ threads: {}, runtime: {} });
 });
 
 test('the PR read of a machine chat goes by the machine folder key, so the reader asks that Host for the branch', async () => {
@@ -188,4 +204,13 @@ test('Delete on a machine chat asks what it does there and what the machine’s 
     'Permanently delete this chat here and on its machine? This cannot be undone.',
     'Permanently delete this chat here and on its machine? This cannot be undone.',
   ]);
+});
+
+test('the row menu offers the pull request’s page while the pages are on, and opens Code Review with it', async () => {
+  pages = true;
+  const view = await open(chat('claude-local', '/work/app'));
+  await click(item('View PR page'));
+  assert.deepEqual(calls.find(([name]) => name === 'navigate')?.[1], { name: 'review' });
+  await view.unmount();
+  pages = false;
 });

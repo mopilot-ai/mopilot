@@ -18,6 +18,7 @@ const { ControllerQueue } = require('./controllerQueue.cjs');
 const { assertInputCurrent, guardSend, inputIsGuarded } = require('./contract/inputGuard.cjs');
 const { holdCompaction, retireCompaction } = require('./compactionQueue.cjs');
 const { assertRetryAdmission } = require('./retryAdmission.cjs');
+const { canSteerItem, noteTurnStart } = require('./planTurn.cjs');
 const { startCompact } = require('../harness/compact.cjs');
 
 const { voiceWriter } = require('./voice.cjs');
@@ -175,8 +176,7 @@ class ControllerSends extends ControllerQueue {
     // Keep a retry visible to every window if native admission later fails, including after a writer lock or reload.
     if (item?.retryAtRevision !== undefined) q.opts.retainInMain = true;
     this.audioPending?.admit(chatId, q);
-    const steering =
-      item?.followUp === 'steer' && this.steersInto(chatId) && !q.opts.compact && !q.opts.plan && !q.opts.goal && !s.pendingSwitch;
+    const steering = item?.followUp === 'steer' && this.steersInto(chatId) && !s.pendingSwitch && canSteerItem(this.rt(chatId).turnPlan, q);
     // a message waiting in the queue is still the user's word to the chat's turn (orchestration: an offer's card)
     const queued = () => {
       // no window sent it (a paired phone, the Chrome panel), so its sender sees no pause: it goes next
@@ -405,7 +405,7 @@ class ControllerSends extends ControllerQueue {
       r.outstanding = 1;
       r.interrupted = false;
       if (!busy(s)) {
-        r.token = `ct-${meta.uuid ?? crypto.randomUUID()}`;
+        noteTurnStart(r, s, this, chatId, 'ct', meta.uuid, { permission: opts?.permission });
         this.state.step(chatId, 'start', { turnId: r.token, human: !!meta.human });
       }
     }
@@ -432,7 +432,7 @@ class ControllerSends extends ControllerQueue {
     const r = this.rt(chatId);
     r.interrupted = false;
     if (!busy(s)) {
-      r.token = `at-${meta.uuid ?? crypto.randomUUID()}`;
+      noteTurnStart(r, s, this, chatId, 'at', meta.uuid, { plan: payload?.plan });
       this.state.step(chatId, 'start', { turnId: r.token, human: !!meta.human });
     }
     const receipt = await this.acp.send(key, payload, { ...meta, chatId });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
 import { useState } from 'react';
 import { scripted } from './support/phone/m3';
+import { mockPhoneUi } from './support/phone/phoneUiMock';
 import { deferred } from './support/async-scenarios';
 const sheetPath = '../mobile/src/components/ChatModelSheet';
 const hookPath = '../mobile/src/remote/useChatControls';
@@ -11,6 +12,44 @@ const clientPath = '../mobile/src/remote/client';
 const { ChatModelPill, ChatModelSheets, pillWords } = await import(sheetPath);
 const { useChatControls } = await import(hookPath);
 const { ownedRequest } = await import(clientPath);
+
+test('the composer names a switch while it waits and says when the new agent takes over', () => {
+  const target = { harness: { id: 'codex', label: 'Codex' }, switching: true, moved: { from: 'claude' }, options: { models: [] } };
+  assert.deepEqual(pillWords({ ...target, saving: true }), { model: 'Codex', detail: 'Confirming switch…' });
+  assert.deepEqual(pillWords(target), { model: 'Codex', detail: 'Next message' });
+});
+
+test('classic and V2 give the switch target and status their own line without changing the ordinary pill', async () => {
+  const ui = mockPhoneUi();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const controls = {
+    options: { models: [{ id: 'm', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }], model: 'm', effort: 'high' },
+    harness: { id: 'codex', label: 'Codex' },
+    harnesses: [{ id: 'codex', label: 'Codex' }],
+    switching: false,
+  };
+  const open = () => {};
+  const read = () => JSON.parse(host.querySelector('button')?.getAttribute('data-style') ?? '{}').flexDirection;
+  try {
+    for (const mode of ['classic', 'v2'] as const) {
+      ui.set(mode);
+      await act(async () => root.render(createElement(ChatModelPill, { controls, open })));
+      assert.equal(read(), 'row');
+      await act(async () => root.render(createElement(ChatModelPill, { controls, open, pendingAgent: 'codex' })));
+      assert.match(host.textContent!, /CodexConfirming switch/);
+      assert.equal(read(), 'column');
+      await act(async () => root.render(createElement(ChatModelPill, { controls: { ...controls, switching: true }, open })));
+      assert.match(host.textContent!, /CodexNext message/);
+      assert.equal(read(), 'column');
+    }
+  } finally {
+    ui.set('classic');
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 const ALL = ['options.get', 'options.set', 'chat.switch', 'chats.pin'];
 const MODELS = [
@@ -99,7 +138,7 @@ async function mount(runtime: any, ownHarness: string | undefined = 'claude') {
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, { controls: s.controls, open: () => setSheet('model') }),
+      createElement(ChatModelPill, { controls: s.controls, pendingAgent: s.pendingAgent, open: () => setSheet('model') }),
       createElement(ChatModelSheets, {
         request,
         chatId: 'c',
@@ -246,7 +285,7 @@ test('the agent moves with the next message, which the sheet says, and Undo call
     m.calls.find(([c]) => c === 'chat.switch'),
     ['chat.switch', { chatId: 'c', harness: 'codex' }],
   );
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   await click('Agent, Codex');
   assert.match(text(v.host), /Next message continues on Codex/);
   await click('Undo, stay on Claude Code');
@@ -261,15 +300,56 @@ test('the agent moves with the next message, which the sheet says, and Undo call
   assert.doesNotMatch(text(v.host), /Agent/);
 });
 
+test('a switch tapped during another settings write waits its turn and is sent after it (#6332)', async () => {
+  const first = deferred<unknown>();
+  const m = mac({ over: (method) => (method === 'options.set' ? first.promise : undefined) });
+  const v = await mount(m.runtime, 'claude');
+  await click('Model, M1 Low');
+  await click('M2');
+  await click('Model, M2 Medium');
+  await click('Agent, Claude Code');
+  assert.doesNotMatch(text(v.host), /Wait for the current setting to save/);
+  await click('Codex');
+  assert.equal(
+    m.calls.some(([method]) => method === 'chat.switch'),
+    false,
+    'not before the setting in flight is answered',
+  );
+  await act(async () => first.resolve({}));
+  await flush();
+  assert.deepEqual(
+    m.calls.filter(([method]) => method === 'chat.switch'),
+    [['chat.switch', { chatId: 'c', harness: 'codex' }]],
+  );
+});
+
+test('reopening a chat mid-switch keeps its pending label and rereads the confirmed agent', async () => {
+  const ack = deferred<unknown>();
+  const m = mac({ over: (method) => (method === 'chat.switch' ? ack.promise : undefined) });
+  await mount(m.runtime);
+  await click('Model, M1 Low');
+  await click('Agent, Claude Code');
+  await click('Codex');
+  const reopened = await mount(m.runtime);
+  assert.ok(rows(reopened.host).includes('Model, Codex Confirming switch…'));
+  m.st.harnessId = 'codex';
+  m.st.switching = true;
+  await act(async () => ack.resolve({ switched: true }));
+  await flush();
+  await act(async () => void (await new Promise((r) => setTimeout(r, 5)))); // the read after a move starts a tick after it ends
+  await flush();
+  assert.ok(rows(reopened.host).includes('Model, Codex Next message'));
+});
+
 test('a waiting move with an unknown own agent cannot be called off; an agent the list does not name reads by its id', async () => {
   const m = mac({ state: { harnessId: 'acp:x', switching: true } });
   const v = await mount(m.runtime, '');
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   await click('Agent, Codex');
   assert.match(text(v.host), /Next message continues on Codex/);
   assert.equal(v.host.querySelector('button[aria-label^="Undo"]'), null);
   const named = await mount(mac({ state: { harnessId: 'codex', switching: true } }).runtime, 'acp:gemini-cli');
-  await click('Model, M1 Low');
+  await click('Model, Codex Next message');
   await click('Agent, Codex');
   assert.ok(named.host.querySelector('button[aria-label^="Undo, stay on "]'));
 });

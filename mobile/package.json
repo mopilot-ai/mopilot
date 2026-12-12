@@ -1,6 +1,6 @@
 {
   "name": "mopilot-mobile",
-  "version": "1.0.0",
+  "version": "1.0.4",
   "private": true,
   "main": "index.js",
   "scripts": {
@@ -28,6 +28,8 @@
     "@expo/ui": "~58.0.26",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
+    "@react-native-community/netinfo": "~12.0.1",
+    "@shopify/flash-list": "2.3.2",
     "expo": "^58.0.21",
     "expo-audio": "~58.0.10",
     "expo-auth-session": "~58.0.16",

@@ -3,7 +3,11 @@
 // main chat proposes a routine with momo_routine_propose (the fake harness calls the tool) and is told the user approves it
 // in Settings › MoMo › Routines; both wait there with when they run and what they do, Approve makes one a routine, Decline takes
 // the other away, and the approved one is paused, resumed and edited (#2293). At the time chosen in its edit form the routine
-// runs on the fake harness and its result reaches MoMo's Chat as a message from MoMo.
+// runs on the fake harness and its result reaches MoMo's Chat as a message from MoMo. Its declared source (Files) is connected
+// first (#6243 P1): one whose sources are all unconnected is paused instead, and the dev flags this spec runs under
+// (tests/e2e/fixtures/devFlags.ts) turn that check on.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoSettings, momoChat, momoChatSession, momoNav, openMomo } from './fixtures/momo';
@@ -17,8 +21,10 @@ const PROPOSE = {
 
 function journey(harnesses: 'claude' | 'codex') {
   test.describe(`on ${harnesses === 'claude' ? 'Claude Code' : 'Codex'}`, () => {
-    // a real Codex sign-in leaves auth.json behind, which is how the pool lists the CLI's login as "default"
-    test.use({ harnesses, env: { MOPILOT_MOMO_DEV: '1' }, seed: { files: (d) => codexCliLogin(d) } });
+    // a real Codex sign-in leaves auth.json behind, which is how the pool lists the CLI's login as "default"; pinned
+    // off (#6243): this spec is the message path's own, by its own header comment — momo.routineCards is @dev by
+    // default once its flag exists, and its note path reads a different header (momo-routine-verify-6243.spec.ts)
+    test.use({ harnesses, env: { MOPILOT_MOMO_DEV: '1', MOPILOT_FLAGS: 'momo.routineCards=0' }, seed: { files: (d) => codexCliLogin(d) } });
 
     test('a starter from setup and a routine MoMo proposes wait for approval; Approve makes one a routine, Decline takes the other away; its result comes to Chat', async ({
       page,
@@ -46,8 +52,25 @@ function journey(harnesses: 'claude' | 'codex') {
         ),
       ).toBeVisible({ timeout: 30_000 });
 
+      // Files must be connected for the routine to read it, or its run is paused instead (#6243 P1): a folder inside
+      // the app's HOME (Files accepts only folders in it), Add folder, pick it (the dialog is stubbed, as the Sources page's own spec does)
+      const home = path.join(harness.env.HOME!, `momo-routines-spec-${process.pid}`);
+      fs.mkdirSync(home, { recursive: true });
+      await goToMomoSettings(page, 'Sources');
+      await harness.app.evaluate(({ dialog }, picked) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+      }, home);
+      const filesSource = page.getByRole('region', { name: 'Files', exact: true });
+      await filesSource.getByRole('button', { name: 'Add folder…' }).click();
+      await expect(filesSource).toContainText('MoMo can read 1 folder.', { timeout: 20_000 });
+
       // Settings › MoMo › Routines: both wait for approval, each a card with when it runs and, behind a disclosure, what it does
-      await goToMomoSettings(page, 'Routines');
+      // (already in Settings, on Sources: switch tabs directly, not through goToMomoSettings, which re-enters from the main app)
+      await page
+        .getByRole('tab', { name: 'Routines', exact: true })
+        .or(page.getByRole('button', { name: 'Routines', exact: true }))
+        .first()
+        .click();
       const card = (name: string) => page.getByRole('region', { name, exact: true });
       const files = card('Files check');
       const starter = card('Week ahead');
@@ -112,6 +135,7 @@ function journey(harnesses: 'claude' | 'codex') {
           { timeout: 180_000, intervals: [5_000] },
         )
         .toBeGreaterThan(0);
+      fs.rmSync(home, { recursive: true, force: true });
     });
   });
 }

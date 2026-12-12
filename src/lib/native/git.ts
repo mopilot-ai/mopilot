@@ -3,6 +3,26 @@ import type { LinearSource } from './linear';
 import type { JiraSource } from './jira';
 import type { BranchList, GitInfo, GitStatusFile, ManagedWorktree, WorktreeCopy } from '../native';
 
+/** Why Settings can't delete a worktree, and what deleting one would lose (electron/platform/worktreeCleanup.cjs). */
+export type CleanupBlocker = 'foreign' | 'inUse' | 'locked' | 'unknownChats';
+export type CleanupLoss =
+  | { kind: 'repoMissing' | 'unreadable' | 'operation' | 'submodules' }
+  | { kind: 'uncommitted' | 'detached'; count: number }
+  | { kind: 'ignored'; count: number; names: string[] };
+export interface CleanupRow {
+  path: string;
+  repo: string | null;
+  branch: string | null;
+  createdAt: number;
+  blocker: CleanupBlocker | null;
+  losses: CleanupLoss[];
+  /** one per thing that would be lost */
+  keys: string[];
+  /** changes when any of them, or what is in them, does */
+  stamp: string;
+}
+export type CleanupOutcome = 'removed' | 'gone' | 'changed' | 'failed' | CleanupBlocker;
+
 /** A pull request to start from (electron/platform/prSource.cjs): `checkout` is the branch its worktree works on. */
 export type PullRequestSource =
   | {
@@ -61,6 +81,8 @@ declare module '../native' {
           root?: string | null;
           branch?: string | null;
           startPoint?: 'head';
+          /** check out the repository's root files and these folders only */
+          sparse?: string[];
           /** an existing branch to work on (a fetched pull request's); `branch` is then its base */
           checkout?: string;
           /** a fork's pull request: its head was fetched to a ref of MoPilot's own */
@@ -84,6 +106,12 @@ declare module '../native' {
       worktreeAdopted(cwd: string): Promise<{ path: string; name: string; branch: string | null }[] | null>;
       /** Every worktree under root, managed or not. */
       worktreeList(root: string): Promise<{ path: string; repo: string | null; branch: string | null }[]>;
+      /** Every worktree under root with its size and what deleting it would lose; `chats`: the open chats' folders as this window lists them. */
+      worktreeCleanupList(root: string, chats: string[] | null): Promise<(CleanupRow & { bytes: number; truncated: boolean })[]>;
+      /** One of them as it is now, or null when it is not under root any more. */
+      worktreeCleanupRead(root: string, path: string, chats: string[] | null): Promise<CleanupRow | null>;
+      /** Delete one (its branch stays): never a blocked one, nor one with something to lose whose key is not in `confirmed`. */
+      worktreeCleanupRemove(root: string, path: string, confirmed: string[], chats: string[] | null): Promise<CleanupOutcome>;
       /** Recreate a deleted managed worktree from its kept branch (cwd is where the chat ran; prefix: Settings' branch prefix); nothing to do when it exists. */
       worktreeRestore(
         cwd: string,

@@ -59,8 +59,8 @@ for (const rejected of [false, true]) {
       if (rejected) requests[0].reject(new Error('old project failed'));
       else requests[0].resolve({ files: [{ path: '/first/old', file_name: 'old', indices: null }] });
       await flush();
-      assert.match(host.textContent!, /\/second\/file/);
-      assert.doesNotMatch(host.textContent!, /\/first\/old/);
+      assert.match(host.textContent!, /file\/second/);
+      assert.doesNotMatch(host.textContent!, /old\/first/);
       await act(async () => host.querySelector('.menu-item')!.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true })));
       assert.deepEqual(picked, ['/second/file']);
     } finally {

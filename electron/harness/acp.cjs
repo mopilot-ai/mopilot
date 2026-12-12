@@ -56,7 +56,7 @@ class AcpHost extends EventEmitter {
    * @param [o.ids] every harness it knows
    * @param o.resolveBin (harness, forChat?) => absolute path | null, possibly async when waiting for desktop admission
    * @param [o.env] () => env for child processes (the login shell snapshot)
-   * @param [o.tools] - { prepare(key, o) => {serverName, mcpServers}, admission(key) => Promise<bool>, end(key) }
+   * @param [o.tools] - { prepare(key, o) => {serverName, mcpServers}, admission(key) => Promise<bool>, unverified?(key) => string, end(key) }
    * @param [o.plugins] - { forAcp({mcp, stdio}) => {mcpServers, release, withheld} }: MoPilot's plugins (electron/plugins/delivery.cjs)
    * @param o.pty electron/platform/pty.cjs
    * @param [o.notify] (kind, chatKey, {title, body}) => void

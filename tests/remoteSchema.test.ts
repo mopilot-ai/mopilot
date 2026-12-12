@@ -33,8 +33,25 @@ test('every method has a parser, and unknown ones are refused', () => {
   assert.equal(knownMethod(7), false);
   assert.equal(knownMethod('constructor'), false);
   bad('chat.nope', {}, /Unknown request: chat.nope/);
-  assert.deepEqual(parseParams('machine.hello', 'not an object'), {});
+  assert.deepEqual(parseParams('machine.hello', 'not an object'), { cardKinds: [] });
   assert.deepEqual(parseParams('projects.list', null), {});
+});
+
+test('machine.hello carries the phone’s own cardKinds (#6243): an array of strings, bounded, or none at all', () => {
+  assert.deepEqual(parseParams('machine.hello', {}), { cardKinds: [] }, 'an older phone that sends none is read as supporting none');
+  assert.deepEqual(parseParams('machine.hello', { cardKinds: ['routine'] }), { cardKinds: ['routine'] });
+  assert.deepEqual(
+    parseParams('machine.hello', { cardKinds: ['routine', 7, null, 'draft'] }),
+    { cardKinds: ['routine', 'draft'] },
+    'non-string entries are dropped, not thrown on',
+  );
+  assert.equal(
+    (parseParams('machine.hello', { cardKinds: Array.from({ length: 50 }, (_, i) => `k${i}`) }) as { cardKinds: string[] }).cardKinds
+      .length,
+    20,
+    'bounded',
+  );
+  assert.deepEqual(parseParams('machine.hello', { cardKinds: 'routine' }), { cardKinds: [] }, 'not an array: read as none');
 });
 
 test('chat ids, harnesses, options, attachments, skills and projects are checked', () => {

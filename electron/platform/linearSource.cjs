@@ -207,7 +207,7 @@ function createLinear({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type
       const body = typeof r.data.issue.description === 'string' ? r.data.issue.description : '';
       const where = `${found.key} (${found.url})${found.state ? `, ${found.state.toLowerCase()}` : ''}`;
       const intro = forTool ? `Linear issue ${where}, as the tool read it.` : `This chat starts from Linear issue ${where}.`;
-      return { ...found, context: quotedTask({ intro, where: 'Linear', title: found.title, body, forTool }) };
+      return { ...found, context: quotedTask({ link: found.url, intro, where: 'Linear', title: found.title, body, forTool }) };
     },
     /**
      * The issue `text` names, as the comment and state tools need it: its key, link, state and the states its team has.

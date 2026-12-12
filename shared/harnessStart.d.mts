@@ -41,6 +41,14 @@ export declare function startBlocked(input: StartInput, d: StartResult): StartFa
 export declare function rowsStartInput(
   rows: readonly { kind: string; state: 'ready' | 'signin' | 'missing' | 'checking' }[],
 ): Omit<StartInput, 'saved'>;
+export declare function startHarnessFromList(o: {
+  listed: readonly { id: string; unavailable?: boolean; state?: 'ready' | 'signin' | 'missing'; checking?: boolean }[];
+  remote: boolean;
+  host: string;
+  pick: string | null;
+  remembered: string | null;
+  start: StartPrefs | null;
+}): string;
 export declare function startNote(
   d: Pick<StartResult, 'saved' | 'kind' | 'fallback'>,
   label: (kind: string) => string,

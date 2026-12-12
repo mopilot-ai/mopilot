@@ -19,6 +19,7 @@ import { DurableStore, migrateDurable } from '../../relay/src/durableStore.mjs';
 import { makeDb, makeKeys } from './relayKit.ts';
 import { fakeOps } from './remote-kit.ts';
 import { fakeSafe, fs, tempDir } from './remoteKit.ts';
+import { memoryStorage } from './mobileStackStorage.ts';
 
 const require = createRequire(import.meta.url);
 const { openRemote } = require('../../electron/remote/runtime.cjs');
@@ -223,11 +224,17 @@ type PhoneEnv = {
   userId: string;
   relay: Relay;
   storage: ReturnType<typeof memoryStorage>;
-  foreground: Set<() => void>;
+  foreground: Set<(awayMs?: number) => void>;
   sockets: WebSocket[];
   refreshes: number;
   /** When set, the next sockets the phone opens fail (the phone is offline). */
   offline: boolean;
+  /** The phone's sockets that are half open now: what it sends is lost and what the relay says never reaches it, with no close on either side. */
+  silent: WeakSet<object>;
+  /** The type of every message the phone sent the relay, in order. */
+  sent: string[];
+  /** The phone's network listeners (mobile/src/platform/network.ts). */
+  network: Set<() => void>;
   /** When set, the receipts the phone sends for delivered frames are lost on the way. */
   dropAcks: boolean;
   /** The receipts the phone sent the relay, by counter. */
@@ -241,46 +248,11 @@ let current: PhoneEnv | null = null;
 const byDevice = new Map<string, PhoneEnv>();
 let signInLock: Promise<unknown> = Promise.resolve();
 
-type MemoryData = { value: string | null; key: string | null; tail: Promise<unknown> };
-
-/**
- * The phone's SQLite row and device-only key, in memory; reusing it with a new runtime is an app restart.
- * `reopen()` is the OS killing the app: the old runtime keeps running in this process but can no longer change what is saved, and the
- * returned storage is what the next launch reads. `failWrites` makes saving fail (a full disk).
- */
-export function memoryStorage(data: MemoryData = { value: null, key: null, tail: Promise.resolve() }) {
-  let frozen = false;
-  let failing = false;
-  let failed = 0;
-  return {
-    /** How many saves failed while `failWrites` was on (a test waits for the one it provoked instead of for a fixed time). */
-    failedWrites: () => failed,
-    key: { get: async () => data.key, set: async (v: string) => void (data.key = v) },
-    failWrites: (on: boolean) => void (failing = on),
-    reopen() {
-      frozen = true;
-      return memoryStorage(data);
-    },
-    transaction<T>(fn: (row: { read: () => Promise<string | null>; write: (v: string) => Promise<void> }) => Promise<T>): Promise<T> {
-      const run = data.tail.then(async () => {
-        if (failing) {
-          failed++;
-          throw new Error('disk is full');
-        }
-        let next = data.value;
-        const result = await fn({ read: async () => next, write: async (v) => void (next = v) });
-        if (!frozen && next !== data.value) data.value = next;
-        return result;
-      });
-      data.tail = run.catch(() => undefined);
-      return run;
-    },
-  };
-}
+export { memoryStorage };
 
 /** The phone's saved state read through a vault of its own on the same storage (a test waits for a save to land before it "kills" the app, or plants what an earlier version saved). */
-export const vaultOf = (storage: ReturnType<typeof memoryStorage>) =>
-  createPhoneVault({ prim: createPhonePrimitives(sodium, { x25519, sha256, hmac }), ...storage });
+export const vaultOf = (storage: ReturnType<typeof memoryStorage>, o: { txReserve?: number } = {}) =>
+  createPhoneVault({ prim: createPhonePrimitives(sodium, { x25519, sha256, hmac }), ...storage, ...o });
 export const savedOutbox = (storage: ReturnType<typeof memoryStorage>): Promise<{ user: string; items: any[] } | null> =>
   vaultOf(storage).getOutbox();
 
@@ -310,10 +282,14 @@ mock.module('../../mobile/src/platform/crypto.ts', {
 mock.module('../../mobile/src/platform/lifecycle.ts', {
   namedExports: {
     isActive: () => true,
-    onForeground: (listener: () => void) => {
+    onForeground: (listener: () => void, _laterMs?: number, onNetwork?: () => void) => {
       const env = current!;
       env.foreground.add(listener);
-      return () => env.foreground.delete(listener);
+      if (onNetwork) env.network.add(onNetwork);
+      return () => {
+        env.foreground.delete(listener);
+        if (onNetwork) env.network.delete(onNetwork);
+      };
     },
   },
 });
@@ -345,8 +321,16 @@ mock.module('../../mobile/src/platform/socket.ts', {
       const ws = new WebSocket(lane, { headers: { authorization: `Bearer ${token}` } });
       const send = ws.send.bind(ws) as (...a: any[]) => void;
       ws.on('message', (data) => void (env.bytes.in += (data as Buffer).length));
+      // a half-open socket hears nothing: the handler the phone sets is not called while the test holds the line
+      const setHandler = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ws), 'onmessage')!.set!;
+      Object.defineProperty(ws, 'onmessage', {
+        configurable: true,
+        set: (fn: (e: unknown) => void) => setHandler.call(ws, (e: unknown) => (env.silent.has(ws) ? undefined : fn(e))),
+      });
       (ws as any).send = (data: string, ...rest: any[]) => {
         const m = JSON.parse(data);
+        env.sent.push(m.t);
+        if (env.silent.has(ws)) return undefined;
         if (m.t === 'ack') {
           if (env.dropAcks) return undefined;
           env.acked.push(m.ctr);
@@ -436,6 +420,9 @@ export async function startPhone(
     sockets: [],
     refreshes: 0,
     offline: false,
+    silent: new WeakSet(),
+    sent: [],
+    network: new Set(),
     dropAcks: false,
     acked: [],
     opened: 0,
@@ -469,6 +456,8 @@ export async function startPhone(
       snap: () => runtime.snapshot(),
       /** How many times the phone tried to open the relay socket, failed tries included (a reconnect storm shows here). */
       opened: () => env.opened,
+      /** The type of every message the phone sent the relay so far. */
+      sent: () => env.sent,
       /** Bytes over the phone's relay sockets so far, both ways. */
       bytes: () => ({ ...env.bytes }),
       ask: (method: string, params: Record<string, unknown> = {}) => runtime.request(method, params) as Promise<any>,
@@ -480,7 +469,7 @@ export async function startPhone(
         return phone;
       },
       /** Brings the app back to the foreground (what the OS does when the user opens it). */
-      foreground: () => env.foreground.forEach((fn) => fn()),
+      foreground: (awayMs?: number) => env.foreground.forEach((fn) => (fn as (ms?: number) => void)(awayMs)),
       /** The phone loses the network: open sockets drop and new ones fail until it returns. */
       goOffline() {
         env.offline = true;
@@ -489,6 +478,12 @@ export async function startPhone(
       comeBack() {
         env.offline = false;
       },
+      /** The path dies without a close (a Wi-Fi switch, a NAT that forgot the socket): nothing gets through either way, and no side is told. */
+      halfOpen() {
+        for (const ws of env.sockets) env.silent.add(ws);
+      },
+      /** The OS reports a network change (Wi-Fi to cellular). */
+      networkChanged: () => env.network.forEach((fn) => fn()),
     };
     return phone;
   } finally {

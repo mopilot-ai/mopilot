@@ -26,17 +26,20 @@ import { Icon } from '../components/Icon';
 import { Notice } from '../components/Notice';
 import { PageHeader } from '../components/PageHeader';
 import { Spark } from '../components/Spark';
-import { VoiceNote } from '../components/VoiceNote';
-import { AgentSheet, ComputerSheet, ModelSheet, ProjectSheet } from '../components/NewChatSheets';
+import { NewChatVoice } from '../components/NewChatVoice';
+import { AgentSheet, ComputerSheet, ModelSheet } from '../components/NewChatSheets';
 import { CredentialNote, CredentialSheet, SignInChip } from '../components/CredentialSheet';
 import { useCredentialPick } from '../remote/useCredentialPick';
 import { FolderSheet, MachineSheet, ToneDot } from '../components/MachineSheets';
 import { folderChip } from '../remote/folders';
+import { useMacFolder } from '../remote/useMacFolder';
+import { MacProjectChip, MacProjectSheets } from '../components/MacProjectSheets';
 import { useMachinePick } from '../remote/useMachinePick';
 import { newChatStatus } from '../presentation/newChatStatus';
 import { useMacLink } from '../macLink';
-import { explain, loadOptions, loadStart, startChat, type Capabilities, type Harness, type Options, type Project } from '../remote/client';
-import { useAttachments } from '../remote/useAttachments';
+import { explain, loadOptions, loadStart, type Capabilities, type Harness, type Options, type Project } from '../remote/client';
+import { startPicks } from '../remote/startPicks';
+import { useShareHandoff } from '../share/useShareHandoff';
 import { randomId } from '../platform/randomId';
 import { lostInFlight, unconfirmedNotice } from '../remote/unconfirmed';
 import { startMemory } from '../remote/startMemory';
@@ -54,10 +57,6 @@ export const greeting = (name: string | null | undefined) => {
   const first = name?.trim().split(/\s+/)[0];
   return first ? `Back at it, ${first}` : 'Back at it';
 };
-
-/** The project chip: its name and, when the Mac said, the branch its folder is on. */
-export const projectChip = (project: Project | undefined, worktree: boolean) =>
-  project ? [project.label, worktree ? 'new worktree' : project.branch].filter(Boolean).join(' · ') : 'No project';
 
 export function NewChat({
   runtime,
@@ -124,7 +123,8 @@ export function NewChat({
   const [unconfirmed, setUnconfirmed] = useState(() => startMemory.lost(runtime));
   const loads = useRef(0);
   const alive = useRef(true);
-  const files = useAttachments(request);
+  const { files, start: startChat, acknowledgeShare } = useShareHandoff(runtime, request);
+  const macFolder = useMacFolder(start?.caps ?? null, request.pair ?? null, setProject, setWorktree);
   // where the chat runs: this Mac, or a Host the Mac lists (then its agents and a folder there)
   const where = useMachinePick(start?.harnesses ?? []);
   // the / and @ menus read this Mac's agent and project; a chat on another machine has no files or skills of this Mac's, so no menu there
@@ -196,36 +196,22 @@ export function NewChat({
     setError(null);
     setUnconfirmed(false);
     let startId: string | undefined;
-    // the chat's page opens now, with your message on it; the Mac's answer only says which chat it is
     try {
-      // A Host receives explicit uploaded images, its folder and its own account; local project/worktree/skill references remain here.
-      const picks = where.remote
-        ? {
-            harness,
-            text,
-            projectId: null,
-            model,
-            effort,
-            permission,
-            account: null,
-            worktree: false,
-            attachments: files.ids,
-            hostId: where.host,
-            folder: where.folder,
-            ...(source ? { credential: { source } } : {}),
-          }
-        : {
-            harness,
-            text,
-            projectId: project,
-            model,
-            effort,
-            permission,
-            account,
-            worktree: worktree && !!project,
-            attachments: files.ids,
-            ...(menu.skills.length ? { skills: menu.skills } : {}),
-          };
+      const picks = startPicks({
+        harness,
+        text,
+        model,
+        effort,
+        permission,
+        account,
+        project,
+        worktree,
+        attachments: files.ids,
+        skills: menu.skills,
+        where,
+        macFolder,
+        source,
+      });
       // the same picks keep the same start id, so a retry after a lost answer (even after the screen was left and opened again) starts one chat; changed picks get a new one
       startId = startMemory.idFor(runtime, JSON.stringify([runtime.snapshot().user?.id, runtime.snapshot().selectedPair, picks]), randomId);
       const nativeId = pictures.length ? runtime.messageIdentity?.('chat.start', null, startId) : undefined;
@@ -233,11 +219,12 @@ export function NewChat({
       startMemory.retrying(runtime);
       Keyboard.dismiss();
       sending(text, startId, pictures.length ? pictures : undefined);
-      const { chatId, warning } = await startChat(request, {
+      const { chatId, warning } = await startChat({
         ...picks,
         startId,
       });
       startMemory.clear(runtime, startId);
+      acknowledgeShare();
       memory.remember({ harness, model, effort }, where.folder);
       created?.({
         id: chatId,
@@ -249,7 +236,7 @@ export function NewChat({
         hostId: where.remote ? where.host : undefined,
       });
       if (!alive.current) return;
-      // a warning is a line in the chat, never a reason to stay here
+      drafts.set('');
       open(chatId, { text, ...(pictures.length ? { id: startId, pictures, nativeId } : {}), ...(warning ? { warning } : {}) });
     } catch (e) {
       // back to this page, which still holds the text, files and picks
@@ -324,15 +311,12 @@ export function NewChat({
           onPress={() => setSheet('folder')}
         />
       )}
-      {!where.remote && start.projects.length > 0 && (
-        <Chip
-          label="Project"
-          value={projectChip(
-            start.projects.find((p) => p.id === project),
-            worktree,
-          )}
-          icon={<Icon name="arrow.triangle.branch" glyph="⑂" size={15} color={theme.ink} />}
-          onPress={() => setSheet('project')}
+      {!where.remote && (start.projects.length > 0 || macFolder.offered) && (
+        <MacProjectChip
+          macFolder={macFolder}
+          project={start.projects.find((p) => p.id === project)}
+          worktree={worktree}
+          open={() => setSheet('project')}
         />
       )}
     </View>
@@ -434,14 +418,13 @@ export function NewChat({
               pick={where.setFolder}
             />
           )}
-          <ProjectSheet
-            open={sheet === 'project'}
-            close={() => setSheet(null)}
+          <MacProjectSheets
+            {...{ sheet, request, project, worktree, setWorktree, macFolder }}
+            open={setSheet}
+            dismissSheet={() => setSheet(null)}
+            here={!where.remote}
+            pairId={request.pair ?? null}
             projects={start.projects}
-            project={project}
-            worktree={worktree}
-            pick={setProject}
-            setWorktree={setWorktree}
           />
           <CredentialSheet
             open={sheet === 'signin'}
@@ -485,15 +468,7 @@ export function NewChat({
             computer={{ value: where.machine?.name ?? mac.name, open: () => setSheet('computer') }}
           />
           <BottomSheet open={sheet === 'voice'} title="Dictate" onClose={() => setSheet(null)} keyboardInset={lift}>
-            <VoiceNote
-              media={media}
-              request={request}
-              caps={start.caps}
-              use={(t) => {
-                setText((old) => (old.trim() ? `${old.trim()} ${t}` : t));
-                setSheet(null);
-              }}
-            />
+            <NewChatVoice {...{ media, request, text, setText }} caps={start.caps} open={sheet === 'voice'} used={() => setSheet(null)} />
           </BottomSheet>
         </>
       )}

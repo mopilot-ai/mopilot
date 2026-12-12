@@ -40,6 +40,7 @@
     "pullRequestReader.ts",
     "refusalAction.ts",
     "replyToMessage.ts",
+    "switchAccess.ts",
     "switchTarget.ts",
     "useComposerHarness.ts",
     "useComposerLocation.ts",

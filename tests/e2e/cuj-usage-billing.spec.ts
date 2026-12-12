@@ -34,10 +34,12 @@ async function openAccounts(page: Page) {
   await settingsEntry(page).click();
   await page.locator('.side-row', { hasText: 'Accounts & billing' }).click();
   // Pay with and the run-out rule sit under each provider's Advanced fold, closed until opened
-  const folds = page.locator('details.acct-advanced');
-  await expect(folds).toHaveCount(2);
-  for (const fold of await folds.all())
+  await expect(page.locator('details.acct-advanced')).toHaveCount(2);
+  // each fold by the billing it holds, not its place: providers signed in to move first once their sign-in is read
+  for (const h of ['claude', 'codex']) {
+    const fold = page.locator('details.acct-advanced', { has: page.locator(`#billing-${h}`) });
     if (!(await fold.evaluate((d) => (d as HTMLDetailsElement).open))) await fold.locator('summary').click();
+  }
 }
 const billing = (page: Page, harness: 'Codex' | 'Claude Code') => page.locator(`#billing-${harness === 'Codex' ? 'codex' : 'claude'}`);
 const payRow = (page: Page, harness: 'Codex' | 'Claude Code') => billing(page, harness).locator('.settings-row', { hasText: 'Pay with' });
