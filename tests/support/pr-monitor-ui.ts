@@ -12,7 +12,13 @@ export { deferred } from './async-scenarios.ts';
 
 export const url = 'https://github.com/o/r/pull/12';
 /** What the fake monitor holds and who listens: tests set `fx.stored` and fire `listener`. */
-export const fx: { stored: PrMonitorState | null; listener: (id: string) => void; unsubscribed: number; restackError?: Error | null } = {
+export const fx: {
+  pages?: boolean;
+  stored: PrMonitorState | null;
+  listener: (id: string) => void;
+  unsubscribed: number;
+  restackError?: Error | null;
+} = {
   stored: null,
   listener: () => {},
   unsubscribed: 0,
@@ -56,7 +62,11 @@ export const clipboard = {
     if (clipboard.fail) throw new Error('denied');
   },
 };
-installNativeStub({ prMonitor: api, clipboard });
+installNativeStub({
+  prMonitor: api,
+  clipboard,
+  flags: { isEnabled: () => fx.pages === true, onChanged: () => () => undefined },
+});
 mock.module('../../src/session/open.ts', {
   namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (link: string) => calls.push(['openLink', link]) },
 });

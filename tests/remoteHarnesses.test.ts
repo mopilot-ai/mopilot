@@ -11,6 +11,7 @@ import { settle } from './support/remote-kit.ts';
 const require = createRequire(import.meta.url);
 const { SessionStore } = require('../electron/session/state.cjs');
 const { createChromePanel, projectsFileOf } = require('../electron/app/chromePanel.cjs');
+const { initFlags } = require('../electron/platform/flags.cjs');
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mopilot-remote-'));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -292,6 +293,39 @@ test('phone usage reaches the production operation factory and preserves surface
     ['claude', 'work', 'now'],
     ['codex', 'work', 'now'],
   ]);
+  assert.equal((await w.ask('usage.glance', { chatId: HARNESS.codex.chat })).ok, false);
+  const flags = initFlags({
+    file: path.join(scratch, 'glance-flags.json'),
+    url: null,
+    channel: () => 'dev',
+    version: '0',
+    override: {
+      'app.phoneUsageRing': true,
+    },
+  });
+  try {
+    const reading = await w.ask('usage.glance', { chatId: HARNESS.codex.chat });
+    assert.equal(reading.ok, true, JSON.stringify(reading.error));
+    assert.equal(reading.result.glance.windows[0].usedPercent, 42);
+    assert.deepEqual(reasons.slice(-2), [
+      ['claude', 'work', 'background'],
+      ['codex', 'work', 'background'],
+    ]);
+    assert.equal((await w.ask('usage.glance', { chatId: HARNESS.acp.chat })).result.glance, null);
+    const payload = {
+      readable: ['kimi'],
+      usage: { kimi: { fetchState: 'success', at, windows: [{ label: 'Daily', usedPercent: 56, resetsAt: null }] } },
+    };
+    w.live.basicUsage = { payload: () => payload };
+    assert.equal((await w.ask('usage.glance', { chatId: HARNESS.acp.chat })).result.glance.windows[0].usedPercent, 56);
+    w.live.basicUsage = { payload: () => ({ readable: ['kimi'], usage: {} }) };
+    assert.equal((await w.ask('usage.glance', { chatId: HARNESS.acp.chat })).result.glance, null);
+    w.live.basicUsage = { payload: () => payload };
+    payload.readable.length = 0;
+    assert.equal((await w.ask('usage.glance', { chatId: HARNESS.acp.chat })).result.glance, null);
+  } finally {
+    flags.stop();
+  }
 });
 
 test("harnesses.list says where the Mac's prefs start a new chat, each machine's last agent only for an account with Host", async () => {

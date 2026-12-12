@@ -2,6 +2,7 @@
 import type { MobileRuntime } from '../contracts';
 import { type DirectMomoPush, locateTarget, type Target } from './route';
 import type { PushPayload } from './payload';
+import { directMomoEnrolled, directMomoTarget, isDirectMomoPush, targetLive } from './directMomo';
 import type { TokenStatus } from './registration';
 import type { PermissionStep } from './permission';
 import { createWake } from './wake';
@@ -9,7 +10,7 @@ import { LOCK_SCREENS } from './channels';
 import { DEFAULT_PREFS, isClock, type PushPrefs } from './prefs';
 import type { LiveActivityController } from './liveActivityController';
 import { chatRef } from './chatRef';
-import { ConnectionCancelled } from '../reconnect';
+import { chatIds, channelIds } from './tapSearch';
 
 export type PushUi = {
   step: PermissionStep;
@@ -98,8 +99,6 @@ export function createPushController(d: Deps) {
   const wake = createWake(() => drain());
   const signedIn = () => !!d.runtime.snapshot().user;
   const livePairs = () => d.runtime.snapshot().pairs.map((p) => p.pairId);
-  const targetLive = (target: Target) =>
-    target.momo?.homeId ? directMomoEnrolled(d.runtime, target.pairId, target.momo.homeId) : livePairs().includes(target.pairId);
   let enabledUser: string | null = null;
   let prefsReady = false;
   /** The saved prefs were read (not replaced by defaults after a failed read): only then does the mirror write them. */
@@ -246,44 +245,6 @@ export function createPushController(d: Deps) {
       throw error;
     }
   }
-  /** The pages of the chat list read for a tap, newest first, and the most it will read (10 pages of 50): a push for an older chat must still find it. */
-  const TAP_PAGE = 50;
-  const TAP_PAGES = 10;
-  /** Opens the computer for a tap. A connection that the app's own reconnect (the app just came back to the front) replaced is not a failure: the tap looks again, and goes on once that one is online. */
-  async function reach(pairId: string, serial: number, retries = 2): Promise<void> {
-    const s = d.runtime.snapshot();
-    if (s.phase === 'online' && s.selectedPair === pairId) return;
-    try {
-      await d.runtime.connect(pairId);
-    } catch (error) {
-      if (!(error instanceof ConnectionCancelled) || retries === 0 || serial !== tapSerial) throw error;
-      await reach(pairId, serial, retries - 1);
-    }
-  }
-  async function chatIds(pairId: string, serial: number, found: (ids: string[]) => boolean) {
-    await reach(pairId, serial);
-    if (serial !== tapSerial) return [];
-    const ids: string[] = [];
-    for (let page = 0; page < TAP_PAGES; page++) {
-      const result = (await d.runtime.request('chats.recent', { limit: TAP_PAGE, offset: page * TAP_PAGE })) as {
-        chats?: Array<{ id?: unknown }>;
-        more?: unknown;
-      } | null;
-      const read = (result?.chats ?? []).flatMap((c) => (typeof c.id === 'string' && !ids.includes(c.id) ? [c.id] : []));
-      ids.push(...read);
-      // the handle matched, the Mac has no more (or an older Mac that ignores the offset sent the same page again), or a newer tap took over: no further page is read
-      if (found(ids) || result?.more !== true || !read.length || serial !== tapSerial) break;
-    }
-    return ids;
-  }
-  /** The ids of MoMo's open channels, read from the Mac the tap is for (none when it lists no channels or has them off). */
-  async function channelIds(pairId: string, serial: number) {
-    await reach(pairId, serial);
-    if (serial !== tapSerial) return [];
-    const list = (await d.runtime.request('momo.channels.list', {})) as { enabled?: unknown; channels?: Array<{ id?: unknown }> } | null;
-    if (list?.enabled !== true) return [];
-    return (list.channels ?? []).flatMap((c) => (typeof c.id === 'string' ? [c.id] : []));
-  }
   /** Resolves once the runtime has left `loading`, whatever it found. */
   const loaded = () =>
     new Promise<void>((resolve) => {
@@ -301,17 +262,21 @@ export function createPushController(d: Deps) {
     const s = d.runtime.snapshot();
     if (!s.user) return;
     const user = s.user.id;
-    if (payload.kind === 'momoNeedsYou' && payload.sealedStamp) {
-      const direct = await d.directMomo?.(payload, user);
-      if (serial !== tapSerial || d.runtime.snapshot().user?.id !== user || !direct) return;
-      const target = { pairId: direct.pairId, momo: { homeId: direct.homeId, ...(payload.card ? { card: payload.card } : {}) } };
-      if (targetLive(target)) (targetUser = user), publish({ notice: null, target });
+    if (isDirectMomoPush(payload)) {
+      const target = await directMomoTarget({
+        runtime: d.runtime,
+        payload,
+        user,
+        directMomo: d.directMomo,
+        current: () => serial === tapSerial && d.runtime.snapshot().user?.id === user,
+      });
+      if (target) (targetUser = user), publish({ notice: null, target });
       return; // A Host push never navigates to a desktop as a fallback.
     }
     const target = await locateTarget(payload, {
       pairs: s.pairs.map((p) => p.pairId),
-      chatIds: (pairId, found) => chatIds(pairId, serial, found),
-      channelIds: (pairId) => channelIds(pairId, serial),
+      chatIds: (pairId, found) => chatIds(d.runtime, pairId, () => serial === tapSerial, found),
+      channelIds: (pairId) => channelIds(d.runtime, pairId, () => serial === tapSerial),
       current: () => serial === tapSerial && signedIn(),
     });
     // a typed reply becomes a draft in the chat it names; it is never sent from here
@@ -372,7 +337,7 @@ export function createPushController(d: Deps) {
         .then(() => d.registration.sync())
         .catch(() => undefined);
     // a tap on a computer that has since been unpaired must not wait for it forever
-    if (ui.target && (s.user?.id !== targetUser || !targetLive(ui.target))) publish({ target: null });
+    if (ui.target && (s.user?.id !== targetUser || !targetLive(d.runtime, ui.target))) publish({ target: null });
     if (!s.user && enabledUser) {
       // the session ended without push.signOut (expired, revoked): the relay may have dropped the token
       enabledUser = null;
@@ -385,6 +350,8 @@ export function createPushController(d: Deps) {
   };
   return {
     ui: () => ui,
+    /** The "Chat titles on the lock screen" choice; null until the saved one is read. */
+    titlesChoice: () => (prefsRead ? ui.prefs.titles : null),
     subscribe(fn: () => void) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -494,6 +461,4 @@ export function createPushController(d: Deps) {
   };
 }
 export type PushController = ReturnType<typeof createPushController>;
-
-export const directMomoEnrolled = (runtime: MobileRuntime, pairId: string, homeId: string) =>
-  runtime.direct?.phones.records().some((r) => r.pairId === pairId && r.hostKey === homeId) === true;
+export { directMomoEnrolled }; // MobileApp's own reach-check still imports it from here

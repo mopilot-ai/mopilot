@@ -372,3 +372,12 @@ test('a connection that piles up unhandled messages past the hard cap is cut off
   assert.deepEqual(mac.socket.closedWith, { code: 1008, reason: 'too many pending messages' });
   await settle(r.hub);
 });
+
+test('ping: a client that suspects a silent socket is answered at once, whatever its kind, and nothing else happens', async () => {
+  const r = await paired();
+  await r.mac.say({ t: 'ping', rid: 'a' });
+  assert.deepEqual(r.mac.socket.last(), { t: 'ok', op: 'ping', rid: 'a' });
+  await r.phone.say({ t: 'ping', rid: 'b' });
+  assert.deepEqual(r.phone.socket.last(), { t: 'ok', op: 'ping', rid: 'b' });
+  assert.equal(r.phone.socket.events('machine.presence').length, 0, 'a ping is not presence');
+});

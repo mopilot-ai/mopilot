@@ -35,8 +35,8 @@ class ComputerHelper extends EventEmitter {
    * @param {{appPath?: string, mainPid?: number, denyBundleIds?: string[], spawn?: typeof proc.spawn,
    *          connectTimeoutMs?: number, callTimeoutMs?: number, connectTo?: string | null, platform?: string,
    *          packaged?: boolean, expectedDigest?: string | null | (() => string | null), exists?: (p: string) => boolean, now?: () => number, recheckMs?: number,
-   *          windowsHelper?: boolean, socketFor?: (dir: string) => string}} [opts]
-   * `windowsHelper`: the Windows switch (computerPlatforms.cjs; default the flag); `socketFor`: where a launch listens (tests).
+   *          windowsHelper?: boolean, linuxHelper?: boolean, socketFor?: (dir: string) => string}} [opts]
+   * `windowsHelper`, `linuxHelper`: those systems' switches (computerPlatforms.cjs; default the flags); `socketFor`: where a launch listens (tests).
    * `packaged`: the helper ships inside the app (its errors never name developer scripts).
    * `recheckMs`: how often a request that worked reads permissions reported missing again (recheckPermissions).
    * `connectTo`: the socket of a helper that is already listening, used instead of launching one (the
@@ -52,7 +52,7 @@ class ComputerHelper extends EventEmitter {
     this.callTimeoutMs = opts.callTimeoutMs ?? 30000;
     this.connectTo = opts.connectTo || null;
     this.platform = opts.platform || process.platform;
-    this.windowsHelper = opts.windowsHelper;
+    this.switches = /** @type {[boolean?, boolean?]} */ ([opts.windowsHelper, opts.linuxHelper]);
     this.socketFor = opts.socketFor || ((dir) => helperSocketPath(dir, this.platform));
     this.packaged = opts.packaged === true;
     this.exists = opts.exists || ((p) => fs.existsSync(p));
@@ -89,7 +89,7 @@ class ComputerHelper extends EventEmitter {
    */
   get installed() {
     if (this.connectTo) return true;
-    return require('./computerPlatforms.cjs').computerSupport(this.platform, this.windowsHelper).supported && this.exists(this.appPath);
+    return require('./computerPlatforms.cjs').computerSupport(this.platform, ...this.switches).supported && this.exists(this.appPath);
   }
 
   /** What fixes a missing or outdated helper here (helperFix). */
@@ -138,7 +138,7 @@ class ComputerHelper extends EventEmitter {
         throw e;
       }
     }
-    require('./computerPlatforms.cjs').assertComputerSupport(this.platform, this.windowsHelper);
+    require('./computerPlatforms.cjs').assertComputerSupport(this.platform, ...this.switches);
     if (!this.exists(this.appPath))
       throw new Error(`computer-use helper not found at ${this.appPath} (${this.packaged ? this.fix : buildHint(this.platform)})`);
     // A short private directory: sun_path is limited to 104 bytes.

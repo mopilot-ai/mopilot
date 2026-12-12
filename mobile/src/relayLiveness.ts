@@ -72,3 +72,14 @@ export function createRelayLiveness(o: {
     },
   };
 }
+
+/**
+ * The probe's question: a ping the relay answers at once, with no token to mint (a slow token on a weak network is not a dead socket). A relay that
+ * predates `ping` answers with an error, which is still an answer; only silence, or a socket that is gone, fails.
+ */
+export function pingRelay(request: (m: { t: string }) => Promise<unknown>): Promise<unknown> {
+  return request({ t: 'ping' }).catch((error: unknown) => {
+    if (error instanceof Error && /^relay: /.test(error.message)) return undefined;
+    throw error;
+  });
+}

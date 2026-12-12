@@ -57,6 +57,28 @@ JSON fields, error words, pagination) stays inside the provider.
 operations, or that is the fallback with none. It also refuses two providers with one id, and anything but exactly one
 fallback.
 
+## Pages
+
+The pull request page opens from the Code Review list, and from "View PR page" in a chat's pull request menu and in a
+chat row's menu (GitHub pull requests only).
+
+The pull request page (on; `shared.codeHost.pages` turns it off) reads through two optional operations, as `watchEvents` is
+optional: a provider without them keeps every other feature, and the page says it isn't available for that host yet.
+GitHub has them (`codeHost/github/page.cjs`).
+
+| Operation | What it answers |
+|---|---|
+| `readPullRequestPage(run, cwd, url)` | `{ ok, page }`: header fields, description, reviewers, conversation, inline review threads, checks and files, in a host-neutral shape (`src/lib/native/codePages.ts`) |
+| `readPullRequestDiff(run, cwd, url)` | `{ ok, diff }`: the unified diff |
+
+A refusal is `{ ok: false, reason, error }` with `reason` one of `signed_out`, `no_cli`, `not_found`, `rate_limited`,
+`unsupported` or `failed`. Review threads that can't be read leave the rest of the page, with `threadsError`.
+
+The window sends a link only (`ipc/codePages.cjs`); both reads are read only. A page with a running check is read
+again every 20 s while the window shows; a merged or closed pull request is not polled. "In new chat" actions name
+the pull request by its link and number, never by its title, comments or check names. The page's check and merge
+verdicts are copied from Orca (`shared/vendor/orca-pages/`).
+
 ## Pull request links
 
 `shared/pullRequest.mjs` owns a pull request's canonical link, which the monitor stores, compares and routes by:

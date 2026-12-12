@@ -4,6 +4,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { TEXT_METHODS } = require('../../shared/streamDelta.mjs');
 const { userInput } = require('../../shared/userInput.mjs');
 const { phoneItemIdentity } = require('../../shared/phoneItemIdentity.mjs');
+const { usageLimitNote } = require('../../shared/failureReason.mjs');
 
 /** The items a chat's snapshot can hold at most, unless the caller asks for fewer. */
 const RING = 50;
@@ -233,6 +234,9 @@ function createItemFeed({ emit, translators = {}, batcher: opts = {} }) {
     const turnId = scoped(params?.turnId);
     if (method === 'turn/started' || method === 'turn/completed') {
       const turn = params?.turn ?? {};
+      const limit = method === 'turn/completed' ? usageLimitNote(turn) : null;
+      if (limit && !c.items.some(({ item, turnId }) => turnId === scoped(turn.id) && item.type === 'statusNote' && item.kind === 'limit'))
+        onNotification(chatId, 'item/completed', { turnId: turn.id, item: limit }, origin, sourceSession);
       return out({ ev: 'turn.state', chatId, turnId: scoped(turn.id), status: turn.status ?? null, started: method === 'turn/started' });
     }
     if (method === 'item/started' || method === 'item/updated' || method === 'item/completed') {

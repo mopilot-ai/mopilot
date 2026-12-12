@@ -216,7 +216,7 @@ class Updater {
 
   feedUrl(channel = this.channel) {
     if (channel === 'stable') return STABLE_FEED_URL;
-    const q = new URLSearchParams({ channel, iid: this.o.installId });
+    const q = new URLSearchParams({ channel, ...(this.o.installId && { iid: this.o.installId }) });
     const staged = stagedVersion(this, channel);
     if (staged) q.set('staged', staged);
     return this.endpoints.updateFeedUrl(process.platform, process.arch, app.getVersion(), q);

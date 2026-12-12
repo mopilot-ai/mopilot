@@ -56,26 +56,6 @@ private func axSettable(_ e: AXUIElement, _ name: String) -> Bool {
     return AXUIElementIsAttributeSettable(e, name as CFString, &ok) == .success && ok.boolValue
 }
 
-private func axRange(_ e: AXUIElement) -> CFRange? {
-    guard let v = axAttr(e, kAXSelectedTextRangeAttribute), CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
-    var r = CFRange()
-    return AXValueGetValue(v as! AXValue, .cfRange, &r) ? r : nil
-}
-
-private func axSetRange(_ e: AXUIElement, _ location: Int, _ length: Int) -> Bool {
-    var r = CFRange(location: location, length: length)
-    guard let v = AXValueCreate(.cfRange, &r) else { return false }
-    return AXUIElementSetAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, v) == .success
-}
-
-func axSetString(_ e: AXUIElement, _ name: String, _ s: String) -> Bool {
-    AXUIElementSetAttributeValue(e, name as CFString, s as CFString) == .success
-}
-
-func axValueString(_ e: AXUIElement) -> String? {
-    axAttr(e, kAXValueAttribute) as? String
-}
-
 func appElement(_ pid: pid_t) -> AXUIElement {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 1.0)
@@ -409,7 +389,7 @@ func cancelAppBatch(_ id: String) {
     cacheLock.unlock()
 }
 
-private func batchCancelled(_ id: String?) -> Bool {
+func batchCancelled(_ id: String?) -> Bool {
     guard let id else { return false }
     cacheLock.lock()
     defer { cacheLock.unlock() }
@@ -624,6 +604,7 @@ extension Helper {
             var q = p
             q["pid"] = params["pid"]
             q["bundleIds"] = params["bundleIds"]
+            q["batchId"] = batchId
             if q["windowId"] == nil, let w = params["windowId"] { q["windowId"] = w }
             return try self.performVerified(method, q, &scope) as? [String: Any] ?? [:]
         }
@@ -855,30 +836,32 @@ extension Helper {
             _ = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             if replace, let b = before { _ = axSetRange(el, 0, (b as NSString).length) }
             try requirePostable(w)
+            let selection = axSelection(el)
             let typed = appCharacters(pid: pid, windowId: CGWindowID(w.listed.id), text)
-            usleep(50_000)
-            let ok = textWriteEffective(before: before, after: axValueString(el), text: text, replace: replace)
-            return ["ok": true, "route": "pid", "typed": typed, "effect": ok ? "confirmed" : "unverifiable"]
+            let verdict = textWriteVerdict(before: before, selection: selection, text: text, replace: replace) { axValueString(el) }
+            return ["ok": true, "route": "pid", "typed": typed].merging(verdict.reply) { a, _ in a }
+        }
+        func verdict(_ selection: Range<Int>?, replace: Bool) -> TextWriteVerdict {
+            textWriteVerdict(before: before, selection: selection, text: text, replace: replace) { axValueString(el) }
         }
         if replace {
             let length = ((before ?? "") as NSString).length
-            if axSetRange(el, 0, length), axSetString(el, kAXSelectedTextAttribute, text), textWriteEffective(before: before, after: axValueString(el), text: text, replace: true) {
-                return ["ok": true, "route": "ax", "effect": "confirmed"]
-            }
+            let started = nowMs(), first = axSetRange(el, 0, length) && axSetString(el, kAXSelectedTextAttribute, text) ? verdict(nil, replace: true) : nil
+            if first == .confirmed { return ["ok": true, "route": "ax", "effect": "confirmed"] }
+            guard try mayRewrite(el, pid: pid, params, first: first, before: before, since: started) else { return ["ok": true, "route": "ax", "effect": "unverifiable", "readback": true] }
             guard axSetString(el, kAXValueAttribute, text) else { throw HelperError.unsupported("not_settable", "the app doesn't let its text be set in the background") }
-            let ok = textWriteEffective(before: before, after: axValueString(el), text: text, replace: true)
-            return ["ok": true, "route": "ax", "effect": ok ? "confirmed" : "ineffective"]
+            return ["ok": true, "route": "ax", "effect": verdict(nil, replace: true).rawValue, "readback": true]
         }
+        let selection = axSelection(el)
         if axSetString(el, kAXSelectedTextAttribute, text) {
-            let ok = textWriteEffective(before: before, after: axValueString(el), text: text, replace: false)
-            return ["ok": true, "route": "ax", "effect": ok ? "confirmed" : "ineffective"]
+            return ["ok": true, "route": "ax", "effect": verdict(selection, replace: false).rawValue, "readback": true]
         }
         switch textFallback(currentValue: before ?? "", overwriteExisting: params["overwrite"] as? Bool == true) {
         case .refuse:
             throw HelperError.unsupported("would_replace_content", "inserting at the caret doesn't work in this app and the field already has text; pass overwrite_existing: true to replace the whole field")
         case .setValue, .replaceAll:
             guard axSetString(el, kAXValueAttribute, text) else { throw HelperError.unsupported("not_settable", "the app doesn't let its text be set in the background") }
-            var out: [String: Any] = ["ok": true, "route": "ax", "effect": textWriteEffective(before: before, after: axValueString(el), text: text, replace: true) ? "confirmed" : "ineffective"]
+            var out: [String: Any] = ["ok": true, "route": "ax", "effect": verdict(nil, replace: true).rawValue, "readback": true]
             if let before, !before.isEmpty { out["previous"] = String(before.prefix(500)) }
             return out
         }
@@ -904,7 +887,8 @@ extension Helper {
                         return ["ok": true, "route": "ax", "effect": "confirmed", "note": "nothing to delete"]
                     }
                     if axSetRange(el, r.location, r.length), axSetString(el, kAXSelectedTextAttribute, "") {
-                        return ["ok": true, "route": "ax", "effect": axValueString(el) != value ? "confirmed" : "ineffective"]
+                        let verdict = textWriteVerdict(before: value, selection: textSelection(location: r.location, length: r.length), text: "", replace: false) { axValueString(el) }
+                        return ["ok": true, "route": "ax", "effect": verdict.rawValue, "readback": true]
                     }
                 }
             case .selectAll:

@@ -69,7 +69,7 @@ export function PrivacySettings() {
       {hasMoPilotService() && (
         <Row
           title="Share usage data"
-          desc="On by default, including when signed out. Includes analytics, crash reports, prompts, and responses. Secrets and personal identifiers are redacted. A bug report you send goes either way."
+          desc="Off by default. Sends anonymous usage events, errors and crash reports. Never your prompts or replies. Nothing is sent when DO_NOT_TRACK is set."
         >
           <Toggle on={shareUsageDataEnabled(share)} onChange={(v) => chooseShareUsageData(v)} />
         </Row>

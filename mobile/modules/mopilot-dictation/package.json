@@ -1,0 +1,8 @@
+{
+  "name": "mopilot-dictation",
+  "version": "0.1.0",
+  "description": "Turns speech into words on the iPhone itself with iOS Speech, for dictating into the phone app's composer.",
+  "license": "UNLICENSED",
+  "author": "MoPilot",
+  "homepage": "https://mopilot.ai"
+}

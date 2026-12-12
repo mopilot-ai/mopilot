@@ -40,7 +40,7 @@ module.exports = {
   discardFork: invoke('claude:discardFork', 1),
   fork: invoke('claude:fork', 3),
   checkpoints: invoke('claude:checkpoints', 1),
-  rewind: invoke('claude:rewind', 4),
+  rewind: invoke('claude:rewind', 5),
   mcp: invoke('claude:mcp', 5),
   mcpLoginCommand: invoke('claude:mcpLoginCommand', 4),
   designLogin: invoke('claude:designLogin', 3),

@@ -1,0 +1,8 @@
+{
+  "name": "mopilot-appgroup",
+  "version": "0.1.0",
+  "description": "Writes files into the phone app's App Group with the protection the app's extensions need, and reloads its widgets.",
+  "license": "UNLICENSED",
+  "author": "MoPilot",
+  "homepage": "https://mopilot.ai"
+}

@@ -262,6 +262,7 @@ class LimitContinuation {
         model,
         modelLabel: model ? modelLabel(model) : '',
         mode: 'auto',
+        auto: true,
         ...(billing ? { billing } : {}),
         ...(cause ? { cause } : {}),
         ...(account ? { account } : {}),

@@ -66,6 +66,7 @@
 @import './app/remote-view.css';
 @import './app/artifact-pane.css';
 @import './app/full-access-banner.css';
+@import './app/worktree-setup.css';
 @import './app/full-view.css';
 @import './app/settings-metrics.css';
 @import './app/sketch-pad.css';

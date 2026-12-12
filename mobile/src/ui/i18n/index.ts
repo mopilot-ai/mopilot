@@ -1,10 +1,9 @@
 // The phone UI's words: English and Simplified Chinese catalogs behind one keyed `t`, a language choice kept on the phone, and a hook that re-renders at once when the language changes.
 import { useMemo, useSyncExternalStore } from 'react';
 import type { TOptions } from 'i18next';
-import { createMobileI18n } from '../../../vendor/orca/i18n/mobileI18n';
-import en from './locales/en';
+import { currentLocale, languageRevision, showLocale, subscribeLanguage, t, type Locale } from './catalog';
+export { currentLocale, instance, missingKeys, setPseudoLocalization, showLocale, subscribeLanguage, t, type Locale } from './catalog';
 
-export type Locale = 'en' | 'zh-Hans';
 /** What the Language row offers: follow the phone, or one language. */
 export type Language = 'system' | Locale;
 export const LANGUAGES: readonly Language[] = ['system', 'en', 'zh-Hans'];
@@ -26,33 +25,10 @@ export function resolveLocale(tags: readonly string[]): Locale {
   return 'en';
 }
 
-/** Keys the shown language lacked, in order, for development to read. */
-export const missingKeys: string[] = [];
-
-const core = createMobileI18n<Locale>({
-  defaultLocale: 'en',
-  defaultCatalog: en,
-  importCatalog: () => import('./locales/zh-Hans').then((module) => module.default),
-  onMissingKey: (key, locale) => {
-    missingKeys.push(`${locale}:${key}`);
-    if ((globalThis as { __DEV__?: boolean }).__DEV__ === true) console.warn(`[i18n] missing ${locale}:${key}`);
-  },
-});
-
-/** The text of a key in the shown language, `{{name}}` filled from `options` (a `count` picks the plural form). */
-export const t = (key: string, options?: TOptions): string => core.translate(key, options);
-
-/** Show a language now: the catalog is read once, and every component using `useTranslation` draws again. */
-export const showLocale = (locale: Locale): Promise<void> => core.activate(locale);
-export const currentLocale = (): Locale => core.locale();
-export const subscribeLanguage = core.subscribe;
-export const setPseudoLocalization = core.setPseudoLocalization;
-export const instance = core.instance;
-
 /** Call in every component that draws text: it draws again when the language changes, and `t` changes identity with it. */
 export function useTranslation(): { t: (key: string, options?: TOptions) => string; locale: Locale } {
-  const revision = useSyncExternalStore(core.subscribe, core.revision);
-  const locale = useSyncExternalStore(core.subscribe, core.locale);
+  const revision = useSyncExternalStore(subscribeLanguage, languageRevision);
+  const locale = useSyncExternalStore(subscribeLanguage, currentLocale);
   return useMemo(() => {
     // `t` is a new function with each language, so a memo or callback that lists it recomputes
     void revision;

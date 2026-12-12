@@ -37,8 +37,12 @@ function createWarmOnOpen({
   const queue = [];
   let draining = false;
   let stopped = false;
-  /** The chat is still worth warming: a window shows it, and the app is not quitting. */
-  const current = (chatId) => !stopped && shown(chatId);
+  /** chatId -> whether a paired phone still follows it: a chat a phone follows is worth warming without a window (#6243). */
+  const followed = new Map();
+  /** The chats whose warm is under way: a follow that comes meanwhile (a phone reconnecting, foregrounding) adds none. */
+  const warming = new Set();
+  /** The chat is still worth warming: a window shows it or a phone follows it, and the app is not quitting. */
+  const current = (chatId) => !stopped && (shown(chatId) || followed.get(chatId)?.() === true);
 
   const wait = (ms) => new Promise((r) => timers.setTimeout(r, ms));
 
@@ -63,7 +67,12 @@ function createWarmOnOpen({
         const chatId = /** @type {string} */ (queue.shift());
         // still in view: a chat left while it waited its turn starts nothing
         if (!current(chatId)) continue;
-        await warmOne(chatId);
+        warming.add(chatId);
+        try {
+          await warmOne(chatId);
+        } finally {
+          warming.delete(chatId);
+        }
         if (queue.length) await wait(staggerMs);
       }
     } finally {
@@ -84,9 +93,21 @@ function createWarmOnOpen({
       timer?.unref?.();
       settling.set(chatId, timer);
     },
+    /**
+     * A paired phone follows the chat (MoMo's main chat, #6243): its harness process is made ready at once, as a window
+     * showing it would, with no settling wait (a follow is the person opening the chat). `still`: the phone still follows it.
+     */
+    followedByPhone(/** @type {string} */ chatId, /** @type {() => boolean} */ still) {
+      if (stopped || !chatId || !enabled()) return;
+      followed.set(chatId, still);
+      if (queue.includes(chatId) || warming.has(chatId)) return;
+      queue.push(chatId);
+      void drain();
+    },
     /** Quitting: nothing pending starts, nor a warm under way. */
     stop() {
       stopped = true;
+      followed.clear();
       for (const t of settling.values()) timers.clearTimeout(t);
       settling.clear();
       queue.length = 0;

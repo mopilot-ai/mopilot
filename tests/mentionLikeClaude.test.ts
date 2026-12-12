@@ -47,7 +47,7 @@ const shown = async (query: string) => {
 
 test('a bare @ offers the 3 most recent chats, then the files', async () => {
   assert.equal(MENTION_CHATS_EMPTY, 3);
-  assert.deepEqual(await shown(''), ['Calc chat 0', 'Calc chat 1', 'Calc chat 2', 'calc.py/repo/calc.py']);
+  assert.deepEqual(await shown(''), ['Calc chat 0', 'Calc chat 1', 'Calc chat 2', 'calc.py/repo']);
 });
 
 test('while typing, up to 8 chats whose title holds the term come before the files; text found inside a chat does not match', async () => {

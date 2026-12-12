@@ -1,4 +1,5 @@
 // The Codex adapter's threads and turns: start and fork, turns, steers and goals the controller sends, and helper turns.
+const { needsFolderFor } = require('../platform/worktreeAgentEnv.cjs');
 const { clock } = require('../platform/ports/clock.cjs');
 const crypto = require('node:crypto');
 const { assertCodexRef } = require('./codexRef.cjs');
@@ -60,6 +61,9 @@ class CodexTurns extends CodexApi {
    * @param {import('./codexOutgoing.cjs').CodexForkReceipt} [fork] a Host fork's live ownership and reply validation
    */
   async fork(params, hold = false, fork) {
+    // a fork names no folder of its own as a rule: its parent's decides the worktree variables (codexOutgoing.cjs)
+    if (typeof params?.threadId === 'string' && needsFolderFor(params.cwd ?? this.cwdOf(params.threadId)))
+      await this.folderOf(params.threadId);
     const r = await this.request('thread/fork', params, { fork });
     if (r?.thread?.id) {
       this.meta.set(r.thread.id, r.thread);
@@ -193,8 +197,9 @@ class CodexTurns extends CodexApi {
       // before the snapshot is taken leaves the turn to Codex's own attribution (TurnChanges.itemStarted).
       this.turnChanges?.begin(nid, meta.cwd);
       const defaults = await this.defaults();
-      // computer use's authorization anchor follows the sandbox this turn runs with (read-only is the read-only tier)
-      this.state?.patch(chatId, { permission: prefs.permission ?? 'default' });
+      // computer use's authorization anchor follows the sandbox and plan mode this turn runs with (plan and read-only are the read-only tier)
+      const inPlan = !!(item.opts?.plan || (item.opts?.permission ?? prefs.permission) === 'plan');
+      this.state?.patch(chatId, { permission: inPlan ? 'plan' : (item.opts?.permission ?? prefs.permission ?? 'default') });
       // computer use answers with what this model takes in (a screenshot, or the element list)
       try {
         const model = effectiveModel(item.opts?.model ?? prefs.model, defaults.defaultModel, defaults.model);

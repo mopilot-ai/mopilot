@@ -1,5 +1,6 @@
 // The open chat as the app's stack draws it: the chat screen with the messages the phone holds for this chat, read from the outbox here so a message queued, sent or accepted draws the chat and not the app root or the home under it (#4986), and the one question about notifications, asked at the end of a reply.
-import { type ComponentProps, useMemo } from 'react';
+import { type ComponentProps, memo, useMemo } from 'react';
+import { usePerfRender } from '../perfLog';
 import { useOutbox } from '../outboxView';
 import { NotificationsCard } from '../push/NotificationsCard';
 import type { PushController, PushUi } from '../push/controller';
@@ -10,7 +11,7 @@ import { subsessionsOf } from '../useChatTrail';
 type ThreadProps = ComponentProps<typeof Thread>;
 
 /** `pair` is the computer the chat is on (the selected one, or the last one while it is away). */
-export function ChatRoute({
+export const ChatRoute = memo(function ChatRoute({
   pair,
   push,
   pushUi,
@@ -26,6 +27,7 @@ export function ChatRoute({
   /** The list was read on this connection. */
   fresh?: boolean;
 }) {
+  usePerfRender('ChatRoute');
   const outbox = useOutbox(thread.runtime);
   const queued = useMemo(
     () => outbox.filter((item) => item.chatId === thread.chatId && item.pairId === pair),
@@ -42,4 +44,4 @@ export function ChatRoute({
       <Thread {...thread} queued={queued} notify={ask} />
     </SubsessionsContext.Provider>
   );
-}
+});

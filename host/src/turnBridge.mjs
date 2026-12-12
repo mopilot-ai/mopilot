@@ -1,5 +1,6 @@
 // Reports a Claude Code chat's turns to the Host's stream. The turn itself belongs to the shared ChatController, which keeps its state in the SessionStore: a turn starts when the store says `running` and ends when it says idle or crashed, so Stop, a queued message and a crash end a turn the same way they do in the app. The rest of the turn comes from the CLI's messages, told as ACP session updates (./claudeAcp.mjs: words, thoughts, tool calls and results, the plan, context used), and a permission request becomes a card the app answers with `chat.answer`.
 import { turnErrorCode } from '../../shared/host/turnErrorCode.mjs';
+import { usageLimitFailure } from '../../shared/failureReason.mjs';
 import { parseAcpForm, validateAcpAnswer } from '../../shared/acpForm.mjs';
 import { claudeAskedReply, claudeQuestionsOf, withAnswers } from './claudeAsk.mjs';
 import { createClaudeAcp, toolKindOf } from './claudeAcp.mjs';
@@ -168,6 +169,7 @@ export function createTurnBridge({ state, emit, controller, answer }) {
           key: chatId,
           turnId: turn.turnId,
           stopReason: reason ? 'error' : turn.stopped ? 'cancelled' : 'end_turn',
+          ...(reason && reason === failure && usageLimitFailure(signal, failure) ? { quotaExhausted: true } : {}),
           // the CLI's own word for the failure names its code; a crash or a failed start has only its message
           ...(reason ? { error: { message: String(reason), ...(reason === failure && code ? { code } : {}) } } : {}),
           ...(usage ? { usage } : {}),

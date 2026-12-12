@@ -33,6 +33,7 @@ import { Group, Row, Toggle } from '../../pages/Settings';
 import type { HarnessParts } from '../parts';
 import { ClaudeCustomize } from './Customize';
 import { ClaudeMark } from './mark';
+import { OwnSubscription } from './OwnSubscription';
 // the login terminal brings xterm in: loaded only when a page shows it
 const ClaudeLoginTerm = lazy(() => import('../../accounts/claudeLoginTerm').then((m) => ({ default: m.ClaudeLoginTerm })));
 import { HarnessVersionRow } from '../HarnessVersionRow';
@@ -270,6 +271,7 @@ export const claudeParts: HarnessParts = {
   fastTip: 'Fast mode: billed to extra usage, not your plan limits',
   usageHint: 'Usage shows after your first chat',
   LoginTerm: ClaudeLoginTerm,
+  OwnSubscription,
   recheck: () => recheckClaude(),
   useBilling,
   useAutoSwitch: () => [useStore((s) => s.claudeAccounts.autoSwitch), setClaudeAutoSwitch],

@@ -1,5 +1,5 @@
 // The chat's waiting messages in the rebuilt look: today's QueuedMessages props and behaviour (pin reporting, rise-in, take back, read-only, pictures) on the "Up next" cards (plan R6).
-import { useRef } from 'react';
+import { useRef, useLayoutEffect } from 'react';
 import { authoredCardOf, authoredTitle } from '../../components/AuthoredCard';
 import { useTranslation } from '../i18n';
 import type { LayoutChangeEvent } from 'react-native';
@@ -7,7 +7,7 @@ import { MessageImages } from '../../components/MessageImages';
 import { RiseIn } from '../../components/RiseIn';
 import { QUEUED_LINE } from '../../macLink';
 import type { QueuedSend } from '../../outbox';
-import { reportSentTop } from '../../sendOrigin';
+import { useSentReport } from '../../remote/sentPlace';
 import { QueuedEditor } from './QueuedEditor';
 import { queuedRows } from './queuedRows';
 
@@ -17,6 +17,8 @@ export type QueuedMessagesProps = {
   picturesFor?: (id: string) => string[] | undefined;
   cancel: (id: string) => void;
   retry: (id: string) => void;
+  /** A harness move is not confirmed, so a retry must not go to the previous agent. */
+  retryBlocked?: boolean;
   /** Rewrites a waiting message; absent where editing is not offered. */
   edit?: (id: string, text: string) => boolean;
   /** What a waiting message says it waits for (the Mac's queue says "next", not "reconnects"). */
@@ -39,6 +41,7 @@ export function QueuedMessagesV2({
   items,
   cancel,
   retry,
+  retryBlocked = false,
   edit,
   queuedLine = QUEUED_LINE,
   takeBack,
@@ -56,10 +59,15 @@ export function QueuedMessagesV2({
     return card ? authoredTitle(card, t) : null;
   };
   // where the newest card sits in the list's content (the list's own place plus the card's place in it), for the pin
+  const sent = useSentReport();
+  // no bubble left: what it said is not to be told again
+  useLayoutEffect(() => {
+    if (!items.length) sent.drop();
+  });
   const place = useRef<{ root: number | null; box: number; item: number | null }>({ root: null, box: 0, item: null });
   const report = () => {
     const { root, box, item } = place.current;
-    if (pins && root !== null && item !== null) reportSentTop(root + box + item);
+    if (pins && root !== null && item !== null) sent.say(root + box + item);
   };
   if (!items.length) {
     // not drawn: where it was is no longer where the next message will be
@@ -67,7 +75,7 @@ export function QueuedMessagesV2({
   }
   // only what is read is the title: the words kept for editing and sending stay the message's own
   const rows = queuedRows(items, { queuedLine, canEdit: !!edit, takeBack: !!takeBack, canTakeBack, lineOf, readOnly, picturesFor }).map(
-    (row, index) => ({ ...row, line: titled(items[index]) ?? row.line }),
+    (row, index) => ({ ...row, retry: row.retry && !retryBlocked, line: titled(items[index]) ?? row.line }),
   );
   return (
     <QueuedEditor
@@ -85,7 +93,9 @@ export function QueuedMessagesV2({
       onSave={(id, text) => edit!(id, text)}
       onCancel={() => undefined}
       onRemove={cancel}
-      onRetry={retry}
+      onRetry={(id) => {
+        if (!retryBlocked) retry(id);
+      }}
       media={(row) => (row.pictures.length ? <MessageImages local={row.pictures} count={row.pictures.length} /> : null)}
       frame={({ last, children }) => (
         <RiseIn

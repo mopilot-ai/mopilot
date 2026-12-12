@@ -1,11 +1,11 @@
 // The window's side of Auto model routing: a chat's (or new chats') Auto mode, the menu rows that stand for it, and the
 // label its last decision gives the model button; main's electron/autoRoute picks the model, effort and harness.
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { useStore, setPrefs } from '../../store/core';
 import { getClaudeKey, subscribeClaudeKey } from '../../harness/claudeKeyState';
 import { setChatConfig } from '../../store/projects';
 import { useSessionField } from '../../store/session/useSession';
-import { AUTO_MODEL_ID, autoModeFor, prefersSubscription, type AutoMode } from '../../../shared/autoRoute.mjs';
+import { AUTO_MODEL_ID, autoModeFor, autoModeOf, prefersSubscription, type AutoMode } from '../../../shared/autoRoute.mjs';
 import { effortLabel, modelLabel } from '../../../shared/modelLabels.mjs';
 import { selectValues } from '../../../shared/acpMode.mjs';
 import { firstTierKind } from '../../harness/ownership';
@@ -28,9 +28,29 @@ export function setAutoMode(threadId: string | null, mode: AutoMode | null) {
   else setPrefs({ autoRouteNewChats: mode });
 }
 
-/** Auto's last decision for the chat, as main showed it. */
-export function useAutoDecision(threadId: string | null): AutoRouteDecision | null {
-  return useSessionField(threadId, (s) => s.autoRoute ?? null);
+/**
+ * The newest saved turn route of a chat (chat meta autoRoutes, by turn), as the window keeps it, when it ran on
+ * `harness`; entries are checked as turnAutoRouteOf checks them. The live session decision is only in main's memory:
+ * after a relaunch it is null until the next message. A newest route on another harness (the user switched since)
+ * names no model, rather than an older one or one this harness doesn't run.
+ */
+export function latestSavedDecision(routes: Record<string, TurnAutoRoute> | null | undefined, harness: string): TurnAutoRoute | null {
+  let latest: TurnAutoRoute | null = null;
+  for (const route of Object.values(routes ?? {})) {
+    if (!route || typeof route.harness !== 'string' || !autoModeOf({ autoRoute: route.mode })) continue;
+    if (Number.isFinite(route.at) && (!latest || route.at > latest.at)) latest = route;
+  }
+  return latest?.harness === harness ? latest : null;
+}
+
+/**
+ * Auto's last decision for the chat: main's live one, else the newest saved turn route on the composer's harness `h`,
+ * so the model button still names what the last message ran on after the chat is reopened.
+ */
+export function useAutoDecision(threadId: string | null, h: string): AutoRouteDecision | null {
+  const live = useSessionField(threadId, (s) => s.autoRoute ?? null);
+  const saved = useStore((s) => (threadId ? s.chatAutoRoutes?.[threadId] : null));
+  return useMemo(() => live ?? latestSavedDecision(saved, h), [live, saved, h]);
 }
 
 /** The model menu's Auto row: it saves no model; main picks one for each message (no hover note, as Default has none). */

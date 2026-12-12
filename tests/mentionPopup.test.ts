@@ -120,7 +120,7 @@ test('bare @ immediately offers recent conversations before a full page of file 
         .map((r) => r.textContent),
       ['Recent Codex conversation', 'ACP conversation', 'Older Claude conversation'],
     );
-    assert.equal(m.rows().length, 15);
+    assert.equal(m.rows().length, 11);
     assert.equal(m.rows()[0].classList.contains('kbd-active'), true);
     assert.doesNotMatch(document.body.textContent!, /Current conversation|Archived|Temporary|Side conversation/);
   } finally {
@@ -167,7 +167,7 @@ test('typing a title filters chats and mouse selection uses the same visible ite
 test('file-only queries preserve first-item keyboard selection when no conversation matches', async () => {
   const m = await mountMention('file');
   try {
-    assert.equal(m.rows().length, 12);
+    assert.equal(m.rows().length, 8);
     await m.key('Enter');
     assert.deepEqual(m.picked, ['/repo/file0']);
   } finally {
@@ -190,7 +190,7 @@ test('remote chats join the list; folders are marked and picked as folders; matc
       ['Remote remote', 'src', 'x.ts'],
     );
     assert.equal(m.rows()[1].querySelector('.mention-name b')!.textContent, 's');
-    assert.equal(m.rows()[1].querySelector('.mention-path')!.textContent, '/repo/src');
+    assert.equal(m.rows()[1].querySelector('.mention-path')!.textContent, '/repo');
     await mouse(m.rows()[1], 'mousemove');
     assert.equal(m.index, 1);
     await mouse(m.rows()[1], 'mousedown');
@@ -201,13 +201,13 @@ test('remote chats join the list; folders are marked and picked as folders; matc
     // search timer fires on a busy machine, nothing can fill the list before it is checked
     fixture.remote = () => new Promise(() => {});
     await m.set('remote2');
-    assert.equal(m.rows().length, 0);
+    assert.equal(m.rows().length === 1 && m.rows()[0].textContent, 'Searching files…');
   } finally {
     await m.close();
   }
 });
 
-test('the chat folder is searched; failed searches show nothing; an emptied list resets the selection', async () => {
+test('the chat folder is searched; a failed search says so; an emptied list resets the selection', async () => {
   const seen: string[] = [];
   fixture.state.threads.self.cwd = '/proj';
   fixture.files = async (cwd: string) => {
@@ -218,7 +218,7 @@ test('the chat folder is searched; failed searches show nothing; an emptied list
   const m = await mountMention('zzz');
   try {
     assert.deepEqual(seen, ['/proj']);
-    assert.equal(m.rows().length, 0);
+    assert.equal(m.rows().length === 1 && m.rows()[0].textContent, 'Unable to search files');
     await m.key('Enter');
     assert.deepEqual(m.picked, []);
   } finally {

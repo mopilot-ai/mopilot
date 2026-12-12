@@ -43,6 +43,7 @@
     "pretest:coverage": "node scripts/harness-catalog.mjs",
     "preharness-matrix": "node scripts/harness-catalog.mjs",
     "auto-route:parity": "node scripts/auto-route/parity.mjs",
+    "auto-route:replay": "node scripts/auto-route/replay.mjs",
     "prepare": "node scripts/harness-catalog.mjs && (git config core.hooksPath .githooks && node scripts/hook-check.mjs || true) && (node scripts/module-map.mjs || true)"
   },
   "devDependencies": {

@@ -3,8 +3,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Win32;
 using MoPilot.ComputerUse.Core;
 
 namespace MoPilot.ComputerUse;
@@ -215,7 +217,8 @@ sealed class Apps
     }
 
     /// <summary>An app by id or name: running apps first, then the Start menu's shortcuts (an exact name before a unique
-    /// partial one), then an exe on the system path. Packaged apps are found only while they run.</summary>
+    /// partial one), then an exe on the system path or one the registry's App Paths names. Packaged apps are found only
+    /// while they run.</summary>
     public InstalledApp? Find(string query)
     {
         var q = query.Trim();
@@ -242,7 +245,24 @@ sealed class Apps
             catch (ArgumentException) { continue; }
             if (File.Exists(candidate)) return FromPath(candidate, NameOf(candidate, bare) ?? bare);
         }
+        if (AppPaths.Resolve(bare + ".exe", RegisteredPaths, File.Exists) is { } registered)
+            return FromPath(registered, NameOf(registered, bare) ?? bare);
         return null;
+    }
+
+    static IEnumerable<string?> RegisteredPaths(string exe)
+    {
+        foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+        {
+            string? value = null;
+            try
+            {
+                using var key = hive.OpenSubKey($@"{AppPaths.Key}\{exe}");
+                value = key?.GetValue(null) as string;
+            }
+            catch (Exception e) when (e is ArgumentException or SecurityException or IOException or UnauthorizedAccessException) { }
+            yield return value;
+        }
     }
 
     static string? PathOf(int pid)
@@ -285,7 +305,13 @@ sealed class Apps
             {
                 pid = running.Pid;
                 var win = AppWindows().FirstOrDefault(h => OfWindow(h).Pid == pid);
-                if (win != IntPtr.Zero) Native.SetForegroundWindow(win);
+                if (win != IntPtr.Zero)
+                {
+                    // a minimized window stays minimized through SetForegroundWindow alone (WindowRestore.ShouldRestore
+                    // is the decision, tested without Win32); ShowWindowAsync so a hung app is never waited on
+                    if (WindowRestore.ShouldRestore(Native.IsIconic(win))) Native.ShowWindowAsync(win, Native.SW_RESTORE);
+                    Native.SetForegroundWindow(win);
+                }
             }
             else
             {

@@ -170,6 +170,7 @@ class AcpTurns {
           ...(note ? { note } : {}),
           display: buildInput(text, attachments),
           ...(permission ? { initialPermission: permission } : {}),
+          ...(opts.plan !== undefined ? { plan: !!opts.plan } : {}),
           // a message sent with a model or effort (a scheduled task's run, Auto's pick) runs on them, and what an earlier
           // Auto turn left on the session goes back to the chat's own (acp/initialConfig.cjs)
           ...(opts.model || opts.effort || opts.autoRestore

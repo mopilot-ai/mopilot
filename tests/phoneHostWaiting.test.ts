@@ -173,7 +173,7 @@ const kitOf = (started: Record<string, string> = {}, queued: { pairId: string; c
       hostOf: (c: string) => started[c],
       items: () => queued,
       // the Host's cards: a Claude Code chat is named one way by the Host and another in the Mac's list
-      cards: { list: () => waits.map((chatId) => ({ state: { kind: 'waiting' }, card: { chatId } })) },
+      cardsOn: (machineId: string) => (machineId === 'h1' ? waits.map((chatId) => ({ state: { kind: 'waiting' }, card: { chatId } })) : []),
     },
   },
 });
@@ -191,6 +191,7 @@ test('chats go through the machine with the Mac away and the phone following mac
     'the card’s chat is named the Host’s way, the row the Mac’s',
   );
   assert.equal(carriesCards(true, on, 'h2', 'mine'), false, 'a chat another machine started is not this one’s');
+  assert.equal(carriesCards(true, on, 'h2', 'theirs'), false, 'a card on another machine does not route this chat');
   assert.equal(carriesCards(true, on, undefined, 'mine'), false, 'a chat no machine waits on has no machine to go to');
   assert.equal(carriesCards(true, on, 'h1'), false);
   const off = { direct: { chat: { enabled: () => false, hostOf: () => 'h1', items: () => [], cards: { list: () => [] } } } };

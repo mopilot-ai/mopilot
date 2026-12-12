@@ -5,6 +5,7 @@ import { createPhoneRelay } from '../shared/remote/phoneRelay.mjs';
 import { createPhoneSession } from '../shared/remote/phoneSession.mjs';
 import { createCrypto } from '../shared/remote/crypto.mjs';
 import { toHex, toWire, utf8 } from '../shared/remote/envelope.mjs';
+import { ratchetsOver } from './support/ratchetsOver.ts';
 import { prim } from './support/phonePairingFixture.ts';
 
 const PAIR = 'p_12345678';
@@ -56,14 +57,15 @@ function rig(enabled: boolean) {
   const session = createPhoneSession({
     prim,
     pairId: PAIR,
-    vault: {
-      async updatePair(_id: string, fn: any) {
-        const result = fn(structuredClone(pair));
-        if (failSave) throw failSave;
-        pair = result.pair;
-        return result.value;
+    vault: ratchetsOver(
+      () => pair,
+      (p) => (pair = p),
+      {
+        flush: async () => {
+          if (failSave) throw failSave;
+        },
       },
-    },
+    ),
     send: async () => {},
     onMessage: (m: any) => received.push([m, pair.rx.ctr]),
     acker: {

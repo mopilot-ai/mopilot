@@ -122,6 +122,9 @@ export type EarlierItem = { kind: 'earlier'; id: ItemId; loading: boolean };
 /** A reminder MoMo raised in its chat: its open loop, the words that made it and why it came up. Done, Snooze and Dismiss are the card's. */
 export type NudgeItem = { kind: 'nudge'; id: ItemId; loopId: string; title: string; quote: string | null; why: string | null };
 
+/** A routine's run that ended, as a note in MoMo's chat (#6243 P3): its name, whether it finished, and its paragraph. No actions. */
+export type RoutineItem = { kind: 'routine'; id: ItemId; name: string; completed: boolean; text: string };
+
 /** The dotted line where MoMo's chat changes day ("Today", "Yesterday", "Fri, Nov 13"). */
 export type DayItem = { kind: 'day'; id: ItemId; label: string };
 
@@ -138,6 +141,7 @@ export type Item =
   | StatusItem
   | EarlierItem
   | NudgeItem
+  | RoutineItem
   | DayItem
   | UnknownItem;
 export type ItemKind = Item['kind'];
@@ -152,6 +156,7 @@ export const ITEM_KINDS: readonly ItemKind[] = [
   'status',
   'earlier',
   'nudge',
+  'routine',
   'day',
   'unknown',
 ];

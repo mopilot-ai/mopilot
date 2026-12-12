@@ -1,5 +1,5 @@
 // A chat's messages the computer has not accepted yet, as your own grey bubbles with a quiet line under each: waiting for the computer (editable in place until it goes), going out now, not confirmed, or refused, with Retry, Edit and Cancel as small text actions.
-import { useRef, useState } from 'react';
+import { useRef, useState, useLayoutEffect } from 'react';
 import { Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import type { MobileRuntime } from '../contracts';
@@ -11,7 +11,7 @@ import { authoredCardOf, authoredTitle } from './AuthoredCard';
 import { MessageImages } from './MessageImages';
 import { Icon } from './Icon';
 import { RiseIn } from './RiseIn';
-import { reportSentTop } from '../sendOrigin';
+import { useSentReport } from '../remote/sentPlace';
 import { Field } from './ui';
 import { typo } from '../typography';
 import { chatV2 } from '../ui/chatFlag';
@@ -64,6 +64,7 @@ function QueuedMessagesClassic({
   lineOf,
   picturesFor,
   readOnly = false,
+  retryBlocked = false,
   rises = true,
   pins = true,
 }: QueuedMessagesProps) {
@@ -76,10 +77,15 @@ function QueuedMessagesClassic({
   };
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   // where the newest message sits in the list's content (this list's own place plus its place in the list), for the pin
+  const sent = useSentReport();
+  // no bubble left: what it said is not to be told again
+  useLayoutEffect(() => {
+    if (!items.length) sent.drop();
+  });
   const place = useRef<{ root: number | null; item: number | null }>({ root: null, item: null });
   const report = () => {
     const { root, item } = place.current;
-    if (pins && root !== null && item !== null) reportSentTop(root + item);
+    if (pins && root !== null && item !== null) sent.say(root + item);
   };
   if (!items.length) {
     // not drawn: where it was is no longer where the next message will be
@@ -165,7 +171,7 @@ function QueuedMessagesClassic({
                 ) : (
                   <>
                     {item.status === 'failed' && !item.final && (
-                      <Action title="Retry" label="Retry sending" onPress={() => retry(item.id)} />
+                      <Action title="Retry" label="Retry sending" disabled={retryBlocked} onPress={() => retry(item.id)} />
                     )}
                     {editable && (
                       <Action title="Edit" label="Edit this message" onPress={() => setEditing({ id: item.id, text: item.text })} />

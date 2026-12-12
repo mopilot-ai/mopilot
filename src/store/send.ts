@@ -38,6 +38,7 @@ export { createChatThread, createHostChatThread, startNewChat, type NewChat };
 import { onMachineNow } from '../lib/hostChats';
 import { cloudSidebarAccount } from '../lib/cloudSidebarAccount';
 import { environmentRepository } from '../../shared/sidebarRepository.mjs';
+import { markMovingSend } from './movingSends';
 import { TEXT_METHODS } from '../../shared/streamDelta.mjs';
 
 /**
@@ -192,6 +193,8 @@ export async function sendMessage(
   const kind = ss.pendingSwitch?.harness ?? chatKind(chatId);
   const switchedConfig = ss.pendingSwitch && ss.pendingSwitch.harness === kind ? ss.pendingSwitch.config : undefined;
   if (early) showEarlyTurn(chatId, early, buildInput(text, attachments));
+  // the chip says "Moving to X" while this message carries the held switch
+  const doneMoving = ss.pendingSwitch ? markMovingSend(chatId, ss.pendingSwitch.harness) : null;
   return chatProxy
     .send(
       chatId,
@@ -223,7 +226,8 @@ export async function sendMessage(
       if (carry && !get().handoffCarry[chatId]) set((st) => ({ handoffCarry: { ...st.handoffCarry, [chatId]: carry } }));
       toast(`Couldn't send: ${errorText(e)}`, 'error');
       return false;
-    });
+    })
+    .finally(() => doneMoving?.());
 }
 
 /**

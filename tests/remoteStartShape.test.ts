@@ -145,7 +145,8 @@ for (const harness of HARNESSES) {
 test('chat.switch and the menus come from the operations and are checked', async () => {
   const r = rig();
   const p = r.phone('p1');
-  for (const harness of HARNESSES) assert.deepEqual(ok(await p.ask('chat.switch', { chatId: 'c1', harness })), { switched: true });
+  for (const harness of HARNESSES)
+    assert.deepEqual(ok(await p.ask('chat.switch', { chatId: 'c1', harness })), { switched: true, controls: { models: [] } });
   fail(await p.ask('chat.switch', { chatId: 'c1', harness: 'gemini' }), 'invalid', /Pick a harness/);
   fail(await p.ask('chat.switch', { chatId: '!!', harness: 'codex' }), 'invalid');
   fail(await p.ask('options.set', { chatId: 'c1', value: 'full-access' }), 'forbidden');

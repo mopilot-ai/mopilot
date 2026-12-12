@@ -2,6 +2,7 @@
 import { USAGE_READ_FRESH_MS } from '../../../../shared/claudeRateLimit.mjs';
 import type { AccountList, LoginAccount } from '../../remote/accounts';
 import { harnessChip } from '../../presentation/chatChips';
+import type { ComputerUsage } from '../../remote/computersUsage';
 import type { UsageAccount, UsageWindow } from '../../remote/usage';
 import { text, thresholds } from './settingsAdapters';
 
@@ -125,4 +126,35 @@ export function usageSections(o: {
       accounts: rows,
     };
   });
+}
+
+export type ComputerView = {
+  id: string;
+  name: string;
+  /** why the computer shows no account; null when its sections do */
+  note: string | null;
+  sections: HarnessView[];
+};
+
+const computerNote = (c: ComputerUsage): string | null =>
+  c.state === 'loading'
+    ? text('usage.machineLoading')
+    : c.state === 'offline'
+      ? text('usage.machineOffline')
+      : c.state === 'update'
+        ? text('usage.machineUpdate')
+        : c.state === 'failed'
+          ? (c.error ?? text('usage.unavailable'))
+          : c.accounts.length
+            ? null
+            : text('usage.machineEmpty');
+
+/** The other computers' blocks. Their agents have no auto-switch setting here. */
+export function computerViews(computers: ComputerUsage[], labels: ReadonlyMap<string, string>, now: number): ComputerView[] {
+  return computers.map((c) => ({
+    id: c.id,
+    name: c.name,
+    note: computerNote(c),
+    sections: usageSections({ accounts: null, usage: c.accounts, labels, now }),
+  }));
 }

@@ -263,7 +263,7 @@ export async function loadMain(cfg: Config = {}) {
     clipboard: { writeText: fn() },
     Notification: class {},
     protocol: { registerSchemesAsPrivileged: fn(), handle: fn() },
-    net: { fetch: fn(async () => ({ ok: true, status: 200, json: async () => [] })) },
+    net: { fetch: fn(async () => ({ ok: true, status: 200, json: async () => [] })), isOnline: () => true },
     screen: {
       getCursorScreenPoint: () => ({ x: 0, y: 0 }),
       getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1440, height: 900 } }),

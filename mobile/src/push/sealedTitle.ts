@@ -1,5 +1,5 @@
 // Open the opt-in sealed chat title and MoMo's opt-in push body (A6): XChaCha20-Poly1305 under a per-pair title key, stateless so it never touches a ratchet.
-import { fromBase64, fromUtf8, utf8 } from '../../../shared/remote/envelope.mjs';
+import { fromBase64, fromUtf8, toBase64, utf8 } from '../../../shared/remote/envelope.mjs';
 import { NONCE_BYTES } from '../../../shared/remote/crypto.mjs';
 
 type Open = (key: Uint8Array, nonce: Uint8Array, box: Uint8Array, aad: Uint8Array) => Uint8Array | null;
@@ -61,4 +61,29 @@ function openSealed(o: { sealed: string; keys: Uint8Array[]; open: Open }, aad: 
     return title || null;
   }
   return null;
+}
+
+/**
+ * A title sealed the way a push carries it (`st`), by this phone for its own widgets: the same key, associated data and blob, so the
+ * widget opens it like a push's. The title is cut to what an opener accepts, never through a character.
+ */
+export function sealTitle(o: {
+  key: Uint8Array;
+  ref: string;
+  title: string;
+  nonce: Uint8Array;
+  seal: (key: Uint8Array, nonce: Uint8Array, plain: Uint8Array, aad: Uint8Array) => Uint8Array;
+}): string {
+  let text = '';
+  let bytes = 0;
+  for (const char of clean(o.title)) {
+    bytes += utf8(char).length;
+    if (bytes > MAX_TITLE_BYTES) break;
+    text += char;
+  }
+  const box = o.seal(o.key, o.nonce, utf8(text), titleAad(o.ref));
+  const blob = new Uint8Array(o.nonce.length + box.length);
+  blob.set(o.nonce);
+  blob.set(box, o.nonce.length);
+  return toBase64(blob).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }

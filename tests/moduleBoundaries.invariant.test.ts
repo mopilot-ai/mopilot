@@ -2,8 +2,9 @@
 // each domain's violations are counted here and on the merge base with origin/main, under today's rules, and a change that
 // adds one to a domain fails, naming it. A file the change moves (a git rename) carries its base violations to its new
 // domain. Today's counts are printed, so a pull request that removes some can quote them.
-// The public runner's checkout on main is shallow (tests/shallowCheckout.invariant.test.ts): with only the newest commit
-// there is nothing to compare, and the test says it skipped. Anywhere else a base it can't read fails it.
+// The public runner's checkout on main is shallow (tests/shallowCheckout.invariant.test.ts), and the projected open-source
+// tree a pull request's check tests is a new repository of one commit: with only the newest commit there is nothing to
+// compare, and the test says it skipped. Anywhere else a base it can't read fails it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -12,8 +13,8 @@ import {
   baseTree,
   countByDomain,
   grown,
-  isShallow,
   OUTSIDE,
+  onlyNewestCommit,
   readBoundaries,
   renamesSince,
   violationsIn,
@@ -25,8 +26,8 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const git = (args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 test('no change adds a boundary violation to a domain', (t) => {
-  if (isShallow(git)) {
-    t.skip('a shallow checkout (main on the public runner) has no merge base to compare with');
+  if (onlyNewestCommit(git)) {
+    t.skip('a checkout of only the newest commit (shallow, or the projected tree) has no merge base to compare with');
     return;
   }
   const boundaries = readBoundaries();

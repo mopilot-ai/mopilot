@@ -1,9 +1,10 @@
-// The lists a paired phone pages or searches in the open chat (remote methods chat.read with a cursor and mentions.list): older rows and the @ menu's chats and files; what it reads of the chat's work (./phoneSteps.cjs); a chat renamed or archived from a phone (./phoneChatOps.cjs), and a side chat started from one (./phoneSideChat.cjs).
+// The lists a paired phone pages or searches in the open chat (remote methods chat.read with a cursor and mentions.list): older rows and the @ menu's chats and files; what it reads of the chat's work (./phoneSteps.cjs); a chat renamed or archived from a phone (./phoneChatOps.cjs), a side chat started from one (./phoneSideChat.cjs), and its running sub-agents and commands (./phoneTasks.cjs).
 const { createPanelOlder } = require('./chromePanelOlder.cjs');
 const { createPanelAt, createPanelStartAt } = require('./chromePanelAt.cjs');
 const { createPhoneSteps } = require('./phoneSteps.cjs');
 const { createPhoneChatOps } = require('./phoneChatOps.cjs');
 const { createPhoneSideChat } = require('./phoneSideChat.cjs');
+const { createPhoneTasks } = require('./phoneTasks.cjs');
 
 /**
  * @param {object} d
@@ -23,6 +24,7 @@ function createPhoneLists({ live, reachable, historyOf, recent, cwdOf, projectCw
     ...createPhoneSteps({ live }),
     ...createPhoneChatOps({ live }),
     ...createPhoneSideChat({ live, cwdOf, prefs }),
+    ...createPhoneTasks({ live }),
   };
 }
 

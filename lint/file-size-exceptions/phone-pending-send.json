@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "mobile/src/MobileApp.tsx": {
-      "maxLines": 523,
-      "reason": "Owns the phone navigation state machine. The startId-bound starting route and account/pair-scoped first-message handoff must transition together with the existing New chat draft and chat trail. Reconciliation, transcript projection, animation and starting-screen rendering live in separate modules."
+      "maxLines": 515,
+      "reason": "Owns the phone navigation state machine. The startId-bound starting route and account/pair-scoped first-message handoff must transition together with the existing New chat draft and chat trail. Reconciliation, transcript projection, animation and starting-screen rendering live in separate modules. The per-chat stack props live in useChatStackProps and the list flags in listStatus; what remains is the root's flag wiring and the open-chat list watcher mount."
     },
     "mobile/src/screens/Thread.tsx": {
       "maxLines": 560,

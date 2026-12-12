@@ -13,6 +13,7 @@ export function acpSessionState(e, prev) {
     commands: fresh ? (e.commands ?? null) : (e.commands ?? prev?.commands ?? null),
     usage: fresh ? (e.usage ?? null) : (e.usage ?? prev?.usage ?? null),
     anchors: e.anchors ?? {},
+    ...(e.plan ? { plan: e.plan } : {}),
     key: e.key,
     ...(typeof e.caps?.audio === 'boolean' ? { audio: e.caps.audio } : {}),
     // the session rewinds to an earlier message itself (opencode on its own server), and whether files come back with it

@@ -73,7 +73,7 @@ function session(harness: HarnessId | 'acp:kimi', { id = 'chat', nativeId = `${h
 
 function reset(next: Account[]) {
   resetContextSnapshots();
-  store.set({ runtime: {}, segments: {} });
+  store.set({ runtime: {}, segments: {}, chatConfig: {}, prefs: {}, basicUsage: undefined });
   accounts = next;
   servingId = null;
   unpooledWindows = [];
@@ -403,5 +403,60 @@ test('API keys, MoPilot credits and signed-out logins without readings do not re
     assert.equal(panel().querySelector('.ctx-limits'), null);
     assert.deepEqual(refreshes, []);
     await r.unmount();
+  }
+});
+
+test('Global Auto hides single-harness plan limits, alerts and warmed context while keeping Harness Auto and chat context', async () => {
+  reset([login('claude', 'default', [limit('5h', 100)])]);
+  ctx.newChatContext = { used: 18_400, window: 200_000, autoCompactAt: null };
+  try {
+    // a new chat in Global Auto has no fixed harness yet: neither Claude's exhausted plan nor its warmed context shows
+    store.set({
+      prefs: { autoRouteNewChats: 'global' },
+      basicUsage: {
+        readable: ['kimi'],
+        usage: { kimi: { windows: [limit('5h', 100)], at: NOW, attemptedAt: NOW, plan: null, fetchState: 'success' } },
+      },
+    });
+    const draft = await render(usageRing('claude', null));
+    assert.equal(draft.host.querySelector('.context-ring'), null);
+    assert.equal(draft.host.querySelector('.context-ring-alert'), null);
+    // metered basic harnesses stay hidden under Global Auto as well, and show under Harness Auto
+    await draft.rerender(usageRing('acp:kimi', null));
+    assert.equal(draft.host.querySelector('.context-ring'), null);
+    await act(async () => store.set({ prefs: { autoRouteNewChats: 'harness' } }));
+    assert.equal(one(draft.host, '.context-ring-alert').textContent, '5h 100% used');
+    await draft.rerender(usageRing('claude', null));
+
+    // Harness Auto stays on Claude Code, so Claude Code's 5h limit alert and warmed context still show
+    assert.equal(one(draft.host, '.context-ring-alert').textContent, '5h 100% used');
+    assert.match(one(draft.host, '.context-ring').getAttribute('aria-label')!, /^Context: 9% used.*5-hour limit, 100% used/);
+    await draft.unmount();
+
+    // an existing chat in Global Auto keeps its own context ring without the fallback harness's limit alert or popover limits
+    session('claude');
+    const r = await render(usageRing('claude'));
+    assert.equal(one(r.host, '.context-ring-alert').textContent, '5h 100% used');
+    await act(() => one(r.host, '.context-ring').click());
+    await settle(act);
+    assert.match(panel().textContent!, /Claude Code usage limits/);
+
+    // turning Global Auto on closes the stale harness popover and drops the 5h alert while preserving chat context
+    await act(async () => store.set({ chatConfig: { chat: { autoRoute: 'global' } } }));
+    assert.equal(document.querySelector('.ctx-popover'), null);
+    const ring = one(r.host, '.context-ring');
+    assert.equal(r.host.querySelector('.context-ring-alert'), null);
+    assert.equal(ring.getAttribute('aria-label'), 'Context: 10% used, 20k of 200k tokens');
+    assert.equal(ring.getAttribute('data-level'), 'ok');
+    assert.equal(ring.getAttribute('data-usage'), null);
+    refreshes.length = 0;
+    await act(() => ring.click());
+    await settle(act);
+    assert.equal(one(panel(), '.ctx-summary-value').textContent, '10% used');
+    assert.equal(panel().querySelector('.ctx-limits'), null);
+    assert.deepEqual(refreshes, []);
+    await r.unmount();
+  } finally {
+    ctx.newChatContext = null;
   }
 });

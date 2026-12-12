@@ -1,6 +1,6 @@
 // Claude renderer live-session following, turn events and semantic actions; public service exports remain here.
 import { native, type ClaudeEvent, type ClaudeSessionOpts } from '../../lib/native';
-import { basename } from '../../lib/paths';
+import { askEditRewind } from '../../store/rewindChoice';
 import { errorText, ignoring, noteIgnored, userError } from '../../lib/ignored';
 import type { PendingRequest, Thread, ThreadItem, TurnState } from '../../store/types';
 import type { ClaudeMeta } from '../../harness/requestParams';
@@ -346,13 +346,9 @@ export async function claudeEditMessage(chatId: string, turnId: string): Promise
   try {
     const dry = await native.claude.rewind(nid, opts, uuid, true);
     if (!dry.canRewind) return toast(dry.error ?? "This message can't be rewound", 'error'), false;
-    const files = dry.filesChanged ?? [];
-    if (
-      files.length &&
-      !confirm(`Edit this message? These files go back to how they were before it:\n\n${files.map((f) => basename(f)).join('\n')}`)
-    )
-      return false;
-    const r = await native.claude.rewind(nid, opts, uuid, false);
+    const { go, keepFiles } = await askEditRewind(dry.filesChanged ?? [], () => native.claude.rewind(nid, opts, uuid, true));
+    if (!go) return false;
+    const r = await native.claude.rewind(nid, opts, uuid, false, keepFiles);
     if (!r.canRewind) return toast(r.error ?? "This message can't be rewound", 'error'), false;
   } catch (e) {
     return toast(`Couldn't edit: ${errorText(e)}`, 'error'), false;

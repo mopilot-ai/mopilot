@@ -30,9 +30,10 @@ export function alpha(hex: string, a: number) {
 }
 
 /**
- * MoPilot's surface hierarchy as steps from the chat background toward the foreground, [dark, light].
- * The sidebar and composer rise above the chat; borders, icons and placeholders step toward the text.
- * A negative step moves away from the text, making a light surface whiter.
+ * Each surface's step from the chat background toward the foreground, as [dark, light]: Claude Desktop's palette
+ * (2.42304.2, CDS v2), whose fills and lines are its text color at 5/10/20% over the page, written as those steps.
+ * The sidebar and the composer rise above the chat (white in light; #262626 and #20201f in dark), cards sit on it,
+ * borders, icons and placeholders step toward the text. A negative step goes away from the text (whiter in light).
  */
 const LADDER: Record<string, readonly [number, number]> = {
   '--sidebar': [0.078, -0.017],
@@ -59,7 +60,7 @@ const LADDER: Record<string, readonly [number, number]> = {
   '--bubble': [0.05, 0.05],
 };
 
-/** Secondary and muted text as the text color over the chat, [dark, light]. */
+/** Secondary and muted text as the text color over the chat, [dark, light]: Claude's #c3c2b7/#52514e and #898781. */
 const TEXT_2: readonly [number, number] = [0.795, 0.705];
 const TEXT_3: readonly [number, number] = [0.53, 0.477];
 

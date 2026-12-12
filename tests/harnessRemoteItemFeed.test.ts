@@ -43,6 +43,20 @@ const cmd = (id: string, status: string, output: string | null) => ({
 });
 const msg = (id: string, text: string) => ({ type: 'agentMessage', id, text, phase: null, memoryCitation: null, delivery: null });
 
+test('a typed quota failure has one live limit note, even when the terminal notification repeats', () => {
+  const { feed, events, timers } = make();
+  feed.push('c', 'codex', { method: 'turn/started', params: { turn: { id: 't', status: 'inProgress' } } });
+  const terminal = {
+    method: 'turn/completed',
+    params: { turn: { id: 't', status: 'failed', error: { codexErrorInfo: 'usageLimitExceeded', message: '400' } } },
+  };
+  feed.push('c', 'codex', terminal);
+  feed.push('c', 'codex', terminal);
+  timers.tick();
+  assert.equal(events.flatMap((e) => e.items ?? []).filter((item) => item.kind === 'limit').length, 1);
+  assert.equal(feed.snapshot('c').liveItems.find((item: any) => item.kind === 'limit')?.id, 'usage-limit-t');
+});
+
 const claudeMsg = (m: any) => ({ kind: 'message', key: 'k', msg: m });
 const stream = (event: any) => claudeMsg({ type: 'stream_event', event });
 /** The same exchange per family: a reply "Hello" streamed in two chunks, then `ls` started and completed. */

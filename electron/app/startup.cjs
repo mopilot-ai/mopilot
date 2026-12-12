@@ -1,4 +1,5 @@
 // Opens the app window before slow setup, and admits renderer boot only once main's services are ready.
+const { powerMonitor, net } = require('electron');
 const { messageOf, noteIgnored } = require('../ignored.cjs');
 const { currentSmokeLaunch } = require('./smokeLaunch.cjs');
 const { startStallLogger } = require('../perf/stalls.cjs');
@@ -145,7 +146,13 @@ function startApp({
       live.routines = openRoutines({ live, userData: app.getPath('userData'), safeStorage, broadcast: broadcastAll });
       const flags = openFlags();
       // Mobile Remote's sealed channel, running only while remote.enabled is on (electron/remote/runtime.cjs)
-      openMobileRemote({ userData: app.getPath('userData'), live, safeStorage, fs: fsPromises });
+      openMobileRemote({
+        userData: app.getPath('userData'),
+        live,
+        safeStorage,
+        fs: fsPromises,
+        power: { powerMonitor, isOnline: () => net.isOnline() },
+      });
       // the `mopilot` command line's endpoint, while cli.enabled is on (electron/app/commandLine.cjs, docs/command-line.md)
       live.commandLine = openCommandLine({ app, live, shellEnv, window: showMainWindow });
       void live.commandLine.sync();

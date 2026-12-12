@@ -1,4 +1,5 @@
 // Reset-card entry refresh and offer layout through the real settings disclosure, with a held provider IPC response.
+// e2e-covers: src/components/pages/settings/AccountsBilling.tsx src/components/pages/settings/providerOrder.ts
 import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { settingsEntry, openSettingsSection } from './fixtures/settings';

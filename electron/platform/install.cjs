@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const { writePrivate } = require('./fsutil.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { endpoints } = require('./mopilotEndpoints.cjs');
+const { doNotTrack } = require('./doNotTrack.cjs');
 
 /** The MoPilot service's origin, without a trailing slash; null in a build without the service (the open-source edition). */
 const API_BASE = endpoints?.API_BASE ?? null;
@@ -37,6 +38,7 @@ function loopback(url) {
  * @param {boolean} packaged app.isPackaged
  */
 const reportsToService = (packaged, env = process.env, release = RELEASE_BUILD) => {
+  if (doNotTrack(env)) return false;
   if (testInstance(env)) return !!env.MOPILOT_API && loopback(env.MOPILOT_API);
   return (packaged && release) || !!env.MOPILOT_API;
 };

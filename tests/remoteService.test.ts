@@ -70,7 +70,7 @@ test('a phone reads and acts through the panel’s operations; results are the p
   assert.deepEqual(ok(await p.ask('commands.list', { harness: 'codex' })), { commands: [] });
   assert.deepEqual(ok(await p.ask('dictation.engine')), { engine: 'local' });
   assert.deepEqual(ok(await p.ask('chat.read', { chatId: 'c1' })).rows, [{ role: 'user', text: 'hi' }]);
-  assert.deepEqual(ok(await p.ask('chat.switch', { chatId: 'c1', harness: 'claude' })), { switched: true });
+  assert.deepEqual(ok(await p.ask('chat.switch', { chatId: 'c1', harness: 'claude' })), { switched: true, controls: { models: [] } });
   assert.deepEqual(ok(await p.ask('chat.stop', { chatId: 'c1' })), { stopped: true });
   assert.deepEqual(ok(await p.ask('chat.attach', { dataUrl: 'data:x,y' })), { id: '0123456789abcdef', name: 'n', kind: 'file' });
   assert.deepEqual(ok(await p.ask('chat.transcribe', { mime: 'audio/wav', audio: 'aGk=' })), { text: 'hi' });

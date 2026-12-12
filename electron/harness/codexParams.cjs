@@ -5,6 +5,10 @@ const { historyContext, HISTORY_CONTEXT_KEY } = require('../../shared/computerHi
 const { isMomoBlock, MOMO_CONTEXT_KEY } = require('../../shared/momoContext.mjs');
 const { isBotBlock, BOT_CONTEXT_KEY } = require('../../shared/molly/context.mjs');
 const { effectiveModel, effectiveEffort } = require('../../shared/modelChoice.mjs');
+const { withFileLinks } = require('../../shared/fileMentionText.mjs');
+const nodePath = require('node:path');
+
+const FILES_CONTEXT_KEY = 'mopilot.files-mentioned';
 
 function permissionParams(mode) {
   switch (mode) {
@@ -42,7 +46,8 @@ function sandboxPolicyFor(mode, cwd) {
  * (shared/attachedFiles.mjs; the thread strips it, shared/userText.mjs). This Mac's own attachments are unchanged.
  */
 function buildInput(text, attachments = []) {
-  const input = userInput(text, attachments, { tabsFor: 'codex-browser-plugin' });
+  // each `@file` reaches Codex as a markdown link, as ChatGPT sends one (spaces and Chinese stay literal)
+  const input = userInput(withFileLinks(String(text ?? '')).text, attachments, { tabsFor: 'codex-browser-plugin' });
   const paths = attachments
     .filter((a) => a.kind === 'file' && a.staged === true && typeof a.path === 'string' && a.path)
     .map((a) => a.path);
@@ -50,6 +55,22 @@ function buildInput(text, attachments = []) {
   const at = input.findIndex((i) => i.type === 'text');
   if (at < 0) return [{ type: 'text', text: withAttachedFiles('', paths), text_elements: [] }, ...input];
   return input.map((i, n) => (n === at ? { ...i, text: withAttachedFiles(String(i.text), paths) } : i));
+}
+
+/**
+ * The files a message names, as ChatGPT's turn context block (`# Files mentioned by the user:`, one `## name: path` each,
+ * the path absolute where the chat's folder is known), in the turn's untrusted additionalContext; nothing without a file.
+ * @param {string} text
+ * @param {string | null} [cwd]
+ * @returns {{ additionalContext?: Record<string, { kind: 'untrusted', value: string }> }}
+ */
+function fileMentionParams(text, cwd) {
+  const { files } = withFileLinks(String(text ?? ''));
+  if (!files.length) return {};
+  const lines = files.map(({ label, path }) => `## ${label}: ${cwd && !/^(~|\/)/.test(path) ? nodePath.resolve(cwd, path) : path}`);
+  return {
+    additionalContext: { [FILES_CONTEXT_KEY]: { kind: 'untrusted', value: `# Files mentioned by the user:\n\n${lines.join('\n\n')}` } },
+  };
 }
 
 /**
@@ -134,11 +155,16 @@ function modelSettings(prefs, opts = {}, defaults = {}) {
 /** A queued message as turn/start params; Automatic uses the current native recommendation. */
 function turnParams(threadId, clientId, item, prefs, cwd, defaults = {}) {
   const opts = item.opts || {};
+  const text = opts.prefix ? `${opts.prefix}\n\n${item.text}` : item.text;
+  const history = historyParams(item.attachments || []);
+  const files = fileMentionParams(text, cwd);
   return {
     threadId,
     clientUserMessageId: clientId,
-    input: buildInput(opts.prefix ? `${opts.prefix}\n\n${item.text}` : item.text, item.attachments || []),
-    ...historyParams(item.attachments || []),
+    input: buildInput(text, item.attachments || []),
+    ...(history.additionalContext || files.additionalContext
+      ? { additionalContext: { ...history.additionalContext, ...files.additionalContext } }
+      : {}),
     ...modelSettings(prefs, opts, defaults),
     ...permissionSettings(prefs, cwd, opts),
   };
@@ -170,5 +196,6 @@ module.exports = {
   turnParams,
   chatPrefs,
   historyParams,
+  fileMentionParams,
   withMomoParams,
 };

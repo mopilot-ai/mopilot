@@ -3,40 +3,10 @@
 // controller's turn ends: a turn ran on the harness, or ran into its limit with a reset its notice named.
 const os = require('node:os');
 const { BasicUsageService } = require('../harness/planUsage/index.cjs');
-const { spawnQuiet } = require('../harness/quietRun.cjs');
+const { runQuiet } = require('../harness/planUsage/runQuiet.cjs');
 const { addHook } = require('../session/hookChain.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { noteIgnored } = require('../ignored.cjs');
-
-/** A usage command's output larger than this isn't kept. */
-const MAX_OUTPUT = 64 * 1024;
-
-/**
- * Run `argv` quietly in its own process group (killed whole on timeout), with its output: the reader's runner.
- * @param {string[]} argv @param {{ env: Record<string, string | undefined>, timeoutMs: number }} o
- * @param {typeof spawnQuiet} [spawn]
- * @returns {Promise<{ code: number | null, output: string, timedOut: boolean }>}
- */
-function runQuiet(argv, o, spawn = spawnQuiet) {
-  return new Promise((resolve) => {
-    let output = '';
-    let timedOut = false;
-    spawn(
-      argv,
-      { cwd: os.tmpdir(), env: /** @type {Record<string, string>} */ (o.env), timeoutMs: o.timeoutMs },
-      {
-        onData: (d) => {
-          if (output.length < MAX_OUTPUT) output += d.slice(0, MAX_OUTPUT - output.length);
-        },
-        // nothing else stops it: a stop is the timeout
-        onStopping: () => {
-          timedOut = true;
-        },
-        onExit: ({ exitCode }) => resolve({ code: exitCode, output, timedOut }),
-      },
-    );
-  });
-}
 
 /**
  * The service, reading on its schedule, with the chat controller's turn ends attached when the sessions are open.
@@ -54,7 +24,10 @@ function openBasicUsage({ live, shellEnv, broadcastAll, fetch }) {
     // through the app's session, so the system proxy applies
     fetch: fetch ?? ((url, init) => /** @type {any} */ (require('electron').net.fetch(url, init))),
     run: runQuiet,
-    onChange: (payload) => broadcastAll('acp:usage', payload),
+    onChange: (payload) => {
+      broadcastAll('acp:usage', payload);
+      live.menuStatus?.usageChanged();
+    },
   });
   if (live.controller) attachBasicUsage(live.controller, service);
   service.start();

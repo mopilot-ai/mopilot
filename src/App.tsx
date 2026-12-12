@@ -42,6 +42,7 @@ import { appearanceVars } from './lib/appearance';
 import { syncTitleBarOverlay } from './lib/titleBarOverlay';
 import { Dialogs } from './components/dialogs/Dialogs';
 import { Toasts } from './components/ui/Toasts';
+import { RewindDialog } from './components/thread/RewindDialog';
 import { CodexNotice } from './components/pages/Login';
 import { useWelcome, openWelcome } from './components/pages/welcomeState';
 import { launchGate, welcomeDue } from './lib/welcome';
@@ -303,6 +304,7 @@ export function App() {
       <ConnectPhoneDialog />
       <AddMachineDialog />
       <BrowserImportDialog />
+      <RewindDialog />
       <Toasts />
     </div>
   );

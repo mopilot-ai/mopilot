@@ -45,35 +45,73 @@ test('verifyTcpPeer: no harness pid, no ports, nobody holding the connection', a
   assert.equal(await verifyTcpPeer({ socket: {}, harnessPid: 5 }), 'no socket');
   // lsof that printed nothing is asked once more
   const e = exec(['', '']);
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 5, execFile: e.fn }), 'the connecting process was not found');
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 5, platform: 'darwin', execFile: e.fn }),
+    'the connecting process was not found',
+  );
   assert.deepEqual(e.calls[0], ['/usr/sbin/lsof', '-nP', '-iTCP@127.0.0.1:50001', '-sTCP:ESTABLISHED', '-F', 'pn']);
   assert.equal(e.calls.length, 2);
   // only main's own end of it
   assert.equal(
-    await verifyTcpPeer({ socket: tcp, harnessPid: 5, execFile: exec(['p1\nf9\nn127.0.0.1:4000->127.0.0.1:50001\n']).fn }),
+    await verifyTcpPeer({
+      socket: tcp,
+      harnessPid: 5,
+      platform: 'darwin',
+      execFile: exec(['p1\nf9\nn127.0.0.1:4000->127.0.0.1:50001\n']).fn,
+    }),
     'the connecting process was not found',
   );
 });
 
 test('verifyTcpPeer: the harness itself or a process it started, found on the second lsof', async () => {
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 50, execFile: exec(['', held(50)]).fn, addon: table() }), null);
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 50, platform: 'darwin', execFile: exec(['', held(50)]).fn, addon: table() }),
+    null,
+  );
   // 70's parent is 60, whose parent is the harness
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 50, execFile: exec([held(70)]).fn, addon: table({ 70: 60, 60: 50 }) }), null);
+  assert.equal(
+    await verifyTcpPeer({
+      socket: tcp,
+      harnessPid: 50,
+      platform: 'darwin',
+      execFile: exec([held(70)]).fn,
+      addon: table({ 70: 60, 60: 50 }),
+    }),
+    null,
+  );
 });
 
 test('verifyTcpPeer: another process, an unreadable parent, a chain past the depth limit', async () => {
   const why = 'process 70 is not the harness or one it started';
   // up to launchd
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 50, execFile: exec([held(70)]).fn, addon: table({ 70: 1 }) }), why);
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 50, execFile: exec([held(70)]).fn, addon: table() }), why);
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 50, platform: 'darwin', execFile: exec([held(70)]).fn, addon: table({ 70: 1 }) }),
+    why,
+  );
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 50, platform: 'darwin', execFile: exec([held(70)]).fn, addon: table() }),
+    why,
+  );
   const chain: Record<number, number> = {};
   for (let pid = 70; pid < 90; pid++) chain[pid] = pid + 1;
   // eight processes up: 70 to 77
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 77, execFile: exec([held(70)]).fn, addon: table(chain) }), null);
-  assert.equal(await verifyTcpPeer({ socket: tcp, harnessPid: 78, execFile: exec([held(70)]).fn, addon: table(chain) }), why);
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 77, platform: 'darwin', execFile: exec([held(70)]).fn, addon: table(chain) }),
+    null,
+  );
+  assert.equal(
+    await verifyTcpPeer({ socket: tcp, harnessPid: 78, platform: 'darwin', execFile: exec([held(70)]).fn, addon: table(chain) }),
+    why,
+  );
   // lsof's process line missing: no pid to follow
   assert.equal(
-    await verifyTcpPeer({ socket: tcp, harnessPid: 50, execFile: exec(['f12\nn127.0.0.1:50001->127.0.0.1:4000\n']).fn, addon: table() }),
+    await verifyTcpPeer({
+      socket: tcp,
+      harnessPid: 50,
+      platform: 'darwin',
+      execFile: exec(['f12\nn127.0.0.1:50001->127.0.0.1:4000\n']).fn,
+      addon: table(),
+    }),
     'process null is not the harness or one it started',
   );
 });

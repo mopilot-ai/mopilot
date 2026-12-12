@@ -3,6 +3,7 @@ const path = require('node:path');
 const { parse, stringify } = require('smol-toml');
 const { fs } = require('./ports/fs.cjs');
 const { writeAtomic } = require('./fsutil.cjs');
+const { orcaEnvironment, ORCA_FILE } = require('./orcaEnvironment.cjs');
 
 /**
  * One resolver for a repository's setup script, cleanup script, actions and files to copy, so main (chat starts, restored
@@ -12,6 +13,7 @@ const { writeAtomic } = require('./fsutil.cjs');
  *   2. `.conductor/settings.local.toml` over `.conductor/settings.toml` (Conductor; a key or run action the local file
  *      sets replaces the shared one)
  *   3. `conductor.json` (Conductor's legacy file, which Conductor itself ignores once a settings TOML exists)
+ *   4. `orca.yaml` (Orca's; behind shared.worktrees.flow, and only the scripts the user approved: orcaEnvironment.cjs)
  *
  * A family that is present owns the answer even when it can't be read: a broken environment.toml never falls through to
  * Conductor's scripts, and a broken settings TOML never falls through to a stale conductor.json. The files to copy are
@@ -23,7 +25,7 @@ const { writeAtomic } = require('./fsutil.cjs');
  */
 
 /** @typedef {{ name: string, icon: 'tool' | 'run' | 'debug' | 'test' | null, command: string, platform?: string }} EnvAction */
-/** @typedef {'environment' | 'conductor' | 'conductor-json' | null} EnvSource */
+/** @typedef {'environment' | 'conductor' | 'conductor-json' | 'orca' | null} EnvSource */
 /**
  * @typedef {object} ResolvedEnvironment
  * @property {string} setup this platform's setup script, trimmed ('' for none)
@@ -36,7 +38,8 @@ const { writeAtomic } = require('./fsutil.cjs');
  * @property {string | null} error why environment.toml, which is there, could not be read (its scripts are then empty)
  * @property {string | null} copyError why `.worktreeinclude`, which is there, could not be read (the next source of `copy` is used)
  * @property {{ file: string, reason: string }[]} unreadable Conductor config that was found but could not be used
- * @property {string} notice "Found Conductor config we couldn't read: ..." for `unreadable`, '' when there is none
+ * @property {string} notice "Found Conductor config we couldn't read: ..." for `unreadable`, or why orca.yaml couldn't be read, '' when there is none
+ * @property {import('./orcaEnvironment.cjs').PendingScripts} [pending] orca.yaml scripts waiting for the user's approval
  */
 
 const ICONS = new Set(['tool', 'run', 'debug', 'test']);
@@ -239,8 +242,9 @@ function conductorConfig(repo) {
  * @param {string} [platform]
  * @returns {ResolvedEnvironment}
  */
-function resolveEnvironment(repo, platform = process.platform) {
+function resolveEnvironment(repo, platform = process.platform, project = repo) {
   const out = resolved(repo, platform);
+  if (!out.source) Object.assign(out, orcaEnvironment(repo, readText(path.join(repo, ORCA_FILE)), project));
   if (out.unreadable.length)
     out.notice = `Found Conductor config we couldn't read: ${out.unreadable.map((u) => `${u.file} (${u.reason})`).join('; ')}`;
   return out;
@@ -314,7 +318,7 @@ function convertToEnvironment(repo, platform = process.platform) {
   const from = resolveEnvironment(repo, platform);
   const file = environmentFile(repo);
   if (from.source === 'environment') return { ok: false, error: `${file} already exists` };
-  if (!from.source)
+  if (!from.source || from.source === 'orca')
     return {
       ok: false,
       error: 'This project has no Conductor config to convert',

@@ -1,5 +1,5 @@
 // The chat's composer with everything that reads what is typed: the field, the / and @ menus, the Send button's state and the voice note's text; it holds the draft, so a key typed re-renders this and not the screen around it.
-import { type ComponentProps, memo, type ReactNode, useCallback, useRef, useSyncExternalStore } from 'react';
+import { type ComponentProps, memo, useCallback, useRef, useSyncExternalStore } from 'react';
 import type { Owned } from '../remote/client';
 import { useComposerMenu } from '../remote/useComposerMenu';
 import type { DraftHandle } from '../presentation/drafts';
@@ -10,7 +10,7 @@ import { QuoteChips } from './QuoteChips';
 import type { Media } from '../platform/media';
 import { Composer } from './Composer';
 import { ComposerMenu } from './ComposerMenu';
-import { VoiceNote } from './VoiceNote';
+import { useComposerVoice } from './useComposerVoice';
 
 type Items = Parameters<typeof messageReady>[1];
 
@@ -69,16 +69,7 @@ export const ChatComposer = memo(function ChatComposer({
   // asks from before this screen opened are not this screen's: only a later one takes the keyboard
   const askedAtOpen = useRef(asked).current;
   const menu = useComposerMenu(request, chatId, draft, setDraft, typeDraft);
-  let voice: ReactNode;
-  if (media)
-    voice = (
-      <VoiceNote
-        {...{ media, request }}
-        caps={null}
-        onBusy={onVoiceBusy}
-        use={(t) => setDraft((old) => (old.trim() ? `${old.trim()} ${t}` : t))}
-      />
-    );
+  const voice = useComposerVoice({ media, request, draft, setDraft, onBusy: onVoiceBusy });
   return (
     <Composer
       {...props}
@@ -97,7 +88,13 @@ export const ChatComposer = memo(function ChatComposer({
         if (send(menu.skills)) menu.clearSkills();
       })}
       above={<ComposerMenu menu={menu.menu} skills={menu.skills} pick={menu.pick} removeSkill={menu.removeSkill} />}
-      fieldProps={{ onChangeText: menu.onChangeText, selection: menu.selection, onSelectionChange: menu.onSelectionChange }}
+      fieldProps={{
+        onChangeText: menu.onChangeText,
+        selection: menu.selection,
+        onSelectionChange: menu.onSelectionChange,
+        onFocus: drafts.fieldSettled,
+        onBlur: drafts.fieldSettled,
+      }}
       menu={voice}
       bare={!quotes.length && !menu.skills.length && !menu.menu}
     />

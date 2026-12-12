@@ -48,8 +48,13 @@ export type FilePreviewProps = {
   revision?: string;
   /** shows the file in the Files pane's tree ("Reveal in file tree") */
   onReveal?: () => void;
-  /** The shown file was deleted (missing on two reads in a row, with no unsaved edit): its tab closes. */
+  /**
+   * The shown file was deleted (missing on two reads in a row, with no unsaved edit): its tab closes, or shows the same
+   * text elsewhere (src/store/fileTabMainCopy.ts). Called on every further read that misses it.
+   */
   onGone?: () => void;
+  /** Each read that shows the file's text, with that text. */
+  onShown?: (text: string) => void;
 };
 
 /** Reads in a row that find a once-shown file missing before it counts as deleted: a delete-then-write save passes. */
@@ -64,7 +69,7 @@ export function FilePreview(props: FilePreviewProps) {
   return <FilePreviewContent key={props.path} {...props} />;
 }
 
-function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal, onGone }: FilePreviewProps) {
+function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal, onGone, onShown }: FilePreviewProps) {
   const dark = useResolvedDark();
   const lang = langFromPath(path);
   const kind = filePreviewKind(path);
@@ -122,6 +127,7 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
       seenFiles.add(path);
       if (text.includes('\0')) return setErr('This file can’t be previewed');
       if (text.length > 400_000) return setErr('File is too large to preview');
+      onShown?.(text);
       setSource(text);
       setSourceRevision(previewRevision);
       if (kind === 'html') setReads((n) => n + 1);

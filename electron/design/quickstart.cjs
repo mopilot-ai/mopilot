@@ -46,6 +46,7 @@ function quickstart(type, o) {
     ...ds,
     'Pages load no remote scripts except from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com or esm.sh, and fonts only from Google Fonts; everything else is inline or in the folder.',
     `Write design.json and the first ${slides ? 'slide' : 'page'} first, then call ${check} on ${at}: it shows the first ${slides ? 'slide' : 'page'} beside the chat, so the user watches it take shape. Call it again when you are done and fix what it reports. Tell the user the folder you wrote.`,
+    `When this work goes into a commit or pull request, commit ${at}/ with it, and never delete the folder to tidy the change before it merges: the preview beside the chat shows these files, and the design stays in the project after the merge.`,
   ].join('\n');
 }
 

@@ -243,11 +243,17 @@ export function released(log, poll = 50) {
 }
 
 /** The cloud-provider variables the CLI was started with (names only), and the connector switch with its value (MoMo's session turns it off, #2318). */
-export function cloudEnvOf() {
+function cloudEnvOf() {
   const names = Object.keys(process.env).filter((k) => /^(CLAUDE_CODE_(USE|SKIP)_|AWS_|ANTHROPIC_VERTEX_|GOOGLE_APPLICATION_)/.test(k));
   if (process.env.ENABLE_CLAUDEAI_MCP_SERVERS !== undefined)
     names.push(`ENABLE_CLAUDEAI_MCP_SERVERS=${process.env.ENABLE_CLAUDEAI_MCP_SERVERS}`);
   return names.sort();
+}
+
+/** What of its environment a started session records: the cloud variables above, and a worktree's folder and port. */
+export function startEnvOf() {
+  const worktree = { path: process.env.MOPILOT_WORKSPACE_PATH ?? null, port: process.env.MOPILOT_PORT ?? null };
+  return { cloudEnv: cloudEnvOf(), worktree };
 }
 
 /** LABELCHURN's Bash descriptions: long and distinct, each a running label of its own ("Running a search for Bosch 800 Series 36…"). */

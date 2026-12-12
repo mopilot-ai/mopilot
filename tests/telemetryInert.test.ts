@@ -20,7 +20,7 @@ test('without the private service every reporter call is inert and its report co
   assert.deepEqual(JSON.parse(JSON.stringify(await t.reportContext())), { channel: 'unknown', versions: null, fingerprints: [] });
   assert.equal(await t.flush(), undefined);
   for (const loc of [true, false, null, 'bad'])
-    for (const acct of [true, false, null, undefined]) assert.equal(api.mergeConsent(loc, acct).value, loc !== false && acct !== false);
+    for (const acct of [true, false, null, undefined]) assert.equal(api.mergeConsent(loc, acct).value, loc === true && acct !== false);
   assert.equal(api.harnessVersions(), null);
   assert.equal(api.REPORT_MARKER, '');
   assert.equal(typeof api.fingerprint('x'), 'string');

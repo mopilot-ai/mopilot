@@ -11,7 +11,7 @@ const DAY = 86_400_000;
 const KEEP_RUNS_MS = 30 * DAY;
 const MAX_ROUTINES = 50;
 
-/** @typedef {{ id: string, name: string, prompt: string, rrule: string, sources?: string[], status: 'ACTIVE' | 'PAUSED', approved: boolean, createdAt: number, updatedAt: number, scheduleFrom: number, rev?: number }} Routine `rev`: counts its changes, so an approval names the version the user saw */
+/** @typedef {{ id: string, name: string, prompt: string, rrule: string, sources?: string[], status: 'ACTIVE' | 'PAUSED', approved: boolean, createdAt: number, updatedAt: number, scheduleFrom: number, rev?: number, blocked?: { sources: string[], since: number, toldAt: number | null } }} Routine `rev`: counts its changes, so an approval names the version the user saw; `blocked`: set while every source the routine declares is unready (routines.cjs start, #6243) — `sources` the missing ones, `since` when this mark began (kept across the same missing set), `toldAt` when MoMo's chat was told of it (null: not yet, or the telling failed and is retried) */
 /** @typedef {{ chatId: string, taskId: string, kind: string, due: number, startedAt: number, endedAt?: number, outcome?: string, by?: { pid: number, started: number }, discarded?: boolean }} Run */
 /** @typedef {{ routines: Routine[], runs: Run[], starters: string[] }} Routines */
 
@@ -64,6 +64,13 @@ function sourcesOf(/** @type {unknown} */ v) {
 function countOn(/** @type {Run[]} */ runs, /** @type {number} */ at) {
   const day = localDay(at);
   return runs.filter((r) => r.kind === ROUTINE && localDay(r.startedAt) === day).length;
+}
+
+/** Whether two source-id lists name the same sources, order and duplicates aside. */
+function sameSources(/** @type {string[]} */ a, /** @type {string[]} */ b) {
+  if (a.length !== b.length) return false;
+  const as = new Set(a);
+  return as.size === new Set(b).size && b.every((id) => as.has(id));
 }
 
 class RoutineStore {
@@ -167,8 +174,43 @@ class RoutineStore {
         (patch.approved === true && !r.approved);
       Object.assign(r, next, patch.status ? { status: patch.status } : {}, patch.approved ? { approved: true } : {}, { updatedAt: at });
       if (restart) r.scheduleFrom = at;
+      // a changed source list is a new preflight question; approval and status alone leave a blocked mark as it was
+      if (next.sources !== undefined) delete r.blocked;
       r.rev = (r.rev ?? 0) + 1;
       return r;
+    });
+  }
+
+  /**
+   * The routine's declared sources are all unready (routines.cjs start): marks it blocked, so MoMo's chat is told once
+   * (its caller does the telling). The same missing set keeps the mark's `since` and is not told again; a different one
+   * (even first time) is a new mark, `toldAt` null. True on a new mark, so the caller knows to tell it; false otherwise
+   * (no such routine, or already blocked with these sources) — two callers marking the same routine combine under the lock.
+   * @param {string} id @param {string[]} sources @param {number} at
+   */
+  markBlocked(id, sources, at) {
+    return this.json.change((s) => {
+      const r = s.routines.find((x) => x.id === id);
+      if (!r) return false;
+      if (r.blocked && sameSources(r.blocked.sources, sources)) return false;
+      r.blocked = { sources: [...sources], since: at, toldAt: null };
+      return true;
+    });
+  }
+
+  /** The blocked mark's telling succeeded (routines.cjs start, after `report()` resolves true): not retried next time. */
+  markTold(/** @type {string} */ id) {
+    return this.json.change((s) => {
+      const r = s.routines.find((x) => x.id === id);
+      if (r?.blocked) r.blocked.toldAt = this.now();
+    });
+  }
+
+  /** The routine is no longer all-blocked (some or all of its sources are ready, or it has none); a no-op if it wasn't. */
+  clearBlocked(/** @type {string} */ id) {
+    return this.json.change((s) => {
+      const r = s.routines.find((x) => x.id === id);
+      if (r?.blocked) delete r.blocked;
     });
   }
 

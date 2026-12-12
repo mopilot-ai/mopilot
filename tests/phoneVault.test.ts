@@ -91,8 +91,9 @@ test('encrypted state owns pending claims and pair commits', async () => {
   await assert.rejects(v.clearRefused('b'), /stale/);
   await v.markJoining('a');
   await assert.rejects(v.clearPrepared('a'), /stale/);
-  const pair = { pairId: 'p_test', macId: 'mac', tx: {}, rx: {} };
-  await v.savePair('a', pair);
+  const ratchets = { tx: { ctr: 0, chain: 'k' }, rx: { ctr: 0, chain: 'k' } };
+  const pair = { pairId: 'p_test', macId: 'mac' };
+  await v.savePair('a', { ...pair, ...ratchets });
   assert.equal(await v.getPending(), null);
   assert.deepEqual(await v.getPair('p_test'), pair);
   const list = await v.pairs();
@@ -230,7 +231,7 @@ test('removePair forgets one pair and its ratchet state for good, and says wheth
   for (const id of ['p_one', 'p_two']) {
     await vault.claimPending({ owner: id, pairId: id, relay: 'wss://example.com', phase: 'prepared' });
     await vault.markJoining(id);
-    await vault.savePair(id, { pairId: id, tx: { ctr: 5, chain: 'k' } });
+    await vault.savePair(id, { pairId: id, tx: { ctr: 5, chain: 'k' }, rx: { ctr: 5, chain: 'k' } });
   }
   assert.equal(await vault.removePair('p_one'), true);
   assert.equal(await vault.getPair('p_one'), null);
@@ -240,7 +241,8 @@ test('removePair forgets one pair and its ratchet state for good, and says wheth
   );
   assert.equal(await vault.removePair('p_one'), false);
   assert.equal(await vault.removePair('__proto__'), false);
-  assert.equal((await vault.getPair('p_two')).tx.ctr, 5);
+  assert.equal((await vault.rxState('p_two')).ctr, 5);
+  await assert.rejects(vault.rxState('p_one'), /unknown pair/);
 });
 
 test('the waiting messages are kept sealed with the vault, leave with their computer, and are not another account’s', async () => {
@@ -250,7 +252,7 @@ test('the waiting messages are kept sealed with the vault, leave with their comp
   for (const id of ['p_one', 'p_two']) {
     await vault.claimPending({ owner: id, pairId: id, relay: 'wss://example.com', phase: 'prepared' });
     await vault.markJoining(id);
-    await vault.savePair(id, { pairId: id, tx: { ctr: 1, chain: 'k' } });
+    await vault.savePair(id, { pairId: id, tx: { ctr: 1, chain: 'k' }, rx: { ctr: 1, chain: 'k' } });
   }
   const items = [
     { id: 'send-0001', pairId: 'p_one', text: 'secret words' },
@@ -279,7 +281,7 @@ test('the computer used last is kept with the vault, goes when the computer or t
   assert.equal(await vault.getLastPair(), null);
   await vault.claimPending({ owner: 'p_one', pairId: 'p_one', relay: 'wss://example.com', phase: 'prepared' });
   await vault.markJoining('p_one');
-  await vault.savePair('p_one', { pairId: 'p_one', tx: { ctr: 1, chain: 'k' } });
+  await vault.savePair('p_one', { pairId: 'p_one', tx: { ctr: 1, chain: 'k' }, rx: { ctr: 1, chain: 'k' } });
   await vault.setLastPair('p_one');
   assert.equal(await vault.getLastPair(), 'p_one');
   await vault.setLastPair(undefined);

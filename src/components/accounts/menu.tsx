@@ -22,6 +22,8 @@ import { selectValues } from '../../../shared/acpMode.mjs';
 import { groupModelOptions, modelText } from '../../harness/modelLabel';
 import { useProviderModels } from '../../session/harness/providerModels';
 import { useBasicUsage } from '../../session/harness/basicUsage';
+import type { BasicUsageView } from '../../harness/basicUsageView';
+import { HarnessRowBody, HarnessRowHead } from './menuRow';
 import { setAutoMode, useAutoMode } from '../../session/harness/autoRoute';
 
 import { AccountAvatar, accountAvatars } from './presentation';
@@ -92,19 +94,21 @@ export function HarnessAccountsMenu({ h }: { h: HarnessId }) {
       <AccountLine row={active} />
     )
   ) : (
-    <span>{[view.empty?.title, view.empty?.hint].filter(Boolean).join(' · ')}</span>
+    <span className="pmh-empty">{[view.empty?.title, view.empty?.hint].filter(Boolean).join(' · ')}</span>
   );
   const n = accounts.length;
   // what is left, on the right as on every harness's row: a plan's "62% left" or "Limit reached", MoPilot credits'
   // "$12.34 left" ("Balance unknown" before it is read, as in the picker); a lapsed, checking or unconfirmed login says
   // so in its description instead
   const left = active && (active.state === 'signed-in' || active.state === 'limited' || active.state === 'billed') ? active.short : null;
+  // under it, a meter of the window that figure is about and the date it resets
+  // (a figure means an account in use)
+  const meter = left ? active!.meter : null;
   return (
     <SubMenu
       icon={<HarnessIcon h={h} size={15} />}
-      label={HARNESS_LABEL[h]}
-      description={description}
-      shortcut={left ?? undefined}
+      label={<HarnessRowHead name={HARNESS_LABEL[h]} figure={left} meter={meter} />}
+      description={<HarnessRowBody line={description} meter={meter} />}
       width={290}
     >
       <MenuLabel>{n > 1 ? `${HARNESS_LABEL[h]} · ${n} accounts` : `${HARNESS_LABEL[h]} account`}</MenuLabel>
@@ -150,9 +154,10 @@ const AUTO_NOTE = 'Auto picks the model for new chats';
  */
 export function BasicHarnessMenuRow({ b: harness }: { b: BasicHarness }) {
   const b = basicAccountView(harness);
-  const left = useBasicUsage(harness.state === 'admitted' ? harness.id : null)?.shortcut ?? undefined;
+  const usage = useBasicUsage(harness.state === 'admitted' ? harness.id : null);
   const description = <span className={`acct-line acct-status ${b.tone}`}>{b.line}</span>;
-  if (harness.state === 'admitted') return <ReadyBasicMenu id={b.id} label={b.label} description={description} left={left} />;
+  // an admitted one's usage is read above, so it is there
+  if (harness.state === 'admitted') return <ReadyBasicMenu id={b.id} label={b.label} description={description} usage={usage!} />;
   return (
     <MenuItem
       dataAccount={`acp:${b.id}`}
@@ -161,12 +166,15 @@ export function BasicHarnessMenuRow({ b: harness }: { b: BasicHarness }) {
       right={b.signedOut ? <AlertTriangle size={13} className="acct-warn" /> : undefined}
       onSelect={() => navigate({ name: 'settings', section: 'other-harnesses' })}
     >
-      {b.label}
+      <HarnessRowHead name={b.label} figure={null} meter={null} />
     </MenuItem>
   );
 }
 
-function ReadyBasicMenu({ id, label, description, left }: { id: string; label: string; description: ReactNode; left?: string }) {
+function ReadyBasicMenu({ id, label, description, usage }: { id: string; label: string; description: ReactNode; usage: BasicUsageView }) {
+  const left = usage.shortcut;
+  // a figure always has its meter (basicUsageView)
+  const meter = left ? usage.meter : null;
   const kind = `acp:${id}` as const;
   // the defaults a new chat on it starts with, not a chat's own
   const sel = useBasicSelection(null, id);
@@ -199,9 +207,8 @@ function ReadyBasicMenu({ id, label, description, left }: { id: string; label: s
   return (
     <SubMenu
       icon={<BasicHarnessIcon id={id} size={15} />}
-      label={label}
-      description={<span data-account={kind}>{description}</span>}
-      shortcut={left}
+      label={<HarnessRowHead name={label} figure={left} meter={meter} />}
+      description={<HarnessRowBody line={<span data-account={kind}>{description}</span>} meter={meter} />}
       width={290}
     >
       <MenuLabel>{`${label} models`}</MenuLabel>

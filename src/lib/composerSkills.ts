@@ -1,5 +1,8 @@
 // The composer's slash and @ popups: which one the caret opens, the items it lists and applying a skill reference.
 
+/** The text a picked @ file inserts: `@path`, quoted when the name holds a space (shared/fileMentionText.mjs). */
+export { mentionToken } from '../../shared/fileMentionText.mjs';
+
 export interface ComposerPopup {
   kind: 'slash' | 'mention';
   query: string;

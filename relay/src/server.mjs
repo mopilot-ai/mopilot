@@ -239,13 +239,19 @@ export function createRelay({
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
       const handlers = hub.connect(ws, identity);
-      ws.on('message', (data, isBinary) => (isBinary ? ws.close(1003, 'text only') : handlers.message(data.toString())));
+      ws.on('message', (data, isBinary) => {
+        if (!isBinary) return handlers.message(data.toString());
+        handlers.end('binary message');
+        ws.close(1003, 'text only');
+      });
       ws.on('pong', handlers.pong);
       ws.on('close', handlers.close);
       ws.on('error', () => {
         // a message over the size limit has already started a close with the reason (1009): let it be sent, then end the socket whatever the other side does
-        if (ws.readyState === ws.CLOSING) setTimeout(() => ws.terminate(), 1000).unref();
-        else ws.terminate();
+        if (ws.readyState === ws.CLOSING) {
+          handlers.end('protocol_error');
+          setTimeout(() => ws.terminate(), 1000).unref();
+        } else ws.terminate();
       });
     });
   };

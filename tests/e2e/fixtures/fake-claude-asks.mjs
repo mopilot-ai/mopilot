@@ -3,7 +3,8 @@
 //   - "ASKMULTI": a multiSelect AskUserQuestion over three files;
 //   - "DENYME": a WebFetch approval;
 //   - "ASKPAIR": two WebFetch approvals asked at once, so two approval cards queue in the chat;
-//   - "SAFETYASK": a Bash approval in any mode, with a description and Claude Code's own reason, as its shell-parse safety check asks.
+//   - "SAFETYASK": a Bash approval in any mode, with a description and Claude Code's own reason, as its shell-parse safety check asks;
+//   - "READASK": a Bash approval for `git status`, a command that only reads.
 // Each answer is logged ({kind: 'elicitation' | 'question' | 'denial'}) and comes back as a suffix for the reply.
 import { randomUUID } from 'node:crypto';
 
@@ -83,6 +84,19 @@ export async function askTheApp(text, { askSdk, log }) {
     )?.response;
     log({ kind: 'safety', response: r });
     reply += ` [safety: ${r?.behavior}]`;
+  }
+  if (text.includes('READASK')) {
+    const r = (
+      await askSdk({
+        subtype: 'can_use_tool',
+        tool_name: 'Bash',
+        input: { command: 'git status' },
+        tool_use_id: toolUseId(),
+        permission_suggestions: [],
+      })
+    )?.response;
+    log({ kind: 'read', response: r });
+    reply += ` [read: ${r?.behavior}]`;
   }
   return reply;
 }

@@ -17,7 +17,8 @@ import { receiptLine } from '../presentation/receipts';
 import { draftOfRow, sendOfRow } from '../momo/stateContract';
 import { DraftCard } from './MomoDraft';
 import type { MomoRow } from '../momo/chatRows';
-import type { Nudge } from '../momo/stateContract';
+import type { Nudge, Routine } from '../momo/stateContract';
+import { useTranslation } from '../ui/i18n';
 import { armRise, measureTop } from '../sendOrigin';
 import { RiseIn } from '../components/RiseIn';
 import { MicButton, type MomoVoiceControl, VoiceNotices, VoicePill } from './MomoVoice';
@@ -93,6 +94,20 @@ export function NudgeCard({
           <Pill title="Done" strong disabled={disabled} onPress={() => act('done')} />
         </View>
       )}
+    </View>
+  );
+}
+
+/** A routine's result: its name and whether it finished (the phone catalog's momoReport words, as the old report card used), then the
+ * paragraph MoMo's own words draw. No actions (#6243 P3). */
+export function RoutineCard({ text, routine, id }: { text: string; routine: Routine; id: string }) {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  const header = t(routine.completed ? 'momoReport.finished' : 'momoReport.unfinished', { name: routine.name });
+  return (
+    <View style={{ marginBottom: 14, gap: 4 }}>
+      <Text style={{ ...typo.subhead, color: theme.ink2 }}>{header}</Text>
+      {!!text && <Message role="assistant" text={text} id={id} />}
     </View>
   );
 }
@@ -214,6 +229,8 @@ export function MomoTranscript({
             <View onLayout={(e) => cardRef(r.key, e.nativeEvent.layout.y)}>
               <NudgeCard nudge={r.nudge} disabled={!canAct} act={(action) => act(r.nudge, action)} state={closed[r.nudge.loopId]} />
             </View>
+          ) : r.kind === 'routine' ? (
+            <RoutineCard text={r.text} routine={r.routine} id={r.key} />
           ) : (
             <RowBody row={r.row} brief={{ on: briefOn, canAct, stateOf: briefState, act: briefAct }} />
           )}
@@ -264,6 +281,7 @@ export function MomoTranscript({
 export function MomoComposer({
   draft,
   setDraft,
+  settled,
   send,
   stop,
   working,
@@ -274,6 +292,8 @@ export function MomoComposer({
 }: {
   draft: string;
   setDraft: (text: string) => void;
+  /** The field lost or took focus (`DraftHandle.fieldSettled`). */
+  settled?: () => void;
   send: () => void;
   stop: () => void;
   working: boolean;
@@ -315,6 +335,8 @@ export function MomoComposer({
             <TextInput
               value={draft}
               onChangeText={setDraft}
+              onFocus={settled}
+              onBlur={settled}
               placeholder={placeholder}
               placeholderTextColor={theme.ink3}
               accessibilityLabel={placeholder}
@@ -400,8 +422,8 @@ export function MomoComposer({
 export function MomoDraftComposer({
   drafts,
   ...props
-}: { drafts: DraftHandle } & Omit<ComponentProps<typeof MomoComposer>, 'draft' | 'setDraft'>) {
+}: { drafts: DraftHandle } & Omit<ComponentProps<typeof MomoComposer>, 'draft' | 'setDraft' | 'settled'>) {
   // the composer's setter is only the field's
   const [draft, , typed] = useDraft(drafts);
-  return <MomoComposer {...props} draft={draft} setDraft={typed} />;
+  return <MomoComposer {...props} draft={draft} setDraft={typed} settled={drafts.fieldSettled} />;
 }

@@ -2,7 +2,7 @@
 // recorded, or for a new chat the defaults new chats on its harness start with, which are then recorded too. A null
 // choice is Automatic: MoPilot sets nothing, so the session keeps the value the harness itself starts with.
 const { noteIgnored } = require('../../ignored.cjs');
-const { acpCurrentMode, acpModeControl, selectValues } = require('../../../shared/acpMode.mjs');
+const { acpCurrentMode, acpModeControl, acpPlanOn, selectValues } = require('../../../shared/acpMode.mjs');
 const { acpModelCatalog } = require('../../../shared/acpModels.mjs');
 
 /** The mode's key among the recorded choices (config option ids are the others). */
@@ -118,6 +118,8 @@ async function applySettings(host, chat, defaults = null) {
   }
   // a reopened session was last prompted in the mode its transcript ended on (acp/afterPlan.cjs)
   if (!defaults) chat.promptMode = acpCurrentMode(st);
+  // a brand-new session opened in plan via ModePicker defaults keeps plan on its first prompt even if composer draftPlan was false
+  else if (acpPlanOn(st, host.quirksOf?.(chat.harness)?.plan)) chat.openedInPlan = true;
   return failed;
 }
 
@@ -143,7 +145,9 @@ async function setAutomatic(host, key, configId) {
  * @param {any} host the AcpHost @param {any} chat @param {object} fields sessionId, caps, note, anchors, fresh
  */
 function announceSession(host, chat, fields) {
-  host.emitEvent({ key: chat.key, kind: 'session', ...fields, ...chat.state });
+  // the plan marker its quirks declare lets computer use read a plan turn from a config option, not only the mode id
+  const plan = host.quirksOf?.(chat.harness)?.plan;
+  host.emitEvent({ key: chat.key, kind: 'session', ...fields, ...(plan ? { plan } : {}), ...chat.state });
   host.emitEvent({ key: chat.key, kind: 'state', state: { automatic: chat.state?.automatic ?? [] } });
 }
 

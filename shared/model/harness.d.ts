@@ -365,6 +365,9 @@ export interface PendingSwitch {
   account?: string | null;
   automaticAccount?: boolean; // explicitly clear a prior account pin when switching
   config?: Record<string, unknown>; // a basic harness's model picked with the switch, set on its session once it opens
+  access?: string; // the tapped choice when the switch would widen access (shared/switchAccess.mjs, chat.switchKeepsAccess); none keeps the chat where it is
+  /** nobody to tap a choice (limitContinue.cjs, fallbackMoves.cjs): the switch resolves access itself and never asks (shared/switchAccess.mjs autoAccess) */
+  auto?: boolean;
   restart?: { keep: number; restore?: boolean }; // edit an earlier basic-tier message: keep turns; restore: files back too
   billing?: string; // an automatic usage-limit switch: how the target's login is billed, said in its divider
 }
@@ -423,6 +426,8 @@ export interface BasicHarnessStatus extends OffPathFields {
   permissionModes?: Record<string, 'read-only' | 'default' | 'auto-review' | 'full-access'>;
   /** mode ids that are the agent's own (opencode's build), shown apart from the permission modes, from its quirks */
   agentModes?: string[];
+  /** mode id → readOnly | ask | auto | full, from its quirks, static (no session needed): what a mode truly does, even one of its own (#6336 A1) */
+  anchors?: Record<string, 'readOnly' | 'ask' | 'auto' | 'full'>;
   /** its quirks confine it for MoMo's chats (#2278): only then can it be MoMo's brain */
   isolates?: boolean;
   /** why MoMo can't run on it now though it isolates (opencode with free models only, #2357), or null */

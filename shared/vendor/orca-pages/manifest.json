@@ -1,0 +1,20 @@
+{
+  "source": "https://github.com/stablyai/orca",
+  "commit": "175cc6785d17d9c84c7d4eb908a2c77c85078c34",
+  "licence": "MIT",
+  "copyright": "Copyright (c) 2026 Lovecast Inc.",
+  "files": [
+    {
+      "path": "checkSummary.mjs",
+      "from": "src/shared/source-control/checks/provider-check-summary.ts",
+      "blob": "4fa1d146259997a3aef7e09bef01c7f7f8d07fb8",
+      "change": "trimmed to the check verdict and roll-up; GitLab allowed failures, cancelled and action-required counts cut; types in a .d.mts"
+    },
+    {
+      "path": "mergeState.mjs",
+      "from": "src/shared/github/pull-requests/merge/pull-request-merge-state.ts",
+      "blob": "1eb41d0d828145003883a1d13f2c32a56e52307f",
+      "change": "trimmed to the state kind; auto-merge and merge queue cut; takes the rolled-up check state; types in a .d.mts"
+    }
+  ]
+}

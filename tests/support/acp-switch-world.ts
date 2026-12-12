@@ -26,10 +26,13 @@ export function setup(
     responseSettings?: boolean;
     newSession?: () => Promise<any>;
     setConfig?: (p: any) => any;
+    setMode?: (p: any) => any;
     linked?: boolean;
+    isolated?: boolean;
     anchors?: Record<string, string>;
     modes?: any;
     livePermission?: string;
+    flags?: string[];
     unlabeled?: boolean;
     ceiling?: () => string | undefined;
     changed?: () => void;
@@ -70,8 +73,16 @@ export function setup(
       return { sessionId: p.sessionId, modes };
     },
     'session/prompt': () => ({ stopReason: 'end_turn' }),
-    'session/set_mode': () => ({}),
-    'session/set_config_option': (p) => (o.setConfig ? o.setConfig(p) : {}),
+    // an isolated (MoMo) chat's mode is pinned: the real guard (electron/harness/acp/isolation.cjs guardSetting) refuses
+    // any change, which switchPermission.cjs must never attempt in the first place (#6336 A1 review)
+    'session/set_mode': (p: any) => {
+      if (o.isolated) throw new Error("MoMo's chats keep their own mode");
+      return o.setMode ? o.setMode(p) : {};
+    },
+    'session/set_config_option': (p) => {
+      if (o.isolated) throw new Error("MoMo's chats keep their own mode");
+      return o.setConfig ? o.setConfig(p) : {};
+    },
   });
   let controller: any;
   const host = new AcpHost({
@@ -109,6 +120,8 @@ export function setup(
     invalidate: () => controller.invalidate(),
     changed: o.changed ?? (() => undefined),
     prefs: () => ({ permission: 'default', permissionMax: o.ceiling?.() }),
+    flag: (key: string) => !!o.flags?.includes(key),
+    isolated: () => !!o.isolated,
     home: '/home/me',
     emit: (e: any) => events.push(e),
     permissionParams: () => ({}),

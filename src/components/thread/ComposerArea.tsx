@@ -2,6 +2,7 @@
 // down harness's notice in its place, or the read-only note.
 import { memo, type ReactNode } from 'react';
 import { Composer } from '../composer/Composer';
+import { QueuedList } from '../composer/QueuedList';
 import { AcpQuestions } from './AcpQuestions';
 import { FallbackBanner } from './FallbackBanner';
 import { PrMonitorAlerts } from './PrMonitorAlerts';
@@ -70,6 +71,7 @@ export const ComposerArea = memo(function ComposerArea({
           {hasApproval ? (
             <>
               <StatusStrip threadId={threadId} approval confirm={false} setConfirm={noConfirm} />
+              <QueuedList threadId={threadId} />
               <Approvals threadId={threadId} cwd={cwd} />
             </>
           ) : composer && down ? (

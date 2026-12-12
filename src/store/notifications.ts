@@ -77,12 +77,13 @@ function sendAnswer(req: PendingRequest, result: unknown): Promise<boolean> {
  * main takes it only while it still holds the card, and a retired one (answered in another window, withdrawn, its
  * harness restarted) says so instead of counting as delivered.
  */
-export function resolveRequest(id: number | string, result: unknown) {
+export function resolveRequest(id: number | string, result: unknown, onTaken?: () => void) {
   const req = get().pending.find((p) => p.id === id);
   // gone already (a second click, main dropped it): nothing goes to any harness
   if (!req) return void answerTaken(false, toast);
   set((s) => ({ pending: s.pending.filter((p) => p.id !== id) }));
   const sent = sendAnswer(req, result).then((taken) => answerTaken(taken, toast));
+  sent.then((taken) => taken && onTaken?.(), ignoring('take the work an answered card released'));
   sent.then(
     // an answer that reached the agent is a write in its chat, on every harness; it holds the chat's place, as in Claude Code
     (taken) => taken && req.threadId && touchChat(req.threadId),

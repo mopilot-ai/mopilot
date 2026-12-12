@@ -67,21 +67,21 @@ The side panel keeps every colour in a token: light in `sidepanel.css` `:root`, 
 
 | Surface | Token | Dark value | From |
 |---|---|---|---|
-| Page, sidebar | `--bg` | `#171a21` | the app's main surface |
-| Text | `--fg` | `#eef1f6` | the app's text |
+| Page, sidebar | `--bg` | `#151515` | the app's main surface |
+| Text | `--fg` | `#f0efec` | the app's text |
 | Muted text, icons, placeholder, check circle | `--muted` | `#a0a0a0` | panel.css's own dark muted grey |
 | Hairlines, card and blockquote borders | `--line` | white at .1 | the app's hairline |
 | Menu and choice-button borders | `--line-strong` | white at .2 | the app's strong hairline |
-| Composer card, jump button, table header fill | `--card`, `--soft` | `#22252c` | the app's raised surface |
-| Menus | `--menu-bg`, `--shadow-*menu` | `#22252c`, `0 8px 24px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.2)` | the app's menu and its shadow |
-| User bubble, usage banner, code block | `--bubble`, `--info-bg`, `--code-bg` | `#22252c` | the app's bubble and code block |
-| Hover fill (menus, rows, icons) | `--hover` | `#35383f` | the app's third surface: a step above the menus and the card, so it shows on them |
+| Composer card, jump button, table header fill | `--card`, `--soft` | `#202020` | the app's raised surface |
+| Menus | `--menu-bg`, `--shadow-*menu` | `#202020`, `0 8px 24px rgb(0 0 0 / 0.32), 0 2px 6px rgb(0 0 0 / 0.2)` | the app's menu and its shadow |
+| User bubble, usage banner, code block | `--bubble`, `--info-bg`, `--code-bg` | `#202020` | the app's bubble and code block |
+| Hover fill (menus, rows, icons) | `--hover` | `#343433` | the app's third surface: a step above the menus and the card, so it shows on them |
 | Inline code | `--code-ic-bg`, `--code-ic-fg` | white at .06, the text colour | as in light |
 | Links | `--link` | the text colour (underlined) | as in light |
 | Error banner | `--danger-bg`, `--danger-fg` | `#361f1e`, `#f06a62` | the app's red at 16% over the page, and its red text |
 | Error text, failed step dot, popup error | `--error` | `#f06a62` | the app's red text |
 | Send button, primary button | `--btn`, `--btn-fg` | `#ececec`, `#202124` | decision: neutral inverse in both schemes, as in light |
-| Accent | `--accent` | `#3b6ff5` | the app's blue accent, in both schemes |
+| Accent | `--accent` | `#c6613f` | the app's clay accent, in both schemes |
 | Dots, notice border, checkbox accent | `--ok`, `--wait`, `--off` | unchanged | each is 3.6:1 or better on the page |
 
-Light uses the app's light palette (`--bg` `#fbfcfe`, `--fg` `#181e2a`, `--soft` `#f0f1f3`, the danger pair `#f9edeb` / `#c9332a`) with the panel's own greys (`--muted` `#6b6b6b`, `--line` `#e4e4e4`). Not dark-specific: no border on code blocks and inline code, tables keep full-width cell borders and a filled header, links stay the text colour, and an exceeded usage limit is neutral, not danger.
+Light uses the app's light palette (`--bg` `#fcfcfb`, `--fg` `#0b0b0b`, `--soft` `#f0f0ef`, the danger pair `#f9edeb` / `#c9332a`) with the panel's own greys (`--muted` `#6b6b6b`, `--line` `#e4e4e4`). Not dark-specific: no border on code blocks and inline code, tables keep full-width cell borders and a filled header, links stay the text colour, and an exceeded usage limit is neutral, not danger.

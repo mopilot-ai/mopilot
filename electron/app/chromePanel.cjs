@@ -48,6 +48,7 @@ const { carryInputGuard } = require('../session/contract/inputGuard.cjs');
 const { panelIdentity } = require('./chromePanelIdentity.cjs');
 const { createRecentList } = require('./chromePanelRecent.cjs');
 const { readPhoneUsage } = require('../remote/usage.cjs');
+const { isEnabled } = require('../platform/flags.cjs');
 const { createHarnessStates } = require('./chromePanelHarnessStates.cjs');
 const { createChatAccount } = require('./chromePanelChatAccount.cjs');
 const { readPhoneAccounts, setPhoneAutoSwitch } = require('../remote/accounts.cjs');
@@ -274,6 +275,7 @@ function createChromePanel({
           ? `The message was discarded before it reached the harness.\n\nMessage: ${withoutHiddenBlocks(item.text)}`
           : null;
   };
+  // the running-task lists read a chat's turns from the phones' item feed, made after them
   const phones = openPhoneItems({
     service: () => panel.service,
     chatOf: (key) => live.controller.chatOf(key),
@@ -281,6 +283,7 @@ function createChromePanel({
     asked: (chatId) => lists.sideChatQuestions(chatId),
     ...opened,
   });
+  lists.bindTaskTurns(phones.turnsOf);
   live.phoneLiveImage = phones.liveImage;
   const mirrors = createMirrorWiring({ live, cwdOf });
   const recent = createRecentList({ sources, live, home, projects: projectsOf, prefs, changed: () => panel.service.onChatsChanged(false) });
@@ -308,7 +311,13 @@ function createChromePanel({
       return true;
     },
     turn: (chatId) => (reachable(chatId) ? live.controller.state.get(chatId)?.turn : undefined),
-    usage: (p) => readPhoneUsage(live, claude.identity, undefined, p.refresh ? 'now' : 'surface'),
+    usage: (p) => readPhoneUsage(live, claude.identity, undefined, p.refresh ? 'now' : p.background ? 'background' : 'surface'),
+    usageGlanceOn: () => isEnabled('app.phoneUsageRing'),
+    basicUsageGlance: (id) => {
+      const payload = live.basicUsage?.payload();
+      return payload?.readable.includes(id) ? (payload.usage[id] ?? null) : null;
+    },
+    usageMachineName: machine.nameOf,
     accounts: () => readPhoneAccounts(live),
     setChatAccount: createChatAccount({ live, kindOf, labelOf, broadcast }),
     setAutoSwitch: (p) => setPhoneAutoSwitch(live, claude.identity, p),
@@ -393,9 +402,16 @@ function createChromePanel({
     },
     reachable,
     cardsOf,
+    // the menu-bar item judges a command against the chat's folder (app/menuStatus.cjs)
+    cwdOf,
     review: createReviewOps({ cwdOf, live, history: historyOf }),
     cardAnswer: answerOf,
-    items: phones.items,
+    // a chat's snapshot also says when the usage limit it stopped on resets (the phone's limit notice names it); the phone shows it only under a limit note
+    items: async (chatId, n) => {
+      const items = await phones.items(chatId, n);
+      const limit = signals.limitOf(chatId, parseKind(kindOf(chatId))?.family, undefined);
+      return limit?.resetsAt ? { ...items, limit: { window: limit.window, resetsAt: limit.resetsAt } } : items;
+    },
     send: async (p, assertCurrent, admit) => {
       const { chatId } = p;
       if (!reachable(chatId)) throw new Error("That chat isn't in MoPilot.");

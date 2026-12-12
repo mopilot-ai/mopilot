@@ -17,6 +17,7 @@ import { HostRefusal } from './hostFs.mjs';
 import { INDETERMINATE } from './ledger.mjs';
 import { fitFrame } from './frameFit.mjs';
 import { createChatLog, assistantItem, recoverTurn } from './chatLog.mjs';
+import { continueMethods } from './continueMethods.mjs';
 import { createChatRemoval } from './chatRemoval.mjs';
 import { createJournalFaults } from './journalFaults.mjs';
 import { createLiveOutput } from './liveOutput.mjs';
@@ -79,6 +80,7 @@ const INTERRUPTED = 'The host stopped while this turn was running.';
  * @param {ReturnType<typeof import('./momoHome.mjs').createMomoHome>} [o.momo] MoMo's home on this Host (its grant, record, ledger and chat rules); without it no `host.momo*` request is served and the `momo` feature is never offered @param {ReturnType<typeof import('./homeGate.mjs').createHomeGate>} [o.homeGate] what MoMo's home on another machine may do here (its allow-list, lease and modes); without it a `home` client is served nothing
  * @param {ReturnType<typeof import('./codePairService.mjs').createCodePairService>} [o.codePair] pairing by code (R2b of #5576): without it no `host.codePair.*` request is served and the feature `codePair` is never offered
  * @param {{ attach?: (index: ReturnType<typeof import('./nativeIndex.mjs').createNativeIndex>) => { demand: () => Promise<unknown>, watching: () => () => void, notes?: () => { family: string, reason: string, words: string, action?: string }[] } | void }} [o.nativeSessions] the Host's finders of sessions people started with Claude Code or Codex outside MoPilot (`host/src/nativeWiring.mjs`, #5576, flag `hosts.nativeSessions`): without it no native feature is offered and nothing is scanned
+ * @param {(p: { refresh: boolean }) => Promise<object>} [o.planUsage] this machine's plan usage per login (./planUsage.mjs); a Host without it offers no `planUsage`
  */
 export function createProtocol(options) {
   const {
@@ -244,12 +246,7 @@ export function createProtocol(options) {
   const forgetting = { log, runtime, ownRuns, approvals, spend, groups, output, turns, journal, tools, images, handoffs, guard };
   effects['chat.remove'] = createChatRemoval({ ...forgetting, clients: options.knownClients, report });
 
-  /** The continue methods go to the continue Host directly: the epoch guard would refuse the retry of a commit whose reply was lost. @type {Record<string, (p: any) => unknown>} */
-  const continues = {
-    'chat.prepareContinue': (p) => continueHost?.prepare(p),
-    'chat.commitContinue': (p) => continueHost?.commit(p),
-    'chat.release': (p) => continueHost?.release(p),
-  };
+  const continues = continueMethods(continueHost);
 
   return {
     awaiting: (chatId) => approvals.awaiting(chatId),

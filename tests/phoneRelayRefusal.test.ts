@@ -6,6 +6,12 @@ import { REFUSAL_TEXT, RelayRefused } from '../shared/remote/relayRefusal.mjs';
 import { createReconnector, isPassingRefusal, isTransient } from '../mobile/src/reconnect.ts';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted } from './support/phone/m3';
+import { mock } from 'node:test';
+import { createRequire } from 'node:module';
+// the native network module is not here; the app's lifecycle adapter only listens to it
+mock.module(createRequire(new URL('../mobile/package.json', import.meta.url)).resolve('@react-native-community/netinfo'), {
+  defaultExport: { configure: () => {}, addEventListener: () => () => {} },
+});
 const appPath = '../mobile/src/MobileApp';
 const { MobileApp } = await import(appPath);
 

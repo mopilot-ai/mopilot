@@ -29,6 +29,17 @@ test('a stamped MoMo tap stays on its Host, even with a desktop paired, and does
   assert.equal(r.ctl.ui().target, null);
 });
 
+test('a stamped MoMo tap whose Host answers after the enrollment already left is dropped', async () => {
+  const r = controllerRig({
+    direct: { phones: { records: () => [] } },
+    directMomo: async () => ({ pairId: 'hp', homeId: 'hk' }),
+  });
+  await r.ctl.start();
+  r.handlers.tap({ kind: 'momoNeedsYou', ref: 'opaque', sealedStamp: 'sealed' });
+  await tick();
+  assert.equal(r.ctl.ui().target, null);
+});
+
 test('an unavailable, superseded or wrong-account stamped MoMo tap cannot fall back to a desktop', async () => {
   const going = defer();
   const r = controllerRig({
@@ -51,4 +62,15 @@ test('an unavailable, superseded or wrong-account stamped MoMo tap cannot fall b
     r.log.some((entry) => entry.startsWith('connect:')),
     false,
   );
+});
+
+test('a stamped MoMo tap whose Host answers after the enrollment already left is dropped', async () => {
+  const r = controllerRig({
+    direct: { phones: { records: () => [] } },
+    directMomo: async () => ({ pairId: 'hp', homeId: 'hk' }),
+  });
+  await r.ctl.start();
+  r.handlers.tap({ kind: 'momoNeedsYou', ref: 'opaque', sealedStamp: 'sealed' });
+  await tick();
+  assert.equal(r.ctl.ui().target, null);
 });

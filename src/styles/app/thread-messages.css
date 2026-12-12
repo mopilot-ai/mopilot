@@ -127,8 +127,8 @@
 /* an `@path` a prompt names: accent text, underlined on hover */
 .bubble-file-link {
   color: var(--accent);
-  text-decoration: none;
-  text-underline-offset: 2px;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
   overflow-wrap: anywhere;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
@@ -136,7 +136,12 @@
   cursor: pointer;
 }
 .bubble-file-link:hover {
-  text-decoration: underline;
+  text-decoration: underline solid;
+}
+.bubble-file-link .file-type-icon,
+.md-path .file-type-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 .bubble-file-link:focus-visible {
   outline: 2px solid var(--focus-ring, var(--accent));

@@ -5,6 +5,8 @@ import type { ChatListItem } from './components/ChatRow';
 import { CHAT_PAGE, readChatWindow } from './chatPages';
 import { useMoreChats } from './useMoreChats';
 import { mark } from './launchTrace';
+import { createListStatus } from './listStatus';
+import { askRecent } from './recentShare';
 import type { ListCache } from './presentation/listCache';
 
 /** The Mac's `chats.changed` events of a burst are answered by one read this long after the first. */
@@ -129,7 +131,11 @@ export function useChatList(o: {
   useEffect(() => {
     if (cache && fresh && chats) void cache.save(keyNow.current, chats).catch(() => undefined);
   }, [cache, fresh, chats]);
-  const { more, loading, setMore, setLoading, load } = useMoreChats({
+  const status = useRef(createListStatus()).current;
+  const setReading = useCallback((reading: boolean) => status.set({ reading }), [status]);
+  const setLoading = useCallback((loading: boolean) => status.set({ loading }), [status]);
+  const { more, setMore, load } = useMoreChats({
+    status,
     runtime: o.runtime,
     lifetime: o.lifetime,
     reads: o.reads,
@@ -139,7 +145,6 @@ export function useChatList(o: {
   });
   const shownCount = useRef(0);
   shownCount.current = chats?.length ?? 0;
-  const [reading, setReading] = useState(false);
   /** A new connection makes the list stale, but refreshes the same window. On another machine the window starts at page one. */
   const read = useCallback(
     async (connectionChanged: boolean, owner: string) => {
@@ -156,7 +161,7 @@ export function useChatList(o: {
       }
       try {
         mark('list-sent');
-        const page = await readChatWindow(shownCount.current, (params) => o.runtime.request('chats.recent', params), current);
+        const page = await readChatWindow(shownCount.current, (params) => askRecent(o.runtime, params), current);
         mark('list-answer');
         if (page && current()) {
           setChats(page.chats);
@@ -169,7 +174,7 @@ export function useChatList(o: {
         if (current()) setReading(false);
       }
     },
-    [o.runtime, o.lifetime, o.reads, o.setError, setChats, setLoading, setMore],
+    [o.runtime, o.lifetime, o.reads, o.setError, setChats, setLoading, setReading, setMore],
   );
   // the Mac says its list changed (a new chat, a title, a state, a harness's list that landed late): read it again, once for a burst, in place
   useEffect(() => {
@@ -202,7 +207,7 @@ export function useChatList(o: {
       setFresh(false);
       if (!keep) setHeld(null);
     },
-    [setLoading, setMore],
+    [setLoading, setReading, setMore],
   );
-  return { chats, display, rememberStart, forgetStart, fresh, more, loading, reading, read, leave, loadMore: load, cache };
+  return { chats, display, rememberStart, forgetStart, fresh, more, status, read, leave, loadMore: load, cache };
 }

@@ -2,7 +2,7 @@
 import type { Attachment } from '../../shared/model/store';
 import type { QueuedMessage } from '../../shared/model/session';
 import type { SideSessionDelivery } from '../../shared/orchestration';
-import { basename } from './paths';
+import { basename } from '../../shared/paths.mjs';
 import { withoutHiddenBlocks } from '../../shared/userText.mjs';
 import { DELIVERY_BODY_CHARS } from '../../shared/deliveryBody.mjs';
 import { AUTHOR_LABEL, type AuthoredInput } from './authoredInput';

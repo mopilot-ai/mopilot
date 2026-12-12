@@ -58,7 +58,7 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
   const aad = (key: string) => `chat-rows:${key}`;
   // bumped by every removal: a save that began before one (a chat left as its account signs out) must not write after it
   let epoch = 0;
-  async function open(key: string): Promise<{ rows: CachedRow[]; changes: SavedChanges | null }> {
+  async function open(key: string): Promise<{ rows: CachedRow[]; changes: SavedChanges | null; working?: true }> {
     const none = { rows: [], changes: null };
     const raw = await store.read(key);
     if (raw === null) return none;
@@ -68,28 +68,31 @@ export function createChatCache({ store, crypto }: { store: ChatStore; crypto: C
       if (!plain) return none;
       const value = JSON.parse(decoder.decode(plain)) as unknown;
       // a plain list (kept without a chip, or by a build before it) or the rows with their chip
-      const chat = (Array.isArray(value) ? { rows: value } : value) as { rows?: unknown; changes?: unknown } | null;
+      const chat = (Array.isArray(value) ? { rows: value } : value) as { rows?: unknown; changes?: unknown; working?: unknown } | null;
       const rows = Array.isArray(chat?.rows) ? chat.rows : [];
       return {
         rows: boundRows(
           rows.filter((r): r is CachedRow => !!r && typeof r.key === 'string' && typeof r.text === 'string' && typeof r.role === 'string'),
         ),
         changes: savedChanges(chat?.changes),
+        ...(chat?.working === true ? { working: true as const } : {}),
       };
     } catch {
       return none;
     }
   }
   return {
-    /** `changes`: the Changes chip the rows were shown with; without it the rows are kept as a plain list, as builds before it read them. */
-    async save(key: string, rows: CachedRow[], changes: SavedChanges | null = null): Promise<void> {
+    /** `changes`: the Changes chip the rows were shown with; `working`: a turn was running under them. With neither the rows are kept as a plain list, as builds before them read it. */
+    async save(key: string, rows: CachedRow[], changes: SavedChanges | null = null, working = false): Promise<void> {
       const began = epoch;
       const kept = boundRows(rows);
       // a chat with nothing to show keeps no old rows either
       if (!kept.length) return store.remove(key);
       const secret = await crypto.key();
       const nonce = crypto.randomBytes(24);
-      const plain = JSON.stringify(changes ? { rows: kept, changes } : kept);
+      const plain = JSON.stringify(
+        changes || working ? { rows: kept, ...(changes ? { changes } : {}), ...(working ? { working } : {}) } : kept,
+      );
       const box = crypto.seal(secret, nonce, encoder.encode(plain), aad(key));
       if (began !== epoch) return;
       await store.write(key, JSON.stringify({ nonce: toHex(nonce), box: toHex(box) }));

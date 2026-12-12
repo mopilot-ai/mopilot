@@ -97,7 +97,7 @@ async function mount(runtime: any, o: { ownHarness?: string; extra?: Record<stri
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, { controls: s.controls, open: () => setSheet('model') }),
+      createElement(ChatModelPill, { controls: s.controls, pendingAgent: s.pendingAgent, open: () => setSheet('model') }),
       createElement(ChatModelSheets, {
         request,
         chatId: 'c',
@@ -139,7 +139,7 @@ test('an agent pick shows at once: the pill names the agent while the move is he
   const v = await mount(m.runtime);
   await click('Model, M1 Low');
   await click('Codex');
-  assert.ok(v.host.querySelector('button[aria-label="Model, Codex"]'));
+  assert.ok(v.host.querySelector('button[aria-label="Model, Codex Confirming switch…"]'));
   await act(async () => held.reject(new Error('Codex is not signed in.')));
   await flush();
   assert.deepEqual(v.failures, ['Codex is not signed in.']);
@@ -148,15 +148,18 @@ test('an agent pick shows at once: the pill names the agent while the move is he
 
 test('a menu row picked before the read-back of an agent move is not sent to the new agent: the read is asked for again (#4986)', async () => {
   let reads = 0;
-  const m = mac({ over: (method) => (method === 'options.get' && ++reads === 2 ? new Promise(() => {}) : undefined) });
+  const readBack = deferred<unknown>();
+  const m = mac({ over: (method) => (method === 'options.get' && ++reads > 1 ? readBack.promise : undefined) });
   const v = await mount(m.runtime);
   await click('Model, M1 Low');
   await click('Codex');
   await flush();
-  await click('Model, Codex');
+  await click('Model, Codex Next message');
+  const before = reads;
   await click('M2');
   assert.equal(sets(m).length, 0);
-  assert.equal(m.calls.filter(([c]) => c === 'options.get').length, 3, 'the read is asked for again');
+  assert.equal(reads, before + 1, 'the read is asked for again');
+  await act(async () => readBack.resolve({ harnessId: 'codex', harness: 'Codex', switching: true, models: MODELS, model: 'm1' }));
   assert.ok(v.host);
 });
 
@@ -179,7 +182,7 @@ test('an agent only the Mac’s states name shows by the name the app gives its 
     const v = await mount(m.runtime, { extra: { harnessStates: [row(id, 'Odd agent')] } });
     await click('Model, M1 Low');
     await click('Odd agent');
-    assert.ok(v.host.querySelector(`button[aria-label="${shown}"]`), id);
+    assert.ok(v.host.querySelector(`button[aria-label="${shown} Confirming switch…"]`), id);
     await act(async () => held.resolve({ switched: true }));
     await flush();
   }

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
 import './support/dom.ts';
 import './support/phone/entry-register.ts';
@@ -12,6 +13,8 @@ g.__phoneRuntimeCount = 0;
 g.__phoneRuntimes = [];
 g.__phonePushes = [];
 g.__phoneActivities = [];
+g.__phoneBadgeLoads = 0;
+g.__phoneBadgeFollows = 0;
 g.__phoneTaskInstalls = 0;
 const phoneModulePath1 = '../mobile/App';
 const { default: App } = await import(phoneModulePath1);
@@ -50,10 +53,13 @@ test('Expo registers App and each mounted instance retains its runtime across re
   );
   await act(async () => root.render(createElement(App)));
   assert.equal(g.__phoneRuntimeCount, 1);
+  assert.equal(g.__phoneBadgeLoads, 1, 'mounting reads the badge preference once');
+  assert.equal(g.__phoneBadgeFollows, 1, 'rerender does not attach another badge listener');
   assert.equal(g.__phoneDevPairLinks.length, 1, 'and not again on a rerender');
   assert.equal(g.__phoneRuntimes[0].relayUrl, 'ws://192.168.1.2:8787/v1/ws', 'the runtime trusts the relay the build carries');
   assert.equal(g.__phoneRuntimes[0].plainRelay, true, 'and is told it is a development build’s plain relay');
   assert.equal(typeof g.__phoneRuntimes[0].hostChat?.on, 'function', 'and is given the host-chat flag of this phone');
+  assert.equal(g.__phoneRuntimes[0].keeper, null, 'the default build never enables the native file store');
   assert.equal(g.__phonePushes.length, 1, 'one push controller per mounted runtime, kept across rerenders');
   assert.equal(g.__phonePushes[0].runtime, g.__phoneRuntimes[0]);
   await g.__phonePushes[0].hooks.beforeSignOut();
@@ -61,6 +67,8 @@ test('Expo registers App and each mounted instance retains its runtime across re
   assert.equal(g.__phoneActivities.length, 1, 'one Live Activity controller per mounted runtime, kept across rerenders');
   assert.equal(g.__phoneActivities[0].runtime, g.__phoneRuntimes[0]);
   assert.equal(g.__phoneActivities[0].started, 1, 'and started once, for the app’s whole life rather than only while Settings is open');
+  assert.deepEqual([g.__phoneWidgets.length, g.__phoneWidgets[0].started], [1, 1], 'the widgets follow the app for its whole life');
+  assert.equal(g.__phoneWidgets[0].runtime, g.__phoneRuntimes[0]);
   await act(async () => root.render(createElement('div', null, createElement(App), createElement(App))));
   assert.equal(g.__phoneRuntimeCount, 3);
   assert.equal(g.__phoneDevPairLinks.length, 3, 'each mounted app watches the link for its own runtime');
@@ -74,6 +82,33 @@ test('Expo registers App and each mounted instance retains its runtime across re
     g.__phoneActivities.every((a: any) => a.stopped >= 1),
     'every Live Activity controller stops with its app',
   );
+  assert.ok(g.__phoneWidgets.every((w: any) => w.stopped >= 1));
+  host.remove();
+});
+
+test('the opted-in kept-file store is installed before the runtime and coexists with the badge across rerenders', async (t) => {
+  const keptPath = '../mobile/src/keptFiles';
+  const { keptFiles, provideKeptFiles } = await import(keptPath);
+  const before = [g.__phoneBadgeLoads, g.__phoneBadgeFollows];
+  g.__phoneKeepFiles = true;
+  t.after(() => {
+    delete g.__phoneKeepFiles;
+    provideKeptFiles(null);
+  });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(App)));
+  const runtime = g.__phoneRuntimes.at(-1);
+  assert.deepEqual(runtime.keeper, { fixture: 'native kept files' });
+  await act(async () => root.render(createElement(App)));
+  assert.equal(g.__phoneRuntimes.at(-1), runtime);
+  assert.equal(keptFiles(), runtime.keeper, 'the same native store remains installed');
+  assert.deepEqual(
+    [g.__phoneBadgeLoads, g.__phoneBadgeFollows],
+    before.map((n) => n + 1),
+  );
+  await act(async () => root.unmount());
   host.remove();
 });
 test('a store build (no dev host) never listens for a pairing link, so no web page can start a pairing', async () => {
@@ -95,7 +130,9 @@ test('Metro watches shared repository and resolves native dependencies from the 
   const mobile = path.resolve('mobile');
   assert.ok(config.watchFolders.includes(path.resolve('.')));
   assert.deepEqual(config.resolver.nodeModulesPaths, [path.join(mobile, 'node_modules')]);
-  assert.ok(require.resolve('../mobile/node_modules/expo/package.json').startsWith(mobile));
+  // Compare real paths: the open-source tree's check links node_modules to the checkout's, and resolution follows the link (#6389).
+  const modules = realpathSync(path.join(mobile, 'node_modules'));
+  assert.ok(require.resolve('../mobile/node_modules/expo/package.json').startsWith(modules + path.sep));
 });
 
 test('the app version comes from the Expo config and is absent when the build has none', async () => {

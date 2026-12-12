@@ -1,8 +1,9 @@
 // "Load more chats": the page after the chats shown, one at a time; its answer is dropped when a refresh, another computer or a lost connection comes first.
-import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { MobileRuntime } from './contracts';
 import type { ChatListItem } from './components/ChatRow';
 import { appendChats, CHAT_PAGE, chatPage } from './chatPages';
+import type { ListStatusStore } from './listStatus';
 
 export function useMoreChats(o: {
   runtime: MobileRuntime;
@@ -12,9 +13,11 @@ export function useMoreChats(o: {
   owner: () => string;
   setChats: Dispatch<SetStateAction<ChatListItem[] | null>>;
   setError: (message: string | null) => void;
+  /** Where "a page is on its way" is held, outside the root. */
+  status: ListStatusStore;
 }) {
   const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const setLoading = useCallback((loading: boolean) => o.status.set({ loading }), [o.status]);
   /** The read a page is on its way for; a second tap before the button redraws finds it and asks for nothing. */
   const paging = useRef(-1);
   async function load(shown: ChatListItem[]) {
@@ -41,5 +44,5 @@ export function useMoreChats(o: {
       }
     }
   }
-  return { more, loading, setMore, setLoading, load };
+  return { more, setMore, load };
 }

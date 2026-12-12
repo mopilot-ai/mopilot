@@ -24,6 +24,7 @@ import { accountName } from '../../harness/accounts';
 import { resetWhen, usedNow } from '../../harness/usageWindows';
 import { statusRows } from '../../harness/entries';
 import { ArchiveFamilyDialog } from './ArchiveFamilyDialog';
+import { ScriptApprovalDialog } from './ScriptApprovalDialog';
 
 /** The bug report, "/status" and context dialogs, opened through window events (the slash menu, the Help menu, Settings), and Chrome's allow question. */
 export function Dialogs() {
@@ -77,6 +78,7 @@ export function Dialogs() {
 
       <ChromeAllowDialog />
       <ArchiveFamilyDialog />
+      <ScriptApprovalDialog />
     </>
   );
 }

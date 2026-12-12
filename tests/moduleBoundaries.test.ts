@@ -13,9 +13,9 @@ import {
   domainOf,
   grown,
   importsOf,
-  isShallow,
   main,
   OUTSIDE,
+  onlyNewestCommit,
   readBoundaries,
   renamesSince,
   run,
@@ -212,15 +212,23 @@ test('a platform module named only as a type loads nothing and is not counted; a
   assert.deepEqual(importsOf('electron/session/a.cjs', loads, dir).platform, ['node:fs', 'electron', 'node:child_process']);
 });
 
-test('isShallow reads git’s own answer', () => {
-  assert.equal(
-    isShallow(() => 'true\n'),
-    true,
-  );
-  assert.equal(
-    isShallow(() => 'false\n'),
-    false,
-  );
+test('onlyNewestCommit: a shallow clone or a parentless HEAD has no base; a HEAD with a parent does', (t) => {
+  // git's own answers: a shallow clone is decided before its HEAD is read
+  const answers = (shallow: string, parents: string) => (args: string[]) => (args[0] === 'rev-parse' ? shallow : parents);
+  assert.equal(onlyNewestCommit(answers('true\n', 'never read')), true);
+  assert.equal(onlyNewestCommit(answers('false\n', 'aaa\n')), true);
+  assert.equal(onlyNewestCommit(answers('false\n', 'bbb aaa\n')), false);
+  assert.equal(onlyNewestCommit(answers('false\n', 'ccc bbb aaa\n')), false);
+  // a real repository: one commit, as oss-projected prepares the open-source tree, then a second on top
+  const dir = repo(t, { 'README.md': 'one' });
+  const git = (args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  const identity = ['-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false'];
+  git(['init', '-q', '-b', 'main']);
+  git(['add', '-A']);
+  git([...identity, 'commit', '-q', '--no-verify', '-m', 'Projected tree']);
+  assert.equal(onlyNewestCommit(git), true);
+  git([...identity, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'second']);
+  assert.equal(onlyNewestCommit(git), false);
 });
 
 test('baseTree reads nothing when the base has none of the trees, and leaves no folder behind when git fails', (t) => {

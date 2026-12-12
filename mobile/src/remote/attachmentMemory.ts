@@ -19,6 +19,12 @@ export const INTERRUPTED = 'The connection dropped while this was uploading.';
 export const recall = (key: string): Item[] =>
   (kept.get(key) ?? []).map((item) => (item.state === 'sending' ? { ...item, state: 'failed', sent: 0, error: INTERRUPTED } : item));
 
+/** An explicitly dismissed or accepted share no longer owns any upload memory. */
+export const forget = (key: string) => {
+  kept.delete(key);
+  streams.delete(key);
+};
+
 export const remember = (key: string, items: Item[]) => {
   if (items.length) kept.set(key, items);
   else {

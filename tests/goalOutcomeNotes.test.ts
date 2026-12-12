@@ -210,6 +210,10 @@ test("main's harness taps feed every session patch to the goal lines; one that t
       broadcastAll: (channel: string, payload: any) => sent.push([channel, payload.id, payload.chat.notes.length]),
       chatOf: (id: string) => id,
     });
+    // a routine's note (electron/momo/routineCardNote.cjs) reads this through the same taps, by chat id
+    taps.onSessionPatch({ chatId: 'chat-1', rev: 0, patch: { activeTurn: { id: 'h-turn-1' } } });
+    assert.equal(taps.lastTurnOf('chat-1'), 'h-turn-1');
+    assert.equal(taps.lastTurnOf('chat-2'), null, 'a chat that never had a turn');
     taps.onSessionPatch({ chatId: 'chat-1', rev: 1, patch: { goal: codex } });
     taps.onSessionPatch({ chatId: 'chat-1', rev: 2, patch: { goal: { ...codex, status: 'complete', updatedAt: 200 } } });
     assert.deepEqual(sent, [['chats:changed', 'chat-1', 1]]);
@@ -234,4 +238,18 @@ test("main's harness taps feed every session patch to the goal lines; one that t
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('lastTurnOf: the last non-null activeTurn id a chat saw, kept even after activeTurn clears to null (electron/app/harnessTaps.cjs exposes this for a routine’s note)', () => {
+  const notes = new GoalOutcomeNotes({ chats: { record: () => undefined, patchMeta: () => true }, changed: () => undefined });
+  assert.equal(notes.lastTurnOf('chat-1'), null, 'nothing seen yet');
+  notes.observe('chat-1', { activeTurn: { id: 'h-aaa' } });
+  assert.equal(notes.lastTurnOf('chat-1'), 'h-aaa');
+  // the turn ends: activeTurn clears to null, but the id already seen is kept, not overwritten
+  notes.observe('chat-1', { activeTurn: null });
+  assert.equal(notes.lastTurnOf('chat-1'), 'h-aaa');
+  notes.observe('chat-1', { activeTurn: { id: 'h-bbb' } });
+  assert.equal(notes.lastTurnOf('chat-1'), 'h-bbb');
+  // another chat's turns never leak into this one's
+  assert.equal(notes.lastTurnOf('chat-2'), null);
 });

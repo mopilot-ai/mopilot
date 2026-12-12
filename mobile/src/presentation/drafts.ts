@@ -1,17 +1,16 @@
-// Draft ownership survives chat navigation and only clears the exact text accepted by the computer.
+// Draft ownership survives chat navigation, only takes back the text the computer accepted, and drops the keyboard's late report of it.
 import { withQuote } from '../replyContext';
 import { splitDraft } from './quoteChips';
 
 export type Drafts = Record<string, string>;
 export const draftKey = (account: string | undefined, pair: string | null, chat: string) => JSON.stringify([account, pair, chat]);
 export const writeDraft = (drafts: Drafts, key: string, text: string): Drafts => ({ ...drafts, [key]: text });
-export const clearAcceptedDraft = (drafts: Drafts, key: string, text: string): Drafts =>
-  drafts[key] === text ? writeDraft(drafts, key, '') : drafts;
-
-/** How long after a send the text field may still report the sent words: a marked composition (pinyin, kana) is committed when the field loses focus, which reports its text as a change after the draft was emptied (#5689). The commit follows the tap on Send at once (the keyboard is on its way down, so no new key can have been pressed); the window is as short as that allows, because a report cannot be told from a key pressed for the same character, and one typed inside it (sent `y`, `y` again within this time) would be dropped. */
-export const ECHO_MS = 300;
 /** Words as the keyboard reports them: a pinyin syllable break (U+2006) or a space is not a difference. */
 const flat = (text: string) => text.replace(/\s+/gu, '');
+/** The keyboard may commit a marked composition into the draft before the send is accepted, which drops its syllable breaks (U+2006) and nothing else. */
+const committed = (text: string) => text.replaceAll('\u2006', '');
+export const clearAcceptedDraft = (drafts: Drafts, key: string, text: string): Drafts =>
+  drafts[key] && committed(drafts[key]) === committed(text) ? writeDraft(drafts, key, '') : drafts;
 
 /** One draft as the screens that edit it see it: read and written without the app root holding the text, so a key typed re-renders only what shows it. */
 export type DraftHandle = {
@@ -19,7 +18,9 @@ export type DraftHandle = {
   set: (text: string) => void;
   /** What the text field itself reports as changed: as `set`, except the keyboard's late report of the words just sent (see `clear`) is dropped. Anything put in the draft by the app (a restored message, a pick, a paste) goes through `set` and is never dropped. */
   typed: (text: string) => void;
-  /** Empties the draft only if it still holds `expected` (what the computer accepted): words typed since stay. */
+  /** The field lost or took focus: whatever it had to commit has been reported, so what it reports from now on is typing. Every field that reports through `typed` calls this on blur and on focus. */
+  fieldSettled: () => void;
+  /** Empties the draft only if it still holds `expected` (what the computer accepted, committed or still marked): words typed since stay. */
   clear: (expected: string) => void;
   /** Called after every change to this draft; returns the way to stop. */
   subscribe: (listener: () => void) => () => void;
@@ -34,8 +35,10 @@ export function createDraftStore() {
   const listeners = new Map<string, Set<() => void>>();
   const handles = new Map<string, DraftHandle>();
   const ticks = new Map<string, number>();
-  // the text a send just took back, per key: what the field reports as those words, soon after, is the keyboard committing them, not new typing
-  const echoes = new Map<string, { text: string; at: number }>();
+  // The words a send just took back, per key. A marked composition (pinyin, kana) is committed when the send dismisses the keyboard, and the field reports it as a change after the draft was emptied (#5689). That report precedes the blur, but by no fixed time (2.7 s was measured in a very long chat), so the wait ends on the field's own events and never on a clock.
+  const echoes = new Map<string, string>();
+  // the fields that have reported typing since they last took or lost focus: only they can still hold a composition to commit
+  const composing = new Set<string>();
   const changed = (key: string) => {
     for (const listener of [...(listeners.get(key) ?? [])]) listener();
   };
@@ -53,17 +56,21 @@ export function createDraftStore() {
           get: () => drafts[key] ?? '',
           set,
           typed(text) {
-            const echo = echoes.get(key);
-            // every report of the sent words in the window is the same commit, however many arrive; the first other words end it
-            if (echo && Date.now() - echo.at < ECHO_MS && echo.text === flat(text)) return;
+            // every report of the sent words before the field settles is the same commit, however many arrive; the first other words end the wait
+            if (echoes.get(key) === flat(text)) return;
+            composing.add(key);
             set(text);
+          },
+          fieldSettled() {
+            composing.delete(key);
+            echoes.delete(key);
           },
           clear(expected) {
             const next = clearAcceptedDraft(drafts, key, expected);
             if (next === drafts) return;
             drafts = next;
             // the field holds only what is typed under the Ask quotes
-            echoes.set(key, { text: flat(splitDraft(expected).typed), at: Date.now() });
+            if (composing.has(key)) echoes.set(key, flat(splitDraft(expected).typed));
             changed(key);
           },
           focus() {

@@ -1,6 +1,7 @@
 // One chat in the list as a tappable row, as in Claude's Code list: a status glyph and its 17 pt title, then one grey line (status · age · the computer when there are several · login · +N −M) and where it runs.
 import { memo } from 'react';
 import { Text, View } from 'react-native';
+import { usePerfRender } from '../perfLog';
 import { Tap } from '../ui/ds/Tap';
 import { useMacLink } from '../macLink';
 import { useLargeText } from '../useLargeText';
@@ -42,6 +43,20 @@ export type ChatListItem = {
   hostCard?: boolean;
 };
 
+/** The clock moved on, but not past anything this row says: its age label and its chips (state, "No recent update") read the same at both times, so the once-a-minute tick draws only the rows whose words changed. */
+function sameMinute(
+  a: { chat: ChatListItem; now?: number; offline?: boolean },
+  b: { chat: ChatListItem; now?: number; offline?: boolean },
+) {
+  if (a.now === b.now) return true;
+  const x = a.now ?? Date.now();
+  const y = b.now ?? Date.now();
+  return (
+    ageLabel(b.chat.at, x) === ageLabel(b.chat.at, y) &&
+    JSON.stringify(chatChips(b.chat, x, !!b.offline)) === JSON.stringify(chatChips(b.chat, y, !!b.offline))
+  );
+}
+
 /** `open` is rebuilt on every render of the list and only ever opens this chat, so a row redraws when what it shows changes: a list of hundreds stays cheap while the screen updates. */
 export const ChatRow = memo(
   ChatRowView,
@@ -49,7 +64,7 @@ export const ChatRow = memo(
     a.chat === b.chat &&
     a.subtitle === b.subtitle &&
     a.first === b.first &&
-    a.now === b.now &&
+    sameMinute(a, b) &&
     a.offline === b.offline &&
     a.disabled === b.disabled &&
     a.quick === b.quick &&
@@ -95,6 +110,7 @@ function ChatRowView({
   /** The machines the Mac reports, to name a chat's Host when the Mac is away. */
   machines?: Machine[] | null;
 }) {
+  usePerfRender('ChatRow');
   const theme = useTheme();
   const large = useLargeText();
   const mac = useMacLink();

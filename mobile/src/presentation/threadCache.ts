@@ -8,16 +8,16 @@ export type SavedChanges = { files: number; added: number; removed: number };
 export const CACHE_CHATS = 20;
 export const CACHE_ROWS = 60;
 
-const cache = new Map<string, { rows: CachedRow[]; changes: SavedChanges | null }>();
+const cache = new Map<string, { rows: CachedRow[]; changes: SavedChanges | null; working: boolean }>();
 
 /**
  * Keeps a chat's rows under `key` (the account, computer and chat, as drafts are keyed), the newest chats last and
  * only the last CACHE_ROWS rows; an empty list keeps what was there, so a chat reloading does not wipe it.
  */
-export function rememberRows(key: string, rows: CachedRow[], changes: SavedChanges | null = null) {
+export function rememberRows(key: string, rows: CachedRow[], changes: SavedChanges | null = null, working = false) {
   if (!rows.length) return;
   cache.delete(key);
-  cache.set(key, { rows: rows.slice(-CACHE_ROWS), changes });
+  cache.set(key, { rows: rows.slice(-CACHE_ROWS), changes, working });
   if (cache.size > CACHE_CHATS) cache.delete(cache.keys().next().value!);
 }
 
@@ -26,6 +26,9 @@ export const recentRows = (key: string): CachedRow[] => cache.get(key)?.rows ?? 
 
 /** The lines the chat had changed when its rows were kept, or null. */
 export const recentChanges = (key: string): SavedChanges | null => cache.get(key)?.changes ?? null;
+
+/** Whether a turn was running when the rows were kept, so they open with the working line and not a finished one (#5714). */
+export const recentWorking = (key: string): boolean => cache.get(key)?.working ?? false;
 
 /** Forgets every chat: an account leaving the phone takes its history with it. */
 export const forgetRows = () => cache.clear();

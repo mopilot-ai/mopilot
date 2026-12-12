@@ -226,4 +226,134 @@ export function registerBadges() {
     assert.match($('.switch-chip-note').textContent!, /^Full access isn't on/);
     await m.unmount();
   });
+
+  test('with chat.switchKeepsAccess on, the chip names the access the switch keeps, asks before Full access, and the tap it carries', async () => {
+    fx.switchAccessOn = true;
+    // a first-tier target: Full access asks: untapped, the ask line; tapped for the offered choice, "(your choice)"
+    store.set({
+      chatConfig: { t: { permission: 'full-access' } },
+      harnessOf: { t: 'codex' },
+      sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus' } } },
+    });
+    const m = await mount(createElement(SwitchChip, { threadId: 't' }));
+    assert.equal($('.switch-chip-note').textContent, 'Full access: Claude Code gets it only if you say so');
+    store.set({
+      sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'claude', modelLabel: 'Opus', access: 'allow-full-access' } } },
+    });
+    await flush();
+    assert.equal($('.switch-chip-note').textContent, 'Access Full access (your choice)');
+    await m.unmount();
+
+    // a basic target with its own catalog of modes: a row it has carries without asking
+    store.set({
+      chatConfig: { t: { permission: 'read-only' } },
+      basicHarnesses: [
+        {
+          id: 'opencode',
+          catalog: {
+            modes: {
+              currentModeId: 'build',
+              availableModes: [
+                { id: 'build', name: 'Build' },
+                { id: 'plan', name: 'Plan' },
+              ],
+            },
+          },
+          anchors: { build: 'full', plan: 'readOnly' },
+          agentModes: [],
+        },
+      ],
+      sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:opencode', modelLabel: '' } } },
+    });
+    const m2 = await mount(createElement(SwitchChip, { threadId: 't' }));
+    assert.match($('.switch-chip-note').textContent!, /^Access stays Read-only$/);
+
+    // a basic target with no row to carry and no known landing: the no-row choice, tapped, "follows the agent"
+    store.set({
+      basicHarnesses: [{ id: 'kimi', catalog: null, anchors: {}, agentModes: [] }],
+      sessions: {
+        t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'acp:kimi', modelLabel: '', access: 'allow-own-rules' } },
+      },
+    });
+    await flush();
+    assert.equal($('.switch-chip-note').textContent, 'Access follows the agent');
+
+    // a chat on a basic harness: its own current-row lookup (useChatAccessRow's basic branch) feeds the decision too
+    store.set({
+      basicOf: { t: 'opencode' },
+      basicHarnesses: [
+        {
+          id: 'opencode',
+          catalog: {
+            modes: {
+              currentModeId: 'plan',
+              availableModes: [
+                { id: 'build', name: 'Build' },
+                { id: 'plan', name: 'Plan' },
+              ],
+            },
+          },
+          anchors: { build: 'full', plan: 'readOnly' },
+          agentModes: [],
+        },
+        { id: 'kimi', catalog: null, anchors: {}, agentModes: [] },
+      ],
+      sessions: {
+        t: {
+          ...EMPTY_SESSION,
+          acp: { modes: { currentModeId: 'plan', availableModes: [{ id: 'plan', name: 'Plan' }] }, anchors: { plan: 'readOnly' } },
+          pendingSwitch: { harness: 'acp:kimi', modelLabel: '' },
+        },
+      },
+    });
+    await flush();
+    assert.match(
+      $('.switch-chip-note').textContent!,
+      /./,
+      'the plan-carried row from the basic chat drives a real decision, not a blank note',
+    );
+
+    // a chat on a basic harness whose "plan" mode is its own agent mode, not an anchored row (useChatAccessRow's own
+    // row reads as literal "plan" here, not the anchor's real permission): the target with no plan mode of its own
+    // is refused by name ("has no plan mode"), not by the anchor's row ("has no Read-only mode or safer")
+    store.set({
+      basicHarnesses: [
+        {
+          id: 'opencode',
+          catalog: {
+            modes: {
+              currentModeId: 'plan',
+              availableModes: [
+                { id: 'build', name: 'Build' },
+                { id: 'plan', name: 'Plan' },
+              ],
+            },
+          },
+          anchors: { build: 'full', plan: 'readOnly' },
+          agentModes: ['plan'],
+        },
+        { id: 'kimi', catalog: null, anchors: {}, agentModes: [] },
+      ],
+      sessions: {
+        t: {
+          ...EMPTY_SESSION,
+          acp: { modes: { currentModeId: 'plan', availableModes: [{ id: 'plan', name: 'Plan' }] }, anchors: { plan: 'readOnly' } },
+          pendingSwitch: { harness: 'acp:kimi', modelLabel: '' },
+        },
+      },
+    });
+    await flush();
+    assert.match($('.switch-chip-note').textContent!, /has no plan mode/);
+
+    // a stray pendingSwitch.harness that is neither a first-tier id nor "acp:…" (stale data from before a rename, say):
+    // useSwitchAccess still reads it as a basic target rather than throwing on a harness id it cannot split
+    store.set({
+      basicOf: {},
+      chatConfig: { t: { permission: 'default' } },
+      sessions: { t: { ...EMPTY_SESSION, pendingSwitch: { harness: 'not-a-real-harness' as any, modelLabel: '' } } },
+    });
+    await flush();
+    assert.match($('.switch-chip-note').textContent!, /has no Ask mode or safer/);
+    await m2.unmount();
+  });
 }

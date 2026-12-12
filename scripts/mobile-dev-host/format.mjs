@@ -83,6 +83,8 @@ const REQUESTS = /** @type {Record<string, (p: any) => string>} */ ({
   'chat.read': (p) => `the phone reads the saved rows of ${chat(p)}`,
   'chat.send': (p) => `the phone sends a message to ${chat(p)}: "${String(p?.text ?? '').slice(0, 40)}"`,
   'chat.stop': (p) => `the phone presses Stop in ${chat(p)}`,
+  'chat.tasks': (p) => `the phone reads the running tasks of ${chat(p)}`,
+  'chat.taskStop': (p) => `the phone stops a running task in ${chat(p)}`,
   'chat.switch': (p) => `the phone moves ${chat(p)} to ${p?.harness}`,
   'card.answer': (p) => `the phone answers the card in ${chat(p)} with "${p?.key}"`,
   'card.choose': () => 'the phone picks a model',

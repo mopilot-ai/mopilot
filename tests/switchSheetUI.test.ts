@@ -14,6 +14,8 @@ const fixture = {
   quiet: null as boolean | null,
   confirm: null as null | (() => void),
   own: null as any,
+  // the switch's effect on the chat's access (#6336 A1, shared/switchAccess.mjs); null: the flag is off or nothing is at risk
+  access: null as null | { kind: string; say: string; choices: { id: string; label: string }[]; line?: string },
   accounts: {
     active: { id: 'me', email: 'private@example.com' },
     accounts: [
@@ -44,6 +46,7 @@ const isFirstTier=(k)=>!String(k).startsWith('acp:');
 const firstTierOf=(f)=>f==='acp'?null:f;
 const chatFamily=()=>'codex';
 const useControllerChanges=(chatId,target)=>globalThis.__switchSheetFixture.controls.map((l)=>l+' ['+chatId+'→'+target+']');
+const useSwitchAccess=(threadId,target)=>globalThis.__switchSheetFixture.access;
 `;
 const compiled = await transformWithOxc(prelude + source.slice(source.indexOf('/** What the user chose')), 'switchSheet.fragment.tsx', {
   jsx: { runtime: 'automatic' },
@@ -177,6 +180,11 @@ test('each thing at risk keeps the sheet open', () => {
     ['permission', () => (fixture.permission = 'auto-review'), () => (fixture.permission = 'default')],
     ['multi-agent', () => (fixture.effort = 'ultra'), () => (fixture.effort = 'medium')],
     ['controller', () => (fixture.controls = ['c']), () => (fixture.controls = [])],
+    [
+      'access',
+      () => (fixture.access = { kind: 'ask', say: 'This chat has Full access.', choices: [{ id: 'stay', label: 'Stay on Claude Code' }] }),
+      () => (fixture.access = null),
+    ],
   ];
   for (const [name, on, off] of risks) {
     on();
@@ -192,4 +200,24 @@ test('each thing at risk keeps the sheet open', () => {
   assert.equal(fixture.quiet, false);
   fixture.own = null;
   fixture.quick = false;
+});
+
+test('the access decision is a plain line when carried, and a radio group of named choices when it would widen', () => {
+  fixture.access = { kind: 'carry', say: '', choices: [], line: 'Access stays Ask' };
+  assert.match(render(), /<div class="ss-line">Access stays Ask<\/div>/);
+  assert.doesNotMatch(render(), /role="radiogroup"/);
+  fixture.access = {
+    kind: 'blocked',
+    say: 'Cursor has no Approve for me mode or safer.',
+    choices: [
+      { id: 'stay', label: 'Stay on Claude Code' },
+      { id: 'allow', label: 'Switch; Cursor uses its own access rules' },
+    ],
+  };
+  const html = render();
+  assert.match(html, /role="radiogroup"/);
+  assert.match(html, /Cursor has no Approve for me mode or safer\./);
+  assert.match(html, /Stay on Claude Code/);
+  assert.match(html, /Switch; Cursor uses its own access rules/);
+  fixture.access = null;
 });

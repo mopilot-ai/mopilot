@@ -7,13 +7,10 @@ import { remoteCwd } from '../src/lib/remotePaths.ts';
 import { autoMock, render, settle, callsTo, moduleCalls, native } from './support/thread-kit.ts';
 
 autoMock('src/session/open.ts', 'open');
-autoMock('src/components/ui/Popover.tsx', 'pop', {
-  MenuItem: ({ onSelect, children }: any) => h('button', { 'data-item': children, onClick: onSelect }, children),
-});
 autoMock('src/components/ui/FileMenu.tsx', 'menu', {
-  useFileMenu: (path: string, { extra }: { extra?: unknown }) => ({
-    target: { 'data-menu-for': path, onContextMenu: () => moduleCalls.push(['menu:open', [path]]) },
-    menu: h('span', { 'data-menu': path }, extra as any),
+  useFileMenu: (path: string, { kind }: { kind?: string }) => ({
+    target: { 'data-menu-for': path, 'data-menu-kind': kind ?? '', onContextMenu: () => moduleCalls.push(['menu:open', [path]]) },
+    menu: h('span', { 'data-menu': path }),
   }),
 });
 const { InlineCodePath } = await import('../src/components/markdown/MessagePathLink.tsx');
@@ -35,30 +32,31 @@ const show = async (text: string) => {
   return v;
 };
 
-test('a folder that is there: a plain link with the text as written, the full path as its title; a click opens it', async () => {
+test('a folder that is there: a link with its icon and the text as written, the full path as its title; a click opens it', async () => {
   const v = await show('~/Downloads/MoPilot_film_v2/');
   const link = v.$('a.md-path')!;
   assert.equal(link.getAttribute('href'), '~/Downloads/MoPilot_film_v2/');
   assert.equal(link.title, '/Users/me/Downloads/MoPilot_film_v2');
-  assert.equal(link.querySelector('svg, [data-stub]'), null, "no icon: a plain link, as in Claude's app");
+  assert.equal(link.querySelector('svg')!.getAttribute('data-kind'), 'folder', 'the folder icon starts the link');
   assert.equal(link.querySelector('code')!.textContent, '~/Downloads/MoPilot_film_v2/');
   await settle(() => link.click());
   assert.deepEqual(callsTo('open:openMessagePath'), [
     ['~/Downloads/MoPilot_film_v2/', '/repo', { line: undefined, endLine: undefined }, false],
   ]);
-  // a folder's menu has no default-app item: Reveal in Finder is the menu's own
-  assert.equal(v.$('[data-menu] [data-item]'), null);
+  // the menu is the folder's: the shared path menu (FileMenu) adds Open folder and no default-app or contents items
+  assert.equal(link.getAttribute('data-menu-kind'), 'dir');
   await v.unmount();
 });
 
-test("a file: its line goes to the opener, a Cmd-click asks for the file's app, the menu adds Open with default app", async () => {
+test("a file: its line goes to the opener, a Cmd-click asks for the file's app, the shared path menu is the file's", async () => {
   const v = await show('src/a.ts:12');
   const link = v.$('a.md-path')!;
   assert.equal(link.getAttribute('data-menu-for'), '/repo/src/a.ts');
+  assert.equal(link.querySelector('svg')!.getAttribute('data-kind'), 'typescript', 'a reply path link starts with the type icon');
+  assert.equal(link.title, '/repo/src/a.ts', 'its tooltip is the full path');
   await settle(() => link.dispatchEvent(new (link.ownerDocument.defaultView as any).MouseEvent('click', { bubbles: true, metaKey: true })));
   assert.deepEqual(callsTo('open:openMessagePath'), [['src/a.ts', '/repo', { line: 12, endLine: undefined }, true]]);
-  await settle(() => v.$('[data-item="Open with default app"]')!.click());
-  assert.deepEqual(callsTo('open:openFile'), [['/repo/src/a.ts']]);
+  assert.equal(link.getAttribute('data-menu-kind'), 'file', 'the menu offers the file items; the link adds none of its own');
   await v.unmount();
 });
 
@@ -102,7 +100,7 @@ const showLink = async (href: string | undefined, cwd = '/repo') => {
   return v;
 };
 
-test('a Markdown link to a file that is there: the path menu on a right-click, with Open with default app; a click opens it as a link', async () => {
+test('a Markdown link to a file that is there: the path menu on a right-click, with the file items; a click opens it as a link', async () => {
   const v = await showLink('src/a.ts#L12');
   const link = v.$('a')!;
   assert.equal(link.getAttribute('href'), 'src/a.ts#L12');
@@ -112,15 +110,14 @@ test('a Markdown link to a file that is there: the path menu on a right-click, w
   await settle(() => link.click());
   const [href, cwd, , asUrl] = callsTo('open:openMessageLink')[0];
   assert.deepEqual([href, cwd, asUrl], ['src/a.ts#L12', '/repo', true]);
-  await settle(() => v.$('[data-item="Open with default app"]')!.click());
-  assert.deepEqual(callsTo('open:openFile'), [['/repo/src/a.ts']]);
+  assert.equal(link.getAttribute('data-menu-kind'), 'file');
   await v.unmount();
 });
 
-test('a Markdown link to a folder has the path menu without a default-app item', async () => {
+test('a Markdown link to a folder has the folder path menu', async () => {
   const v = await showLink('~/Downloads/MoPilot_film_v2/');
   assert.equal(v.$('a')!.getAttribute('data-menu-for'), '/Users/me/Downloads/MoPilot_film_v2');
-  assert.equal(v.$('[data-menu] [data-item]'), null);
+  assert.equal(v.$('a')!.getAttribute('data-menu-kind'), 'dir');
   await v.unmount();
 });
 

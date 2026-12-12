@@ -52,6 +52,7 @@ const valid: Record<string, any> = {
   'host.challenge': {},
   'host.clients': {},
   'host.auditRead': { after: 0, limit: 10 },
+  'host.usage': { refresh: false },
   'host.clientAdd': { publicKey: 'AAAA', kind: 'phone', name: 'Pocket iPhone' },
   'host.clientRemove': { fingerprint: 'a'.repeat(64) },
   'host.clientRename': { name: 'Work MacBook Pro' },

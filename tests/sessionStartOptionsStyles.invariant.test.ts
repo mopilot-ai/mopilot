@@ -24,7 +24,7 @@ for (const theme of ['light', 'dark']) {
       document.body.append(portal);
       try {
         const popup = getComputedStyle(portal.querySelector('[role="dialog"]')!);
-        assert.equal(popup.backgroundColor, theme === 'light' ? '#ffffff' : '#22252c', 'the popup covers content underneath it');
+        assert.equal(popup.backgroundColor, theme === 'light' ? '#ffffff' : '#202020', 'the popup covers content underneath it');
         assert.equal(popup.borderTopWidth, '1px', 'the surface has a visible outline');
         assert.equal(popup.borderTopStyle, 'solid');
         assert.notEqual(popup.borderTopColor, 'transparent');
@@ -36,10 +36,10 @@ for (const theme of ['light', 'dark']) {
           const label = getComputedStyle(select.parentElement!);
           assert.equal(
             field.backgroundColor,
-            theme === 'light' ? '#e4e6e9' : '#2d3036',
+            theme === 'light' ? '#e4e4e3' : '#2b2b2b',
             'native fields do not retain a mismatched system surface',
           );
-          assert.equal(field.color, theme === 'light' ? '#181e2a' : '#eef1f6');
+          assert.equal(field.color, theme === 'light' ? '#0b0b0b' : '#f0efec');
           assert.equal(field.appearance, 'none', 'the themed arrow replaces the platform-specific select decoration');
           assert.equal(field.borderTopStyle, 'solid');
           assert.ok(Number.parseFloat(field.borderTopWidth) > 0);

@@ -34,7 +34,7 @@ const folderOf = (rec) => {
  *           chats?: () => { records: Map<string, { meta?: { worktreeOf?: string | null } }>,
  *             patchMeta?: (chatId: string, patch: { worktreeOf: string }) => boolean } | null,
  *           exists?: (p: string) => boolean, restore?: typeof git.worktreeRestore,
- *           setupScript?: (repo: string) => string, runScript?: (cwd: string, script: string) => Promise<{ exitCode: number, output: string }>,
+ *           setupScript?: (repo: string, platform?: string, warn?: undefined, dir?: string) => string, runScript?: (cwd: string, script: string) => Promise<{ exitCode: number, output: string }>,
  *           rebuild?: (chatId: string, cwd: string) => boolean,
  *           live?: any }} o
  *   rebuild: puts back a folder MoPilot owns and can make again (a bot's home); true when it is there now
@@ -90,7 +90,7 @@ function chatFolderGuard({
       });
     if (!r.restored) return;
     // a restored worktree names its project and folder
-    const script = setupScript(/** @type {string} */ (r.repo));
+    const script = setupScript(/** @type {string} */ (r.repo), undefined, undefined, r.worktree);
     if (!script) return;
     const result = await runScript(/** @type {string} */ (r.worktree), script);
     if (result.exitCode !== 0)

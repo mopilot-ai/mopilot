@@ -358,7 +358,7 @@ function createClaudeHarness(o = /** @type {import('./state.cjs').HarnessOptions
     ipcMain.handle('claude:rename', (_e, sessionId, t) => (forks.claim(`claude:${sessionId}`), renameSession(sessionId, t)));
     forks.register(ipcMain);
     ipcMain.handle('claude:checkpoints', (_e, sessionId) => checkpoints(sessionId));
-    ipcMain.handle('claude:rewind', (_e, key, opts, uuid, dryRun) => cliSessions.rewind(key, opts, uuid, !!dryRun));
+    ipcMain.handle('claude:rewind', (_e, key, opts, uuid, dryRun, keepFiles) => cliSessions.rewind(key, opts, uuid, !!dryRun, !!keepFiles));
     ipcMain.handle('claude:mcp', (_e, bin, args, account, cwd, mode) =>
       cli.mcpCommand(bin, args, account ?? undefined, cwd ?? undefined, mode),
     );

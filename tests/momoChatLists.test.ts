@@ -262,7 +262,12 @@ const ALLOWED: [string, string, string][] = [
   ['src/store/actions.ts', 'archived', ARCHIVE_WRITE],
   ['src/store/remoteArchive.ts', 'archived', ARCHIVE_WRITE],
   ['src/store/projects.ts', 'for (const id of s.threadOrder)', "the new chat's default project: MoMo's workspace is no saved project"],
-  ['src/store/projects.ts', 'Object.values(threads)', 'the folders open chats use (git refresh), not a list anyone sees'],
+  ['src/store/worktreeCleanup.ts', 'Object.values(threads)', "the title of the chat that holds a worktree; MoMo's chats work in none"],
+  [
+    'src/store/openChatFolders.ts',
+    'Object.values(threads)',
+    "the folders open chats use (what retiring a worktree leaves alone); MoMo's chats work in none",
+  ],
   ['src/store/prewarm.ts', 's.threadOrder', "notices the new chat's default project may have changed"],
   ['src/components/pages/Home.tsx', 's.threadOrder', "follows the new chat's default project"],
   [

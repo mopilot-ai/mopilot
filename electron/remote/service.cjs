@@ -22,7 +22,7 @@ const METHODS = require('./methods/index.cjs');
 const { placed, WaitingCards } = require('./phoneCards.cjs');
 const { CardUpdates, FollowedChats } = require('./cardUpdates.cjs');
 const { CLI_METHODS } = require('./cliMethods.cjs');
-const { PANEL_ONLY, PHONE_ONLY, pushOffered } = require('./audience.cjs');
+const { PANEL_ONLY, PHONE_ONLY, methodOffered } = require('./audience.cjs');
 const { folderPicker } = require('./folders.cjs');
 
 /** What a phone reads when its answer did not fit in one frame. */
@@ -39,7 +39,7 @@ const REPLAYS = 1000;
 const PANEL = Object.freeze({ kind: /** @type {const} */ ('panel') });
 
 /**
- * @typedef {{ kind: 'panel' } | { kind: 'cli' } | { kind: 'phone', pairId: string, follows: Set<string> }} Client
+ * @typedef {{ kind: 'panel' } | { kind: 'cli' } | { kind: 'phone', pairId: string, follows: Set<string>, cardKinds?: string[] }} Client
  * @typedef {object} Policy what this Mac lets a phone do
  * @property {(pairId: string, method: string) => boolean} [allow] a method this device may call (default: all a phone may)
  * @property {() => string} [permissionCeiling] the highest permission a phone may set (default 'auto-review'); full access is never
@@ -176,9 +176,7 @@ class RemoteService {
 
   /** Whether a method's family is offered now: MoMo's for an allowed account, its home with its flag, the bots while on. */
   offered(/** @type {string} */ m) {
-    if (m.startsWith('momo.') && this.momoAllowed() !== true) return false;
-    if (m === 'folders.list' && !this.folders.on()) return false;
-    return (this.homeOffered() || !m.startsWith('momo.home.')) && (this.bots() !== null || !m.startsWith('bots.')) && pushOffered(this, m);
+    return methodOffered(this, m);
   }
   /** The methods the client may call, for machine.hello. */
   methodsFor(/** @type {Client} */ client) {
@@ -300,6 +298,11 @@ class RemoteService {
   /** The phones that follow a chat. */
   followers(/** @type {string} */ chatId) {
     return [...this.phones.values()].filter((p) => p.client.follows.has(chatId));
+  }
+
+  /** Every paired phone's own `cardKinds` (its last `machine.hello`, methods/read.cjs) includes this kind; true with none paired. */
+  phoneCardSupport(/** @type {string} */ kind) {
+    return [...this.phones.values()].every((p) => Array.isArray(p.client.cardKinds) && p.client.cardKinds.includes(kind));
   }
 
   /** Runs `fn` after the chat's earlier events, so a phone gets them in the order they happened. */

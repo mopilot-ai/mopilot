@@ -3,7 +3,7 @@ import { decodeFrame, EnvelopeError } from '../../shared/remote/envelope.mjs';
 import { failureOutcome } from './pairingLog';
 import { isTransient } from './reconnect';
 
-type Channel = { receive(frame: { pair: string }): Promise<void>; close(): void };
+type Channel = { receive(frame: { pair: string }): Promise<void>; flush?(): Promise<void>; close(): void };
 /** What a request says when the link, not the computer, failed. */
 const LOST = /^(Connection closed|Connect to a computer first|relay )/i;
 
@@ -114,6 +114,19 @@ export function createRelayRouting(o: {
         'Your computer stopped accepting messages from this phone. Restart MoPilot on the computer. If that does not help, remove the computer here and pair it again.',
         'error',
       );
+    },
+    /** Saves the counters of the frames received so far and acknowledges them, on every channel; a failure ends the selected pair's connection and drops any other channel. */
+    async flush() {
+      for (const [pair, channel] of [...o.channels]) {
+        try {
+          await channel.flush?.();
+        } catch (error) {
+          if (o.channels.get(pair) !== channel) continue;
+          if (pair === o.selectedPair() || (o.connecting && pair === o.connecting())) throw error;
+          channel.close();
+          o.channels.delete(pair);
+        }
+      }
     },
     async receive(frame: { pair: string }) {
       const channel = o.channels.get(frame.pair);

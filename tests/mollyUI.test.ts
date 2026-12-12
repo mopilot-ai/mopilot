@@ -220,15 +220,14 @@ test('the sidebar section lists the bots and their chats under the selected one'
   const view = await render(h(BotsNav));
   assert.match(view.host.textContent ?? '', /Bots/);
   assert.match(view.host.textContent ?? '', /Molly/);
-  assert.match(view.host.textContent ?? '', /Home Chat/);
+  // the bot's row is its Home Chat, so no row of its own names it
+  assert.doesNotMatch(view.host.textContent ?? '', /Home Chat/);
   assert.match(view.host.textContent ?? '', /Worker #3/);
+  // from another tab the bot's row opens its Home Chat in the Chat tab, where it fills the page
   await click(byText(view.host, 'Molly'));
-  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'home' });
+  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await click(byText(view.host, 'Worker #3'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chats', chatId: 'w1' });
-  // the Home Chat opens in the Chat tab, where it fills the page
-  await click(byText(view.host, 'Home Chat'));
-  assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b1', tab: 'chat' });
   await view.unmount();
   // another page: a bot's row opens it on its Chat tab
   storeState.route = { name: 'home' };

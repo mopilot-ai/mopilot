@@ -4,6 +4,7 @@ import { Share } from 'react-native';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
 import { liveNetCounts, onLiveNetCounts } from '../presentation/liveWatch';
 import { perf, type PerfReport } from '../perfLog';
+import { setRecycledList, useRecycledList } from '../presentation/recycledList';
 import { pickLine, uploadLine, videoLine } from '../presentation/perfLines';
 import { t } from '../ui/i18n';
 
@@ -14,10 +15,12 @@ const numbered = <T,>(notes: readonly T[], count: number): [number, T][] =>
   notes.slice(-count).map((note, i, shown) => [notes.length - shown.length + i + 1, note]);
 const frames = (f: PerfReport['js']) => t('perf.frames', { total: f.total, slow: f.over25, over: f.over50 });
 
-export function AboutPerf() {
+/** `developer`: a development build, which alone offers the switches that are not for a store build. */
+export function AboutPerf({ developer = false }: { developer?: boolean }) {
   const on = useSyncExternalStore(perf.subscribe, () => perf.enabled);
   const tracing = useSyncExternalStore(perf.subscribe, () => perf.tracing);
   const net = useSyncExternalStore(onLiveNetCounts, liveNetCounts);
+  const recycled = useRecycledList();
   const [report, setReport] = useState<PerfReport | null>(null);
   useEffect(() => {
     if (!on) return setReport(null);
@@ -36,6 +39,16 @@ export function AboutPerf() {
           detail={t('perf.note')}
           onPress={() => (on ? perf.end() : perf.start())}
         />
+        {/* the only way to turn the recycled list on: without this row it stays off */}
+        {developer && (
+          <GroupItem
+            key="recycled"
+            title={t('perf.recycled')}
+            value={recycled ? t('perf.on') : t('perf.off')}
+            detail={t('perf.recycledNote')}
+            onPress={() => setRecycledList(!recycled)}
+          />
+        )}
         {report && (
           <GroupItem
             key="trace"

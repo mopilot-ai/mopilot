@@ -42,7 +42,7 @@ const signInLine = (methods, machine) => {
 /**
  * Each reported agent as 'ready' (installed and signed in), 'signin' (installed, signed out) or 'missing', with the line that says why it is not ready.
  * @param {{ id: string, detected: boolean, signedIn: boolean, reason?: string, signIn?: string[], checking?: boolean, unsure?: boolean, keyed?: boolean, models?: unknown, planMode?: true, permissions?: string[], logins?: unknown, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, plan?: string }, account?: { name?: string, email?: string, plan?: string }, acp?: unknown }[]} harnesses @param {string} machine the machine's name
- * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, checking?: true, lent?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, permissions?: PermissionMode[], models?: import('./models.mjs').MachineModel[] }[]}
+ * @returns {{ id: string, label: string, state: 'ready' | 'signin' | 'missing', reason: string, unsure?: true, checking?: true, lent?: true, lendable?: true, using?: 'own' | 'key' | 'org', sources?: { own: boolean, key: boolean, org: boolean }, loginsSupported?: boolean, loginAccount?: { name?: string, email?: string, plan?: string }, planMode?: true, permissions?: PermissionMode[], models?: import('./models.mjs').MachineModel[] }[]}
  */
 export function agentsOf(harnesses, machine) {
   return harnesses.map((h) => {
@@ -73,6 +73,8 @@ export function agentsOf(harnesses, machine) {
       // the logins the agent has on the machine (Claude Code today): which one it runs on, with its standing and usage
       ...(Array.isArray(h.logins) ? { logins: loginsOf(h.logins) } : {}),
       ...(state === 'ready' && !h.signedIn && !unsure ? { lent: true } : {}),
+      // this Mac holds a key or a lease it would send with a chat's message, whatever the machine's own sign-in says
+      ...(h.keyed ? { lendable: true } : {}),
       // what a chat started now would use, and what else exists (a Host that reports them; shared/host/logins.mjs)
       ...(h.using ? { using: h.using } : {}),
       ...(h.sources ? { sources: h.sources } : {}),

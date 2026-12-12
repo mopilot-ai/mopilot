@@ -61,8 +61,9 @@ async function compose(page: Page, harness: Harness, who: 'Codex' | 'Claude Code
   // the next keys come straight after the pick, as a typist's do: they follow the mention (#1719)
   await page.keyboard.press('Enter');
   await page.keyboard.type('and the spec');
-  // an @ file sits in the text, not as a chip
-  await expect(composer(page)).toContainText('src/parser.ts and the spec');
+  // the @ file is a chip showing its name; the draft text after it follows
+  await expect(composer(page).locator('.composer-file-token')).toHaveText('parser.ts');
+  await expect(composer(page)).toContainText('parser.ts and the spec');
   await expect(page.locator('.attachment.file')).toHaveCount(2);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
@@ -76,16 +77,18 @@ test('context-attachments on Codex: a PDF, a folder and an @ file reach Codex as
   harness,
 }) => {
   const { folder, extra } = await compose(page, harness, 'Codex', 'Fake Model One');
-  await expect(transcript(page).getByText(/fake-codex: read @/)).toBeVisible();
+  // the echo shows the @ file as the markdown link Codex was sent
+  const echo = transcript(page).locator('p', { hasText: 'fake-codex: read' });
+  await expect(echo.getByRole('link', { name: 'parser.ts' })).toHaveAttribute('href', 'src/parser.ts');
   const turn = harness
     .codexLog()
     .filter((e) => e.method === 'turn/start' && !/as a short chat title/.test(e.params.input?.[0]?.text ?? ''))
     .at(-1)!;
   const input = turn.params.input as any[];
   const mentions = input.filter((i) => i.type === 'mention').map((i) => i.path);
-  // the picked file and folder are mention items; the @ file reaches Codex too (as a mention or in the text)
+  // the picked file and folder are mention items; the @ file reaches Codex as a markdown link in the text
   expect(mentions).toEqual(expect.arrayContaining([path.join(folder, 'docs'), path.join(folder, 'spec.pdf')]));
-  expect(JSON.stringify(input)).toContain('src/parser.ts and the spec');
+  expect(JSON.stringify(input)).toContain('[parser.ts](src/parser.ts) and the spec');
   expect(JSON.stringify(input)).not.toContain(extra);
 });
 

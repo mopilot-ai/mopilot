@@ -179,7 +179,10 @@ function createCli(state, creds, preferHighestCli = () => false) {
   /** @returns {Promise<string | null>} the explicit path, else the best copy under the app's selection preference */
   async function findBinary(override) {
     if (override && fs.existsSync(override)) return override;
-    return pick(await candidates());
+    const best = pick(await candidates());
+    // Claude desktop deletes the bundled CLI of a version it replaced, so a copy found earlier can be gone: ask again
+    if (best && !fs.existsSync(best)) return pick(await candidates(true));
+    return best;
   }
 
   /** @param {import('../../platform/userTools.cjs').CliCandidate[]} list */

@@ -138,6 +138,21 @@ test('paying with MoPilot credits signs in first when needed', async () => {
   ]);
 });
 
+test('going back to the Claude subscription switches the mode and says why when main refuses', async () => {
+  const modes: string[] = [];
+  fx.native.claude = { setAuthMode: async (m: string) => (modes.push(m), { mode: m, set: false }) };
+  await billing.payWithClaudeSubscription();
+  assert.deepEqual(modes, ['subscription']);
+  assert.equal(rechecks.length, 1, 'the login is re-checked with it');
+  fx.native.claude = {
+    setAuthMode: async () => {
+      throw new Error('mode file is read-only');
+    },
+  };
+  await billing.payWithClaudeSubscription();
+  assert.deepEqual(called('toast'), [['mode file is read-only', 'error']]);
+});
+
 test('limitInstances: Codex accounts by provider, billing, status and limit', () => {
   fx.state.accounts = {
     active: 'sub',

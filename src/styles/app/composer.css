@@ -213,7 +213,7 @@
   color: var(--accent);
   white-space: nowrap;
 }
-/* an `@path` from the @ menu: accent text kept whole, a soft fill on hover */
+/* an `@path` from the @ menu: the file's icon and name in accent text, a soft fill on hover (ChatGPT's mention chip) */
 .composer-file-token {
   color: var(--accent);
   margin: 0 1px;
@@ -225,6 +225,11 @@
 }
 .composer-file-token:hover {
   background: var(--row-hover);
+}
+.composer-file-icon {
+  display: inline-flex;
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 .composer-session-token.composer-tab-token::before {
   /* a browser window: the tab chip of the @ menu's "Browser tabs" */

@@ -19,12 +19,15 @@ export function Home({
   drawer,
   refresh,
   newSession,
+  ring,
   children,
 }: {
   drawer?: HomeDrawer;
   refresh?: { pulling: boolean; run: () => void };
   /** The floating New session pill's tap; absent only where no account is signed in. */
   newSession?: () => void;
+  /** the usage ring at the header's right, and its sheet over the page (components/useUsageRing.tsx) */
+  ring?: { button: ReactNode; sheet: ReactNode };
   children: ReactNode;
 }) {
   usePerfRender('Home');
@@ -47,6 +50,7 @@ export function Home({
               <Icon name="line.3.horizontal" glyph="≡" size={20} color={theme.ink} />
             </GlassCircle>
           }
+          right={ring?.button}
         />
       )}
       <ScrollView
@@ -71,6 +75,7 @@ export function Home({
         {newSession && <NewSessionPill onPress={newSession} />}
       </View>
       {overlay}
+      {ring?.sheet}
     </View>
   );
   // the provider wraps the drawer too, so the drawer's search circle opens the list's search

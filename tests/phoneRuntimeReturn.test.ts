@@ -89,7 +89,9 @@ mock.module('../shared/remote/phoneRelay.mjs', {
       return {
         close() {},
         acker: { enabled: () => acking },
-        authenticate: async () => {
+        authenticate: async () => undefined,
+        // the liveness question: a ping the relay answers
+        request: async () => {
           probes++;
           if (probeFails) throw new Error('relay acknowledgement timed out');
         },
@@ -218,8 +220,10 @@ test('a connection that ended while the return waited for the inbox is not reope
 
 test('a computer being waited for is only kicked on return, with no second socket from the reopen', async () => {
   const runtime = await online();
-  relayOptions.onClose();
-  assert.equal(runtime.snapshot().phase, 'offline');
+  relayConnectFails = true;
+  relayOptions.onClose(); // the quiet reopen fails, so the loss is visible
+  await waitFor(() => runtime.snapshot().phase === 'offline', 'the failed reopen to show');
+  relayConnectFails = false;
   const before = connects;
   foreground!(REOPEN_AFTER_AWAY_MS * 10);
   assert.equal(connects, before, 'the reconnector paces its own attempt; nothing is opened at once');

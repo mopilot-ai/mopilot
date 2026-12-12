@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { assertInputCurrent, assertInputReady, hasInputReadiness } = require('../../session/contract/inputGuard.cjs');
 const { applyLinkedPermission } = require('./linkedSettings.cjs');
 const { applyInitialConfig } = require('./initialConfig.cjs');
+const { applyPlanMode } = require('./planMode.cjs');
 const { takeAfterPlan } = require('./afterPlan.cjs');
 const { momoLiteralText } = require('../../../shared/momoCommands.mjs');
 const hooks = require('./quirkHooks.cjs');
@@ -81,6 +82,8 @@ async function sendPrompt(host, key, p, meta = {}) {
     current();
     // p.config: the message's model and effort (a scheduled task's run), set on the session before it goes
     await applyInitialConfig(host, chat, p.config, current);
+    current();
+    await applyPlanMode(host, chat, p.plan, current);
     if (hasInputReadiness(meta)) await assertInputReady(meta);
     current();
   } finally {

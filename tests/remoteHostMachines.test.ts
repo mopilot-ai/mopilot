@@ -175,7 +175,8 @@ test('with Host: the capability and methods; a chat’s machine (null on this Ma
   const p = r.phone('p1');
   const hello = ok(await p.ask('machine.hello'));
   assert.equal(hello.capabilities.machines, true);
-  for (const m of HOST_METHODS) assert.ok(hello.capabilities.methods.includes(m), m);
+  // machines.usage is offered only with its own switch on (app.menuStatus; tests/phoneComputersUsage.test.ts)
+  for (const m of HOST_METHODS) assert.equal(hello.capabilities.methods.includes(m), m !== 'machines.usage', m);
   const { chats } = ok(await p.ask('chats.recent'));
   assert.deepEqual(
     chats.map((c: any) => [c.id, c.hostId]),

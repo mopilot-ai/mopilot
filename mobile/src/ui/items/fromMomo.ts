@@ -7,6 +7,8 @@ export function itemOfMomoRow(row: MomoRow): Item {
   switch (row.kind) {
     case 'nudge':
       return { kind: 'nudge', id: row.key, loopId: row.nudge.loopId, title: row.nudge.title, quote: row.nudge.quote, why: row.nudge.why };
+    case 'routine':
+      return { kind: 'routine', id: row.key, name: row.routine.name, completed: row.routine.completed, text: row.text };
     case 'day':
       return { kind: 'day', id: row.key, label: row.label };
     case 'message':

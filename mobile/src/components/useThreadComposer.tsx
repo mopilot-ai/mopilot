@@ -16,6 +16,7 @@ type Inputs = {
   media?: Media;
   running: boolean;
   busy: boolean;
+  switchPending?: boolean;
   stopping: { stopping: boolean; stop: () => void };
   voiceBusy: boolean;
   setVoiceBusy: (busy: boolean) => void;
@@ -63,7 +64,10 @@ export function useThreadComposer(now: Inputs): ThreadComposer {
     }),
     [setModelSheet, setAdding],
   );
-  const bar = useMemo(() => <ChatModelPill controls={settings.controls} open={calls.openModel} />, [settings.controls, calls]);
+  const bar = useMemo(
+    () => <ChatModelPill controls={settings.controls} pendingAgent={settings.pendingAgent} open={calls.openModel} />,
+    [settings.controls, settings.pendingAgent, calls],
+  );
   const tray = useMemo(
     () => media && <AttachmentStrip items={files.items} retry={calls.retry} remove={calls.remove} />,
     [media, files.items, calls],
@@ -86,6 +90,6 @@ export function useThreadComposer(now: Inputs): ThreadComposer {
     bar,
     onAttach: media ? calls.openAdd : undefined,
     tray,
-    busy: now.busy,
+    busy: now.busy || now.switchPending === true,
   };
 }

@@ -14,7 +14,7 @@ test('the served Host builds every process-starting service on the opener env, n
   for (const factory of [
     'createNoSignIn',
     'createAcpRuntime',
-    'createCodexFamily',
+    'createHostFamilies',
     'createHostSessions',
     'createLogin',
     'reportedHarnesses',
@@ -23,6 +23,12 @@ test('the served Host builds every process-starting service on the opener env, n
     assert.ok(calls.length > 0, `${factory} is built in serve`);
     for (const call of calls) assert.match(call, /env: hostEnv/, `${factory} must run on the opener env: ${call}`);
   }
+});
+
+test('the families’ factory hands Codex and the usage read the env it is given', () => {
+  const families = read('host/src/hostFamilies.mjs');
+  assert.match(families, /createCodexFamily\(\{ env,/);
+  assert.match(families, /createHostPlanUsage\(\{[^}]*\benv \}/);
 });
 
 test('a vendor sign-in CLI and the Claude Code CLI start with the opener', () => {

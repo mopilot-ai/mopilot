@@ -4,6 +4,7 @@ import { PUSH_KINDS, isPairId } from './frames.mjs';
 import { parseSnapshot } from './activity.mjs';
 import { MAX_SEALED, MAX_SEALED_STAMP } from './pushPayload.mjs';
 import { LANE_SUFFIX, hostControl, isHostKind } from './hosts.mjs';
+import { setPresence } from './liveness.mjs';
 
 /** What a sealed stamp is made of (base64url): anything else is not one the phone could open, and is refused rather than dropped. */
 const STAMP_CHARS = /^[A-Za-z0-9_-]+$/;
@@ -82,11 +83,14 @@ export async function control(hub, conn, m, rid, fail) {
       await hub.pushCleanup(pair.pairId, pair.phoneDeviceId);
       return void (await hub.send(conn, { t: 'ok', op: 'pair.remove', pair: pair.pairId, rid }));
     }
+    // a liveness probe from a client that suspects a silent socket (electron/remote/relayClient.cjs): answered at once, nothing else happens
+    case 'ping':
+      return void (await hub.send(conn, { t: 'ok', op: 'ping', rid }));
     case 'presence': {
       // on a Host pair it is only the heartbeat (relayClient.cjs): answered, never broadcast
       if (isHostKind(kind)) return void (await hub.send(conn, { t: 'ok', op: 'presence', rid }));
       if (kind !== 'desktop' || (m.state !== 'online' && m.state !== 'sleeping')) return void (await fail('bad_message'));
-      hub.presence.set(deviceId, { state: m.state, at: hub.now() });
+      setPresence(hub, deviceId, m.state);
       await hub.broadcastPresence(deviceId);
       return void (await hub.send(conn, { t: 'ok', op: 'presence', rid }));
     }

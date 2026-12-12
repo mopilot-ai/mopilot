@@ -54,6 +54,7 @@
     "launch.ts",
     "limitDetail.ts",
     "limitNote.ts",
+    "limitOfferStore.ts",
     "machinePicker.ts",
     "mcpConnection.ts",
     "modeRows.ts",

@@ -3,6 +3,7 @@
 // asking which one it is (tests/boundary.test.ts); what a chat can do comes from useCaps, not from here.
 import type { ComponentType, ReactElement } from 'react';
 import type { HarnessId, HarnessStatus } from '../../harness/types';
+import type { Account } from '../../harness/accounts';
 import type { HarnessBinary } from '../../lib/cliSource';
 import type { BillingProps } from '../pages/settings/BillingRow';
 import { claudeParts } from './claude/parts';
@@ -27,6 +28,8 @@ export interface HarnessParts {
   recheck(): Promise<unknown>;
   /** Under the account card: a sign-in it started that runs in the page (Claude Code's login terminal). */
   LoginTerm?: ComponentType;
+  /** In the account card: the login's own subscription, signed in while credits or a key bill the chats, with the way back to it. */
+  OwnSubscription?: ComponentType<{ account: Account }>;
   /** Profile menu: fetch current account usage whenever the menu opens, bypassing any freshness cache. */
   refreshUsage?(): Promise<void>;
   /** Profile menu: "Add account" starts the login itself, even with no account yet. */

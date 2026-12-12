@@ -147,7 +147,7 @@ export const DEFAULT_PREFS: Prefs = {
   limitAsk: {},
   autoUpdate: true,
   updateChannel: 'stable',
-  shareUsageData: true,
+  shareUsageData: false,
   requestLog: true,
   welcomeDone: true,
   prefsVersion: PREFS_VERSION,

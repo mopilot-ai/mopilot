@@ -2,7 +2,7 @@
 import { ReceiptAcker, relayAcks } from './ack.mjs';
 import { RelayRefused, refusalOf } from './relayRefusal.mjs';
 
-/** @param {{ open: (url: string, token: string) => any, timeoutMs?: number, onFrame: (frame: any) => void, onEvent: (event: any) => void, onClose: (refusal?: import('./relayRefusal.mjs').RelayRefusal | null) => void }} o `onClose` is told the relay's refusal when the socket was closed with one */
+/** @param {{ open: (url: string, token: string) => any, timeoutMs?: number, onFrame: (frame: any) => void, onEvent: (event: any) => void, onClose: (refusal?: import('./relayRefusal.mjs').RelayRefusal | null) => void, onHeard?: () => void }} o `onClose` is told the relay's refusal when the socket was closed with one; `onHeard` is told of every message the relay sent on the live socket (a frame, an event, an answer: all show the socket alive) */
 export function createPhoneRelay(o) {
   /** @type {any} */
   let socket = null;
@@ -42,7 +42,8 @@ export function createPhoneRelay(o) {
     if (old) old.close();
   }
   function wait(key, send) {
-    if (!socket) return Promise.reject(new Error('relay disconnected'));
+    // a socket still connecting is not open (it throws on send): the request fails at once and the connect goes on, instead of the throw retiring the connection that is being opened
+    if (!socket || connecting) return Promise.reject(new Error('relay disconnected'));
     let text;
     try {
       text = JSON.stringify(send);
@@ -96,6 +97,7 @@ export function createPhoneRelay(o) {
           } catch {
             return;
           }
+          o.onHeard?.();
           if (msg?.t === 'hello' && !ready) {
             ready = true;
             acks = relayAcks(msg);

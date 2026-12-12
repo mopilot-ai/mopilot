@@ -112,6 +112,7 @@ const SITE = ownTable({ github: 'GitHub', linear: 'Linear' });
 export function eventPrompt(a, e) {
   const t = triggerOf(a);
   const event = quotedTask({
+    link: e.url,
     intro: `This run was started by the task’s trigger (${t ? describeTrigger(t) : 'an event'}): ${e.what} (${e.url}).`,
     where: SITE[e.source],
     title: e.title,

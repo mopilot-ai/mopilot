@@ -11,9 +11,11 @@ const { noteIgnored } = require('../ignored.cjs');
 const { git } = require('./gitRun.cjs');
 const { copyIgnored, copyIgnoredFrom } = require('./worktreeCopy.cjs');
 const { createPruner } = require('./worktreePrune.cjs');
+const { createCleanup } = require('./worktreeCleanup.cjs');
 const { removeCheckout } = require('./worktreeRemoval.cjs');
 const { touchesRealRootUnderTest } = require('./realWorktreeRoot.cjs');
 const { worktreeStart, addArgs, restoreBranch, WORKTREE_KEY } = require('./worktreeSource.cjs');
+const { sparseRequest, branchSparse, recordSparse, narrowWorktree, addFlags } = require('./worktreeSparse.cjs');
 const shellEnv = require('./env.cjs');
 const { NOT_A_REPO, NO_COMMITS } = require('../../shared/worktreeSupport.mjs');
 const {
@@ -25,6 +27,7 @@ const {
 } = require('../../shared/gitBranchOps.mjs');
 const { DEFAULT_BRANCH_PREFIX } = require('../../shared/branchPrefix.mjs');
 const { envFor, originDefaultBranch } = require('./worktreeEnv.cjs');
+const agentEnv = require('./worktreeAgentEnv.cjs');
 const { createPorts } = require('./worktreePorts.cjs');
 const envScripts = require('./envScripts.cjs');
 const { adopt, adoptedInfo, listAdopted } = require('./worktreeAdopt.cjs');
@@ -151,7 +154,7 @@ const MAX_ID_TRIES = 200;
 /**
  * Create a worktree for `cwd`'s repo on a new, untracked branch <prefix><id> from worktreeBase (opts.branch: the picked
  * one), or on the existing branch opts.checkout (a pull request's, fetched first; opts.pullRequest for a fork's head); the
- * result keeps cwd's subfolder.
+ * result keeps cwd's subfolder. opts.sparse: check out the root files and these folders only.
  */
 async function worktreeAdd(cwd, opts = {}) {
   if (opts.branch != null && invalidBranch(opts.branch)) return { ok: false, error: `Invalid branch name "${opts.branch}".` };
@@ -163,6 +166,8 @@ async function worktreeAdd(cwd, opts = {}) {
   // spelling of it (/tmp is /private/tmp on macOS), so path.relative(repo, cwd) would climb out of the worktree
   const prefix = await git(['rev-parse', '--show-prefix'], cwd);
   const sub = prefix.ok ? parseGitPathLine(prefix.stdout).replace(/\/$/, '') : '';
+  const sparse = sparseRequest(opts.sparse, sub);
+  if (!sparse.ok) return sparse;
   const base = rootOf(opts.root);
   if (!base) return { ok: false, error: ROOT_NOT_FULL };
   if (inCodexWorktrees(base)) return { ok: false, error: CODEX_OWNED };
@@ -196,11 +201,21 @@ async function worktreeAdd(cwd, opts = {}) {
   }
   const dir = path.join(base, id, path.basename(repo));
   const branch = start.checkout?.branch ?? `${branchPrefix}${id}`;
-  const r = await git(['worktree', 'add', ...addArgs(start, branch, dir)], repo);
+  const { directories, asked } = sparse;
+  const madeBranch = !start.checkout || !!start.checkout.create;
+  const r = await git(['worktree', 'add', ...addFlags(directories), ...addArgs(start, branch, dir)], repo);
   if (!r.ok) {
     fs.rmSync(path.dirname(dir), { recursive: true, force: true });
     return { ok: false, error: r.stderr.trim() };
   }
+  const failed = directories ? await narrowWorktree(git, { repo, dir, branch, directories, asked, madeBranch }) : null;
+  if (failed) {
+    // a checkout git couldn't take back stays where the message says
+    if (!failed.left) fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+    return { ok: false, error: failed.error };
+  }
+  // from the folder asked for: git copies its narrowing to the new worktree
+  await recordSparse(git, dir, branch, madeBranch);
   // a branch named without the id (a pull request's): recorded on it so a restore after auto-delete finds it
   if (start.checkout) await git(['config', `branch.${branch}.${WORKTREE_KEY}`, id], repo);
   writeAtomic(
@@ -240,6 +255,7 @@ function worktreeEnv(cwd) {
   return info ? envFor({ ...info, defaultBranch: originDefaultBranch(info.repo) }, ports.portFor(canonical(info.path))) : envFor(null);
 }
 pty.setCwdEnv(worktreeEnv);
+agentEnv.setCwdEnv(worktreeEnv);
 
 /**
  * Worktrees under root (<root>/<id>/<repo>), newest first. Only managed ones unless `all`, which
@@ -347,8 +363,11 @@ async function worktreeRestore(cwd, root, repo, prefix = null) {
   if (owner && owner.repo !== repo) return { ok: false, error: `Another worktree uses …/${id} now` };
   await git(['worktree', 'prune'], repo);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
-  const r = await git(['worktree', 'add', dir, branch], repo);
+  const directories = await branchSparse(git, repo, branch);
+  const r = await git(['worktree', 'add', ...addFlags(directories), dir, branch], repo);
   if (!r.ok) return { ok: false, error: r.stderr.trim() };
+  const failed = directories ? await narrowWorktree(git, { repo, dir, branch, directories, madeBranch: false }) : null;
+  if (failed) return { ok: false, error: failed.error };
   writeAtomic(path.join(path.dirname(dir), MARKER), JSON.stringify({ repo, branch, createdAt: Date.now() }));
   return { ok: true, restored: true, branch, worktree: dir, path: path.join(dir, ...rest), repo, copy: await copyIgnoredFrom(repo, dir) };
 }
@@ -387,6 +406,7 @@ function register(ipcMain) {
     if (!known) return [];
     return pruneWorktrees(base, limit, [...mine, ...known], (line) => console.warn(line));
   });
+  cleanup.register(ipcMain, rootOf);
   envScripts.register(ipcMain);
   // A project's environment.toml (the only file this writes).
   ipcMain.handle('env:write', (_e, root, text) => {
@@ -401,6 +421,8 @@ function register(ipcMain) {
 }
 
 const { pruneCandidates, pruneWorktrees } = createPruner({ git, listWorktrees, removeWorktree, marker: MARKER, canonical });
+const chats = async () => chatFolders?.();
+const cleanup = createCleanup({ git, list: listAll, remove: removeWorktree, adopted: adoptedInfo, chatFolders: chats, canonical });
 
 module.exports = {
   setChatFolders,

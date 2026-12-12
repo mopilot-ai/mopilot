@@ -75,3 +75,12 @@ test('without Host access, or for a chat that is not ACP-kind, a switch makes no
   await run('acp:kimi:u1');
   assert.deepEqual(reads, ['acp:kimi:u1'], 'an ACP chat of an account with Host is still looked up');
 });
+
+test('a tapped access choice (#6336 A1) rides along in the recorded pending switch', async () => {
+  owner = null;
+  await applySwitch('codex:u1', { target: 'codex', model }, { ...choices, access: 'allow-full-access' }, () => undefined);
+  assert.equal(recorded.at(-1)?.[1].pendingSwitch.access, 'allow-full-access');
+  recorded.length = 0;
+  await run(); // the ordinary choices carry no access at all: the field is absent, not null or undefined
+  assert.equal('access' in recorded.at(-1)![1].pendingSwitch, false);
+});

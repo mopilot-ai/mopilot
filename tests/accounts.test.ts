@@ -179,6 +179,8 @@ test('Claude Code: a Console login in use bills per use; the other logins keep t
   assert.equal(claudeAccounts({ ...st, state: 'ready', plan: 'Claude Max' }, pool, usage, true).active?.plan, 'API key');
 });
 
+// (a login's own subscription while the key setting bills every login: tests/claudeOwnPlan.test.ts)
+
 test('the Claude key setting bills every login with a key, credits or a cloud route', () => {
   const k = (mode: string, cloudEnv = false, cloudDetected = false) => ({ mode, cloudEnv, cloudDetected });
   assert.equal(claudeKeyForAll(null), null);

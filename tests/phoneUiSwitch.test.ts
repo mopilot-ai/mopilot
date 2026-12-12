@@ -130,3 +130,18 @@ test('About says whether chats on machines are on and why, in words, and draws n
   assert.match(await draw({ on: false, why: 'off' }), /Chats on machinesOff/);
   assert.doesNotMatch(await draw(undefined), /Chats on machines/);
 });
+
+test('the Recycled list row is a developer switch: a development build has it, a store build has none and no way to the flag', async () => {
+  const flagPath = '../mobile/src/presentation/recycledList';
+  const { recycledList, setRecycledList } = await import(flagPath);
+  const store_ = await openAbout(undefined);
+  assert.match(store_.textContent!, /Performance/, 'the performance log is there');
+  assert.doesNotMatch(store_.textContent!, /Recycled list/);
+  assert.equal(recycledList(), false);
+  for (const m of mounted.splice(0)) await act(async () => m.root.unmount()), m.host.remove();
+  const dev = await openAbout(createPhoneUiFlag(store(), 'classic'));
+  assert.match(dev.textContent!, /Recycled list/);
+  await click('Recycled list');
+  assert.equal(recycledList(), true);
+  setRecycledList(false);
+});

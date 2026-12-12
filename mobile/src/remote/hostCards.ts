@@ -82,11 +82,13 @@ export const endedLine = (how: HostClosed | undefined): string =>
  */
 export function createCardStore(now: () => number = Date.now) {
   const cards = new Map<string, ShownCard>();
+  const reported = new Set<string>();
   const listeners = new Set<() => void>();
   const changed = () => listeners.forEach((fn) => fn());
   return {
     /** The cards of a Host from `host.pending` (the Host's current set). Cards of the Mac's own path join through `mac`. */
     setPending(hostKey: string, listed: HostCardWire[], closed: HostClosed[] = []) {
+      reported.add(hostKey);
       const seen = new Set<string>();
       for (const card of listed) {
         const id = cardId(hostKey, card.chatId, card.requestId);
@@ -133,6 +135,18 @@ export function createCardStore(now: () => number = Date.now) {
       this.settle(id, state);
     },
     list: (hostKey?: string) => [...cards.values()].filter((c) => !hostKey || c.hostKey === hostKey),
+    /** An empty list is authoritative only after the Host has returned its pending set. */
+    hasPending: (hostKey: string) => reported.has(hostKey),
+    forget(hostKey?: string) {
+      if (hostKey === undefined) {
+        reported.clear();
+        cards.clear();
+      } else {
+        reported.delete(hostKey);
+        for (const [id, shown] of cards) if (shown.hostKey === hostKey) cards.delete(id);
+      }
+      changed();
+    },
     /** How many cards of a Host wait for a person: the "2 waiting" of its line. */
     waiting: (hostKey: string) =>
       [...cards.values()].filter((c) => c.hostKey === hostKey && (c.state.kind === 'waiting' || c.state.kind === 'unreachable')).length,

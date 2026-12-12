@@ -10,6 +10,8 @@ const KEYS = [
   'goal',
   'compaction',
   'pendingSwitch',
+  // the move the Mac is carrying out now: `pendingSwitch` is cleared as it starts, and restored if it fails
+  'switching',
   'runningElsewhere',
   'scheduled',
 ];

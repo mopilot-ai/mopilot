@@ -21,7 +21,7 @@ async function ownerAlive(/** @type {{ pid: number, started: number }} */ by, st
 class RoutineRuns {
   /**
    * @param {{ routines: InstanceType<typeof import('./routineStore.cjs').RoutineStore>,
-   *   report: (r: { name: string, completed: boolean, text: string }) => Promise<boolean>,
+   *   report: (r: { name: string, completed: boolean, text: string, chatId?: string | null, reason?: string | null }) => Promise<boolean>,
    *   sessions: { has: (id: string) => boolean, get: (id: string) => any, patch: (id: string, p: object) => unknown },
    *   stopChat: (chatId: string) => Promise<unknown> | unknown, archiveChat?: (chatId: string) => Promise<unknown> | unknown,
    *   discardChat?: (chatId: string) => Promise<unknown> | unknown,
@@ -80,6 +80,8 @@ class RoutineRuns {
       name: this.o.routines.get(run.taskId)?.name ?? 'A routine',
       completed,
       text: completed ? paragraph || 'Finished with nothing to say.' : why,
+      // the run's own chat, to open from its card (#6243 review): it is archived right after, not deleted, so it still opens
+      chatId,
     });
     // out of the way once its result is told
     await this.o.archiveChat?.(chatId);

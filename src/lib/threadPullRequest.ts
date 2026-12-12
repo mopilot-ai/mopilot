@@ -74,8 +74,7 @@ interface Dependencies {
   gateStatus?(url: string, head: string): Promise<Record<string, unknown> | null>;
 }
 
-/** A chat's history version: a newer update or another native session (a switched harness) means other saved replies. */
-export const historyVersion = (updatedAt: number, nativeId: string) => JSON.stringify([updatedAt, nativeId]);
+export { historyVersion } from './pullRequestHistory';
 
 /** Whether any chat's own history read is under way (the sidebar badges' reads wait for it). */
 export const anyChatLoading = (runtime: Record<string, { loading: boolean }> | undefined) =>

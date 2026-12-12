@@ -25,6 +25,9 @@ public interface IElement
 
 public sealed record FocusedText(Target Target, ElementInfo Info, string? Value, int? SelectionStart, int? SelectionLength, bool Settable);
 
+/// <summary>What InsertText did: nothing written, written with the caret after it, or written with the caret elsewhere.</summary>
+public enum TextInsert { Rejected, Written, CaretUnplaced }
+
 public sealed record CaptureRequest(
     long? DisplayId,
     Rect? Region,
@@ -74,7 +77,7 @@ public interface IDesktop
     JsonObject Snapshot(int pid, int maxDepth, int maxNodes);
     IElement? Element(int pid, string path);
     FocusedText? Focused();
-    bool InsertText(string text);
+    TextInsert InsertText(string text);
     Shot Capture(CaptureRequest request);
     void Move(double x, double y);
     void Button(MouseButton button, bool down, double x, double y);

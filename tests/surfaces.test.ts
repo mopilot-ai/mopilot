@@ -30,7 +30,7 @@ test('mix blends toward the foreground, steps away from it when negative, and cl
   assert.equal(mix('#050505', '#ffffff', -0.5), 'rgb(0, 0, 0)');
 });
 
-test('The surface ladder: the sidebar and composer rise above the chat, cards sit on it, menus are opaque', () => {
+test("Claude's ladder: the sidebar and composer rise above the chat, cards sit on it, menus are opaque", () => {
   for (const dark of [true, false]) {
     const { bg, fg } = defaultPalette(dark);
     const v = surfaceVars(bg, fg, dark);
@@ -39,7 +39,7 @@ test('The surface ladder: the sidebar and composer rise above the chat, cards si
     assert.equal(v['--text'], fg);
     assert.equal(v['--bubble-text'], fg);
     assert.equal(v['--ink'], rgb(fg).join(', '));
-    // raised: lighter in dark, whiter in light, for the sidebar and composer
+    // raised: lighter in dark, whiter in light, as Claude Desktop's sidebar card and composer are
     assert.ok(level(v['--sidebar']) > level(bg), `${mode} sidebar above the chat`);
     assert.ok(level(v['--composer-bg']) > level(bg), `${mode} composer above the chat`);
     // the window band and cards are the chat's own surface

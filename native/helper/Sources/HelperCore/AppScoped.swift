@@ -281,14 +281,6 @@ public func textFallback(currentValue: String, overwriteExisting: Bool) -> TextF
     return overwriteExisting ? .replaceAll : .refuse
 }
 
-/// Whether a write took effect: the field now holds the text, or (an insert) its value changed to contain it.
-public func textWriteEffective(before: String?, after: String?, text: String, replace: Bool) -> Bool {
-    guard let after else { return false }
-    if replace { return after == text }
-    if text.isEmpty { return true }
-    return after != before && after.contains(text)
-}
-
 // MARK: - Scrolling
 
 /// A scroll bar value after `units` steps of `step` (a fraction of the range), within 0...1.

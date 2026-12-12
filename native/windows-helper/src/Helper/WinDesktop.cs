@@ -112,7 +112,7 @@ sealed class WinDesktop : IDesktop
     public JsonObject Snapshot(int pid, int maxDepth, int maxNodes) => uia.Snapshot(pid, maxDepth, maxNodes);
     public IElement? Element(int pid, string path) => uia.Find(pid, path);
     public FocusedText? Focused() => uia.Focused();
-    public bool InsertText(string text) => uia.Insert(text);
+    public TextInsert InsertText(string text) => uia.Insert(text);
     public Shot Capture(CaptureRequest request) => capture.Take(request);
     public void Move(double x, double y) => input.Move(x, y);
     public void Button(MouseButton button, bool down, double x, double y) => input.Button(button, down, x, y);

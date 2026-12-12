@@ -21,6 +21,7 @@ function started(chats: { chatId: string; title: string; at: number }[], on = tr
     onFeed: () => () => undefined,
     onSent: () => () => undefined,
     cards: p.direct.cards,
+    cardsOn: (machineId: string) => (machineId === 'h1' ? p.direct.cards.list(HOST_KEY) : []),
   };
   return p;
 }

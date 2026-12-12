@@ -11,6 +11,7 @@ const { createSodiumPrimitives } = require('../platform/sodiumPrimitives.cjs');
 const { IdentityStore } = require('./identity.cjs');
 const { DeviceList } = require('./deviceList.cjs');
 const { RelayClient } = require('./relayClient.cjs');
+const { watchRelayPower } = require('./relayPower.cjs');
 const { PairingService } = require('./pairing.cjs');
 const { sharedLedger } = require('./sendLedger.cjs');
 const { RemoteChannel } = require('./channel.cjs');
@@ -31,6 +32,7 @@ const DEFAULT_RELAY_URL = endpoints?.RELAY_URL ?? null;
  * @param {object} o
  * @param {string} o.userData
  * @param {{ mopilot?: { relayToken(force?: boolean): Promise<string | null>, relayRefusal?: 'disabled' | null }, computerUse?: { broker?: any }, notifier?: { onBanner: unknown, onCatchUp: unknown, onSettled: unknown, idleMs(): number | null, getKinds(): Record<string, boolean> } | null, controller?: { state?: any }, chats?: { records: Map<string, any> }, codex?: { chatName?(chatId: string): string | null | undefined } | null, momoPushBody?: (chatId: string) => string, momoPushBodyOn?: () => boolean, lockScreen?: { raised(chatId: string, cardId: string | undefined): void, seal(o: { pairId: string, ref: string, chatId: string, cardId: string, chatTitle: string, titles: boolean }): string | null } }} o.live
+ * @param {{ powerMonitor?: Parameters<typeof watchRelayPower>[0]['powerMonitor'], isOnline?: () => boolean }} [o.power] sleep, wake and network signals from main (electron/remote/relayPower.cjs)
  * @param {() => boolean} [o.flagOn]
  * @param {() => string | null} [o.chatId] the chat the pairing card is put in; none means a pairing can't be confirmed (Settings supplies it)
  * @param {{ isEncryptionAvailable(): boolean, encryptString(s: string): Buffer, decryptString(b: Buffer): string }} [o.safeStorage] Electron's, from main
@@ -46,6 +48,7 @@ function openRemote({
   userData,
   live,
   flagOn = () => isEnabled(FLAG),
+  power,
   chatId = () => null,
   safeStorage,
   fs,
@@ -76,6 +79,10 @@ function openRemote({
     titleOf: (chatId) => live.codex?.chatName?.(chatId) || null,
     remote: () => remote,
   });
+
+  const watching = power
+    ? watchRelayPower({ powerMonitor: power.powerMonitor, isOnline: power.isOnline, relay: () => running?.relay ?? null })
+    : null;
 
   // A switch or owner change retires one stack; terminal close also prevents future reconciliation.
   const retire = () => {
@@ -266,6 +273,7 @@ function openRemote({
     /** Terminal shutdown: no late startup, token or sync can restart it; the files stay. */
     close() {
       closed = true;
+      watching?.stop();
       retire();
     },
   };

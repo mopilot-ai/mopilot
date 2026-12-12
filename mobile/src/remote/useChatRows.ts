@@ -3,11 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatCache } from '../presentation/chatCache';
 import type { PagedChatCache } from './pageCache';
 import { earlierRow } from './earlier';
+import { afterTransition } from '../transition';
 import {
   CACHE_ROWS,
   forgetRow,
   recentChanges,
   recentRows,
+  recentWorking,
   rememberRows,
   type CachedRow,
   type SavedChanges,
@@ -32,7 +34,7 @@ export function olderThan(saved: readonly CachedRow[], paint: readonly CachedRow
 /** How long after the last change the sealed copy is written; leaving the chat writes it at once. */
 const SAVE_AFTER_MS = 1500;
 
-type Kept = { key: string; rows: CachedRow[]; changes: SavedChanges | null };
+type Kept = { key: string; rows: CachedRow[]; changes: SavedChanges | null; working?: boolean };
 
 /**
  * `view` is null until the Mac's rows have arrived: only those are kept, never the cached ones shown meanwhile. `counts`: the Mac's own read
@@ -46,17 +48,25 @@ export function useChatRows(
   rowCache: PagedChatCache | null | undefined,
   view: ReturnType<typeof fold> | null,
   counts?: SavedChanges | null,
-): { rows: CachedRow[]; changes: SavedChanges | null } {
+  /** A turn runs under the rows now: kept with them, and handed back with the saved ones. */
+  running = false,
+  /** The Mac's own status is current. When it is not (the link dropped under the view still shown), `running` is no news: the saved turn state stays as it was. */
+  live = true,
+): { rows: CachedRow[]; changes: SavedChanges | null; working?: true } {
   const [saved, setSaved] = useState<Kept | null>(null);
   useEffect(() => {
     if (!historyKey || !rowCache || recentRows(historyKey).length) return;
     let live = true;
-    rowCache
-      .loadChat(historyKey)
-      .then((chat) => live && setSaved({ key: historyKey, ...chat }))
-      .catch(() => undefined);
+    // read when the chat has slid in
+    const cancel = afterTransition(() => {
+      rowCache
+        .loadChat(historyKey)
+        .then((chat) => live && setSaved({ key: historyKey, ...chat }))
+        .catch(() => undefined);
+    });
     return () => {
       live = false;
+      cancel();
     };
   }, [historyKey, rowCache]);
   // the older rows saved sealed for this chat (the page cache), as the same plain rows
@@ -65,18 +75,21 @@ export function useChatRows(
   useEffect(() => {
     if (!historyKey || !pages) return;
     let live = true;
-    pages.load(historyKey).then(
-      (copy) => {
-        const rows = (copy?.rows ?? []).map((r) => {
-          const item = earlierRow(r);
-          return { key: item.key, role: item.role, text: item.text };
-        });
-        if (live) setOlder({ key: historyKey, rows });
-      },
-      () => undefined,
-    );
+    const cancel = afterTransition(() => {
+      pages.load(historyKey).then(
+        (copy) => {
+          const rows = (copy?.rows ?? []).map((r) => {
+            const item = earlierRow(r);
+            return { key: item.key, role: item.role, text: item.text };
+          });
+          if (live) setOlder({ key: historyKey, rows });
+        },
+        () => undefined,
+      );
+    });
     return () => {
       live = false;
+      cancel();
     };
   }, [historyKey, pages]);
   const keep = useRef<Kept | null>(null);
@@ -85,13 +98,15 @@ export function useChatRows(
   flushLast.current = () => {
     const kept = keep.current;
     keep.current = null;
-    if (kept && rowCache) void rowCache.save(kept.key, kept.rows, kept.changes).catch(() => undefined);
+    if (kept && rowCache) void rowCache.save(kept.key, kept.rows, kept.changes, kept.working).catch(() => undefined);
   };
   // (no key keeps nothing: nothing is ever remembered under '')
   const key = historyKey ?? '';
   const memory = recentRows(key);
   const fromDisk = saved?.key === historyKey ? saved : null;
   const left = memory.length ? recentChanges(key) : (fromDisk?.changes ?? null);
+  const working = memory.length ? recentWorking(key) : (fromDisk?.working ?? false);
+  const turnKept = live ? running : working;
   const counted = useRef(false);
   if (!view) counted.current = false;
   else if (counts) counted.current = true;
@@ -111,11 +126,11 @@ export function useChatRows(
         b.type === 'run' ? { key: `run:${b.key}`, role: 'step', text: b.summary } : { key: b.row.key, role: b.row.role, text: b.row.text },
       );
     const chip = JSON.parse(changesKey) as SavedChanges | null;
-    rememberRows(historyKey, rows, chip);
-    keep.current = { key: historyKey, rows, changes: chip };
+    rememberRows(historyKey, rows, chip, turnKept);
+    keep.current = { key: historyKey, rows, changes: chip, working: turnKept };
     const timer = setTimeout(() => flushLast.current(), SAVE_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [historyKey, view, changesKey]);
+  }, [historyKey, view, changesKey, turnKept]);
   useEffect(() => () => flushLast.current(), []);
   const paint = memory.length ? memory : (fromDisk?.rows ?? []);
   const loaded = historyKey !== undefined && older?.key === historyKey ? older.rows : null;
@@ -126,7 +141,7 @@ export function useChatRows(
     if (historyKey && pages && !view && loaded?.length && paint.length && !joined) void pages.discard(historyKey).catch(() => undefined);
   }, [historyKey, pages, view, loaded, paint.length, joined]);
   const rows = useMemo(() => (joined ? [...joined.above, ...paint.slice(joined.from)] : paint), [joined, paint]);
-  return { rows, changes: counted.current ? (counts === undefined ? null : known) : left };
+  return { rows, changes: counted.current ? (counts === undefined ? null : known) : left, ...(working ? { working: true as const } : {}) };
 }
 
 /** A refusal that says the chat no longer exists on the computer. */

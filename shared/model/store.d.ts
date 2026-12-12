@@ -31,6 +31,8 @@ export interface StatusNoteItem {
   wake?: WakeNote;
   /** kind 'nudge': an open loop MoMo brought up (electron/app/momoNudges.cjs), with why */
   nudge?: NudgeNote;
+  /** kind 'routine': a routine's run that ended, behind the `momo.routineCards` flag (electron/momo/routineCardNote.cjs) */
+  routine?: RoutineNote;
   /** kind 'draft': a message MoMo wrote for the user to review (electron/momo/draftTools.cjs), shown as a card */
   draft?: DraftNote;
   /** kind 'draft': how far the user's Send got (shared/momoDraftSend.mjs), the receipt; read by the phone's rows */
@@ -57,6 +59,16 @@ export interface NudgeNote {
   saidAt: number;
   trigger: string;
   why: string;
+}
+
+/** A routine's run that ended: its name, whether it finished, the run's own chat (when it had one), and why it didn't finish. */
+export interface RoutineNote {
+  name: string;
+  completed: boolean;
+  /** The run's own chat, to open it; absent when the run never got one (its sources were all unready, or it failed to start). */
+  chatId?: string | null;
+  /** Why it didn't finish, when known: 'blocked' (its sources aren't connected) is the only reason Open Sources answers. */
+  reason?: string | null;
 }
 
 /**

@@ -11,10 +11,10 @@ function plainHttps(value) {
   }
 }
 
-/** A GitHub pull request's canonical link (`https://github.com/<owner>/<repo>/pull/<n>`, lowercased), else null. */
+/** A GitHub pull request's canonical link (`https://github.com/<owner>/<repo>/pull/<n>`, lowercased), else null. Plain names only: the link is written into prompts and the commands they ask for. */
 export function githubPullRequestUrl(value) {
   const url = plainHttps(value);
-  if (!url || url.hostname !== 'github.com' || !/^\/[^/]+\/[^/]+\/pull\/[1-9]\d*\/?$/.test(url.pathname)) return null;
+  if (!url || url.hostname !== 'github.com' || !/^\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*\/?$/.test(url.pathname)) return null;
   return `https://github.com${url.pathname.replace(/\/$/, '').toLowerCase()}`;
 }
 

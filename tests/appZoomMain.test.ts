@@ -49,7 +49,7 @@ test('Windows: the caption buttons start, and stay, as tall as the zoomed title 
 });
 
 test('a chat font size the old shortcuts left is the zoom from the first window on, and is saved as one', async () => {
-  const h = await loadMain({ platform: 'darwin', state: { prefs: { fontSize: 17, welcomeDone: true } } });
+  const h = await loadMain({ platform: 'darwin', state: { prefs: { fontSize: 17, welcomeDone: true, shareUsageData: false } } });
   await h.ready();
   const win = h.windows[0];
   win.webContents.emit('did-navigate');
@@ -58,7 +58,7 @@ test('a chat font size the old shortcuts left is the zoom from the first window 
 });
 
 test('a chat font size Settings offers stays as it is, at Actual Size', async () => {
-  const h = await loadMain({ platform: 'darwin', state: { prefs: { fontSize: 16, welcomeDone: true } } });
+  const h = await loadMain({ platform: 'darwin', state: { prefs: { fontSize: 16, welcomeDone: true, shareUsageData: false } } });
   await h.ready();
   assert.deepEqual(patched(h), []);
   h.windows[0].webContents.emit('did-navigate');
@@ -68,7 +68,7 @@ test('a chat font size Settings offers stays as it is, at Actual Size', async ()
 test('a failed move of the old font size leaves startup going', async () => {
   const h = await loadMain({
     platform: 'darwin',
-    state: { prefs: { fontSize: 11, welcomeDone: true } },
+    state: { prefs: { fontSize: 11, welcomeDone: true, shareUsageData: false } },
     before: (h) =>
       h.mod('platform/chats.cjs').patchPrefs.mock.mockImplementation(() => {
         throw new Error('disk full');

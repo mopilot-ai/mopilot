@@ -183,7 +183,10 @@ test('an answer the Host refuses is the refusal the Thread reads: answered elsew
   );
   const other = rig({ pending: [wire('r1', 'permission')], answerError: { code: 'timeout', message: 'The Host did not answer.' } });
   await other.runtime.request('chat.follow', { chatId: 'c1' });
-  await assert.rejects(other.runtime.request('card.answer', { chatId: 'c1', cardId: 'x', key: 'allow' }), /did not answer/);
+  await assert.rejects(
+    other.runtime.request('card.answer', { chatId: 'c1', cardId: other.cards.list()[0].id, key: 'allow' }),
+    /did not answer/,
+  );
 });
 
 test("the kit of a runtime's direct paths names its messages with random ids and takes the Host's lines", () => {

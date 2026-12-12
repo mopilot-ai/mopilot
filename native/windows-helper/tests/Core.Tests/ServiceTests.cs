@@ -395,7 +395,11 @@ public class ServiceTests
 
         Acquire();
         Assert.Equal("ax", (string)Ok("text.insert", J.Obj(("text", "hi")))["route"]!);
-        desktop.InsertResult = false;
+        desktop.InsertResult = TextInsert.CaretUnplaced;
+        var unplaced = Ok("text.insert", J.Obj(("text", "hi")));
+        Assert.True((bool)unplaced["ok"]!);
+        Assert.False((bool)unplaced["caret"]!);
+        desktop.InsertResult = TextInsert.Rejected;
         Assert.Equal("rejected", (string)Ok("text.insert", J.Obj(("text", "hi")))["reason"]!);
         desktop.FocusedValue = desktop.FocusedValue with { Settable = false };
         Assert.Equal("not_settable", (string)Ok("text.insert", J.Obj(("text", "hi")))["reason"]!);
@@ -495,6 +499,9 @@ public class ServiceTests
         Assert.Equal("notepad.exe", (string)Ok("apps.open", J.Obj(("bundleId", "notepad.exe")))["bundleId"]!);
         Assert.Contains("password manager", Err("apps.open", J.Obj(("bundleId", "keepass.exe"))).Message);
         Assert.Contains("not approved", Err("apps.open", J.Obj(("bundleId", "notepad.exe"), ("bundleIds", J.Arr(["x.exe"])))).Message);
+        Assert.Contains("password manager", Err("apps.open", J.Obj(("bundleId", "winpass"))).Message);
+        Assert.Contains("MoPilot", Err("apps.open", J.Obj(("bundleId", "winself"))).Message);
+        Assert.DoesNotContain(desktop.Calls, c => c is "open winpass" or "open winself");
         Assert.Equal("invalid_params", Err("apps.open").Reason);
     }
 

@@ -49,6 +49,17 @@ export function nudgeOf(item: unknown): Nudge | null {
   return { loopId, title, quote: text(n.quote), why: text(n.why ?? n.trigger) };
 }
 
+/** A routine's run that ended (`{ role: 'note', routine: {...} }`, #6243 P3): its name, and whether it finished. */
+export type Routine = { name: string; completed: boolean };
+
+/** The routine result on a chat row (`{ role: 'note', routine: {...} }`), or null for any other row. */
+export function routineOf(item: unknown): Routine | null {
+  const r = record(record(item)?.routine);
+  const name = text(r?.name);
+  if (!r || !name) return null;
+  return { name, completed: r.completed !== false };
+}
+
 /** The draft MoMo wrote on a chat row (`{ role: 'note', draft: {...} }`), checked as the Mac checks it, or null for any other row. */
 export function draftOfRow(item: unknown): Draft | null {
   const r = record(item);

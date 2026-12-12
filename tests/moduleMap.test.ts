@@ -114,9 +114,12 @@ test('--check names the source files without a header comment and fails', (t) =>
 });
 
 test('the script runs from the command line', () => {
-  const run = spawnSync(process.execPath, ['scripts/module-map.mjs', '--check'], { encoding: 'utf8' });
+  // The printed map passed spawnSync's 1 MiB default buffer (#6355); allow far more so growth never kills the child.
+  const options = { encoding: 'utf8' as const, maxBuffer: 64 * 1024 * 1024 };
+  const run = spawnSync(process.execPath, ['scripts/module-map.mjs', '--check'], options);
   assert.equal(run.status, 0, run.stderr);
-  const printed = spawnSync(process.execPath, ['scripts/module-map.mjs', '--stdout'], { encoding: 'utf8' });
+  const printed = spawnSync(process.execPath, ['scripts/module-map.mjs', '--stdout'], options);
+  assert.equal(printed.error, undefined);
   assert.equal(printed.status, 0);
   assert.equal(printed.stdout, generate());
 });

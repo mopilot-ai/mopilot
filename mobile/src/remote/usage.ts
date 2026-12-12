@@ -13,6 +13,22 @@ export type UsageWindow = {
 export type UsageAccount = { harness: string; account: string; label: string; active: boolean; state: string; windows: UsageWindow[] };
 const STATES = ['available', 'unavailable', 'unsupported', 'signin'];
 
+export function parseWindow(item: unknown): UsageWindow {
+  const w = rec(item);
+  const used = num(w?.usedPercent);
+  const at = num(w?.at);
+  if (!w || !str(w.label) || used === null || used > 100 || at === null || typeof w.stale !== 'boolean') return bad('a usage window');
+  if (w.resetsAt !== null && num(w.resetsAt) === null) return bad('a usage reset');
+  return {
+    label: w.label as string,
+    usedPercent: used,
+    resetsAt: w.resetsAt as number | null,
+    resetsText: str(w.resetsText),
+    at,
+    stale: w.stale,
+  };
+}
+
 export function parseUsage(raw: unknown): UsageAccount[] {
   const r = rec(raw);
   if (r?.scope !== 'local' || !Array.isArray(r.accounts)) return bad('usage');
@@ -20,21 +36,7 @@ export function parseUsage(raw: unknown): UsageAccount[] {
     const a = rec(item);
     if (!a || !str(a.harness) || !str(a.account) || !str(a.label) || !STATES.includes(String(a.state)) || !Array.isArray(a.windows))
       return bad('an account’s usage');
-    const windows = a.windows.map((item) => {
-      const w = rec(item);
-      const used = num(w?.usedPercent);
-      const at = num(w?.at);
-      if (!w || !str(w.label) || used === null || used > 100 || at === null || typeof w.stale !== 'boolean') return bad('a usage window');
-      if (w.resetsAt !== null && num(w.resetsAt) === null) return bad('a usage reset');
-      return {
-        label: w.label as string,
-        usedPercent: used,
-        resetsAt: w.resetsAt as number | null,
-        resetsText: str(w.resetsText),
-        at,
-        stale: w.stale,
-      };
-    });
+    const windows = a.windows.map(parseWindow);
     if (a.state === 'available' && !windows.length) return bad('usage windows');
     return {
       harness: a.harness as string,

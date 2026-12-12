@@ -1,12 +1,13 @@
 // Mobile Remote end to end, scenario 11 (continued): the messages waiting on the phone are kept on the device. They survive the app being closed, a message that was on its way waits for the person, one older than a week is cancelled, and another account's leftovers are never read back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startRelay, startMac, startPhone, until, savedOutbox, vaultOf, type Relay } from './support/mobileStack.ts';
+import { startRelay, startMac, startPhone, until, savedOutbox, vaultOf, memoryStorage, type Relay } from './support/mobileStack.ts';
 import { fakeSafe } from './support/remoteKit.ts';
+const keptModulePath = '../mobile/src/keptFiles.ts';
 
-async function connected(relay: Relay, macOpts: Parameters<typeof startMac>[1] = {}) {
+async function connected(relay: Relay, macOpts: Parameters<typeof startMac>[1] = {}, storage?: ReturnType<typeof memoryStorage>) {
   const mac = await startMac(relay, macOpts);
-  const phone = await startPhone(relay);
+  const phone = await startPhone(relay, { storage });
   await phone.pair(await mac.qr());
   await until(() => phone.snap().pairs.length === 1 && phone.snap().safetyNumber === null, 'the pair to commit');
   const pairId = phone.snap().pairs[0].pairId;
@@ -27,6 +28,42 @@ async function relaunch(relay: Relay, phone: any) {
 /** Waits until what the phone saved matches: the app wrote it before it was killed. */
 const saved = (phone: any, what: string, ok: (items: any[]) => boolean) =>
   until(async () => ok((await savedOutbox(phone.storage))?.items ?? []), `the saved messages: ${what}`);
+
+test('the phone refuses the attachment before touching the computer if its in-flight mark cannot be saved', async (t) => {
+  const { provideKeptFiles } = await import(keptModulePath);
+  const relay = await startRelay();
+  const memory = memoryStorage();
+  let failing = false;
+  const transaction: typeof memory.transaction = (fn) =>
+    memory.transaction((row) =>
+      fn({
+        ...row,
+        write: async (value) => {
+          if (failing) throw new Error('disk is full');
+          await row.write(value);
+        },
+      }),
+    );
+  const { mac, phone } = await connected(relay, {}, { ...memory, transaction });
+  provideKeptFiles({
+    keep: async () => true,
+    prune: async () => {},
+    deliver: () => assert.fail('an undurable attachment send must not reach the computer'),
+  } as never);
+  t.after(() => provideKeptFiles(null));
+  t.after(
+    phone.runtime.subscribe(() => {
+      // The preceding capability request is allowed to save its transport counter.
+      if (phone.snap().outbox[0]?.status === 'sending') failing = true;
+    }),
+  );
+  phone.runtime.send('c1', 'keep my file', ['attachment-id']);
+  await until(() => phone.snap().outbox[0]?.status === 'failed', 'the phone to refuse without a durable mark');
+  const [item] = phone.snap().outbox;
+  assert.match(item.error ?? '', /Could not save this send on the phone/);
+  assert.deepEqual(item.attachments, ['attachment-id']);
+  assert.deepEqual(reached(mac), []);
+});
 
 test('messages typed while the Mac was away survive the app being closed and are delivered once when the Mac is back', async () => {
   const relay = await startRelay();

@@ -202,17 +202,19 @@ export function wslStopScript({ name, dataDir, systemdUnit, remove = false }) {
 }
 
 /**
- * The shell that registers a WSL Host's task from its file (a Windows path) and starts it, after stopping an earlier install's Host, and
- * says when Windows did not start it.
+ * The shell that registers a WSL Host's task from its file (a Windows path), then stops an earlier install's Host and starts the task, and
+ * says when Windows did not start it. The task is registered before anything is stopped: a task Windows refuses leaves the service that
+ * starts the Host now (a systemd unit, an earlier task) as it was, never a machine nothing starts the Host on after WSL restarts.
  * @param {{ name: string, dataDir: string, taskFile: string, systemdUnit: string }} o
  */
 export function wslStartScript({ name, dataDir, taskFile, systemdUnit }) {
   // each step must work before the next runs
   return [
     'set -e',
-    wslStopScript({ name, dataDir, systemdUnit }),
     windowsExe('schtasks.exe'),
     `"$exe" /Create /F /TN ${shWord('The task name', name)} /XML ${shWord('The task file', taskFile)} >/dev/null`,
+    wslStopScript({ name, dataDir, systemdUnit }),
+    windowsExe('schtasks.exe'),
     `"$exe" /Run /TN ${shWord('The task name', name)} >/dev/null`,
     windowsExe('WindowsPowerShell\\v1.0\\powershell.exe', 'powershell.exe'),
     `"$exe" -NoProfile -NonInteractive -Command ${shWord('The check', startedCheckScript(name))}`,

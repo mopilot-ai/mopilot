@@ -26,16 +26,16 @@ const D = (name: string) => colour(dark, name);
 
 test("dark tokens are the app's own dark palette (src/styles/tokens.css)", () => {
   const ours: Record<string, string> = {
-    '--bg': '#171a21', // the app's main surface: the page
-    '--card': '#22252c', // the app's raised surface: the composer card
-    '--soft': '#22252c',
-    '--fg': '#eef1f6', // the app's text
-    '--muted': '#a8adb7', // panel.css's own dark muted grey
-    '--bubble': '#22252c', // the app's user bubble
-    '--hover': '#35383f', // the app's third surface: a step above the menus and the card, so a hover shows on them
-    '--info-bg': '#22252c',
-    '--code-bg': '#22252c', // the app's code block
-    '--menu-bg': '#22252c', // the app's menu
+    '--bg': '#151515', // the app's main surface: the page
+    '--card': '#202020', // the app's raised surface: the composer card
+    '--soft': '#202020',
+    '--fg': '#f0efec', // the app's text
+    '--muted': '#a0a0a0', // panel.css's own dark muted grey
+    '--bubble': '#202020', // the app's user bubble
+    '--hover': '#343433', // the app's third surface: a step above the menus and the card, so a hover shows on them
+    '--info-bg': '#202020',
+    '--code-bg': '#202020', // the app's code block
+    '--menu-bg': '#202020', // the app's menu
     '--danger-bg': '#361f1e', // the app's red at 16% over the page
     '--danger-fg': '#f06a62', // the app's red text
     '--error': '#f06a62',
@@ -43,7 +43,7 @@ test("dark tokens are the app's own dark palette (src/styles/tokens.css)", () =>
     '--code-ic-fg': 'currentcolor',
     '--line': 'rgb(255 255 255 / 0.1)', // the app's hairline
     '--line-strong': 'rgb(255 255 255 / 0.2)', // the app's strong hairline
-    '--accent': '#3b6ff5', // the app's blue accent, also in dark
+    '--accent': '#c6613f', // the app's clay accent, also in dark
   };
   for (const [name, value] of Object.entries(ours)) assert.equal(resolveToken(dark, name), value, name);
   assert.deepEqual(parseColor(dark.get('--code-ic-bg')!), [255, 255, 255, 0.06]);
@@ -54,10 +54,10 @@ test("dark tokens are the app's own dark palette (src/styles/tokens.css)", () =>
 
 test("light values are the app's own light palette, with the panel's own greys", () => {
   const kept: Record<string, string> = {
-    '--bg': '#fbfcfe',
-    '--fg': '#181e2a',
-    '--soft': '#f0f1f3',
-    '--accent': '#3b6ff5',
+    '--bg': '#fcfcfb',
+    '--fg': '#0b0b0b',
+    '--soft': '#f0f0ef',
+    '--accent': '#c6613f',
     '--card': '#fff',
     '--bubble': 'var(--soft)',
     '--hover': 'var(--soft)',
@@ -194,7 +194,7 @@ test('the popup and options pages (panel.css alone) keep their text and marks re
 test('the cascade resolves as the browser does: the side panel redefines what panel.css set for dark', () => {
   // panel.css's dark #202124 page is not the side panel's: sidepanel.css (loaded after it) sets the page again in its dark block
   assert.equal(resolveToken(darkPopup, '--bg'), '#202124');
-  assert.equal(resolveToken(dark, '--bg'), '#171a21');
+  assert.equal(resolveToken(dark, '--bg'), '#151515');
   assert.throws(() => resolveToken(dark, '--nope'), /does not resolve/);
 });
 

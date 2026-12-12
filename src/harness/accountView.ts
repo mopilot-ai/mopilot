@@ -5,7 +5,7 @@
 import { mostLeft } from '../../shared/switch.mjs';
 import { formatCredits } from '../lib/credits';
 import { accountLimitText } from './accountMenuUsage';
-import { limitedWindow, tightestWindow, windowSuffix } from './usageWindows';
+import { figureMeter, limitedWindow, resetDate, tightestWindow, windowSuffix, type FigureMeter } from './usageWindows';
 import { COPY } from './copy';
 import { shortPlan } from './signInCopy';
 import { accountName, MOPILOT_PLAN, type Account, type HarnessAccounts } from './accounts';
@@ -37,6 +37,8 @@ export interface AccountRowView {
   short: string | null;
   /** usage meters; none for a lapsed login or one billed per use */
   windows: readonly UsageWindow[];
+  /** the meter under a menu row for the window its `short` figure is about, with that window's reset date; null without a figure */
+  meter: FigureMeter | null;
   active: boolean;
   /** what the row's main button does: use it for new chats, sign it in again, or confirm which account it is */
   action: 'use' | 'relogin' | 'verify' | null;
@@ -138,16 +140,23 @@ function rowView(a: Account, active: boolean, phase: HarnessPhase, meta: Account
               ? 'billed'
               : 'signed-in';
   const status = state === 'checking' ? { text: 'Checking…', tone: 'muted' as const } : accountLimitText(a);
+  const tight = tightestWindow(a.usage.windows);
   const short =
     state === 'signed-in'
       ? a.left == null
         ? null
-        : `${a.left}% left${windowSuffix(tightestWindow(a.usage.windows))}`
+        : `${a.left}% left${windowSuffix(tight)}`
       : state === 'limited'
         ? `Limit reached${windowSuffix(limitedWindow(a.usage.windows))}`
         : state === 'checking' || (state === 'billed' && credits)
           ? status.text
           : null;
+  const meter =
+    state === 'signed-in' && a.left != null
+      ? { left: a.left, reset: tight ? resetDate(tight) : null }
+      : state === 'limited'
+        ? figureMeter(limitedWindow(a.usage.windows), a.limited!.resetsAt)
+        : null;
   const m = meta[a.id] ?? {};
   return {
     key: `${a.harness}:${a.id}`,
@@ -159,6 +168,7 @@ function rowView(a: Account, active: boolean, phase: HarnessPhase, meta: Account
     short,
     // a key's usage is empty already (accounts.ts); a Console login that reads /usage keeps its own windows
     windows: a.status === 'ok' && !credits ? a.usage.windows : [],
+    meter,
     active,
     action: a.status !== 'ok' ? 'relogin' : a.unverified || a.addedAs ? 'verify' : active ? null : 'use',
     // an unverified login's email may be another account's, so it is not called the CLI's login by that email

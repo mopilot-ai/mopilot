@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "electron/session/switch.cjs": {
-      "maxLines": 512,
-      "reason": "Coordinates harness switches and returning Host chats. Continue settlement is delegated while the runner owns the shared inbox and transition state. Automatic quota-switch ownership checks remain beside the history, native startup and handoff waits before committing the new segment. A restart from an earlier turn (switchRestart.cjs) is one more route in settle: two lines."
+      "maxLines": 505,
+      "reason": "Coordinates harness switches and returning Host chats. Continue settlement is delegated while the runner owns the shared inbox and transition state. Automatic quota-switch ownership checks remain beside the history, native startup and handoff waits before committing the new segment. A restart from an earlier turn (switchRestart.cjs) is one more route in settle: two lines. Refusing a switch that would widen the chat's access (chat.switchKeepsAccess, #6336 A1) reads the same `carried()` result settle() already builds and returns through the same settle() shape, so it stays beside the other pre-commit checks rather than a separate file."
     }
   }
 }

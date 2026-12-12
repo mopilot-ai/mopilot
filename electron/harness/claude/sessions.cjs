@@ -1,5 +1,6 @@
 // The live Claude Code CLI processes, one per chat key: starting, feeding, steering and ending them, and the permission and elicitation cards they raise.
 const { clock } = require('../../platform/ports/clock.cjs');
+const { sessionEnvFor } = require('../../platform/worktreeAgentEnv.cjs');
 const crypto = require('node:crypto');
 const { createSessionLifetime } = require('./sessionLifetime.cjs');
 const { addDirectories } = require('./directoryGrants.cjs');
@@ -130,7 +131,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     const options = buildSessionOptions(opts, {
       bin,
       nativeChrome: s.nativeChrome,
-      env: auth.sessionEnv(s.account, s),
+      env: sessionEnvFor(auth.sessionEnv(s.account, s), opts.cwd),
       stderr: (d) => s.stderr.push(d),
       spawn: state.spawn ? (o) => state.spawn(o, (d) => s.stderr.push(d), key) : undefined,
       onSpawned: (pid) => lifetime.watch(s, pid),
@@ -218,10 +219,10 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
           mcpVerbs.onMessage(s, msg, { ignored: noteIgnored, changed: () => state.emit({ key, kind: 'mcpChanged' }) });
           state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription', plan: s.plan, account: s.account });
         }
-        // a process replaced by send() is followed by its successor; its end isn't the chat's
         if (lifetime.speaks(s)) state.emit({ key, kind: 'closed' });
       } catch (e) {
-        if (lifetime.speaks(s)) state.emit({ key, kind: 'error', error: String(e?.message || e), stderr: s.stderr.text });
+        if (lifetime.speaks(s))
+          state.emit(s.retired ? { key, kind: 'closed' } : { key, kind: 'error', error: String(e?.message || e), stderr: s.stderr.text });
       } finally {
         // what the process still ran in the background ended with it
         if (settleAll(s.tasks) && lifetime.speaks(s)) state.emit({ key, kind: 'tasks', tasks: taskList(s.tasks) });
@@ -258,7 +259,6 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     })().catch(ignoring("clean up after a Claude Code session's process ended"));
     return s;
   }
-
   function requestPermission(s, toolName, toolInput, o) {
     // the SDK may give up on a request before it reaches us (an interrupt): no card for it
     if (o?.signal?.aborted) return Promise.resolve({ behavior: 'deny', message: 'Cancelled' });
@@ -461,16 +461,16 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
 
   /**
    * Edit-and-resend (D-68): rewind the files to before `uuid` (dryRun lists them first), then end the
-   * process so the next message resumes the conversation just before it.
+   * process so the next message resumes the conversation just before it; `keepFiles` leaves the files as they are.
    */
-  async function rewind(key, opts, uuid, dryRun) {
+  async function rewind(key, opts, uuid, dryRun, keepFiles = false) {
     const s = state.sessions.get(key) ?? (await startSession(key, { ...opts, resume: true }));
     // the conversation must be able to go back too, or only the files would
     const before = s.sessionId ? (await checkpoints(s.sessionId))[uuid] : null;
     // a busy turn, checked after the read: one may start meanwhile, or another process take the key
     if (state.sessions.get(key) !== s || s.busy) throw new Error('Wait for this turn to finish');
     if (!before) return { canRewind: false, error: 'This message has nothing before it to go back to' };
-    const r = await s.q.rewindFiles(uuid, { dryRun });
+    const r = keepFiles && !dryRun ? { canRewind: true } : await s.q.rewindFiles(uuid, { dryRun });
     if (dryRun || !r?.canRewind) return r;
     state.resumeAt.set(key, before);
     s.replaced = true;

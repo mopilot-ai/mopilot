@@ -29,12 +29,11 @@ function claudeTurnSettings(adapter, chatId, opts) {
   const requested = opts.model ?? adapter.pinnedModel(chatId) ?? selectionModel;
   const recommended = claudeDefaultModel(probe?.models ?? []);
   const picked = (probe?.models ?? []).find((m) => m.value === (requested ?? recommended));
+  const autoOpts = picked ? { autoMode: !!picked.supportsAutoMode } : undefined;
   const permission = opts.plan
     ? 'plan'
-    : claudePermissionFor(
-        opts.permission ?? saved.permission ?? prefs.permission ?? 'default',
-        picked ? { autoMode: !!picked.supportsAutoMode } : undefined,
-      );
+    : claudePermissionFor(opts.permission ?? saved.permission ?? prefs.permission ?? 'default', autoOpts);
+  const rawBase = saved.permission === 'plan' ? (saved.planBasePermission ?? 'default') : (saved.permission ?? prefs.permission);
   const blocked = adapter.fastBlocked ?? probe?.fastBlocked ?? null;
   return {
     account,
@@ -44,7 +43,7 @@ function claudeTurnSettings(adapter, chatId, opts) {
     selectionModel: requested,
     effort: sel.effort ?? null,
     permission,
-    basePermission: saved.permission === 'plan' ? (saved.planBasePermission ?? 'default') : (saved.permission ?? prefs.permission),
+    basePermission: rawBase ? claudePermissionFor(rawBase, autoOpts) : rawBase,
     fast: !!sel.fast && !blocked,
     picked: requested ?? (picked ? picked.value : null),
     ...((opts.additionalDirectories ?? saved.additionalDirectories)

@@ -66,7 +66,7 @@ function forgetMomoSent(chatId, session = null) {
  * in a stable order) as a block while MoMo is allowed and its memory can be decrypted; any other chat gets none.
  * @param {{ store: { summary(o?: { budgetTokens?: number, query?: string }): { persona: string, aboutYou: string, facts: string[] }, available(): boolean },
  *           allowed: () => boolean, isMomoChat: (chatId: string) => boolean, budgetTokens?: number, name?: () => string,
- *           history?: (chatId: string, query: string) => string[], nudges?: (chatId: string) => string[],
+ *           history?: (chatId: string, query: string) => string[], nudges?: (chatId: string) => string[], routines?: (chatId: string) => string[],
  *           channel?: (chatId: string) => { name: string, instructions: string } | null,
  *           ownerRules?: (chatId: string) => { text: string, kind?: string }[],
  *           abilities?: () => { sources: string[], readsMail: boolean } }} o
@@ -75,10 +75,23 @@ function forgetMomoSent(chatId, session = null) {
  *   channel: the channel a chat is the journal of, with its instructions (A2: one chat's own, never another's; the memory is the same for every chat)
  *   ownerRules: the owner's standing rules (a Host's learning service), set apart from the quoted data; a Mac app gives none
  *   nudges: the reminders MoMo showed in this chat lately (its nudge notes), so the turn knows what the user may be answering
+ *   routines: its routines' recent results in this chat (its routine notes, #6243), so the model can still answer about one
  *   abilities: what MoMo can reach now (connected sources and accounts, whether one reads mail), so it offers only that (#5803)
  * @returns {MomoContextProvider}
  */
-function memoryContextProvider({ store, allowed, isMomoChat, budgetTokens, name, history, nudges, channel, ownerRules, abilities }) {
+function memoryContextProvider({
+  store,
+  allowed,
+  isMomoChat,
+  budgetTokens,
+  name,
+  history,
+  nudges,
+  routines,
+  channel,
+  ownerRules,
+  abilities,
+}) {
   return (chatId, { query }) => {
     if (allowed() !== true || isMomoChat(chatId) !== true || !store.available()) return null;
     const summary = store.summary({ budgetTokens, query });
@@ -98,6 +111,13 @@ function memoryContextProvider({ store, allowed, isMomoChat, budgetTokens, name,
       shown = nudges?.(chatId) ?? [];
     } catch (error) {
       noteIgnored('read the nudges MoMo showed for a turn', error);
+    }
+    /** @type {string[]} */
+    let runs = [];
+    try {
+      runs = routines?.(chatId) ?? [];
+    } catch (error) {
+      noteIgnored("read a routine's recent results for a turn", error);
     }
     /** @type {{ name: string, instructions: string } | null} */
     let own = null;
@@ -129,6 +149,7 @@ function memoryContextProvider({ store, allowed, isMomoChat, budgetTokens, name,
       facts: [...summary.facts].sort(),
       history: past,
       nudges: shown,
+      routines: runs,
       channel: own,
       ownerRules: rules,
       abilities: reach,

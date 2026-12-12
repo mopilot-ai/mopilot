@@ -21,7 +21,7 @@ import { terminalLabelOf } from '../harness/terminalLabels';
 import { segmentAliases } from '../../shared/segmentAlias.mjs';
 import { userAgents } from '../../shared/terminalAgents.mjs';
 import { get, set, setPrefs, toast, toastFailure, patchTurn } from './core';
-import { openMachines, openSettings } from './settingsLink';
+import { openMachines, openMomoSources, openSettings } from './settingsLink';
 import { isMomoChat } from '../lib/momoChats';
 import { dispatchComposerCommand } from '../lib/shortcutFocus';
 import { modelLabel } from '../lib/format';
@@ -316,7 +316,7 @@ interface LimitWayForward {
 }
 
 /** A Settings page, opened from a note (loaded on use: the panes module reads the store). */
-export { openSettings, openMachines };
+export { openSettings, openMachines, openMomoSources };
 
 /** Whether another first-tier harness can take over this chat automatically (main's LimitContinuation policy). */
 function hasOtherFirstTier(current: HarnessKind, s: AppState): boolean {

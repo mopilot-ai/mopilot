@@ -23,17 +23,18 @@ const BARE_FILE = /^[\p{L}\p{N}_@][\p{L}\p{M}\p{N}_.@+-]*\.[A-Za-z0-9]{1,12}$/u;
 
 /**
  * The path (and line) inline code may name, or null for code that can't be one: a URL, a flag, shell syntax, prose
- * with spaces outside a rooted path. Whether anything is there is main's answer (useMessagePath).
+ * with spaces outside a rooted path (`spaces`: a file the user mentioned, whose name may hold them). Whether anything is
+ * there is main's answer (useMessagePath).
  */
-export function pathCandidate(text: string): ({ path: string } & LineSpan) | null {
+export function pathCandidate(text: string, spaces = false): ({ path: string } & LineSpan) | null {
   if (!text || text.length > 1024 || /[\n\r\t*?"<>|$`]/.test(text) || /^[a-z][\w+.-]*:\/\//i.test(text) || text.startsWith('-'))
     return null;
   const at = LOCATION.exec(text);
   const path = at ? text.slice(0, at.index) : text;
   const span: LineSpan = at ? lineSpan(at[1] ?? at[3], at[2] ?? at[4]) : { line: undefined };
   const rooted = ROOTED.test(path);
-  if (!path || (/\s/.test(path) && !rooted)) return null;
-  return rooted || /[\\/]/.test(path) || BARE_FILE.test(path) ? { path, ...span } : null;
+  if (!path || (!spaces && /\s/.test(path) && !rooted)) return null;
+  return spaces || rooted || /[\\/]/.test(path) || BARE_FILE.test(path) ? { path, ...span } : null;
 }
 
 type Entry = { at: number; value: MessagePath | null | undefined; pending: boolean; seq: number };

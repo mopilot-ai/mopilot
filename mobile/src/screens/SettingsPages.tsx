@@ -14,6 +14,7 @@ import { Button, Card, ErrorLine, useStyles } from '../components/ui';
 import { DeleteAccount } from '../components/DeleteAccount';
 import { APPEARANCES, APPEARANCE_WORD, type Appearance, type AppearanceControl } from '../appearance';
 import { NotificationsCard } from '../push/NotificationsCard';
+import { BadgeSetting } from '../components/BadgeSetting';
 import { NotificationSettings } from '../push/NotificationSettings';
 import { MacNotificationSettings } from '../push/MacNotificationSettings';
 import type { PushController, PushUi } from '../push/controller';
@@ -141,6 +142,7 @@ export function NotificationsPage({
           <Button title={pushUi.busy ? 'Asking…' : 'Turn on notifications'} disabled={pushUi.busy} onPress={() => void push.accept()} />
         </Card>
       ) : null}
+      <BadgeSetting />
       {/* when, which kinds and quiet hours live on the Mac, which decides when to push */}
       {state.phase === 'online' && <MacNotificationSettings key={`${state.generation}:${state.selectedPair}`} runtime={runtime} />}
     </SheetFrame>
@@ -261,7 +263,8 @@ export function AboutPage({
           <PhoneUiChoice control={phoneUi} />
         </>
       )}
-      <AboutPerf />
+      {/* the Phone UI control exists on development builds only (platform/phoneUi.ts), so it says which build this is */}
+      <AboutPerf developer={phoneUi !== undefined} />
       {devEndpoints && <GroupLabel>Development build</GroupLabel>}
       {devEndpoints && <AboutTrace />}
     </SheetFrame>

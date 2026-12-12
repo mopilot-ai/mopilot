@@ -8,6 +8,10 @@ final class NotificationService: UNNotificationServiceExtension {
   private var best: UNMutableNotificationContent?
 
   override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+    #if MOPILOT_WIDGETS
+      // a build with the widgets records what this push says about its chat, whatever becomes of the alert below
+      WidgetPush.take(request.content.userInfo)
+    #endif
     handler = contentHandler
     best = request.content.mutableCopy() as? UNMutableNotificationContent
     // The title is already the fixed text; only a successful open replaces it, every failure leaves it as it is.

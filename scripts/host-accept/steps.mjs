@@ -98,18 +98,18 @@ export async function hostUp(ctx, notPid = '', ms = 60_000) {
 /**
  * Put the repo's fake ACP agent on the machine and tell the Host about it (harnesses.json); the Host reads that file at its next start.
  * @param {any} ctx needs `m`, `deps.agentFiles` and `state.dataDir`, `state.nodePath`
+ * @param {{ second?: boolean }} [o] `second`: the same agent again as `fake-two`, so a chat has another agent to move to
  */
-export async function provideFakeAgent(ctx) {
+export async function provideFakeAgent(ctx, { second = false } = {}) {
   const dir = `${ctx.state.dataDir}/accept-agent`;
   for (const f of ctx.deps.agentFiles()) await ctx.m.run(`mkdir -p "$(dirname "${dir}/${f.rel}")" && cat > "${dir}/${f.rel}"`, f.data);
-  const harnesses = {
-    fake: {
-      label: 'Fake',
-      bin: ctx.state.nodePath,
-      args: [`${dir}/tests/fixtures/fake-acp-agent.mjs`],
-      env: { FAKE_ACP_STATE: `${dir}/state`, FAKE_STAY: '1' },
-    },
-  };
+  const agent = (/** @type {string} */ label, /** @type {string} */ state) => ({
+    label,
+    bin: ctx.state.nodePath,
+    args: [`${dir}/tests/fixtures/fake-acp-agent.mjs`],
+    env: { FAKE_ACP_STATE: `${dir}/${state}`, FAKE_STAY: '1' },
+  });
+  const harnesses = { fake: agent('Fake', 'state'), ...(second && { 'fake-two': agent('Fake Two', 'state-two') }) };
   await ctx.m.run(`cat > "${ctx.state.dataDir}/harnesses.json"`, Buffer.from(JSON.stringify(harnesses)));
 }
 
@@ -460,7 +460,7 @@ export const STEPS = [
 ];
 
 /** The script that takes the run's agent out of harnesses.json and keeps every other entry (a file left empty goes). */
-const DROP_FAKE = `const fs=require("fs"),f=process.argv[1];let h;try{h=JSON.parse(fs.readFileSync(f,"utf8"))}catch{process.exit(0)}delete h.fake;Object.keys(h).length?fs.writeFileSync(f,JSON.stringify(h,null,2)):fs.rmSync(f)`;
+const DROP_FAKE = `const fs=require("fs"),f=process.argv[1];let h;try{h=JSON.parse(fs.readFileSync(f,"utf8"))}catch{process.exit(0)}delete h.fake;delete h["fake-two"];Object.keys(h).length?fs.writeFileSync(f,JSON.stringify(h,null,2)):fs.rmSync(f)`;
 
 /**
  * The fake ACP agent a run put on the machine goes, also when the Host is kept (--keep): its files and its entry in harnesses.json

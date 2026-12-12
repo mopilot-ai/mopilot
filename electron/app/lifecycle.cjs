@@ -1,4 +1,6 @@
 // The app's lifecycle: setup before 'ready' (profile, cookies, crash reports, one instance), protocol and permissions, quitting.
+const fs = require('node:fs');
+const path = require('node:path');
 const { createAssetHandler } = require('../platform/assetProtocol.cjs');
 const { APP_NAME, STORAGE_NAME, userDataDir, migrateUserData, lastEntry, record, readRegistry } = require('../migrations/migrate.cjs');
 /** How many times a failing cookie re-encryption is tried, one per start. */
@@ -13,6 +15,8 @@ const { ownsAppWindow } = require('../platform/windowRecovery.cjs');
 const { shareableChatsIn } = require('../../shared/momoChat.mjs');
 const { updateChannel } = require('../updates/channel.cjs');
 const { installId, reportsToService } = require('../platform/install.cjs');
+const { initialShareChoice } = require('../support/usageConsent.cjs');
+const { patchPrefs } = require('../platform/chats.cjs');
 const { InstallPing } = require('../support/installPing.cjs');
 const { holdQuit, cleanupHold, quitDeadline } = require('../platform/exitGate.cjs');
 const { installerQuitHold } = require('./installerQuit.cjs');
@@ -125,14 +129,21 @@ function createLifecycle({
     }
   }
 
-  /** Usage data (on unless turned off): crash reporting has to start before 'ready' to catch early crashes. */
+  /** Usage data (off for a new install, kept as it was for an existing one): crash reporting has to start before 'ready' to catch early crashes. */
   /** @type {InstanceType<typeof Telemetry>} assigned while main.cjs loads */
   let telemetry;
   /** @type {InstanceType<typeof InstallPing>} assigned with telemetry; startup starts it once sign-in is loaded */
   let installPing;
   function startTelemetry() {
-    const p = readState().prefs || {};
     const ud = app.getPath('userData');
+    let p = readState().prefs || {};
+    // a new install starts with sharing off and an existing one keeps its on; saved now so every reader sees one choice
+    const seen = {
+      installId: fs.existsSync(path.join(ud, 'install-id')),
+      threads: fs.existsSync(path.join(ud, 'threads')),
+    };
+    const first = initialShareChoice(readState(), seen);
+    if (first !== null) p = patchPrefs(path.join(ud, 'ui-state.json'), { shareUsageData: first }, []) ?? { ...p, shareUsageData: first };
     const channel = () => updateChannel(readState().prefs?.updateChannel, !!live.mopilot?.status().user?.internal);
     const accessToken = () => live.mopilot?.accessToken() ?? Promise.resolve(null);
     const reports = reportsToService(app.isPackaged);

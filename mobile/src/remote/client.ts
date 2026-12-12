@@ -65,6 +65,8 @@ export type Capabilities = {
   /** The Mac pages older rows from rows it holds, a slice per page: only such a Mac is asked to fill a chat's older rows in the background (#5379). */
   olderRowsHeld?: boolean;
   sideChats?: boolean;
+  /** The Mac lists a chat's running sub-agents and commands (chat.tasks); only then is the strip above the composer asked for. */
+  runningTasks?: boolean;
   /** The Mac's app version, and the oldest phone it said it works with (shared/compat.mjs). */
   app?: string;
   floors?: Floors;
@@ -115,6 +117,9 @@ export function ownedRequest(runtime: MobileRuntime, at: { selectedPair: string 
   };
   return Object.assign(owned, { pair: at.selectedPair, generation: at.generation });
 }
+/** A request bound to the computer connected now, for one piece of background work (a queued upload) that ends with that connection. A screen uses useOwnedRequest. */
+export const requestForOneJob = (runtime: MobileRuntime) => ownedRequest(runtime);
+
 /** A request bound to one computer and connection; `pair` names the computer and `generation` the connection (absent on a request made outside `ownedRequest`). */
 export type Owned = ((method: string, params?: Record<string, unknown>) => Promise<unknown>) & {
   readonly pair?: string | null;
@@ -133,8 +138,11 @@ export function capabilities(request: Owned): Promise<Capabilities> {
   }
   return hello;
 }
+// the role:'note' kinds this build knows how to render (momo/chatRows.ts routineOf, #6243); an older build sends
+// none, which the Mac reads as support for nothing and keeps that routine result a message instead of a note
+const CARD_KINDS = ['routine'];
 async function readCapabilities(request: Owned): Promise<Capabilities> {
-  const hello = rec(await request('machine.hello'));
+  const hello = rec(await request('machine.hello', { cardKinds: CARD_KINDS }));
   const caps = rec(hello?.capabilities);
   const methods = Array.isArray(caps?.methods) ? new Set(caps.methods.filter((m): m is string => typeof m === 'string')) : null;
   return {
@@ -145,6 +153,7 @@ async function readCapabilities(request: Owned): Promise<Capabilities> {
     archiveChats: caps?.archiveChats === true,
     olderRowsHeld: caps?.olderRowsHeld === true,
     sideChats: caps?.sideChats === true,
+    runningTasks: caps?.runningTasks === true,
     ...(str(hello?.app) ? { app: str(hello?.app)! } : {}),
     ...(readFloors(hello?.floors) ? { floors: readFloors(hello?.floors) } : {}),
   };
@@ -233,6 +242,9 @@ export function readOptions(reply: unknown, ceiling: string): Options {
     const id = str(row?.id);
     if (id && id === current) permissionLabel = str(row?.label) ?? id;
     if (!id) return [];
+    // a level the phone's own list shows only to say why it cannot be set here (a machine's chat, hostControls.ts): never pickable
+    const locked = str(row?.locked);
+    if (locked) return [{ id, label: str(row?.label) ?? id, detail: str(row?.detail) ?? '', disabled: locked }];
     // an id outside the Mac's own order is a harness mode; the Mac refuses what it cannot cap, so it is not offered
     const at = ORDER.indexOf(id);
     if (id === NEVER || at > cap) macOnly.push(str(row?.label) ?? id);
@@ -301,6 +313,8 @@ export async function startChat(request: Owned, input: StartInput): Promise<{ ch
       ...rest,
       deadline: Date.now() + 30000,
       ...(remote ? { hostId, folder, ...(credential ? { credential } : {}) } : {}),
+      // a folder of the Mac picked instead of a project (useMacFolder.ts)
+      ...(folder && !remote ? { folder } : {}),
       ...(projectId && !remote ? { projectId } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),

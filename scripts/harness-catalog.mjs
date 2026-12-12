@@ -52,6 +52,8 @@ export function validateDescriptor(value, name) {
   if (value.acp.admission.blockedVersions !== undefined && !strings(value.acp.admission.blockedVersions))
     bad('acp.admission.blockedVersions');
   if (value.developer !== undefined && typeof value.developer !== 'boolean') bad('developer');
+  // the brand that bills its sign-in when that is not the agent itself (Antigravity: Google); Accounts & billing groups by it
+  if (value.billedBy !== undefined && (typeof value.billedBy !== 'string' || !value.billedBy.trim())) bad('billedBy');
   if (value.order !== undefined && !Number.isSafeInteger(value.order)) bad('order');
   return value;
 }

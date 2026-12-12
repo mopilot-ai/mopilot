@@ -1,5 +1,5 @@
 // Who may use the model relay (electron/identity/accounts/relay.cjs): only the Codex app-server process itself, checked once per
-// connection with lsof (POSIX). Not the processes it starts (MCP servers, the commands a model runs), which could
+// connection (lsof on macOS, /proc on Linux). Not the processes it starts (MCP servers, the commands a model runs), which could
 // otherwise spend every pooled account; Codex's model traffic comes from the app-server alone. An npm install runs
 // codex.js under node, and the native codex it starts is the app-server then. Codex logs the URLs it calls, so the
 // relay's random path alone would not keep other local programs out (#2144).
@@ -20,11 +20,11 @@ async function processInfo(/** @type {number} */ pid, exec = proc.execFile) {
 /**
  * Null when the process at the far end of `socket` is the app-server (`harnessPid`), or the native codex an npm
  * launcher (node running codex.js) started as it; otherwise why not (PEER_NOT_FOUND when lsof could not tell).
- * @param {{ socket: import('node:net').Socket, harnessPid: number | undefined, execFile?: typeof proc.execFile }} o
+ * @param {{ socket: import('node:net').Socket, harnessPid: number | undefined, execFile?: typeof proc.execFile, platform?: NodeJS.Platform, procRoot?: string }} o
  */
-async function appServerPeer({ socket, harnessPid, execFile: exec = proc.execFile }) {
+async function appServerPeer({ socket, harnessPid, execFile: exec = proc.execFile, platform = process.platform, procRoot }) {
   if (!Number.isInteger(harnessPid)) return 'Codex is not running';
-  const peer = await tcpPeerPid(socket, exec);
+  const peer = await tcpPeerPid(socket, exec, platform, procRoot);
   if (typeof peer === 'string' || peer === harnessPid) return typeof peer === 'string' ? peer : null;
   if (peer === null) return 'the connecting process has no pid';
   const [info, server] = await Promise.all([processInfo(peer, exec), processInfo(/** @type {number} */ (harnessPid), exec)]);

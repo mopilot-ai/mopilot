@@ -62,6 +62,8 @@ class SessionMcp extends EventEmitter {
     this.waiting = new Map();
     /** sessions whose sage-mcp said hello since prepare(), in case that beats admission() */
     this.helloed = new Set();
+    /** sessions whose connection over http couldn't be verified since prepare() */
+    this.refused = new Set();
     /** the http endpoint, for a harness that takes no stdio MCP server */
     this.http = o.http ?? null;
     const connected = ({ key }) => {
@@ -70,6 +72,7 @@ class SessionMcp extends EventEmitter {
     };
     this.socket.on('connected', connected);
     this.http?.on('connected', connected);
+    this.http?.on('rejected', ({ key }) => key && this.refused.add(key));
   }
 
   /**
@@ -83,6 +86,7 @@ class SessionMcp extends EventEmitter {
     const overHttp = http && !!this.http;
     const where = overHttp ? await /** @type {NonNullable<typeof this.http>} */ (this.http).listen() : await this.socket.listen();
     this.helloed.delete(key);
+    this.refused.delete(key);
     // rotate() is null when there is no session to resume; an ACP harness has no tool search: its tools are tiered
     const issued =
       (resume && this.sessions.rotate(key, { harnessPid, chatId, segmentId, tiered: true })) ||
@@ -131,9 +135,15 @@ class SessionMcp extends EventEmitter {
     });
   }
 
+  /** What to add to the row of a session whose connection was turned away because who made it couldn't be verified. */
+  unverified(key) {
+    return this.refused.has(key) ? ": it couldn't verify the connection" : '';
+  }
+
   end(key) {
     this.waiting.get(key)?.done(false, 'superseded');
     this.helloed.delete(key);
+    this.refused.delete(key);
     this.sessions.end(key);
   }
 

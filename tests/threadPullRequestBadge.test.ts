@@ -11,6 +11,7 @@ let knownImpl: (...args: unknown[]) => unknown = () => undefined;
 let deps: any;
 let conn = 'ready';
 let runtime: any = {};
+let threads: any = {};
 let histories: any = {};
 let nativeId = 'codex-chat';
 let headResult = { ok: true, stdout: 'topic\n' };
@@ -46,7 +47,7 @@ mock.module('../src/harness/adapters/codexApi.ts', {
 });
 stubStore({
   nativeOf: () => nativeId,
-  useStore: Object.assign((fn: any) => fn({ conn, runtime }), { getState: () => ({ home: '/Users/me', runtime }) }),
+  useStore: Object.assign((fn: any) => fn({ conn, runtime, threads }), { getState: () => ({ home: '/Users/me', runtime, threads }) }),
 });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -117,6 +118,36 @@ test('changing chats drops stale results and focus refreshes the current chat', 
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+test("a running turn's streamed deltas do not read the chat's history again; a completed turn does", async () => {
+  const reads: unknown[][] = [];
+  resolver = async (...args) => {
+    reads.push(args);
+    return null;
+  };
+  runtime = { chat: { loaded: true, turns: [{ id: 't1', status: 'inProgress' }] } };
+  // the saved chat's own updatedAt is what the version falls back to when the turn structure says nothing
+  threads = { chat: { updatedAt: 9 } };
+  const host = document.createElement('div');
+  const root = createRoot(host as any);
+  try {
+    await act(async () => root.render(createElement(ThreadPullRequestBadge, { threadId: 'chat', updatedAt: 1 })));
+    assert.equal(reads.length, 1);
+    // a delta replaces the turns array and the row's updatedAt; the turn structure is the same
+    runtime = { chat: { loaded: true, turns: [{ id: 't1', status: 'inProgress' }] } };
+    await act(async () => root.render(createElement(ThreadPullRequestBadge, { threadId: 'chat', updatedAt: 2 })));
+    assert.equal(reads.length, 1, 'no second read for a streamed delta');
+    // the turn settling is a new history to read
+    runtime = { chat: { loaded: true, turns: [{ id: 't1', status: 'completed' }] } };
+    await act(async () => root.render(createElement(ThreadPullRequestBadge, { threadId: 'chat', updatedAt: 2 })));
+    assert.equal(reads.length, 2);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    runtime = {};
+    threads = {};
   }
 });
 
@@ -220,7 +251,7 @@ test('each read tells the performance probe what made it: the inputs that change
     stopProbe();
     assert.deepEqual(
       sent.filter((x) => x.kind === 'badgeRead').map((x) => x.trigger),
-      ['mount', 'updatedAt', 'again', 'cwd', 'poll'],
+      ['mount', 'version', 'again', 'cwd', 'poll'],
     );
   } finally {
     await act(async () => root.unmount());

@@ -2,8 +2,20 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { windowLabel, percentLeft, managedWindows, tightestWindow, limitedWindow, windowSuffix, until, resetWhen, limitName, usageTooltip } =
-  await import('../src/harness/usageWindows.ts');
+const {
+  windowLabel,
+  percentLeft,
+  managedWindows,
+  tightestWindow,
+  limitedWindow,
+  windowSuffix,
+  until,
+  resetWhen,
+  resetDate,
+  figureMeter,
+  limitName,
+  usageTooltip,
+} = await import('../src/harness/usageWindows.ts');
 const { codexAccounts, accountStatusText } = await import('../src/harness/accounts.ts');
 const pool = (accounts: any[], active: string | null) => ({ active, autoSwitch: true, pool: 'spread', relay: true, login: null, accounts });
 const managed = (id: string, limits: any) => ({
@@ -223,6 +235,41 @@ test("a Codex login with no pool shows each of the app-server's windows with its
     rateLimits: { rateLimits: { limitId: 'gpt-x', primary: { usedPercent: 10 } } },
   } as any).active!;
   assert.deepEqual(other.usage.windows, []);
+});
+
+test("a menu row's reset date: the time today, tomorrow's, the weekday within the week, the date beyond", () => {
+  // local noon, so today and tomorrow do not depend on the machine's time zone
+  const now = new Date(2026, 11, 6, 12, 0).getTime();
+  const sec = (d: Date) => d.getTime() / 1000;
+  const time = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const today = new Date(2026, 11, 6, 15, 40);
+  assert.equal(resetDate({ resetsAt: sec(today) }, now), `Resets ${time(today)}`);
+  const tomorrow = new Date(2026, 11, 7, 9, 0);
+  assert.equal(resetDate({ resetsAt: sec(tomorrow) }, now), `Resets tomorrow ${time(tomorrow)}`);
+  const thu = new Date(2026, 11, 10, 9, 0);
+  assert.equal(resetDate({ resetsAt: sec(thu) }, now), `Resets ${thu.toLocaleDateString([], { weekday: 'short' })} ${time(thu)}`);
+  // nearly a week off, the weekday alone would read as today's: the date instead
+  const week = new Date(2026, 11, 13, 9, 0);
+  assert.equal(resetDate({ resetsAt: sec(week) }, now), `Resets ${week.toLocaleDateString([], { month: 'short', day: 'numeric' })}`);
+  // past says nothing; the provider's own words are kept; nothing known says nothing
+  assert.equal(resetDate({ resetsAt: now / 1000 - 60 }, now), null);
+  assert.equal(resetDate({ resetsAt: null, resetsText: 'Oct 9 at 12:29am' }, now), 'Resets Oct 9 at 12:29am');
+  assert.equal(resetDate({}, now), null);
+  // without a time given it reads the clock
+  assert.match(String(resetDate({ resetsAt: Date.now() / 1000 + 3600 })), /^Resets /);
+});
+
+test("a menu row's meter: what is left of the figure's window and its reset date; a notice's reset wins and leaves none", () => {
+  const now = new Date(2026, 11, 6, 12, 0).getTime();
+  const reset = now / 1000 + 3600;
+  const resets = resetDate({ resetsAt: reset }, now);
+  assert.deepEqual(figureMeter({ label: '5h', usedPercent: 30, resetsAt: reset }, null, now), { left: 70, reset: resets });
+  assert.deepEqual(figureMeter({ label: '5h', usedPercent: 100, resetsAt: null }, null, now), { left: 0, reset: null });
+  assert.deepEqual(figureMeter(null, reset, now), { left: 0, reset: resets });
+  // a window whose reset passed since it was read: nothing known, nothing to draw
+  assert.equal(figureMeter({ label: '5h', usedPercent: 30, resetsAt: now / 1000 - 60 }, null, now), null);
+  assert.equal(figureMeter(null, null, now), null);
+  assert.equal(figureMeter(null), null);
 });
 
 test('a window in words: its length spelled out, a named one as it is, none for one with no real name', () => {

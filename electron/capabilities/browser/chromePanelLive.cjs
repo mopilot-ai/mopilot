@@ -1,5 +1,6 @@
 // Chrome's side panel following a chat live: each harness's raw events read as reply text or "the chat changed" for the chats a panel watches, and a chat's history turns as the panel's rows.
 const { phoneItemIdentity } = require('../../../shared/phoneItemIdentity.mjs');
+const { usageLimitNote } = require('../../../shared/failureReason.mjs');
 //
 // The chat's history (read back from the harness, peerTranscript.cjs) is what the panel shows; the reply's text as it
 // streams is only shown until a read holds it (chrome-extension/src/panelPreview.mjs). So main keeps no second copy of a transcript: it reads
@@ -16,7 +17,7 @@ const { toolLine, stateOfCall, say, line } = require('./chromePanelToolLines.cjs
 const { stateOf } = require('../../remote/chatState.cjs');
 
 /** @typedef {import('./chromePanelToolLines.cjs').StepState} StepState */
-/** @typedef {{ role: 'user' | 'assistant' | 'step' | 'note', text: string, options?: string[], images?: number, state?: 'running' | 'failed', tab?: string, runId?: string, id?: string, phoneId?: string, detail?: string, thumbnail?: string, surface?: string, truncated?: boolean, limit?: boolean, refusal?: boolean, workedMs?: number, nudge?: PanelNudge, draft?: import('../../../shared/momoDraft.mjs').Draft, send?: import('../../../shared/momoDraftSend.mjs').Send, suggestion?: import('../../../shared/momoBriefNote.mjs').BriefCard }} PanelRow */
+/** @typedef {{ role: 'user' | 'assistant' | 'step' | 'note', text: string, options?: string[], images?: number, state?: 'running' | 'failed', tab?: string, runId?: string, id?: string, phoneId?: string, detail?: string, thumbnail?: string, surface?: string, truncated?: boolean, limit?: boolean, refusal?: boolean, workedMs?: number, nudge?: PanelNudge, routine?: { name: string, completed: boolean }, draft?: import('../../../shared/momoDraft.mjs').Draft, send?: import('../../../shared/momoDraftSend.mjs').Send, suggestion?: import('../../../shared/momoBriefNote.mjs').BriefCard }} PanelRow */
 /** @typedef {{ loopId: string, title: string, quote?: string, saidAt?: number, trigger?: string, why?: string }} PanelNudge a MoMo nudge's loop and why it was sent (app/momoNudges.cjs nudgeNote), for its Done, Snooze and Dismiss */
 
 /** How long a panel's watch lasts unless it reads the chat again (a panel closed without saying so). */
@@ -261,7 +262,9 @@ function allRowsOf(turns, running = false, momo = false) {
     // a call runs only in the turn main runs now: not in a chat that is idle, a turn that was stopped or failed under it, or one
     // another follows (a sub-agent of an earlier turn that settles later reads as the finished call it was)
     const ended = !running || turn?.status === 'interrupted' || turn?.status === 'failed' || at < all.length - 1;
-    for (const item of Array.isArray(turn?.items) ? turn.items : []) {
+    const history = Array.isArray(turn?.items) ? turn.items : [];
+    const limit = usageLimitNote(turn);
+    for (const item of limit ? [...history, limit] : history) {
       if (!item || typeof item !== 'object') continue;
       const phoneId = phoneItemIdentity(turn.sourceSession, turn.id, item);
       const identity =
@@ -307,6 +310,10 @@ function allRowsOf(turns, running = false, momo = false) {
         // and how far the user's Send got (the card's receipt), which the phone shows read only
         const send = readSend(item.send);
         if (draft) rows.push({ role: 'note', text: draftLine(draft), draft, ...(send ? { send } : {}), ...identity });
+      } else if (item.type === 'statusNote' && item.kind === 'routine') {
+        // a routine's result (#6243): its line, and the card's name/completed
+        if (item.routine && typeof item.text === 'string' && item.text)
+          rows.push({ role: 'note', text: clip(item.text), routine: item.routine, ...identity });
       } else if (item.type === 'statusNote' && item.kind === 'brief') {
         // a line of MoMo's morning brief, or its suggestion card (Hide, Start on the phone)
         const card = briefCardOf(item.suggestion);

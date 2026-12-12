@@ -1,11 +1,12 @@
 // What managed worktrees (<root>/<id>/<repo>, platform/git.cjs) cost on disk and which of them may be removed, for the
 // host tools (get_storage_usage, clean_up_worktrees, discard_kept_worktree) on every harness. A worktree is in use while
-// a chat that is not archived works inside it, and one with uncommitted changes is removed only when the caller says so
+// a chat that is not archived works inside it, and one with uncommitted changes (ignored local files among them) is removed only when the caller says so
 // (the tools ask the user first). Both are read again right before each removal: a chat can start in a worktree, or a
 // file change in it, while a card waits.
 const fs = require('node:fs');
 const path = require('node:path');
 const { noteIgnored } = require('../ignored.cjs');
+const { localChanges } = require('./worktreePrune.cjs');
 
 /** Entries counted per worktree before its size is reported as "at least"; a runaway tree can't stall the scan. */
 const MAX_ENTRIES = 400_000;
@@ -76,10 +77,15 @@ function createWorktreeStorage(d) {
     const chats = (await d.chatFolders()).filter((c) => !c.archived && c.cwd);
     return worktrees.map((wt) => chats.filter((c) => inside(wt.path, /** @type {string} */ (c.cwd))).map((c) => c.chatId));
   };
-  /** Whether a worktree has uncommitted changes; one git can't read counts as having some. */
+  /**
+   * Whether removing a worktree would lose files: uncommitted changes, or ignored ones that aren't build output. One git
+   * can't read counts as having some.
+   */
   const uncommitted = async (/** @type {{ path: string }} */ wt) => {
-    const s = await d.git(['status', '--porcelain'], wt.path);
-    return !s.ok || !!s.stdout.trim();
+    const s = await d.git(['status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], wt.path);
+    if (!s.ok) return true;
+    const local = localChanges(s.stdout);
+    return !!(local.changed || local.ignored.length);
   };
 
   /** Every managed worktree with its size, whether it has uncommitted changes, and the chats working in it. */

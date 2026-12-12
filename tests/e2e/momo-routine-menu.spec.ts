@@ -1,4 +1,6 @@
-// A routine's row menu in the Tasks panel's Scheduled tab (#4975), on the fake harness for an invited account (MOPILOT_MOMO_DEV=1): a routine MoMo proposed and the user approved in Settings is listed under Scheduled with a menu; View history says it hasn’t run yet, Run now starts a run (a toast says so) and View history then lists it, Pause says so and the row reads Paused, Resume brings its next run back, Rename opens the name on the row and a Save shows the new name, and Delete removes it at once with no confirm. Pictures of the menu, the history dialog, the started run, the renamed row and the empty tab are saved.
+// A routine's row menu in the Tasks panel's Scheduled tab (#4975), on the fake harness for an invited account (MOPILOT_MOMO_DEV=1): a routine MoMo proposed and the user approved in Settings is listed under Scheduled with a menu; View history says it hasn’t run yet, Run now starts a run (a toast says so) and View history then lists it, Pause says so and the row reads Paused, Resume brings its next run back, Rename opens the name on the row and a Save shows the new name, and Delete removes it at once with no confirm. Pictures of the menu, the history dialog, the started run, the renamed row and the empty tab are saved. Its declared source (Files) is connected first (#6243 P1): Run now on a routine whose sources are all unconnected refuses instead of starting.
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { codexCliLogin } from './fixtures/codexAccounts';
 import { goToMomoSettings, goToMomoView, momoChatSession, openMomo } from './fixtures/momo';
@@ -14,13 +16,31 @@ test.use({
 
 const PROPOSE = { name: 'Files check', prompt: 'Tell me if anything in my Files folder changed.', time: '09:00', sources: ['files'] };
 
-test('Run now, View history, Pause, Resume, Rename and Delete from a routine’s row menu', async ({ page }) => {
+test('Run now, View history, Pause, Resume, Rename and Delete from a routine’s row menu', async ({ page, harness }) => {
   test.setTimeout(240_000);
   await openMomo(page);
   const { chat, send } = await momoChatSession(page);
   await send(`CUCALL momo_routine_propose ${JSON.stringify(PROPOSE)}`);
   await expect(chat.getByText(/Proposed the routine “Files check”/)).toBeVisible({ timeout: 30_000 });
-  await goToMomoSettings(page, 'Routines');
+
+  // Files must be connected for the routine to read it, or Run now refuses instead (#6243 P1): a folder inside the
+  // app's HOME (Files accepts only folders in it), Add folder, pick it (the dialog is stubbed, as the Sources page's own spec does)
+  const home = path.join(harness.env.HOME!, `momo-routine-menu-spec-${process.pid}`);
+  fs.mkdirSync(home, { recursive: true });
+  await goToMomoSettings(page, 'Sources');
+  await harness.app.evaluate(({ dialog }, picked) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+  }, home);
+  const filesSource = page.getByRole('region', { name: 'Files', exact: true });
+  await filesSource.getByRole('button', { name: 'Add folder…' }).click();
+  await expect(filesSource).toContainText('MoMo can read 1 folder.', { timeout: 20_000 });
+
+  // already in Settings, on Sources: switch tabs directly, not through goToMomoSettings, which re-enters from the main app
+  await page
+    .getByRole('tab', { name: 'Routines', exact: true })
+    .or(page.getByRole('button', { name: 'Routines', exact: true }))
+    .first()
+    .click();
   const card = page.getByRole('region', { name: 'Files check', exact: true });
   await expect(card).toBeVisible({ timeout: 15_000 });
   await card.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -93,4 +113,5 @@ test('Run now, View history, Pause, Resume, Rename and Delete from a routine’s
   await expect(renamed).toHaveCount(0);
   await expect(page.getByText('No routines yet.')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('momo-routine-deleted.png') });
+  fs.rmSync(home, { recursive: true, force: true });
 });

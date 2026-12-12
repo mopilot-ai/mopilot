@@ -1,20 +1,17 @@
 // PR overview, file diff, check results and review-discussion actions.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useStore, toast } from '../../../store/core';
-import { currentCwdForNewChat } from '../../../store/projects';
-import { navigate } from '../../../store/panes';
-import { startDefaultChat } from '../../../store/actions';
-import { sendOrDraft } from '../../../store/send';
 import { errorText } from '../../../lib/ignored';
 import { openLink } from '../../../session/open';
 import { withKeys } from '../../../lib/listKeys';
-import { basename } from '../../../lib/paths';
-import { Markdown } from '../../markdown/Markdown';
+import { HostMarkdown } from '../pullRequest/HostMarkdown';
 import { parseUnifiedDiff, InlineDiff } from '../../diff/DiffView';
 import { GitPullRequestArrow, GitBranch, Spinner, ExternalLink, CircleCheck, CircleX, CircleDot } from '../../ui/icons';
 
 import { gh, type PR } from './state';
+import { startRepoChat } from '../pullRequest/prChat';
+import { toast } from '../../../store/core';
+import { plainPullRequestLink, plainRepo } from '../../../lib/plainPullRequest';
 
 /** `gh pr view --json ...`: the fields PRView reads. */
 interface PRInfo {
@@ -70,7 +67,6 @@ export function PRView({ pr }: { pr: PR }) {
   const [diffError, setDiffError] = useState<string | null>(null);
   const [checks, setChecks] = useState<PRCheck[] | null>(null);
   const [checksError, setChecksError] = useState<string | null>(null);
-  const projects = useStore((s) => s.savedProjects);
   const repo = pr.repository.nameWithOwner;
   // the newest read of each kind: an answer for an older one is dropped (another pull request is another PRView)
   const reads = useRef({ info: 0, diff: 0, checks: 0 });
@@ -139,29 +135,21 @@ export function PRView({ pr }: { pr: PR }) {
   };
   const files = useMemo(() => (diff ? parseUnifiedDiff(diff) : []), [diff]);
 
-  const reviewChat = async () => {
-    // Prefer a local checkout of this repository.
-    const name = pr.repository.name.toLowerCase();
-    const proj = projects.find((p) => p.roots.some((r) => basename(r.path).toLowerCase() === name)) ?? null;
-    const cwd = proj?.roots[0].path ?? currentCwdForNewChat();
-    try {
-      const id = await startDefaultChat(cwd, proj?.id ?? null);
-      navigate({ name: 'thread', id });
-      // one main didn't take waits in the new chat's composer
-      await sendOrDraft(
-        id,
-        `Review pull request ${pr.url} (#${pr.number} in ${repo}). Use \`gh pr view ${pr.number} --repo ${repo}\` and \`gh pr diff ${pr.number} --repo ${repo}\` to read it. Find bugs, regressions, security issues and risky changes; list findings by severity with file and line references. Do not push or comment on GitHub.`,
-      );
-    } catch (e) {
-      toast(errorText(e), 'error');
-    }
+  const reviewChat = () => {
+    // both go into commands the agent is asked to run, and both came from a pasted link or the host's answer
+    if (!plainRepo(repo) || !plainPullRequestLink(pr.url) || !Number.isSafeInteger(pr.number))
+      return toast('Can’t start a review from this link.', 'error');
+    return startRepoChat(
+      pr.repository.name,
+      `Review pull request ${pr.url} (#${pr.number} in ${repo}). Use \`gh pr view ${pr.number} --repo ${repo}\` and \`gh pr diff ${pr.number} --repo ${repo}\` to read it. Find bugs, regressions, security issues and risky changes; list findings by severity with file and line references. Do not push or comment on GitHub.`,
+    );
   };
 
   return (
     <div className="pr-view">
       <div className="pr-head">
         <div className="pr-title-row">
-          <h1 className="page-title">{pr.title}</h1>
+          <h1 className="page-title">{pr.title || info?.title}</h1>
           <span className="pr-num">#{pr.number}</span>
         </div>
         <div className="auto-meta">
@@ -202,14 +190,14 @@ export function PRView({ pr }: { pr: PR }) {
           <LoadFailed what="Couldn't load the pull request" error={infoError} retry={loadInfo} />
         ) : info ? (
           <div className="pr-body">
-            <Markdown text={info.body || '_No description provided._'} />
+            <HostMarkdown text={info.body || '_No description provided._'} />
             {info.comments?.length > 0 && (
               <>
                 <div className="task-section-label">Comments</div>
                 {info.comments.map((c) => (
                   <div key={c.id} className="pr-comment">
                     <div className="pr-comment-author">@{c.author?.login}</div>
-                    <Markdown text={c.body} />
+                    <HostMarkdown text={c.body} />
                   </div>
                 ))}
               </>

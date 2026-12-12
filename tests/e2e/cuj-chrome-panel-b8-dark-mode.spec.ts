@@ -46,16 +46,16 @@ const MARKDOWN = [
   'Body with `inline code`, **bold** and a [link](https://example.com/dark).',
   '> a quote\n> second line',
   '```\nconst dark = true;\n```',
-  '| Surface | Value |\n| --- | --- |\n| page | #171a21 |\n| text | #eef1f6 |',
+  '| Surface | Value |\n| --- | --- |\n| page | #151515 |\n| text | #f0efec |',
 ].join('\n\n');
 
 // the colours Chrome computes for the dark values (docs/chrome-panel-parity/design.md section 6)
 const LINE = 'rgba(255, 255, 255, 0.1)';
 const LINE_STRONG = 'rgba(255, 255, 255, 0.2)';
-const PAGE = 'rgb(23, 26, 33)';
-const CARD = 'rgb(34, 37, 44)';
-const TEXT = 'rgb(238, 241, 246)';
-const MUTED = 'rgb(168, 173, 183)';
+const PAGE = 'rgb(21, 21, 21)';
+const CARD = 'rgb(32, 32, 32)';
+const TEXT = 'rgb(240, 239, 236)';
+const MUTED = 'rgb(160, 160, 160)';
 
 test('chrome-panel-b8-dark-mode on Claude Code: the panel draws the app’s dark palette, readable, and light reads the app’s light palette', async ({
   page,
@@ -283,18 +283,18 @@ test('chrome-panel-b8-dark-mode on Claude Code: the panel draws the app’s dark
   // 7. the same views in light: the app's light palette, and the screenshots to compare
   await scheme('light');
   same('light scheme is on', await side.inPanel(`matchMedia('(prefers-color-scheme: light)').matches`), true);
-  same('light page', await css('body', 'backgroundColor'), 'rgb(251, 252, 254)');
-  same('light text', await css('body', 'color'), 'rgb(24, 30, 42)');
+  same('light page', await css('body', 'backgroundColor'), 'rgb(252, 252, 251)');
+  same('light text', await css('body', 'color'), 'rgb(11, 11, 11)');
   same('light toolbar hairline', await css('.bar', 'borderBottomColor'), 'rgb(228, 228, 228)');
   same('light composer card', await css('.composer-card', 'backgroundColor'), 'rgb(255, 255, 255)');
   has('light composer shadow', await css('.composer-card', 'boxShadow'), 'rgba(0, 0, 0, 0.08)');
-  same('light user bubble', await last('#rows .you', 'backgroundColor'), 'rgb(240, 241, 243)');
-  same('light link keeps the text colour', await last('#rows .reply a', 'color'), 'rgb(24, 30, 42)');
-  same('light inline code text', await last('#rows .reply p code', 'color'), 'rgb(24, 30, 42)');
-  same('light inline code fill', await last('#rows .reply p code', 'backgroundColor'), 'rgb(240, 241, 243)');
-  same('light code block fill', await last('#rows .reply pre', 'backgroundColor'), 'rgb(240, 241, 243)');
-  same('light table header fill', await last('#rows .reply th', 'backgroundColor'), 'rgb(240, 241, 243)');
-  same('light usage banner fill', await css('#usage', 'backgroundColor'), 'rgb(240, 241, 243)');
+  same('light user bubble', await last('#rows .you', 'backgroundColor'), 'rgb(240, 240, 239)');
+  same('light link keeps the text colour', await last('#rows .reply a', 'color'), 'rgb(11, 11, 11)');
+  same('light inline code text', await last('#rows .reply p code', 'color'), 'rgb(11, 11, 11)');
+  same('light inline code fill', await last('#rows .reply p code', 'backgroundColor'), 'rgb(240, 240, 239)');
+  same('light code block fill', await last('#rows .reply pre', 'backgroundColor'), 'rgb(240, 240, 239)');
+  same('light table header fill', await last('#rows .reply th', 'backgroundColor'), 'rgb(240, 240, 239)');
+  same('light usage banner fill', await css('#usage', 'backgroundColor'), 'rgb(240, 240, 239)');
   await side.screenshot(info.outputPath('usage-banner-light.png'));
   await side.inPanel(`document.getElementById('usage').setAttribute('data-yielded', '')`);
   await side.inPanel(

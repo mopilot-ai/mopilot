@@ -71,7 +71,7 @@ async function open(query = 'fi', threadId: string | null = 'self') {
 test('the files the machine found are the rows, named and with their path in the chat’s folder, and picking one gives that path; this Mac is not searched', async () => {
   answer = { state: 'ready', files: ['src/file1.ts', 'README.md'] };
   const p = await open();
-  assert.deepEqual(p.rows(), ['file1.tssrc/file1.ts', 'README.mdREADME.md']);
+  assert.deepEqual(p.rows(), ['file1.tssrc', 'README.md']);
   assert.deepEqual(asked.at(-1), [BOX.id, '/srv/app', 'fi'], 'the machine is asked about the chat’s own folder');
   const { act } = await import('react');
   await act(async () => p.row(0).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })));
@@ -111,7 +111,7 @@ test('a chat on this Mac still searches its own folder, and asks no machine', as
   answer = { state: 'ready', files: ['never.txt'] };
   const p = await open();
   assert.deepEqual(searched, ['/srv/app']);
-  assert.deepEqual(p.rows(), ['file1/srv/app/file1']);
+  assert.deepEqual(p.rows(), ['file1/srv/app']);
   assert.equal(asked.at(-1)![0], null);
   await p.r.unmount();
 });
@@ -123,7 +123,7 @@ test('a new chat with a machine and folder picked in the host chip searches that
   state.newChatCwd = null;
   answer = { state: 'ready', files: ['lib/x.ts'] };
   const p = await open('x', null);
-  assert.deepEqual(p.rows(), ['x.tslib/x.ts']);
+  assert.deepEqual(p.rows(), ['x.tslib']);
   assert.deepEqual(asked.at(-1), [BOX.id, '/w/proj', 'x']);
   assert.deepEqual(searched, [], 'the new-chat folder on this Mac was not searched');
   await p.r.unmount();

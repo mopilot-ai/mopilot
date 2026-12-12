@@ -17,6 +17,7 @@ const { registerLoopTools } = require('../momo/loopTools.cjs');
 const { openMomoDrafts } = require('./momoDrafts.cjs');
 const { openMomoDraftSend } = require('./momoDraftSend.cjs');
 const { recentNudges } = require('./momoNudges.cjs');
+const { recentRoutineResults } = require('../momo/routineCardNote.cjs');
 const { registerMemoryIpc } = require('../momo/memoryIpc.cjs');
 const { MAX_PASS_TOKENS } = require('../momo/memoryPass.cjs');
 const { createFactAliases } = require('../momo/factAliases.cjs');
@@ -218,6 +219,8 @@ function openMomo({
       history: (chatId, query) => pastChatsFor(history.index, chatId, query),
       // the reminders MoMo showed in this chat lately: the user may be answering one
       nudges: (chatId) => recentNudges(live.chats?.record(chatId)?.meta?.notes, Date.now()),
+      // its routines' recent results in this chat (#6243), so the model can still answer "what did my briefing say?"
+      routines: (chatId) => recentRoutineResults(live.chats?.record(chatId)?.meta?.notes, Date.now()),
       channel: channelContext(channelStore.channels, () => channelsOn(readState)),
       // what MoMo can reach now, so it offers only that (#5803); the sources are made below, before any turn can start
       abilities: () => reachableNow(sources),

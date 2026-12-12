@@ -131,5 +131,15 @@ export function useBlockWindow(blocks: Block[], reset: string, hold = false, tri
     perf.event('scroll-reveal');
     setRevealed((n) => n + 1);
   }, [blocks, from]);
-  return { shown: from === 0 ? blocks : blocks.slice(from), hidden: from, reveal, swaps: swaps.current };
+  // the window opened up to a row above it (a find match): from that row's block on
+  const revealRow = useCallback(
+    (key: string) => {
+      const at = blocks.findIndex((block) => block.type === 'row' && block.row.key === key);
+      if (at < 0 || at >= from) return;
+      anchor.current = blockKey(blocks[at]);
+      setRevealed((n) => n + 1);
+    },
+    [blocks, from],
+  );
+  return { shown: from === 0 ? blocks : blocks.slice(from), hidden: from, reveal, revealRow, swaps: swaps.current };
 }

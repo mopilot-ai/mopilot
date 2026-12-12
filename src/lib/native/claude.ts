@@ -207,6 +207,8 @@ declare module '../native' {
         opts: ClaudeSessionOpts,
         uuid: string,
         dryRun: boolean,
+        /** go back in the conversation only, leaving the files as they are */
+        keepFiles?: boolean,
       ): Promise<{ canRewind: boolean; error?: string; filesChanged?: string[] }>;
       onEvent(cb: (e: ClaudeEvent) => void): () => void;
       /** a chat's items, as main translates its events (electron/harness/items/claude.cjs): Codex-shaped notifications */

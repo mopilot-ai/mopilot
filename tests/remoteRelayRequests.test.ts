@@ -7,7 +7,7 @@ import { FakeSocket } from './support/remoteSocket.ts';
 
 test('renewal: the open socket gets a fresh JWT every 10 minutes; none to give, or a socket replaced meanwhile, sends nothing', async () => {
   await withTimers(async () => {
-    const { client, sockets } = rig({ tokens: ['jwt-1', 'jwt-2', null, 'jwt-4'] });
+    const { client, sockets } = rig({ tokens: ['jwt-1', 'jwt-2', null, 'jwt-4'], answerPings: true });
     client.start();
     await tick();
     sockets[0].hello();

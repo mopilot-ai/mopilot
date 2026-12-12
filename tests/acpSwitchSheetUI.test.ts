@@ -23,6 +23,12 @@ mock.module('../src/harness/controllerChanges.ts', { namedExports: { useControll
 mock.module('../src/harness/registry.ts', { namedExports: { harnessInfo: () => (vendor ? { vendor } : null) } });
 mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => id } });
 mock.module('../src/session/harness/switch.ts', { namedExports: { targetLabel() {} } });
+// the chat's access after the switch (#6336 A1): off by default, matching the flag's own shipped default
+mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => false } });
+let access: any = null;
+// the decision itself (src/session/switchAccess.ts) has its own coverage (tests/support/harness-picker-ui/badges.ts);
+// here it is a plain fixture, so a case can drive the sheet's own radios and confirm logic around it
+mock.module('../src/session/switchAccess.ts', { namedExports: { useSwitchAccess: () => access } });
 mock.module('../src/session/harness/select.ts', {
   namedExports: { switchAccountLabel() {}, useChatAccount() {}, useEffectiveSelection() {}, useHarnessAccounts() {} },
 });
@@ -36,6 +42,7 @@ beforeEach(() => {
   session = { goal: null, queue: [] };
   vendor = 'Anomaly';
   lines = [];
+  access = null;
 });
 
 test('first-tier → ACP confirms in place, offers summary, and carries queued-message choices', async () => {
@@ -145,4 +152,56 @@ test('a basic target opened from one of its models names that model in the title
   );
   assert.match(m.host.textContent!, /Continue on opencode · Kimi K2/);
   await m.unmount();
+});
+
+test('a switch that would widen access draws a plain line when carried, and a radio group staying on "stay" cancels, else confirms the tap', async () => {
+  // carried: a plain line, no radio group, nothing added to the confirmed choices
+  // (another risk, a queued message, keeps the sheet open: a carry alone never blocks the quick path)
+  session = { goal: null, queue: [{ text: 'next' }] };
+  access = { kind: 'carry', line: 'Access stays Ask' };
+  const confirmed: any[] = [];
+  let cancelled = 0;
+  const m = await mount(
+    createElement(SwitchSheet, {
+      threadId: 'chat',
+      target: 'claude',
+      onCancel: () => cancelled++,
+      onConfirm: (c: any) => confirmed.push(c),
+    }),
+  );
+  assert.match(m.host.textContent!, /Access stays Ask/);
+  assert.equal($('[role="radiogroup"]'), null);
+  await click($('.ss-foot .primary'));
+  assert.equal('access' in confirmed[0], false, 'a carried row is not a tapped choice');
+  await m.unmount();
+
+  // ask/blocked: a radio group defaulting to "stay"; confirming on "stay" cancels rather than switching
+  session = { goal: null, queue: [] };
+  access = {
+    kind: 'ask',
+    say: 'This chat has Full access.',
+    choices: [
+      { id: 'stay', label: 'Stay on Claude Code' },
+      { id: 'allow-full-access', label: 'Switch, and keep Full access' },
+    ],
+  };
+  const m2 = await mount(
+    createElement(SwitchSheet, {
+      threadId: 'chat',
+      target: 'claude',
+      onCancel: () => cancelled++,
+      onConfirm: (c: any) => confirmed.push(c),
+    }),
+  );
+  assert.ok($('[role="radiogroup"]'));
+  assert.match(m2.host.textContent!, /This chat has Full access\./);
+  await click($('.ss-foot .primary'));
+  assert.equal(cancelled, 1, 'the default tap is "stay": confirming it cancels the switch, it does not confirm it');
+  assert.equal(confirmed.length, 1, 'still just the earlier carried confirm');
+  // tapping the other choice and confirming carries it as the access choice
+  const inputs = $$('.ss-choice input');
+  await click(inputs[1]);
+  await click($('.ss-foot .primary'));
+  assert.equal(confirmed.at(-1).access, 'allow-full-access');
+  await m2.unmount();
 });

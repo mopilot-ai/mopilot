@@ -101,7 +101,7 @@ async function reviewAndCommit(page: Page, repo: string, who: string, fake: stri
   expect(git(repo, 'status', '--porcelain').trim()).toBe('');
 }
 
-/** A reply's paths link only when they exist (underlined, in the text's font), #N goes to the chat's repository. */
+/** A reply's paths link only when they exist (underlined, in the text's font, after the file's icon), #N goes to the chat's repository. */
 async function replyLinks(page: Page, h: Harness, repo: string, fake: string) {
   await send(page, 'see `hello.txt` and `src/missing.ts`, also [the file](hello.txt), this fixes #12 and acme/widgets#7');
   const answer = transcript(page)
@@ -113,7 +113,7 @@ async function replyLinks(page: Page, h: Harness, repo: string, fake: string) {
   await expect(file).toHaveText('hello.txt');
   await expect(file).toHaveAttribute('title', path.join(repo, 'hello.txt'));
   await expect(file).toHaveCSS('text-decoration-line', 'underline');
-  await expect(file.locator('svg')).toHaveCount(0);
+  await expect(file.locator('svg')).toHaveCount(1);
   // a path that isn't there stays code
   await expect(answer.locator('code', { hasText: 'src/missing.ts' })).toBeVisible();
   await expect(answer.locator('a', { hasText: 'src/missing.ts' })).toHaveCount(0);

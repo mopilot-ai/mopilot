@@ -36,6 +36,7 @@ import { Shimmer } from './presentation';
 import { toolCard, type DisplayItem, type ItemOf } from './stepModel';
 import { AnsweredQuestions } from '../AnsweredQuestions';
 import { NudgeCard } from '../../momo/NudgeCard';
+import { RoutineNoteCard } from '../../momo/RoutineNoteCard';
 import { MomoDraftCard } from '../../momo/MomoDraftCard';
 import { BriefLine } from '../../momo/BriefLine';
 /** Where a chat changed harness: who handed over to whom, with the handoff record one click away. */
@@ -177,6 +178,17 @@ export const BlockItem = memo(function BlockItem({
       if (item.kind === 'switch') return <SwitchDivider item={item} />;
       if (item.kind === 'answers' && item.answers?.length) return <AnsweredQuestions answers={item.answers} />;
       if (item.kind === 'nudge' && item.nudge) return <NudgeCard text={item.text} nudge={item.nudge} />;
+      // a routine's result, behind momo.routineCards (electron/momo/routineCardNote.cjs): shared/chatNotes.mjs copies `at`
+      // through for a routine note, so the card's header names when it ran; a note missing its routine falls through below
+      if (item.kind === 'routine' && item.routine)
+        return (
+          <RoutineNoteCard
+            text={item.text}
+            routine={item.routine}
+            at={(item as unknown as { at?: unknown }).at as number | undefined}
+            cwd={cwd}
+          />
+        );
       // a draft MoMo wrote for the user: its own card, with Edit, Copy, Open in Mail and Send
       // a line of MoMo's morning brief, or its suggestion card
       if (item.kind === 'brief') return <BriefLine text={item.text} suggestion={item.suggestion} />;

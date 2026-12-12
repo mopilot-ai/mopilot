@@ -10,6 +10,7 @@ import { holdAcpLogin } from '../../fixtures/acp-login-gate.mjs';
 import { withDevFlags } from './devFlags';
 import { nodeCommand, withPath } from './nodeCommand';
 import { endLeftovers, startedBy } from './leftovers';
+import { closeApp } from './closeApp';
 
 const ROOT = path.resolve(__dirname, '../../..');
 const FIXTURES = __dirname;
@@ -36,7 +37,10 @@ export interface Logged {
 }
 
 /** One line of the fake Claude CLI's log: the argv a process started with, or a line it read. */
-export type ClaudeLogged = { at: number; pid: number } & ({ kind: 'argv'; argv: string[]; cwd?: string } | { kind: 'in'; msg: any });
+export type ClaudeLogged = { at: number; pid: number } & (
+  | { kind: 'argv'; argv: string[]; cwd?: string; worktree?: { path: string | null; port: string | null } }
+  | { kind: 'in'; msg: any }
+);
 
 /**
  * Which harnesses the app finds installed and signed in:
@@ -393,7 +397,7 @@ async function launch(
     },
     relaunch: async () => {
       // already gone after quit()
-      await h.app.close().catch(() => {});
+      await closeApp(h.app, 'relaunch');
       Object.assign(h, await start());
     },
   };
@@ -446,11 +450,17 @@ export const test = base.extend<{
       pid = undefined;
     }
     const started = startedBy(pid);
-    await h.app.close().catch(() => {});
+    let closeFailure: unknown;
+    try {
+      await closeApp(h.app, 'teardown');
+    } catch (error) {
+      closeFailure = error;
+    }
     await endLeftovers(started, h.dir, testInfo.titlePath.join(' › '));
     await h.helper?.close();
     // Shutdown can leave a last filesystem write racing removal; retry transient errors without hiding persistent ones.
     fs.rmSync(h.dir, { recursive: true, force: true, maxRetries: 5 });
+    if (closeFailure) throw closeFailure;
   },
   page: async ({ harness }, use) => {
     await use(harness.page);

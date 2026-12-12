@@ -152,6 +152,7 @@ export function ModelSheet({
               // the reason a row can't be picked replaces its line
               detail={p.disabled ?? p.detail}
               end={p.id === permission ? 'check' : 'none'}
+              muted={!!p.disabled}
               onPress={
                 p.disabled
                   ? undefined
@@ -240,6 +241,8 @@ export function ProjectSheet({
   worktree,
   pick,
   setWorktree,
+  folder = null,
+  other,
 }: {
   open: boolean;
   close: () => void;
@@ -248,6 +251,10 @@ export function ProjectSheet({
   worktree: boolean;
   pick: (id: string | null) => void;
   setWorktree: (on: boolean) => void;
+  /** A folder of the Mac picked instead of a project. */
+  folder?: string | null;
+  /** Opens "Other folder…", where the Mac offers it. */
+  other?: () => void;
 }) {
   const theme = useTheme();
   return (
@@ -259,7 +266,7 @@ export function ProjectSheet({
             title={p.label}
             detail={p.branch ?? undefined}
             icon={p.id ? <Icon name="arrow.triangle.branch" glyph="⑂" size={15} color={theme.ink2} /> : undefined}
-            end={(p.id || null) === project ? 'check' : 'none'}
+            end={!folder && (p.id || null) === project ? 'check' : 'none'}
             onPress={() => {
               pick(p.id || null);
               if (!p.id) setWorktree(false);
@@ -268,6 +275,17 @@ export function ProjectSheet({
           />
         ))}
       </Group>
+      {other && (
+        <Group>
+          <GroupItem
+            title="Other folder…"
+            detail={folder ?? undefined}
+            icon={<Icon name="folder" glyph="▸" size={15} color={theme.ink2} />}
+            end={folder ? 'check' : 'chevron'}
+            onPress={other}
+          />
+        </Group>
+      )}
       {project && (
         <Group>
           <GroupItem

@@ -120,6 +120,7 @@ test('#4278: a failed end reaches this app as text with the machine’s code bes
   assert.deepEqual(toldEnd(end({ message: 'You have hit your usage limit', code: 'rate_limit' })), {
     ...end('You have hit your usage limit'),
     turnErrorCode: 'rate_limit',
+    quotaExhausted: true,
     onMachine: true,
   });
   // words that do not are led by ones that do: the thread and a reopened chat read only the text

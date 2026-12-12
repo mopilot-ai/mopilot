@@ -48,8 +48,8 @@ export function ClassicComposer({
   /** A new key remounts the field, so it takes focus. */
   focusKey: string;
   autoFocus: boolean;
-  /** What the mic opens (the voice note); absent where the app has no media, and then there is no mic. */
-  menu?: ReactNode;
+  /** What the mic opens (the voice note), told whether it is showing where it acts on that; absent where the app has no media, and then there is no mic. */
+  menu?: ReactNode | ((open: boolean) => ReactNode);
   /** Opens the Add to session sheet; absent where the app has no media, and then there is no + button. */
   onAttach?: () => void;
   /** The attached files, as thumbnails at the top of the box. */
@@ -108,7 +108,7 @@ export function ClassicComposer({
     >
       {above}
       {/* mounted even when closed, so a recording in it is not cut off by closing the menu */}
-      {menu && <View style={{ display: shown ? 'flex' : 'none', gap: 8 }}>{menu}</View>}
+      {menu && <View style={{ display: shown ? 'flex' : 'none', gap: 8 }}>{typeof menu === 'function' ? menu(shown) : menu}</View>}
       <View
         ref={box}
         style={{

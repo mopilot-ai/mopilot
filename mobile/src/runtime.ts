@@ -5,8 +5,12 @@ import { createPhoneVault } from '../../shared/remote/phoneVault.mjs';
 import { createPhoneAuth } from '../../shared/remote/phoneAuth.mjs';
 import { createPhonePairing } from '../../shared/remote/phonePairing.mjs';
 import { createInboxGuard, frameSize } from './inboxGuard';
+import { createInboxQueue } from './inboxQueue';
+import { perf } from './perfLog';
 import { catchUpHandler, createCatchUp, createReturnReopen } from './inboxCatchUp';
-import { createRelayLiveness } from './relayLiveness';
+import { createRelayLiveness, pingRelay } from './relayLiveness';
+import { createRelayRefresh } from './relayRefresh';
+import { createRelayReopen } from './relayReopen';
 import { createPhoneRelay } from '../../shared/remote/phoneRelay.mjs';
 import { createPhoneSession } from '../../shared/remote/phoneSession.mjs';
 import { cleanupTarget, removePending } from '../../shared/remote/phoneCleanup.mjs';
@@ -16,6 +20,9 @@ import { signedInToken } from './accountToken';
 import { openVaultStorage } from './platform/vault';
 import { onForeground } from './platform/lifecycle';
 import { openPhoneSocket } from './platform/socket';
+
+/** Frames opened between two saves of the receive counters (and so between two acknowledgements) while a backlog drains. */
+const FLUSH_EVERY = 128;
 import { requestId } from './platform/requestId';
 import { createUnpairing } from './removeComputer';
 import { createRelayRouting, isSealedReply } from './relayRouting';
@@ -25,9 +32,10 @@ import { joinedPeer, presenceAcrossConnect } from './presence';
 import { reconnectTiming } from './platform/reconnectTiming';
 import { createSendIdLearner } from './remote/sendIdLearner';
 import { createComputerHello } from './remote/computerHello';
-import { createMessageIdentity, IMAGE_UPDATE } from './remote/messageIdentity';
+import { createMessageIdentity } from './remote/messageIdentity';
+import { dropQueuedPair, queuePhoneSend, queuedDelivery } from './queuedDelivery';
 import { createOutboxStore } from './outboxStore';
-import { createOutbox, MAX_QUEUED, sendActions, sendCall, sendExtras, sendLost } from './outbox';
+import { createOutbox, sendActions, sendLost } from './outbox';
 import { trackResuming } from './resumeTracking';
 import { pairRemembering } from './pairRemembering';
 import { phoneSnapshot, snapshotUpdates, type MobileState } from './snapshot';
@@ -37,6 +45,7 @@ import { PRODUCTION } from './endpoints';
 import { createDirectHosts, type DirectHosts } from './remote/directHosts';
 import type { HostChatFlag } from './remote/hostChatFlag';
 import { relayTokenMethods } from './runtimePush';
+import { marked, restoreAccount } from './startSteps';
 export function createMobileRuntime(
   relayUrl: string = PRODUCTION.relayUrl,
   plainRelay = false,
@@ -73,7 +82,12 @@ export function createMobileRuntime(
   const guard = createInboxGuard(); // sized to the relay's 5000 frames per pair
   const idle = () => !inbox.length && !processing;
   const retryOverflow = () => guard.tripped() && idle();
-  const catchUp = createCatchUp({ delayMs: guard.delayMs, retryOverflow }, ensureRelay, connectionLost, () => generation);
+  const catchUp = createCatchUp(
+    { delayMs: guard.delayMs, retryOverflow },
+    (o) => reopen.reopen(o),
+    connectionLost,
+    () => generation,
+  );
   const comeBack = createReturnReopen(
     (owner) => liveness.foreground(owner),
     () => state.phase === 'online' && !reconnector.pair(),
@@ -82,17 +96,31 @@ export function createMobileRuntime(
   );
   let heardAt = Date.now();
   const liveness = createRelayLiveness({
-    probe: async () => relay.authenticate(await auth.relayToken()),
+    probe: () => pingRelay((m) => relay.request(m)),
     dead: (owner) => void catchUp(owner),
     generation: () => generation,
     quietFor: () => Date.now() - heardAt,
     heard: () => (heardAt = Date.now()),
   });
-  let inbox: Array<{ frame: { pair: string; ctr: number }; owner: number }> = [];
+  const refresh = createRelayRefresh({
+    token: (force) => auth.relayToken(force),
+    authenticate: (token) => relay.authenticate(token),
+    expiresAt: () => auth.relayExpiresAt(),
+    generation: () => generation,
+    lost: (error) => lose(error),
+  });
+  const reopen = createRelayReopen({
+    pair: () => (state.phase === 'online' && !reconnector.pair() ? state.selectedPair : null),
+    generation: () => generation,
+    connect: (owner) => ensureRelay(owner),
+    begin: () => connectPresence.begin(),
+    hello: (h, pair) => (publish({ presence: connectPresence.hello(state.presence, h, Date.now()) }), state.presence[pair]?.state),
+    flush: (pair) => void outbox.flush(pair),
+  });
+  const inbox = createInboxQueue<{ frame: { pair: string; ctr: number }; owner: number }>();
   let processing: object | null = null;
   let routing = false;
   let started: Promise<void> | null = null;
-  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let pairTimer: ReturnType<typeof setTimeout> | null = null;
   let pairTask: Promise<unknown> | null = null;
   let ownPairOwner: string | null = null;
@@ -106,10 +134,9 @@ export function createMobileRuntime(
     updates.changed();
   };
   const fail = (error: unknown) => publish({ phase: 'error', error: errorLine(error), refusal: refusalIn(error), resuming: false });
-  /** Whether each computer answers a repeated send id once (its hello says so); read again on every connection. */
+  /** Current and last-known support for accepting a repeated send just once. */
   const sendIds = new Map<string, boolean>();
   const connectPresence = presenceAcrossConnect();
-  /** What the last connection to each computer found, kept while it is away: an older one is not offered messages for later. */
   const lastSendIds = new Map<string, boolean>();
   const learnSendIds = createSendIdLearner({
     request: (method, params) => runtime.request(method, params),
@@ -120,13 +147,14 @@ export function createMobileRuntime(
   const outbox = createOutbox({
     online: (pairId) => state.phase === 'online' && state.selectedPair === pairId && !!session,
     ready: learnSendIds,
-    // asked after a connection was lost under a request, so what the connection found, not the current one
     idempotent: (pairId) => lastSendIds.get(pairId) === true,
-    send: (item) =>
-      item.images && !nativeIds.supports(item.pairId)
-        ? Promise.reject(new Error(IMAGE_UPDATE))
-        : runtime.request(...sendCall(item, sendIds.get(item.pairId) === true, Date.now() + 30000)),
-    // a request cut off by the connection may have reached the computer: it is sent again under the same id
+    send: queuedDelivery({
+      current: () => state,
+      request: (method, params) => runtime.request(method, params),
+      supportsImages: nativeIds.supports,
+      sendIds,
+      readyToSend: () => outboxStore.readyToSend(),
+    }),
     lost: sendLost,
     newId: () => requestId(prim.randomBytes),
     identity: (item, id) => nativeIds.id('chat.send', item.chatId, id, item.pairId),
@@ -157,7 +185,7 @@ export function createMobileRuntime(
     }
     if (!pairId || owner !== generation || state.phase !== 'ready' || state.pendingPair || reconnector.pair()) return;
     if (!state.pairs.some((pair) => pair.pairId === pairId)) return rememberPair(null);
-    reconnector.start(pairId, 0);
+    reconnector.start(marked('connect-start')(pairId), 0);
   }
   const resumeLastPair = trackResuming((resuming) => state.resuming !== resuming && publish({ resuming }), resumeFromVault);
   const incoming = createRelayRouting({
@@ -170,7 +198,7 @@ export function createMobileRuntime(
     reconciliationError: fail,
     pairingSettled: (owner) => void (publish({ phase: 'ready', error: null, resuming: true }), resumeLastPair(owner)),
     removed: (pair) => {
-      outbox.drop(pair);
+      dropQueuedPair(outbox, pair);
       void unpairing.forget(pair).catch(fail);
     },
     interrupt: (error, phase) => linkDown({ phase, error }, phase === 'offline' ? state.selectedPair : null, phase === 'offline'),
@@ -220,7 +248,9 @@ export function createMobileRuntime(
       void drain();
     },
     onEvent: incoming.event,
-    onClose: (refusal?: RelayRefusal | null) => connectionLost(...closedBy(refusal)), // also the computer being brought back, whose socket closed before it was up
+    onHeard: () => (heardAt = Date.now()),
+    onClose: (refusal?: RelayRefusal | null) =>
+      !refusal && reopen.quietClose() ? void catchUp(generation) : connectionLost(...closedBy(refusal)),
   });
   function connectionLost(error: string, delayMs?: number, refusal: RelayRefusal | null = null) {
     linkDown({ phase: 'offline', error, refusal }, state.selectedPair ?? reconnector.pair(), false, delayMs);
@@ -247,13 +277,12 @@ export function createMobileRuntime(
     incoming.reset();
     if (pairTimer) clearTimeout(pairTimer);
     pairTimer = null;
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = null;
+    refresh.stop();
     for (const channel of channels.values()) channel.close();
     channels.clear();
     session = null;
     routing = false;
-    inbox = [];
+    inbox.clear();
     guard.reset();
     processing = null;
     if (!keepRelay) relay.close();
@@ -279,6 +308,7 @@ export function createMobileRuntime(
       pairId,
       send: (frame) => relay.send(frame).then(() => undefined),
       acker: relay.acker,
+      batchAcks: true,
       onCatchUp: catchUpHandler(() => owner === generation && state.selectedPair === pairId, publish, connectionLost),
       onMalformed: ({ inReplyTo }) => {
         const item = inReplyTo ? pending.get(inReplyTo) : undefined;
@@ -321,39 +351,47 @@ export function createMobileRuntime(
     processing = processOwner;
     const drainOwner = generation;
     let justPaired: string | null = null;
+    let unsaved = 0;
     try {
-      while (drainOwner === generation && inbox.length && routing) {
-        const { frame, owner } = inbox.shift()!;
-        if (frame.ctr === 0) {
-          if (pairing.status() === 'idle') continue;
-          if (!isSealedReply(frame)) continue;
-          let paired;
-          try {
-            paired = await pairing.finish(frame);
-          } catch (error) {
-            if (
-              error instanceof SyntaxError ||
-              (error instanceof Error && ['invalid pairing reply', 'invalid pairing data', 'no pending pairing'].includes(error.message))
-            )
-              continue;
-            if (owner !== generation) {
-              await incoming.failed(owner, error);
-              continue;
+      do {
+        // frames that came while the counters were being saved are taken in the next round: this drain still owns the queue
+        unsaved = 0;
+        while (drainOwner === generation && inbox.length && routing) {
+          const { frame, owner } = inbox.shift()!;
+          if (frame.ctr === 0) {
+            if (pairing.status() === 'idle') continue;
+            if (!isSealedReply(frame)) continue;
+            let paired;
+            try {
+              paired = await pairing.finish(frame);
+            } catch (error) {
+              if (
+                error instanceof SyntaxError ||
+                (error instanceof Error && ['invalid pairing reply', 'invalid pairing data', 'no pending pairing'].includes(error.message))
+              )
+                continue;
+              if (owner !== generation) {
+                await incoming.failed(owner, error);
+                continue;
+              }
+              throw error;
             }
-            throw error;
+            await incoming.committed(owner);
+            if (owner !== generation) continue;
+            incoming.reset();
+            if (pairTimer) clearTimeout(pairTimer);
+            pairTimer = null;
+            addChannel(paired.pairId, owner);
+            publish({ phase: 'ready', safetyNumber: null, error: null });
+            justPaired = paired.pairId;
+          } else {
+            await incoming.receive(frame);
+            // the counters of the frames opened so far are saved, and only then acknowledged, once per batch
+            if (++unsaved % FLUSH_EVERY === 0) await incoming.flush();
           }
-          await incoming.committed(owner);
-          if (owner !== generation) continue;
-          incoming.reset();
-          if (pairTimer) clearTimeout(pairTimer);
-          pairTimer = null;
-          addChannel(paired.pairId, owner);
-          publish({ phase: 'ready', safetyNumber: null, error: null });
-          justPaired = paired.pairId;
-        } else {
-          await incoming.receive(frame);
         }
-      }
+        if (unsaved % FLUSH_EVERY) await incoming.flush();
+      } while (drainOwner === generation && inbox.length && routing);
     } catch (error) {
       if (drainOwner === generation) {
         disconnect();
@@ -375,33 +413,14 @@ export function createMobileRuntime(
     const hello = await relay.connect(relayUrl, token);
     heardAt = Date.now();
     if (owner !== generation) throw new ConnectionCancelled();
-    scheduleRefresh(owner);
+    refresh.schedule(owner);
     return hello;
-  }
-  function scheduleRefresh(owner: number) {
-    if (refreshTimer) clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(
-      async () => {
-        try {
-          const token = await auth.relayToken(true);
-          if (owner !== generation) return;
-          await relay.authenticate(token);
-          if (owner === generation) scheduleRefresh(owner);
-        } catch (error) {
-          if (owner === generation) lose(error);
-        }
-      },
-      Math.max(1000, Math.min(10 * 60 * 1000, auth.relayExpiresAt() - Date.now() - 60_000)),
-    );
   }
   /** The connection failed: a computer or network that is away is waited for, anything else ends it visibly. */
   function lose(error: unknown) {
     const pair = state.selectedPair;
     if (pair && isTransient(error)) linkDown({ phase: 'offline', error: (error as Error).message }, pair, false);
-    else {
-      disconnect();
-      fail(error);
-    }
+    else disconnect(), fail(error);
   }
   /** Opens the pair for a user's tap (a miss starts the wait to reconnect) or for the reconnector (a miss is its outcome). */
   async function open(pairId: string, auto: boolean) {
@@ -411,7 +430,7 @@ export function createMobileRuntime(
       if (!(await vault.getPair(pairId))) throw new Error('Unknown pair');
       await prepareChannels(owner);
       connectPresence.begin();
-      const hello = await ensureRelay(owner);
+      const hello = await ensureRelay(owner).then(marked('hello'));
       if (owner !== generation) throw new ConnectionCancelled();
       publish({ presence: connectPresence.hello(state.presence, hello, Date.now()) });
       const peer = joinedPeer(hello, pairId);
@@ -430,6 +449,7 @@ export function createMobileRuntime(
       if (owner === generation) {
         // the relay answered and the computer is not there: keep listening on it for the computer's return
         teardown(error instanceof Unreachable);
+        if (error instanceof Unreachable) liveness.start(generation); // a relay socket kept for the computer's return is checked too
         if (isTransient(error)) {
           publish({ phase: 'offline', error: (error as Error).message, refusal: refusalIn(error) });
           if (!auto) reconnector.start(pairId, refusedWait(refusalIn(error)));
@@ -443,19 +463,12 @@ export function createMobileRuntime(
       throw error;
     }
   }
-  async function autoConnect(pairId: string): Promise<ReconnectOutcome> {
-    try {
-      await open(pairId, true);
-      return 'connected';
-    } catch (error) {
-      return outcomeOf(error);
-    }
-  }
+  const autoConnect = (pairId: string): Promise<ReconnectOutcome> => open(pairId, true).then(() => 'connected', outcomeOf);
   const runtime: MobileRuntime = {
     snapshot: () => phoneSnapshot(state, pairing?.status(), !!processing),
     subscribe(fn) {
       listeners.add(fn);
-      if (!stopForeground) stopForeground = onForeground(resumeConnection);
+      if (!stopForeground) stopForeground = onForeground(resumeConnection, 0, networkChanged);
       return () => {
         listeners.delete(fn);
         if (!listeners.size) {
@@ -466,17 +479,15 @@ export function createMobileRuntime(
     },
     onEvent(fn) {
       events.add(fn);
-      return () => {
-        events.delete(fn);
-      };
+      return () => void events.delete(fn);
     },
     start() {
       if (started !== null) return started;
       const owner = generation;
       started = (async () => {
         try {
-          const storage = await openVaultStorage();
-          vault = createPhoneVault({ prim, ...storage });
+          const storage = await openVaultStorage().then(marked('vault-open'));
+          vault = createPhoneVault({ prim, ...storage, note: (name, fields) => perf.note(name, fields) });
           auth = createPhoneAuth({ vault, refresh: accountApi.refresh, revoke: accountApi.revoke, relayToken: accountApi.relayToken });
           direct = createDirectHosts({
             prim,
@@ -513,9 +524,7 @@ export function createMobileRuntime(
             },
           });
           if (owner !== generation) return;
-          const account = await auth.restore();
-          if (account) await direct.restore();
-          await updatePairs(owner);
+          const account = await restoreAccount({ auth, direct, updatePairs: () => updatePairs(owner) });
           if (owner !== generation) return;
           publish({
             user: account?.user ? { id: account.user.id, name: account.user.name, email: account.user.email } : null,
@@ -679,7 +688,7 @@ export function createMobileRuntime(
       if (!vault) throw new Error('Secure storage unavailable');
       const waited = reconnector.pair();
       await unpairing.unpair(pairId);
-      if (!(await vault.getPair(pairId))) outbox.drop(pairId);
+      if (!(await vault.getPair(pairId))) dropQueuedPair(outbox, pairId);
       // removing another computer closes the relay it opened for that, which ends the wait; this one is still being waited for
       if (waited && waited !== pairId && state.phase === 'offline' && !reconnector.pair() && (await vault.getPair(waited)))
         reconnector.start(waited);
@@ -694,16 +703,14 @@ export function createMobileRuntime(
       disconnect();
     },
     messageIdentity: nativeIds.id,
-    send(chatId, text, attachments = [], skills = [], momo, pictures = []) {
-      const pairId = state.selectedPair ?? reconnector.pair(); // the computer being brought back counts: the message waits for it
-      if (!pairId) throw new Error('Connect to a computer first');
-      if (pictures.length && !nativeIds.supports(pairId)) throw new Error(IMAGE_UPDATE);
-      if (state.outbox.length >= MAX_QUEUED)
-        throw new Error('Too many messages are waiting. Cancel some, or wait until your computer has taken them.');
-      if (lastSendIds.get(pairId) === false && state.phase !== 'online')
-        throw new Error('This computer is running an older MoPilot that cannot hold messages for later. Update it; your draft is kept.');
-      return outbox.add({ pairId, chatId, text, attachments, ...sendExtras(skills, momo) }, pictures);
-    },
+    send: queuePhoneSend({
+      pair: () => state.selectedPair ?? reconnector.pair(),
+      snapshot: () => state,
+      outbox,
+      supportsImages: nativeIds.supports,
+      lastSendIds,
+      persist: outboxStore.persist,
+    }),
     ...sendActions(outbox),
     ...relayTokenMethods(relay, () => ensureRelay(generation)),
     get direct() {
@@ -737,6 +744,8 @@ export function createMobileRuntime(
       return answer;
     },
   };
+  /** Wi-Fi to cellular or a lost signal: the OS may keep a dead socket open, so the watched one is asked now and a wait for the computer ends. */
+  const networkChanged = () => (liveness.foreground(generation), reconnector.kick(), direct?.checkLane());
   function resumeConnection(awayMs = 0) {
     reconnector.kick();
     comeBack.returned(awayMs);

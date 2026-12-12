@@ -3,6 +3,7 @@ import type { MobileRuntime } from './contracts';
 import { forgetRows } from './presentation/threadCache';
 import { forgetMachines } from './remote/knownMachines';
 import { forgetFolders } from './remote/lastFolders';
+import { forgetMacFolders } from './remote/useMacFolder';
 import { forgetPicks } from './remote/lastPicks';
 import { forgetMessageImages } from './remote/messageImage';
 
@@ -25,6 +26,7 @@ export async function leaveAccount(o: {
   forgetRows();
   forgetMachines();
   forgetFolders();
+  forgetMacFolders();
   forgetPicks();
   forgetMessageImages();
   await o.rowCache?.clear().catch(() => undefined);

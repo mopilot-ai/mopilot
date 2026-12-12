@@ -37,3 +37,34 @@ test("the link as the session reports it, and not a replaced process's", () => {
   c.onClaudeEvent({ key: 'claude:old', kind: 'remoteControl', state: 'on', url, wanted: true });
   assert.equal(remote().state, 'off');
 });
+
+test("a new process clears the last one's verdict: an unavailable answer from a CLI on credits does not lock the switch", () => {
+  // the chat's earlier process ('claude:old2') is still known to it, but not its current one
+  const rec = (id: string) => ({
+    id,
+    segments: [
+      { kind: 'claude', nativeId: 'old2' },
+      { kind: 'claude', nativeId: id },
+    ],
+  });
+  const state = new SessionStore();
+  const c = new ChatController({
+    state,
+    chats: { record: rec, records: new Map([['cl2', rec('cl2')]]) },
+    codex: {},
+    claudeTurns: {},
+    acpTurns: {},
+  });
+  const remote = () => state.get('cl2').remoteControl;
+  assert.equal(remote(), null);
+  const error = "Remote Control isn't available for this login.";
+  c.onClaudeEvent({ key: 'claude:cl2', kind: 'remoteControl', state: 'unavailable', url: null, error, wanted: false });
+  assert.equal(remote().state, 'unavailable');
+  // the chat's process restarts on new credentials (a subscription): its CLI is asked again
+  c.onClaudeEvent({ key: 'claude:cl2', kind: 'processStarted', cwd: '/x' });
+  assert.equal(remote(), null);
+  // a process that isn't the chat's current one changes nothing
+  c.onClaudeEvent({ key: 'claude:cl2', kind: 'remoteControl', state: 'unavailable', url: null, error, wanted: false });
+  c.onClaudeEvent({ key: 'claude:old2', kind: 'processStarted', cwd: '/x' });
+  assert.equal(remote().state, 'unavailable');
+});

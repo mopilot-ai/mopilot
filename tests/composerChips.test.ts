@@ -56,6 +56,7 @@ mockTsx(new URL('../src/components/harnessPicker/HarnessPicker.tsx', import.meta
 const { createElement } = await import('react');
 const { act } = await import('react');
 const { SelectionChip } = await import('../src/components/composer/SelectionChip.tsx');
+const { markMovingSend } = await import('../src/store/movingSends.ts');
 const { NextMessageChip } = await import('../src/components/composer/NextMessageChip.tsx');
 const { RoutingChip } = await import('../src/components/composer/RoutingChip.tsx');
 
@@ -157,6 +158,18 @@ test('next-message chip: a pending switch or carried summary in a chat shows the
   assert.equal(m.host.textContent, '');
   await act(async () => store.set({ handoffCarry: { c2: { fromTitle: 'Old' } } }));
   assert.equal(m.host.textContent, 'switch:c2');
+  await m.unmount();
+});
+
+test('next-message chip: a message carrying the switch keeps the chip while it is on its way (#6332)', async () => {
+  session = {};
+  const m = await mount(createElement(NextMessageChip, { threadId: 'c1' }));
+  assert.equal(m.host.textContent, '');
+  let over = () => {};
+  await act(async () => void (over = markMovingSend('c1', 'codex')));
+  assert.equal(m.host.textContent, 'switch:c1');
+  await act(async () => over());
+  assert.equal(m.host.textContent, '');
   await m.unmount();
 });
 

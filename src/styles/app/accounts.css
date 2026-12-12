@@ -40,6 +40,97 @@
 .acct-split-plan {
   white-space: pre;
 }
+/* A harness's row in the profile menu (menuRow.tsx): name and figure on one baseline, the account line under it, then a
+   hairline meter with the reset date, so every metered harness lines up the same way */
+.pmh-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.pmh-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.pmh-figure {
+  flex: none;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.pmh-window {
+  color: var(--text-3);
+}
+.pmh-figure.warn,
+.pmh-figure.warn .pmh-window {
+  color: var(--orange);
+}
+/* the description slot clamps to two lines; this one is laid out whole */
+.menu-desc:has(> .pmh-body) {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+.pmh-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* what a harness with no account says keeps the slot's two-line clamp */
+.pmh-empty {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+/* the account stays one line here: a long email ends in an ellipsis, the plan shows whole */
+.pmh-body .acct-split {
+  flex-wrap: nowrap;
+}
+.pmh-body .acct-split-who {
+  min-width: 0;
+  white-space: nowrap;
+}
+.pmh-body .acct-split-plan {
+  flex: none;
+}
+/* the bar is one width on every row, so the bars line up whatever their reset dates say */
+.pmh-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  margin-bottom: 1px;
+}
+.pmh-bar {
+  flex: none;
+  width: 72px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(var(--ink), 0.1);
+  overflow: hidden;
+}
+.pmh-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(var(--ink), 0.5);
+}
+.pmh-meter.warn .pmh-bar > span {
+  background: var(--orange);
+}
+.pmh-reset {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+  white-space: nowrap;
+}
 .acct-email {
   overflow: hidden;
   text-overflow: ellipsis;

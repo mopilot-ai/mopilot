@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { CHECKPOINT_STRIDE, CHUNK_STEPS, createPhoneSession } from '../shared/remote/phoneSession.mjs';
 import { MAX_SKIP, RemoteCryptoError, createCrypto } from '../shared/remote/crypto.mjs';
 import { toHex, toWire, utf8 } from '../shared/remote/envelope.mjs';
+import { ratchetsOver } from './support/ratchetsOver.ts';
 import { prim } from './support/phonePairingFixture.ts';
 
 const PAIR = 'p_12345678';
@@ -22,13 +23,10 @@ function rig(ahead: number, onPause?: (box: { pair: any }) => void) {
     createPhoneSession({
       prim,
       pairId: PAIR,
-      vault: {
-        async updatePair(_id: string, fn: any) {
-          const result = fn(structuredClone(box.pair));
-          box.pair = result.pair;
-          return result.value;
-        },
-      },
+      vault: ratchetsOver(
+        () => box.pair,
+        (p) => (box.pair = p),
+      ),
       send: async () => {},
       onMessage: (m: any) => got.push(m),
       catchUpSkip: SMALL,
@@ -107,7 +105,10 @@ test('repeated walks to the same far counter hash the chain once; a nearer targe
   const session = createPhoneSession({
     prim: spy,
     pairId: PAIR,
-    vault: { updatePair: async (_id: string, fn: any) => ((x) => ((r.box.pair = x.pair), x.value))(fn(structuredClone(r.box.pair))) },
+    vault: ratchetsOver(
+      () => r.box.pair,
+      (p) => (r.box.pair = p),
+    ),
     send: async () => {},
     onMessage: (m: any) => r.got.push(m),
     catchUpSkip: SMALL,
@@ -130,11 +131,15 @@ test('a frame at or behind the saved counter after the gap was seen is a rewind,
   const real = r.box.pair;
   let reads = 0;
   const vault = {
-    async updatePair(_id: string, fn: any) {
+    ...ratchetsOver(
+      () => real,
+      () => {},
+    ),
+    async rxState(_id: string) {
       reads++;
       const pair = structuredClone(real);
       if (reads > 1) pair.rx.ctr = 99999;
-      return fn(pair).value;
+      return pair.rx;
     },
   };
   const racing = createPhoneSession({
@@ -159,13 +164,10 @@ test('a session closed during the walk stops walking and saves nothing', async (
   session = createPhoneSession({
     prim,
     pairId: PAIR,
-    vault: {
-      async updatePair(_id: string, fn: any) {
-        const result = fn(structuredClone(r.box.pair));
-        r.box.pair = result.pair;
-        return result.value;
-      },
-    },
+    vault: ratchetsOver(
+      () => r.box.pair,
+      (p) => (r.box.pair = p),
+    ),
     send: async () => {},
     onMessage: (m: any) => r.got.push(m),
     catchUpSkip: SMALL,

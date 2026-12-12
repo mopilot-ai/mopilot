@@ -1,4 +1,4 @@
-// Taking an update over a paired session (#6151, `host.update*`), for a machine this Host's owner reaches only through the relay: nothing is taken unless MoPilot's release signature AND the paired app's manifest for this Host both verify over the same archive, checked before one byte is kept and again at commit; the archive arrives in resumable chunks under the data dir, and the commit runs this Host's own `mopilot-host update`. Off until `mopilot-host relay-update on` keeps its marker file.
+// Taking an update over a paired session (#6151, `host.update*`), for a machine this Host's owner reaches only through the relay: nothing is taken unless MoPilot's release signature AND the paired app's manifest for this Host both verify over the same archive, checked before one byte is kept and again at commit; the archive arrives in resumable chunks under the data dir, and the commit runs this Host's own `mopilot-host update`; an offer that gives `expect` (feature `selfUpdateIf`) is taken only while this Host is still the one the app saw. Off until `mopilot-host relay-update on` keeps its marker file.
 import { spawn } from 'node:child_process';
 import nodeCrypto from 'node:crypto';
 import fs from 'node:fs';
@@ -10,10 +10,10 @@ import { checkRelease, MAX_RELEASE_VALIDITY_MS, RELEASE_FORMAT } from '../../sha
 import { releaseKeysInUse } from '../../shared/host/releaseKeys.mjs';
 import { checkManifest } from '../../shared/host/updateSignature.mjs';
 import { createPairing } from './pairing.mjs';
-import { hostAppVersion, hostPackaged, hostReleaseSeq } from './hostRelease.mjs';
+import { hostAppVersion, hostBuildId, hostPackaged, hostReleaseSeq } from './hostRelease.mjs';
 import { compareVersions } from '../../shared/semver.mjs';
 import { HostRefusal } from './hostFs.mjs';
-import { readFloor, updateFacts, updateKeysOf, updatePaths } from './update.mjs';
+import { floorStill, readFloor, UPDATE_DEFERRED_EXIT, updateFacts, updateKeysOf, updatePaths } from './update.mjs';
 
 /** How long an upload nobody adds to keeps another one out. */
 export const IDLE_UPLOAD_MS = 15 * 60 * 1000;
@@ -37,20 +37,23 @@ export function setSessionUpdate(configDir, on) {
 
 /**
  * Runs this version's own `update` on a manifest file, without asking for the restart (the caller does, after it has answered): `{ code, error }`, the error its last line.
- * @param {{ dataDir: string, manifest: string, env: NodeJS.ProcessEnv, spawnFn?: typeof spawn, timeoutMs?: number, bin?: string }} o
+ * With `expectFloor` the update is taken only if no other was taken since that floor (`UPDATE_DEFERRED_EXIT` otherwise), checked under the trust lock.
+ * @param {{ dataDir: string, manifest: string, env: NodeJS.ProcessEnv, expectFloor?: number, spawnFn?: typeof spawn, timeoutMs?: number, bin?: string }} o
  * @returns {Promise<{ code: number, error: string }>}
  */
 export function runUpdateCli({
   dataDir,
   manifest,
   env,
+  expectFloor,
   spawnFn = spawn,
   timeoutMs = COMMIT_MS,
   bin = fileURLToPath(new URL('../bin/mopilot-host.mjs', import.meta.url)),
 }) {
   return new Promise((resolve) => {
     let said = '';
-    const child = spawnFn(process.execPath, [bin, 'update', '--manifest', manifest, '--no-restart', '--data-dir', dataDir], {
+    const expecting = expectFloor === undefined ? [] : ['--expect-floor', String(expectFloor)];
+    const child = spawnFn(process.execPath, [bin, 'update', '--manifest', manifest, '--no-restart', ...expecting, '--data-dir', dataDir], {
       env,
       stdio: ['ignore', 'ignore', 'pipe'],
     });
@@ -83,12 +86,13 @@ const writeFailure = (e) =>
  * @param {object} o
  * @param {{ dataDir: string, configDir: string }} o.paths
  * @param {{ restarting: boolean, isIdle: () => boolean, request: () => unknown }} o.updater the Host's own restart (update.mjs)
- * @param {(manifestFile: string) => Promise<{ code: number, error: string }>} o.commit verifies, stages and keeps the update the file names
+ * @param {(manifestFile: string, expectFloor?: number) => Promise<{ code: number, error: string }>} o.commit verifies, stages and keeps the update the file names; with `expectFloor`, only if no other update was taken since that floor (`UPDATE_DEFERRED_EXIT` otherwise)
  * @param {() => number} [o.now]
  * @param {() => string} [o.build] this machine's core build
  * @param {readonly import('../../shared/host/releaseKeys.mjs').ReleaseKey[]} [o.releaseKeys] keys a test names; a production Host ignores them and trusts its baked ones. With none nothing is taken
  * @param {boolean} [o.production] whether this Host was unpacked from a build
  * @param {string} [o.running] the MoPilot version of the Host running here; '' when it records none, and such a Host takes nothing this way
+ * @param {string} [o.runningBuild] the build id of the Host running here ('' for none), as `status.build` reports it
  * @param {number} [o.runningSeq] the sequence of the release this Host belongs to (0: none recorded): nothing older is taken from then on
  * @param {(fn: () => void) => void} [o.later] runs the restart once the answer has had time to arrive
  */
@@ -102,6 +106,7 @@ export function createSessionUpdate({
   production = hostPackaged,
   later = (fn) => void setTimeout(fn, REPLY_MS).unref(),
   running = hostAppVersion,
+  runningBuild = hostBuildId,
   runningSeq = hostReleaseSeq,
 }) {
   const dir = path.join(updatePaths(paths.dataDir).root, 'incoming');
@@ -123,7 +128,8 @@ export function createSessionUpdate({
   // the release running here sets the floor however it got here: an ssh install, install.sh, Homebrew or an update
   raiseFloor(runningSeq);
   const releaseKeys = releaseKeysInUse({ production, injected });
-  /** @typedef {{ manifest: string, release: string, releaseSignature: string, size: number }} Offer */
+  /** @typedef {{ seq: number, build: string, appVersion: string }} Expect what the app saw of this Host when it chose to update it (`selfUpdateIf`) */
+  /** @typedef {{ manifest: string, release: string, releaseSignature: string, size: number, expect?: Expect }} Offer */
   /** The upload under way. @type {(Offer & { id: string, touched: number, committing: boolean, releaseSeq: number }) | null} */
   let current = null;
 
@@ -148,6 +154,12 @@ export function createSessionUpdate({
   const clear = () => {
     current = null;
     fs.rmSync(dir, { recursive: true, force: true });
+  };
+  /** Refuses, taking nothing, once this Host is not the one the app saw: another update was taken or staged, or another version runs. @param {Expect | undefined} expect */
+  const stillAsSeen = (expect) => {
+    if (!expect) return;
+    if (!floorStill(paths.dataDir, expect.seq) || runningBuild !== expect.build || running !== expect.appVersion)
+      throw new HostRefusal('update_deferred', 'This Host changed since the update was planned; nothing was taken.');
   };
 
   /**
@@ -213,6 +225,8 @@ export function createSessionUpdate({
       const { size } = p;
       allow();
       if (updater.restarting) throw new HostRefusal('update_busy', 'The Host is restarting for an update.');
+      // first: an update taken meanwhile is newer than this manifest, and judging it would call a deferral a refusal
+      stillAsSeen(p.expect);
       const { id, releaseSeq } = judge(p);
       if (current?.committing) throw new HostRefusal('update_busy', 'This machine is already checking an update.');
       if (current && current.id !== id && now() - current.touched < IDLE_UPLOAD_MS)
@@ -251,6 +265,7 @@ export function createSessionUpdate({
       if (sizeOf(uploadId) !== upload.size) throw new HostRefusal('update_incomplete', 'Not all of the update arrived. Try again.');
       // keys, expiry and floors may have changed while the archive arrived
       try {
+        stillAsSeen(upload.expect);
         judge(upload);
       } catch (e) {
         // what arrived is kept: a manifest signed anew for the same archive goes on from here instead of sending it all again
@@ -266,7 +281,9 @@ export function createSessionUpdate({
         } catch (e) {
           throw writeFailure(e);
         }
-        const done = await commit(manifestFile);
+        const done = await commit(manifestFile, upload.expect?.seq);
+        if (upload.expect && done.code === UPDATE_DEFERRED_EXIT)
+          throw new HostRefusal('update_deferred', done.error || 'This Host took another update first; nothing was taken.');
         if (done.code !== 0) throw new HostRefusal('update_refused', done.error || 'This machine did not take the update.');
         // no older release is taken this way from now on, whoever signs a new manifest for it
         raiseFloor(upload.releaseSeq);

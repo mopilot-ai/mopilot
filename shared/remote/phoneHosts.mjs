@@ -30,7 +30,7 @@ export const HEAL_RETRY_MS = 600_000;
  * @param {object} o
  * @param {import('./crypto.mjs').Primitives} o.prim
  * @param {{ getHosts: () => Promise<Record<string, any>>, putHost: (id: string, r: object, deviceId?: string, expectedHostId?: string | null) => Promise<unknown>, removeHost: (id: string, expectedHostId?: string) => Promise<boolean>, getIdentity: () => Promise<{ phoneId?: string, ed: { pk: Uint8Array, sk: Uint8Array } }> }} o.vault
- * @param {() => { connect: () => Promise<unknown>, request: (m: any) => Promise<unknown>, send: (f: any) => Promise<unknown>, close: () => void, connected: () => boolean }} o.lane the phone's Host lane on the relay, made once and kept (its frames arrive through `frame`, peers through `peer`)
+ * @param {() => { connect: () => Promise<unknown>, request: (m: any) => Promise<unknown>, send: (f: any) => Promise<unknown>, close: () => void, connected: () => boolean, check?: () => void }} o.lane the phone's Host lane on the relay, made once and kept (its frames arrive through `frame`, peers through `peer`)
  * @param {(machineId: string, params: object) => Promise<any>} o.macEnroll `machines.enroll`
  * @param {(machineId: string) => Promise<unknown>} o.macForget `machines.forget`
  * @param {CardStore} o.cards
@@ -39,7 +39,7 @@ export const HEAL_RETRY_MS = 600_000;
  * @param {() => void} o.changed told when a machine's set-up state or session changes
  * @param {(machineId: string, line: any) => void} [o.onEvent] a line a machine's Host sent that was not an answer (a chat's frames)
  * @param {(machineId: string) => void} [o.onSessionEnd] a machine's session ended (not replaced by a new connect): chats followed through it are out of date
- * @param {(machineId: string) => void} [o.onForget] direct access to a machine was given up: what the phone kept for it goes
+ * @param {(machineId: string, hostKey?: string) => void} [o.onForget] direct access to a machine was given up: what the phone kept for it goes
  * @param {{ setInterval: (fn: () => void, ms: number) => any, clearInterval: (id: any) => void, now: () => number }} [o.timers] the clock `watch` ticks on (the global one by default)
  */
 export function createPhoneHosts({
@@ -421,7 +421,7 @@ export function createPhoneHosts({
         const { [machineId]: _gone, ...rest } = hosts;
         hosts = rest;
       }
-      onForget?.(machineId);
+      onForget?.(machineId, h?.hostKey);
       changed();
       return { complete };
     },
@@ -489,9 +489,9 @@ export function createPhoneHosts({
         retime();
       };
     },
-    /** The app went to the background: every session ends and the lane closes; nothing is queued. */
-    background() {
-      for (const s of [...sessions.values()]) s.close('The app went to the background.');
+    /** The app went to the background (or the lane was lost, `why`): every session ends and the lane closes; nothing is queued. */
+    background(why = 'The app went to the background.') {
+      for (const s of [...sessions.values()]) s.close(why);
       lane?.close();
       lane = null;
     },

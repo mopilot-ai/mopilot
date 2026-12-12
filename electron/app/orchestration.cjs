@@ -120,7 +120,9 @@ function harnessLacks(isEnabled, platform = process.platform) {
   return (kind, need) => {
     if (need !== 'computer_use') return false;
     const channel = channelKey(kind);
-    return !computerSupport(platform).supported || !isEnabled('shared.computerUse.enabled') || (!!channel && !isEnabled(channel));
+    const support = computerSupport(platform);
+    // a helper that can only do part of it (Linux's, observe-only) can't carry a brief that needs computer use
+    return !support.supported || !!support.limits || !isEnabled('shared.computerUse.enabled') || (!!channel && !isEnabled(channel));
   };
 }
 
