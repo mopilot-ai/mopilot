@@ -7,4 +7,5 @@ module.exports = {
   localRequest: invoke('dictation:localRequest', 1),
   micAsk: invoke('dictation:micAsk', 0),
   micSettings: invoke('dictation:micSettings', 0),
+  dictationSettings: invoke('dictation:dictationSettings', 0),
 };

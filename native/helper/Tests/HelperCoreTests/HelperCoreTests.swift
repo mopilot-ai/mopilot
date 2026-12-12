@@ -212,6 +212,12 @@ final class SpeechTests: XCTestCase {
         XCTAssertEqual(speechLocaleIdentifier(language: "xx", system: "de_DE"), "de_DE")
     }
 
+    func testDictationOffError() {
+        XCTAssertTrue(isDictationOffError(domain: "kLSRErrorDomain", code: 201))
+        XCTAssertFalse(isDictationOffError(domain: "kLSRErrorDomain", code: 202))
+        XCTAssertFalse(isDictationOffError(domain: "kAFAssistantErrorDomain", code: 201))
+    }
+
     func testAudioDecoding() {
         XCTAssertEqual(decodeSpeechAudio(Data([1, 2, 3]).base64EncodedString()), Data([1, 2, 3]))
         XCTAssertNil(decodeSpeechAudio(""))
