@@ -5,7 +5,8 @@
 const { messageOf, noteIgnored } = require('../ignored.cjs');
 const crypto = require('node:crypto');
 const { isJsonRecord } = require('../../shared/jsonRecord.mjs');
-const { DICTATION_OFF, SPEECH_ASKED, SPEECH_TOO_LONG } = require('../../shared/speech.mjs');
+const { DICTATION_OFF, SPEECH_ASKED, SPEECH_TOO_LONG, SPEECH_DISABLED } = require('../../shared/speech.mjs');
+const { dictationSwitch } = require('./dictationSwitch.cjs');
 
 const ENGINES = Object.freeze(['local', 'chatgpt', 'credits']);
 const CREDITS_MODEL = 'gpt-4o-mini-transcribe';
@@ -193,6 +194,9 @@ function createDictation(o) {
           // a clip with no words in it was heard, not lost: nothing to type, and no recording to retry (a helper
           // older than Speech.swift's own answer for it says so as an error)
           if (e?.reason === 'speech_failed' && NO_SPEECH.test(String(e?.message))) return { text: '' };
+          // macOS's Siri & Dictation switch is off (Apple's words are in the user's language): one line the app can act
+          // on, and This Mac is left out of the next clips until the user goes to turn it on (dictationSwitch.cjs)
+          if (dictationSwitch.note(e)) return { error: SPEECH_DISABLED };
           return { error: String(e?.message || e) };
         }
       }

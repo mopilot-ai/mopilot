@@ -2,7 +2,7 @@
   "exceptions": {
     "electron/session/controllerEvents.cjs": {
       "maxLines": 512,
-      "reason": "ControllerEvents owns the controller's event switch. ACP turnEnd, update and closed events forward to the managed goal loop after the turn's own state settles, beside the existing Claude and Codex branches; moving one event's two lines out would split the switch that owns their ordering. Its event switch also takes the native server's background-work count (one case beside state) so the chat row and a later window know it."
+      "reason": "ControllerEvents owns the controller's event switch. ACP turnEnd, update and closed events forward to the managed goal loop after the turn's own state settles, beside the existing Claude and Codex branches; moving one event's two lines out would split the switch that owns their ordering. Its event switch also takes the native server's background-work count (one case beside state) so the chat row and a later window know it. It also stamps the machine's current agent on the permission card it builds, as its warning is."
     },
     "tests/acpGoals.test.ts": {
       "maxLines": 636,

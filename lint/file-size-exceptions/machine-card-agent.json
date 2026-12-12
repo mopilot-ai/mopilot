@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "electron/host/remoteChats.cjs": {
+      "maxLines": 504,
+      "reason": "createRemoteChats is one closure over the followed chats; a Host card is made the chat's own in its event step, and the agent that asks after a switch has to be stamped there, before the event leaves the closure."
+    }
+  }
+}
