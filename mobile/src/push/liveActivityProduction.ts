@@ -1,7 +1,9 @@
 // Production wiring of the Live Activity controller: the native module's defaults for the switch, the runtime for the relay and the chat counts, the app's lifecycle for foreground and account changes.
 import { chatPage, CHAT_PAGE } from '../chatPages';
 import type { MobileRuntime } from '../contracts';
+import { FOREGROUND_LATER } from '../foregroundLater';
 import { onForeground } from '../platform/lifecycle';
+import { sharedRecent } from '../recentShare';
 import { liveActivityNative } from '../platform/liveActivity';
 import {
   createLiveActivity,
@@ -22,7 +24,7 @@ export const prefsStore = (native: LiveActivityNative | null = liveActivityNativ
 /** The chats waiting for the person and running among the recent ones; null while no computer is connected, so nothing is decided on a guess. */
 export async function countChats(runtime: Pick<MobileRuntime, 'snapshot' | 'request'>): Promise<ActivityCounts | null> {
   if (runtime.snapshot().phase !== 'online') return null;
-  const { chats } = chatPage(await runtime.request('chats.recent', { limit: CHAT_PAGE }));
+  const { chats } = chatPage(await sharedRecent(runtime, { limit: CHAT_PAGE }));
   return {
     needs: chats.filter((chat) => chat.state === 'waiting').length,
     running: chats.filter((chat) => chat.state === 'running').length,
@@ -51,7 +53,7 @@ export function createProductionLiveActivity(runtime: MobileRuntime) {
     store: prefsStore(native),
     counts: () => countChats(runtime),
     signedIn: () => !!runtime.snapshot().user,
-    foreground: onForeground,
+    foreground: (listener) => onForeground(listener, FOREGROUND_LATER.activity),
     account: accountEvents(runtime),
   });
 }

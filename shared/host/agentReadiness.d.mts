@@ -16,6 +16,7 @@ export type HostAgent = {
   state: 'ready' | 'signin' | 'missing';
   reason: string;
   lent?: true;
+  lendable?: true;
   unsure?: true;
   /** signed out as far as the Host knows yet, but still being checked */
   checking?: true;

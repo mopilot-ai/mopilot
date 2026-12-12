@@ -20,6 +20,7 @@ import {
   mount,
   button,
   rows,
+  rightClick,
   ci,
   rowLink,
   rowState,
@@ -410,4 +411,21 @@ test('Restack shows only when the PR it is stacked on merged, and says the new b
     fx.restackError = null;
     await f.close();
   }
+});
+
+test('the ⋯ menu and a stacked row’s menu offer the pull request’s page while the pages are on', async () => {
+  fx.stored = base({ pr: pr({ parents: [parent(11)] }) });
+  const off = await mount();
+  await openMenu(off.host);
+  assert.equal(menuItem(off.host, 'View PR page'), undefined);
+  await off.close();
+  fx.pages = true;
+  const on = await mount();
+  await openMenu(on.host);
+  assert.ok(menuItem(on.host, 'View PR page'));
+  await openMenu(on.host);
+  await rightClick(rows(on.host)[0]);
+  assert.ok(menuItem(on.host, 'View PR page'));
+  await on.close();
+  fx.pages = false;
 });

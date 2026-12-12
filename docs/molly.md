@@ -54,6 +54,8 @@ Every ordinary list hides them: the sidebar, Pinned, Recents, search, the archiv
 
 A bot opens on its **Chat** tab, where its Home Chat fills the page, with one line above it while items need you. Before the Home Chat exists the tab greets you with the bot's name and purpose, a composer and up to three starter prompts (the template's first, when the bot came from one). The first message opens the Home Chat and waits in its queue behind the bot's first-run turn; if the chat cannot open, the words stay in the box. Words still in the box when the Home Chat takes its place (after a starter, or when a hand-off or another bot opens it) move to that chat's composer. The other tabs are Items (the route's `home` tab), Chats, Activity, Memory and Settings, and the header's **New chat** opens a side chat.
 
+In the Bots nav column a bot's row stands for its Home Chat: clicking it from any tab opens the Chat tab, and it is the current row there and on the bot's other tabs. The open bot's worker chats (up to four) nest under it on the sidebar's family guide, each named by its item's title (`Worker #<n>` when the item is not in the view) and current while it shows. Side chats stay in the Chats tab.
+
 Before a bot chat's turn, main builds one `<bot-context>` block (`shared/molly/context.mjs`) from the bot's record, `SOUL.md`, the loaded `MEMORY.md`, its open items, and the job of that chat. It is sent once per native session and again only when it changes; a turn that did not start forgets it. The block is defused (its own tags cannot end it early), redacted from uploaded reports, and never shown as the person's words. On Codex it travels in the turn's untrusted `additionalContext`; on Claude Code and ACP it goes ahead of the prompt.
 
 ## Tools

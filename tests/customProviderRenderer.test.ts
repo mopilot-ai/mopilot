@@ -51,7 +51,7 @@ for (const statement of imported) {
   )
     continue;
   // the early turn is real, over the same core
-  if (specifier === './pendingTurns' || specifier === './earlyTurn') continue;
+  if (specifier === './pendingTurns' || specifier === './earlyTurn' || specifier === './movingSends') continue;
   const names = statement.entries
     .filter((e: any) => !e.isType)
     .map((e: any) => e.importName.name)
@@ -471,4 +471,26 @@ test('machine sends snapshot their chat-scoped model pick while a local chat nev
   await sendMessage('chat', 'local');
   assert.equal(fixture.sends[1][1].opts.hostSelection, undefined);
   assert.equal(fixture.sends[1][1].opts.hostPermission, undefined);
+});
+
+test('a message that carries a held switch marks the chat as moving until the send is answered, however it ends (#6332)', async () => {
+  const { movingNow } = await import('../src/store/movingSends.ts');
+  for (const reply of [{ action: 'started', id: 'request' }, new Error('IPC failed')]) {
+    fixture.session = { pendingSwitch: { harness: 'codex' }, busy: false };
+    let answer!: (value: unknown) => void;
+    fixture.reply = new Promise((resolve, fail) => {
+      answer = reply instanceof Error ? () => fail(reply) : resolve;
+    });
+    const sending = sendMessage('chat', 'carry the switch');
+    assert.equal(movingNow('chat'), 'codex');
+    answer(reply);
+    await sending;
+    assert.equal(movingNow('chat'), undefined);
+  }
+  // no held switch: nothing is marked
+  fixture.session = { pendingSwitch: null, busy: false };
+  fixture.reply = { action: 'started', id: 'request' };
+  const plain = sendMessage('chat', 'plain');
+  assert.equal(movingNow('chat'), undefined);
+  await plain;
 });

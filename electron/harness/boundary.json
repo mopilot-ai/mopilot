@@ -25,6 +25,8 @@
     "quirks/index.cjs",
     "opencode/index.cjs",
     "planUsage/index.cjs",
+    "planUsage/projection.cjs",
+    "planUsage/runQuiet.cjs",
     "routeReader.cjs",
     "versions.cjs",
     "terminalTurns.cjs",

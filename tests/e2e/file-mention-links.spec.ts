@@ -1,5 +1,6 @@
-// An @-mentioned file reads as a link, as in Claude's app: one accent chip in the composer, accent link text with its `@`
-// in the sent bubble that opens the file in the pane, and plain text for a name that is no file there (#4581).
+// An @-mentioned file reads as a chip, as in ChatGPT's app: its type icon and name in accent text in the composer, the same
+// with a dotted underline in the sent bubble (tooltip: the name) that opens the file in the pane, and plain text for a name
+// that is no file there (#4581).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -32,11 +33,13 @@ test('an @ file is a chip in the composer and an accent link in the bubble that 
   await expect(page.locator('.composer-popup .menu-item').first()).toContainText('Design1_MenggeWang.pdf');
   await page.keyboard.press('Enter');
   await page.keyboard.type('看看这个');
-  // the pick is one uneditable accent chip holding the @path; the draft reads as the harness gets it
+  // the pick is one uneditable accent chip: the pdf icon and the name, the whole path in its title
   const chip = composer(page).locator('.composer-file-token');
-  await expect(chip).toHaveText('@Design1_MenggeWang.pdf');
+  await expect(chip).toHaveText('Design1_MenggeWang.pdf');
+  await expect(chip.locator('svg[data-kind="pdf"]')).toBeVisible();
+  await expect(chip).toHaveAttribute('title', /Design1_MenggeWang\.pdf$/);
   await expect(chip).toHaveAttribute('contenteditable', 'false');
-  await expect(composer(page)).toHaveText('@Design1_MenggeWang.pdf 看看这个');
+  await expect(composer(page)).toHaveText('Design1_MenggeWang.pdf 看看这个');
   const accent = await page.evaluate(() => {
     const probe = document.createElement('span');
     probe.style.color = 'var(--accent)';
@@ -50,13 +53,16 @@ test('an @ file is a chip in the composer and an accent link in the bubble that 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 30_000 });
 
-  // the bubble: the @path as accent link text, underlined on hover, the rest of the sentence plain
+  // the bubble: the icon and name (no @) as accent link text, dotted underline (solid on hover), the name as its tooltip
   const link = bubble(page, '看看这个').locator('a.bubble-file-link');
-  await expect(link).toHaveText('@Design1_MenggeWang.pdf');
+  await expect(link).toHaveText('Design1_MenggeWang.pdf');
+  await expect(link.locator('svg[data-kind="pdf"]')).toBeVisible();
+  await expect(link).toHaveAttribute('title', 'Design1_MenggeWang.pdf');
   await expect(link).toHaveCSS('color', accent);
-  await expect(link).toHaveCSS('text-decoration-line', 'none');
-  await link.hover();
   await expect(link).toHaveCSS('text-decoration-line', 'underline');
+  await expect(link).toHaveCSS('text-decoration-style', 'dotted');
+  await link.hover();
+  await expect(link).toHaveCSS('text-decoration-style', 'solid');
   await shootBoth(page, harness.app, 'file-mention-bubble');
   // a click opens it in the side pane
   await link.click();
@@ -69,8 +75,9 @@ test('an @ file is a chip in the composer and an accent link in the bubble that 
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 30_000 });
   const sent = bubble(page, '再看');
-  await expect(sent.locator('a.bubble-file-link')).toHaveText(['@docs/notes.md']);
+  await expect(sent.locator('a.bubble-file-link')).toHaveText(['notes.md']);
   await expect(sent).toContainText('问 @john.doe 或 me@x.com');
+  await expect(sent.locator('a.bubble-file-link svg[data-kind="markdown"]')).toBeVisible();
   await sent.locator('a.bubble-file-link').click();
   await expect(page.locator('.side-pane')).toContainText('The header needs work.', { timeout: 30_000 });
   await shootBoth(page, harness.app, 'file-mention-notes');

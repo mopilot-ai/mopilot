@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanup, removeTestAgent } from '../scripts/host-accept/steps.mjs';
+import { cleanup, provideFakeAgent, removeTestAgent } from '../scripts/host-accept/steps.mjs';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'host-accept-cleanup-test-')));
 
@@ -48,5 +48,31 @@ test('W: the run’s test agent goes from a machine, also from a Host that stays
   const none: string[] = [];
   await removeTestAgent({ m: { run: async (c: string) => (none.push(c), { code: 0, stdout: '', stderr: '' }) }, state: {} });
   assert.deepEqual(none, []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('W: a second test agent is only added when asked for, and both go again', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'two-'));
+  const local = {
+    run: async (c: string, input?: Buffer) => {
+      const r = spawnSync('/bin/sh', ['-c', c], { encoding: 'utf8', input });
+      return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr };
+    },
+  };
+  const ctx = {
+    m: local,
+    deps: { agentFiles: () => [{ rel: 'tests/fixtures/fake-acp-agent.mjs', data: Buffer.from('') }] },
+    state: { dataDir: dir, nodePath: process.execPath },
+  };
+  const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'harnesses.json'), 'utf8'));
+  await provideFakeAgent(ctx);
+  assert.deepEqual(Object.keys(read()), ['fake']);
+  await provideFakeAgent(ctx, { second: true });
+  const both = read();
+  assert.deepEqual(Object.keys(both), ['fake', 'fake-two']);
+  assert.equal(both['fake-two'].label, 'Fake Two');
+  assert.notEqual(both['fake-two'].env.FAKE_ACP_STATE, both.fake.env.FAKE_ACP_STATE, 'each keeps its own sessions');
+  await removeTestAgent(ctx);
+  assert.equal(fs.existsSync(path.join(dir, 'harnesses.json')), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });

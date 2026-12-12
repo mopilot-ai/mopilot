@@ -9,6 +9,7 @@ import { useCap } from '../../store/session/useCaps';
 import { copy } from '../../harness/copy';
 import { accountName } from '../../harness/accounts';
 import { useHarnessAccounts } from '../../session/harness/select';
+import { useMovingSend } from '../../store/movingSends';
 import { pickChip } from '../../lib/statusStrip';
 import { HarnessIcon, SwitchChip } from '../harnessPicker/HarnessPicker';
 
@@ -31,7 +32,8 @@ function CloudChip() {
 export function NextMessageChip({ threadId }: { threadId: string | null }) {
   const switching = !!useSessionField(threadId, (s) => s.pendingSwitch);
   const carrying = useStore((s) => !!threadId && !!s.handoffCarry[threadId]);
-  const pendingSwitch = switching || carrying;
+  const movingSend = !!useMovingSend(threadId);
+  const pendingSwitch = switching || carrying || movingSend;
   const kind = useStore((s) => newChatKind(s));
   const cloudCap = useCap(null, 'cloud', { kind }).state === 'native';
   const cloud = useStore((s) => !!s.newChatCloudEnv);

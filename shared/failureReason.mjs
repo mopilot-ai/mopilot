@@ -118,6 +118,52 @@ export function failureReason({ signal, message, phase = 'turn' }) {
   return ofText(text, phase);
 }
 
+/** A provider's explicit exhausted-plan code may be inside a generic HTTP 400 or 429 envelope. Never infer quota from a number. */
+const QUOTA_CODE =
+  /^(?:usage_limit_reached|usage_limit_exceeded|insufficient_quota|workspace_(?:owner|member)_(?:usage_limit_reached|credits_depleted))$/;
+
+/** Read only the error's own fields, not nested or echoed request data. @param {unknown} message */
+function providerEnvelope(message) {
+  if (typeof message !== 'string') return null;
+  const from = message.indexOf('{');
+  const to = message.lastIndexOf('}');
+  if (from < 0 || to < from || to - from > 8192) return null;
+  try {
+    const root = JSON.parse(message.slice(from, to + 1));
+    return root.error && typeof root.error === 'object' ? root.error : root;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {unknown} signal @param {unknown} message */
+export function usageLimitFailure(signal, message) {
+  const payload = providerEnvelope(message);
+  const record = signal && typeof signal === 'object' ? /** @type {Record<string, any>} */ (signal) : null;
+  const status = record ? Object.values(record)[0]?.httpStatusCode : undefined;
+  if (status === 401 || status === 403) return false;
+  return (
+    failureReason({ signal, message: payload ? payload.message : message }) === 'usage-limit' ||
+    ((signal == null || signal === 'failed' || signal === 'badRequest' || signal === 'rate_limit' || status === 400 || status === 429) &&
+      QUOTA_CODE.test(payload?.code ?? payload?.type ?? ''))
+  );
+}
+
+/** A typed failure with no quota note yet. The same item id is used by live and saved transcripts, so a refresh does not duplicate it. @param {any} turn */
+export function usageLimitNote(turn) {
+  if (turn?.status !== 'failed' || typeof turn.id !== 'string' || !turn.error) return null;
+  const { codexErrorInfo, code, message, additionalDetails } = turn.error;
+  if (
+    !(
+      usageLimitFailure(codexErrorInfo ?? code, message) ||
+      (typeof additionalDetails === 'string' && usageLimitFailure(codexErrorInfo ?? code, additionalDetails))
+    ) ||
+    (Array.isArray(turn.items) && turn.items.some((/** @type {any} */ item) => item?.type === 'statusNote' && item.kind === 'limit'))
+  )
+    return null;
+  return { type: 'statusNote', id: `usage-limit-${turn.id}`, kind: 'limit', text: 'Usage limit reached.' };
+}
+
 /** @type {Record<FailureReason, string>} how the chat says it after the harness's name */
 const PHRASES = {
   'usage-limit': 'reached its usage limit',

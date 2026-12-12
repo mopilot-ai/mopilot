@@ -38,6 +38,12 @@ export async function openVaultStorage() {
         key = value;
       },
     },
+    /** The stored row without a lock or a write, after the writes already queued: what a read of the cached state compares itself against. */
+    read: () =>
+      serialize(async () => {
+        await readKey();
+        return (await db.getFirstAsync<{ value: string | null }>('SELECT value FROM phone_vault WHERE id = 1'))?.value ?? null;
+      }),
     async transaction<T>(
       fn: (row: { read: () => Promise<string | null>; write: (value: string) => Promise<void> }) => Promise<T>,
     ): Promise<T> {

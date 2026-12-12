@@ -2,9 +2,11 @@
 import { native } from '../lib/native';
 import { errorText } from '../lib/ignored';
 import { get, toast } from './core';
+import { isEnabled } from '../lib/flags';
+import { askRewind, LISTED } from './rewindChoice';
 
-/** How many changed paths the question names before it says "and N more". */
-const LISTED = 8;
+/** What else a restore does, said beside the question. */
+const WHAT_ELSE = 'Commits stay: the files go back as uncommitted changes. Ignored files and submodules stay as they are.';
 /** Why a turn's files can't be restored, said once the conversation has been rewound. */
 const NONE = {
   checkpoint: 'Only the conversation was rewound: this message has no file checkpoint, so its files are as they were.',
@@ -35,14 +37,28 @@ export async function restoreTurnFiles(chatId: string, nativeId: string, turnId:
   if (!plan.ok) return toast(`Couldn't rewind: ${plan.error}`, 'error'), { go: false };
   if ('none' in plan) return { go: true, restored: null, note: NONE[plan.none] };
   if (!plan.files.length) return { go: true, restored: null, note: null };
+  const choose = isEnabled('chat.rewindKeepFiles');
+  if (choose) {
+    const a = await askRewind({
+      files: plan.files.slice(0, LISTED),
+      more: Math.max(0, plan.files.length - LISTED),
+      undo: true,
+      note: WHAT_ELSE,
+    });
+    if (a === 'cancel') return { go: false };
+    if (a === 'keep') return { go: true, restored: null, note: null };
+    // the list was read before the question: a turn started or the files changed meanwhile, so ask again rather than restore another list
+    const again = await native.checkpoints.plan(nativeId, turnId, cwd).catch((e) => ({ ok: false as const, error: errorText(e) }));
+    if (!again.ok || 'none' in again || again.files.join('\0') !== plan.files.join('\0'))
+      return toast('This chat changed. Try again.', 'error'), { go: false };
+  }
   const names = plan.files.slice(0, LISTED).join('\n');
   const more = plan.files.length > LISTED ? `\n…and ${plan.files.length - LISTED} more` : '';
   const count = plan.files.length === 1 ? '1 file' : `${plan.files.length} files`;
   const asked =
     `Rewinding also restores ${count} to how they were before this message:\n\n${names}${more}\n\n` +
-    'Edits made to them since, by anyone, are undone too. Commits stay: the files go back as uncommitted changes. ' +
-    'Ignored files and submodules stay as they are. You can undo the file restore from the message that follows.';
-  if (!confirm(asked)) return { go: false };
+    `Edits made to them since, by anyone, are undone too. ${WHAT_ELSE} You can undo the file restore from the message that follows.`;
+  if (!choose && !confirm(asked)) return { go: false };
   const done = await native.checkpoints
     .restore(nativeId, turnId, cwd, plan.files)
     .catch((e) => ({ ok: false as const, error: errorText(e) }));

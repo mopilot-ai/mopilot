@@ -6,10 +6,14 @@ import { isFirstTier } from '../../harness/adapter';
 import { harnessInfo } from '../../harness/registry';
 import { switchAccountLabel, useChatAccount, useHarnessAccounts } from '../../session/harness/select';
 import { usePendingPermission } from '../../session/pendingPermission';
+import { useSwitchAccess } from '../../session/switchAccess';
+import { resolveAccess } from '../../../shared/switchAccess.mjs';
+import { SHORT } from '../../../shared/permissionCarry.mjs';
 import { HarnessIcon } from './badges';
 import { SwitchOptions } from './SwitchOptions';
 import { RestartChip } from './RestartChip';
 import { useMomoChat } from '../momo/useMomoChat';
+import { useMovingSend } from '../../store/movingSends';
 import { undoMachineSwitch } from '../../store/machineChatSwitch';
 
 export function clearPendingSwitch(threadId: string) {
@@ -36,9 +40,21 @@ function PendingAccount({
 }
 
 /** What the chat's permission becomes on the target when its row is lower there ("Full access isn't on X; using Ask"). */
-function PermissionNote({ threadId, harness }: { threadId: string; harness: PendingSwitch['harness'] }) {
+function PermissionNote({ threadId, harness, tapped }: { threadId: string; harness: PendingSwitch['harness']; tapped?: string }) {
   const note = usePendingPermission(threadId, acpHarnessOf(harness) ?? '')?.note;
-  return note ? <span className="switch-chip-note">{note}</span> : null;
+  const access = useSwitchAccess(threadId, harness);
+  // with chat.switchKeepsAccess the chip always names the access the chat will have, and says when the user chose a looser level
+  if (!access) return note ? <span className="switch-chip-note">{note}</span> : null;
+  const res = resolveAccess(access, tapped);
+  const text =
+    'line' in access && access.kind !== 'ask' && access.kind !== 'blocked'
+      ? access.line
+      : res.permission
+        ? `Access ${SHORT[res.permission]} (your choice)`
+        : res.go
+          ? 'Access follows the agent'
+          : access.line;
+  return <span className="switch-chip-note">{text}</span>;
 }
 
 /** Above the composer while a switch waits for the next message. */
@@ -46,6 +62,17 @@ export function SwitchChip({ threadId }: { threadId: string }) {
   const { pendingSwitch: p, acp } = useSession(threadId);
   const carry = useStore((s) => s.handoffCarry[threadId]);
   const momo = useMomoChat(threadId);
+  const movingTo = useMovingSend(threadId);
+  // the message that carries the switch is on its way: nothing to undo now
+  if (movingTo)
+    return (
+      <div className="switch-chip" role="status">
+        <HarnessIcon h={movingTo} size={13} />
+        <span>
+          Moving to <b>{harnessInfo(movingTo)?.label ?? movingTo}</b>
+        </span>
+      </div>
+    );
   if (!p && carry)
     return (
       <div className="switch-chip">
@@ -86,7 +113,7 @@ export function SwitchChip({ threadId }: { threadId: string }) {
           )}
         </b>
       </span>
-      <PermissionNote threadId={threadId} harness={p.harness} />
+      <PermissionNote threadId={threadId} harness={p.harness} tapped={p.access} />
       {/* MoMo's brain set this switch, and only its brain chip changes it (main refuses a window's, shared/momoCommands.mjs) */}
       {!momo && <SwitchOptions threadId={threadId} p={p} />}
       {!momo && (

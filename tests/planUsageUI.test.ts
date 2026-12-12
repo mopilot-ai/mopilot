@@ -200,7 +200,13 @@ test('every other harness MoPilot reads has the same row, whatever the chat runs
   views.claude = view('claude', 'Claude Code', [row('claude:default', { windows: [w('5h', 10)] })]);
   views.codex = view('codex', 'Codex', []);
   Object.assign(chat, { family: 'claude', basic: null, account: null });
-  basicViews.antigravity = { readable: true, windows: [w('Gemini models · 5h', 12)], plan: 'Pro', note: null };
+  basicViews.antigravity = {
+    readable: true,
+    windows: [w('Gemini models · 5h', 12)],
+    plan: 'Pro',
+    note: null,
+    local: 'Last 30 days · 9 tokens',
+  };
   basicViews.opencode = {
     readable: true,
     windows: [],
@@ -217,6 +223,7 @@ test('every other harness MoPilot reads has the same row, whatever the chat runs
   const agy = one(r.host, '[data-harness="antigravity"]');
   assert.equal(one(agy, '.plan-usage-who').textContent, 'Pro');
   assert.equal(agy.querySelectorAll('.acct-limit').length, 1);
+  assert.equal(one(agy, '.plan-usage-status').textContent, 'Last 30 days · 9 tokens');
   assert.equal(
     one(r.host, '[data-harness="opencode"] .plan-usage-status').textContent,
     'Usage not available · No OpenCode Go plan to meter',

@@ -24,7 +24,10 @@ export type MachineAgent = {
   /** The agent's models as the Host reports them (resolved names, default effort, fast flag); absent from a Mac that does not send them. */
   models?: MachineModel[];
 };
+/** How updating a machine's Host stands, as the Mac tells a phone that may press it; a Mac that does not offer it sends none. */
+export type MachineUpdate = { state: 'available' | 'running' | 'waiting' | 'failed'; percent?: number; error?: string };
 export type Machine = {
+  update?: MachineUpdate;
   id: string;
   name: string;
   status: 'online' | 'offline' | 'needs-setup';
@@ -78,6 +81,17 @@ function agent(raw: unknown): MachineAgent | null {
   };
 }
 
+const UPDATE_STATES = ['available', 'running', 'waiting', 'failed'] as const;
+function updateOf(raw: unknown): MachineUpdate | null {
+  const u = rec(raw);
+  if (!u || !UPDATE_STATES.includes(u.state as never)) return null;
+  return {
+    state: u.state as MachineUpdate['state'],
+    ...(typeof u.percent === 'number' && Number.isFinite(u.percent) && { percent: Math.min(100, Math.max(0, Math.round(u.percent))) }),
+    ...(str(u.error) && { error: str(u.error)!.trim() }),
+  };
+}
+
 /** The Mac's list, read defensively: a row without an id or a line is dropped; unknown words fall back to the quiet ones. */
 export function parseMachines(raw: unknown): Machine[] {
   const list = rec(raw)?.machines;
@@ -95,6 +109,7 @@ export function parseMachines(raw: unknown): Machine[] {
       line,
       tone: oneOf(m.tone, ['ok', 'warn', 'off'] as const, 'off'),
       keepRunning: typeof m.keepRunning === 'boolean' ? m.keepRunning : null,
+      ...(updateOf(m.update) && { update: updateOf(m.update)! }),
       path: m.path === 'direct' || m.path === 'relay' ? m.path : null,
       lastSeen: typeof m.lastSeen === 'number' && Number.isFinite(m.lastSeen) ? m.lastSeen : null,
       ...(CLOUD.includes(m.cloud as never) ? { cloud: m.cloud as (typeof CLOUD)[number] } : {}),

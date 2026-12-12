@@ -10,6 +10,7 @@ const { ToolHttp } = require('../capabilities/httpMcp.cjs');
 const { withTimeout } = require('../platform/timeout.cjs');
 const { pluginDelivery, codexPluginMirror } = require('../plugins/service.cjs');
 const { ToolVisibility, CLAUDE_IN_CHROME_HOST } = require('../capabilities/visibility.cjs');
+const { helperLimits } = require('../capabilities/computerPlatforms.cjs');
 const { NativeAvailability, probeNativeAvailability } = require('../capabilities/nativeAvailability.cjs');
 const { CapabilityHealth } = require('../capabilities/capabilityHealth.cjs');
 const { installedExtensionVersion } = require('../capabilities/browser/chromeMigration.cjs');
@@ -92,8 +93,7 @@ function createAgentTools({
   /** Codex Browser Use's blocks (browser/codexSiteBlocks.cjs), which MoPilot's own browser tools apply in every chat (#1319 G13). */
   /** @type {InstanceType<typeof CodexSiteBlocks> | null} assigned by openTools, before any browser tool runs */
   let codexSiteBlocks = null;
-  /** The native Codex threads' backends for the user's Chrome over MoPilot's channel (assigned by openTools). */
-  // Before openTools, no backend is available to a new Codex thread.
+  /** Native Codex threads' backends for the user's Chrome over MoPilot's channel; none before openTools assigns them. */
   /** @type {InstanceType<typeof import('../capabilities/browser/iabBackend.cjs').IabBackends> | null} */
   let codexChromeBackends = null;
   /** Codex's Browser plugin's site consent, kept as the chat's MoPilot site grant (browser/pluginConsent.cjs). */
@@ -147,8 +147,7 @@ function createAgentTools({
       sageMcp: () => !!codexSocketPath,
       onChange: () => broadcastAll('availability:changed'),
     });
-    // one tool set per job for every harness: browser_* replace sage_browser_* for the in-app browser, and
-    // desktop_* replace computer_* (electron/capabilities/visibility.cjs); neither while the helper can't work here
+    // one tool set per job for every harness (electron/capabilities/visibility.cjs); no computer set while its helper can't work
     toolVisibility = new ToolVisibility({
       registry: capabilities,
       isEnabled: isFlagEnabled,
@@ -158,6 +157,7 @@ function createAgentTools({
         const c = health.computer();
         return c.state === 'unavailable' ? c.reason : null;
       },
+      computerLimits: () => helperLimits(computerUse?.helper),
     });
     capabilities.setHidden(
       (name) => toolVisibility.hides(name),
@@ -227,8 +227,7 @@ function createAgentTools({
     );
     handle('browserUse:forget', (origin) => shown(browserUse.forget(String(origin))));
     if (process.env.SAGE_DEBUG_TOOLS === '1') capabilities.register(require('../capabilities/tools/debug.cjs').echo);
-    // ahead of the windows' cards: cua_repl asks the user only on a native thread (the vendor's plugin on);
-    // managed and helper threads must not gain a second controller
+    // ahead of the windows' cards: cua_repl asks only on a native thread; managed and helper threads gain no second controller
     server.intercepts.add(
       rejectNativeCuaElicitation({
         isNativeThread: (id) => codexTools?.isNativeThread(id) === true,

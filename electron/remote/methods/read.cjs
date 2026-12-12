@@ -6,6 +6,7 @@ const { hostIdOf } = require('../phoneMachines.cjs');
 const { ledgerOf } = require('../sendIdentity.cjs');
 // the app's one MoMo gate (a main-process singleton, as for momoAllowed): whether the server said the account may not see MoMo, and which account it is
 const { momoRevokedFor, momoUserId } = require('../../momo/access.cjs');
+const { readUsageGlance } = require('../usageGlance.cjs');
 
 /** Where a new chat starts (the saved default, the last used and whether new chats follow it), with each machine's last agent only for an account with Host. @param {any} svc */
 function startFor(svc) {
@@ -37,52 +38,62 @@ const speaksFor = (/** @type {any} */ svc) => (svc.momoAllowed() || momoRevokedF
 const ceilingOf = (/** @type {any} */ svc) => svc.policy.permissionCeiling?.() ?? 'auto-review';
 
 module.exports = {
-  'machine.hello': async (svc, client) => ({
-    v: 1,
-    app: svc.version,
-    // the oldest phone this Mac works with (shared/compat.mjs); none said when it works with any
-    ...(macAsks(svc.floors) ? { floors: macAsks(svc.floors) } : {}),
-    // null when the name is unusable; an older Mac sends none and the phone says "Computer"
-    name: cleanComputerName(svc.machineName()),
-    capabilities: {
-      methods: svc.methodsFor(client),
-      // MoMo's two fields are absent (not false) for an account it is not allowed for, so such a phone learns nothing of it
-      ...(svc.momoAllowed() ? { momo: true } : {}),
-      // …and `momo: false` only when the server said, in this run, that this account may not see it (a revoke); a Mac that is offline, signed out or still loading says nothing. `momoAccount` is whose answer it is: a phone of another account reads neither
-      ...(!svc.momoAllowed() && momoRevokedFor() ? { momo: false } : {}),
-      ...(speaksFor(svc) ? { momoAccount: speaksFor(svc) } : {}),
-      // MoMo's home (momo.home.view / momo.home.intent / the momo.home.changed event): absent unless MoMo is allowed and the `momo.home` flag is on
-      ...(svc.homeOffered() ? { momoHome: true } : {}),
-      pushSettings: !!svc.pushSettings,
-      // the Mac lets a phone change MoMo's brain (Settings › MoMo › Brain); false for an account MoMo isn't allowed for
-      ...(svc.momoAllowed() ? { momoBrainSet: svc.momo()?.brain?.allowedToSet?.() === true } : {}),
-      mirrors: svc.mirror.available(client),
-      permissionCeiling: ceilingOf(svc),
-      // chat.send takes a sendId and answers a repeat of it once; a phone queues messages for later only with a Mac that does
-      sendId: true,
-      messageIdentity: 1,
-      // Dedicated to MoMo's inner id + expectedChatId contract; sendId alone never certifies MoMo replay.
-      ...(svc.momoAllowed() && (await ledgerOf(svc).ready()) && svc.momoAllowed() ? { momoSendDedup: 1 } : {}),
-      // chats.recent takes an offset and answers `more`; a phone pages the list only with a Mac that does
-      chatsPaging: true,
-      // chats.recent names the chat that started each linked chat (`parentId`) and how its last turn ended (`ended`)
-      linkedChats: true,
-      // the user's remote machines (machines.list, machines.changed, chat.move, a chat's `hostId`); false for an account without Host
-      machines: svc.hostAllowed?.() === true,
-      // a phone follows, sends to, stops and starts a machine's chat itself (host.phoneChat, X4); it needs its own enrollment too
-      phoneChat:
-        svc.hostAllowed?.() === true && svc.host()?.phoneDirect?.enabled?.() === true && svc.host()?.phoneChat?.enabled?.() === true,
-      // chat.move back to this Mac names a saved project by `projectId` (no path); a Mac without it takes only a `folder`
-      moveToProject: svc.hostAllowed?.() === true,
-      // chats.rename and chats.archive (the sidebar's Rename, Archive and Restore); a Mac without them leaves the phone's items off
-      renameChats: typeof svc.ops?.renameChat === 'function',
-      archiveChats: typeof svc.ops?.archiveChat === 'function',
-      // chat.sideChat (the Mac's Side chat, a temporary fork); a Mac without it leaves the phone's menu item off, saying why
-      sideChats: typeof svc.ops?.sideChat === 'function',
-      // a page of older rows after the first costs this Mac a slice, not a read of the transcript (panelRowsCache.cjs): a phone fills a chat's older rows in the background only with a Mac that does (#5379)
-      olderRowsHeld: true,
-    },
-  }),
+  'machine.hello': async (svc, client, params) => {
+    // a phone's own cardKinds (shared/remote/schema.mjs), kept on its client for the life of this pairing's connection
+    // (electron/remote/service.cjs phoneCardSupport); the panel client (never 'phone') is exempt, it always ships with this Mac.
+    // Several phone call sites hit this method directly (not only the one capabilities() caches, mobile/src/remote/client.ts)
+    // and none but that one ever sends cardKinds: a later, cardKinds-less hello in the same connection must not clobber what
+    // an earlier one already said, so a report only ever raises what's known, never lowers it back to unknown within one connection.
+    if (client.kind === 'phone' && params.cardKinds.length) client.cardKinds = params.cardKinds;
+    return {
+      v: 1,
+      app: svc.version,
+      // the oldest phone this Mac works with (shared/compat.mjs); none said when it works with any
+      ...(macAsks(svc.floors) ? { floors: macAsks(svc.floors) } : {}),
+      // null when the name is unusable; an older Mac sends none and the phone says "Computer"
+      name: cleanComputerName(svc.machineName()),
+      capabilities: {
+        methods: svc.methodsFor(client),
+        // MoMo's two fields are absent (not false) for an account it is not allowed for, so such a phone learns nothing of it
+        ...(svc.momoAllowed() ? { momo: true } : {}),
+        // …and `momo: false` only when the server said, in this run, that this account may not see it (a revoke); a Mac that is offline, signed out or still loading says nothing. `momoAccount` is whose answer it is: a phone of another account reads neither
+        ...(!svc.momoAllowed() && momoRevokedFor() ? { momo: false } : {}),
+        ...(speaksFor(svc) ? { momoAccount: speaksFor(svc) } : {}),
+        // MoMo's home (momo.home.view / momo.home.intent / the momo.home.changed event): absent unless MoMo is allowed and the `momo.home` flag is on
+        ...(svc.homeOffered() ? { momoHome: true } : {}),
+        pushSettings: !!svc.pushSettings,
+        // the Mac lets a phone change MoMo's brain (Settings › MoMo › Brain); false for an account MoMo isn't allowed for
+        ...(svc.momoAllowed() ? { momoBrainSet: svc.momo()?.brain?.allowedToSet?.() === true } : {}),
+        mirrors: svc.mirror.available(client),
+        permissionCeiling: ceilingOf(svc),
+        // chat.send takes a sendId and answers a repeat of it once; a phone queues messages for later only with a Mac that does
+        sendId: true,
+        messageIdentity: 1,
+        // Dedicated to MoMo's inner id + expectedChatId contract; sendId alone never certifies MoMo replay.
+        ...(svc.momoAllowed() && (await ledgerOf(svc).ready()) && svc.momoAllowed() ? { momoSendDedup: 1 } : {}),
+        // chats.recent takes an offset and answers `more`; a phone pages the list only with a Mac that does
+        chatsPaging: true,
+        // chats.recent names the chat that started each linked chat (`parentId`) and how its last turn ended (`ended`)
+        linkedChats: true,
+        // the user's remote machines (machines.list, machines.changed, chat.move, a chat's `hostId`); false for an account without Host
+        machines: svc.hostAllowed?.() === true,
+        // a phone follows, sends to, stops and starts a machine's chat itself (host.phoneChat, X4); it needs its own enrollment too
+        phoneChat:
+          svc.hostAllowed?.() === true && svc.host()?.phoneDirect?.enabled?.() === true && svc.host()?.phoneChat?.enabled?.() === true,
+        // chat.move back to this Mac names a saved project by `projectId` (no path); a Mac without it takes only a `folder`
+        moveToProject: svc.hostAllowed?.() === true,
+        // chats.rename and chats.archive (the sidebar's Rename, Archive and Restore); a Mac without them leaves the phone's items off
+        renameChats: typeof svc.ops?.renameChat === 'function',
+        archiveChats: typeof svc.ops?.archiveChat === 'function',
+        // chat.tasks and chat.taskStop (a chat's running sub-agents and background commands, flag phone.runningTasks); a phone shows its strip only on true
+        runningTasks: svc.ops?.runningTasks?.on() === true,
+        // chat.sideChat (the Mac's Side chat, a temporary fork); a Mac without it leaves the phone's menu item off, saying why
+        sideChats: typeof svc.ops?.sideChat === 'function',
+        // a page of older rows after the first costs this Mac a slice, not a read of the transcript (panelRowsCache.cjs): a phone fills a chat's older rows in the background only with a Mac that does (#5379)
+        olderRowsHeld: true,
+      },
+    };
+  },
   'chats.recent': async (svc, _client, p) => {
     // one extra row tells whether another page follows without a second query
     const rows = await svc.ops.recent(p.limit + 1, p.archived, p.offset);
@@ -121,6 +132,7 @@ module.exports = {
     };
   },
   'usage.get': (svc, _client, p) => svc.ops.usage(p),
+  'usage.glance': (svc, _client, p) => readUsageGlance(svc, p),
   'accounts.get': (svc) => svc.ops.accounts(),
   'harnesses.list': async (svc, _client, p) => ({
     harnesses: await svc.ops.harnesses(),

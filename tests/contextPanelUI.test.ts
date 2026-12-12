@@ -48,7 +48,7 @@ const breakdown = (o: any = {}) => ({
   ...o,
 });
 function reset(segments: any = { chat: [{ harness: 'claude', nativeId: 'claude:k' }] }, runtime: any = { chat: { turns: [] } }) {
-  store.set({ segments, runtime });
+  store.set({ segments, runtime, chatConfig: {} });
   resetContextSnapshots();
   Object.assign(ctx, {
     turn: 'idle',
@@ -330,9 +330,10 @@ test("the panel shows the plan's usage limits as flush rows, on every harness th
   await r.unmount();
   reset({ chat: [{ harness: 'acp:kimi', nativeId: 'acp:kimi:s' }] });
   const metered = { windows: [{ label: '5h', usedPercent: 10, resetsAt: null }], at: Date.now(), attemptedAt: Date.now(), plan: null };
-  store.set({ basicUsage: { readable: ['kimi'], usage: { kimi: { ...metered, fetchState: 'success' } } } });
+  const local = { kimi: { days: 30, tokens: 500, costUsd: null, at: Date.now() } };
+  store.set({ basicUsage: { readable: ['kimi'], usage: { kimi: { ...metered, fetchState: 'success' } }, local } });
   r = await render(h(ContextPanel, { threadId: 'chat' }));
-  assert.equal(text(r.host, '.ctx-limits'), 'Usage limits1 rows');
+  assert.equal(text(r.host, '.ctx-limits'), 'Usage limits1 rowsLast 30 days · 500 tokens');
   await r.unmount();
   // Claude Code on a machine is no basic harness
   reset({ chat: [{ harness: 'acp:host-claude', nativeId: 'acp:host-claude:s' }] });
@@ -413,4 +414,30 @@ test('a reading made here stands in for a missing snapshot, with its split unkno
     made.categories.map((c: any) => c.id),
     ['used', 'free'],
   );
+});
+
+test('Global Auto hides single-harness usage limits in the context panel while Harness Auto keeps them', async () => {
+  reset();
+  ctx.windows = [{ label: '5h', usedPercent: 100, resetsAt: null }];
+  store.set({ chatConfig: { chat: { autoRoute: 'global' } } });
+  let r = await render(h(ContextPanel, { threadId: 'chat' }));
+  assert.equal(r.host.querySelector('.ctx-limits'), null);
+  await act(async () => store.set({ chatConfig: { chat: { autoRoute: 'harness' } } }));
+  assert.equal(text(r.host, '.ctx-limits'), 'Usage limits1 rows');
+  await r.unmount();
+
+  // basic harness chats in Global Auto also omit single-harness usage limits
+  reset({ chat: [{ harness: 'acp:kimi', nativeId: 'acp:kimi:s' }] });
+  const metered = { windows: [{ label: '5h', usedPercent: 10, resetsAt: null }], at: Date.now(), attemptedAt: Date.now(), plan: null };
+  store.set({
+    chatConfig: { chat: { autoRoute: 'global' } },
+    basicUsage: { readable: ['kimi'], usage: { kimi: { ...metered, fetchState: 'success' } } },
+  });
+  store.exports.__basic = 'kimi';
+  r = await render(h(ContextPanel, { threadId: 'chat' }));
+  assert.equal(r.host.querySelector('.ctx-limits'), null);
+  await act(async () => store.set({ chatConfig: { chat: { autoRoute: 'harness' } } }));
+  assert.equal(text(r.host, '.ctx-limits'), 'Usage limits1 rows');
+  await r.unmount();
+  store.exports.__basic = null;
 });

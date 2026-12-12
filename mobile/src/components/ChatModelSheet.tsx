@@ -1,22 +1,25 @@
 // The open chat's model pill and what it opens: New chat's Select model sheet (model, effort, permissions) with an Agent row, and the Agent sheet that moves the chat to another agent from its next message. A pick shows at once and is taken back if the Mac refuses it.
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
-import { setChatAccount, setModel, setPermission, switchAgent, type ChatControls } from '../remote/controls';
-import { explain } from '../remote/client';
+import { setChatAccount, setModel, setPermission, type ChatControls } from '../remote/controls';
 import { harnessChip } from '../presentation/chatChips';
-import { withAccount, withAgent, withEffort, withModel, withPermission } from '../remote/pickPatches';
-import { optimistic } from '../remote/useChatControls';
+import { withAccount, withEffort, withModel, withPermission } from '../remote/pickPatches';
+import { usePickQueue } from '../remote/usePickQueue';
 import { BottomSheet } from './BottomSheet';
 import { ModelPill } from './ComposerBox';
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import { ModelSheet } from './NewChatSheets';
 import { chatV2 } from '../ui/chatFlag';
 import { ChatModelPillV2, ChatModelSheetsV2, type ChatModelSheetsProps } from '../ui/composer/ChatModelSheetsV2';
+import { t, useTranslation } from '../ui/i18n';
 
 /** "Opus 5.5" and its effort ("High"), or nothing until the Mac names a model. */
 export function pillWords(controls: ChatControls | null): { model: string; detail?: string } | null {
   const o = controls?.options;
   const m = o?.models.find((x) => x.id === o.model);
+  const agent = controls?.harness;
+  if (agent && controls.moved && controls.saving) return { model: agent.label, detail: t('chat.confirmingSwitch') };
+  if (agent && controls.switching) return { model: agent.label, detail: controls.sending ? t('chat.movingTo') : t('chat.nextMessage') };
   // a chat on a machine has no model of this Mac's to name: the pill names its agent, which is what the sheet it opens moves; so does a chat just moved to
   // another agent, whose model the Mac names when the controls are read again
   if (!m || controls?.moved) return (controls?.machine || controls?.moved) && controls.harness ? { model: controls.harness.label } : null;
@@ -30,17 +33,35 @@ export function pillWords(controls: ChatControls | null): { model: string; detai
 export type ModelSheetOpen = 'model' | 'agent' | null;
 
 /** The pill in the composer's bar: the model and its effort; nothing until the Mac names a model. Quieter while the Mac has not answered a pick. */
-export function ChatModelPill({ controls, open }: { controls: ChatControls | null; open: () => void }) {
-  const words = pillWords(controls);
+export function ChatModelPill({
+  controls,
+  open,
+  pendingAgent,
+}: {
+  controls: ChatControls | null;
+  open: () => void;
+  pendingAgent?: string;
+}) {
+  useTranslation();
+  const agent =
+    pendingAgent && (controls?.harnesses.find((h) => h.id === pendingAgent)?.label ?? harnessChip(pendingAgent) ?? pendingAgent);
+  const words = agent ? { model: agent, detail: t('chat.confirmingSwitch') } : pillWords(controls);
+  // A target name and switch status compete for the same small width in the composer bar.
+  const stacked = !!(agent || controls?.switching || (controls?.moved && controls.saving));
   return words ? (
     <View
       style={{
         flexShrink: 1,
         minWidth: 0,
-        opacity: controls?.saving ? 0.6 : 1,
+        opacity: controls?.saving && !controls.moved ? 0.6 : 1,
       }}
+      accessibilityLiveRegion={pendingAgent || controls?.moved || controls?.switching ? 'polite' : 'none'}
     >
-      {chatV2() ? <ChatModelPillV2 words={words} open={open} /> : <ModelPill model={words.model} detail={words.detail} onPress={open} />}
+      {chatV2() ? (
+        <ChatModelPillV2 words={words} stacked={stacked} open={open} />
+      ) : (
+        <ModelPill model={words.model} detail={words.detail} stacked={stacked} onPress={open} />
+      )}
     </View>
   ) : null;
 }
@@ -62,10 +83,8 @@ export function ChatModelSheets(props: ChatModelSheetsProps) {
 }
 
 function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness, failed, clear, sheet, setSheet }: ChatModelSheetsProps) {
-  // one pick saves at a time: a tap while one is saving waits its turn and shows when it is sent, so the sheet and the Mac end on the last tap
-  const saving = useRef(false);
-  const waiting = useRef<{ work: () => Promise<unknown>; apply: (c: ChatControls) => ChatControls }[]>([]);
   const said = useRef<string | null>(null);
+  const picks = usePickQueue({ request, chatId, reload, failed, clear, said });
   // the sheet's line is about the sheet as it was: opening or closing one, or the chat's agent or its held move changing, takes it back
   // as the Mac said them: a pick's own change of either is not the chat changing, and a refusal's line must outlive taking the pick back
   const agentNow = controls?.asRead ? controls.asRead.agent : controls?.harness?.id;
@@ -77,36 +96,9 @@ function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness,
   }, [sheet, agentNow, heldNow]);
   if (!controls) return null;
   const { options, methods, harness, harnesses, switching } = controls;
-  // a pick shows at once (`apply`) and the Mac's answer settles it: a refusal takes it back in the Mac's words, an acceptance keeps it showing
-  // until the controls are read again, which the Mac's answer does not carry (#4986)
-  const write = (work: () => Promise<unknown>, apply: (c: ChatControls) => ChatControls) => {
-    if (saving.current) return void waiting.current.push({ work, apply });
-    saving.current = true;
-    const token = optimistic.show(chatId, apply);
-    void work()
-      .then(() => {
-        optimistic.settle(chatId, token, true);
-        if (said.current !== null) clear?.(said.current);
-        said.current = null;
-      })
-      .catch((e) => {
-        optimistic.settle(chatId, token, false);
-        // picks made on top of one the Mac refused were made on a state that did not happen: they are not sent
-        waiting.current = [];
-        said.current = explain(e);
-        failed(said.current);
-      })
-      .finally(() => {
-        saving.current = false;
-        // the Mac's answer replaces what the sheet showed, saved or not
-        reload();
-        const next = waiting.current.shift();
-        if (next) write(next.work, next.apply);
-      });
-  };
   // a pick among the old agent's menus is not sent to the agent the chat was just moved to: those are read again first (a tap meanwhile asks for that read again)
   const writeMenu = (work: () => Promise<unknown>, apply: (c: ChatControls) => ChatControls): void =>
-    controls.moved ? reload() : write(work, apply);
+    controls.moved ? reload() : picks.write(work, apply);
   const pick = methods.pick;
   const permit = methods.permit;
   // what this Mac cannot set is left out of the sheet rather than offered and refused
@@ -160,7 +152,7 @@ function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness,
                     said.current = h.detail ?? `${h.label} is not ready on this machine.`;
                     return failed(said.current);
                   }
-                  if (h.id !== harness.id) write(() => switchAgent(request, chatId, h.id), withAgent(h, own));
+                  if (h.id !== harness.id) picks.move(h, own, agentNow);
                   setSheet(null);
                 }}
               />
@@ -174,7 +166,7 @@ function ChatModelSheetsClassic({ request, chatId, controls, reload, ownHarness,
                 say={`stay on ${stayLabel}`}
                 tone="link"
                 onPress={() => {
-                  write(() => switchAgent(request, chatId, stay), withAgent({ id: stay, label: stayLabel }, own));
+                  picks.move({ id: stay, label: stayLabel }, own, agentNow);
                   setSheet(null);
                 }}
               />

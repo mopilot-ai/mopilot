@@ -104,6 +104,7 @@ export const ScrollView = React.forwardRef(
     React.useImperativeHandle(ref, () => ({
       scrollToEnd: (options: unknown) => ((globalThis as any).__scrolledToEnd ??= []).push(options),
       scrollTo: (options: unknown) => ((globalThis as any).__scrolledTo ??= []).push(options),
+      getInnerViewRef: () => (globalThis as any).__phoneInner,
       scrollResponderZoomTo: (rect: unknown) => ((globalThis as any).__zoomedTo ??= []).push(rect),
     }));
     const scrollEvents = {

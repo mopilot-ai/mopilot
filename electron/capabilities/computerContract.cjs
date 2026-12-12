@@ -48,14 +48,17 @@ function withFloor(bundleIds) {
   });
 }
 
-/** Where the helper app lives: Contents/Helpers in a packaged app, native/helper/build in a checkout (Windows: computerLaunch.cjs). */
+/** Where the helper app lives: Contents/Helpers in a packaged app, native/helper/build in a checkout (Windows, and Linux with its switch on: computerLaunch.cjs). */
 function helperAppPath({
   packaged = false,
   resourcesPath = process.resourcesPath,
   repoRoot = path.join(__dirname, '../..'),
   platform = process.platform,
+  linuxHelper = /** @type {boolean | undefined} */ (undefined),
 } = {}) {
   if (platform === 'win32') return require('./computerLaunch.cjs').windowsHelperPath({ packaged, resourcesPath, repoRoot });
+  if (platform === 'linux' && require('./computerPlatforms.cjs').computerSupport(platform, undefined, linuxHelper).supported)
+    return require('./computerLaunch.cjs').linuxHelperPath({ packaged, resourcesPath, repoRoot });
   return packaged
     ? path.join(resourcesPath, '..', 'Helpers', `${HELPER_NAME}.app`)
     : path.join(repoRoot, 'native/helper/build', `${HELPER_NAME}.app`);

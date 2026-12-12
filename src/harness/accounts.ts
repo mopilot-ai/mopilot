@@ -56,6 +56,8 @@ export interface Account {
   addedAs?: string;
   /** signed out because its config folder moved: signing in again confirms it (electron/identity/contract/accountDirs.cjs) */
   reconfirm?: true;
+  /** a login billed by the harness's key setting (a key, credits) that is also a signed-in subscription: its plan, so it can be said and used */
+  ownPlan?: string;
 }
 
 export interface HarnessAccounts {
@@ -216,6 +218,25 @@ export const claudeKeyForAll = (k: { mode: string; cloudEnv: boolean; cloudDetec
   k ? k.mode !== 'subscription' || (k.cloudEnv && k.cloudDetected) : null;
 
 /**
+ * The login's own subscription while the key setting bills every login: the plan the CLI reports for it, or nothing
+ * when the login itself is signed out (not the status, which in credits mode never looks at it) or is a Console
+ * (API key) login. Without this a signed-in Max login reads only as "API key" and there is no way back to it.
+ */
+function ownSubscription(
+  a: {
+    loggedIn: boolean;
+    authMethod?: string | null;
+    subscriptionType?: string | null;
+    organizationType?: string | null;
+    rateLimitTier?: string | null;
+  },
+  allKeyed: boolean,
+): { ownPlan?: string } {
+  const plan = claudePlanLabel(a.subscriptionType, a.organizationType, a.rateLimitTier);
+  return !allKeyed || !a.loggedIn || !plan || /api.?key|console/i.test(a.authMethod ?? '') ? {} : { ownPlan: plan };
+}
+
+/**
  * Claude Code: its account list (the CLI's own login first), with usage per account. The harness
  * status describes the account in use, so that one takes its live state from there.
  */
@@ -261,6 +282,7 @@ export function claudeAccounts(
           ...(a.identity === 'unverified' ? { unverified: true as const } : {}),
           ...(a.identity === 'mismatch' && a.addedAs ? { addedAs: a.addedAs } : {}),
           ...(signedOut && a.reconfirm ? { reconfirm: true as const } : {}),
+          ...ownSubscription(a, allKeyed),
         };
       });
     const known = st.state === 'ready' || st.state === 'apikey' || st.state === 'signin' || accounts.some((a) => a.status === 'ok');

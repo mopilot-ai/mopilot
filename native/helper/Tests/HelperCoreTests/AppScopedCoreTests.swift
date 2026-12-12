@@ -224,16 +224,6 @@ final class AppScopedCoreTests: XCTestCase {
         XCTAssertEqual(textFallback(currentValue: "draft", overwriteExisting: true), .replaceAll)
     }
 
-    func testTextWriteEffective() {
-        XCTAssertFalse(textWriteEffective(before: "a", after: nil, text: "b", replace: false))
-        XCTAssertTrue(textWriteEffective(before: "a", after: "b", text: "b", replace: true))
-        XCTAssertFalse(textWriteEffective(before: "a", after: "a", text: "b", replace: true))
-        XCTAssertTrue(textWriteEffective(before: "a", after: "a", text: "", replace: false))
-        XCTAssertTrue(textWriteEffective(before: "hello", after: "hello world", text: " world", replace: false))
-        XCTAssertFalse(textWriteEffective(before: "hello world", after: "hello world", text: "world", replace: false))
-        XCTAssertFalse(textWriteEffective(before: nil, after: "x", text: "y", replace: false))
-    }
-
     // MARK: scrolling
 
     func testScrolledValue() {

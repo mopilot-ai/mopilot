@@ -27,6 +27,7 @@ import {
   useHarnessStatus,
 } from '../../session/harness/select';
 import { fastBillingNote, type Account } from '../../harness/accounts';
+import { BillingChip } from './billingChip';
 import { Popover, Tooltip, useAnchor } from '../ui/Popover';
 import { MenuList, MenuRow, useFlyoutHide } from '../ui/MenuList';
 import { Check, ChevronDown, Sparkles, Zap } from '../ui/icons';
@@ -96,7 +97,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
   const allowAutomatic = useStore((s) => !threadId || !s.momoModels?.[threadId]);
   // Auto (src/harness/autoRoute.ts): main picks each message's model and effort, or also its harness ('global')
   const autoMode = useAutoMode(threadId);
-  const autoDecision = useAutoDecision(threadId);
+  const autoDecision = useAutoDecision(threadId, h);
   const harnessModels = useHarnessModels(h);
   // a harness picked by hand ends Auto (all harnesses); a model picked by hand ends either Auto (choose)
   const endGlobal = () => autoMode === 'global' && setAutoMode(threadId, null);
@@ -272,11 +273,7 @@ export function FirstTierPicker({ threadId, h, basic = null }: { threadId: strin
         <RouteMark harness={h} label={HARNESS_LABEL[h]} hidden={!!basic || (!!caps.provider && !caps.provider.firstParty)} />
         <ChevronDown size={13} strokeWidth={2} className="model-chevron" />
       </button>
-      {!basic && hStatus.state === 'apikey' && !onPlan && (
-        <Tooltip label={`Billed per token to your API key. Switch back in Settings → ${HARNESS_LABEL[h]}.`}>
-          <span className="api-chip">API</span>
-        </Tooltip>
-      )}
+      {!basic && hStatus.state === 'apikey' && !onPlan && <BillingChip h={h} />}
       <Popover
         anchor={a.anchor}
         open={a.open && !l1.open}

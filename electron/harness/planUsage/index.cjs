@@ -5,9 +5,12 @@ const { UsageRefresh } = require('../../identity/contract/usageRefresh.cjs');
 const { clock } = require('../../platform/ports/clock.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { MAX_RESET_MS, UsageRequestError } = require('./common.cjs');
+const { localReaderFor } = require('../localUsage/index.cjs');
 
 /** How often the background tick asks each harness whether a read is due (the schedule decides). */
 const TICK_MS = 60_000;
+/** Where the shared schedule keeps a harness's local count, apart from its plan. @param {string} id */
+const localKey = (id) => `${id} local`;
 /** The files here that are not readers. */
 const NOT_READERS = new Set(['common', 'index']);
 /** Admission states whose harness keeps what was read of it: running, or being checked again for a moment. */
@@ -48,6 +51,7 @@ class BasicUsageService {
    * @param {(payload: import('../../../shared/model/basicUsage').BasicUsagePayload) => void} [o.onChange]
    * @param {() => number} [o.now]
    * @param {(id: string) => Reader | null} [o.readers]
+   * @param {(id: string) => import('../localUsage/index.cjs').LocalReader | null} [o.localReaders]
    */
   constructor(o) {
     this.o = o;
@@ -58,6 +62,11 @@ class BasicUsageService {
     this.entries = new Map();
     /** @type {Map<string, Reader | null>} */
     this.found = new Map();
+    this.localReaders = o.localReaders ?? localReaderFor;
+    /** @type {Map<string, import('../../../shared/model/basicUsage').LocalUsage>} what each harness last counted here */
+    this.locals = new Map();
+    /** the count under way for each harness: forgotten when the harness is, so a count begun before a sign-out is dropped */
+    this.counting = new Map();
     /** when each harness's current quota notice came (ms) */
     this.noticedAt = new Map();
     /** @type {ReturnType<typeof clock.setInterval> | null} */
@@ -74,7 +83,7 @@ class BasicUsageService {
   readable() {
     return this.o
       .list()
-      .filter((h) => h.state === 'admitted' && this.#reader(h.id))
+      .filter((h) => h.state === 'admitted' && (this.#reader(h.id) || this.localReaders(h.id)))
       .map((h) => h.id);
   }
 
@@ -83,7 +92,7 @@ class BasicUsageService {
     this.#prune();
     const readable = this.readable();
     const partial = readable.filter((id) => this.#reader(id)?.drivesLimits === false);
-    return { readable, partial, usage: Object.fromEntries(this.entries) };
+    return { readable, partial, usage: Object.fromEntries(this.entries), local: Object.fromEntries(this.locals) };
   }
 
   /**
@@ -97,9 +106,12 @@ class BasicUsageService {
         .filter((h) => KEPT_STATES.has(h.state))
         .map((h) => h.id),
     );
-    for (const id of [...this.entries.keys()]) {
+    for (const id of new Set([...this.entries.keys(), ...this.locals.keys(), ...this.counting.keys()])) {
       if (kept.has(id)) continue;
       this.entries.delete(id);
+      this.locals.delete(id);
+      this.counting.delete(id);
+      this.schedule.forget(localKey(id));
       this.noticedAt.delete(id);
       this.schedule.forget(id);
     }
@@ -118,20 +130,17 @@ class BasicUsageService {
   async refresh(id, reason) {
     const h = this.o.list().find((x) => x.id === id && x.state === 'admitted');
     const reader = h ? this.#reader(id) : null;
-    if (!h || !reader) return null;
+    if (!h) return null;
+    // nothing waits for the count: it takes as long as the harness's CLI does, and is sent when it comes
+    void this.#refreshLocal(h, reason).catch((/** @type {unknown} */ error) => noteIgnored(`count the local usage of ${id}`, error));
+    if (!reader) return null;
     await this.schedule.refresh(id, { reason, hot: this.schedule.hot(id, null) }, async () => {
+      const current = this.schedule.capture(id);
       const at = this.now();
       /** @type {import('./common.cjs').Reading} */
       let r;
       try {
-        r = await reader.read({
-          env: this.o.env(),
-          home: this.o.home,
-          now: this.now,
-          fetch: this.o.fetch,
-          run: this.o.run,
-          bin: h.bin ?? null,
-        });
+        r = await reader.read(this.#context(h));
       } catch (error) {
         noteIgnored(`read the plan usage of ${id}`, error);
         // a request that didn't complete says which way, in fixed words; anything else is not shown as it is
@@ -140,6 +149,8 @@ class BasicUsageService {
           reason: error instanceof UsageRequestError ? error.reason : 'The usage request failed',
         };
       }
+      // the harness signed in or out while this read: it is the login before
+      if (!current()) return;
       const before = this.entries.get(id);
       // a notice's reset holds until a reading started after it says otherwise (one under way when it came predates it)
       const kept = before?.limitedUntil && before.limitedUntil > this.now() ? { limitedUntil: before.limitedUntil } : {};
@@ -183,6 +194,42 @@ class BasicUsageService {
     return this.entries.get(id) ?? null;
   }
 
+  /**
+   * Count what harness `h` did on this computer, when due (on the plan's schedule, under its own key). A failed count
+   * keeps the last figures with their time; a harness that can't say drops them.
+   * @param {Admitted} h @param {import('../../identity/contract/usageRefresh.cjs').UsageReason} reason
+   */
+  async #refreshLocal(h, reason) {
+    const reader = this.localReaders(h.id);
+    if (!reader) return;
+    await this.schedule.refresh(localKey(h.id), { reason, hot: this.schedule.hot(h.id, null) }, async () => {
+      const at = this.now();
+      const token = Symbol(h.id);
+      this.counting.set(h.id, token);
+      /** @type {import('../localUsage/index.cjs').LocalReading} */
+      let r;
+      try {
+        r = await reader.read(this.#context(h));
+      } catch (error) {
+        noteIgnored(`count the local usage of ${h.id}`, error);
+        r = { state: 'error', reason: 'The usage count failed' };
+      }
+      this.#prune();
+      if (this.counting.get(h.id) !== token) return { refused: true };
+      this.counting.delete(h.id);
+      if (r.state === 'error') return { refused: true };
+      if (r.state === 'success') this.locals.set(h.id, { days: r.days, tokens: r.tokens, costUsd: r.costUsd, at });
+      else this.locals.delete(h.id);
+      this.#changed();
+      return { measuredAt: at };
+    });
+  }
+
+  /** What a reader of harness `h` is given. @param {Admitted} h */
+  #context(h) {
+    return { env: this.o.env(), home: this.o.home, now: this.now, fetch: this.o.fetch, run: this.o.run, bin: h.bin ?? null };
+  }
+
   /** Every readable harness, when due for `reason`. @param {import('../../identity/contract/usageRefresh.cjs').UsageReason} reason */
   refreshAll(reason) {
     this.#prune();
@@ -191,6 +238,13 @@ class BasicUsageService {
         this.refresh(id, reason).catch((/** @type {unknown} */ error) => noteIgnored(`read the plan usage of ${id}`, error)),
       ),
     );
+  }
+
+  /** Harness `id` signed in or out: nothing read of the login before is kept. @param {string} id */
+  forget(id) {
+    this.entries.delete(id);
+    this.noticedAt.delete(id);
+    this.schedule.forget(id);
   }
 
   /** A turn ran on harness `id`: it is read as often as one in use for a while. @param {string} id */

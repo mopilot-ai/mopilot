@@ -1,16 +1,22 @@
 // The controls of a chat only a machine holds, built from the Host itself (#4859): the agents the machine runs with their state, the agent the chat is on or moves to with its next message, and the permission modes Claude Code and Codex take. The shape is the Mac's `options.get` for a machine chat, so the phone's own model and agent sheets read it unchanged.
 import type { MachineAgent } from './machines';
 import type { MachineModel } from '../../../shared/host/models.mjs';
+import { PERMISSION_LABEL, PERMISSION_ORDER, PERMISSION_STANDARD } from '../../../shared/permissionMenu.mjs';
 
 /** The name a chat moves between agents by on the wire: the two built-in agents by their id, any other as an ACP agent. */
 export const wireOf = (id: string) => (id === 'claude' || id === 'codex' ? id : `acp:${id}`);
 
-/** The permission modes the Host sets for Claude Code and Codex; an ACP agent's modes are its own and are not offered. `read-only` is a sandbox and approval mode, not Plan (Codex asks no question cards in it), so it is not called Plan: a real Plan row waits for the Host to report one per agent. */
-const PERMISSIONS = [
-  { id: 'read-only', label: 'Read-only', detail: 'Look at files, change nothing' },
-  { id: 'default', label: 'Manual', detail: 'Ask before edits and commands' },
-  { id: 'auto-review', label: 'Auto', detail: 'Decide on its own, with a review' },
-];
+/**
+ * The permission rows of a machine's chat, by the Mac's four names (shared/permissionMenu.mjs). The phone sets the first three on
+ * Claude Code and Codex; a level it cannot set stays in the list, `locked` with the reason. An ACP agent's modes are its own, so
+ * every level is locked. `read-only` is a sandbox and approval mode, not Plan (Codex asks no question cards in it), so it is not
+ * called Plan: a real Plan row waits for the Host to report one per agent.
+ */
+const permissionRows = (builtIn: boolean, agent: string) =>
+  PERMISSION_ORDER.map((id) => {
+    const locked = !builtIn ? `${agent} sets its own permissions` : id === 'full-access' ? 'Only available on your Mac' : '';
+    return { id, label: PERMISSION_LABEL[id], detail: PERMISSION_STANDARD[id], ...(locked && { locked }) };
+  });
 
 /** One of an agent's models as an `options.get` model entry: named by the model it resolves to (never an alias), with its levels and default level, and whether it has a fast mode. */
 export function hostModelOption(m: MachineModel) {
@@ -45,12 +51,13 @@ export function hostControls(o: {
   const on = o.pending ?? o.current;
   const label = agents.find((a) => a.id === on)?.label ?? on;
   const builtIn = o.current === 'claude' || o.current === 'codex';
+  const running = agents.find((a) => a.id === o.current)?.label ?? o.current?.replace(/^acp:/, '');
   return {
     ...(on ? { harnessId: on, harness: label } : {}),
     ...(o.current ? { current: o.current } : {}),
     switching: !!o.pending && o.pending !== o.current,
     machine: { name: o.machineName, agents },
     models: [],
-    permission: { value: o.permission ?? null, rows: builtIn ? PERMISSIONS : [] },
+    permission: { value: o.permission ?? null, rows: running ? permissionRows(builtIn, running) : [] },
   };
 }

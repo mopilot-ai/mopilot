@@ -325,8 +325,11 @@ test('foreground reconnects one dropped socket and subscription cleanup removes 
     off = runtime.subscribe(() => {});
   await runtime.start();
   await runtime.connect('p_first');
+  relayRead = Promise.reject(new Error('relay disconnected')); // the quiet reopen fails, so the loss shows
   relayOptions.onClose();
+  for (let i = 0; i < 15; i++) await Promise.resolve();
   assert.equal(runtime.snapshot().phase, 'offline');
+  relayRead = Promise.resolve({ pairs: [{ pair: 'p_first', joined: true, peerOnline: true }] });
   const before = sockets;
   foreground?.();
   foreground?.();
@@ -349,7 +352,9 @@ test('failed foreground retry is visible and does not remain busy', async () => 
     off = runtime.subscribe(() => {});
   await runtime.start();
   await runtime.connect('p_first');
+  relayRead = Promise.reject(new Error('relay disconnected'));
   relayOptions.onClose();
+  for (let i = 0; i < 15; i++) await Promise.resolve();
   relayRead = Promise.resolve({ pairs: [] });
   foreground?.();
   for (let i = 0; i < 15; i++) await Promise.resolve();

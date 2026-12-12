@@ -3,7 +3,7 @@ const { RunSkipped, rules } = require('../platform/scheduler.cjs');
 const { ROUTINE, routineSettings, runDecision, LIMITS } = require('../../shared/momoRoutine.mjs');
 const { RoutineRuns } = require('./routineRuns.cjs');
 const { authoredOr } = require('../session/authoredInput.cjs');
-const { sourcesText } = require('./sources/hub.cjs');
+const { sourcesText, LABELS } = require('./sources/hub.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { markedText } = require('../../shared/modelFraming.mjs');
 
@@ -24,27 +24,65 @@ const ISOLATION = Object.freeze({ harnessMemory: false, userInstructions: false,
 /** The nudge check's task (nudges.cjs): listed while there is an open loop, at 7 past every hour. */
 const NUDGE_TASK = Object.freeze({ id: 'momo.nudges', rrule: 'FREQ=HOURLY;BYMINUTE=7;BYSECOND=0' });
 
-/** The first message of a routine's run. */
-function routinePrompt(/** @type {{ name: string, prompt: string, sources?: string[] }} */ r) {
-  const reads = sourcesText(r.sources);
+/**
+ * The first message of a routine's run.
+ * @param {{ name: string, prompt: string, sources?: string[] }} r
+ * @param {{ ready: string[], missing: string[] }} [sources] with `sourcesReady` known: the routine's declared sources
+ *   split into ready and missing (start()); the prompt names only the ready ones, and never mentions the missing ones
+ *   except to say they are out of bounds. Omitted (no `sourcesReady`, i.e. the Host): `r.sources` as given, as before.
+ */
+function routinePrompt(r, sources) {
+  const ready = sources ? sources.ready : (r.sources ?? []);
+  const missing = sources?.missing ?? [];
+  const reads = sourcesText(ready);
   return [
     markedText('Routine run', `This is your routine "${r.name}", run on its schedule with nobody watching.`),
     r.prompt,
     // the sources hub holds the run to them (sources/hub.cjs setScope)
     reads ? `It may read only ${reads}.` : 'It reads none of the user’s sources.',
+    ...(missing.length ? [`Not connected, so leave them out and don’t mention them: ${sourcesText(missing)}.`] : []),
     'Do only what it asks. Anything that changes or sends something waits for the user’s approval: ask, don’t work around it.',
     'End with one short paragraph saying what you found or did.',
   ].join('\n\n');
 }
 
 /**
+ * The names of unready sources, as a clause, with the right verb and pronoun for one or several: "Calendar isn’t
+ * connected" / "Calendar and Reminders aren’t connected".
+ * @param {string[]} ids
+ */
+function missingClause(ids) {
+  const labels = ids.map((id) => /** @type {Record<string, string>} */ (LABELS)[id] ?? id);
+  const list = labels.length <= 1 ? labels.join('') : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+  return { list, be: labels.length > 1 ? 'aren’t' : 'isn’t', pronoun: labels.length > 1 ? 'them' : 'it' };
+}
+
+/** What MoMo's main chat is told once a routine's declared sources are all unready (start(), scheduled). */
+function blockedText(/** @type {string[]} */ missing) {
+  const { list, be, pronoun } = missingClause(missing);
+  return `${list} ${be} connected, so this routine is paused. Connect ${pronoun} in Settings › MoMo › Sources and it starts again by itself.`;
+}
+
+/** Why a manual Run now refuses a routine whose declared sources are all unready. */
+function notConnectedError(/** @type {string[]} */ missing) {
+  const { list, be, pronoun } = missingClause(missing);
+  return new Error(`${list} ${be} connected. Connect ${pronoun} in Settings › MoMo › Sources.`);
+}
+
+/**
  * @typedef {object} RoutinesOptions what main gives MoMo's routines service
  * @property {InstanceType<typeof import('./routineStore.cjs').RoutineStore>} routines
- * @property {(r: { name: string, completed: boolean, text: string }) => Promise<boolean>} report tell MoMo's main chat how a run
- *   ended, or why it didn't start (routineReport.cjs)
+ * @property {(r: { name: string, completed: boolean, text: string, chatId?: string | null, reason?: string | null }) => Promise<boolean>} report
+ *   tell MoMo's main chat how a run ended, or why it didn't start (routineReport.cjs); reason is read only by #6369's note card
  * @property {() => boolean} allowed MoMo is on for the signed-in account (access.cjs momoAllowed)
  * @property {() => any} prefs the app's prefs (prefs.momo.routines, prefs.momo.brain, prefs.momo.paused)
  * @property {() => any} mainBrain MoMo's main brain ({harness, account, model}) or null
+ * @property {(id: string) => boolean} [sourcesReady] whether a declared source (sources/hub.cjs SOURCE_IDS) can be read
+ *   now (the Mac's sources hub, momoBackground.cjs: `hub.ready`, false for both unconnected and macOS-refused). Absent
+ *   on the Host (host/src/momoRuns.mjs): then a run never checks its routine's sources before starting (#6243)
+ * @property {() => boolean} [preflightOn] the `momo.routinePreflight` flag, read fresh at the start of every run
+ *   (momoBackground.cjs: `isEnabled`, never cached): with `sourcesReady`, whether the check above runs at all; off,
+ *   or absent (tests that don't care about the flag), a run never checks, exactly as before this flag existed
  * @property {(kind: string, o: { unattended: boolean }) => Promise<boolean>} usable the harness can run now
  * @property {(brain: any) => { go: any } | { held: string }} [atLimit] the at-limit rule for the brain
  *   (brainLimit.cjs): run on it (or the next account), or skip saying why
@@ -168,17 +206,39 @@ class MomoRoutines extends RoutineRuns {
     const at = this.now();
     const due = rules.lastRun(task.rrule, at) ?? at;
     const skip = (/** @type {keyof typeof NOT_STARTED} */ reason) => (manual ? new Error(NOT_STARTED[reason]) : new RunSkipped(reason));
+    // a routine removed since it was listed is no longer approved
+    const routine = this.o.routines.get(task.id);
     if (!manual) {
-      const routine = this.o.routines.get(task.id);
       const decision = runDecision({
         at,
         settings,
         allowed: this.o.allowed(),
         runsToday: this.o.routines.runsOn(at),
-        // a routine removed since it was listed is no longer approved
         approved: !!routine?.approved,
       });
       if (!decision.ok) throw new RunSkipped(decision.reason);
+    }
+    // the routine's declared sources, checked before any brain, limit or chat work: one with sources, all of them
+    // unready, starts nothing. Read fresh here, once for this run: sourcesReady absent (the Host), or the flag off
+    // (momo.routinePreflight, momoBackground.cjs isEnabled), leave a run unchanged, as before #6243 and this flag
+    const preflightOn = !!this.o.sourcesReady && (this.o.preflightOn?.() ?? true);
+    if (preflightOn && routine) {
+      const declared = routine.sources ?? [];
+      const missing = declared.filter((id) => !this.o.sourcesReady?.(id));
+      if (declared.length && missing.length === declared.length) {
+        if (manual) throw notConnectedError(missing);
+        // a new mark (first time, or a changed missing set) starts untold; the same mark, once told, is not retold —
+        // but one whose telling itself failed (report() false) keeps toldAt null, so the next due time tries again
+        await this.o.routines.markBlocked(task.id, missing, at);
+        if (this.o.routines.get(task.id)?.blocked?.toldAt == null) {
+          // reason: 'blocked' is what the note's card (#6369, momo.routineCards) answers with its Open Sources link
+          if (await this.o.report({ name: routine.name, completed: false, text: blockedText(missing), reason: 'blocked' }))
+            await this.o.routines.markTold(task.id);
+        }
+        throw new RunSkipped('blocked');
+      }
+      // none missing, or only some: a routine with no sources is never blocked either
+      await this.o.routines.clearBlocked(task.id);
     }
     // the brain that runs; one known to be at its limit: Skip this run (or Pause) starts nothing, Next account moves to
     // the next one
@@ -208,7 +268,13 @@ class MomoRoutines extends RoutineRuns {
         throw skip('not-approved');
       }
       this.o.sessions.patch(id, { scheduled: UNATTENDED });
-      const item = authoredOr(this.o.authored, id, routinePrompt(current), {
+      // partial: the prompt and the sources hub's scope (sources/hub.cjs setScope, momoBackground.cjs) agree on the
+      // ready ones only, so the model is never told to read, nor tempted to mention, a source that isn't connected
+      const declared = current.sources ?? [];
+      const sourcesForPrompt = preflightOn
+        ? { ready: declared.filter((sid) => this.o.sourcesReady?.(sid)), missing: declared.filter((sid) => !this.o.sourcesReady?.(sid)) }
+        : undefined;
+      const item = authoredOr(this.o.authored, id, routinePrompt(current, sourcesForPrompt), {
         by: 'momo',
         title: `Routine “${current.name}”`,
         body: current.prompt,
@@ -282,6 +348,8 @@ module.exports = {
   createMomoRoutines,
   MomoRoutines,
   routinePrompt,
+  blockedText,
+  notConnectedError,
   UNATTENDED,
   ISOLATION,
   REMOVED_TEXT,

@@ -92,3 +92,19 @@ test('the seeded checkout chat has steps with something to open, as the saved ro
     ['Input (preview)', 'Result (preview)'],
   );
 });
+
+test('usage-limit makes a Claude chat that ends on a limit note, and its snapshot names the reset the way the Mac does, for the phone to show (#4205)', async () => {
+  const r = rig();
+  const before = Date.now();
+  const id = r.chatIn(r.run('usage-limit', ['3']));
+  assert.equal(r.app.chats.get(id).harness, 'claude');
+  const snap = await r.ops.items(id, 50);
+  assert.ok(snap.limit.resetsAt >= before + 3 * 3_600_000 && snap.limit.resetsAt <= Date.now() + 3 * 3_600_000, 'in ms, three hours ahead');
+  const phoneThread = '../mobile/src/presentation/thread';
+  const { snapshot, displayRows } = await import(phoneThread);
+  const last = displayRows(snapshot({ rev: 1, session: { turn: 'idle' }, ...snap })).at(-1);
+  assert.equal(last?.usageLimit, true, 'the phone takes the note as a usage limit');
+  assert.equal(last?.resetsAt, snap.limit.resetsAt);
+  const none = await r.ops.items(r.chatIn(r.run('usage-limit', ['0'])), 50);
+  assert.equal('limit' in none, false, 'hours 0 names no time');
+});

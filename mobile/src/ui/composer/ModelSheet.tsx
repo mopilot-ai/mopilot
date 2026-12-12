@@ -9,7 +9,17 @@ import { colors, feedback, radii, spacing, themedStyleSheet, typography, useMobi
 import { Tap } from '../ds/Tap';
 
 /** The pill in the composer's bar: the model's name and a quieter second word, the effort. */
-export function ModelPill({ model, effort, onPress }: { model: string; effort?: string; onPress: () => void }) {
+export function ModelPill({
+  model,
+  effort,
+  stacked = false,
+  onPress,
+}: {
+  model: string;
+  effort?: string;
+  stacked?: boolean;
+  onPress: () => void;
+}) {
   useCopyLanguage();
   useMobileColorScheme();
   return (
@@ -18,13 +28,13 @@ export function ModelPill({ model, effort, onPress }: { model: string; effort?: 
       accessibilityLabel={copy('composer.model', { value: [model, effort].filter(Boolean).join(' ') })}
       onPress={onPress}
       dimTo={feedback.pressedOpacity}
-      style={local.pill}
+      style={[local.pill, stacked && local.pillStacked]}
     >
-      <Text numberOfLines={1} style={local.pillModel}>
+      <Text numberOfLines={1} style={[local.pillModel, stacked && local.pillTitle]}>
         {model}
       </Text>
       {!!effort && (
-        <Text numberOfLines={1} style={local.pillEffort}>
+        <Text numberOfLines={1} style={[local.pillEffort, stacked && local.pillStatus]}>
           {effort}
         </Text>
       )}
@@ -230,6 +240,9 @@ const local = themedStyleSheet(() => ({
   },
   pillModel: { color: colors.textPrimary, fontSize: typography.bodySize, flexShrink: 1 },
   pillEffort: { color: colors.textSecondary, fontSize: typography.bodySize },
+  pillStacked: { flexDirection: 'column', alignItems: 'flex-start', justifyContent: 'center', gap: 0, paddingVertical: 3 },
+  pillTitle: { maxWidth: '100%', flexShrink: 0 },
+  pillStatus: { fontSize: typography.metaSize },
   section: { marginTop: spacing.lg },
   sectionTitle: { color: colors.textSecondary, fontSize: typography.metaSize, paddingHorizontal: spacing.md, paddingBottom: spacing.xs },
   card: { backgroundColor: colors.bgPanel, borderRadius: radii.surface, overflow: 'hidden' },

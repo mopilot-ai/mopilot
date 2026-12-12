@@ -22,6 +22,9 @@ async function send(page: Page, text: string) {
 
 test.use({
   harnesses: 'claude',
+  // the fake Kimi declares no modes: with chat.switchKeepsAccess an Ask chat may not move to it unasked (#6336 A1,
+  // switch-keeps-access.spec.ts); this journey walks the switch as it ships, flag off
+  env: { MOPILOT_FLAGS: 'chat.switchKeepsAccess=0' },
   acp: {
     kimi: { needsAuth: true, terminalLogin: true, resume: true, commands: [{ name: 'goal', description: 'Set a goal and keep going' }] },
   },

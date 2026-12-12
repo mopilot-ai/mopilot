@@ -2,7 +2,7 @@
 //   Mac → relay  { t:'frame', pair, dir, ctr, nonce, box } · { t:'pair.register'|'pair.remove', pair, rid } · { t:'presence', state:'online'|'sleeping', rid }
 //   relay → Mac  { t:'hello', device, kind, pairs } on connect, after which the mailbox is delivered as { t:'frame', … } · { t:'ack', pair, dir, ctr, via } · { t:'ok', op, rid } ·
 //                { t:'error', code, rid?, pair?, ctr? } · { t:'event', ev:'pair.joined'|'pair.removed'|'mailbox.dropped', … }
-// Close codes: 4401 the token was refused (a fresh one is fetched for the next open), 4403 the device was revoked (no retry until start() is called again), and the relay's refusals (shared/remote/relayRefusal.mjs: 4503 it is at capacity, 4429 the account has its most devices connected, 4423 the account's relay access is switched off): the state is `refused`, `refusal` says which until a connection opens, and the next try waits 15 s doubling to 5 minutes instead of the usual backoff. The account service refusing the token for a switched-off account (`o.refused`) reads the same. Reconnect backoff is 1 s doubling to 10 s, jittered between half and all of it, reset by a good open (a short cap so a phone waiting for this Mac does not wait a minute after the network returns). The relay pings the socket itself; to notice a socket that went silent without closing, the Mac repeats its presence every 30 s as a heartbeat and drops a socket that left three unanswered. Frames sent while the socket is down wait in memory (the newest 200) and go out, in order, once it is open; every open publishes the last presence again. A relay that keeps frames until they are acknowledged says so in its hello ({ acks:true }); the channel then answers each frame it has durably accepted with { t:'ack', pair, dir, ctr } (shared/remote/ack.mjs), and the relay redelivers the rest after a reconnect.
+// Close codes: 4401 the token was refused (a fresh one is fetched for the next open), 4403 the device was revoked (no retry until start() is called again), and the relay's refusals (shared/remote/relayRefusal.mjs: 4503 it is at capacity, 4429 the account has its most devices connected, 4423 the account's relay access is switched off): the state is `refused`, `refusal` says which until a connection opens, and the next try waits 15 s doubling to 5 minutes instead of the usual backoff. The account service refusing the token for a switched-off account (`o.refused`) reads the same. Reconnect backoff is 1 s doubling to 10 s, jittered between half and all of it, reset by a good open (a short cap so a phone waiting for this Mac does not wait a minute after the network returns). The relay pings the socket itself; to notice a socket that went silent without closing, the Mac repeats its presence every 30 s as a heartbeat and, separately, a socket that said nothing for 3 s is pinged and dropped if it stays silent through the next 3 s (found within 6 to 9 s, before the relay's own liveness window gives the Mac up) (any inbound message counts as heard; a relay that predates `ping` answers with an error, which counts too). Frames sent while the socket is down wait in memory (the newest 200) and go out, in order, once it is open; every open publishes the last presence again. A relay that keeps frames until they are acknowledged says so in its hello ({ acks:true }); the channel then answers each frame it has durably accepted with { t:'ack', pair, dir, ctr } (shared/remote/ack.mjs), and the relay redelivers the rest after a reconnect.
 const { noteIgnored } = require('../ignored.cjs');
 const { encodeAck, relayAcks } = require('../../shared/remote/ack.mjs');
 const { refusalOf, refusalWait } = require('../../shared/remote/relayRefusal.mjs');
@@ -10,7 +10,9 @@ const { refusalOf, refusalWait } = require('../../shared/remote/relayRefusal.mjs
 const BACKOFF_BASE_MS = 1000;
 const BACKOFF_MAX_MS = 10_000;
 const HEARTBEAT_MS = 30_000;
-const MAX_UNANSWERED = 3;
+const PROBE_MS = 3000;
+/** A socket heard from this recently is healthy: an idle one is pinged every other tick, so its age reaches two ticks just before each answer (one more second covers the round trip). */
+const HEALTHY_MS = 2 * PROBE_MS + 1000;
 const READY_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const RENEW_MS = 10 * 60_000;
@@ -19,7 +21,7 @@ const CLOSE_REVOKED = 4403;
 const CLOSE_UNAUTHORIZED = 4401;
 const CLOSE_STALE = 4000;
 
-/** @typedef {{ send(text: string): void, close(code?: number): void, onopen: null | (() => void), onmessage: null | ((e: { data: unknown }) => void), onclose: null | ((e: { code?: number }) => void), onerror: null | ((e: unknown) => void) }} RelaySocket */
+/** @typedef {{ send(text: string): void, close(code?: number): void, onopen: null | (() => void), onmessage: null | ((e: { data: unknown }) => void), onclose: null | ((e: { code?: number }) => void), onerror: null | ((e: unknown) => void), bufferedAmount?: number }} RelaySocket */
 /** @typedef {'idle' | 'connecting' | 'open' | 'backoff' | 'refused' | 'revoked' | 'stopped'} RelayState */
 /** @typedef {import('../../shared/remote/relayRefusal.mjs').RelayRefusal} RelayRefusal */
 
@@ -31,6 +33,7 @@ class RelayClient {
    * @param {() => RelayRefusal | null} [o.refused] why the account service gave no token, when it refused one (a switched-off account)
    * @param {(url: string, headers: Record<string, string>) => RelaySocket} [o.createSocket]
    * @param {() => number} [o.random]
+   * @param {() => number} [o.now] the clock (ms), for how long ago the relay was last heard
    */
   constructor(o) {
     this.o = o;
@@ -39,6 +42,7 @@ class RelayClient {
       ((/** @type {string} */ url, /** @type {Record<string, string>} */ headers) =>
         /** @type {any} */ (new WebSocket(url, /** @type {any} */ ({ headers }))));
     this.random = o.random ?? Math.random;
+    this.now = o.now ?? (() => Date.now());
     /** @type {RelayState} */
     this.state = 'idle';
     this.epoch = 0;
@@ -54,12 +58,16 @@ class RelayClient {
     this.presence = 'online';
     /** @type {string[]} */
     this.queue = [];
-    this.unanswered = 0;
+    this.heard = false;
+    this.heardAt = 0;
+    this.probing = false;
+    this.probeRid = '';
+    this.buffered = 0;
     this.ackable = false;
     this.nextId = 0;
     /** @type {Map<string, { resolve: (value?: unknown) => void, reject: (e: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
     this.waiting = new Map();
-    /** @type {{ retry?: ReturnType<typeof setTimeout>, beat?: ReturnType<typeof setTimeout>, ready?: ReturnType<typeof setTimeout>, renew?: ReturnType<typeof setTimeout> }} */
+    /** @type {{ retry?: ReturnType<typeof setTimeout>, probe?: ReturnType<typeof setTimeout>, beat?: ReturnType<typeof setTimeout>, ready?: ReturnType<typeof setTimeout>, renew?: ReturnType<typeof setTimeout> }} */
     this.timers = {};
     /** @type {Record<string, Set<(v: any) => void>>} */
     this.handlers = { state: new Set(), open: new Set(), frame: new Set(), event: new Set(), error: new Set() };
@@ -100,9 +108,18 @@ class RelayClient {
     void this.#connect(++this.epoch);
   }
 
-  /** Opens a fresh connection, so the relay sends again every frame not yet acknowledged (a connection never sees a frame twice). */
-  reconnect() {
+  /** Opens a fresh connection, so the relay sends again every frame not yet acknowledged (a connection never sees a frame twice); after the usual short wait, or `now` at once. */
+  reconnect(now = false) {
+    // a wake, unlock and network change often arrive together, and a healthy socket (heard from within two probe ticks) or one that is
+    // just being opened needs none of them: only a socket that went quiet, or a wait, is replaced
+    if (now && (this.state === 'connecting' || (this.state === 'open' && this.now() - this.heardAt < HEALTHY_MS))) return;
     if (this.socket) this.#drop(this.socket, 1000);
+    // waiting out a backoff (or just dropped): with `now`, the network is known to be back, so try at once instead of after the short wait; a refusal keeps its long one
+    if (now && this.state === 'backoff') {
+      clearTimeout(this.timers.retry);
+      this.failures = 0;
+      void this.#connect(this.epoch);
+    }
   }
 
   /** Closes the socket for good: no reconnect, queued frames and waiting requests are dropped; the relay sees a clean close (presence gone). */
@@ -140,7 +157,8 @@ class RelayClient {
       return this.#retry(epoch);
     }
     this.socket = socket;
-    this.unanswered = 0;
+    this.heard = false;
+    this.probing = false;
     socket.onopen = () => {
       if (epoch === this.epoch && this.socket === socket)
         this.timers.ready = setTimeout(() => this.#drop(socket, CLOSE_STALE), READY_TIMEOUT_MS);
@@ -204,6 +222,8 @@ class RelayClient {
     } catch {
       return;
     }
+    this.heard = true;
+    this.heardAt = this.now();
     switch (m?.t) {
       case 'hello':
         clearTimeout(this.timers.ready);
@@ -214,7 +234,10 @@ class RelayClient {
         this.#setState('open');
         this.#raw({ t: 'presence', state: this.presence });
         for (const text of this.queue.splice(0)) this.#rawText(text);
+        this.heard = false; // the hello is not proof for the next ten seconds
+        this.probing = false;
         this.#beat();
+        this.#probe();
         this.#renew();
         this.#emit('open', {
           pairs: Array.isArray(m.pairs) ? m.pairs : [],
@@ -229,13 +252,14 @@ class RelayClient {
         this.#emit('event', m);
         break;
       case 'ok':
-        if (m.op === 'presence') this.unanswered = 0;
         this.#settle(m.rid, null);
         break;
       case 'push.result':
         this.#settle(m.rid, null, m.status);
         break;
       case 'error':
+        // a relay that predates the ping answers it with an error: still a sign of life, nothing to report
+        if (m.rid === this.probeRid) break;
         if (!this.#settle(m.rid, m.code)) this.#emit('error', { code: m.code, pair: m.pair, ctr: m.ctr });
         break;
     }
@@ -251,15 +275,39 @@ class RelayClient {
     return true;
   }
 
+  /** Repeats presence for the relay (and any phone watching it); a silent socket is the probe's to find, not this beat's. */
   #beat() {
     this.timers.beat = setTimeout(() => {
-      // the timer is cleared whenever the socket goes, so this one is open
-      const socket = /** @type {RelaySocket} */ (this.socket);
-      if (this.unanswered >= MAX_UNANSWERED) return this.#drop(socket, CLOSE_STALE);
-      this.unanswered++;
       this.#raw({ t: 'presence', state: this.presence });
       this.#beat();
     }, HEARTBEAT_MS);
+  }
+
+  /**
+   * Finds a socket that went silent without closing (sleep, a Wi-Fi switch, a NAT that forgot it): every PROBE_MS, a socket that said nothing
+   * (any frame, event, ack or answer counts) is sent a ping the relay answers at once, and one that stays silent through the next tick is
+   * dropped, so a dead connection is found in two to three ticks (6 to 9 s) instead of minutes. A busy socket is never pinged.
+   */
+  #probe() {
+    this.timers.probe = setTimeout(() => {
+      // the timer is cleared whenever the socket goes, so this one is open
+      const socket = /** @type {RelaySocket} */ (this.socket);
+      // a send backlog that is shrinking (a big download going out) is a live socket even though its ping queues behind it
+      const buffered = Number(socket.bufferedAmount) || 0;
+      const draining = buffered > 0 && (this.buffered === 0 || buffered < this.buffered);
+      this.buffered = buffered;
+      // read and cleared before anything is sent: an answer that comes back inside the send is heard for the next tick
+      const alive = this.heard || draining;
+      this.heard = false;
+      if (alive) this.probing = false;
+      else if (this.probing) return this.#drop(socket, CLOSE_STALE);
+      else {
+        this.probing = true;
+        this.probeRid = `p${++this.nextId}`;
+        this.#raw({ t: 'ping', rid: this.probeRid });
+      }
+      this.#probe();
+    }, PROBE_MS);
   }
 
   /** The JWT is short-lived: the open socket gets a fresh one before the relay's grace runs out. */
@@ -392,7 +440,7 @@ module.exports = {
   BACKOFF_BASE_MS,
   BACKOFF_MAX_MS,
   HEARTBEAT_MS,
-  MAX_UNANSWERED,
+  PROBE_MS,
   READY_TIMEOUT_MS,
   REQUEST_TIMEOUT_MS,
   RENEW_MS,

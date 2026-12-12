@@ -1,4 +1,5 @@
 // The phone's waiting messages kept on the device, sealed in the vault with the rest of its state: written one after another (the last state wins), read back once per start, and never overwritten before they were read.
+import { keptFiles } from './keptFiles';
 import { restoreItems, savedItems, type QueuedSend } from './outbox';
 
 type SavedOutbox = { user?: string; items?: unknown } | null;
@@ -25,6 +26,9 @@ export function createOutboxStore(o: {
       try {
         await o.vault().setOutbox(saved);
         dirty = false;
+        // Keep files that are still in the saved queue or were queued while writing or listing files.
+        const written = new Set(saved ? items.map((item) => item.id) : []);
+        await keptFiles()?.prune((id) => written.has(id) || o.items().some((item) => item.id === id));
       } catch {
         dirty = true;
       }
@@ -33,6 +37,11 @@ export function createOutboxStore(o: {
   return {
     persist,
     dirty: () => dirty,
+    /** Before a kept send leaves the phone, its in-flight state must survive a restart. */
+    async readyToSend() {
+      await saving;
+      return !dirty;
+    },
     /** An account with nothing to read back: what is typed from now on is kept. */
     markRestored() {
       restored = true;
@@ -55,6 +64,7 @@ export function createOutboxStore(o: {
     },
     /** Sign-out and sign-in: nothing waiting stays, in memory or on the device, whatever the queue held. */
     forget() {
+      keptFiles()?.forgetUploads();
       o.clear();
       persist([]);
     },

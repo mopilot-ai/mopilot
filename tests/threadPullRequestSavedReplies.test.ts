@@ -93,6 +93,19 @@ test("a chat's history version changes with its update time and with its native 
   assert.notEqual(historyVersion(5, '1,x'), historyVersion(51, 'x'));
 });
 
+test("a running chat's streamed deltas keep its history version; a new or completed turn changes it", () => {
+  const running = [{ id: 't1', status: 'inProgress' }];
+  // a delta changes updatedAt every frame; the turn structure did not, so the saved replies are not read again
+  assert.equal(historyVersion(5, 'thread-a', running), historyVersion(6, 'thread-a', running));
+  // another native session still reads its own history
+  assert.notEqual(historyVersion(5, 'thread-a', running), historyVersion(5, 'thread-b', running));
+  // a new turn, or the running one settling, is a change worth reading
+  assert.notEqual(historyVersion(5, 'thread-a', running), historyVersion(6, 'thread-a', [{ id: 't2', status: 'inProgress' }]));
+  assert.notEqual(historyVersion(5, 'thread-a', running), historyVersion(6, 'thread-a', [{ id: 't1', status: 'completed' }]));
+  // no turns known keeps the old updatedAt behavior
+  assert.equal(historyVersion(5, 'thread-a', []), JSON.stringify([5, 'thread-a']));
+});
+
 const turn = (text: string) => [{ status: 'completed', items: [{ type: 'agentMessage', text: `PR #1 ${text}` }] }];
 const tick = () => new Promise((r) => setImmediate(r));
 

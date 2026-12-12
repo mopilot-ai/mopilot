@@ -1,7 +1,7 @@
 // Claude renderer chat unit cases for edits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { called, fx, claude, claudeThreadId, baseNative, UUID } from './fixture.ts';
+import { called, fx, claude, claudeThreadId, baseNative, UUID, tick } from './fixture.ts';
 
 export function registerEdits() {
   test('edit and resend: rewinds files after asking, then drops the message and what followed', async () => {
@@ -75,6 +75,84 @@ export function registerEdits() {
         "Couldn't edit: raw",
       ],
     );
+  });
+
+  test('with chat.rewindKeepFiles on, a Claude edit asks Cancel, Keep files or Restore files with no Undo offered; Restore re-reads the files, and no file asks nothing', async () => {
+    const { answerRewind, pendingRewind } = await import('../../../src/store/rewindChoice.ts');
+    const chat = claudeThreadId('edit-keep');
+    fx.state.threads[chat] = { cwd: '/w' };
+    const tid = `h-${UUID}`;
+    fx.native.flags = { isEnabled: (k: string) => k === 'chat.rewindKeepFiles', onChanged: () => () => {} };
+    (globalThis as any).confirm = () => assert.fail('the flag replaces the yes/no question');
+    const rewinds: any[] = [];
+    let files: string[] | undefined = ['/w/src/a.ts'];
+    let later: any = () => ({ canRewind: true, filesChanged: files });
+    baseNative({
+      rewind: async (_n: string, _o: any, _u: string, dryRun: boolean, keep?: boolean) => {
+        rewinds.push([dryRun, keep]);
+        return dryRun ? (rewinds.filter((r) => r[0]).length > 1 ? later() : { canRewind: true, filesChanged: files }) : { canRewind: true };
+      },
+    });
+    const edit = async (a?: Parameters<typeof answerRewind>[0]) => {
+      fx.state.runtime[chat] = { turns: [{ id: 'h-first' }, { id: tid }, { id: 'later' }] };
+      rewinds.length = 0;
+      const r = claude.claudeEditMessage(chat, tid);
+      await tick();
+      await tick();
+      if (a) {
+        assert.deepEqual(pendingRewind(), { files: ['a.ts'], more: 0, undo: false });
+        answerRewind(a);
+      } else assert.equal(pendingRewind(), null);
+      return r;
+    };
+    try {
+      assert.equal(await edit('cancel'), false);
+      assert.deepEqual(rewinds, [[true, undefined]]);
+      assert.equal(await edit('keep'), true);
+      assert.deepEqual(rewinds, [
+        [true, undefined],
+        [false, true],
+      ]);
+      assert.equal(await edit('restore'), true);
+      assert.deepEqual(rewinds, [
+        [true, undefined],
+        [true, undefined],
+        [false, false],
+      ]);
+      // the files changed, or can't be read, while the question was open
+      for (const l of [
+        () => ({ canRewind: true, filesChanged: ['/w/src/b.ts'] }),
+        () => ({ canRewind: true }),
+        () => ({ canRewind: false }),
+      ]) {
+        later = l;
+        assert.equal(await edit('restore'), false);
+        assert.deepEqual(rewinds.at(-1), [true, undefined]);
+      }
+      assert.deepEqual(
+        called('toast')
+          .slice(-3)
+          .map((c) => c[0]),
+        Array(3).fill('This chat changed. Try again.'),
+      );
+      files = undefined;
+      assert.equal(await edit(), true);
+      assert.deepEqual(rewinds, [
+        [true, undefined],
+        [false, false],
+      ]);
+      files = Array.from({ length: 10 }, (_, i) => `/w/f${i}`);
+      later = () => ({ canRewind: true, filesChanged: files });
+      fx.state.runtime[chat] = { turns: [{ id: 'h-first' }, { id: tid }] };
+      const r = claude.claudeEditMessage(chat, tid);
+      await tick();
+      await tick();
+      assert.equal(pendingRewind()!.more, 2);
+      answerRewind('cancel');
+      assert.equal(await r, false);
+    } finally {
+      fx.native.flags = { isEnabled: () => false, onChanged: () => () => {} };
+    }
   });
 
   test('a Claude rewind from a retired native segment leaves the current chat activity alone', async () => {

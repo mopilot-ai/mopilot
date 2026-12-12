@@ -2,6 +2,7 @@
   "id": "kiro",
   "label": "Kiro",
   "vendor": "AWS",
+  "billedBy": "AWS",
   "bins": [
     "kiro-cli"
   ],

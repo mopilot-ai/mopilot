@@ -68,6 +68,7 @@ mock.module('../src/session/harness/billing.ts', {
     applyClaudeKey: (fn: () => any) => (calls.push(['apply']), fn()),
     useClaudeKey: () => ck,
     payWithMoPilotCredits: rec('payCredits'),
+    payWithClaudeSubscription: rec('paySubscription'),
   },
 });
 mock.module('../src/session/harness/select.ts', {

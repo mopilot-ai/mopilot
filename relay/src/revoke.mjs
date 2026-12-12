@@ -1,6 +1,7 @@
 // A device revoked on mopilot.ai (POST /v1/revoke, and each device of a purged account): what the relay held for it goes, its
 // socket is closed with 4403, the peers of its pairs are told, and the Hosts it issued lose their credentials.
 import { revokeLane } from './hosts.mjs';
+import { forgetPresence } from './liveness.mjs';
 
 /** @typedef {import('./hub.mjs').Hub} Hub */
 
@@ -20,7 +21,7 @@ export async function revokeDevice(hub, { userId, deviceId }) {
   }
   const conn = hub.conns.get(deviceId);
   hub.conns.delete(deviceId);
-  hub.presence.delete(deviceId);
+  forgetPresence(hub, deviceId);
   if (conn) hub.drop(conn, 4403, 'revoked');
   for (const a of affected) {
     const peer = hub.conns.get(a.peerDeviceId ?? '');

@@ -308,6 +308,7 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   { pr: 5781, rows: 1, why: 'General › Chats: how much price counts when Auto (all harnesses) picks a harness and model' },
   { pr: 5914, rows: 1, why: 'General › Chats: whether automatic harness switching may use pay-per-use after subscriptions' },
   { pr: 6042, rows: 1, why: 'opencode and Antigravity › Terminal chats: one row for each chat started in their own terminal, with Add' },
+  { pr: 6376, rows: 1, why: 'Git › Worktrees cleanup (#6219): one row for each worktree, with what deleting it would lose' },
   {
     pr: 6159,
     rows: 1,

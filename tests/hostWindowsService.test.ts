@@ -137,14 +137,19 @@ test('the Windows stop ends the task and the Host whose pid the lock holds, a no
   );
 });
 
-/** A folder of fake Windows programs (and systemctl) on PATH, each logging its arguments; `wslpath -u` names no program, so the scripts fall back to the name. */
+/**
+ * A folder of fake Windows programs (and systemctl) on PATH, each logging its arguments; `wslpath -u` names no program, so the scripts fall
+ * back to the name. schtasks answers as Windows does (seen on Windows 11): `/End` and `/Run` of a task that is not registered fail, and
+ * `/End` of a registered one succeeds whether it runs or not.
+ */
 function fakeWindows() {
   const bin = tmp('fakewin-');
   const log = path.join(bin, 'calls.log');
+  const registered = path.join(bin, 'registered');
   for (const name of ['schtasks.exe', 'whoami.exe', 'powershell.exe', 'systemctl'])
     fs.writeFileSync(
       path.join(bin, name),
-      `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> '${log}'\n[ "${name}" = whoami.exe ] && printf '%s\\n' 'PC\\me'\n[ "$1" = /Run ] && [ -n "$FAIL_RUN" ] && exit 3\n[ "${name}" = powershell.exe ] && [ -n "$NOT_RUNNING" ] && exit 1\nexit 0\n`,
+      `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> '${log}'\n[ "${name}" = whoami.exe ] && printf '%s\\n' 'PC\\me'\n[ "$1" = /Run ] && [ -n "$FAIL_RUN" ] && exit 3\n[ "$1" = /Create ] && [ -n "$FAIL_CREATE" ] && exit 4\n[ "${name}" = schtasks.exe ] && [ "$1" = /Create ] && touch '${registered}'\n[ "${name}" = schtasks.exe ] && { [ "$1" = /End ] || [ "$1" = /Run ]; } && [ ! -e '${registered}' ] && exit 1\n[ "${name}" = powershell.exe ] && [ -n "$NOT_RUNNING" ] && exit 1\n[ "${name}" = systemctl ] && [ -n "$FAIL_SYSTEMCTL" ] && exit 1\nexit 0\n`,
       { mode: 0o755 },
     );
   fs.writeFileSync(
@@ -181,7 +186,7 @@ function earlierRun() {
 }
 
 // the start and stop scripts find the earlier run in /proc, which only Linux (WSL's own) has
-test('WSL start: stops the run an earlier install left (never a process its pid now names), retires a systemd unit, registers, runs and checks the task', {
+test('WSL start: registers the task, then stops the run an earlier install left (never a process its pid now names), retires a systemd unit, runs and checks the task', {
   skip: process.platform !== 'linux',
 }, async () => {
   const w = fakeWindows();
@@ -196,9 +201,9 @@ test('WSL start: stops the run an earlier install left (never a process its pid 
   assert.equal(r.status, 0, r.stderr);
   const calls = w.calls();
   assert.deepEqual(calls.slice(0, 4), [
+    "schtasks.exe /Create /F /TN MoPilot Host (WSL Te'st) /XML \\\\wsl.localhost\\Test\\t.xml",
     "schtasks.exe /End /TN MoPilot Host (WSL Te'st)",
     'systemctl --user disable --now mopilot-host',
-    "schtasks.exe /Create /F /TN MoPilot Host (WSL Te'st) /XML \\\\wsl.localhost\\Test\\t.xml",
     "schtasks.exe /Run /TN MoPilot Host (WSL Te'st)",
   ]);
   assert.match(
@@ -227,6 +232,52 @@ test('B: a task Windows refuses to run, or does not start, fails the WSL start w
     NOT_RUNNING: '1',
   });
   assert.notEqual(notRunning.status, 0);
+});
+
+test('WSL start on a machine whose Host a systemd unit runs and that has no task yet: registers, retires the unit, runs and checks the task', () => {
+  const w = fakeWindows();
+  const dataDir = tmp('wsl-first-');
+  const unit = path.join(dataDir, 'mopilot-host.service');
+  fs.writeFileSync(unit, '[Unit]\n');
+  const r = w.sh(wslStartScript({ name: 'n', dataDir, taskFile: 't', systemdUnit: unit }));
+  // stopping first ended a task that did not exist yet, which Windows refuses, so this move never got as far as registering one
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(w.calls().slice(0, 4), [
+    'schtasks.exe /Create /F /TN n /XML t',
+    'schtasks.exe /End /TN n',
+    'systemctl --user disable --now mopilot-host',
+    'schtasks.exe /Run /TN n',
+  ]);
+  assert.equal(fs.existsSync(unit), false, 'the unit goes once the task that replaces it is registered');
+});
+
+test('B: a task Windows refuses to register stops nothing: the systemd unit and the earlier run stay, so a WSL restart still starts the Host', () => {
+  const w = fakeWindows();
+  const dataDir = tmp('wsl-refused-');
+  fs.mkdirSync(path.join(dataDir, 'service'));
+  fs.writeFileSync(path.join(dataDir, 'service', 'run.pid'), '12345');
+  const unit = path.join(dataDir, 'mopilot-host.service');
+  fs.writeFileSync(unit, '[Unit]\n');
+  const r = w.sh(wslStartScript({ name: 'n', dataDir, taskFile: 't', systemdUnit: unit }), { FAIL_CREATE: '1' });
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(w.calls(), ['schtasks.exe /Create /F /TN n /XML t'], 'nothing is stopped before the task is registered');
+  assert.equal(fs.existsSync(unit), true, 'the unit that starts the Host now is kept');
+  assert.equal(fs.readFileSync(path.join(dataDir, 'service', 'run.pid'), 'utf8'), '12345');
+});
+
+test('B: a systemd unit that cannot be retired after the task is registered is kept, and the start fails before running the task', () => {
+  const w = fakeWindows();
+  const dataDir = tmp('wsl-systemctl-');
+  const unit = path.join(dataDir, 'mopilot-host.service');
+  fs.writeFileSync(unit, '[Unit]\n');
+  const r = w.sh(wslStartScript({ name: 'n', dataDir, taskFile: 't', systemdUnit: unit }), { FAIL_SYSTEMCTL: '1' });
+  assert.notEqual(r.status, 0);
+  assert.deepEqual(w.calls(), [
+    'schtasks.exe /Create /F /TN n /XML t',
+    'schtasks.exe /End /TN n',
+    'systemctl --user disable --now mopilot-host',
+  ]);
+  assert.equal(fs.existsSync(unit), true, 'whatever starts the Host after a restart, the task or the unit, is still there');
 });
 
 test('WSL stop with remove ends and deletes the task; one whose name is unknown touches no task at all; with nothing running it still succeeds', () => {
@@ -355,7 +406,7 @@ test('install on Windows: the task file (UTF-16) in the data dir, then register 
   }
 });
 
-test('install in WSL: the task file and the run script in the data dir, one shell that stops, registers and starts the task', () => {
+test('install in WSL: the task file and the run script in the data dir, one shell that registers, stops and starts the task', () => {
   const dataDir = tmp('wsl-install-');
   fs.writeFileSync(path.join(dataDir, 'keep'), 'x');
   const o = {

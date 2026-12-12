@@ -64,6 +64,7 @@ function BasicLimits({ id, current }: { id: string; current: boolean }) {
           </span>
         )}
         <LimitMeters windows={u.windows} variant="detail" />
+        {u.local && <span className="plan-usage-status">{u.local}</span>}
       </div>
     </div>
   );

@@ -9,6 +9,21 @@ const { touchesRealRootUnderTest } = require('./realWorktreeRoot.cjs');
 const REBUILDABLE = new Set(['node_modules', 'dist', 'build', 'target', '.turbo', '.next', '__pycache__']);
 
 /**
+ * What `git status --porcelain --ignored=matching` lists that a removed checkout would take with it: how many changed or
+ * untracked paths, and the ignored ones that are not rebuilt by themselves (git status skips ignored files otherwise;
+ * scratch, logs and local data there are gone for good).
+ * @param {string} stdout
+ */
+function localChanges(stdout) {
+  const lines = stdout.split('\n').filter((l) => l.trim());
+  const ignored = lines
+    .filter((l) => l.startsWith('!! '))
+    .map((l) => l.slice(3).replace(/^"|"$/g, '').replace(/\/$/, ''))
+    .filter((p) => !REBUILDABLE.has(path.basename(p)));
+  return { changed: lines.filter((l) => !l.startsWith('!! ')).length, ignored };
+}
+
+/**
  * Why a holder may not be pruned (anything but clean git worktrees in it), or null (#3909); archiving with "Delete branch
  * on archive" asks the same (worktreeArchive.cjs).
  * @param {{ path: string, worktrees: { path: string }[] }} h
@@ -27,13 +42,11 @@ async function whyKeptHolder(h, git, MARKER) {
   if (children.some((name) => !managed.has(name) || !fs.existsSync(path.join(h.path, name, '.git'))))
     return 'it holds other files or folders';
   for (const w of h.worktrees) {
-    const s = await git(['status', '--porcelain', '--ignored=matching'], w.path);
+    const s = await git(['status', '--porcelain', '--untracked-files=normal', '--ignored=matching'], w.path);
     if (!s.ok) return `unreadable status in ${path.basename(w.path)}`;
-    const lines = s.stdout.split('\n').filter((l) => l.trim());
-    if (lines.some((l) => !l.startsWith('!! '))) return `uncommitted changes in ${path.basename(w.path)}`;
-    // git status skips ignored files; scratch, logs and local data there are gone for good once the checkout is removed
-    if (lines.some((l) => !REBUILDABLE.has(path.basename(l.slice(3).replace(/\/$/, '')))))
-      return `ignored files that are not rebuildable in ${path.basename(w.path)}`;
+    const local = localChanges(s.stdout);
+    if (local.changed) return `uncommitted changes in ${path.basename(w.path)}`;
+    if (local.ignored.length) return `ignored files that are not rebuildable in ${path.basename(w.path)}`;
   }
   return null;
 }
@@ -118,4 +131,4 @@ function createPruner(d) {
   return { pruneCandidates, pruneWorktrees };
 }
 
-module.exports = { createPruner, whyKeptHolder };
+module.exports = { createPruner, whyKeptHolder, localChanges, REBUILDABLE };

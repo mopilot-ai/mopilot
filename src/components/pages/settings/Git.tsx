@@ -21,6 +21,9 @@ import {
   type LocalEnvironment,
   type ResolvedEnvironment,
 } from '../../../lib/environments';
+import { OrcaEnvironment } from './OrcaEnvironment';
+import { WorktreeCleanup } from './WorktreeCleanup';
+import { useFlag } from '../../../lib/flags';
 import { ConductorEnvironment } from './ConductorEnvironment';
 import { ConductorImport } from './ConductorImport';
 
@@ -59,28 +62,9 @@ export function Worktrees() {
   const prefs = useStore((s) => s.prefs);
   const home = useStore((s) => s.home);
   const codexHome = useStore((s) => s.codexHome);
-  const [list, setList] = useState<{ path: string; branch: string | null }[] | null>(null);
-  // why the list couldn't be read: shown with Retry instead of "No worktrees yet"
-  const [error, setError] = useState<string | null>(null);
+  // with the flow on, the list is the one that cleans up
+  const cleanup = useFlag('shared.worktrees.flow');
   const root = worktreeRootOf(prefs, home);
-  const reads = useRef(0);
-  /** List the worktrees; it cannot reject (a list it couldn't read is shown with Retry), and only the latest read is shown. */
-  const load = async () => {
-    const read = ++reads.current;
-    setList(null);
-    setError(null);
-    const r = await native.git.worktreeList(root).then(
-      (found) => ({ found, error: null }),
-      (e: unknown) => ({ found: [], error: errorText(e) }),
-    );
-    if (read !== reads.current) return;
-    setList(r.found);
-    setError(r.error);
-  };
-  // another worktree folder lists its own worktrees
-  useEffectOn([root], () => {
-    void load();
-  });
   const [tab, setTab] = useState<'general' | 'env'>('general');
   if (tab === 'env')
     return (
@@ -129,40 +113,68 @@ export function Worktrees() {
           />
         </Row>
       </Group>
-      <Group
-        title={list && list.length ? `${list.length} worktrees` : error ? 'Worktrees' : 'No worktrees yet'}
-        action={
-          <button className="icon-btn" onClick={load} title="Refresh">
-            <RefreshCw size={14} />
-          </button>
-        }
-      >
-        {!list && (
-          <div className="settings-pad">
-            <Spinner size={14} />
-          </div>
-        )}
-        {error && (
-          <div className="config-warning" role="alert">
-            Couldn't list the worktrees: {error}{' '}
-            <button className="btn-pill soft" onClick={load}>
-              Retry
-            </button>
-          </div>
-        )}
-        {list?.length === 0 && !error && (
-          <div className="settings-pad center-text settings-row-desc">Worktrees created by MoPilot will appear here</div>
-        )}
-        {list?.map((w) => (
-          <Row key={w.path} title={basename(w.path)} desc={`${w.branch ?? ''} · ${w.path}`}>
-            <button className="btn-pill" onClick={() => openFile(w.path)}>
-              Open
-            </button>
-          </Row>
-        ))}
-      </Group>
+      {cleanup ? <WorktreeCleanup root={root} /> : <WorktreeList root={root} />}
       <ConductorImport />
     </>
+  );
+}
+
+/** The worktrees under `root`, each with Open. */
+function WorktreeList({ root }: { root: string }) {
+  const [list, setList] = useState<{ path: string; branch: string | null }[] | null>(null);
+  // why the list couldn't be read: shown with Retry instead of "No worktrees yet"
+  const [error, setError] = useState<string | null>(null);
+  const reads = useRef(0);
+  /** List the worktrees; it cannot reject (a list it couldn't read is shown with Retry), and only the latest read is shown. */
+  const load = async () => {
+    const read = ++reads.current;
+    setList(null);
+    setError(null);
+    const r = await native.git.worktreeList(root).then(
+      (found) => ({ found, error: null }),
+      (e: unknown) => ({ found: [], error: errorText(e) }),
+    );
+    if (read !== reads.current) return;
+    setList(r.found);
+    setError(r.error);
+  };
+  // another worktree folder lists its own worktrees
+  useEffectOn([root], () => {
+    void load();
+  });
+  return (
+    <Group
+      title={list && list.length ? `${list.length} worktrees` : error ? 'Worktrees' : 'No worktrees yet'}
+      action={
+        <button className="icon-btn" onClick={load} title="Refresh">
+          <RefreshCw size={14} />
+        </button>
+      }
+    >
+      {!list && (
+        <div className="settings-pad">
+          <Spinner size={14} />
+        </div>
+      )}
+      {error && (
+        <div className="config-warning" role="alert">
+          Couldn't list the worktrees: {error}{' '}
+          <button className="btn-pill soft" onClick={load}>
+            Retry
+          </button>
+        </div>
+      )}
+      {list?.length === 0 && !error && (
+        <div className="settings-pad center-text settings-row-desc">Worktrees created by MoPilot will appear here</div>
+      )}
+      {list?.map((w) => (
+        <Row key={w.path} title={basename(w.path)} desc={`${w.branch ?? ''} · ${w.path}`}>
+          <button className="btn-pill" onClick={() => openFile(w.path)}>
+            Open
+          </button>
+        </Row>
+      ))}
+    </Group>
   );
 }
 
@@ -267,6 +279,8 @@ function EnvironmentEditor({ root, name, onBack }: { root: string; name: string;
       </>
     );
   if (!env || !resolved) return <Spinner size={16} />;
+  if (resolved.source === 'orca')
+    return <OrcaEnvironment root={root} name={name} resolved={resolved} onBack={onBack} onChanged={() => setReads((n) => n + 1)} />;
   if (resolved.source === 'conductor' || resolved.source === 'conductor-json')
     return <ConductorEnvironment root={root} name={name} resolved={resolved} onBack={onBack} onConverted={() => setReads((n) => n + 1)} />;
   const patch = (p: Partial<LocalEnvironment>) => {

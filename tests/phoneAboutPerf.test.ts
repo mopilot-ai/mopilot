@@ -1,16 +1,21 @@
 // Settings › About's performance log shows the last picked videos and picks as plain lines of numbers and fixed words, readable on the screen itself (#5638): no name, no path, no new way out.
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush } from './support/phone/component-kit';
+import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
 
 const screenPath = '../mobile/src/screens/AboutPerf';
 const logPath = '../mobile/src/perfLog';
 const linesPath = '../mobile/src/presentation/perfLines';
+const flagPath = '../mobile/src/presentation/recycledList';
 const { AboutPerf } = await import(screenPath);
 const { perf } = await import(logPath);
 const { videoLine, pickLine, uploadLine } = await import(linesPath);
+const { setRecycledList } = await import(flagPath);
 
-afterEach(() => perf.end());
+afterEach(() => {
+  perf.end();
+  setRecycledList(false);
+});
 
 const MB = 1024 * 1024;
 const video = (extra = {}) => ({
@@ -28,11 +33,11 @@ const video = (extra = {}) => ({
   ...extra,
 });
 
-async function show() {
+async function show(developer?: boolean) {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(createElement(AboutPerf)));
+  await act(async () => root.render(createElement(AboutPerf, { developer })));
   await flush();
   return { host, done: () => act(async () => root.unmount()) };
 }
@@ -109,4 +114,22 @@ test('while recording, About lists the newest uploads, numbered, with numbers an
   const on = await show();
   assert.match(on.host.textContent!, /Upload 1.*computer named · 4 parts · 0–3 ok g4 · → cut-off in 2 s/);
   await on.done();
+});
+
+test('without the developer switches there is no Recycled list row', async () => {
+  const { host, done } = await show();
+  assert.doesNotMatch(host.textContent!, /Recycled list/);
+  await done();
+});
+
+test('the Recycled list switch reads Off at the start and flips the flag on tap', async () => {
+  const { host, done } = await show(true);
+  assert.match(host.textContent!, /Recycled list[\s\S]*Off/);
+  await click('Recycled list');
+  await flush();
+  assert.match(host.textContent!, /Recycled list[\s\S]*On/);
+  await click('Recycled list');
+  await flush();
+  assert.match(host.textContent!, /Recycled list[\s\S]*Off/);
+  await done();
 });

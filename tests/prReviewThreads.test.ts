@@ -62,7 +62,14 @@ const answer = (nodes: unknown[], head: unknown = 'abc123') => ({
 test('a github.com pull request URL names its owner, repository and number; anything else names none', () => {
   assert.deepEqual(prRef('https://github.com/o/r/pull/7'), { owner: 'o', name: 'r', number: 7 });
   assert.deepEqual(prRef('https://github.com/o/r/pull/7/files#x'), { owner: 'o', name: 'r', number: 7 });
-  for (const url of ['https://gitlab.com/o/r/pull/7', 'https://github.com/o/r/issues/7', 'https://github.com/o/r/pull/x', ''])
+  for (const url of [
+    'https://gitlab.com/o/r/pull/7',
+    'https://github.com/o/r/issues/7',
+    'https://github.com/o/r/pull/x',
+    '',
+    'https://github.com/o/r;id/pull/7',
+    'https://github.com/o`x`/r/pull/7',
+  ])
     assert.equal(prRef(url), null, url);
 });
 

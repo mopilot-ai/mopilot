@@ -108,6 +108,7 @@ export async function applySwitch(
       mode: c.mode,
       goal: c.goal,
       multiAgent: c.multiAgent,
+      ...(c.access ? { access: c.access } : {}),
       account: account ?? null,
       ...(account === null ? { automaticAccount: true } : {}),
       ...(config ? { config: config.values } : {}),

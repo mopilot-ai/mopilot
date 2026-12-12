@@ -4,11 +4,117 @@ import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
 import { withOutbox } from './support/phone/outbox-kit';
 import { fakeDraft } from './support/phone/drafts';
+import { deferred } from './support/async-scenarios';
 const phoneModulePath = '../mobile/src/screens/Thread';
 const { Thread } = await import(phoneModulePath);
+const blocksPath = '../mobile/src/components/TranscriptBlocks';
+const threadPath = '../mobile/src/presentation/thread';
+const { RowBlock } = await import(blocksPath);
+const { row, snapshot, update, displayRows } = await import(threadPath);
+const controlsPath = '../mobile/src/remote/controls';
+const { switchAgent } = await import(controlsPath);
 /** Real time passing under the screen: the quiet re-read waits 300 ms after the first reason for it. */
 const wait = (ms: number) => act(async () => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 const follows = (calls: any[]) => calls.filter(([m]) => m === 'chat.follow').length;
+
+test('a quota alert retains its classification when the next live turn starts', () => {
+  const before = snapshot({
+    rev: 1,
+    feedSeq: 1,
+    session: { turn: 'failed' },
+    itemsShape: 'items',
+    items: [{ type: 'statusNote', kind: 'limit', text: 'Usage limit reached.', id: 'quota-t' }],
+  });
+  const after = update(before, { ev: 'turn.state', status: 'inProgress', turnId: 'next', started: true, feedSeq: 2 });
+  assert.equal(displayRows(after)[0]?.usageLimit, true);
+});
+
+test('live and reopened quota notes show recovery, but an ACP short throttle keeps its retry time', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    for (const [shape, item] of [
+      ['items', { type: 'statusNote', kind: 'limit', text: 'Usage limit reached.' }],
+      ['rows', { role: 'note', limit: true, text: 'API Error: 400 {"code":"usage_limit_reached"}' }],
+    ] as const) {
+      const value = { ...row(item, shape), key: 'limit' };
+      await act(async () =>
+        root.render(createElement(RowBlock, { row: value, fade: false, hold: false, still: true, reportsTop: false, streaming: false })),
+      );
+      assert.match(host.querySelector('[role="alert"]')?.textContent ?? '', /Usage limit reached\. Switch agents/);
+      assert.doesNotMatch(host.textContent ?? '', /400/);
+    }
+    const throttle = 'Too many requests. Please retry in 60s.';
+    assert.deepEqual(row({ type: 'statusNote', kind: 'limit' }, 'items'), { role: 'note', text: '' });
+    for (const [shape, item] of [
+      ['items', { type: 'statusNote', kind: 'limit', text: throttle }],
+      ['rows', { role: 'note', limit: true, text: throttle }],
+    ] as const) {
+      const value = { ...row(item, shape), key: 'short' };
+      await act(async () =>
+        root.render(createElement(RowBlock, { row: value, fade: false, hold: false, still: true, reportsTop: false, streaming: false })),
+      );
+      assert.match(host.textContent ?? '', /Please retry in 60s/);
+      assert.equal(host.querySelector('[role="alert"]'), null);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+test('a routine’s note is never read as a usage-limit note, even when its own text reads like one (#6243 review)', () => {
+  // row()'s usage-limit check is gated on item.limit === true (shape 'rows') or item.kind === 'limit' (shape 'items'),
+  // which the Mac's own row-building only ever sets for a kind:'limit' statusNote (electron/capabilities/browser/chromePanelLive.cjs),
+  // never for a routine's: this is the regression test that keeps that gate from ever widening to include one by accident
+  const quotaLikeText = 'API Error: 400 {"code":"usage_limit_reached"}';
+  const routine = { name: 'Bills', completed: true, chatId: null, reason: null };
+  assert.deepEqual(row({ role: 'note', routine, text: quotaLikeText }, 'rows'), { role: 'note', text: quotaLikeText });
+  assert.equal('usageLimit' in row({ type: 'statusNote', kind: 'routine', routine, text: quotaLikeText }, 'items'), false);
+});
+
+test('a send tap that races the switch state render leaves the draft and never reaches the old agent', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const ack = deferred<unknown>();
+  const drafts = fakeDraft('keep this for the next agent');
+  const runtime: any = {
+    snapshot: () => ({ selectedPair: 'p', generation: 1, phase: 'online', outbox: [] }),
+    onEvent: () => () => undefined,
+    request: async (method: string) =>
+      method === 'chat.follow' ? { rev: 1, feedSeq: 0, session: { turn: 'idle', cards: [] }, itemsShape: 'rows', items: [] } : {},
+  };
+  withOutbox(runtime);
+  let sends = 0;
+  runtime.send = () => {
+    sends++;
+  };
+  const request = Object.assign(() => ack.promise, { pair: 'p', generation: 1 });
+  let move: Promise<unknown> | undefined;
+  try {
+    await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts })));
+    await flush();
+    const send = host.querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!;
+    assert.ok(send && !send.disabled);
+    act(() => {
+      move = switchAgent(request, 'c', 'codex');
+      // The hardware tap can reach the old button before React commits the disabled state.
+      send.click();
+    });
+    assert.equal(sends, 0);
+    assert.equal(drafts.get(), 'keep this for the next agent');
+  } finally {
+    await act(async () => {
+      ack.resolve({});
+      await move;
+      await Promise.resolve();
+      root.unmount();
+    });
+    host.remove();
+  }
+});
 
 test('thread follows, streams, answers, stops and refreshes historical events', async () => {
   const host = document.createElement('div');

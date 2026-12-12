@@ -58,7 +58,7 @@ sealed class FakeDesktop : IDesktop
     public string? Desktop = "Default";
     public bool Password;
     public FocusedText? FocusedValue = new(Notepad, new ElementInfo("AXTextField", null, "Notes", null, new Rect(0, 0, 10, 10)), "hello", 1, 2, true);
-    public bool InsertResult = true;
+    public TextInsert InsertResult = TextInsert.Written;
     public Dictionary<string, FakeElement> Elements = [];
     public Shot NextShot = new([1, 2, 3], 200, 100, 1, new Rect(0, 0, 100, 50), null, null);
     public CaptureRequest? LastCapture;
@@ -83,6 +83,9 @@ sealed class FakeDesktop : IDesktop
     {
         "notepad" => new InstalledApp("notepad.exe", "notepad", "Notepad", @"C:\Windows\notepad.exe", true, 100),
         "keepass" => new InstalledApp("keepass.exe", "KeePass", "KeePass", @"C:\KeePass\KeePass.exe", false, null),
+        // names that lead to another exe, as App Paths can
+        "winpass" => new InstalledApp("keepass.exe", "KeePass", "KeePass", @"C:\KeePass\KeePass.exe", false, null),
+        "winself" => new InstalledApp("electron.exe", "electron", "Electron", @"C:\e\electron.exe", true, 9),
         "self" => new InstalledApp("electron.exe", "electron", "Electron", @"C:\e\electron.exe", true, 9),
         _ => null,
     };
@@ -102,7 +105,7 @@ sealed class FakeDesktop : IDesktop
     public IElement? Element(int pid, string path) => Elements.TryGetValue($"{pid}:{path}", out var e) ? e : null;
     public FocusedText? Focused() => FocusedValue;
 
-    public bool InsertText(string text)
+    public TextInsert InsertText(string text)
     {
         Calls.Add($"insert {text}");
         return InsertResult;

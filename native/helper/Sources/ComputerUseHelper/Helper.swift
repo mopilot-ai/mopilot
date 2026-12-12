@@ -249,7 +249,7 @@ final class Helper {
             guard method.hasPrefix("app.") else { return reply(.failure(.methodNotFound(method))) }
             work.async { [weak self] in
                 guard let self else { return }
-                guard self.turns.admits(method, token) else { return reply(.failure(.staleTurn)) }
+                guard self.turns.begins(method, token) else { return reply(.failure(.staleTurn)) }
                 do { reply(.success(try self.runAppScoped(method, params))) } catch let e as HelperError { reply(.failure(e)) } catch {
                     reply(.failure(HelperError(-32603, "internal", error.localizedDescription)))
                 }

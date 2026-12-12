@@ -7,6 +7,7 @@ const runtimeModulePath = '../mobile/src/runtime.ts';
 const log: string[] = [];
 let relayLife = 300_000;
 let minted = 0;
+let held = '';
 mock.module('../mobile/src/platform/crypto.ts', { namedExports: { phonePrimitives: () => ({ randomBytes: () => new Uint8Array(16) }) } });
 mock.module('../mobile/src/platform/lifecycle.ts', { namedExports: { onForeground: () => () => {} } });
 mock.module('../mobile/src/platform/auth.ts', { namedExports: { authorize: async () => ({}), refresh: async () => ({}) } });
@@ -22,7 +23,11 @@ mock.module('../shared/remote/phoneAuth.mjs', {
       // the access token must never reach the relay: its life is long, so a timer taken from it would be wrong too
       token: async () => 'ACCESS-TOKEN',
       expiresAt: () => Date.now() + 900_000,
-      relayToken: async (force?: boolean) => `relay-${force ? 'forced' : 'first'}-${++minted}`,
+      // kept until forced, as the real one keeps it: the launch fetches it ahead of the connect
+      relayToken: async (force?: boolean) => {
+        if (force || !held) held = `relay-${force ? 'forced' : 'first'}-${++minted}`;
+        return held;
+      },
       relayExpiresAt: () => Date.now() + relayLife,
     }),
   },

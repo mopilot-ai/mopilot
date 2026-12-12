@@ -115,13 +115,22 @@ export interface ResolvedEnvironment {
   /** why `.worktreeinclude`, which is there, could not be read */
   copyError: string | null;
   /** the file family that supplies the scripts and actions; null when the project has none */
-  source: 'environment' | 'conductor' | 'conductor-json' | null;
+  source: 'environment' | 'conductor' | 'conductor-json' | 'orca' | null;
   files: string[];
   /** why environment.toml, which is there, could not be read */
   error: string | null;
   unreadable: { file: string; reason: string }[];
-  /** "Found Conductor config we couldn't read: ..." ('' when all of it was read) */
+  /** "Found Conductor config we couldn't read: ...", or why orca.yaml couldn't be read ('' when all of it was read) */
   notice: string;
+  /** orca.yaml scripts waiting for approval: they are not in `setup` or `cleanup` */
+  pending?: { setup?: PendingScript; cleanup?: PendingScript };
+}
+
+export interface PendingScript {
+  script: string;
+  hash: string;
+  /** an earlier version of this script was approved */
+  changed: boolean;
 }
 
 /**

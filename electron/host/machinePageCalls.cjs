@@ -11,12 +11,15 @@ const MAX_READS = 20;
 /** @param {string} message @param {string} code */
 const refusal = (message, code) => Object.assign(new Error(message), { code });
 
+/** A caller that lists no clients names none. */
+const noFingerprint = () => '';
+
 /**
  * @param {object} o
  * @param {(machineId: string) => Promise<{ call: (method: string, params?: object) => Promise<any>, close: () => void }>} o.pairedFor a paired connection to the machine
- * @param {() => string} o.selfFingerprint this Mac's client fingerprint on a Host
+ * @param {() => string} [o.selfFingerprint] this Mac's client fingerprint on a Host; without it no listed client is marked as this one
  */
-function createMachinePageCalls({ pairedFor, selfFingerprint }) {
+function createMachinePageCalls({ pairedFor, selfFingerprint = noFingerprint }) {
   /** One paired exchange that needs `feature` (none: any Host). @template T @param {string} id @param {string | null} feature @param {(s: { call: (method: string, params?: object) => Promise<any> }) => Promise<T>} run */
   async function exchange(id, feature, run) {
     const s = await pairedFor(id);
@@ -43,6 +46,8 @@ function createMachinePageCalls({ pairedFor, selfFingerprint }) {
       })),
     /** Takes a client off the machine: its Host closes its connections at once. @param {string} id @param {string} fingerprint */
     removeClient: (id, fingerprint) => exchange(id, 'clients', (s) => s.call('host.clientRemove', { fingerprint: String(fingerprint) })),
+    /** The machine's plan usage per login, as its Host reads it. @param {string} id @param {{ refresh: boolean }} p */
+    usage: (id, p) => exchange(id, 'planUsage', (s) => s.call('host.usage', p)),
     /** The last audit lines, newest first. @param {string} id */
     audit: (id) =>
       exchange(id, 'audit', async (s) => {

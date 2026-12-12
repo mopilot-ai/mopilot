@@ -267,7 +267,7 @@ test('a harness that is no longer admitted leaves its figures behind, and is rea
   assert.deepEqual(Object.keys(s.payload().usage), ['kimi']);
   assert.deepEqual(s.instanceFields('kimi'), { left: 0, limited: true, limitedUntil: NOW + 60_000 });
   list[0].state = 'signin';
-  assert.deepEqual(s.payload(), { readable: [], partial: [], usage: {} });
+  assert.deepEqual(s.payload(), { readable: [], partial: [], usage: {}, local: {} });
   assert.deepEqual(s.instanceFields('kimi'), { left: null, limited: false });
   list[0].state = 'admitted';
   await s.refreshAll('surface');

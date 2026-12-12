@@ -2,7 +2,7 @@
 // push requests and revocation. It is socket-agnostic (server.mjs adapts `ws`), so tests drive it with fake sockets and
 // a fake clock. The relay forwards `box` bytes untouched; it checks only who may send on which pair and in which direction.
 import { messageOf } from './processGuards.mjs';
-import { Conn, admit, isReceipt, release, sendText } from './connection.mjs';
+import { Conn, admit, endSocket, isReceipt, release, sendText } from './connection.mjs';
 import { DurableMailbox, countMailboxFull } from './durableMailbox.mjs';
 import { handleFrame } from './frameRetry.mjs';
 import { receipt } from './receipts.mjs';
@@ -12,7 +12,7 @@ import { limitsOf } from './limits.mjs';
 import { Metrics } from './metrics.mjs';
 import { PairCache } from './pairCache.mjs';
 import { deliverDrops, deliverDurableDrops } from './drops.mjs';
-import { closeHub, refusalFor, shutdownHub, sweepHub, tickHub } from './liveness.mjs';
+import { closeHub, refusalFor, setPresence, shutdownHub, sweepHub, tickHub } from './liveness.mjs';
 import { Buckets } from './rateLimit.mjs';
 import { HostStore } from './hostStore.mjs';
 import { bootData, bucketId, hostGone, isHostKind, linkFrame, linkPair, liveFrame, peerChanged, refreshed, revocableId } from './hosts.mjs';
@@ -102,6 +102,7 @@ export class Hub {
    */
   connect(socket, identity) {
     const conn = new Conn(socket, identity);
+    conn.openedAt = this.now();
     this.all.add(conn);
     const maxReceipts = Math.max(this.limits.pendingMax, this.config.mailbox.maxFrames);
     const run = (/** @type {() => Promise<void>} */ fn, receipt = false, bytes = 0) => {
@@ -125,6 +126,10 @@ export class Hub {
       },
       pong: () => {
         conn.missed = 0;
+      },
+      /** the transport ends the socket itself (a binary or oversize message): the close line says why */
+      end: (/** @type {string} */ why) => {
+        conn.why ??= why;
       },
       close: (/** @type {number} */ code) => {
         conn.gone = true;
@@ -159,7 +164,7 @@ export class Hub {
     }
     // the same for an account switched off meanwhile (the upgrade asked before this socket existed)
     if (await refusedDisabled(this, conn)) return;
-    if (kind === 'desktop') this.presence.set(deviceId, { state: 'online', at: this.now() });
+    if (kind === 'desktop') setPresence(this, deviceId, 'online');
     this.cache.drop('-', [deviceId]);
     const pairs = await this.pairsOf(deviceId);
     await this.send(conn, {
@@ -175,7 +180,7 @@ export class Hub {
     for (const p of pairs) await this.deliverDrops(conn, p.pairId, p.macDeviceId === deviceId ? 'm2p' : 'p2m');
     // a returning device is sent everything waiting for it, the plain mailbox included, before it is trusted to be caught up
     await this.kick(conn, true);
-    this.log('connect', { device: deviceId, kind });
+    this.log('connect', { device: deviceId, kind, replaced: Boolean(old) });
   }
 
   /** Whether a device may connect now: null, or why not (see refusalFor). @param {Identity} identity @param {Conn | null} [self] */
@@ -204,17 +209,7 @@ export class Hub {
   }
 
   drop(/** @type {Conn} */ conn, /** @type {number} */ code, /** @type {string} */ reason) {
-    conn.closed = true;
-    // a paused socket reads nothing, not even the other side's answer to this close
-    if (conn.paused) {
-      conn.paused = false;
-      conn.socket.resume?.();
-    }
-    try {
-      conn.socket.close(code, reason);
-    } catch {
-      conn.socket.terminate();
-    }
+    endSocket(conn, code, reason);
   }
 
   /** A receiver that does not read: it is told why and cut at once (its close handshake would wait behind the bytes it has not read); what was stored for it stays stored. */
@@ -253,6 +248,7 @@ export class Hub {
         const next = refreshed(conn.identity, typeof m.token === 'string' ? await this.verifier.verify(m.token) : null);
         if (!next) return this.drop(conn, 4401, 'auth');
         conn.identity = next;
+        this.log('auth_refresh', { device: deviceId, kind: next.kind, level: 'debug' });
         return void (await this.send(conn, { t: 'ok', op: 'auth', rid }));
       }
       case 'frame':

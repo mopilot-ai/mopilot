@@ -13,7 +13,12 @@ const controlsPath = '../mobile/src/remote/useChatControls';
 const { Thread } = await import(threadPath);
 const { notesIn } = await import(controlsPath);
 
-afterEach(() => document.body.replaceChildren());
+const mounted: { unmount: () => void }[] = [];
+// a screen left mounted keeps its timers (the usage ring reads again after a failed read) and the file would not end
+afterEach(async () => {
+  for (const root of mounted.splice(0)) await act(async () => root.unmount());
+  document.body.replaceChildren();
+});
 
 const AGENTS = [
   { id: 'claude', label: 'Claude Code', state: 'ready', via: 'own' },
@@ -85,6 +90,7 @@ async function mount() {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
+  mounted.push(root);
   function Screen() {
     const [drafts] = useState(() => fakeDraft(''));
     return createElement(Thread, {
@@ -112,7 +118,7 @@ test('the pill follows the chosen agent at once, and the settled switch without 
   await click('Codex');
   await flush();
   await flush();
-  assert.ok(buttons(t.host).includes('Codex'), 'a move held for the next message is shown by the pill');
+  assert.ok(t.host.querySelector('button[aria-label="Model, Codex Next message"]'), 'the pill names the agent and its acknowledged move');
   assert.ok(!buttons(t.host).includes('Claude Code'), 'and the pill no longer names the agent it runs on');
   // the Host settles it with the next message: its journal says so, and the turn ends
   const before = reads.n;

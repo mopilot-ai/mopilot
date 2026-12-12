@@ -14,7 +14,7 @@ import './support/phone/register.ts';
 const controlsPath = '../mobile/src/remote/controls.ts';
 const clientPath = '../mobile/src/remote/client.ts';
 const { loadChatControls } = await import(controlsPath);
-const { ownedRequest } = await import(clientPath);
+const { ownedRequest, readOptions } = await import(clientPath);
 
 const AGENTS = [
   { id: 'claude', label: 'Claude Code', state: 'ready', via: 'own' },
@@ -27,7 +27,24 @@ test('the phone declares the switch feature, so a Host that can settle a switch 
   assert.ok(PHONE_FEATURES.includes('switch'));
 });
 
-test('the machine’s agents are the chat’s controls: built-in agents by their id, the others as ACP agents, a held move and the permission modes of Claude Code and Codex only', () => {
+test('a locked permission remains visible and unselectable without optional display words', () => {
+  const reply = {
+    permission: {
+      value: 'full-access',
+      rows: [
+        { id: 'full-access', locked: 'Only available on your Mac' },
+        { id: 'default', label: 'Ask for approval', detail: 'The Host decides', locked: 'The agent owns this setting' },
+      ],
+    },
+  };
+  const options = readOptions(reply, 'auto-review');
+  assert.deepEqual(options.permissions, [
+    { id: 'full-access', label: 'full-access', detail: '', disabled: 'Only available on your Mac' },
+    { id: 'default', label: 'Ask for approval', detail: 'The Host decides', disabled: 'The agent owns this setting' },
+  ]);
+});
+
+test('the machine’s agents are the chat’s controls: built-in agents by their id, the others as ACP agents, a held move and the permission rows by the Mac’s names', () => {
   assert.equal(wireOf('claude'), 'claude');
   assert.equal(wireOf('kimi'), 'acp:kimi');
   const claude = hostControls({
@@ -47,17 +64,14 @@ test('the machine’s agents are the chat’s controls: built-in agents by their
       ['acp:gemini', 'ready', ''],
     ],
   );
+  // the Mac's four names; `read-only` is a sandbox and approval mode, not Plan: Codex asks no question cards in it
   assert.deepEqual(
-    claude.permission.rows.map((r) => r.id),
-    ['read-only', 'default', 'auto-review'],
-  );
-  // `read-only` is a sandbox and approval mode, not Plan: Codex asks no question cards in it, so the row must not be called Plan
-  assert.deepEqual(
-    claude.permission.rows.map((r) => [r.id, r.label]),
+    claude.permission.rows.map((r) => [r.id, r.label, r.locked]),
     [
-      ['read-only', 'Read-only'],
-      ['default', 'Manual'],
-      ['auto-review', 'Auto'],
+      ['read-only', 'Read-only', undefined],
+      ['default', 'Ask for approval', undefined],
+      ['auto-review', 'Approve for me', undefined],
+      ['full-access', 'Full access', 'Only available on your Mac'],
     ],
   );
   assert.equal(claude.permission.value, null);
@@ -67,11 +81,25 @@ test('the machine’s agents are the chat’s controls: built-in agents by their
     [held.harnessId, held.harness, held.current, held.switching, held.permission.value],
     ['codex', 'Codex', 'claude', true, 'default'],
   );
-  // an ACP agent's modes are its own: none offered; no agents known yet
-  const acp = hostControls({ machineName: 'Studio', agents: null, current: 'acp:kimi', pending: undefined, permission: undefined });
-  assert.deepEqual([acp.machine.agents, acp.permission.rows, acp.harness], [[], [], 'acp:kimi']);
+  // an ACP agent's modes are its own: the same four names, each saying why it cannot be picked here
+  const acp = hostControls({
+    machineName: 'Studio',
+    agents: AGENTS as never,
+    current: 'acp:kimi',
+    pending: undefined,
+    permission: undefined,
+  });
   assert.deepEqual(
-    hostControls({ machineName: 'Studio', agents: null, current: undefined, pending: undefined, permission: undefined }).machine.agents,
+    acp.permission.rows.map((r) => [r.label, r.locked]),
+    ['Read-only', 'Ask for approval', 'Approve for me', 'Full access'].map((label) => [label, 'Kimi Code sets its own permissions']),
+  );
+  const unlisted = hostControls({ machineName: 'Studio', agents: null, current: 'acp:kimi', pending: undefined, permission: undefined });
+  assert.deepEqual(
+    [unlisted.machine.agents, unlisted.permission.rows[0].locked, unlisted.harness],
+    [[], 'kimi sets its own permissions', 'acp:kimi'],
+  );
+  assert.deepEqual(
+    hostControls({ machineName: 'Studio', agents: null, current: undefined, pending: undefined, permission: undefined }).permission.rows,
     [],
   );
 });
@@ -98,15 +126,31 @@ test('a phone-started chat reads its controls from the Host: the agent sheet lis
   );
   assert.equal(loaded.harnesses[2].detail, 'Sign in on Studio: login');
   // Claude Code to Codex: the Host is asked once, under a key per tap, and holds the move
-  assert.deepEqual(await r.runtime.request('chat.switch', { chatId, harness: 'codex' }), { pending: { harness: 'codex' } });
+  const moved = (await r.runtime.request('chat.switch', { chatId, harness: 'codex' })) as any;
+  assert.deepEqual(moved.pending, { harness: 'codex' });
+  // the answer carries the controls the chat has now, so the phone reads nothing back (#6332)
+  assert.deepEqual([moved.controls.harnessId, moved.controls.switching, moved.controls.current], ['codex', true, 'claude']);
   assert.equal(r.moves.length, 1);
   assert.deepEqual([r.moves[0].harness, typeof r.moves[0].key, r.moves[0].chatId], ['codex', 'string', hostChatId(chatId)]);
   const held = await loadChatControls(ownedRequest(r.runtime), chatId);
   assert.deepEqual([held.harness?.id, held.switching, held.machine?.current], ['codex', true, 'claude']);
   // back to the agent it runs on: the choice is taken back
-  assert.deepEqual(await r.runtime.request('chat.switch', { chatId, harness: 'claude' }), { pending: null });
+  const back = (await r.runtime.request('chat.switch', { chatId, harness: 'claude' })) as any;
+  assert.equal(back.pending, null);
+  assert.deepEqual([back.controls.harnessId, back.controls.switching], ['claude', false]);
   assert.equal((await loadChatControls(ownedRequest(r.runtime), chatId)).switching, false);
   assert.notEqual(r.moves[0].key, r.moves[1].key, 'two taps are two requests');
+  // Full access is listed, greyed with its reason, and is not one the phone can pick
+  assert.deepEqual(
+    loaded.options.permissions.map((p: any) => [p.id, p.disabled]),
+    [
+      ['read-only', undefined],
+      ['default', undefined],
+      ['auto-review', undefined],
+      ['full-access', 'Only available on your Mac'],
+    ],
+  );
+  assert.deepEqual(loaded.options.macOnly, []);
   // permission through the Host
   await r.runtime.request('options.set', { chatId, value: 'auto-review' });
   assert.deepEqual([r.permits[0].value, typeof r.permits[0].key], ['auto-review', 'string']);

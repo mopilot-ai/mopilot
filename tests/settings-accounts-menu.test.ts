@@ -23,6 +23,7 @@ import {
 await setup();
 const { createElement: h } = await import('react');
 const { HarnessAccountsMenu, BasicHarnessMenuRow } = await import('../src/components/accounts/Accounts.tsx');
+const { resetDate } = await import('../src/harness/usageWindows.ts');
 
 beforeEach(() => {
   resetCtl();
@@ -55,7 +56,10 @@ test('profile menu row: who it runs as, usage, the account switcher, adding, def
   ctl.harnessAccounts.codex = { active: a1, accounts: [a1, a2, a3], multi: true };
   const { host, unmount } = await render(h(HarnessAccountsMenu, { h: 'codex' }));
   assert.deepEqual(refresh, ['codex']);
-  assert.equal(text(host.querySelector('.submenu-label')), 'Codexme@x.com · Pro70% left');
+  assert.equal(text(host.querySelector('.submenu-label')), 'Codex70% leftme@x.com · Pro');
+  // the figure's meter draws what it says; with no window to date it, no reset date
+  assert.equal(host.querySelector<HTMLElement>('.pmh-bar > span')!.style.width, '70%');
+  assert.equal(host.querySelector('.pmh-reset'), null);
   assert.equal(text(host.querySelector('header')), 'Codex · 3 accounts');
   // the account in use is checked in the column on the left
   assert.equal(host.querySelectorAll('.acct-choice-check svg').length, 1);
@@ -126,21 +130,26 @@ test('profile menu row: Codex on MoPilot credits shows its balance where a plan 
   const credits = acct({ id: 'mp', email: null, plan: 'MoPilot credits', left: null, usage });
   ctl.harnessAccounts.codex = { active: credits, accounts: [credits], multi: true };
   let r = await render(h(HarnessAccountsMenu, { h: 'codex' }));
-  assert.equal(text(r.host.querySelector('.submenu-label')), 'CodexMoPilot credits$12.34 left');
+  assert.equal(text(r.host.querySelector('.submenu-label')), 'Codex$12.34 leftMoPilot credits');
   await r.unmount();
   // before the balance is read it says so, as the picker does
   const unread = acct({ ...credits, usage: { windows: [], at: null, balanceMicros: null } });
   ctl.harnessAccounts.codex = { active: unread, accounts: [unread], multi: true };
   r = await render(h(HarnessAccountsMenu, { h: 'codex' }));
-  assert.equal(text(r.host.querySelector('.submenu-label')), 'CodexMoPilot creditsBalance unknown');
+  assert.equal(text(r.host.querySelector('.submenu-label')), 'CodexBalance unknownMoPilot credits');
   await r.unmount();
 });
 
 test("profile menu row: a ready basic harness shows its plan's figure where Claude Code and Codex show theirs", async () => {
-  const window = { label: '5h', usedPercent: 38, resetsAt: null };
+  const window = { label: '5h', usedPercent: 38, resetsAt: Math.floor(Date.now() / 1000) + 7200 };
   responses['acp.usage'] = { readable: ['oc'], usage: { oc: { fetchState: 'success', at: Date.now(), plan: 'Go', windows: [window] } } };
   let r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
-  await until('the plan figure', () => text(r.host.querySelector('.submenu-label')) === 'opencodeReady62% left (5h)');
+  // the figure beside the name, its window's name quieter; under the state line, a meter with the date it resets
+  const resets = resetDate(window);
+  await until('the plan figure', () => text(r.host.querySelector('.submenu-label')) === `opencode62% left (5h)Ready${resets}`);
+  assert.equal(text(r.host.querySelector('.pmh-window')), '(5h)');
+  assert.equal(r.host.querySelector<HTMLElement>('.pmh-bar > span')!.style.width, '62%');
+  assert.equal(r.host.querySelector('.pmh-figure.warn'), null);
   // opening the menu asks main for this harness's reading (main decides whether one is due)
   assert.deepEqual(
     calls.find((c) => c[0] === 'acp.usage'),
@@ -160,7 +169,7 @@ test("profile menu row: a ready basic harness shows its plan's figure where Clau
     },
   };
   r = await render(h(BasicHarnessMenuRow, { b: basic('admitted') as any }));
-  await until('the grouped plan figure', () => text(r.host.querySelector('.submenu-label')) === 'opencodeReady38% left (weekly)');
+  await until('the grouped plan figure', () => text(r.host.querySelector('.submenu-label')) === 'opencode38% left (weekly)Ready');
   assert.ok(!text(r.host.querySelector('.submenu-label')).includes('Gemini models'));
   await r.unmount();
   // one that isn't ready shows its state alone and asks for no reading

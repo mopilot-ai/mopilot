@@ -4,7 +4,7 @@ const { accountScope } = require('../remote/accountScope.cjs');
 const { gateRemote } = require('../remote/gate.cjs');
 const { phoneAccess } = require('../remote/phoneAccess.cjs');
 
-function openMobileRemote({ userData, live, safeStorage, fs }, makeRemote = openRemote) {
+function openMobileRemote({ userData, live, safeStorage, fs, power }, makeRemote = openRemote) {
   const scope = () => accountScope(live.mopilot);
   let unsubscribe = () => undefined;
   live.remote = makeRemote({
@@ -12,6 +12,7 @@ function openMobileRemote({ userData, live, safeStorage, fs }, makeRemote = open
     live,
     safeStorage,
     fs,
+    power,
     scope,
     // the kill switch and a signed-in account, together (electron/remote/phoneAccess.cjs)
     flagOn: phoneAccess,

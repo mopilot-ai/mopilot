@@ -1,5 +1,5 @@
 // A reply's Markdown (CommonMark) as native text: paragraphs, headings, lists, quotes, code blocks, inline code, emphasis and links.
-import { createContext, Fragment, memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useContext, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
@@ -8,7 +8,9 @@ import { blockText } from '../presentation/replyText';
 import { useTheme, type Theme } from '../theme';
 import { monoFamily, serifFamily } from '../fonts';
 import { dur, ease } from '../motion';
-import { fadeEnd, splitFades, withAlpha, type Step } from '../presentation/wordFade';
+import { splitFades, withAlpha, type Step } from '../presentation/wordFade';
+import { type FrameClock, frameClock } from '../presentation/frameClock';
+import { useFading, useSteadySteps } from '../presentation/useWordFade';
 import { typo, typoHeading, typoWeight } from '../typography';
 import { ChatLinkContext, chatIdOfLink } from '../chatLinks';
 import { useTranslation } from '../ui/i18n';
@@ -40,8 +42,8 @@ type Node = {
 const SANS: TextStyle = { ...typo.subhead };
 /** The assistant's prose in Claude's transcript: New York at 17 pt, 26 pt leading. */
 const SERIF: TextStyle = { ...typo.reply, fontFamily: serifFamily() };
-/** The words still fading in, as a block sees them: the steps that revealed the text and the frame's time. */
-type Fx = { steps: readonly Step[]; now: number; source: string } | null;
+/** The words still fading in, as a block sees them: the steps that revealed the text and the clock the fading words read the frame's time from (the object is the same from one frame to the next). */
+type Fx = { steps: readonly Step[]; clock: FrameClock; source: string } | null;
 
 /** A block that is not prose (a code block, a rule) arrives while the reply streams fading in on the enter curve. */
 const arrive = FadeIn.duration(dur.base).easing(Easing.bezier(...ease.enter));
@@ -74,30 +76,37 @@ export function LinkText({ url, color, children }: { url: string; color: string;
   );
 }
 
+/** A text node while words fade: it reads the frame's time itself, so only the words fading are drawn again on a frame. */
+function FadingText({ value, start, end, fx, tone }: { value: string; start: number; end: number; fx: NonNullable<Fx>; tone: string }) {
+  // the store only says that a frame passed; the time is read here, so words that begin to fade draw from now
+  useSyncExternalStore(fx.clock.subscribe, fx.clock.frame);
+  const now = Date.now();
+  const parts = splitFades(value, start, end, fx.steps, now, fx.source.slice(start, end));
+  let offset = 0;
+  return (
+    <>
+      {parts.map((part) => {
+        const key = offset;
+        offset += part.text.length;
+        return part.alpha === 1 ? (
+          part.text
+        ) : (
+          <Text key={key} style={{ color: withAlpha(tone, part.alpha) }}>
+            {part.text}
+          </Text>
+        );
+      })}
+    </>
+  );
+}
+
 /** Inline content (text, emphasis, code, links) as nested Text, which wraps as one paragraph. */
 function inline(nodes: Node[] | undefined, theme: Theme, fx: Fx, key = '', tone = theme.ink): ReactNode[] {
   return (nodes ?? []).map((node, i) => {
     const k = `${key}${i}`;
     if (node.type === 'text' && fx) {
       const { start, end } = { start: node.position.start.offset, end: node.position.end.offset };
-      const parts = splitFades(node.value!, start, end, fx.steps, fx.now, fx.source.slice(start, end));
-      let offset = 0;
-      if (parts.some((part) => part.alpha < 1))
-        return (
-          <Fragment key={k}>
-            {parts.map((part) => {
-              const key = offset;
-              offset += part.text.length;
-              return part.alpha === 1 ? (
-                part.text
-              ) : (
-                <Text key={key} style={{ color: withAlpha(tone, part.alpha) }}>
-                  {part.text}
-                </Text>
-              );
-            })}
-          </Fragment>
-        );
+      return <FadingText key={k} value={node.value!} start={start} end={end} fx={fx} tone={tone} />;
     }
     if (node.type === 'text' || node.type === 'html') return <Fragment key={k}>{node.value}</Fragment>;
     if (node.type === 'break') return <Fragment key={k}>{'\n'}</Fragment>;
@@ -319,6 +328,9 @@ function nestedBlock(node: Node, theme: Theme, key: string, body: TextStyle, fx:
   );
 }
 
+/** Text that may hold a link reference definition (also inside a quote or a list) or a footnote mark. */
+const REACHES = /\]:|\[\^/;
+
 /** One top-level block. A block wholly before the live steps gets no `fx`, so it is not drawn again while later words fade. */
 const Block = memo(
   function Block({
@@ -345,26 +357,6 @@ const Block = memo(
     a.signature === b.signature && a.theme === b.theme && a.body === b.body && a.fx === b.fx && a.whole === b.whole && a.opts === b.opts,
 );
 
-/** The frame time while words are fading (a frame at a time), then still: nothing redraws once the last word is opaque. */
-function useFadeClock(steps: readonly Step[], on: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  const last = steps.length ? steps[steps.length - 1].time : 0;
-  useEffect(() => {
-    if (!on || !last) return;
-    let raf = 0;
-    // the frame count bounds the loop should the clock stand still
-    let frames = Math.ceil((fadeEnd(steps) - last) / 8);
-    const tick = () => {
-      const t = Date.now();
-      setNow(t);
-      if (t < fadeEnd(steps) && --frames > 0) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [on, last, steps]);
-  return now;
-}
-
 /**
  * Parsed once per text. `serif` sets the transcript's prose. `fade` makes a reply that is streaming fade in as Claude's
  * does: each word of `steps` fades over 400 ms from the moment its step showed (none under Reduce Motion), text already
@@ -374,7 +366,7 @@ const ClassicMarkdown = memo(function ClassicMarkdown({
   text,
   serif = false,
   fade = false,
-  steps = [],
+  steps: given = [],
   selectable = true,
   a11y,
   onBlock,
@@ -397,15 +389,21 @@ const ClassicMarkdown = memo(function ClassicMarkdown({
   const reduce = useReducedMotion();
   // Later reference definitions can change earlier nodes without changing their source slice.
   // Compute parsed identities once per text update, never on a fade frame.
-  const blocks = useMemo(
-    () => (parseMarkdown(text) as unknown as Node).children!.map((node) => ({ node, signature: JSON.stringify(node) })),
-    [text],
-  );
+  const blocks = useMemo(() => {
+    // a reference definition or a footnote can change a node far above it: only then is a node compared by all it holds
+    const reaches = REACHES.test(text);
+    return (parseMarkdown(text) as unknown as Node).children!.map((node) => ({
+      node,
+      signature: reaches
+        ? JSON.stringify(node)
+        : `${node.position.start.offset}:${text.slice(node.position.start.offset, node.position.end.offset)}`,
+    }));
+  }, [text]);
   const body = serif ? SERIF : SANS;
   const animate = fade && !reduce;
-  const now = useFadeClock(steps, animate);
-  const live = animate && steps.length > 0 && now < fadeEnd(steps);
-  const fx: Fx = live ? { steps, now, source: text } : null;
+  const steps = useSteadySteps(given);
+  const live = useFading(steps, animate);
+  const fx: Fx = useMemo(() => (live ? { steps, clock: frameClock, source: text } : null), [live, steps, text]);
   // in-place selection: stretches of prose become native text views, the other blocks stay as drawn here
   // and only once the words have finished fading in (a streamed reply fades as React blocks, then swaps to the same text as a native run)
   const native = !!inPlace && nativeSelectableText() !== null && !live;

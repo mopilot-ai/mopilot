@@ -1,4 +1,5 @@
-// What Settings › MoMo › Routines says in plain words (#2139): what a routine is, the empty state, and a schedule main wrote as "Every day at 18" read with a 12-hour clock ("Every day at 6:00 PM"). Only the words change; the rule, its times and the run rules are main's (shared/schedule.mjs, shared/momoRoutine.mjs).
+// What Settings › MoMo › Routines says in plain words (#2139): what a routine is, the empty state, and a schedule main wrote as "Every day at 18" read with a 12-hour clock ("Every day at 6:00 PM"). Only the words change; the rule, its times and the run rules are main's (shared/schedule.mjs, shared/momoRoutine.mjs). Also a routine's note header in MoMo's chat (#6243 P3) and its Open Sources link.
+import { clock } from './home/homeCopy';
 
 /** One line at the top of the page: what a routine is, where its result goes and that nothing runs before approval. */
 export const ROUTINES_INTRO =
@@ -25,3 +26,18 @@ export function whenText(schedule: string): string {
   if (hour > 23 || minute > 59) return schedule;
   return `${m[1]} ${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`;
 }
+
+/**
+ * A routine's note header in MoMo's chat: its name and when it ran, or that it didn't finish. `at` is omitted when
+ * the note does not carry one (today's shape): the header then names the routine without a time.
+ */
+export function routineNoteHeader(name: string, at: number | null, completed: boolean): string {
+  if (!completed) return `“${name}” didn’t finish`;
+  return at !== null ? `“${name}” · ${clock(at)}` : `“${name}” finished`;
+}
+
+/** The quiet link a routine's note offers when it didn't finish because its sources aren't connected: opens Settings › MoMo › Sources. */
+export const OPEN_SOURCES = 'Open Sources';
+
+/** The routine note's header, when its run has its own chat to open. */
+export const OPEN_RUN = 'Open run';

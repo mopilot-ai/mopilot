@@ -14,6 +14,7 @@
 // Mac (nativeAvailability.cjs): a session whose vendor runtime is missing keeps MoPilot's tools.
 // - browser_* are registered only when browser parity was on at startup; switched off live, they stay
 //   registered but are left out, so the in-app browser has one controller (sage_browser_* again).
+//   Where its helper can do only part of it (Linux's, observe-only), only the tools that part serves are shown.
 // - Chrome over MoPilot's extension or relay (chrome_*, B2): registered when main serves the user's Chrome at
 //   startup, and shown while a switch for every harness stays on or, where the build ships the extension, while its
 //   default does (chromeControl.cjs chromeToolsOn), unless the session's harness controls Chrome itself or Your Chrome
@@ -25,6 +26,7 @@
 // the surfaces the session's harness really serves (hideRule carries it for a session's own rule).
 
 const { chromeToolsOn } = require('./browser/chromeControl.cjs');
+const { LINUX_TOOLS, computerLimits } = require('./computerPlatforms.cjs');
 // the refusal helpers live in ./contract/toolRefusal.cjs (no browser rules to load); this module still exports them
 const { hideRule, hiddenRefusalText } = require('./contract/toolRefusal.cjs');
 
@@ -49,12 +51,15 @@ const WEBMCP_FLAG = 'shared.browser.webmcp';
 /** The page tools (WebMCP, browser/webmcpTools.cjs) of both browsers. */
 const WEBMCP_TOOLS = new Set(['browser_page_tools', 'browser_page_tool', 'chrome_page_tools', 'chrome_page_tool']);
 
+/** Whether `name` is one of MoPilot's computer tools. @param {string} name */
+const isComputerTool = (name) => name.startsWith(LEGACY_COMPUTER) || name.startsWith(DESKTOP);
+
 /**
  * Whether a session must not see registry tool `name`. A pure function of the facts given.
  * @param {string} name
  * @param {{ browserParity?: boolean, browserParityOff?: boolean, computerParity?: boolean, drivesUserChrome?: boolean,
  *           nativeChrome?: boolean, nativeComputer?: boolean, chromeRelay?: boolean, computerUnavailable?: string | null,
- *           designOff?: boolean, webmcpOff?: boolean }} [facts]
+ *           designOff?: boolean, webmcpOff?: boolean, computerLimits?: string | null }} [facts]
  *   browserParity: the browser_* tools are on and registered
  *   browserParityOff: the browser_* switch is off (any browser_* still registered are left out)
  *   computerParity: the desktop_* tools are on and registered
@@ -65,6 +70,7 @@ const WEBMCP_TOOLS = new Set(['browser_page_tools', 'browser_page_tool', 'chrome
  *   computerUnavailable: why MoPilot's computer use cannot work here (capabilityHealth.cjs), else null
  *   designOff: the design tools' switch (shared.design.enabled) is off
  *   webmcpOff: the page tools' switch (shared.browser.webmcp) is off
+ *   computerLimits: all this system's computer-use helper can do, when it is only part (computerPlatforms.cjs)
  * @returns {boolean}
  */
 function isToolHidden(name, facts = {}) {
@@ -72,6 +78,7 @@ function isToolHidden(name, facts = {}) {
   if (facts.webmcpOff && WEBMCP_TOOLS.has(name)) return true;
   if (name.startsWith(LEGACY_BROWSER)) return facts.drivesUserChrome ? !!facts.nativeChrome : !!facts.browserParity;
   if (name.startsWith(IN_APP_BROWSER)) return !!facts.browserParityOff;
+  if (facts.computerLimits && isComputerTool(name) && !LINUX_TOOLS.has(name)) return true;
   if (name.startsWith(LEGACY_COMPUTER)) return !!facts.computerParity || !!facts.nativeComputer || !!facts.computerUnavailable;
   if (name.startsWith(DESKTOP)) return !!facts.nativeComputer || !!facts.computerUnavailable;
   if (name.startsWith(CHROME_RELAY)) return !facts.chromeRelay || !!facts.nativeChrome || !!facts.drivesUserChrome;
@@ -85,13 +92,15 @@ function isToolHidden(name, facts = {}) {
  * that harness serves (`chromeBy`: the name of the harness's Chrome controller, e.g. Claude in Chrome).
  * @param {string} name
  * @param {{ browserParityOff?: boolean, drivesUserChrome?: boolean, nativeComputer?: boolean, nativeChrome?: boolean, chromeBy?: string,
- *           computerUnavailable?: string | null, designOff?: boolean, webmcpOff?: boolean }} [facts]
+ *           computerUnavailable?: string | null, designOff?: boolean, webmcpOff?: boolean, computerLimits?: string | null }} [facts]
  */
 function hiddenToolMessage(name, facts = {}) {
   if (facts.webmcpOff && WEBMCP_TOOLS.has(name)) return `${name} is unavailable: page tools (WebMCP) are turned off in MoPilot.`;
   if (typeof name === 'string' && name.startsWith(DESIGN) && facts.designOff)
     return `${name} is unavailable: design tools are turned off in MoPilot.`;
-  const computerTool = typeof name === 'string' && (name.startsWith(LEGACY_COMPUTER) || name.startsWith(DESKTOP));
+  const computerTool = typeof name === 'string' && isComputerTool(name);
+  if (computerTool && !facts.nativeComputer && !facts.computerUnavailable && facts.computerLimits && !LINUX_TOOLS.has(name))
+    return `${name} is unavailable: ${facts.computerLimits} Tell the user; do not work around it.`;
   if (computerTool && !facts.nativeComputer && facts.computerUnavailable)
     return `${name} is unavailable: ${facts.computerUnavailable} Tell the user computer use is unavailable (Settings → Computer use says why); do not work around it.`;
   if (typeof name === 'string' && name.startsWith(LEGACY_BROWSER)) {
@@ -126,8 +135,10 @@ const CLAUDE_IN_CHROME_HOST = Object.freeze({ nativeChrome: true, chromeBy: 'Cla
 class ToolVisibility {
   /**
    * @param {{ registry: { has(name: string): boolean }, isEnabled: (key: string) => boolean,
-   *           drivesUserChrome?: () => boolean, computerUnavailable?: () => string | null, chromeShipped?: boolean }} o
+   *           drivesUserChrome?: () => boolean, computerUnavailable?: () => string | null, chromeShipped?: boolean,
+   *           computerLimits?: () => string | null }} o
    *   computerUnavailable: why MoPilot's computer use cannot work here, from the capability health record;
+   *   computerLimits: all this system's helper can do, when it is only part (default: computerPlatforms.cjs);
    *   chromeShipped: this build ships MoPilot's extension, so the chrome_* tools are on by default (chromeToolsOn)
    */
   constructor(o) {
@@ -136,6 +147,7 @@ class ToolVisibility {
     this.chromeShipped = !!o.chromeShipped;
     this.drivesUserChrome = o.drivesUserChrome || (() => false);
     this.computerUnavailable = o.computerUnavailable || (() => null);
+    this.computerLimits = o.computerLimits || (() => computerLimits(process.platform));
   }
 
   /**
@@ -143,6 +155,7 @@ class ToolVisibility {
    * @param {{ nativeChrome?: boolean, nativeComputer?: boolean, chromeBy?: string }} [host]
    */
   facts(host = {}) {
+    const limits = this.computerLimits();
     return {
       browserParity: this.isEnabled(BROWSER_PARITY_FLAG) && this.registry.has(IN_APP_BROWSER_PROBE),
       browserParityOff: !this.isEnabled(BROWSER_PARITY_FLAG),
@@ -152,6 +165,7 @@ class ToolVisibility {
       nativeChrome: !!host.nativeChrome,
       nativeComputer: !!host.nativeComputer,
       computerUnavailable: this.computerUnavailable() || null,
+      ...(limits ? { computerLimits: limits } : {}),
       // only while the design tools are registered and their switch is off
       ...(this.registry.has(DESIGN_PROBE) && !this.isEnabled(DESIGN_FLAG) ? { designOff: true } : {}),
       // only while the page tools are registered and their switch is off

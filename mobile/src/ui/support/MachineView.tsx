@@ -14,6 +14,8 @@ export type MachineViewModel = {
   /** What the Mac's state adds while this page is reached directly; null when nothing. */
   notice: string | null;
   waiting: number;
+  /** "Update computer": how it stands, and its button when there is one; absent when the Mac offers none. */
+  update?: { line: string; detail: string | null; action: string | null; press: () => void } | null;
   /** Opens New chat on this machine; null when the machine cannot start one. */
   newChat: (() => void) | null;
   agents: readonly { id: string; label: string; line: string }[];
@@ -85,6 +87,25 @@ export function MachineView({ vm, children }: { vm: MachineViewModel; children?:
         {vm.keepRunning !== null ? <Line title={t('machine.keep')} value={vm.keepRunning ? t('machine.on') : t('machine.off')} /> : null}
       </View>
       {vm.notice ? <Text style={{ ...typo.footnote, color: tk.ink2, paddingHorizontal: 16 }}>{vm.notice}</Text> : null}
+      {vm.update ? (
+        <View style={{ borderRadius: 22, backgroundColor: tk.surface, overflow: 'hidden' }}>
+          <Line title={vm.update.line} />
+          {vm.update.detail ? (
+            <Text selectable style={{ ...typo.footnote, color: tk.ink2, paddingHorizontal: 16, paddingBottom: 8 }}>
+              {vm.update.detail}
+            </Text>
+          ) : null}
+          {vm.update.action ? (
+            <Pressable
+              label={vm.update.action}
+              onPress={vm.update.press}
+              style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 16 }}
+            >
+              <Text style={{ ...typo.body, color: tk.accent }}>{vm.update.action}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {vm.newChat ? (
         <View style={{ borderRadius: 22, backgroundColor: tk.surface, overflow: 'hidden' }}>
           <Pressable label={t('machine.newChat')} onPress={vm.newChat} style={{ minHeight: 48, paddingHorizontal: 16 }}>

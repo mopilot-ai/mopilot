@@ -5,7 +5,7 @@ import { useComposerText } from './useComposerText';
 import { useDraftRestore } from './useDraftRestore';
 import { QueuedList } from './QueuedList';
 import { useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { composerSlashItems, hasSlashCommandToken, slashCommandPresentation } from '../../lib/composerSkills';
+import { composerSlashItems, hasSlashCommandToken, mentionToken, slashCommandPresentation } from '../../lib/composerSkills';
 import { useStore, setDraft, toast, toastFailure, get as getState, threadTitle } from '../../store/core';
 import { sendMessage, giveBackToComposer, loadCloudTasks } from '../../store/send';
 import { navigate } from '../../store/panes';
@@ -327,7 +327,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
       }
     const attempt =
       (!threadId && !cloudEnv) || atts.some((a) => a.kind === 'audio')
-        ? { draftKey, text: value, attachments, ux: activityUx(composerFamily(threadId)) }
+        ? { draftKey, text: value, attachments, ux: activityUx(composerFamily(threadId)), cwd: chatCwd }
         : null;
     if (attempt) {
       submissionRef.current = attempt;
@@ -436,7 +436,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     if (acceptsNextStep(e, text, nextStep)) {
       e.preventDefault();
       setText(nextStep);
-      return;
+      return taRef.current?.setCaretAfter(nextStep, nextStep.length);
     }
     if (onStopKey(e)) return;
     const intent = composerSendIntent(e, prefs.sendWith, prefs.followUp);
@@ -504,7 +504,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const commandPresentation = goalMode || momo ? undefined : slashCommandPresentation(text, menu);
   // the mention list only shows (and picks) while its popup is open, so `popup` is set here
   const applyMention = (path: string, isDir: boolean) => {
-    const token = `@${path}${isDir ? '/' : ''} `;
+    const token = `${mentionToken(path, isDir)} `;
     markApplied(token);
     taRef.current!.replaceRange(popup!.start, taRef.current!.selectionStart, token);
     setPopup(null);

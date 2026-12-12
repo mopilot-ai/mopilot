@@ -103,7 +103,7 @@ test('A: the home lists the unsent message and takes it off again, though the ro
   await act(async () => root.unmount());
 });
 
-test('B: a publish that changes the connection still draws the root, a message for another chat stays out of this one, and an unchanged publish draws as before', async () => {
+test('B: a publish that changes the connection still draws the root, a message for another chat stays out of this one, and an unchanged publish draws nothing', async () => {
   const { host, root, publish } = await mount(false);
   await click('Open chat Build');
   for (let i = 0; i < 4; i += 1) await wait();
@@ -117,7 +117,7 @@ test('B: a publish that changes the connection still draws the root, a message f
   perf.reset();
   await publish({});
   await wait();
-  assert.ok((perf.report().renders.App ?? 0) >= 1, 'a publish that says nothing new still draws it, as it always did');
+  assert.equal(perf.report().renders.App ?? 0, 0, 'a publish that says nothing new draws nothing (#6332)');
   await act(async () => root.unmount());
 });
 

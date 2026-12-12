@@ -30,13 +30,15 @@ test('accounts: two ChatGPT accounts are listed, and switching points Codex at t
   await expect(row(page, 'first@example.test')).toBeVisible();
   await expect(row(page, 'second@example.test')).toBeVisible();
   await expect(row(page, 'first@example.test').getByText('In use', { exact: true })).toBeVisible();
-  // grouped by provider, each heading naming only its provider; Pay with is folded under Advanced
-  await expect(page.locator('.provider-name')).toHaveText(['MoPilot', 'Anthropic', 'OpenAI']);
+  // grouped by provider, each heading naming only its provider, the ones signed in to first (only Codex here; MoPilot
+  // and the fake Claude Code are signed out, in their usual order); Pay with is folded under Advanced
+  await expect(page.locator('.provider-name')).toHaveText(['OpenAI', 'MoPilot', 'Anthropic']);
   await expect(page.locator('.acct-add-row[data-harness="codex"]').getByRole('button')).toHaveText(['Add account', 'Use an API key']);
   await expect(page.locator('details.acct-advanced')).toHaveCount(2);
   await expect(page.getByText('Pay with', { exact: true }).first()).toBeHidden();
-  await page.locator('details.acct-advanced summary').last().click();
-  await expect(page.locator('details.acct-advanced').last().getByText('Pay with', { exact: true })).toBeVisible();
+  const codexFold = page.locator('details.acct-advanced', { has: page.locator('#billing-codex') });
+  await codexFold.locator('summary').click();
+  await expect(codexFold.getByText('Pay with', { exact: true })).toBeVisible();
   // two ChatGPT accounts: one switch for moving on when one runs out
   await expect(page.getByText('Switch automatically when one runs out', { exact: true })).toBeVisible();
 

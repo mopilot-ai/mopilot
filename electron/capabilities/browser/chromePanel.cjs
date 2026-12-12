@@ -50,7 +50,10 @@ class ChromePanel {
    * @param {() => Promise<{ id: string, name: string, next: number | null }[]>} o.scheduled the scheduled tasks, soonest first
    * @param {(chatId: string, pinned: boolean) => boolean} o.pin pins or unpins a chat; false when it isn't one
    * @param {(chatId: string) => string | undefined} o.turn the chat's turn now (SessionState.turn)
-   * @param {(p: { refresh: boolean }) => Promise<object>} [o.usage] local account usage, without credentials
+   * @param {(p: { refresh: boolean, background?: boolean }) => Promise<object>} [o.usage] local account usage, without credentials
+   * @param {() => boolean} [o.usageGlanceOn] whether a paired phone can ask for the current chat's plan
+   * @param {(id: string) => import('../../../shared/model/basicUsage').BasicUsage | null} [o.basicUsageGlance] the Mac's admitted basic reader's cached result
+   * @param {(chatId: string) => string | null} [o.usageMachineName] non-null even when the machine that owns a chat cannot be named
    * @param {(p: { chatId: string, account: string | null }) => object} [o.setChatAccount] puts a chat on one login of its agent, or back on the agent's own choice
    * @param {() => object} [o.accounts] this Mac's logins per harness and their auto-switch setting, without credentials
    * @param {(p: { harness: string, on: boolean }) => object} [o.setAutoSwitch] turns a harness's auto-switch on or off
@@ -58,7 +61,7 @@ class ChromePanel {
    * @param {() => import('../../../shared/harnessStart.mjs').StartPrefs} [o.newChatStart] where this Mac's prefs start a new chat, for the phone to follow the same rule
    * @param {() => Promise<object[]>} [o.harnessStates] every harness with its state and whether a chat can move to it
    * @param {(harness: string) => Promise<boolean>} o.usable whether that one harness can start a chat now
-   * @param {(o: { harness?: string, chatId?: string }) => Promise<object>} o.options the model, effort and permission menus
+   * @param {(o: { harness?: string, chatId?: string, plan?: boolean }) => Promise<object>} o.options the model, effort and permission menus
    *   for a chat, or for a new chat on a harness
    * @param {(o: { harness?: string, chatId?: string, model: string | null, effort: string | null }) => Promise<unknown>} o.choose a
    *   model and effort picked
@@ -87,6 +90,7 @@ class ChromePanel {
    * @param {object} [o.remote] what paired phones are told and allowed (RemoteService's options besides ops)
    * @param {any} [o.state] the SessionStore, for paired phones
    * @param {(chatId: string) => boolean} [o.reachable] whether a chat may be opened, read or written to
+   * @param {(chatId: string) => Promise<string | null>} [o.cwdOf] the chat's folder, which the menu-bar item judges a command against (app/menuStatus.cjs)
    * @param {(chatId: string) => Promise<any[]>} [o.cardsOf] the cards up in a chat, each with its version
    * @param {(approval: object, key: string, agent: string) => object | null} [o.cardAnswer] the result a card's key stands for (MoMo's cards for phones)
    * @param {(p: { chatId: string, query: string }) => Promise<{ chats: object[], files: object[] }>} [o.mentionsList] the chats and files an @ menu lists (app/chromePanelAt.cjs)

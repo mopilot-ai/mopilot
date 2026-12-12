@@ -12,6 +12,7 @@ import { Check, GitBranch, Search } from '../ui/icons';
 import { MenuRow, useListbox } from '../ui/MenuList';
 import { useLinearConnected, useStartLookup, type StartLookup } from '../../lib/startSourceLookup';
 import { startRef } from '../../../shared/startRef.mjs';
+import { SparseChip } from './SparseChip';
 
 /** Rows drawn at once; a repo can have hundreds of branches, so the rest are reached by searching. */
 const SHOWN = 200;
@@ -80,6 +81,7 @@ export function WorktreeChip({ path }: { path: string }) {
         <span className="checkbox">{worktree && <Check size={11} strokeWidth={3} />}</span>
         <span>Worktree</span>
       </label>
+      {worktree && !onMachine && <SparseChip path={path} />}
       <BranchMenu
         anchor={menu.anchor}
         open={menu.open}

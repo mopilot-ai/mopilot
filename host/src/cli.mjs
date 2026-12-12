@@ -38,7 +38,6 @@ import { createMomoHidden, momoRunsFor } from './momoWiring.mjs';
 import { momoPartsFor } from './momoTasks/linkWiring.mjs';
 import { enroll } from './relayEnroll.mjs';
 import { enrollCommand } from './enrollCommand.mjs';
-import { createClaudeFamily } from './claudeFamily.mjs';
 import { nativeSessionsFor } from './nativeWiring.mjs';
 import { acpNative } from './native/acpSqlite.mjs';
 import { createCredentialLeases } from './credentialLease.mjs';
@@ -46,7 +45,7 @@ import { createOwnCredentials } from './ownCredentials.mjs';
 import { createOrgKeyHelper } from './orgKeyHelper.mjs';
 import { createOpener } from './opener.mjs';
 import { createRecovery } from './recovery.mjs';
-import { createCodexFamily } from './codexFamily.mjs';
+import { createHostFamilies } from './hostFamilies.mjs';
 import { createHostCommands, codexSkills } from './hostCommands.mjs';
 import { createHostSessions } from './sessions.mjs';
 import { refuseWhenStopping } from './stopGate.mjs';
@@ -87,9 +86,13 @@ function parse(argv) {
     manifest = rest.splice(f, 2)[1];
     if (!manifest || manifest.startsWith('--')) return { command: 'usage', dataDir: undefined, args: [] };
   }
+  const e = rest.indexOf('--expect-floor');
+  const floorArg = e >= 0 ? (rest.splice(e, 2)[1] ?? '') : undefined;
+  const expectFloor = floorArg === undefined ? undefined : /^\d+$/.test(floorArg) ? Number(floorArg) : NaN;
+  if (expectFloor !== undefined && !Number.isSafeInteger(expectFloor)) return { command: 'usage', dataDir: undefined, args: [] };
   const s = rest.indexOf('--no-restart');
   if (s >= 0) rest.splice(s, 1);
-  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest, noRestart: s >= 0, args: rest.slice(1) };
+  return { command: rest[0], dataDir, harness: rest[1], methodId, manifest, expectFloor, noRestart: s >= 0, args: rest.slice(1) };
 }
 /**
  * @param {string[]} argv
@@ -137,7 +140,7 @@ export async function main(
     release,
   } = {},
 ) {
-  const { command, dataDir, harness, methodId, manifest, noRestart, args } = parse(argv);
+  const { command, dataDir, harness, methodId, manifest, expectFloor, noRestart, args } = parse(argv);
   // every copy of the environment below keeps one search path (Windows spells it `Path`)
   if ((platform ?? process.platform) === 'win32') env = onePath(env);
   const ports = createPorts({ dataDir, env, print: err });
@@ -206,8 +209,7 @@ export async function main(
       });
       // Claude Code asks for an organization lease's token through its key helper, over a socket in the Host's own folder (./orgKeyHelper.mjs)
       const orgKey = createOrgKeyHelper({ dir: path.dirname(paths.socketPath), leaseOf: leases.orgLease });
-      const codex = createCodexFamily({ env: hostEnv, tools, leases, credentials: ownRuns.chatCredentials });
-      const claude = createClaudeFamily({ tools, leases, orgKey, ownRuns });
+      const { claude, codex, planUsage } = createHostFamilies({ env: hostEnv, tools, leases, orgKey, ownRuns, signedIn, paths });
       // the owner's rules and the spend counter exist before the chats do: a limit holds a chat's next waiting message (./ownerRules.mjs)
       const { policy, spend, attach, managedFile } = createOwnerRules({ dataDir: paths.dataDir, report: err, audit });
       const sessions = createHostSessions({
@@ -222,7 +224,7 @@ export async function main(
       });
       attach({ sessions, leases });
       const gitSignInCheck = createGitSignInCheck();
-      const login = createLogin({ runtime, signedIn, families: [codex, claude], env: hostEnv, opened: opener, gitSignInCheck });
+      const login = createLogin({ runtime, signedIn, families: [codex, claude, planUsage], env: hostEnv, opened: opener, gitSignInCheck });
       const installer = createInstaller({ dataDir: paths.dataDir, env: hostEnv });
       // the models an installed, signed-in Codex or Claude Code offers ride on its entry; a missing agent this Host can install says so (`installable`), so the app can offer them
       const harnesses = () => reportedHarnesses({ paths, env: hostEnv, signedIn, noSignIn, installer, codex, sessions, leases, ownRuns });
@@ -267,6 +269,7 @@ export async function main(
         momoOverrides,
       );
       const protocol = createProtocol({
+        planUsage,
         policy,
         selfUpdate: servingSessionUpdate({ paths, updater, ...release, env, spawnFn }),
         audit,
@@ -432,7 +435,7 @@ export async function main(
     case 'login':
       return loginCommand({ paths, harness, methodId, out, err, signals, stdin, ports, pollMs, usage: USAGE });
     case 'update':
-      return updateCommand({ paths, manifest, noRestart, fetchFn, coreLoads, out, err });
+      return updateCommand({ paths, manifest, expectFloor, noRestart, fetchFn, coreLoads, out, err });
     case 'use-installed':
       return keepInstalledCommand({ dataDir: paths.dataDir, out, err, installed: release?.running });
     case 'relay-update':

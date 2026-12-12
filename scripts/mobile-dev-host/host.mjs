@@ -17,6 +17,7 @@ import { migrate } from '../../relay/src/schema.mjs';
 import { createAccountService, USER } from './account.mjs';
 import { createFakeApp, GONE } from './fakeApp.mjs';
 import { createFakeHosts } from './fakeHosts.mjs';
+import { switchEnv } from './fakeSwitch.mjs';
 import { hostSeesRelay } from './format.mjs';
 import { createPty } from './pty.mjs';
 import { ensureRepo } from './repo.mjs';
@@ -212,15 +213,8 @@ export async function startHost({
       onFallback: (why) => log(`terminal: node-pty could not start a shell (${why}); using plain pipes`),
     });
     shells = terminals;
-    // MOPILOT_DEV_HOST_LATENCY_MS: how long each call of a chat's controls takes, to stand in for a relay round trip when timing the phone
-    const app = createFakeApp({
-      repo,
-      log,
-      now,
-      sleep,
-      latency: Number(process.env.MOPILOT_DEV_HOST_LATENCY_MS) || 0,
-      refuseSwitch: process.env.MOPILOT_DEV_HOST_REFUSE_SWITCH ?? '',
-    });
+    // MOPILOT_DEV_HOST_*: the pace and the agents of a chat's controls (fakeSwitch.mjs switchEnv)
+    const app = createFakeApp({ repo, log, now, sleep, ...switchEnv(process.env) });
     // --fake-hosts: the account has Host and two machines a phone can start on, move to and see come and go
     const hosts = fakeHosts || realHost ? createFakeHosts({ app, log, now, real: realHost }) : null;
     const review = createReviewOps({

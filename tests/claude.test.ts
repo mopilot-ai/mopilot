@@ -33,9 +33,9 @@ test('a turn starts with no window: the settings come from the prefs, the messag
   assert.equal(s.opts.sessionId, 's1');
   assert.equal(s.opts.model, 'sonnet');
   assert.equal(s.opts.effort, 'low');
-  // sonnet can't approve for me (D-67): the chat asks as usual
+  // sonnet can't approve for me (D-67): the chat asks as usual, and an approved plan returns there too
   assert.equal(s.opts.permission, 'default');
-  assert.equal(s.opts.basePermission, 'auto-review');
+  assert.equal(s.opts.basePermission, 'default');
   assert.equal(s.opts.bin, '/bin/claude');
   assert.equal(s.opts.account, 'default');
   assert.equal(s.meta.human, true);

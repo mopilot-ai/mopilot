@@ -29,11 +29,16 @@ test('file-search: @ in the composer and Search Files find a file in the project
   await composer(page).click();
   await page.keyboard.type('look at @needwid');
   const popup = page.locator('.composer-popup');
-  await expect(popup.locator('.menu-item').first()).toContainText('src/widgets/needle-widget.ts');
+  // the row: the file's name in bold, its folder muted beside it
+  await expect(popup.locator('.menu-item').first().locator('.mention-name')).toHaveText('needle-widget.ts');
+  await expect(popup.locator('.menu-item').first().locator('.mention-path')).toHaveText('src/widgets');
   await expect(popup).not.toContainText('needle-ignored.ts');
   await page.keyboard.press('Enter');
   await expect(popup).toHaveCount(0);
-  await expect(composer(page)).toContainText('needle-widget.ts');
+  // the pick is a chip with the file's name; its title holds the whole path
+  const chip = composer(page).locator('.composer-file-token');
+  await expect(chip).toHaveText('needle-widget.ts');
+  await expect(chip).toHaveAttribute('title', 'src/widgets/needle-widget.ts');
 
   // ⌘P: View → Search Files
   await harness.app.evaluate(({ Menu }) => {

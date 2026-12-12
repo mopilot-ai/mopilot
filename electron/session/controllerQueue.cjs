@@ -14,6 +14,7 @@ const {
   resumeCompaction,
 } = require('./compactionQueue.cjs');
 const { promoteReady } = require('./queueJournal.cjs');
+const { canSteerItem } = require('./planTurn.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
 
@@ -97,7 +98,9 @@ class ControllerQueue extends ControllerEvents {
     if (queued && holdCompaction(this, chatId, queued)) return waitForDelivery ? { status: 'queued', waitingFor: 'compaction' } : true;
     const q = this.removeQueued(chatId, qid, false);
     if (!q) return waitForDelivery ? { status: 'missing' } : false;
-    const route = this.state.sendNowRoute(chatId, 'route', { steers: () => this.steersInto(chatId) });
+    const route = this.state.sendNowRoute(chatId, 'route', {
+      steers: () => this.steersInto(chatId) && canSteerItem(this.rt(chatId).turnPlan, q),
+    });
     if (route === 'queueFirst') {
       // nothing to steer into: it goes first in the queue
       this.audioPending?.admit(chatId, q);

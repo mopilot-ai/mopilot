@@ -35,6 +35,10 @@ const efforts = (/** @type {string[]} */ ids) => ids.map((id) => ({ id, label: e
  */
 function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMachine = () => false }) {
   const pendingPicks = new Map();
+  /** A harness's own model list read for a move (no chat), shared by the move's check, its start and the read after it. */
+  const targetReads = new Map();
+  const TARGET_FRESH_MS = 3000;
+  const forgetTargets = () => targetReads.clear();
   /** The switch a chat's next message settles (electron/session/switch.cjs), or null. */
   const pendingOf = (/** @type {string | undefined} */ chatId) =>
     chatId && !onMachine(chatId) ? (live.controller.state.get(chatId)?.pendingSwitch ?? null) : null;
@@ -116,10 +120,11 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
    *   selection: (chatId: string | undefined, basic: string) => unknown[],
    *   choose: (p: { chatId?: string, model: string | null, effort: string | null }, basic: string) => Promise<void>,
    *   permit: (p: { chatId?: string, value: string }, basic: string) => Promise<void>,
-   *   ownModel?: boolean, sessionPermissions?: boolean }>} `ownModel`: the native session keeps its own model, so a switch to it names none
+   *   ownModel?: boolean, sessionPermissions?: boolean, planWithoutModels?: boolean }>} `ownModel`: the native session keeps its own model, so a switch to it names none
    */
   const FAMILY = {
     codex: {
+      planWithoutModels: true,
       selection(chatId) {
         const config = live.chats.records.get(chatId)?.meta?.config;
         return [chatModelChoice(config, null, prefs().model ?? null), chatEffortChoice(config, null, prefs().effort ?? null)];
@@ -277,6 +282,23 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
   };
 
   /**
+   * The model list of a harness with no chat of its own (the target of a move, or a new chat): read once for a moment, so one switch
+   * runs the live list once instead of for its check, its start and the menu read after it. A failed read is not kept.
+   */
+  function targetModels(/** @type {(typeof FAMILY)[keyof typeof FAMILY]} */ family, /** @type {string} */ basic) {
+    const key = `${family === FAMILY.codex ? 'codex' : family === FAMILY.claude ? 'claude' : 'acp'}:${basic}`;
+    const kept = targetReads.get(key);
+    if (kept && Date.now() - kept.at < TARGET_FRESH_MS) return kept.read;
+    const read = family.models(undefined, basic);
+    const entry = { at: Date.now(), read };
+    targetReads.set(key, entry);
+    read.catch(() => {
+      if (targetReads.get(key) === entry) targetReads.delete(key);
+    });
+    return read;
+  }
+
+  /**
    * Why a chat can't move to `id` from its next message, in words safe to show, or null when it can: the harness must take
    * a chat now, and one that needs a model to start on (not a basic one: its session keeps its own) must have one.
    */
@@ -291,8 +313,9 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     const family = FAMILY[kind.family];
     if (family.ownModel) return null;
     // kept for the caller: a move reads the target's models once, for the check and for the model it starts on
-    seen.models = await family.models(undefined, kind.basic ?? '');
-    return seen.models.model ? null : `Pick a model for ${label} in MoPilot first.`;
+    const models = await targetModels(family, kind.basic ?? '');
+    seen.models = models;
+    return models.model ? null : `Pick a model for ${label} in MoPilot first.`;
   }
 
   return {
@@ -315,10 +338,15 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       ]);
     },
     /** The menus for a chat, or for a new chat on `harness`; `harnessId` is the kind they are for, `switching` while a switch waits. */
-    async options(/** @type {{ harness?: string, chatId?: string }} */ p) {
+    async options(/** @type {{ harness?: string, chatId?: string, plan?: boolean }} */ p) {
       const kind = kindFor(p);
       const family = FAMILY[kind.family];
-      const now = await family.models(kind.chatId, kind.basic ?? '');
+      // `plan`: asked only whose plan the next message spends (usage.glance), on a timer: a family whose plan meters no
+      // model by name is not asked for its models
+      const now =
+        p.plan && family.planWithoutModels
+          ? { models: /** @type {PanelModel[]} */ ([]), model: null, recommendedModel: null, automatic: false }
+          : await (kind.chatId ? family.models(kind.chatId, kind.basic ?? '') : targetModels(family, kind.basic ?? ''));
       // a pending switch runs on the model chosen for it (none on a basic harness: its session keeps its own)
       const pending = kind.pending && !family.ownModel ? kind.pending : null;
       const automatic = pending?.model === null ? true : pending?.model ? false : now.automatic;
@@ -328,10 +356,20 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       const logins = p.chatId ? [] : loginsOf(live, kind.family);
       // an open chat reports its own login, unless a switch waits (the target agent's login is a new chat's choice then)
       const own = p.chatId && !kind.pending ? ownAccount(p.chatId, kind.id) : {};
+      // a waiting switch's next message spends the login picked with it, or the target's own choice where that was asked
+      // for; with neither, it may restore a login the chat was on before, which is not read here
+      const next = p.plan ? kind.pending : null;
+      const moving =
+        typeof next?.account === 'string'
+          ? { id: next.account, pinned: true, serving: null }
+          : next && next.automaticAccount !== true
+            ? { id: null, pinned: false, serving: null, unknown: true }
+            : null;
       return {
         ...now,
         ...(logins.length > 1 && { accounts: logins }),
         ...own,
+        ...(moving && { account: moving }),
         model,
         automatic,
         nativeModel: !!family.ownModel,
@@ -350,9 +388,11 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
       const attempt = Symbol();
       if (kind.pending && p.chatId) pendingPicks.set(p.chatId, attempt);
       try {
+        forgetTargets();
         await family.choose({ ...p, chatId: kind.chatId }, kind.basic ?? '');
+        forgetTargets();
         if (!kind.pending || family.ownModel || !p.chatId) return;
-        const options = await family.models(undefined, kind.basic ?? '');
+        const options = await targetModels(family, kind.basic ?? '');
         const label =
           options.models.find((m) => m.id === (p.model ?? options.recommendedModel))?.label ?? p.model ?? 'Default (recommended)';
         // The latest pick owns only the exact switch it was made for, including a same-harness replacement.
@@ -366,6 +406,7 @@ function createPanelOptions({ live, claude, prefs, kindOf, labelOf, usable, onMa
     /** A permission (or a basic harness's mode) picked. */
     async permit(/** @type {{ harness?: string, chatId?: string, value: string }} */ p) {
       const kind = kindFor(p);
+      forgetTargets();
       await FAMILY[kind.family].permit({ ...p, chatId: kind.permissionChatId }, kind.basic ?? '');
     },
     /**

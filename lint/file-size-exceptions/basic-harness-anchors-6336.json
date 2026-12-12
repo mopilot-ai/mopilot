@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "electron/harness/admission.cjs": {
+      "maxLines": 505,
+      "reason": "Owns the admission entry each basic harness's status is built from. Adds the static `anchors` field (#6336 A1, switchPermission.cjs) beside the `permissionModes`/`agentModes` fields it already threads from the quirks, at the same three return sites; splitting one more field into its own module would scatter the entry's shape rather than keep it in one place."
+    }
+  }
+}

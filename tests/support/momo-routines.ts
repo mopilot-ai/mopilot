@@ -18,7 +18,17 @@ export const chatIdOf = (harness: string, n: number) =>
   harness === 'codex' ? `019a-thread-${n}` : harness === 'claude' ? `claude-key-${n}` : `acp-${harness.slice(4)}-${n}`;
 
 export function world(
-  o: { prefs?: any; usable?: (kind: string) => boolean; allowed?: boolean; send?: any; dir?: string; mainBrain?: any } = {},
+  o: {
+    prefs?: any;
+    usable?: (kind: string) => boolean;
+    allowed?: boolean;
+    send?: any;
+    dir?: string;
+    mainBrain?: any;
+    sourcesReady?: (id: string) => boolean;
+    preflightOn?: () => boolean;
+    report?: any;
+  } = {},
 ) {
   const dir = o.dir ?? scratch();
   const safe = fakeSafe();
@@ -33,11 +43,19 @@ export function world(
   let n = 0;
   const service = createMomoRoutines({
     routines,
-    report: async (r: any) => (reports.push(r), true),
+    report:
+      o.report ??
+      (async (r: any) => {
+        reports.push(r);
+        return true;
+      }),
     allowed: () => allowed,
     prefs: () => o.prefs ?? {},
     mainBrain: () => (o.mainBrain === undefined ? { harness: 'codex', account: null, model: 'gpt-5.5' } : o.mainBrain),
     usable: async (kind: string, u: any) => (assert.deepEqual(u, { unattended: true }), o.usable ? o.usable(kind) : true),
+    // omitted unless passed: a world not asking about sources behaves as the Host does (no sourcesReady at all)
+    ...(o.sourcesReady !== undefined ? { sourcesReady: o.sourcesReady } : {}),
+    ...(o.preflightOn !== undefined ? { preflightOn: o.preflightOn } : {}),
     startChat: async (brain: any, meta: any) => {
       const id = chatIdOf(brain.harness, ++n);
       started.push([brain.harness, meta, id]);

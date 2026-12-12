@@ -69,6 +69,8 @@ module.exports = {
     // following starts at the snapshot's rev, so no patch after it is lost
     const follow = svc.cardUpdates.follow(client, chatId);
     const current = () => client.follows.owners.get(chatId) === follow.owner && (!paired || svc.paired(client));
+    // a phone opening MoMo's chat makes its brain ready while the snapshot is read (momo.warmOnFollow)
+    if (p.channelId === undefined) opsOf(svc).warm?.(chatId, () => current() && svc.followers(chatId).length > 0);
     try {
       return await svc.snapshot(chatId, p.items, current);
     } catch (error) {

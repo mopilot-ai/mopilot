@@ -4,6 +4,7 @@ import { native } from '../lib/native';
 import { rememberedNewChatHost } from './types';
 import { get, set, setPrefs, toastFailure } from './core';
 import { replaceDraftHarness } from './draftHarness';
+import { useSparseChoice } from './sparseChoice';
 
 /**
  * A new chat from the tray or the Mini bar starts from the default harness's own defaults: what the
@@ -11,6 +12,7 @@ import { replaceDraftHarness } from './draftHarness';
  * carry over. The model, effort, Fast and the Worktree switch's setting come from the saved prefs.
  */
 export function resetNewChatDefaults() {
+  useSparseChoice.setState({ choice: null });
   set((s) => ({
     newChatTemporary: false,
     newChatCloudEnv: null,

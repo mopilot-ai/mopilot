@@ -3,6 +3,7 @@ const { RemoteError } = require('./serviceErrors.cjs');
 const { readMomoPrefs, MOMO_PROACTIVITY_LIMITS } = require('../../shared/momoPrefs.mjs');
 const { acceptSendReceipt } = require('../../shared/sendReceipt.mjs');
 const { createChannelRemote } = require('./momoChannelOps.cjs');
+const { isEnabled } = require('../platform/flags.cjs');
 /** The approval kind of MoMo's action card (momo/actionAsk.cjs KIND). */
 const KIND = 'momoAction';
 
@@ -107,6 +108,7 @@ async function routinesOf(/** @type {() => any} */ fn) {
  * @param {(key: string, value: unknown) => { value?: unknown, error?: { code: string, message: string } }} o.setPref one key of
  *   prefs.momo set the way the windows' momoPrefs:set sets it (app/ipc/momoPrefs.cjs)
  * @param {{ chats: any, registry: any, enabled: () => boolean } | null} [o.channels] MoMo's channels (A2, app/momoChannels.cjs): a request may name one with `channelId`
+ * @param {((chatId: string, still: () => boolean) => void) | null} [o.warm] a phone follows MoMo's main chat: its brain is made ready (momo.warmOnFollow); `still`: the phone still follows it
  */
 function createMomoRemoteOps({
   tap,
@@ -121,6 +123,7 @@ function createMomoRemoteOps({
   momoPrefs,
   setPref,
   channels = null,
+  warm = null,
 }) {
   const call = (/** @type {string} */ channel, /** @type {any[]} */ ...args) => tap.call(channel, ...args);
   /** MoMo's settings, read only for an account MoMo is allowed for (the service refused first; this is main's own check). */
@@ -151,6 +154,12 @@ function createMomoRemoteOps({
   };
   return {
     mainChatId,
+    /** A phone follows the chat: when it is MoMo's main chat and MoMo is not paused, its brain starts now. */
+    warm(/** @type {string} */ chatId, /** @type {() => boolean} */ still) {
+      if (!isEnabled('momo.warmOnFollow') || mainChat.mainChatId() !== chatId) return;
+      if (allowed() !== true || readMomoPrefs(momoPrefs()).paused) return;
+      warm?.(chatId, still);
+    },
     chatFor,
     channels: channelOps,
     awake,
@@ -364,6 +373,7 @@ function wireMomoRemote({ ipcMain, toWindows }) {
           allowed,
           momoPrefs: () => readState()?.prefs?.momo,
           setPref,
+          warm: (chatId, still) => live.warmOnOpen?.followedByPhone(chatId, still),
           channels: channels ? { chats: channels.chats, registry: channels.registry, enabled: channels.enabled } : null,
         }),
         changed: (area) => live.chromePanel?.service.onMomoChanged(area),

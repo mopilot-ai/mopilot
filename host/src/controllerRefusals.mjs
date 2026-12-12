@@ -78,7 +78,7 @@ export const CONTROLLER_ALLOWED = Object.freeze([
   'idle',
 ]);
 
-/** The methods decided against, named so that a method nobody decided fails the guard: the client list and adding a client, every sign-in, key, organization lease, install, update, policy, schedule and relay enrollment, MoMo, and the code-pair methods. */
+/** The methods decided against, named so that a method nobody decided fails the guard: the client list and adding a client, every sign-in, key, organization lease, install, update, policy, schedule, relay enrollment and plan usage read, MoMo, and the code-pair methods. */
 export const CONTROLLER_DENIED = Object.freeze([
   'host.clients',
   'host.clientAdd',
@@ -108,6 +108,7 @@ export const CONTROLLER_DENIED = Object.freeze([
   'host.relayEnroll',
   'host.relayForget',
   'host.relayStatus',
+  'host.usage',
   // replacing the Host's own code is its owner's computer's alone, like `update` below
   'host.updateInfo',
   'host.updateBegin',

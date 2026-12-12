@@ -11,6 +11,10 @@ import type { ChatConfig } from '../lib/chatMeta';
 import { basename, isUnder, samePath, sameDirectory, splitPath } from '../lib/paths';
 import { machineFolderKey } from '../lib/machineFolder';
 import { resolveEnvironment, type ResolvedEnvironment } from '../lib/environments';
+import { isEnabled } from '../lib/flags';
+import { runWorktreeScript } from './worktreeScripts';
+import { savedSparseChoice } from './sparseChoice';
+import { openChatFolders } from './openChatFolders';
 import { worktreeRootOf, projectlessFolderOf, type Thread } from './types';
 import type { ProjectCreateResponse } from '../protocol/v2/ProjectCreateResponse';
 import { get, set, setPrefs, toast, upsertThread, patchRuntime } from './core';
@@ -298,7 +302,9 @@ export async function moveProject(projectId: string, beforeProjectId: string | n
  * Run the project's setup or cleanup script (environment.toml, else Conductor's, as main resolves it) in a worktree; a
  * failure is reported, not fatal.
  */
-export async function runEnvironmentScript(kind: 'setup' | 'cleanup', repo: string, dir: string) {
+export async function runEnvironmentScript(kind: 'setup' | 'cleanup', repo: string, dir: string, origin: string | null = null) {
+  // with the worktree flow on, a script waiting for approval is asked about and a setup run shows in the chat
+  if (isEnabled('shared.worktrees.flow')) return runWorktreeScript(kind, repo, dir, origin);
   let env: ResolvedEnvironment;
   try {
     env = await resolveEnvironment(repo);
@@ -358,8 +364,10 @@ export async function newWorktree(
   named: string | null = null,
 ): Promise<{ path: string; branch: string } | { unsupported: string }> {
   const { prefs, home } = get();
+  const sparse = isEnabled('shared.worktrees.flow') ? await savedSparseChoice(cwd) : null;
   const wt = await native.git.worktreeAdd(cwd, {
     prefix: prefs.branchPrefix,
+    ...(sparse ? { sparse: sparse.directories } : {}),
     root: worktreeRootOf(prefs, home),
     // a fetched pull request's worktree works on its branch, which merges into its base
     ...(pr ? { branch: pr.base, checkout: pr.checkout, ...(pr.own ? {} : { pullRequest: pr.number }) } : base ? { branch: base } : {}),
@@ -368,35 +376,8 @@ export async function newWorktree(
   if (!wt.ok && wt.unsupported) return { unsupported: wt.error! };
   if (!wt.ok) throw new Error(`Couldn't create worktree: ${wt.error}`);
   noteWorktreeCopy(wt.copy);
-  await runEnvironmentScript('setup', wt.repo!, wt.worktree!);
+  await runEnvironmentScript('setup', wt.repo!, wt.worktree!, cwd);
   return { path: wt.path!, branch: wt.branch! };
-}
-
-/** Codex pages read past the sidebar's when retiring a worktree (100 chats each); more than this and nothing is pruned. */
-const CHAT_PAGES_MAX = 200;
-
-/**
- * Every open chat's folder: the loaded ones, and the Codex chats past the sidebar's loaded pages (the sidebar
- * reads Codex 100 chats at a time). Null when they can't all be listed.
- */
-async function openChatFolders(): Promise<string[] | null> {
-  const { threads, threadsCursor } = get();
-  const out = Object.values(threads).flatMap((t) => (t.cwd ? [t.cwd] : []));
-  let cursor = threadsCursor;
-  for (let page = 0; cursor; page++) {
-    if (page === CHAT_PAGES_MAX) return null;
-    try {
-      const r = await codexApi.threadList({ limit: 100, cursor, sortKey: 'updated_at' });
-      // a chat archived in MoPilot's meta is not open, even when Codex still lists it
-      const { claudeArchived } = get();
-      for (const t of r.data as Thread[]) if (t.cwd && !claudeArchived[t.id]) out.push(t.cwd);
-      cursor = r.nextCursor;
-    } catch (error) {
-      noteIgnored('list the chats past the loaded pages before pruning worktrees', error);
-      return null;
-    }
-  }
-  return out;
 }
 
 /**
@@ -411,16 +392,19 @@ export async function retireWorktree(cwd: string | undefined, { archive = false 
   if (!wt || wt.adopted) return;
   const keep = await openChatFolders();
   if (keep?.some((c) => isUnder(c, wt.path))) return;
-  await runEnvironmentScript('cleanup', wt.repo, wt.path);
+  const cleanup = await runEnvironmentScript('cleanup', wt.repo, wt.path);
+  // asked about, it waited on the person for any length of time: which chats are open is read again
+  const open = cleanup?.asked ? await openChatFolders() : keep;
+  if (open?.some((c) => isUnder(c, wt.path))) return;
   // without every open chat's folder, one still working there could lose its worktree
-  if (archive && keep && get().prefs.deleteBranchOnArchive) {
+  if (archive && open && get().prefs.deleteBranchOnArchive) {
     const r = await native.git.worktreeArchive(wt.path);
     if (!r.ok) toast(`Couldn't delete this chat's branch: ${r.error}`, 'error');
     else if (r.kept) toast(r.kept, 'info');
   }
   const { prefs, home } = get();
   // without every open chat's folder, one of theirs could be pruned
-  if (prefs.autoDeleteWorktrees && keep) await native.git.worktreePrune(worktreeRootOf(prefs, home), prefs.autoDeleteLimit, keep);
+  if (prefs.autoDeleteWorktrees && open) await native.git.worktreePrune(worktreeRootOf(prefs, home), prefs.autoDeleteLimit, open);
 }
 
 /** Projectless chats get their own dated folder, like the official app (~/Documents/MoPilot/<date>/<slug>). */

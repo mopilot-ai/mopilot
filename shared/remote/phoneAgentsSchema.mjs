@@ -22,5 +22,7 @@ export function phoneAgentParsers({ bad, machineOf }) {
     'machines.signInCancel': one,
     'machines.agentStatus': one,
     'machines.update': (/** @type {any} */ p) => ({ id: machineOf(p.id) }),
+    // its plan usage per login (host.usage), read from the machine's own Host
+    'machines.usage': (/** @type {any} */ p) => ({ id: machineOf(p.id), refresh: p.refresh === true }),
   };
 }

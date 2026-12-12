@@ -11,6 +11,8 @@ import { modKey } from '../../lib/platform';
 import { sessionMentions } from '../../lib/sessionMentions';
 import { tabMentions } from '../../../shared/tabMentions.mjs';
 import { fileMentions } from '../../lib/fileMentions';
+import { fileBaseName } from '../../lib/fileIcon';
+import { FileTypeIcon } from '../ui/FileTypeIcon';
 import { deleteAdjacentSkill } from '../../lib/skillDeletion';
 import { useCommandHighlight } from './useCommandHighlight';
 import { useComposerComposition } from '../../lib/composerComposition';
@@ -54,7 +56,7 @@ export function references(text: string): Reference[] {
 }
 
 /** Render serialized references with DOM text APIs, so titles cannot inject markup. */
-function referenceFragment(text: string) {
+function referenceFragment(text: string, hosts?: HTMLElement[]) {
   const out = document.createDocumentFragment();
   let at = 0;
   for (const m of references(text)) {
@@ -65,7 +67,17 @@ function referenceFragment(text: string) {
     token.dataset.sessionToken = m.token;
     if (m.kind === 'file') token.dataset.filePath = m.path;
     token.contentEditable = 'false';
-    token.textContent = m.title;
+    if (m.kind === 'file') {
+      // the chip shows the file's icon and name; the token it serializes to keeps the whole path
+      const icon = document.createElement('span');
+      icon.className = 'composer-file-icon';
+      // React draws the icon into this host (a portal, as a skill chip's); a pasted fragment gets it when the draft is redrawn
+      icon.dataset.fileIconPath = m.path;
+      hosts?.push(icon);
+      const name = document.createElement('span');
+      name.textContent = fileBaseName(m.path.replaceAll('\\', '/'));
+      token.append(icon, name);
+    } else token.textContent = m.title;
     token.title = m.kind === 'tab' ? `${m.title}\n${m.url}` : m.kind === 'file' ? m.path : m.title;
     out.append(token);
     at = m.end;
@@ -198,7 +210,7 @@ export function ComposerInput({
     el.replaceChildren();
     let at = 0;
     for (const { a, offset } of [...skills].sort((a, b) => a.offset - b.offset)) {
-      el.append(referenceFragment(value.slice(at, offset)));
+      el.append(referenceFragment(value.slice(at, offset), hosts));
       const mention = document.createElement('span');
       mention.className = 'composer-skill';
       mention.dataset.skillId = String(++sequence.current);
@@ -214,7 +226,7 @@ export function ComposerInput({
       if (a === pendingSkillCaret.current) picked = mention;
       at = offset;
     }
-    el.append(referenceFragment(value.slice(at)));
+    el.append(referenceFragment(value.slice(at), hosts));
     restoreComposerLists(el);
     holdTrailingNewline(el, value);
     rendered.current = signature;
@@ -249,6 +261,14 @@ export function ComposerInput({
       nextSkills.map((a) => [a.path, a.displayName ?? a.name, a.textOffset]),
       ++editRevision.current,
     ]);
+    // chips pasted or removed since the last draw: their icon hosts come from the editor itself
+    setIconHosts((prev) => {
+      const next = [
+        ...prev.filter((h) => h.dataset.fileIconPath === undefined && h.isConnected),
+        ...el.querySelectorAll<HTMLElement>('[data-file-icon-path]'),
+      ];
+      return next.length === prev.length && next.every((h, i) => h === prev[i]) ? prev : next;
+    });
     const caret = caretOffset(el);
     // an edit in the browser drew no render of ours: a newline it left at the end is held again here
     holdTrailingNewline(el, next.text);
@@ -289,6 +309,8 @@ export function ComposerInput({
                   container.append(referenceFragment(text));
                   document.execCommand('insertHTML', false, container.innerHTML);
                   sync();
+                  // after what was inserted, by the draft's text: Chromium can leave the caret before a chip it just inserted
+                  placeCaret(el, start + text.length);
                 },
               },
             });
@@ -427,7 +449,13 @@ export function ComposerInput({
           </button>
         </div>
       )}
-      {iconHosts.map((host, index) => createPortal(<SkillGlyph size={14} />, host, String(index)))}
+      {iconHosts.map((host, index) =>
+        createPortal(
+          host.dataset.fileIconPath === undefined ? <SkillGlyph size={14} /> : <FileTypeIcon path={host.dataset.fileIconPath} size={14} />,
+          host,
+          String(index),
+        ),
+      )}
     </>
   );
 }

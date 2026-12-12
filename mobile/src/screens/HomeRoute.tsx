@@ -1,17 +1,23 @@
 // The chats home as the app's stack draws it, held still while nothing it shows has changed (#4986): the stack's other screens and the app's own state change often, and the root draws this route from props that are the same each time; it is memoized on them, with the app's handlers passed as one object of stable forwarders (`homeActions`), so tapping a chat row does not draw the list that is about to be covered.
 import { memo, type MutableRefObject, useMemo, useRef } from 'react';
 import { Text, View } from 'react-native';
+import { useBadgeReport } from '../badge';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { useStyles } from '../components/ui';
-import { connectingNow } from '../macLink';
+import { useUsageRing } from '../components/useUsageRing';
+import { connectingNow, macLink } from '../macLink';
+import { lastPick } from '../remote/lastPicks';
+import { useSelectedRequest } from '../remote/useOwnedRequest';
 import type { PushController } from '../push/controller';
 import type { usePushUi } from '../push/usePushUi';
 import { withHostWaiting, withStarted } from '../remote/useHostWaiting';
 import { ChatList } from './ChatList';
 import { Home } from './Home';
+import { useListFlag, type ListStatusStore } from '../listStatus';
 import { HomeDrawerPanel } from './HomeDrawer';
 import { headed, HomeStatus } from './HomeStatus';
 import { useBotsDestination } from '../bots/useBotsDestination';
+import { ShareCard } from '../share/ShareCard';
 
 /** What the home does in the app; each is the app's current handler, reached through one stable function. */
 export type HomeActions = {
@@ -90,7 +96,8 @@ export type HomeRouteProps = {
   hasDirectHost?: boolean;
   hasAway: boolean;
   hasMore: boolean;
-  loadingMore: boolean;
+  /** The list's in-flight flags; only this screen reads them, so a read or a page does not draw the app root. */
+  status: ListStatusStore;
   act: HomeActions;
 };
 
@@ -98,6 +105,7 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
   const styles = useStyles();
   const { state, act } = p;
   const online = state.phase === 'online';
+  const loadingMore = useListFlag(p.status, 'loading');
   const offline = !online || !p.fresh;
   const shown = useMemo(() => withHostWaiting(withStarted(p.chats, p.started), p.hostWaiting), [p.chats, p.started, p.hostWaiting]);
   const accountId = state.user?.id;
@@ -106,8 +114,22 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
   const create = accountId && p.hasMedia && online ? () => act.createChat(accountId) : undefined;
   const newSession = accountId ? (create ?? away ?? (() => act.createChat(accountId))) : undefined;
   const bots = useBotsDestination(p.runtime, online, act.showChat);
+  useBadgeReport({
+    pairId: state.selectedPair,
+    chats: p.chats,
+    live: online && p.fresh,
+    direct: accountId ? p.runtime.direct : null,
+  });
+  // the plan a new chat on this Mac would spend: the agent and model the last one here started on, else the Mac's first.
+  // The home outlives a change of computer, so its request is bound to the one selected now
+  const request = useSelectedRequest(p.runtime);
+  const mac = macLink(state);
+  const pick = lastPick(mac.pairId, 'local');
+  const target = pick ? { harness: pick.harness, ...(pick.model ? { model: pick.model } : {}) } : {};
+  const ring = useUsageRing({ request, online, target, macName: mac.name });
   return (
     <Home
+      ring={ring}
       drawer={
         headed(state)
           ? (leave: () => void) => (
@@ -146,6 +168,7 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
           signOut={act.signOut}
           listed={!!p.chats}
         />
+        <ShareCard state={state} runtime={p.runtime} newChat={create && !p.busy ? create : undefined} />
         {(online || ((state.phase === 'offline' || state.phase === 'ready') && !!p.chats)) && (
           <ChatList
             chats={shown}
@@ -159,7 +182,8 @@ export const HomeRoute = memo(function HomeRoute(p: HomeRouteProps) {
             review={online && p.fresh ? act.review : undefined}
             rowMenu={online && p.fresh ? { runtime: p.runtime, changed: act.refresh, archived: act.archived } : undefined}
             openable={online || p.waiting}
-            more={p.chats && p.hasMore && online ? { loading: p.loadingMore, load: act.loadMore } : undefined}
+            more={p.chats && p.hasMore && online ? { loading: loadingMore, load: act.loadMore } : undefined}
+            next={offline ? undefined : { computer: state.pairs.find((pair) => pair.pairId === state.selectedPair)?.name, newChat: create }}
           />
         )}
         {connectingNow(state) && (

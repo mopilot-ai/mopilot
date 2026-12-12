@@ -1,14 +1,18 @@
-// The strip above a started chat's composer when its machine does not answer: the machine row's own words for the state ("Restarted · disk locked", "Offline · Remote Login is off") and its one action (Check again), so the chat says what Settings › My machines says. What waits for the machine keeps its own labels in the queue ("Waiting for host").
+// The strip above a chat's composer when its machine does not answer: the machine row's own words for the state ("Restarted · disk locked", "Offline · Remote Login is off", "Host is not running") and its one action (Check again, Start Host), so the chat says what Settings › My machines says. A started chat reads its machine here; the new chat reads its Run on pick (NewChatHostAwayStrip.tsx). What waits for the machine keeps its own labels in the queue ("Waiting for host").
 import { useState } from 'react';
 import { Server } from '../ui/icons';
-import { useChatMachine } from '../../lib/chatMachine';
+import { type ChatMachine, useChatMachine } from '../../lib/chatMachine';
 import { machineStatus } from '../../lib/machineStatus';
 import { native } from '../../lib/native';
 import { toast } from '../../store/core';
 import { userError } from '../../../shared/userError.mjs';
 
 export function HostAwayStrip({ threadId }: { threadId: string }) {
-  const { machine } = useChatMachine(threadId);
+  return <MachineAwayStrip machine={useChatMachine(threadId).machine} />;
+}
+
+/** The strip for one machine, nothing while it answers (or for this Mac). */
+export function MachineAwayStrip({ machine }: { machine: ChatMachine | null }) {
   const [busy, setBusy] = useState(false);
   if (!machine?.away) return null;
   const line = machine.row ? machineStatus(machine.row, { now: Date.now(), signin: null, installing: undefined }) : null;

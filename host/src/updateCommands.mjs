@@ -3,20 +3,38 @@ import { createPairing } from './pairing.mjs';
 import { hostAppVersion } from './hostRelease.mjs';
 import { callHost } from './server.mjs';
 import { createSessionUpdate, runUpdateCli, setSessionUpdate } from './sessionUpdate.mjs';
-import { stageUpdate, updateKeysOf, dropStagedVersions, newerStagedVersion } from './update.mjs';
+import { stageUpdate, updateKeysOf, dropStagedVersions, newerStagedVersion, floorStill, UPDATE_DEFERRED_EXIT } from './update.mjs';
 
 /**
  * `update --manifest <https url or file>`: stages the version, then asks a serving Host to restart into it.
- * @param {{ paths: { dataDir: string, configDir: string, socketPath: string }, manifest: string | undefined, noRestart?: boolean, fetchFn: typeof fetch, coreLoads?: (addon: string) => string, out: (line: string) => void, err: (line: string) => void }} o `noRestart`: the serving Host that runs this for an app asks for its own restart, once it has answered
+ * With `--expect-floor <seq>` it takes the version only if this Host still has that update floor and nothing staged, checked again under the trust lock where it is accepted; otherwise it takes nothing and exits with `UPDATE_DEFERRED_EXIT`.
+ * @param {{ paths: { dataDir: string, configDir: string, socketPath: string }, manifest: string | undefined, expectFloor?: number, noRestart?: boolean, fetchFn: typeof fetch, coreLoads?: (addon: string) => string, out: (line: string) => void, err: (line: string) => void }} o `noRestart`: the serving Host that runs this for an app asks for its own restart, once it has answered
  * @returns {Promise<number>} the exit code
  */
-export async function updateCommand({ paths, manifest, noRestart, fetchFn, coreLoads, out, err }) {
+export async function updateCommand({ paths, manifest, expectFloor, noRestart, fetchFn, coreLoads, out, err }) {
   if (!manifest) {
-    err('Usage: mopilot-host update --manifest <https url or file> [--data-dir <dir>]');
+    err('Usage: mopilot-host update --manifest <https url or file> [--expect-floor <seq>] [--data-dir <dir>]');
     return 1;
   }
+  const expecting = expectFloor !== undefined;
+  const changed = () => expecting && !floorStill(paths.dataDir, expectFloor);
+  const deferred = () => Object.assign(new Error('This Host took another update first; nothing was taken.'), { code: 'update_deferred' });
+  let accepting = false;
   try {
-    const keyStore = updateKeysOf(paths.configDir);
+    if (changed()) throw deferred();
+    const trusted = updateKeysOf(paths.configDir);
+    /** @type {typeof trusted} */
+    const keyStore = !expecting
+      ? trusted
+      : {
+          ...trusted,
+          withCurrentTrust: (signed, context, accept) =>
+            trusted.withCurrentTrust(signed, context, () => {
+              if (changed()) throw deferred();
+              accepting = true;
+              return accept();
+            }),
+        };
     const staged = await stageUpdate({
       source: manifest,
       dataDir: paths.dataDir,
@@ -29,7 +47,9 @@ export async function updateCommand({ paths, manifest, noRestart, fetchFn, coreL
     out(staged.staged ? `Staged version ${staged.version}.` : `Version ${staged.version} was already here.`);
   } catch (e) {
     err(e instanceof Error ? e.message : String(e));
-    return 1;
+    const code = /** @type {any} */ (e)?.code;
+    // a floor that moved can make the manifest's own check refuse before the lock is reached; a trust write under way is over soon
+    return code === 'update_deferred' || (expecting && code === 'trust_busy') || (!accepting && changed()) ? UPDATE_DEFERRED_EXIT : 1;
   }
   if (noRestart) return 0;
   const asked = await callHost(paths.socketPath, 'update');
@@ -75,5 +95,5 @@ export function keepInstalledCommand({ dataDir, out, err, installed = hostAppVer
 export const servingSessionUpdate = ({ env, spawnFn, ...options }) =>
   createSessionUpdate({
     ...options,
-    commit: (manifest) => runUpdateCli({ dataDir: options.paths.dataDir, manifest, env, spawnFn }),
+    commit: (manifest, expectFloor) => runUpdateCli({ dataDir: options.paths.dataDir, manifest, expectFloor, env, spawnFn }),
   });

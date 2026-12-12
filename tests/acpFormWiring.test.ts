@@ -11,6 +11,7 @@ let momoChat = false;
 const components: any = {
   '../src/components/momo/useMomoChat.ts': { useMomoChat: () => momoChat },
   '../src/components/composer/Composer.tsx': { Composer: () => h('span', null, 'composer') },
+  '../src/components/composer/QueuedList.tsx': { QueuedList: () => null },
   '../src/components/thread/Approvals.tsx': { Approvals: () => h('span', null, 'approval') },
   '../src/components/thread/DockedQuestions.tsx': { DockedQuestions: () => null },
   '../src/components/thread/ElsewhereNotice.tsx': { ElsewhereNotice: () => null },

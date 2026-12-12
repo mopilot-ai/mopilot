@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { MobileRuntime } from '../contracts';
 import type { Thread } from '../presentation/thread';
+import type { ThreadStore } from './threadStore';
 import { markChat, markSendEvent } from '../launchTrace';
 import { createFollowFeed } from '../presentation/followFeed';
 import { watchFor } from '../presentation/liveWatchDevice';
@@ -22,7 +23,10 @@ export function useFollowedTranscript({
   earlier,
   resetCards,
   setError,
+  store,
 }: {
+  /** where the accepted thread is kept: a streamed delta writes it here and redraws only what reads it */
+  store: ThreadStore<unknown>;
   base: MobileRuntime;
   runtime: MobileRuntime;
   chatId: string;
@@ -43,17 +47,13 @@ export function useFollowedTranscript({
     [runtime, transportPair, generation, offline, transcriptOwner],
   );
   const [sentOn, setSentOn] = useState<typeof link | null>(null);
-  const [accepted, setAccepted] = useState<{ owner: string; value: Thread; link: typeof link } | null>(null);
-  const own = accepted?.owner === transcriptOwner ? accepted : null;
-  const thread = !offline && own?.link === link ? own.value : null;
-  const viewThread = own?.value ?? null;
   const threadRef = useRef<{ owner: string; value: Thread } | null>(null);
   const { lost, reconnecting, connected, failed } = useReconnecting();
   const [refresh, setRefresh] = useState<() => void>(() => () => undefined);
   const onScreen = useRef(0);
   useEffect(() => {
     if (threadRef.current?.owner !== transcriptOwner) threadRef.current = null;
-    setAccepted((old) => (old?.owner === transcriptOwner ? old : null));
+    store.set(store.get()?.owner === transcriptOwner ? store.get() : null);
     setError(null);
     connected();
     resetCards.current();
@@ -92,7 +92,7 @@ export function useFollowedTranscript({
           if (reread || !previous || !followed) earlier.reread(previous, value), setError(unlessGone);
           followed = true;
           threadRef.current = { owner: transcriptOwner, value };
-          setAccepted({ owner: transcriptOwner, value, link });
+          store.set({ owner: transcriptOwner, value, link });
         },
         // a chat read before keeps its rows; the first read that fails says why, unless only the connection is down
         failed: (message, quiet) => {
@@ -101,7 +101,7 @@ export function useFollowedTranscript({
             forgetIfGone(message, rowKeys.current.historyKey, rowKeys.current.rowCache);
             if (isGone(message)) {
               threadRef.current = null;
-              setAccepted(null);
+              store.set(null);
               earlier.reset();
             }
           });
@@ -132,7 +132,8 @@ export function useFollowedTranscript({
     connected,
     failed,
     link,
+    store,
   ]);
 
-  return { transcriptOwner, thread, viewThread, followSent: !offline && sentOn === link, lost, reconnecting, refresh, onScreen };
+  return { transcriptOwner, link, followSent: !offline && sentOn === link, lost, reconnecting, refresh, onScreen };
 }

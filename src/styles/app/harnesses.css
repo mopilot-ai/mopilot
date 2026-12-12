@@ -181,6 +181,7 @@ button.hp-back.kbd-active {
   gap: 6px;
   align-items: flex-end;
 }
+/* a button (it opens Accounts & billing): base.css resets its chrome already */
 .api-chip {
   font-size: 10.5px;
   font-weight: 600;
@@ -192,7 +193,7 @@ button.hp-back.kbd-active {
   background: color-mix(in srgb, var(--orange) 18%, transparent);
   color: var(--orange);
   white-space: nowrap;
-  cursor: default;
+  cursor: pointer;
 }
 .hp-more {
   color: var(--text-2);
@@ -299,6 +300,22 @@ button.hp-back.kbd-active {
   max-width: 100%;
   margin-left: 0;
   white-space: normal;
+}
+/* a MoMo routine's result note (#6243 P3): quiet, a grid like .limit's, distinct from the nudge card's grey bubble */
+.status-note.routine {
+  display: grid;
+  row-gap: 4px;
+}
+.status-note.routine .momo-routine-head {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.status-note.routine .momo-routine-body {
+  color: var(--text-2);
+}
+.status-note.routine .momo-routine-sources {
+  justify-self: start;
+  color: var(--accent);
 }
 .switch-chip {
   display: inline-flex;

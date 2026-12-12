@@ -49,6 +49,7 @@ export async function sidebarRowKit() {
   mock.module('../../src/session/openChat.ts', {
     namedExports: { OPEN_IN: {}, openChat: (id: string) => navigated.push(id), openChatWhere: () => 'here' },
   });
+  mock.module('../../src/components/pages/pullRequest/openPage.ts', { namedExports: { usePullRequestPages: () => () => null } });
   mock.module('../../src/harness/registry.ts', { namedExports: { resumeCommandFor: () => null } });
   mock.module('../../src/components/harnessPicker/HarnessPicker.tsx', { namedExports: { ThreadHarnessBadge: () => null } });
   const { ThreadMachineLine } = await import('../../src/components/sidebar/ThreadMachineLine.tsx');

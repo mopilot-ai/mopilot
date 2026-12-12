@@ -107,6 +107,8 @@ test('when the Mac stops, the phone goes offline and requests fail clearly', asy
 test('a long absence with hundreds of live events costs the Mac no counters, and the phone returns without a catch-up', async () => {
   const relay = await startRelay();
   const { mac, phone, pairId } = await following(relay);
+  // the receipt for a frame follows the save of its counter, so it is waited for before the phone goes away
+  await until(async () => (await stored(relay)) === 0, 'the receipts for what was delivered');
   phone.goOffline();
   await until(() => phone.snap().phase === 'offline', 'the phone to notice');
   await until(() => mac.remote.presence.isAbsent(pairId), 'the Mac to learn the phone is away');

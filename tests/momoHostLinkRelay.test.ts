@@ -69,6 +69,7 @@ function fakeRelay({ refuseHome = false } = {}) {
       const m = JSON.parse(text);
       s.sent.push(m);
       if (m.t === 'presence') s.say({ t: 'ok', op: 'presence', rid: m.rid });
+      if (m.t === 'ping') s.say({ t: 'ok', op: 'ping', rid: m.rid }); // the client's liveness question
       if (m.t !== 'frame') return;
       const peer = sockets.findLast((x) => x.homeLane !== s.homeLane && x.open);
       peer?.say({ ...m, t: 'frame' });

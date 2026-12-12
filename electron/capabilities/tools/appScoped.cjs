@@ -360,22 +360,24 @@ class AppScopedControl extends AppScopedBatch {
   }
 
   async listWindows(c) {
+    // what a helper can't tell (null: Linux's) stays null rather than reading as no
+    const flag = (v) => (v === null ? null : !!v);
     this.need(c, 'listing windows', 'read');
     const r = await c.helper.call('app.windows', this.base(c));
     const windows = (r.windows || []).map((w) => ({
       window_id: w.window_id,
       title: w.title,
-      is_main: !!w.is_main,
-      is_minimized: !!w.is_minimized,
-      is_hidden: !!w.is_hidden,
-      is_off_space: !!w.is_off_space,
+      is_main: flag(w.is_main),
+      is_minimized: flag(w.is_minimized),
+      is_hidden: flag(w.is_hidden),
+      is_off_space: flag(w.is_off_space),
       ...(w.is_auxiliary ? { is_auxiliary: true } : {}),
       bounds: w.bounds,
     }));
     return [
       {
         type: 'text',
-        text: JSON.stringify({ app: c.app.name, bundleId: c.app.bundleId, frontmost: !!r.app?.frontmost, windows }, null, 1),
+        text: JSON.stringify({ app: c.app.name, bundleId: c.app.bundleId, frontmost: flag(r.app?.frontmost), windows }, null, 1),
       },
     ];
   }

@@ -2,7 +2,7 @@
   "exceptions": {
     "shared/model/harness.d.ts": {
       "maxLines": 507,
-      "reason": "Owns the shared harness, segment and pending-switch types. Adds PendingSwitch.billing, the one field an automatic usage-limit switch carries to its divider; the type belongs beside the switch's other fields, not in a module of its own. PendingSwitch.restart (edit an earlier message on a harness with no rewind) and its polyfill engine name sit beside it, and AcpSessionState.automatic records the config options left Automatic on a session."
+      "reason": "Owns the shared harness, segment and pending-switch types. Adds PendingSwitch.billing, the one field an automatic usage-limit switch carries to its divider; the type belongs beside the switch's other fields, not in a module of its own. PendingSwitch.restart (edit an earlier message on a harness with no rewind) and its polyfill engine name sit beside it, and AcpSessionState.automatic records the config options left Automatic on a session. BasicHarnessStatus.anchors adds the static per-mode risk its quirks already name (#6336 A1), beside permissionModes/agentModes it already carries. PendingSwitch.auto (#6336 A1 review) marks a switch nobody can tap a choice on (limitContinue.cjs, fallbackMoves.cjs), so switchPermission.cjs resolves its access itself instead of asking."
     }
   }
 }

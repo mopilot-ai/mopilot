@@ -266,12 +266,14 @@ const NO_CHANGE_HINT = {
 /**
  * What an action did, from what the route reported and what the helper saw change around it (`verify`:
  * {effect, evidence, settleMs}): a change it saw confirms an action that was only delivered, and seeing
- * nothing change makes it no_change. An accessibility write the app refused stays ineffective.
+ * nothing change makes it no_change. An accessibility write the app refused stays ineffective, and a text
+ * write the helper read back (`readback`) and couldn't prove stays unverifiable: neither verdict is evidence to type again.
  */
-function observedEffect(reported, verify) {
+function observedEffect(reported, verify, readback = false) {
   if (!verify || typeof verify !== 'object' || !['confirmed', 'no_change', 'unverifiable'].includes(verify.effect))
     return { effect: reported };
-  const effect = reported === 'ineffective' || verify.effect === 'unverifiable' ? reported : verify.effect;
+  const keep = reported === 'ineffective' || verify.effect === 'unverifiable' || (readback && reported === 'unverifiable');
+  const effect = keep ? reported : verify.effect;
   return {
     effect,
     ...(Array.isArray(verify.evidence) && verify.evidence.length ? { evidence: verify.evidence } : {}),

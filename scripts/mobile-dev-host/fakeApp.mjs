@@ -37,6 +37,8 @@ class FailTurn extends Error {}
  * @param {typeof SEEDS} [o.seeds] the chats it starts with
  * @param {string} [o.refuseSwitch] refuse every agent switch with this message
  * @param {number} [o.latency] milliseconds the calls of a chat's controls take, standing in for the relay (default 0)
+ * @param {boolean} [o.acp] also offer an ACP agent a chat can move to (fakeSwitch.mjs FAKE_ACP)
+ * @param {number} [o.settleMs] milliseconds a held move takes once its message arrives (default 0)
  * @param {Parameters<typeof createPanelAt>[0]['search']} [o.search] how the @ menu finds files (default: the real search, which starts a program)
  */
 export function createFakeApp({
@@ -49,6 +51,8 @@ export function createFakeApp({
   search,
   latency = 0,
   refuseSwitch = '',
+  acp = false,
+  settleMs = 0,
 }) {
   /** @type {any} */
   let service = null;
@@ -71,7 +75,8 @@ export function createFakeApp({
   /** @type {Map<string, { model?: string, effort?: string | null, permission?: string }>} what each chat's phone menus chose; a new chat is keyed '' */
   const picked = new Map();
   const { menuOf, ...accountOps } = fakeAccounts(log);
-  const moves = createFakeSwitch({ chats, log, sleep, latency, refuse: refuseSwitch });
+  const patch = (/** @type {string} */ id, /** @type {object} */ change) => void state.patch(id, change);
+  const moves = createFakeSwitch({ chats, log, sleep, patch, latency, settleMs, refuse: refuseSwitch, acp });
   let counter = 0;
   const models = createModelMenu();
   /** @type {Map<string, { abort: AbortController, answer: ((key: string) => void) | null, values?: unknown }>} the running turn of each chat and what answers its card */
@@ -88,7 +93,7 @@ export function createFakeApp({
     /** @type {string} */ role,
     /** @type {string} */ text,
     id = `${chat.id}-r${chat.rows.length + 1}`,
-    /** @type {{ images?: string[], clientId?: string, detail?: string }} */ { images = [], clientId, ...more } = {},
+    /** @type {{ images?: string[], clientId?: string, detail?: string, limit?: true }} */ { images = [], clientId, ...more } = {},
   ) => {
     chat.rows.push({ role, text, id, ...more, ...(images.length ? { images: images.length } : {}), ...(clientId ? { clientId } : {}) });
     pics.keep(chat.id, id, images);
@@ -340,6 +345,8 @@ export function createFakeApp({
   const known = (/** @type {string} */ id) => chats.has(id);
   const surfaces = createSurfaces();
   const ops = {
+    // the running tasks a Mac lists for a phone: this fake host has the flag off, so a phone shows no strip
+    runningTasks: { on: () => false },
     surface: async (/** @type {string} */ chatId) => surfaces.of(chatId),
     recent: async (/** @type {number} */ limit, /** @type {boolean} */ archived = false, /** @type {number} */ offset = 0) =>
       recentRows(chats.values(), { limit, archived, offset }),
@@ -356,21 +363,15 @@ export function createFakeApp({
     // the sidebar's Rename and Archive and the Side chat, from a phone (electron/remote/methods/chatsManage.cjs)
     ...fakeChatOps({ chats, add, log, now }),
     usage: async () => fakeUsage(now()),
+    usageGlanceOn: () => true,
     ...accountOps,
-    harnesses: async () => HARNESSES,
+    ...moves.listing,
     // where the app's prefs start a new chat (shared/harnessStart.mjs): its default, Codex, as a fresh install has it
     newChatStart: () => ({ saved: 'codex', last: null, followLast: true, machines: {} }),
     usable: async (/** @type {string} */ _harness) => true,
-    // the menus show what was chosen for the chat (a model's own default effort when none was), as the real app's
-    // and name the agent the chat runs on, as the real app's menus do (`harnessId`, `harness`): the phone's agent switch and a machine's reason a chat cannot move there read it
-    options: async (/** @type {any} */ target) => {
-      const id = moves.shownFor(target.chatId ?? '') ?? target.harness;
-      const menus = optionsOf(target, picked.get(target.chatId ?? '') ?? {}, menuOf, models.list());
-      // a move that waits is named, as the Mac's menus do
-      return id
-        ? { ...menus, harnessId: id, harness: HARNESSES.find((h) => h.id === id)?.label ?? id, switching: moves.held(target.chatId ?? '') }
-        : menus;
-    },
+    // the menus show what was chosen for the chat (a model's own default effort when none was) and name its agent, as the real app's
+    options: async (/** @type {any} */ target) =>
+      moves.named(target, optionsOf(target, picked.get(target.chatId ?? '') ?? {}, menuOf, models.list())),
     // a Codex chat takes skills beside its text, any other chat's commands go in the text (as the real app's menus)
     commands: async (/** @type {any} */ target) => ({
       commands: COMMANDS[(chats.get(target.chatId)?.harness ?? target.harness) === 'codex' ? 'skill' : 'text'],
@@ -422,7 +423,7 @@ export function createFakeApp({
     },
     send: async (/** @type {any} */ p) => {
       if (!known(p.chatId)) throw new Error(GONE);
-      moves.settle(p.chatId, row);
+      await moves.settle(p.chatId, row);
       if (p.attachments?.length) log(`app: send carries ${p.attachments.map((id) => attached.get(id) ?? id).join(', ')}`);
       queue(chats.get(p.chatId), p.text, { images: pics.of(p.attachments), clientId: p.nativeMessageId });
       return { warning: null };
@@ -448,7 +449,12 @@ export function createFakeApp({
     // MoMo's hidden chat is reached through the momo.* methods only
     reachable: (/** @type {string} */ id) => known(id) && !chats.get(id).hidden,
     cardsOf: async (/** @type {string} */ id) => cards.get(id) ?? [],
-    items: feed.items,
+    items: async (/** @type {string} */ chatId, /** @type {number} */ n) => {
+      const items = await feed.items(chatId, n);
+      // when the usage limit the chat stopped on resets (ms; `usage-limit` sets it), said in its snapshot as the Mac's is
+      const resetsAt = chats.get(chatId)?.limitResetsAt;
+      return resetsAt ? { ...items, limit: { window: 'five_hour', resetsAt } } : items;
+    },
     // the @ menu: the other fake chats, and the files of the repository the fake works in (the real ranking)
     mentionsList: (/** @type {{ chatId: string, query: string }} */ p) =>
       createPanelAt({ recent: (limit, archived) => ops.recent(limit, archived), cwdOf: async () => repo, ...(search && { search }) })(p),

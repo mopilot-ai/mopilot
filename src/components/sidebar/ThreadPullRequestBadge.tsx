@@ -47,14 +47,17 @@ export function ThreadPullRequestBadge({
   const nativeId = useStore(() => nativeOf(threadId));
   // the latest completed turn's id: a streamed delta of the running turn replaces `turns` but not this
   const completed = useStore((s) => s.runtime?.[threadId]?.turns.findLast((turn) => turn.status === 'completed')?.id);
+  // A streamed delta changes the chat's updatedAt every frame; its turn structure changes only when a turn starts or
+  // ends, so a long history is not read again for each delta (a running chat's whole history was).
+  const version = useStore((s) => historyVersion(s.threads?.[threadId]?.updatedAt ?? updatedAt, nativeId, s.runtime?.[threadId]?.turns));
   const [result, setResult] = useState<{ id: string; cwd: string; nativeId: string; pr: ThreadPullRequest | null } | null>(null);
   // the inputs of the last read, to name what changed for the performance probe
   const last = useRef<Record<string, unknown> | null>(null);
-  // read again when the chat changes or is updated, when Codex (re)connects, and when the row comes on screen
-  useEffectOn([threadId, cwd, nativeId, updatedAt, conn, completed, onScreen], () => {
+  // read again when the chat's turns change, when Codex (re)connects, and when the row comes on screen
+  useEffectOn([threadId, cwd, nativeId, version, conn, completed, onScreen], () => {
     // off screen: no read and no poll; the row reads when it is scrolled to or unfolded
     if (!onScreen) return;
-    const inputs = { threadId, cwd, nativeId, updatedAt, conn, completed };
+    const inputs = { threadId, cwd, nativeId, version, conn, completed };
     const changed = last.current
       ? Object.keys(inputs).filter((k) => !Object.is(inputs[k as keyof typeof inputs], last.current![k]))
       : ['mount'];
@@ -74,7 +77,7 @@ export function ThreadPullRequestBadge({
       noteBadgeRead(trigger);
       try {
         // a read GitHub couldn't answer (a rate limit, no connection) keeps the last full answer, as the PR inbox does
-        const pr = lastGoodChat(await readPullRequest(threadId, cwd, true, historyVersion(updatedAt, nativeId)));
+        const pr = lastGoodChat(await readPullRequest(threadId, cwd, true, version));
         if (live && !again) setResult({ id: threadId, cwd, nativeId, pr });
       } finally {
         busy = false;
@@ -87,7 +90,7 @@ export function ThreadPullRequestBadge({
     const reuse =
       changed.length === 1 &&
       (changed[0] === 'mount' || changed[0] === 'shown') &&
-      readPullRequest.known(threadId, cwd, historyVersion(updatedAt, nativeId), REMOUNT_REUSE_MS) !== undefined;
+      readPullRequest.known(threadId, cwd, version, REMOUNT_REUSE_MS) !== undefined;
     if (!reuse) void refresh();
     // a read before the window was ready went without the chat's PR monitor binding: read again once it is
     if (!windowIsReady()) void windowReady().then(() => refresh('ready'));
@@ -103,7 +106,7 @@ export function ThreadPullRequestBadge({
   const pr =
     result?.id === threadId && result.cwd === cwd && result.nativeId === nativeId
       ? result.pr
-      : lastGoodChat(readPullRequest.known(threadId, cwd, historyVersion(updatedAt, nativeId)) ?? null, undefined, false);
+      : lastGoodChat(readPullRequest.known(threadId, cwd, version) ?? null, undefined, false);
   if (!pr) return null;
   const { indicator, dot } = pullRequestPresentation(pr);
   const count = pr.entries && pr.entries.length > 1 ? pr.entries.length : 0;

@@ -307,12 +307,12 @@ test('one move to Codex reads its model list once, for the check and for the mod
   await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
   assert.equal(reads, 1);
   assert.equal(w.sessions.get('c').pendingSwitch.model, null);
-  // the phone's read after the pick is its own read of the chat's menus
+  // the read of the chat's menus that follows the pick uses the list the move just read
   await w.menus.options({ chatId: 'c' });
-  assert.equal(reads, 2);
+  assert.equal(reads, 1);
   // a move that waits already, picked again, reads nothing more for the move itself
   await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
-  assert.equal(reads, 2);
+  assert.equal(reads, 1);
 });
 
 test('a move to a basic harness reads no model list at all (its own model is kept)', async () => {
@@ -321,4 +321,58 @@ test('a move to a basic harness reads no model list at all (its own model is kep
   await w.menus.switchTo({ chatId: 'c', harness: 'acp:gemini' });
   assert.equal(reads, 0);
   assert.equal(w.sessions.get('c').pendingSwitch.model, '');
+});
+
+test('a pick changes what the list shows, so it is read again after the pick, not reused from before it (#6332)', async () => {
+  let reads = 0;
+  const w = world({ listed: () => reads++ });
+  await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  const before = reads;
+  await w.menus.choose({ chatId: 'c', model: 'mini', effort: null });
+  assert.ok(reads > before, 'read again after the pick');
+  assert.equal((await w.menus.options({ chatId: 'c' })).model, 'mini');
+  const after = reads;
+  await w.menus.permit({ chatId: 'c', value: 'full-access' });
+  await w.menus.options({ chatId: 'c' });
+  assert.ok(reads > after, 'read again after a permission');
+});
+
+test('a list read that failed is not kept, and one read long ago is read again (#6332)', async () => {
+  let reads = 0;
+  let broken = true;
+  const w = world({
+    listed: () => {
+      reads++;
+      if (broken) throw new Error('codex is away');
+    },
+  });
+  await assert.rejects(w.menus.switchTo({ chatId: 'c', harness: 'codex' }), /codex is away/);
+  broken = false;
+  await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  assert.equal(reads, 2);
+  const real = Date.now;
+  const later = real() + 10_000;
+  Date.now = () => later;
+  try {
+    await w.menus.options({ chatId: 'c' });
+  } finally {
+    Date.now = real;
+  }
+  assert.equal(reads, 3, 'the list is only reused for a moment');
+});
+
+test('claude and a basic harness keep their own model-list reads apart (#6332)', async () => {
+  const w = world();
+  await w.menus.switchTo({ chatId: 'c', harness: 'codex' });
+  const codex = await w.menus.options({ chatId: 'c' });
+  await w.menus.switchTo({ chatId: 'c', harness: 'claude' });
+  const claude = await w.menus.options({ chatId: 'c' });
+  assert.notDeepEqual(
+    codex.models.map((m: any) => m.id),
+    claude.models.map((m: any) => m.id),
+  );
+  // a new chat's menu for a harness shares the same read
+  const fresh = await w.menus.options({ harness: 'acp:gemini' });
+  assert.equal(fresh.harnessId, 'acp:gemini');
+  assert.equal((await w.menus.options({ harness: 'acp:gemini' })).harnessId, 'acp:gemini');
 });

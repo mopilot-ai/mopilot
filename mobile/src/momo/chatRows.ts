@@ -1,10 +1,11 @@
 // MoMo's one continuous chat as rows to draw: the transcript's messages, reminders as their own cards, and a dotted day line where the day changes.
 import { displayRows, keyedRows, type Row, type Thread, type Data } from '../presentation/thread';
-import { nudgeOf, type Nudge } from './stateContract';
+import { nudgeOf, routineOf, type Nudge, type Routine } from './stateContract';
 
 export type MomoRow =
   | { kind: 'message'; key: string; row: Row & { key: string } }
   | { kind: 'nudge'; key: string; nudge: Nudge }
+  | { kind: 'routine'; key: string; text: string; routine: Routine }
   | { kind: 'day'; key: string; label: string };
 
 /** "Today", "Yesterday", else the weekday and date, as Claude's Dispatch heads each day. */
@@ -30,8 +31,14 @@ export function momoRows(thread: Thread, now: number): MomoRow[] {
       if (label !== lastDay) out.push({ kind: 'day', key: `day:${row.key}`, label });
       lastDay = label;
     }
-    const nudge = raw ? nudgeOf(raw) : null;
-    out.push(nudge ? { kind: 'nudge', key: `nudge:${nudge.loopId}`, nudge } : { kind: 'message', key: row.key, row });
+    // raw is always one of keyedRows' own row objects (withKey, presentation/thread.ts), never falsy
+    const nudge = nudgeOf(raw);
+    const routine = !nudge ? routineOf(raw) : null;
+    if (nudge) out.push({ kind: 'nudge', key: `nudge:${nudge.loopId}`, nudge });
+    else if (routine)
+      // raw.text is already a string (presentation/thread.ts row() coerces it with String(item.text ?? '') before momoRows sees it)
+      out.push({ kind: 'routine', key: `routine:${row.key}`, text: raw.text, routine });
+    else out.push({ kind: 'message', key: row.key, row });
   });
   return out;
 }

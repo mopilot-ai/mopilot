@@ -5,6 +5,7 @@ import { loadAccounts, setAutoSwitch, type AccountList } from '../../remote/acco
 import { loadHarnessStates } from '../../remote/harnessStates';
 import { loadUsage, type UsageAccount } from '../../remote/usage';
 import { text } from './settingsAdapters';
+import { useComputersUsage } from './useComputersUsage';
 
 export type UsageData = {
   usage: UsageAccount[] | null;
@@ -78,5 +79,6 @@ export function useUsagePage(request: Owned, online: boolean) {
     },
     [pending, request],
   );
-  return { data, refresh, toggle, pending };
+  const computers = useComputersUsage(request, online, nonce);
+  return { data, computers, refresh, toggle, pending };
 }

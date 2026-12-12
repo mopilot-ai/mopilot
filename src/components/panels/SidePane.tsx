@@ -30,6 +30,8 @@ import { ThreadView } from '../thread/ThreadView';
 import { TasksTab } from '../tasks/TasksTab';
 import { chatOf } from '../../store/chats';
 import { closePaneTab, openChanges, setTerminalLayout } from '../../store/panes';
+import { fileTabGone, noteFileShown } from '../../store/fileTabMainCopy';
+import { ignoring } from '../../lib/ignored';
 import { frontTab, inView, paneLayer, viewChats } from '../../lib/agentTabs';
 import { usePaneSpring } from './usePaneSpring';
 import { startEdgeDrag } from '../../lib/edgeDrag';
@@ -261,7 +263,10 @@ export function SidePane({
                   endLine={t.endLine}
                   cwd={t.cwd ?? cwd}
                   revision={t.version}
-                  onGone={() => closePaneTab(t.id)}
+                  onShown={(text) => noteFileShown(t.id, text)}
+                  onGone={() => {
+                    fileTabGone(t.id).catch(ignoring("show a gone file tab's main copy"));
+                  }}
                 />
               )}
               {t.kind === 'plan' && t.threadId && visible && <PlanPanel threadId={t.threadId} plan={t.plan} />}

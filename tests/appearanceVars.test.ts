@@ -17,8 +17,8 @@ test('each mode without a theme derives every surface from the default palette',
     for (const name of ['--sidebar', '--frame', '--composer-bg', '--surface', '--bubble', '--menu-bg', '--accent-soft', '--diff-hunk'])
       assert.ok(v[name], `${dark ? 'dark' : 'light'} sets ${name}`);
   }
-  // MoPilot's sidebar rises above the dark chat surface and remains white in light mode.
-  assert.equal(appearanceVars(base as any, 14, true)['--sidebar'], 'rgb(40, 43, 50)');
+  // Claude Desktop's sidebar: #262626 in dark, white in light
+  assert.equal(appearanceVars(base as any, 14, true)['--sidebar'], 'rgb(38, 38, 38)');
   assert.equal(appearanceVars(base as any, 14, false)['--sidebar'], 'rgb(255, 255, 255)');
 });
 

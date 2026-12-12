@@ -9,13 +9,18 @@ const rowsPath = '../mobile/src/momo/chatRows';
 const contractPath = '../mobile/src/momo/stateContract';
 const { statusWord, needsLine } = await import(momoPath);
 const { dayLabel, momoRows } = await import(rowsPath);
-const { parseState, parsePaused, nudgeOf } = await import(contractPath);
+const { parseState, parsePaused, nudgeOf, routineOf } = await import(contractPath);
 
 const NEW = ['momo.state.get', 'momo.prefs.get', 'momo.prefs.set', 'momo.loops.act'];
 const NUDGE = {
   role: 'note',
   text: 'Remember the car registration',
   nudge: { loopId: 'L1', title: 'Car registration', quote: 'Renew it before Friday', why: 'Due in 3 days' },
+};
+const ROUTINE = {
+  role: 'note',
+  text: 'Matched 41 of 42 invoices.',
+  routine: { name: 'Morning reconcile', completed: true },
 };
 const base = (extra: Record<string, any> = {}, methods: string[] = NEW) => ({
   'machine.hello': () => ({ v: 1, capabilities: { momo: true, methods } }),
@@ -72,6 +77,13 @@ test('the state, settings and reminder shapes are checked before a screen reads 
   assert.equal(nudgeOf({ nudge: { loopId: 'L3' } }), null);
   assert.equal(nudgeOf({ role: 'assistant' }), null);
   assert.equal(nudgeOf(null), null);
+  assert.deepEqual(routineOf(ROUTINE), { name: 'Morning reconcile', completed: true });
+  assert.deepEqual(routineOf({ routine: { name: 'Evening digest', completed: false } }), { name: 'Evening digest', completed: false });
+  assert.deepEqual(routineOf({ routine: { name: 'No outcome said' } }), { name: 'No outcome said', completed: true });
+  assert.equal(routineOf({ routine: { completed: true } }), null, 'no usable name');
+  assert.equal(routineOf({ routine: { name: '' } }), null, 'an empty name');
+  assert.equal(routineOf({ role: 'assistant' }), null);
+  assert.equal(routineOf(null), null);
 });
 
 test('a dotted day line heads each day the saved rows carry, and reminders become their own rows', () => {
@@ -101,6 +113,13 @@ test('a dotted day line heads each day the saved rows carry, and reminders becom
     rows.map((r: any) => (r.kind === 'day' ? `day:${r.label}` : r.kind === 'nudge' ? `nudge:${r.nudge.loopId}` : r.row.text)),
     ['day:Yesterday', 'Old', 'day:Today', 'nudge:L1', 'Thanks', 'No date'],
   );
+  const routineRows = momoRows({ ...thread, history: [...thread.history, { ...ROUTINE, at: now }] } as any, now);
+  const routineRow = routineRows.at(-1) as any;
+  assert.deepEqual([routineRow.kind, routineRow.text, routineRow.routine], ['routine', ROUTINE.text, ROUTINE.routine]);
+  // no text (never from a real routine note, but momoRows falls back rather than drawing `undefined`)
+  const { text: _t, ...textless } = ROUTINE;
+  const textlessRow = momoRows({ ...thread, history: [...thread.history, { ...textless, at: now }] } as any, now).at(-1) as any;
+  assert.equal(textlessRow.text, '');
 });
 
 test('a reminder shows what to remember and why, and Snooze, Dismiss and Done answer its loop, then the chat is read again', async () => {
@@ -127,6 +146,23 @@ test('a reminder shows what to remember and why, and Snooze, Dismiss and Done an
     assert.doesNotMatch(view.text(), /needs you/);
     await view.unmount();
   }
+});
+
+test("a routine's result shows its name, whether it finished, and the paragraph; one that finished offers no action", async () => {
+  const m = momoRuntime(
+    base({
+      'momo.chat.follow': () => ({
+        ...snapshotOf([], [ROUTINE, { role: 'note', text: 'Could not reach the bank.', routine: { name: 'Bills', completed: false } }]),
+        itemsShape: 'rows',
+      }),
+    }),
+  );
+  const view = await mountMomo(m);
+  assert.match(view.text(), /“Morning reconcile”/);
+  assert.match(view.text(), /Matched 41 of 42 invoices\./);
+  assert.match(view.text(), /“Bills” didn’t finish/);
+  assert.match(view.text(), /Could not reach the bank\./);
+  await view.unmount();
 });
 
 test('a refused reminder answer is shown, the Mac away disables the reminder, and the pill scrolls to what waits', async () => {
@@ -262,6 +298,19 @@ test('a working turn without a progress line still says Working…', async () =>
     ),
   );
   assert.match(host.textContent!, /Working…/);
+  await act(async () => root.unmount());
+});
+
+test("a routine's card with no text draws only its header, with no message beneath it", async () => {
+  const chatPath = '../mobile/src/screens/MomoChat';
+  const { RoutineCard } = await import(chatPath);
+  const { createElement, createRoot } = await import('./support/phone/component-kit');
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(createElement(RoutineCard, { text: '', routine: { name: 'Morning reconcile', completed: true }, id: 'r1' })),
+  );
+  assert.equal(host.textContent, '“Morning reconcile” finished');
   await act(async () => root.unmount());
 });
 

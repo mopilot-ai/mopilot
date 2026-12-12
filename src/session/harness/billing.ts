@@ -23,6 +23,7 @@ import { loginUsage } from '../../harness/claudeUsage';
 import { getMoPilot, useMoPilot } from '../../lib/mopilot';
 import { billingOptions, type BillingMode } from '../../lib/billingModes';
 import { getClaudeKey, publishClaudeKey, subscribeClaudeKey } from '../../harness/claudeKeyState';
+import { createLimitOfferStore, offerExpiry } from '../../harness/limitOfferStore';
 import { limitChoice, mostLeft, onUnavailable, payPerUseText, sameLane, type LaneInstance } from '../../../shared/switch.mjs';
 
 export type { BillingMode };
@@ -77,6 +78,15 @@ export async function payWithMoPilotCredits(h: HarnessId) {
   }
 }
 
+/** Back to the signed-in Claude subscription from credits, a key or a model config; says why when it can't. */
+export async function payWithClaudeSubscription() {
+  try {
+    await applyClaudeKey(() => native.claude.setAuthMode('subscription'));
+  } catch (e) {
+    toast(errorText(e), 'error');
+  }
+}
+
 export function useBilling(h: HarnessId): Billing | null {
   const accounts = useStore((s) => s.accounts);
   const ck = useClaudeKey();
@@ -109,8 +119,8 @@ export function useBilling(h: HarnessId): Billing | null {
 /* ------------------------------------------------------------------ */
 // When a subscription runs out and no other subscription of the same provider can take over, offer
 // (never perform) a move to pay-per-use or to MoPilot credits (shared/switch.mjs). Checked whenever
-// the store changes; each exhausted window is offered once.
-const offered = new Set<string>();
+// the store changes; each exhausted window is offered once (persisted across reloads and windows).
+const offered = createLimitOfferStore();
 
 /** The windows that ran out and haven't started over yet. */
 const exhausted = (usage: { windows: UsageWindow[] } | null | undefined) => usage?.windows.filter(windowLimited) ?? [];
@@ -195,7 +205,7 @@ function checkLimit(h: HarnessId) {
   const autoSwitch = (h === 'codex' ? s.accounts.autoSwitch : s.claudeAccounts.autoSwitch) !== false;
   if (limitChoice(autoSwitch, s.prefs.limitAsk?.[h]) === 'stop') return;
   // a login not read yet reads signed out, and the one that would take over is missed: ask once every login has been read
-  if (h === 'claude' && s.claudeAccounts.accounts.some(loginUnread)) return;
+  if (h === 'claude' && (!s.claudeAccounts.accounts.length || s.claudeAccounts.accounts.some(loginUnread))) return;
   const chatId = focusedChat(s);
   const inPlay = noticeFamily(chatId, composerFamily(chatId, s), s) === h;
   const pinned = pinnedInUse(h, s);
@@ -250,9 +260,10 @@ function offerPaidAccess(
     candidates: autoSwitch ? candidates : candidates.filter((c) => !sameLane(from, c)),
   });
   if (d.action !== 'confirm' && d.action !== 'offer') return;
-  const id = identityKey(h, accountId, ...full.map((w) => identityKey(w.label, String(w.resetsAt ?? w.resetsText ?? ''))));
+  const windowKeys = full.map((w) => identityKey(w.label, String(w.resetsAt ?? w.resetsText ?? ''))).sort();
+  const id = identityKey(h, accountId, ...windowKeys);
   if (offered.has(id)) return;
-  offered.add(id);
+  offered.mark(id, offerExpiry(full, Date.now()));
   const credits = d.to.billing === 'credits';
   const mode: BillingMode = credits ? 'mopilot' : 'apiKey';
   const who = name

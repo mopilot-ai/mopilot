@@ -3,6 +3,7 @@ const { withProvider } = require('../identity/contract/codexProvider.cjs');
 const { withRelay } = require('../identity/contract/threadRelay.cjs');
 const { assertInputCurrent, hasSendGuard } = require('../session/contract/inputGuard.cjs');
 const { withTrust } = require('./codexTrust.cjs');
+const { codexThreadEnv } = require('../platform/worktreeAgentEnv.cjs');
 
 const THREAD_OPENS = new Set(['thread/start', 'thread/resume', 'thread/fork']);
 
@@ -34,6 +35,8 @@ function outgoingRequest(adapter, request, helper, refuse, fork) {
         adapter.keptProviders(),
       ),
     };
+    // a resume or fork names no folder: it is the thread's, as the app-server last told us
+    msg = { ...msg, params: codexThreadEnv(msg.params, params?.cwd ?? adapter.cwdOf?.(params?.threadId)) };
   }
   if (method === 'thread/start') msg = { ...msg, params: withTrust(msg.params, adapter.userTrust) };
   const outgoing = adapter.tools ? adapter.tools.outgoing(msg, { helper }) : msg;

@@ -2,6 +2,7 @@
   "id": "copilot",
   "label": "Copilot",
   "vendor": "GitHub",
+  "billedBy": "GitHub",
   "bins": [
     "copilot"
   ],

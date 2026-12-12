@@ -8,14 +8,19 @@ import { MessageImages } from './view/MessageImages';
 import { ClaudeActivity } from './ClaudeActivity';
 import { ActivityTime } from './ActivityTime';
 import { Shimmer, useNow } from './items/presentation';
+import { lastLines, useRunningSetup } from '../../store/worktreeScripts';
 
 export interface StartingChatProps {
   text: string;
   attachments: Attachment[];
   ux: ActivityUx;
+  /** the folder the chat was asked to start in: a worktree's setup script running for it shows here */
+  cwd?: string;
 }
 
-export function StartingChat({ text, attachments, ux }: StartingChatProps) {
+export function StartingChat({ text, attachments, ux, cwd }: StartingChatProps) {
+  const setup = useRunningSetup(cwd);
+  const label = setup ? 'Running setup script…' : 'Starting chat';
   const now = useNow(true);
   const started = useRef(now);
   const elapsed = Math.max(0, now - started.current);
@@ -43,13 +48,14 @@ export function StartingChat({ text, attachments, ux }: StartingChatProps) {
           )}
         </div>
         {ux === 'dots' ? (
-          <ClaudeActivity label="Starting chat" activity="think" elapsedMs={elapsed} />
+          <ClaudeActivity label={label} activity="think" elapsedMs={elapsed} />
         ) : (
           <div className="step-row active" role="status">
-            <Shimmer>Starting chat</Shimmer>
+            <Shimmer>{label}</Shimmer>
             <ActivityTime elapsedMs={elapsed} />
           </div>
         )}
+        {setup?.output && <pre className="setup-output">{lastLines(setup.output, 4)}</pre>}
       </div>
     </div>
   );

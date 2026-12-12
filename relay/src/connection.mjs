@@ -22,6 +22,12 @@ export class Conn {
     this.socket = socket;
     this.identity = identity;
     this.missed = 0;
+    /** when the socket was taken (hub clock) and why the relay ended it, if it did: ping_miss, token_expired, replaced, ...; unset means the client closed it */
+    this.openedAt = 0;
+    /** @type {string | null} */
+    this.why = null;
+    /** the close line is written once, though the tick and the socket's own event both handle the close */
+    this.logged = false;
     this.draining = false;
     this.dirty = false;
     /** whether a delivery asked for while one was running wants the plain mailbox read in full */
@@ -114,4 +120,20 @@ export function sendText(conn, text, limits, onSlow) {
       finish(false);
     }
   });
+}
+
+/** Ends a connection from the relay's side with a close code and a reason; the reason is kept as why the relay ended it (logged when the close lands). */
+export function endSocket(/** @type {Conn} */ conn, /** @type {number} */ code, /** @type {string} */ reason) {
+  conn.closed = true;
+  conn.why ??= reason;
+  // a paused socket reads nothing, not even the other side's answer to this close
+  if (conn.paused) {
+    conn.paused = false;
+    conn.socket.resume?.();
+  }
+  try {
+    conn.socket.close(code, reason);
+  } catch {
+    conn.socket.terminate();
+  }
 }

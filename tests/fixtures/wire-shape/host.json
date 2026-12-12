@@ -43,10 +43,12 @@
     "nativeRead",
     "orgCredentials",
     "origin",
+    "planUsage",
     "policy",
     "relay",
     "schedules",
     "selfUpdate",
+    "selfUpdateIf",
     "sideChats",
     "spend",
     "stream2",
@@ -55,7 +57,7 @@
   ],
   "lists": {
     "CAPABILITY_KEYS": ["bu","cu","desktop","iab","shell"],
-    "FOLDER_PAIRED_ONLY": ["chat.goal","chat.login","chat.rename","chat.setConfigOption","chat.setMode","chat.switch","host.auditRead","host.chats","host.chats.watch","host.clientAdd","host.clientRemove","host.clientRename","host.clients","host.codePair.answer","host.codePair.approvalText","host.codePair.cancel","host.codePair.connections","host.codePair.enrol","host.codePair.offer","host.codePair.resetApproval","host.codePair.status","host.commands","host.gitBranches","host.gitCommit","host.gitDiscard","host.gitSwitch","host.gitTurnDiff","host.homeLinkRepair","host.native.read","host.relayEnroll","host.relayForget","host.relayStatus","host.updateBegin","host.updateChunk","host.updateCommit","host.updateInfo"]
+    "FOLDER_PAIRED_ONLY": ["chat.goal","chat.login","chat.rename","chat.setConfigOption","chat.setMode","chat.switch","host.auditRead","host.chats","host.chats.watch","host.clientAdd","host.clientRemove","host.clientRename","host.clients","host.codePair.answer","host.codePair.approvalText","host.codePair.cancel","host.codePair.connections","host.codePair.enrol","host.codePair.offer","host.codePair.resetApproval","host.codePair.status","host.commands","host.gitBranches","host.gitCommit","host.gitDiscard","host.gitSwitch","host.gitTurnDiff","host.homeLinkRepair","host.native.read","host.relayEnroll","host.relayForget","host.relayStatus","host.updateBegin","host.updateChunk","host.updateCommit","host.updateInfo","host.usage"]
   },
   "limits": {
     "host/approvals:DEFAULT_PAUSE_MINUTES": 30,
@@ -101,6 +103,7 @@
     "host/schema:MAX_MOVED": 256,
     "host/schema:MAX_PATH": 4096,
     "host/schema:MAX_URL": 2048,
+    "host/selfUpdate:MAX_EXPECTED": 128,
     "host/selfUpdate:MAX_SIGNATURE": 256,
     "host/selfUpdate:MAX_UPDATE_BYTES": 268435456,
     "host/selfUpdate:MAX_UPDATE_MANIFEST": 65536,
@@ -135,7 +138,8 @@
     "remote/schema:MAX_RECENT": 200,
     "remote/schema:MAX_RECENT_OFFSET": 10000,
     "remote/schema:MAX_TEXT": 100000,
-    "remote/schema:MAX_THUMB_SIDE": 1024
+    "remote/schema:MAX_THUMB_SIDE": 1024,
+    "remote/taskSchema:MAX_TASK_ID": 200
   },
   "methods": {
     "browser.abort": {"reads":["chatId","epoch"],"requires":["browser","epoch"]},
@@ -256,9 +260,10 @@
     "host.status": {"reads":["signIn"]},
     "host.toolResult": {"reads":["callId","chatId","content","content[].data","content[].mimeType","content[].text","content[].type","endsTurn","epoch","error","error.code","error.message","ok"],"requires":["tools"]},
     "host.toolsSync": {"reads":["tools","tools[].description","tools[].inputSchema","tools[].name","tools[].policy"],"requires":["tools"]},
-    "host.updateBegin": {"reads":["*","manifest","release","releaseSignature","size"],"requires":["selfUpdate"]},
+    "host.updateBegin": {"reads":["*","expect","expect.appVersion","expect.build","expect.seq","manifest","release","releaseSignature","size"],"requires":["selfUpdate"]},
     "host.updateChunk": {"reads":["data","offset","uploadId"],"requires":["selfUpdate"]},
     "host.updateCommit": {"reads":["uploadId"],"requires":["selfUpdate"]},
-    "host.updateInfo": {"reads":[],"requires":["selfUpdate"]}
+    "host.updateInfo": {"reads":[],"requires":["selfUpdate"]},
+    "host.usage": {"reads":["refresh"],"requires":["planUsage"]}
   }
 }

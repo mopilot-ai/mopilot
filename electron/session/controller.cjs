@@ -31,6 +31,7 @@ const { activeCompaction, retireCompaction, guardCompaction, suspendCompactionSt
 const { ControllerApprovals } = require('./controllerApprovals.cjs');
 const { folderMutation } = require('./folderMutation.cjs');
 const { settleSwitch, beforeStart } = require('./controllerSwitch.cjs');
+const { turnPlanFor } = require('./planTurn.cjs');
 const {
   LABEL,
   crashText,
@@ -314,7 +315,7 @@ class ChatController extends ControllerApprovals {
     if (off) {
       // refused before anything runs: the chat shows why, and the message waits in the queue like after a crash
       clock.clearTimeout(r.grace);
-      Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
+      Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null, turnPlan: false });
       this.state.patch(chatId, {
         turn: 'crashed',
         activeTurn: null,
@@ -335,6 +336,7 @@ class ChatController extends ControllerApprovals {
     const stops = r.stops ?? 0;
     clock.clearTimeout(r.grace);
     Object.assign(r, { token, inputToken: token, startAttempt, outstanding: 0, interrupted: false, grace: null, stopsAtStart: stops });
+    r.turnPlan = turnPlanFor(this.state.get(chatId), item, this.kindOf?.(chatId), this.acpPlan);
     this.state.step(chatId, 'start', { turnId: token, human: !!item.opts.human });
     // a Stop from here until the harness has the prompt means it is not sent
     const release = this.stopGuard(chatId, item);
@@ -485,7 +487,7 @@ class ChatController extends ControllerApprovals {
       completed: finished && outcome === 'completed',
       ...(reported ? { reported } : {}),
     };
-    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
+    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null, turnPlan: false });
     const approvals = this.state.get(chatId).approvals.filter((a) => {
       const owner = r.approvalOwners.get(a.id);
       if (owner && !this.isCurrentSource(chatId, owner)) return true;
@@ -550,7 +552,7 @@ class ChatController extends ControllerApprovals {
       : [];
     if (!needsCrashCleanup({ ...s, approvals: s.approvals.filter((a) => !approvals.includes(a)) })) return false;
     clock.clearTimeout(r.grace);
-    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null });
+    Object.assign(r, { token: null, inputToken: null, outstanding: 0, interrupted: false, grace: null, lastText: null, turnPlan: false });
     this.setApprovals(chatId, approvals, ['crash', { reason }]);
     try {
       this.onCrash(chatId);

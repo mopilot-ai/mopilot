@@ -67,11 +67,12 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { createFakeClaudeTools } from './fake-claude-tools.mjs';
+import { fakeRewindFiles } from './fake-claude-rewind.mjs';
 import { fakeMomoReply, fakeControlText, fakeTextOf as textOf, withoutMomoContext } from './fake-control-text.mjs';
 import { fakeClaudeUsage } from './fake-claude-usage.mjs';
 import { holdWhileMarked, marked } from './fake-claude-marks.mjs';
 import { claudeHookResponses, claudeUsage, extraClaudeModels, heldNext, released, streamClaudeThoughts } from './fake-turn-details.mjs';
-import { cloudEnvOf, holdStart, scriptedToolTurns } from './fake-turn-details.mjs';
+import { holdStart, startEnvOf, scriptedToolTurns } from './fake-turn-details.mjs';
 import { diskSkills, skillCommand } from './fake-claude-skills.mjs';
 import { drainQueue } from './fake-claude-fold.mjs';
 import { refusedTurn } from './fake-claude-limits.mjs';
@@ -198,7 +199,7 @@ log({
   cwd: process.cwd(),
   configDir: CONFIG_DIR,
   billing: { key: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), baseUrl: process.env.ANTHROPIC_BASE_URL ?? null },
-  cloudEnv: cloudEnvOf(),
+  ...startEnvOf(),
 });
 
 const MODELS = [
@@ -947,10 +948,7 @@ const control = {
   },
   rename_session: (r) => renameSession({ transcript, sessionId, persist }, r),
   mcp_status: () => ({ mcpServers: mcpNames().map((name) => ({ name, status: 'connected', scope: 'user' })) }),
-  rewind_files: (r) => {
-    log({ kind: 'rewind', uuid: r.user_message_id, dryRun: !!r.dry_run });
-    return { canRewind: true, filesChanged: [path.join(process.cwd(), 'notes.txt')], insertions: 1, deletions: 0 };
-  },
+  rewind_files: (r) => fakeRewindFiles(r, log),
   stop_task: (r) => {
     endTask(r.task_id, 'stopped');
     return {};

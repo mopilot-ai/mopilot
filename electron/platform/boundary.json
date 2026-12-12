@@ -74,6 +74,7 @@
     "exitGate.cjs",
     "windowRecovery.cjs",
     "git.cjs",
+    "worktreeAgentEnv.cjs",
     "gitRun.cjs",
     "memoryPressure.cjs",
     "pathInside.cjs",

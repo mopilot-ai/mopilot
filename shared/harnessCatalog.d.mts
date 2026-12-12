@@ -5,6 +5,8 @@ export interface NativeAcpDescriptor {
   id: string;
   label: string;
   vendor: string;
+  /** the brand that bills its sign-in when that is not the agent itself (Antigravity: Google); Accounts & billing groups by it, else by its label */
+  billedBy?: string;
   bins: string[];
   docsUrl: string;
   install: HarnessInstallInfo;

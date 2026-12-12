@@ -1,6 +1,7 @@
 // Normalize phone snapshots and live item events into a single displayable thread.
 import type { Sent } from './sentMessages';
 import { unread } from '../../../electron/chrome-extension/src/panelPreview.mjs';
+import { usageLimitFailure } from '../../../shared/failureReason.mjs';
 import { callIdOf, liveStep, savedExtras, type StepExtras } from './stepRows';
 import { stepFacts, type Kind } from './toolRuns';
 export type Data = Record<string, unknown>;
@@ -32,6 +33,8 @@ type SnapshotInput = {
   historyEpoch?: unknown;
   liveUnavailable?: boolean;
   feedSeq?: number;
+  /** The usage limit the chat stopped on, as the Mac's snapshot names it. */
+  limit?: { resetsAt?: unknown };
 };
 export type Thread = {
   rev: number;
@@ -46,11 +49,17 @@ export type Thread = {
   liveUnavailable: boolean;
   /** The Mac's name for what the history started as; absent from a Mac that sends none. */
   epoch?: string;
+  /** When the usage limit the chat stopped on resets (ms), as the Mac's snapshot says; absent when it names none. */
+  limitResetsAt?: number;
 };
 /** A row of the transcript; a step also says what kind of step it was, how long it took and how far it got, where that is known. */
 export type Row = {
   role: string;
   text: string;
+  /** A provider-classified usage limit, not an arbitrary HTTP number or something said by a model. */
+  usageLimit?: true;
+  /** When that limit resets (ms), on the limit note that ends the chat, where the Mac named a time. */
+  resetsAt?: number;
   optimistic?: boolean;
   pictures?: string[];
   clientId?: string;
@@ -84,6 +93,7 @@ export function snapshot(value: unknown): Thread {
     liveUnavailable: input.liveUnavailable === true,
     feedSeq: typeof input.feedSeq === 'number' ? input.feedSeq : -1,
     ...(typeof input.historyEpoch === 'string' && input.historyEpoch ? { epoch: input.historyEpoch } : {}),
+    ...(typeof input.limit?.resetsAt === 'number' ? { limitResetsAt: input.limit.resetsAt } : {}),
   };
 }
 export function update(thread: Thread, input: Data): Thread {
@@ -174,6 +184,10 @@ export function row(item: Data, shape: string): Row {
         ...(typeof item.clientId === 'string' ? { clientId: item.clientId } : {}),
         ...picturesOf(Number(item.images) || 0, item.id),
       };
+    // item.limit is only ever true for a kind:'limit' statusNote (electron/capabilities/browser/chromePanelLive.cjs): a
+    // routine's own note (#6243), whose text can read like a quota message, never sets it and so never reaches usageLimitFailure
+    if (out.role === 'note' && (item.usageLimit === true || (item.limit === true && usageLimitFailure(undefined, out.text))))
+      return { ...out, usageLimit: true };
     return out.role === 'step' ? { ...out, ...stepFacts(item, out.text, false), ...savedExtras(item) } : out;
   }
   const type = item.type;
@@ -190,6 +204,11 @@ export function row(item: Data, shape: string): Row {
     };
   }
   if (type === 'agentMessage') return { role: 'assistant', text: String(item.text ?? '') };
+  // gated on kind === 'limit' alone: a routine's own statusNote (kind: 'routine', #6243) never reaches usageLimitFailure here either
+  if (type === 'statusNote' && item.kind === 'limit') {
+    const text = String(item.text ?? '');
+    return { role: 'note', text, ...(usageLimitFailure(undefined, text) && { usageLimit: true }) };
+  }
   const text =
     typeof item.text === 'string'
       ? item.text
@@ -242,7 +261,7 @@ function mergedRows(thread: Thread): (Row & Data)[] {
       ...r,
       text,
       ...(typeof item.rowId === 'string' ? { id: item.rowId } : r.role === 'assistant' ? { id: String(item.id) } : {}),
-      role: r.role === 'assistant' ? 'preview' : r.role === 'user' ? 'liveUser' : 'live',
+      role: r.role === 'assistant' ? 'preview' : r.role === 'user' ? 'liveUser' : r.role === 'note' ? 'note' : 'live',
     };
     // A saved snapshot need not be a prefix (a ring can be clipped). Use the next known live identity as an anchor.
     const following = new Set(
@@ -258,7 +277,18 @@ function mergedRows(thread: Thread): (Row & Data)[] {
 }
 
 export function displayRows(thread: Thread): Row[] {
-  return mergedRows(thread);
+  const rows = mergedRows(thread);
+  const last = rows.at(-1);
+  // the Mac's reset time belongs to the limit note a chat ends on, not to an older one
+  return thread.limitResetsAt && last?.usageLimit ? [...rows.slice(0, -1), withReset(last, thread.limitResetsAt)] : rows;
+}
+
+/** The limit note with its reset time, made once per row and time: like every saved row it is the same object on the next commit. */
+const resetRows = new WeakMap<Row, Row>();
+function withReset(value: Row, resetsAt: number): Row {
+  let made = resetRows.get(value);
+  if (made?.resetsAt !== resetsAt) resetRows.set(value, (made = { ...value, resetsAt }));
+  return made;
 }
 
 export function progress(status: unknown): string {
@@ -273,12 +303,23 @@ export function keyedRows(rows: Row[]): (Row & { key: string })[] {
   return rows.map((value) => {
     if (value.id) return withKey(value, JSON.stringify(['item', value.id]));
     if (value.role === 'preview') return withKey(value, JSON.stringify(['preview']));
-    const role = value.role === 'liveUser' ? 'user' : value.role === 'live' ? 'step' : value.role;
-    const base = JSON.stringify([role, value.text]);
-    const count = counts.get(base) ?? 0;
-    counts.set(base, count + 1);
-    return withKey(value, JSON.stringify([base, count]));
+    return withKey(value, keyOf(value, counts));
   });
+}
+
+/** What a row without an identity is keyed on: its role and text, serialised once per row object (a saved row is the same object on every commit, so a streamed delta does not serialise the text of the whole chat again), and the key of each occurrence of it. */
+const keyBases = new WeakMap<Row, { base: string; keys: Map<number, string> }>();
+function keyOf(value: Row, counts: Map<string, number>): string {
+  let made = keyBases.get(value);
+  if (made === undefined) {
+    const role = value.role === 'liveUser' ? 'user' : value.role === 'live' ? 'step' : value.role;
+    keyBases.set(value, (made = { base: JSON.stringify([role, value.text]), keys: new Map() }));
+  }
+  const count = counts.get(made.base) ?? 0;
+  counts.set(made.base, count + 1);
+  let key = made.keys.get(count);
+  if (key === undefined) made.keys.set(count, (key = JSON.stringify([made.base, count])));
+  return key;
 }
 
 /** A row with its key, made once per row and key: the same row at the same place gives the same object, so what shows it can skip a commit that did not change it. */

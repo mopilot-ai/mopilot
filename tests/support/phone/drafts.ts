@@ -18,6 +18,7 @@ export function fakeDraft(
     get: () => held,
     set,
     typed: set,
+    fieldSettled: () => {},
     clear(expected) {
       on.clear?.(expected);
       if (held === expected) {

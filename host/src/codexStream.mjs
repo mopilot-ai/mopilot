@@ -1,6 +1,7 @@
 // What a Codex turn says on the Host's stream (the items as ACP updates: ./codexItems.mjs): the app-server's notifications and approval requests read as the minimal turn events the protocol turns into frames (host/src/sessions.mjs), and the answer a card's option sends back.
 
 import { turnErrorCode } from '../../shared/host/turnErrorCode.mjs';
+import { usageLimitFailure } from '../../shared/failureReason.mjs';
 import { LINK_OPTIONS, askOf } from './codexAsk.mjs';
 import { createItemMapper } from './codexItems.mjs';
 
@@ -157,6 +158,7 @@ export function createCodexStream({ chatOf, emit }) {
       kind: 'turnEnd',
       turnId,
       stopReason,
+      ...(stopReason === 'error' && usageLimitFailure(info, message) ? { quotaExhausted: true } : {}),
       ...(message === undefined ? {} : { error: { message, ...(code ? { code } : {}) } }),
       ...(usage ? { usage } : {}),
     });

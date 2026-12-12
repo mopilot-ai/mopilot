@@ -56,6 +56,7 @@ const statusReads: string[] = [];
 // every PR each chat's history names, by chat (rejecting for a chat set to an Error)
 const listed: Record<string, any> = {};
 const listedReads: string[] = [];
+const listedVersions: unknown[] = [];
 mock.module('../../src/session/pullRequestReader.ts', {
   namedExports: {
     readPullRequest: Object.assign(async () => null, {
@@ -65,8 +66,9 @@ mock.module('../../src/session/pullRequestReader.ts', {
         return prs[url];
       },
       known: () => undefined,
-      listed: async (id: string) => {
+      listed: async (id: string, version?: unknown) => {
         listedReads.push(id);
+        listedVersions.push(version);
         if (kit.listedGate) await kit.listedGate;
         if (listed[id] instanceof Error) throw listed[id];
         return listed[id] ?? [];
@@ -131,10 +133,10 @@ const reset = () => {
   // the window's last answers: each test starts in a fresh window
   lastAnswers.clear();
   lastListed.clear();
-  store.setState({ threads: {} });
+  store.setState({ threads: {}, runtime: {} });
   kit.listedGate = null;
   for (const o of [rows, prs, monitors, listed]) for (const k of Object.keys(o)) delete o[k];
-  for (const a of [sent, chatsOpened, links, configured, failures, snapshots, statusReads, listedReads]) a.length = 0;
+  for (const a of [sent, chatsOpened, links, configured, failures, snapshots, statusReads, listedReads, listedVersions]) a.length = 0;
   kit.sendAnswer = true;
   kit.snapshot = async (id: string) => (snapshots.push(id), monitors[id] ?? null);
   kit.configure = async (...a: unknown[]) => (configured.push(a), {});
@@ -155,6 +157,7 @@ export {
   configured,
   listed,
   listedReads,
+  listedVersions,
   ComposerPills,
   Inbox,
   PrCount,

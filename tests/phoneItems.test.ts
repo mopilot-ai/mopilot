@@ -384,3 +384,19 @@ test('MoMo: messages, reminders and day lines become items in the same union, an
   assert.deepEqual(itemOfMomoRow({ kind: 'mystery', key: 'k' } as any), { kind: 'unknown', id: 'k', text: '' });
   assert.deepEqual(itemOfMomoRow({ kind: 'mystery' } as any), { kind: 'unknown', id: 'unknown', text: '' });
 });
+
+test('MoMo: a routine result becomes a routine item, with its name, whether it finished and its paragraph', () => {
+  const row = {
+    kind: 'routine' as const,
+    key: 'routine:r1',
+    text: 'Matched 41 of 42.',
+    routine: { name: 'Morning reconcile', completed: true },
+  };
+  assert.deepEqual(itemOfMomoRow(row), {
+    kind: 'routine',
+    id: 'routine:r1',
+    name: 'Morning reconcile',
+    completed: true,
+    text: 'Matched 41 of 42.',
+  });
+});

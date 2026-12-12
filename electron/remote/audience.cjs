@@ -1,4 +1,4 @@
-// Which kind of client a remote method is for: the Chrome side panel's alone, or a phone's alone; every other method is both's (remote/service.cjs permitted). It also passes the service pushMethods.cjs's offer gate.
+// Which kind of client a remote method is for, and the offer gates of optional phone features (remote/service.cjs).
 const { HOST_METHODS } = require('./phoneMachines.cjs');
 const { PUSH_METHODS, pushOffered } = require('./pushMethods.cjs');
 
@@ -13,6 +13,7 @@ const PHONE_ONLY = new Set([
   'diff.read',
   'file.read',
   'folders.list',
+  'usage.glance',
   'mentions.list',
   'mentions.start',
   ...PUSH_METHODS,
@@ -25,4 +26,17 @@ const PHONE_ONLY = new Set([
   'chats.archive',
 ]);
 
-module.exports = { PANEL_ONLY, PHONE_ONLY, pushOffered };
+/** @param {any} svc @param {string} method */
+function methodOffered(svc, method) {
+  if (method.startsWith('momo.') && svc.momoAllowed() !== true) return false;
+  if (method === 'folders.list' && !svc.folders.on()) return false;
+  // the usage ring's reads: this Mac's current chat and the other computers' plans (#6224, #6151)
+  if ((method === 'usage.glance' || method === 'machines.usage') && svc.ops.usageGlanceOn?.() !== true) return false;
+  return (
+    (svc.homeOffered() || !method.startsWith('momo.home.')) &&
+    (svc.bots() !== null || !method.startsWith('bots.')) &&
+    pushOffered(svc, method)
+  );
+}
+
+module.exports = { PANEL_ONLY, PHONE_ONLY, methodOffered };

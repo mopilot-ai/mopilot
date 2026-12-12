@@ -86,6 +86,7 @@ describe('model-facing framing', () => {
       'mobile/src/components/MessageBubble.tsx': 'authoredCardOf', // ordinary chats, v1
       'mobile/src/components/SentBubble.tsx': 'MessageBubble', // the person's own send, through the same bubble
       'mobile/src/components/RiseGhost.tsx': 'MessageBubble', // the rising copy of the person's own send
+      'mobile/src/presentation/findMatches.ts': 'authoredCardOf', // find's snippet: never a note MoPilot wrote
     };
     const OWN = [
       'mobile/src/ui/items/fromRows.ts', // the v2 mapper: puts authoredCardOf's card on the item
@@ -94,6 +95,8 @@ describe('model-facing framing', () => {
       'mobile/src/presentation/toolRuns.ts',
       'mobile/src/presentation/workingLine.ts',
       'mobile/src/components/TranscriptBlocks.tsx', // draws through MessageBubble / SentBubble
+      'mobile/src/components/RecycledTranscript.tsx', // the recycled list: types the blocks for recycling and draws them through TranscriptBlocks' renderer
+      'mobile/src/presentation/blockIndex.ts', // index jumps: reads the rows' words to find a quote's source, draws nothing
     ];
     const branching = files.filter((f) => f.startsWith('mobile/src/') && /liveUser|role === 'user'|role="user"/.test(code(f)));
     assert.deepEqual(

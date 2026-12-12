@@ -10,6 +10,7 @@ const historyIndicator = require('../computerHistory/indicator.cjs');
 const historyTray = require('../computerHistory/tray.cjs');
 const { appComputerHistory } = require('../computerHistory/service.cjs');
 const { createProfileAction } = require('../perf/cpuProfileAction.cjs');
+const { createMenuStatus } = require('./menuStatus.cjs');
 const { englishText } = require('./language.cjs');
 
 /**
@@ -278,6 +279,17 @@ function createMenus({
     if (tray) syncTray();
   }
 
+  // the item's Needs you, Running and plan usage rows, behind app.menuStatus
+  const menuStatus = createMenuStatus({
+    live,
+    redraw: () => syncTray(),
+    command: commandMainWindow,
+    openApp: () => void showMainWindow(),
+    t,
+  });
+  // the plan readers and the switch tell it of their news (app/basicUsage.cjs, app/flags.cjs)
+  /** @type {any} */ (live).menuStatus = menuStatus;
+
   /* Menu bar (tray) icon: keeps the app reachable when the window is closed. While an agent controls
      the Mac, or Computer History is on, it is there whatever the setting, with "Stop controlling your Mac"
      and Computer History's Pause or Resume on top. */
@@ -298,6 +310,7 @@ function createMenus({
   });
   function syncTray() {
     if (!trayPref && !controllingChat && !historyTray.shows(history) && !live.alwaysOn?.active) {
+      menuStatus.watch(false);
       tray?.destroy();
       tray = null;
       return;
@@ -314,6 +327,7 @@ function createMenus({
     }
     item.setToolTip(controllingChat ? trayTooltip(live.codex?.chatName(controllingChat)) : (historyTray.LABEL[history] ?? APP_NAME));
     const show = () => void showMainWindow();
+    menuStatus.watch(true);
     // Keep app actions first, with inspectable phone details in their own group.
     const alwaysOn = live.alwaysOn?.active ? live.alwaysOn : null;
     item.setContextMenu(
@@ -332,6 +346,7 @@ function createMenus({
               noteIgnored('open Computer History from the tray', error),
             ),
         }),
+        ...menuStatus.items(),
         { label: alwaysOn ? t('Open {0}', [APP_NAME]) : t('Show {0}', [APP_NAME]), click: show },
         {
           label: t('New Chat'),

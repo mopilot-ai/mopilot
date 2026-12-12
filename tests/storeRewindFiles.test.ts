@@ -22,6 +22,7 @@ beforeEach(() => {
   resetAll();
   answer = true;
   asked.length = 0;
+  impl['flags.isEnabled'] = (k: string) => k !== 'chat.rewindKeepFiles';
   impl['session.snapshot'] = async () => null;
   impl['codex.leased'] = async () => ({ result: {} });
   impl['checkpoints.plan'] = async () => ({ ok: true, files: ['src/a.ts', 'b.md'] });

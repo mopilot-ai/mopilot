@@ -1,6 +1,7 @@
 // Mobile Remote and Host are open to all accounts. MoMo can use the account service's invite without asking a paired desktop.
 import { useEffect, useState } from 'react';
 import type { MobileRuntime } from './contracts';
+import { FOREGROUND_LATER } from './foregroundLater';
 import { onForeground } from './platform/lifecycle';
 
 export type PhoneInvite = 'loading' | 'invited' | 'uninvited' | 'unknown';
@@ -38,7 +39,7 @@ export function usePhoneInvite(runtime: MobileRuntime, userId: string | undefine
         );
     };
     read();
-    const off = onForeground(read);
+    const off = onForeground(read, FOREGROUND_LATER.invite);
     return () => {
       live = false;
       off();

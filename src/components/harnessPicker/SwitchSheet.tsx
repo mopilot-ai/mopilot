@@ -14,6 +14,7 @@ import { canCarryMultiAgent, defaultContinueGoal, multiAgentIsOn, sheetPlan, use
 import { useControllerChanges } from '../../harness/controllerChanges';
 import { HarnessIcon } from './HarnessPicker';
 import { useQuickSwitch } from './quickSwitch';
+import { useSwitchAccess } from '../../session/switchAccess';
 
 /** What the user chose in the sheet. */
 export interface SwitchChoices {
@@ -24,6 +25,8 @@ export interface SwitchChoices {
   queued: 'send' | 'leave';
   /** the effort the target model starts at (the mapping the Changes column shows) */
   effort: string | null;
+  /** the choice tapped when the switch would leave the chat with more access than it has (shared/switchAccess.mjs); none keeps the chat where it is */
+  access?: string;
 }
 
 export const MODES: { id: PendingSwitch['mode']; label: string; desc: string }[] = [
@@ -160,16 +163,23 @@ function Sheet({
 
   // a chat going back to a harness resumes its session there, so it has no handoff to choose
   const back = segments?.some((x) => x.harness === target);
+  // a switch that would widen the chat's access: the default is to stay, and the looser levels are named (chat.switchKeepsAccess)
+  const access = useSwitchAccess(threadId, target);
+  const asks = access && (access.kind === 'ask' || access.kind === 'blocked') ? access : null;
+  const [tapped, setTapped] = useState('stay');
   const confirm = () =>
-    onConfirm({
-      mode,
-      goal: goal && continueGoal ? goal : null,
-      multiAgent: keepAgents && multiAgent,
-      queued,
-      effort: extras?.effort ?? null,
-    });
+    asks && tapped === 'stay'
+      ? onCancel()
+      : onConfirm({
+          mode,
+          goal: goal && continueGoal ? goal : null,
+          multiAgent: keepAgents && multiAgent,
+          queued,
+          effort: extras?.effort ?? null,
+          ...(asks ? { access: tapped } : {}),
+        });
   // nothing at risk: one click switches (the chip above the composer offers Undo)
-  const quiet = !goal && !nQueued && !extras?.permissionLine && !extras?.multiAgentOn && !controls.length && !extras?.accountLine;
+  const quiet = !asks && !goal && !nQueued && !extras?.permissionLine && !extras?.multiAgentOn && !controls.length && !extras?.accountLine;
   if (useQuickSwitch(quiet && !ask, confirm)) return null;
 
   return (
@@ -185,6 +195,17 @@ function Sheet({
       {extras?.accountLine && <div className="ss-line">{extras.accountLine}</div>}
       {extras?.effortLine && <div className="ss-line">{extras.effortLine}</div>}
       {extras?.permissionLine && <div className="ss-line">{extras.permissionLine}</div>}
+      {access && !asks && <div className="ss-line">{access.line}</div>}
+      {asks && (
+        <div className="ss-line ss-access" role="radiogroup" aria-label="Access after the switch">
+          {asks.say}
+          {asks.choices.map((c) => (
+            <label key={c.id} className="ss-choice">
+              <input type="radio" name={`${group}access`} checked={tapped === c.id} onChange={() => setTapped(c.id)} /> {c.label}
+            </label>
+          ))}
+        </div>
+      )}
       {controls.map((line) => (
         <div key={line} className="ss-line">
           {line}

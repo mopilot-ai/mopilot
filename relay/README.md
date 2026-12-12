@@ -109,8 +109,10 @@ defaults (5000 sockets, 16 per account, 500 000 frames / 2 GiB stored); with oth
 
 ### Logs
 
-One JSON object per line on stdout (`{"event":"connect","device":"...","kind":"phone"}`): `listening`, `connect`, `close` (with the
-close code), `revoke`, `account_access` (a switch-off or switch-on, with the number of sockets closed; never the account), `slow_consumer`, `boot_serve` (one Add by command download: the lane's device id, the boot id's first ten characters, script or bundle, bytes sent and how it ended: `sent`, `moved`, `gone`, `offline`, `silent`, `failed`, `closed` or `dropped`; a boot id nobody registered is not logged), `error` (a bounded message), `db_error`, `shutdown`, `stopped`. They hold ids, codes,
+One JSON object per line on stdout (`{"event":"connect","device":"...","kind":"phone"}`): `listening`, `connect` (`replaced`: it took
+over an older socket of the same device), `close` (the close code, the socket's age `ageMs`, and `reason`: what the relay did, such
+as `ping_miss`, `token_expired`, `replaced` or `protocol_error`, else `client`), `presence` (a Mac's `online`, `sleeping` or `gone`,
+on change), `auth_refresh` (debug level: written only with `RELAY_LOG_DEBUG=1`), `revoke`, `account_access` (a switch-off or switch-on, with the number of sockets closed; never the account), `slow_consumer`, `boot_serve` (one Add by command download: the lane's device id, the boot id's first ten characters, script or bundle, bytes sent and how it ended: `sent`, `moved`, `gone`, `offline`, `silent`, `failed`, `closed` or `dropped`; a boot id nobody registered is not logged), `error` (a bounded message), `db_error`, `shutdown`, `stopped`. They hold ids, codes,
 counts and error messages; never a frame, a key, a token, a chat title or a push token.
 `tests/relayLogContent.invariant.test.ts` fails when a log call names a field outside that list, and `tests/relayLogs.test.ts` plants a
 secret in everything a client can send and searches what the relay printed for it.

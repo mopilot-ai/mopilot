@@ -99,8 +99,11 @@ test('the phone reads a chat’s settings and changes the model, effort, permiss
   assert.deepEqual(chat.log.at(-1), ['choose', { chatId: 'c1', model: 'gpt-b', effort: 'medium' }]);
   await controls.setPermission(request, read.methods.permit, 'c1', 'auto-review');
   assert.deepEqual(chat.log.at(-1), ['permit', { chatId: 'c1', value: 'auto-review' }]);
-  await controls.switchAgent(request, 'c1', 'claude');
-  assert.deepEqual(chat.log.at(-1), ['switch', { chatId: 'c1', harness: 'claude' }]);
+  const moved = await controls.switchAgent(request, 'c1', 'claude');
+  // the move is followed by one read of the chat's menus, whose answer rides back on the move's own (#6332)
+  assert.deepEqual(chat.log.at(-2), ['switch', { chatId: 'c1', harness: 'claude' }]);
+  assert.deepEqual(chat.log.at(-1), ['options', { chatId: 'c1' }]);
+  assert.ok(moved, 'the Mac controls came back with the move');
 
   const after = await controls.loadChatControls(request, 'c1');
   assert.equal(after.options.model, 'gpt-b');

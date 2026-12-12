@@ -27,7 +27,8 @@
     "remote/schema:MAX_RECENT": 200,
     "remote/schema:MAX_RECENT_OFFSET": 10000,
     "remote/schema:MAX_TEXT": 100000,
-    "remote/schema:MAX_THUMB_SIDE": 1024
+    "remote/schema:MAX_THUMB_SIDE": 1024,
+    "remote/taskSchema:MAX_TASK_ID": 200
   },
   "methods": {
     "accounts.autoSwitch": {"reads":["harness","on"]},
@@ -55,6 +56,8 @@
     "chat.start": {"reads":["account","attachments","credential","credential.login","credential.source","deadline","effort","folder","harness","hostId","model","permission","projectId","retainOnError","skills","startId","tab","tab.url","text","worktree"]},
     "chat.stop": {"reads":["chatId"]},
     "chat.switch": {"reads":["account","chatId","credential","credential.login","credential.source","harness"]},
+    "chat.taskStop": {"reads":["chatId","taskId"]},
+    "chat.tasks": {"reads":["chatId","taskId"]},
     "chat.transcribe": {"reads":["audio","capture","clientId","clip","mime","stream"]},
     "chat.unfollow": {"reads":["chatId"]},
     "chats.archive": {"reads":["archived","chatId"]},
@@ -73,7 +76,7 @@
     "frames.subscribe": {"reads":["chatId"]},
     "frames.unsubscribe": {"reads":["chatId"]},
     "harnesses.list": {"reads":["states"]},
-    "machine.hello": {"reads":[]},
+    "machine.hello": {"reads":["cardKinds"]},
     "machines.agentStatus": {"reads":["harness","id"]},
     "machines.enroll": {"reads":["appEphPub","appPub","edPub","hostId","name","relay","relay.hostId","relay.pairId","relay.relayUrl","relay.secret"]},
     "machines.folders": {"reads":["id","path"]},
@@ -85,6 +88,7 @@
     "machines.signInCancel": {"reads":["harness","id"]},
     "machines.signInInput": {"reads":["harness","id","text"]},
     "machines.update": {"reads":["id"]},
+    "machines.usage": {"reads":["id","refresh"]},
     "mentions.list": {"reads":["chatId","query"]},
     "mentions.start": {"reads":["harness","projectId","query"]},
     "messages.image": {"reads":["chatId","index","itemId","maxSide"]},
@@ -152,6 +156,7 @@
     "scheduled.list": {"reads":[]},
     "steps.thumbnail": {"reads":["callId","chatId","maxSide"]},
     "surface.current": {"reads":["chatId"]},
-    "usage.get": {"reads":["refresh"]}
+    "usage.get": {"reads":["refresh"]},
+    "usage.glance": {"reads":["chatId","harness","model"]}
   }
 }

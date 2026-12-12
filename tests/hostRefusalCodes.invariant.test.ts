@@ -55,6 +55,8 @@ const EXEMPT: Record<string, string> = {
   update_refused: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
   update_gone: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
   update_incomplete: 'the machine row’s Update failed line, with the Host’s sentence and Try again',
+  // only an offer with `expect` (selfUpdateIf) is deferred, and only an automatic update sends one: it tries again later at no cost (autoUpdate.cjs REFUSED); a press carries none
+  update_deferred: 'an automatic update tries again later; a press never carries `expect`',
 };
 
 /** The code literals Host sources raise: refusal classes, `this.code = …`, and `{ code: … }` on an error. */

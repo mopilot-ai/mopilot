@@ -2,7 +2,11 @@
 // short figure its picker row shows, and the line under the meters when they can't say it all. Pure; docs/acp-usage.md.
 // @plain-copy: user text here names no ACP, CLI, endpoint, Basic or billing type (tests/userCopyJargon.invariant.test.ts)
 import type { BasicUsage, BasicUsagePayload, UsageWindow } from './types';
+import type { LocalUsage } from '../../shared/model/basicUsage';
+import { contextTokens } from '../lib/contextFormat';
 import {
+  figureMeter,
+  type FigureMeter,
   limitedWindow,
   NO_USAGE_TEXT,
   percentLeft,
@@ -26,12 +30,16 @@ export interface BasicUsageView {
   at: number | null;
   /** its picker row's figure: "62% left (5h)", "Out (5h) · resets in 2h 5m"; null when there is none to show */
   short: string | null;
-  /** the same figure without a model-group prefix, for single-line shortcut slots in menus; null when there is none */
+  /** the same figure for its profile menu row: no model-group prefix, and no reset (the row's meter dates it); null when there is none */
   shortcut: string | null;
+  /** the meter under its menu row for the window the figure is about, with that window's reset date; null without a figure */
+  meter: FigureMeter | null;
   /** the line under its meters when they don't say it all (no reading yet, nothing to meter, a failed or old read, a limit hit); null when they do */
   status: { text: string; tone: 'ok' | 'warn' | 'err' } | null;
   /** the quiet line the usage row shows beside the meters or in their place, the same for every harness; null when the meters say it all */
   note: { text: string; tone: 'ok' | 'warn' | 'err' } | null;
+  /** the line for what it counted on this computer; null when it counted nothing or can't say */
+  local: string | null;
 }
 
 /** How long ago a reading was: "5m", "2h 3m", "1d 4h". */
@@ -46,6 +54,17 @@ function ago(at: number, now: number) {
 const noticeUntil = (u: BasicUsage | undefined, now: number) =>
   u?.limitedUntil && u.limitedUntil > now ? Math.floor(u.limitedUntil / 1000) : null;
 
+/** A count older than this says how old it is. */
+const LOCAL_STALE_MS = 2 * 3_600_000;
+
+/** "Last 30 days · 1.2M tokens · $3.10 reported". */
+function localLine(l: LocalUsage | undefined, now: number) {
+  if (!l?.tokens) return null;
+  const cost = l.costUsd === null ? '' : ` · $${l.costUsd.toFixed(2)} reported`;
+  const old = now - l.at > LOCAL_STALE_MS ? ` · as of ${ago(l.at, now)} ago` : '';
+  return `Last ${l.days} days · ${contextTokens(l.tokens)} tokens${cost}${old}`;
+}
+
 /** The exhausted window a quota notice describes: the one whose reset is the notice's (within two minutes), never a guess. */
 const noticeWindow = (windows: readonly UsageWindow[], notice: number) =>
   windows.find((w) => windowLimited(w) && w.resetsAt != null && Math.abs(w.resetsAt - notice) <= 120) ?? null;
@@ -53,7 +72,8 @@ const noticeWindow = (windows: readonly UsageWindow[], notice: number) =>
 function shortOf(out: number | null, outWindow: UsageWindow | null, used: number | null, tight: UsageWindow | null, compact: boolean) {
   if (out !== null) {
     const suffix = windowSuffix(outWindow, { compact });
-    return out ? `Out${suffix} · resets in ${until(out)}` : `Out of usage${suffix}`;
+    // the menu row's compact figure leaves the reset to the meter under it, which dates it
+    return out && !compact ? `Out${suffix} · resets in ${until(out)}` : `Out of usage${suffix}`;
   }
   return used !== null ? `${percentLeft(used)}% left${windowSuffix(tight, { compact })}` : null;
 }
@@ -80,9 +100,12 @@ export function basicUsageView(id: string, payload: BasicUsagePayload, now = Dat
     at: windows.length ? u?.at || null : null,
     short,
     shortcut,
+    // the figure's window: the one that ran out (or the notice's reset), else the tightest
+    meter: shortcut === null ? null : out !== null ? figureMeter(outWindow, notice, now) : figureMeter(tight, null, now),
     status,
     // a quota notice speaks for itself, whatever the last read found
     note: noteOf(status, notice ? undefined : u?.fetchState, windows.length > 0),
+    local: localLine(payload.local?.[id], now),
   };
 }
 

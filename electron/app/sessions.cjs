@@ -380,6 +380,7 @@ function createChatSessions({
     // a Claude CLI's Claude in Chrome is fixed when the process starts
     claude.setProcessListener((chatId, key) => controllerPlans.loaded(key, chatId));
     switchRunner = new SwitchRunner({
+      flag: isFlagEnabled,
       continues: createLazyContinueInbox(app, 'host-inbox'),
       chats: live.chats,
       ref: (chatId) => controller.ref(chatId),

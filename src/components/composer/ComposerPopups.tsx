@@ -15,7 +15,9 @@ import { slashNames } from '../../harness/commands';
 import { native } from '../../lib/native';
 import type { Thread } from '../../store/types';
 import { Popover } from '../ui/Popover';
-import { Check, ChevronRight, FileText, Folder, MessageCircle } from '../ui/icons';
+import { Check, ChevronRight, MessageCircle } from '../ui/icons';
+import { FileTypeIcon } from '../ui/FileTypeIcon';
+import { MENTION_FILE_QUERY, mentionFiles, parentFolder } from '../../lib/mentionFiles';
 import { BrowserTabRows, useBrowserTabMentions, type BrowserTabOption } from './BrowserTabMentions';
 import { errorText } from '../../lib/ignored';
 import { composerPopup, type ComposerPopup, type ComposerSlashItem } from '../../lib/composerSkills';
@@ -218,15 +220,18 @@ export function MentionPopup({
   const cwd = useFolderHere(threadId, machine ? '' : chatCwd);
   const remoteFiles = useRemoteSearch(machine && !machine.away ? machine.id : null, folder, query);
   type FileResult = { path: string; file_name: string; match_type?: string; indices: number[] | null };
-  const [fileResults, setFileResults] = useState<{ query: string; cwd: string; files: FileResult[] } | null>(null);
-  const localResults = fileResults?.query === query && fileResults.cwd === cwd ? fileResults.files : [];
+  const [fileResults, setFileResults] = useState<{ query: string; cwd: string; files: FileResult[]; failed?: boolean } | null>(null);
+  const localAnswer = fileResults?.query === query && fileResults.cwd === cwd ? fileResults : null;
+  const localResults = localAnswer?.files ?? [];
   // what the machine found, in the shape of a local result; its paths are relative to the chat's folder
-  const results: FileResult[] =
+  const results: FileResult[] = mentionFiles(
     machine && remoteFiles.state === 'ready'
       ? remoteFiles.files.map((path) => ({ path, file_name: path.slice(path.lastIndexOf('/') + 1), indices: null }))
       : machine
         ? []
-        : localResults;
+        : localResults,
+    machine ? undefined : cwd,
+  );
   // one line when the machine has not answered or cannot: never this Mac's results in their place
   const note = !machine
     ? null
@@ -237,6 +242,17 @@ export function MentionPopup({
         : remoteFiles.state === 'unavailable'
           ? `Can't search ${machine.name}`
           : null;
+  // a search here that has not answered, or failed: one line in place of rows (a bare "@" with nothing to list says how to start)
+  const localNote =
+    machine || !cwd
+      ? null
+      : !localAnswer
+        ? 'Searching files…'
+        : localAnswer.failed
+          ? 'Unable to search files'
+          : !localAnswer.files.length && !query.trim()
+            ? 'Type to search for files'
+            : null;
   const threads = useStore((s) => s.threads);
   const initialTitles = useStore((s) => s.chatInitialTitles);
   const order = useStore((s) => s.threadOrder);
@@ -287,10 +303,10 @@ export function MentionPopup({
     const t = setTimeout(async () => {
       try {
         if (!cwd) return void (alive && setFileResults({ query, cwd, files: [] }));
-        const r = await native.search.files(cwd, query, { limit: 12 });
+        const r = await native.search.files(cwd, query, { limit: MENTION_FILE_QUERY });
         if (alive) setFileResults({ query, cwd, files: r.files });
       } catch {
-        if (alive) setFileResults({ query, cwd, files: [] });
+        if (alive) setFileResults({ query, cwd, files: [], failed: true });
       }
     }, 60);
     return () => {
@@ -333,7 +349,8 @@ export function MentionPopup({
     else if (file) onPick(file.path, file.match_type === 'directory');
     else if (chat && canPick(chat.id)) onPickChat(chat);
   });
-  if (!count && !note) return null;
+  const shownNote = note ?? (count ? null : localNote);
+  if (!count && !shownNote) return null;
   return (
     <Popover anchor={anchor} open onClose={onClose} placement="top-start" matchWidth>
       <div className="menu composer-popup">
@@ -366,14 +383,16 @@ export function MentionPopup({
               onPick(r.path, r.match_type === 'directory');
             }}
           >
-            <span className="menu-icon">{r.match_type === 'directory' ? <Folder size={15} /> : <FileText size={15} />}</span>
-            <span className="mention-name">{highlight(r.file_name, r.indices, r.path.length - r.file_name.length)}</span>
-            <span className="mention-path">{r.path}</span>
+            <span className="menu-icon">
+              <FileTypeIcon path={r.path} isDir={r.match_type === 'directory'} />
+            </span>
+            <span className="mention-name mention-file">{highlight(r.file_name, r.indices, r.path.length - r.file_name.length)}</span>
+            {parentFolder(r.path) && <span className="mention-path">{parentFolder(r.path)}</span>}
           </div>
         ))}
-        {note && (
+        {shownNote && (
           <div className="menu-item mention-note" role="status" aria-disabled="true">
-            {note}
+            {shownNote}
           </div>
         )}
       </div>

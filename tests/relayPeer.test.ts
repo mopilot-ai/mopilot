@@ -119,22 +119,34 @@ test('only the app-server process itself is served: its children (MCP servers, m
     200: [100, '/usr/local/bin/node'],
     300: [100, '/opt/homebrew/bin/codex'],
   };
-  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(100, procs).exec }), null);
+  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(100, procs).exec }), null);
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(200, procs).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(200, procs).exec }),
     'process 200 is not the Codex app-server',
   );
   // a `codex` the native app-server started (a model running `codex exec`) is not the app-server either
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(300, procs).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(300, procs).exec }),
     'process 300 is not the Codex app-server',
   );
-  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(null, procs).exec }), PEER_NOT_FOUND);
-  assert.equal(await appServerPeer({ socket: tcp, harnessPid: undefined, execFile: fakeExec(100, procs).exec }), 'Codex is not running');
-  assert.equal(await appServerPeer({ socket: {} as any, harnessPid: 100, execFile: fakeExec(100, procs).exec }), 'no socket');
+  assert.equal(
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(null, procs).exec }),
+    PEER_NOT_FOUND,
+  );
+  assert.equal(
+    await appServerPeer({ socket: tcp, harnessPid: undefined, platform: 'darwin', execFile: fakeExec(100, procs).exec }),
+    'Codex is not running',
+  );
+  assert.equal(
+    await appServerPeer({ socket: {} as any, harnessPid: 100, platform: 'darwin', execFile: fakeExec(100, procs).exec }),
+    'no socket',
+  );
   const noPid = (_c: string, _a: string[], _o: any, cb: (e: any, out: string) => void) =>
     cb(null, 'f12\nn127.0.0.1:50001->127.0.0.1:7000\n');
-  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, execFile: noPid }), 'the connecting process has no pid');
+  assert.equal(
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: noPid }),
+    'the connecting process has no pid',
+  );
 });
 
 test('an npm install’s launcher (node running codex.js): the native codex it starts is the app-server; its children are not', async () => {
@@ -145,24 +157,24 @@ test('an npm install’s launcher (node running codex.js): the native codex it s
     102: [101, '/bin/zsh'],
     103: [100, '/usr/bin/curl'],
   };
-  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(101, procs).exec }), null);
+  assert.equal(await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(101, procs).exec }), null);
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(102, procs).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(102, procs).exec }),
     'process 102 is not the Codex app-server',
   );
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(103, procs).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(103, procs).exec }),
     'process 103 is not the Codex app-server',
   );
   // a process that is gone by the time ps asks is not the app-server
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(999, procs).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(999, procs).exec }),
     'process 999 is not the Codex app-server',
   );
   // the launcher gone by the time ps asks: its pid can't be told to be a launcher, so its child is not served
   const orphan = { 101: procs[101] };
   assert.equal(
-    await appServerPeer({ socket: tcp, harnessPid: 100, execFile: fakeExec(101, orphan).exec }),
+    await appServerPeer({ socket: tcp, harnessPid: 100, platform: 'darwin', execFile: fakeExec(101, orphan).exec }),
     'process 101 is not the Codex app-server',
   );
 });

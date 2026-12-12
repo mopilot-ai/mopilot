@@ -175,6 +175,8 @@ export function ApprovalCard({
         </Text>
       )}
       {!!risk && <RiskNote risk={risk} />}
+      {/* not cut to a line: a folder cut short could hide where the command runs */}
+      {typeof card.runsOn === 'string' && !!card.runsOn && <Text style={{ ...typo.footnote, color: theme.ink2 }}>{card.runsOn}</Text>}
       <View style={{ flexDirection: large ? 'column' : 'row', gap: 8 }}>
         {deny && <Pill deny title={deny.label} hold={deny.hold} disabled={off} onPress={() => void pick(deny.key)} />}
         {allow && <Pill primary title={allow.label} hold={allow.hold} disabled={off} onPress={() => void pick(allow.key)} />}

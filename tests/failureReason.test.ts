@@ -2,9 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { CLAUDE_USAGE_LIMIT_PREFIXES, FAILURE_REASONS, failurePhrase, failureReason } from '../shared/failureReason.mjs';
+import { CLAUDE_USAGE_LIMIT_PREFIXES, FAILURE_REASONS, failurePhrase, failureReason, usageLimitFailure } from '../shared/failureReason.mjs';
 
 const require = createRequire(import.meta.url);
+
+test('malformed usage envelopes cannot promote opaque or non-text input into a quota error', () => {
+  assert.equal(usageLimitFailure(undefined, undefined), false);
+  assert.equal(usageLimitFailure(undefined, { error: { code: 'usage_limit_reached' } }), false);
+  assert.equal(usageLimitFailure(undefined, 'HTTP 400 {not JSON}'), false);
+});
 
 type Case = [string, { signal?: unknown; message?: unknown; phase?: 'turn' | 'start' }, string];
 

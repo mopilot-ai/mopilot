@@ -1,8 +1,10 @@
 // What a paired phone may do with the user's remote machines (electron/remote/methods/host.cjs), made by Host's IPC from the same services the windows use: the machine list and each machine's record, its folders, a chat started there the way a scheduled run starts one, Switch host, and which machine a chat runs on. Only while Host's gate is open; it tells the phones when the machines or the gate change.
+const { createMachinePageCalls } = require('../host/machinePageCalls.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { LOCAL_HOST_ID } = require('../host/ownership.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
+const { createPhoneUpdate } = require('../host/phoneUpdate.cjs');
 
 /** The agent a machine's chat start names (electron/host/machineChatStart.cjs): a basic agent by its own id, Claude Code and Codex by their family (shared/harnessKind.mjs). @param {string} harness */
 const machineHarness = (harness) => {
@@ -87,6 +89,7 @@ function phonePlan(facts, hasRunner) {
  * @param {() => { installAgent: (id: string, harness: string) => any, cancelInstall: (id: string, harness: string) => boolean, installStatus: (id: string, harness: string) => any, signIn: (id: string, harness: string, recoveryKey: string | undefined, openHere: boolean) => any, signInInput: (id: string, harness: string, text: string) => Promise<boolean>, cancelSignIn: (id: string, harness: string) => boolean, signInStatus: (id: string, harness: string) => any, updateHost: (id: string) => Promise<any> }} o.agents what the machine rows' buttons call (electron/host/machines.cjs): install, sign in and update, run for a phone as for a window
  * @param {() => void} o.changed tells the phones the machines or the gate changed
  * @param {() => { id: string, path: string }[]} o.projects the saved projects (a chat moved back to this Mac goes into one of them)
+ * @param {ReturnType<typeof createPhoneUpdate>} [o.phoneUpdate] what a phone is offered of updating a machine's Host (flag `host.phoneUpdate`)
  * @param {boolean} [o.foldCase] whether this Mac's volumes ignore case (macOS and Windows); a spelling differing only in case then matches last
  */
 function createHostPhone({
@@ -106,7 +109,9 @@ function createHostPhone({
   changed,
   projects,
   foldCase = ['darwin', 'win32'].includes(process.platform),
+  phoneUpdate = createPhoneUpdate(),
 }) {
+  const pages = createMachinePageCalls({ pairedFor: (id) => /** @type {any} */ (machines()).pairedFor(id) });
   /**
    * The machine's row, from the registry with no round trip: refused when it is not listed or is away. `away` is the refusal for a read that fails.
    * @param {string} hostId @param {string} [awayCode]
@@ -232,7 +237,19 @@ function createHostPhone({
       check();
       return move({ ...req, lostHostConfirmed: false, carry: carried });
     },
+    /** What a phone shows of updating a machine's Host, from its row; null for nothing. @param {any} row */
+    updateOf: (row) => phoneUpdate.offer(row),
     hostOf: (/** @type {string} */ chatId) => (allowed() ? ownership.get(chatId).hostId : LOCAL_HOST_ID),
+    /** A machine's plan usage per login, read from its Host; refused first for one that is away, and by an older Host. @param {string} hostId @param {{ refresh: boolean }} p */
+    async usage(hostId, p) {
+      const { away } = reachable(hostId);
+      try {
+        return await pages.usage(hostId, p);
+      } catch (error) {
+        // an older Host is said as it is; a tunnel or ssh failure carries paths and host details, which no phone is told
+        throw Object(error).code === 'feature_missing' ? error : away();
+      }
+    },
     /** Whether a chat runs on a machine, whatever the gate says. It names no machine: only so such a chat is never called this computer's. */
     runsElsewhere: (/** @type {string} */ chatId) => ownership.get(chatId).hostId !== LOCAL_HOST_ID,
     /**
@@ -259,10 +276,10 @@ function createHostPhone({
       signInCancel: (hostId, harness) => ({ cancelled: agents().cancelSignIn(hostId, harness) }),
       /** How the install and the sign-in of one agent stand on a machine now (null: none was started), for a phone that follows them. @param {string} hostId @param {string} harness */
       status: (hostId, harness) => ({ install: agents().installStatus(hostId, harness), signIn: agents().signInStatus(hostId, harness) }),
-      /** Sends this app's Host build to the machine (over this Mac's ssh); the Host restarts into it once idle. @param {string} hostId */
+      /** Updates the machine's Host as the row's Update does; the Host restarts into it once idle. @param {string} hostId */
       update(hostId) {
         reachable(hostId);
-        return agents().updateHost(hostId);
+        return phoneUpdate.carryOut(() => agents().updateHost(hostId));
       },
     },
   };

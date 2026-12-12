@@ -1,5 +1,6 @@
 // The remote methods on one chat: follow it, read it, send to it, stop it, switch its harness, open it and dictate (starting a chat is start.cjs, attachments and recordings attach.cjs).
 const { requireAttachments } = require('../attachmentOwners.cjs');
+const { noteIgnored } = require('../../ignored.cjs');
 const { RemoteError } = require('../serviceErrors.cjs');
 const { UPDATE_EXTENSION } = require('../../../shared/remote/schema.mjs');
 const { beforeSend } = require('../sendLedger.cjs');
@@ -94,7 +95,16 @@ module.exports = {
   },
   'chat.switch': async (svc, _client, p) => {
     await svc.ops.switchHarness(p);
-    return { switched: true };
+    // the controls the chat has now ride on the answer, so the phone skips its read-back; an older phone ignores them. The model list
+    // the move read is still fresh (chromePanelOptions targetModels), so this read does not run it again.
+    /** @type {Record<string, unknown> | null | undefined} */ let controls = null;
+    try {
+      controls = await svc.ops.options?.({ chatId: p.chatId });
+    } catch (error) {
+      // the move was made: the phone reads the controls itself, as it does from an older Mac
+      noteIgnored('read the controls after a harness switch', error);
+    }
+    return { switched: true, ...(controls && { controls }) };
   },
   'chat.send': async (svc, client, p) => {
     // a phone that queued the message offline sends it again under the same id until it hears the answer; it goes to the harness once,

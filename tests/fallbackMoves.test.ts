@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chain, step, CHAT } from './support/fallback-chain-harness.ts';
 import { clock } from './support/limit-continuation-harness.ts';
 import { codex } from './support/controller/fixture.ts';
+import { accessHeldSay } from '../shared/switchAccess.mjs';
 
 const MINUTE = 60_000;
 const OVERLOAD = { signal: 'serverOverloaded', message: 'busy' };
@@ -120,6 +121,17 @@ test('resting, unfit and failing steps are passed over; with none left the turn 
   assert.equal(odd.kind(), 'codex');
   assert.equal(odd.state().pendingSwitch, null, 'a move that failed is not left chosen');
   assert.equal(odd.record(), null);
+});
+
+// #6336 A1 review, should-fix 6: a step an auto switch held (no safe row, never widened) is not rested as if the agent
+// itself failed; the chain moves on to the next one instead.
+test('a step an auto switch held for access is skipped and never rested; the chain goes on to the next one', async () => {
+  const t = await chain({ steps: [step('claude'), step('acp:kimi')] });
+  t.world.noSwitch.claude = accessHeldSay('Claude Code', 'it has no mode as safe as Full access.');
+  await t.send();
+  await t.end(OVERLOAD);
+  assert.equal(t.kind(), 'acp:kimi', 'claude was held, not taken: the chain tried the next step');
+  assert.equal(t.resting(step('claude')), null, 'a healthy target is never rested for an access refusal');
 });
 
 test('with no step left a used-up quota waits for its reset', async () => {

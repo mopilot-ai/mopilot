@@ -8,7 +8,7 @@ import { useTranslation } from '../i18n';
 import { metrics, motion, Switch, text, typo, useTokens } from './settingsAdapters';
 import type { Theme } from '../ds';
 import { UsageMeter } from './UsageMeter';
-import type { AccountView, HarnessView, Tone, WindowView } from './usageModel';
+import type { AccountView, ComputerView, HarnessView, Tone, WindowView } from './usageModel';
 
 const entering = FadeIn.duration(motion.enter).easing(Easing.bezier(...motion.curve));
 const layout = LinearTransition.duration(motion.enter).easing(Easing.bezier(...motion.curve));
@@ -69,8 +69,33 @@ function Account({ a }: { a: AccountView }) {
 
 export type Leave = () => void;
 
+/** One other computer: its accounts per agent, or one line saying why there are none. */
+function Computer({ c }: { c: ComputerView }) {
+  return (
+    <View>
+      {c.note !== null && (
+        <>
+          <GroupLabel>{c.name}</GroupLabel>
+          <Group>
+            <GroupItem title={c.note} />
+          </Group>
+        </>
+      )}
+      {c.sections.map((h) => (
+        <View key={h.harness}>
+          <GroupLabel>{`${c.name} · ${h.title}`}</GroupLabel>
+          {h.accounts.map((a) => (
+            <Account key={a.key} a={a} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function UsagePage({
   sections,
+  computers,
   macName,
   online,
   busy,
@@ -83,6 +108,8 @@ export function UsagePage({
   back,
 }: {
   sections: HarnessView[] | null;
+  /** the other computers; null when the Mac offers none, and the page says it shows this Mac only */
+  computers: ComputerView[] | null;
   macName: string;
   online: boolean;
   busy: boolean;
@@ -101,9 +128,9 @@ export function UsagePage({
   useTranslation();
   return (
     <SheetFrame title={text('usage.title')} onClose={back} back>
-      <Text
-        style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16, paddingBottom: 12 }}
-      >{`${macName} · ${text('usage.scope')}`}</Text>
+      <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16, paddingBottom: 12 }}>
+        {computers ? macName : `${macName} · ${text('usage.scope')}`}
+      </Text>
       {!online ? (
         <ErrorLine text={text('usage.offline')} />
       ) : (
@@ -137,6 +164,9 @@ export function UsagePage({
                 </Group>
               )}
             </View>
+          ))}
+          {computers?.map((c) => (
+            <Computer key={c.id} c={c} />
           ))}
           <Group>
             <GroupItem title={busy ? text('usage.refreshing') : text('usage.refresh')} onPress={busy ? undefined : refresh} />

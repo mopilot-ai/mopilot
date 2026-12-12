@@ -6,6 +6,7 @@ const react = pathToFileURL(require.resolve('react')).href;
 const jsx = pathToFileURL(require.resolve('react/jsx-runtime')).href;
 const aliases: Record<string, string> = {
   'react-native': new URL('./native.tsx', import.meta.url).href,
+  '@react-native-community/netinfo': new URL('./netinfo.ts', import.meta.url).href,
   'expo-camera': new URL('./camera.tsx', import.meta.url).href,
   'expo-image-picker': new URL('./expo-media.ts', import.meta.url).href,
   'expo-image': new URL('./expo-image.tsx', import.meta.url).href,
@@ -23,6 +24,7 @@ const aliases: Record<string, string> = {
   'react-native-screens': new URL('./screens.tsx', import.meta.url).href,
   'react-native-gesture-handler': new URL('./gesture-handler.tsx', import.meta.url).href,
   'react-native-reanimated': new URL('./reanimated.tsx', import.meta.url).href,
+  '@shopify/flash-list': new URL('./flash-list.tsx', import.meta.url).href,
   '@expo/ui/swift-ui': new URL('./expo-ui.tsx', import.meta.url).href,
   '@expo/ui/swift-ui/modifiers': new URL('./expo-ui-modifiers.ts', import.meta.url).href,
 };

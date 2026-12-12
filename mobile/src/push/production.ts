@@ -3,6 +3,7 @@ import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 import { keychain } from '../bounded';
 import { phonePrimitives } from '../platform/crypto';
+import { FOREGROUND_LATER } from '../foregroundLater';
 import { onForeground } from '../platform/lifecycle';
 import {
   defineDataMessageTask,
@@ -31,7 +32,8 @@ import { createTitleKeys } from './titleKeys';
 /** The keychain service and (iOS) access group that the notification extension reads; the group comes from app config, never source. */
 export const TITLE_KEY_SERVICE = 'mopilot-push';
 const extra = () => (Constants.expoConfig?.extra as { push?: { keychainAccessGroup?: string } } | undefined)?.push ?? {};
-const titleKeys = () =>
+/** The phone's title keys: the app seals its widgets' titles under them too. */
+export const phoneTitleKeys = () =>
   createTitleKeys({
     secrets: secretPort,
     options: {
@@ -128,7 +130,7 @@ async function handleOne(data: unknown) {
   // an unreadable store must not widen what the lock screen shows: use the private set, created without removing any other
   const prefs = stored.ok ? stored.prefs : { ...stored.prefs, lockScreen: 'private' as const };
   const note = await buildNotification(data, {
-    keys: titleKeys().all,
+    keys: phoneTitleKeys().all,
     open: phonePrimitives().aeadOpen,
     prefs: async () => prefs,
     admit: admitPush,
@@ -166,7 +168,7 @@ export function createProductionPush(
     showTest: async () => showLocal(testNotification(await prefs.read())),
     beforeSignOut: hooks.beforeSignOut,
     liveActivity: hooks.liveActivity,
-    titleKeys: titleKeys(),
+    titleKeys: phoneTitleKeys(),
     taps: guardTaps(admitPush, onTap),
     async directMomo(payload, user) {
       const ctx = await (await import('../platform/pushStampContext')).momoStampContext();
@@ -178,7 +180,7 @@ export function createProductionPush(
         if (pushListener === listener) pushListener = null;
       };
     },
-    foreground: onForeground,
+    foreground: (listener) => onForeground(listener, FOREGROUND_LATER.push),
   });
   quietForeground(
     (payload) => pushListener?.(payload),

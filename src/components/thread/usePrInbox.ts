@@ -128,7 +128,7 @@ function useListed(family: string[], on: boolean) {
         // a chat this window doesn't know has no history to name: its tracked PR still shows
         if (!thread) continue;
         readPullRequest
-          .listed(id, historyVersion(thread.updatedAt, nativeOf(id)))
+          .listed(id, historyVersion(thread.updatedAt, nativeOf(id), useStore.getState().runtime[id]?.turns))
           .then((prs) => {
             const good = prs.map((pr) => lastGood(pr.url, pr)!);
             lastListed.set(id, good);

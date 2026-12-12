@@ -54,6 +54,7 @@ autoMock('src/components/thread/HarnessDownNotice.tsx', 'harnessDown', {
 });
 for (const [rel, name] of [
   ['src/components/composer/Composer.tsx', 'Composer'],
+  ['src/components/composer/QueuedList.tsx', 'QueuedList'],
   ['src/components/thread/ElsewhereNotice.tsx', 'ElsewhereNotice'],
   ['src/components/thread/WorkingIn.tsx', 'WorkingInStack'],
   ['src/components/browser/ClaudeInChromeNote.tsx', 'ClaudeInChromeNote'],

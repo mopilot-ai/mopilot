@@ -76,6 +76,46 @@ export function resetWhen(w: { resetsAt?: number | null; resetsText?: string | n
   return `Resets in ${until(w.resetsAt)} · ${clock}`;
 }
 
+/**
+ * The date a window starts over, as a menu row's meter shows it: "Resets 3:40 PM" today, "Resets tomorrow 9:00 AM",
+ * "Resets Thu 9:00 AM" within the week, "Resets Dec 31" beyond (the weekday alone would read as today's right after
+ * a weekly reset); the provider's own words when only those are known; null when not known or past.
+ */
+export function resetDate(w: { resetsAt?: number | null; resetsText?: string | null }, now = Date.now()): string | null {
+  if (!w.resetsAt) return w.resetsText ? `Resets ${w.resetsText}` : null;
+  const ms = w.resetsAt * 1000;
+  if (ms <= now) return null;
+  const at = new Date(ms);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = (offset: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + offset);
+    return d.toDateString();
+  };
+  if (at.toDateString() === day(0)) return `Resets ${time}`;
+  if (at.toDateString() === day(1)) return `Resets tomorrow ${time}`;
+  if (ms - now < 6 * 86_400_000) return `Resets ${at.toLocaleDateString([], { weekday: 'short' })} ${time}`;
+  return `Resets ${at.toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+}
+
+/** What a menu row's meter draws for the window its figure is about: the percent left (null when not known) and its reset date. */
+export interface FigureMeter {
+  left: number | null;
+  reset: string | null;
+}
+
+/**
+ * The meter for the window a row's figure is about; `outUntil` (unix seconds) is a quota notice's reset, which wins
+ * over the window's own. Null when neither a figure nor a reset is known.
+ */
+export function figureMeter(w: UsageWindow | null, outUntil: number | null = null, now = Date.now()): FigureMeter | null {
+  // what it has used now, as usedNow says it, on the same clock as the reset
+  const used = w && (!w.resetsAt || w.resetsAt * 1000 > now) ? w.usedPercent : null;
+  const left = outUntil ? 0 : used === null ? null : percentLeft(used);
+  const reset = outUntil ? resetDate({ resetsAt: outUntil }, now) : w ? resetDate(w, now) : null;
+  return left === null && reset === null ? null : { left, reset };
+}
+
 /** A reading older than this is shown with its age, and no longer prompts a move to paid use. */
 export const USAGE_STALE_MS = USAGE_READ_FRESH_MS;
 

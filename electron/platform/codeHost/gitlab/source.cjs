@@ -125,7 +125,7 @@ async function findIssue(run, cwd, project, number, withText) {
   const out = { ok: /** @type {const} */ (true), kind: /** @type {const} */ ('issue'), number, title, url: issue.web_url, state };
   if (!withText) return out;
   const intro = `This chat starts from GitLab issue #${number} in ${project.path} (${issue.web_url}), ${state.toLowerCase()}.`;
-  return { ...out, context: quotedTask({ intro, where: 'GitLab', title, body: issue.description ?? '' }) };
+  return { ...out, context: quotedTask({ link: issue.web_url, intro, where: 'GitLab', title, body: issue.description ?? '' }) };
 }
 
 /**

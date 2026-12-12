@@ -10,3 +10,6 @@ export const openSettings = (section: string, tab?: string) => () =>
 
 /** Settings › Connections › Control other devices: where a machine is added, signed in, turned back on or fixed. */
 export const openMachines = openSettings('connections', 'other');
+
+/** Settings › MoMo › Sources: where a routine's unconnected source is connected (#6243 P3). */
+export const openMomoSources = openSettings('momo', 'sources');

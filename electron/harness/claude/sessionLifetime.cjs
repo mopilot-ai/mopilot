@@ -56,6 +56,8 @@ function createSessionLifetime(state, { hold = winbin.holdWindowsTree, endHeld =
       const s = state.sessions.get(key);
       if (!s) return false;
       state.sessions.delete(key);
+      // ended on purpose (new credentials, archive, the idle cap): its exit, whatever the code, is no crash
+      s.retired = true;
       // A replacement or rewind suppresses the stream's close event. Readers of the live CLI still need its invalidation.
       if (s.replaced) state.emit({ key, kind: 'processRetired' });
       clock.clearTimeout(s.retireTimer);

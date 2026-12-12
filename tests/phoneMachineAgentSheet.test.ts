@@ -160,8 +160,8 @@ test('B: the Mac’s refusal of a move (an older Host, a machine out of reach) i
 test('I: a move that waits for the next message says so, and the chat’s own agent from the machine calls it off', async () => {
   const m = mac({ reply: { harnessId: 'acp:gemini', harness: 'Gemini CLI', switching: true, current: 'claude' } });
   const v = await mount(m.runtime);
-  assert.ok(v.host.querySelector('button[aria-label="Model, Gemini CLI"]'));
-  await click('Model, Gemini CLI');
+  assert.ok(v.host.querySelector('button[aria-label="Model, Gemini CLI Next message"]'));
+  await click('Model, Gemini CLI Next message');
   await click('Agent, Gemini CLI');
   assert.match(v.host.textContent!, /Next message continues on Gemini CLI/);
   await click('Undo, stay on Claude Code');

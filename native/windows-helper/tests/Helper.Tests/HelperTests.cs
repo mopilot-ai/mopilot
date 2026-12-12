@@ -135,6 +135,14 @@ public sealed class HelperTests(ITestOutputHelper output) : IDisposable
         Assert.Null(resolved[1]!["app"]);
     }
 
+    // The minimize-before-raise case (apps.open restoring a minimized window) is not tested here: minimizing the
+    // test window hands the foreground to whatever else is on the runner's desktop (the console), and Windows can
+    // then refuse the helper's raise, leaving that other window in front for tests that run after this one. The
+    // decision itself (restore only when minimized) is Core.Tests' WindowRestoreOnlyWhenMinimized, which needs no
+    // real desktop. The App Paths lookup and the caret-after-insert case are covered in Core.Tests too: their Helper-level
+    // forms (registry writes, typing into the shared test window) made the click-based cases after them fail on the
+    // runner (HelperTests.TheDenyFloorRefusesAndHidesAnApp, APersonsMouseTakesOver), where main passes.
+
     [Fact]
     public void TheTreeHasRolesFramesAndNoPasswords()
     {

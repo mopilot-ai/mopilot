@@ -1,5 +1,6 @@
 // Context disclosures share chat-owned usage and plan limits: the composer gets a quick summary; the side card adds composition, compaction and chat details.
 import type { ReactNode } from 'react';
+import { autoModeFor } from '../../../shared/autoRoute.mjs';
 import { useStore } from '../../store/core';
 import { chatBasicHarness, chatFamily } from '../../store/chats';
 import { hostFamilyLabel } from '../../harness/registry';
@@ -40,6 +41,7 @@ function BasicPlanLimits({ id }: { id: string }) {
           {u.note.text}
         </span>
       )}
+      {u.local && <span className="ctx-sub">{u.local}</span>}
     </section>
   );
 }
@@ -99,9 +101,10 @@ export type ContextPanelProps = {
 
 export function ContextPanel({ threadId, onDone, compact = false, planLimits }: ContextPanelProps) {
   const { snapshot, state, running, retry } = useContextView(threadId, "read a chat's context for its context panel");
-  const h = useStore(() => (compact ? null : firstTierOf(chatFamily(threadId))));
+  const globalAuto = useStore((s) => autoModeFor(threadId, s) === 'global');
+  const h = useStore(() => (compact || globalAuto ? null : firstTierOf(chatFamily(threadId))));
   const basic = useStore((s) => {
-    const id = compact ? null : chatBasicHarness(threadId, s);
+    const id = compact || globalAuto ? null : chatBasicHarness(threadId, s);
     return id && !hostFamilyLabel(id) ? id : null;
   });
   const { why, queued, compacting, compact: compactContext, label } = useCompact(threadId, running);

@@ -57,7 +57,7 @@ export function fakeKit(
       },
       close: () => void hostCalls.push(['close']),
     }),
-    provideFakeAgent: async () => void calls.push(['provideFakeAgent']),
+    provideFakeAgent: async (_ctx: unknown, more?: unknown) => void calls.push(['provideFakeAgent', more]),
     restart: async () => void calls.push(['restart']),
     hostUp: async () => void calls.push(['hostUp']),
     removeTestAgent: async (_c: any, opts: any) => void calls.push(['removeTestAgent', opts]),

@@ -318,7 +318,7 @@ class AppScopedActions extends AppScopedCapture {
     const verify = { verify: true, settleCapMs: this.settleCapMs, ...(fg ? { foreground: true } : {}) };
     const expect = w?.bounds ? { expectBounds: w.bounds } : {};
     const done = (reported, route, extra, res, at) => {
-      const seen = observedEffect(reported, res?.verify);
+      const seen = observedEffect(reported, res?.verify, res?.readback === true);
       // inside the helper request's time: how long it waited for the app to settle
       if (seen.settle_ms !== undefined) callPhases.note('in-helper:settle', seen.settle_ms);
       const moved = shiftWindow(w, res?.moved);

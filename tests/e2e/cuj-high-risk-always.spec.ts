@@ -6,7 +6,13 @@ import { pickScope } from './fixtures/approvalScope';
 test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
 
 test.use({ harnesses: 'claude' });
-test.describe.configure({ timeout: 240_000 });
+/**
+ * How long one step's outcome (a tool's result, a page's runs, a card) may take. Each waits on that outcome itself, but
+ * a step can be several tool calls through the extension in turn, and a loaded hosted Mac ran the whole journey in
+ * anywhere from one to two minutes alone; a step past a 30 s budget turned main red twice (#6400, #5636).
+ */
+const STEP = 90_000;
+test.describe.configure({ timeout: 480_000 });
 
 test('high-risk Always allow: the site and its page JavaScript are saved, a Confirm click still asks', async ({ page, launchChrome }) => {
   await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
@@ -34,7 +40,7 @@ test('high-risk Always allow: the site and its page JavaScript are saved, a Conf
     await panel.getByRole('button', { name: 'Send', exact: true }).click();
   };
   await send('CUCALL mcp__mopilot_chrome__navigate {"url":"https://www.chase.com/fixture"}');
-  await expect(panel.locator('#cards')).toContainText('https://www.chase.com', { timeout: 30_000 });
+  await expect(panel.locator('#cards')).toContainText('https://www.chase.com', { timeout: STEP });
   await panel.locator('#more').click();
   await panel.getByRole('menuitem', { name: 'Open in MoPilot', exact: false }).click();
   const card = page.locator('.sage-approval');
@@ -43,7 +49,7 @@ test('high-risk Always allow: the site and its page JavaScript are saved, a Conf
   await card.getByRole('radio', { name: 'Read and write', exact: true }).check();
   await pickScope(card, /^Always allow/);
   try {
-    await expect(panel.locator('#rows')).toContainText('Bank fixture', { timeout: 30_000 });
+    await expect(panel.locator('#rows')).toContainText('Bank fixture', { timeout: STEP });
   } catch (error) {
     // what the app and the panel show when the step after the site card does not finish
     await test.info().attach('app', { body: await page.screenshot(), contentType: 'image/png' });
@@ -76,9 +82,9 @@ test('high-risk Always allow: the site and its page JavaScript are saved, a Conf
   })}`;
   // two runs in one turn: one card, answered Always allow on this site (a click, no hold)
   await send([js, js].join('\n'));
-  await expect(card).toContainText('Banking site', { timeout: 30_000 });
+  await expect(card).toContainText('Banking site', { timeout: STEP });
   await card.getByRole('button', { name: /Always allow on this site/ }).click();
-  await expect.poll(runs, { timeout: 30_000 }).toBe('2');
+  await expect.poll(runs, { timeout: STEP }).toBe('2');
   await expect(card).toHaveCount(0);
   // keys that edit a text field are as ordinary as typing into it (#5599): a click into the field, then Backspace and an
   // arrow, each go without a card on the saved site
@@ -93,15 +99,17 @@ test('high-risk Always allow: the site and its page JavaScript are saved, a Conf
       js,
     ].join('\n'),
   );
-  await expect.poll(runs, { timeout: 30_000 }).toBe('3');
+  // five calls in turn, the run last: its count says the keys before it went through without a card
+  await expect.poll(runs, { timeout: STEP }).toBe('3');
   expect(await where()).toBe('Hong Kong');
   await expect(card).toHaveCount(0);
   // the next turn's runs go without a card; a Confirm click still asks, held, with no Always allow
   await send(
     [js, `CUCALL mcp__mopilot_chrome__computer ${JSON.stringify({ tabId, action: 'left_click', coordinate: [280, 45] })}`].join('\n'),
   );
-  await expect.poll(runs, { timeout: 30_000 }).toBe('4');
-  await expect(card).toContainText("This can't be undone.", { timeout: 30_000 });
+  // the click's card comes only after the run before it in the same turn, so the run has counted by then
+  await expect(card).toContainText("This can't be undone.", { timeout: STEP });
+  expect(await runs()).toBe('4');
   await expect(card.getByRole('button', { name: /Always allow on this site/ })).toHaveCount(0);
   await expect(card.getByRole('button', { name: /Allow once/ })).toBeVisible();
   expect(await bank!.evaluate(() => document.documentElement.dataset.confirmed)).toBeUndefined();

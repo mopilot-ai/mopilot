@@ -301,6 +301,8 @@ test('#4278: a failed Claude Code turn carries its code: the CLI’s own word fo
   assert.deepEqual(fail('pending-2', 'rate_limit', 'Try later.'), { message: 'Try later.', code: 'rate_limit' });
   assert.deepEqual(fail('pending-3', undefined, 'Prompt is too long'), { message: 'Prompt is too long', code: 'context' });
   assert.deepEqual(fail('pending-4', undefined, 'It fell over.'), { message: 'It fell over.' });
+  fail('pending-billing', 'billing_error', 'HTTP 400');
+  assert.equal(t.events.at(-1).quotaExhausted, true);
   // a crash is not the result's failure: the word of the last message does not name it
   t.start('claude:a', 'pending-5');
   t.bridge.harnessEvent(message('claude:a', { type: 'assistant', error: 'rate_limit', message: { id: 'x', content: [] } }));

@@ -633,11 +633,11 @@ async function runTurn(rec, turn, original) {
   }
   const goalRound = goalRoundOf(turn);
   toolText += await callDynamicTools({ ask, notify, rec, turn, threadId, turnId, text });
-  // APPROVECMD: a command that waits on the user's approval (card answered in the app); EDITFILE: an
-  // edit of hello.txt in the chat's folder, written only once approved. Each outcome goes in the reply.
+  // APPROVECMD: a command awaiting approval; EDITFILE: hello.txt written once approved (LATE: its item starts 1.5 s in, after the turn's start snapshot, as a real turn's first tool call follows a model round trip)
   if (!rec.title && text.includes('APPROVECMD'))
     toolText += ` [command: ${(await approveCommand(rec, turn, threadId, turnId)) ? 'ran' : 'declined'}]`;
   if (!rec.title && wants('EDITFILE')) {
+    if (wants('LATE')) await new Promise((r) => setTimeout(r, 1500));
     const file = path.join(rec.thread.cwd, wants('EDITFILE.ts') ? 'hello.ts' : 'hello.txt');
     const item = {
       type: 'fileChange',

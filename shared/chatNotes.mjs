@@ -47,6 +47,8 @@ export function withChatNotes(turns, notes) {
             ...(n.answers ? { answers: n.answers } : {}),
             ...(n.refused ? { refused: n.refused } : {}),
             ...(n.nudge ? { nudge: n.nudge } : {}),
+            // a routine's card shows when it ran (RoutineNoteCard.tsx); no other note kind reads `at` back, so this is scoped to it
+            ...(n.routine ? { routine: n.routine, at: n.at } : {}),
             ...(n.draft ? { draft: n.draft } : {}),
             ...(n.send ? { send: n.send } : {}),
             ...(n.suggestion ? { suggestion: n.suggestion } : {}),

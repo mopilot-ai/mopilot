@@ -10,6 +10,9 @@ import { inspect } from 'node:util';
 import { createElement, act, useSyncExternalStore, type ReactElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { native, calls as nativeCalls } from './thread-native.ts';
+// chats.ts (a @store-slice) merely re-exports these three: real functions, not state, so mockStore keeps them real
+// (like withChatNotes below) instead of letting autoMock swallow their call into a no-op recorder.
+import { openSettings, openMachines, openMomoSources } from '../../src/store/settingsLink.ts';
 
 export { window, native, nativeCalls };
 
@@ -125,6 +128,9 @@ export function mockStore(overrides: Record<string, unknown> = {}) {
     },
     ThreadLocked: class ThreadLocked extends Error {},
     withChatNotes: (turns: any[]) => turns,
+    openSettings,
+    openMachines,
+    openMomoSources,
     ...overrides,
   });
 }

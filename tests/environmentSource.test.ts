@@ -455,7 +455,16 @@ test('a read failure with no message is still a failure with a reason, never an 
 test('env:resolve and env:convert answer for an absolute project root only', (t) => {
   const handlers: Record<string, (...a: any[]) => any> = {};
   register({ handle: (channel: string, fn: any) => (handlers[channel] = fn) });
-  assert.deepEqual(Object.keys(handlers).sort(), ['env:convert', 'env:resolve']);
+  assert.deepEqual(Object.keys(handlers).sort(), [
+    'env:approve',
+    'env:clearSkippedSetup',
+    'env:convert',
+    'env:resolve',
+    'env:skippedSetup',
+    'env:sparsePresets',
+    'env:sparseRemove',
+    'env:sparseSave',
+  ]);
   const repo = repoWith(t, { [SHARED]: '[scripts]\nsetup = "pnpm install"\n' });
   assert.deepEqual(handlers['env:resolve'](null, repo), resolveEnvironment(repo));
   for (const bad of ['relative/path', '', null, 7]) {

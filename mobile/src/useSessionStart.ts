@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import type { FirstMessage, MobileSnapshot } from './contracts';
 import { draftKey } from './presentation/drafts';
+import { clearHandoff, nextShareSelection } from './share/handoff';
 import { useAskedNewChat } from './useAskedNewChat';
 import { useLanding } from './useLanding';
 
@@ -20,8 +21,8 @@ export function useSessionStart(state: MobileSnapshot) {
     asked,
     landing,
     starting,
-    closeNewChat: () => setCreatingFor(undefined),
-    createChat: (id: string) => (ask(id), setCreatingFor(id)),
+    closeNewChat: () => (clearHandoff(), setCreatingFor(undefined)),
+    createChat: (id: string) => (nextShareSelection(), ask(id), setCreatingFor(id)),
     sending: (text: string | null, id?: string, pictures?: string[]) => setStarting(text !== null && id ? { id, text, pictures } : null),
     openStart: (chatId: string, sent: FirstMessage) => {
       setStarting(null);

@@ -1,6 +1,7 @@
 // The phone's client for a running chat's controls (model, effort, permission, agent, pin) and the scheduled list: what it reads, what it never offers, and what it says of a Mac that lacks a method.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { scripted } from './support/phone/m3';
 import './support/phone/register.ts';
 const clientPath = '../mobile/src/remote/client.ts';
 const controlsPath = '../mobile/src/remote/controls.ts';
@@ -8,6 +9,77 @@ const scheduledPath = '../mobile/src/remote/scheduled.ts';
 const client = await import(clientPath);
 const controls = await import(controlsPath);
 const scheduled = await import(scheduledPath);
+
+test('a pending agent switch survives reopening that chat but never blocks a different connection, and a second tap goes after it (#6332)', async () => {
+  const finish: ((result: unknown) => void)[] = [];
+  const asked: unknown[] = [];
+  const make = (pair: string, generation: number) =>
+    Object.assign(
+      (_method: string, params: unknown) =>
+        new Promise((resolve) => {
+          asked.push(params);
+          finish.push(resolve);
+        }),
+      { pair, generation },
+    );
+  const first = make('paired', 4);
+  const reopened = make('paired', 4);
+  const save = controls.switchAgent(first, 'one-chat', 'codex');
+  assert.equal(controls.pendingAgentSwitch(reopened, 'one-chat'), 'codex');
+  assert.equal(controls.pendingAgentSwitch(make('another', 4), 'one-chat'), undefined);
+  assert.equal(controls.pendingAgentSwitch(make('paired', 5), 'one-chat'), undefined);
+  const epoch = controls.switchEpoch(reopened, 'one-chat');
+  // a tap while the first is out is not refused: it is sent after the first is answered, and it is the one the chat shows meanwhile
+  const second = controls.switchAgent(reopened, 'one-chat', 'claude');
+  assert.equal(controls.pendingAgentSwitch(reopened, 'one-chat'), 'claude');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked.length, 1, 'one move at a time');
+  finish[0]({ switched: true });
+  assert.equal(await save, null, 'an older Mac sends no controls');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(asked.length, 2);
+  assert.deepEqual(asked[1], { chatId: 'one-chat', harness: 'claude' });
+  assert.equal(controls.pendingAgentSwitch(reopened, 'one-chat'), 'claude', 'still moving until the last is answered');
+  finish[1]({ switched: true });
+  await second;
+  assert.equal(controls.pendingAgentSwitch(reopened, 'one-chat'), undefined);
+  assert.ok(controls.switchEpoch(reopened, 'one-chat') > epoch, 'a read that began before the moves is stale');
+});
+
+test('a move that was refused does not hold back the one queued behind it (#6332)', async () => {
+  let n = 0;
+  const request = Object.assign(
+    async () => {
+      if (n++ === 0) throw new Error('Codex is away');
+      return { switched: true };
+    },
+    { pair: 'p', generation: 1 },
+  );
+  const refused = controls.switchAgent(request, 'c-queue', 'codex');
+  const next = controls.switchAgent(request, 'c-queue', 'claude');
+  await assert.rejects(refused, /Codex is away/);
+  assert.equal(await next, null);
+  assert.equal(controls.pendingAgentSwitch(request, 'c-queue'), undefined);
+});
+
+const REPLY = {
+  models: [],
+  model: null,
+  effort: null,
+  harnessId: 'claude',
+  harness: 'Claude Code',
+  permission: { value: 'default', rows: [] },
+};
+function scriptedMac(o: { controls?: Record<string, unknown> } = {}) {
+  return scripted((method) => {
+    if (method === 'machine.hello') return { capabilities: { methods: ['options.get', 'chat.switch'], permissionCeiling: 'auto-review' } };
+    if (method === 'options.get') return REPLY;
+    if (method === 'harnesses.list') return { harnesses: [{ id: 'codex', label: 'Codex' }] };
+    if (method === 'chat.switch')
+      return { switched: true, controls: o.controls ?? { ...REPLY, harnessId: 'codex', harness: 'Codex', switching: true } };
+    return undefined;
+  });
+}
 
 const SET = ['options.get', 'options.set', 'chat.switch', 'chats.pin', 'scheduled.list'];
 const options = (over: Record<string, unknown> = {}) => ({
@@ -315,4 +387,77 @@ test('a chat’s controls say whether the Mac starts side chats: only when it sa
   assert.equal(await read({ sideChats: true }), true);
   assert.equal(await read({ sideChats: false }), false);
   assert.equal(await read(), false);
+});
+
+test("a move answered with the chat's controls resolves them, with this Mac's agents from the last read and no read of its own (#6332)", async () => {
+  const m = scriptedMac();
+  const request = client.ownedRequest(m.runtime);
+  const loaded = await controls.loadChatControls(request, 'c');
+  const before = m.calls.length;
+  const moved = await controls.switchAgent(request, 'c', 'codex');
+  const asked = m.calls.slice(before).map(([method]: [string, unknown]) => method);
+  assert.deepEqual(
+    asked.filter((x: string) => x !== 'machine.hello'),
+    ['chat.switch'],
+  );
+  assert.deepEqual([moved.harness, moved.switching, moved.harnesses], [{ id: 'codex', label: 'Codex' }, true, loaded.harnesses]);
+  assert.ok(controls.isControls(moved));
+  assert.equal(controls.isControls(null), false);
+  assert.equal(controls.isControls({ switched: true }), false);
+});
+
+test("a move's controls from a chat on a machine carry that machine's agents (#6332)", async () => {
+  const m = scriptedMac({
+    controls: {
+      ...REPLY,
+      harnessId: 'codex',
+      harness: 'Codex',
+      switching: true,
+      current: 'claude',
+      machine: { name: 'Studio', agents: [{ id: 'codex', label: 'Codex', state: 'ready' }] },
+    },
+  });
+  const moved = await controls.switchAgent(client.ownedRequest(m.runtime), 'c', 'codex');
+  assert.deepEqual(moved.machine, { name: 'Studio', current: 'claude' });
+  assert.deepEqual(moved.harnesses, [{ id: 'codex', label: 'Codex' }]);
+  assert.equal(m.calls.filter(([method]: [string, unknown]) => method === 'harnesses.list').length, 0);
+});
+
+test('a move whose controls cannot be put together is still a move: null, and the caller reads them again (#6353)', async () => {
+  // the Mac moved the chat; the list of agents its controls need then fails (this connection has not read one)
+  const request = Object.assign(
+    async (method: string) => {
+      if (method === 'machine.hello')
+        return { capabilities: { methods: ['options.get', 'chat.switch'], permissionCeiling: 'auto-review' } };
+      if (method === 'harnesses.list') throw new Error('Mac is busy');
+      if (method === 'chat.switch')
+        return { switched: true, controls: { ...REPLY, harnessId: 'codex', harness: 'Codex', switching: true } };
+      return undefined;
+    },
+    { pair: 'busy-pair', generation: 1 },
+  );
+  assert.equal(await controls.switchAgent(request, 'busy-chat', 'codex'), null);
+  assert.equal(controls.pendingAgentSwitch(request, 'busy-chat'), undefined);
+});
+
+test("a connection's agents are kept for the latest generation of its computer only (#6353)", async () => {
+  let lists = 0;
+  const make = (generation: number) =>
+    Object.assign(
+      async (method: string) => {
+        if (method === 'machine.hello')
+          return { capabilities: { methods: ['options.get', 'chat.switch'], permissionCeiling: 'auto-review' } };
+        if (method === 'options.get') return REPLY;
+        if (method === 'harnesses.list') return (lists += 1), { harnesses: [{ id: 'codex', label: 'Codex' }] };
+        return undefined;
+      },
+      { pair: 'keep-pair', generation },
+    );
+  await controls.loadChatControls(make(1), 'c');
+  await controls.loadChatControls(make(1), 'c');
+  assert.equal(lists, 1, 'the list is reused on one connection');
+  await controls.loadChatControls(make(2), 'c');
+  assert.equal(lists, 2);
+  await controls.loadChatControls(make(1), 'c');
+  assert.equal(lists, 3, 'the older connection was dropped, not kept beside the new one');
 });

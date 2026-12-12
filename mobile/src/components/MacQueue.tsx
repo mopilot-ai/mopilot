@@ -32,6 +32,8 @@ export function MacQueue({
   hiddenIds = [],
   removed,
   picturesFor,
+  retryBlocked,
+  canRetry,
 }: {
   runtime: MobileRuntime;
   chatId: string;
@@ -47,6 +49,8 @@ export function MacQueue({
   hiddenIds?: string[];
   removed?: (id: string) => void;
   picturesFor?: (id: string) => string[] | undefined;
+  retryBlocked?: boolean;
+  canRetry?: () => boolean;
 }) {
   const held = heldOf(session).filter((h) => !hiddenIds.includes(h.id));
   if (!held.length) return null;
@@ -103,9 +107,10 @@ export function MacQueue({
       items={items}
       picturesFor={picturesFor}
       queuedLine={running ? WAITING_LINE : HELD_LINE}
+      retryBlocked={retryBlocked}
       retry={(id) => {
         // only a message the Host refused has anything to send again
-        if (held.find((h) => h.id === id)?.refused !== undefined) void again(id);
+        if (!retryBlocked && canRetry?.() !== false && held.find((h) => h.id === id)?.refused !== undefined) void again(id);
       }}
       lineOf={lineOf}
       cancel={(id) => void take(id)}

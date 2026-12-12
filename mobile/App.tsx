@@ -1,9 +1,15 @@
 // Production entry creates the real runtime; preview and tests inject their own into MobileApp.
+import { mark } from './src/launchTrace';
+import { enableTransitionDeferral } from './src/transition';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import Constants from 'expo-constants';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { createMobileRuntime } from './src/runtime';
 import { MobileApp } from './src/MobileApp';
+import { provideBadge } from './src/badge';
+import { createProductionBadge } from './src/platform/badge';
+import { provideKeptFiles } from './src/keptFiles';
+import { createProductionKeptFiles, keepFilesOn } from './src/platform/keptFiles';
 import { createProductionPush } from './src/push/production';
 import { createProductionLiveActivity } from './src/push/liveActivityProduction';
 import { createProductionAppearance } from './src/platform/appearance';
@@ -24,6 +30,9 @@ import { deviceModel } from './src/platform/deviceModel';
 import { endpoints } from './src/platform/endpoints';
 import { hostChatFlag } from './src/platform/hostChatFlag';
 import { devEndpointsOf } from './src/endpoints';
+import { createProductionShare } from './src/share/production';
+import { ShareContext } from './src/share/context';
+import { createProductionWidgets } from './src/widgets/production';
 import { setInPlaceSelection } from './src/platform/inPlaceSelection';
 import { nativeGate } from './src/presentation/nativeGate';
 import './src/platform/selectableTextNative';
@@ -49,6 +58,8 @@ function MainApp() {
   setInPlaceSelection((Constants.expoConfig?.extra as { inPlaceSelection?: boolean } | undefined)?.inPlaceSelection === true);
   // native text views are mounted when a chat is still and the run is near the screen, not all at once (#5369)
   nativeGate.configure(true);
+  // before the runtime: it reads back what waited, and a build that keeps files has them ready for it
+  useState(() => keepFilesOn() && provideKeptFiles(createProductionKeptFiles()));
   const [runtime] = useState(() => createMobileRuntime(endpoints.relayUrl, endpoints.dev, hostChatFlag));
   const [momoCache] = useState(() => openMomoCache().catch(() => null));
   const [rowCache] = useState(() => openChatCache().catch(() => null));
@@ -64,6 +75,12 @@ function MainApp() {
     void liveActivity.start();
     return () => liveActivity.stop();
   }, [liveActivity]);
+  // a build with the share extension sends what it left in the App Group; any other build has no queue
+  const [share] = useState(() => createProductionShare(runtime));
+  useEffect(() => share?.start(), [share]);
+  // a build with the widgets keeps their files in the App Group; any other build writes none
+  const [widgets] = useState(() => createProductionWidgets(runtime, push));
+  useEffect(() => widgets?.start(), [widgets]);
   // a build with a dev host pairs from `mopilot://pair?code=...` (mobile/src/devPairLink.ts); any other build ignores such links
   useEffect(() => startDevPairLink(runtime, phoneName(Constants, deviceModel()), endpoints.dev), [runtime]);
   // the saved System/Light/Dark choice is applied here, as soon as it is read
@@ -75,7 +92,21 @@ function MainApp() {
   // the saved Phone UI choice is read before anything asks which UI to draw (the value is then fixed for this launch)
   // the first screen to ask which UI is drawn fixes it for the launch, so nothing is drawn until the saved choice has been read (or failed to be)
   const [uiRead, setUiRead] = useState(false);
-  useState(() => void phoneUiFlag.load().finally(() => setUiRead(true)));
+  useState(() => {
+    enableTransitionDeferral();
+    void phoneUiFlag.load().finally(() => (mark('ui-flag-read'), setUiRead(true)));
+  });
+  useEffect(() => {
+    if (uiRead) mark('first-paint');
+  }, [uiRead]);
+  // the opt-in app icon badge: the setting reads it, the home reports to it, and signing out or removing a computer forgets
+  const [badge] = useState(() => {
+    const made = createProductionBadge();
+    provideBadge(made);
+    void made.load();
+    return made;
+  });
+  useEffect(() => badge.follow(runtime), [badge, runtime]);
   // the saved By project / By state choice of the Chats home is read by the home itself
   const [homeLayout] = useState(createProductionHomeLayout);
   // the saved Haptic feedback choice is read once; until then haptics play
@@ -88,24 +119,26 @@ function MainApp() {
   return (
     // gestures (drawer, sheets, image viewer) are recognised on the UI thread through this root
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <MomoHomeCacheProvider runtime={runtime} open={openMomoHomeCache} wasUsed={momoHomeWasUsed} mark={markMomoHomeUsed}>
-        <MobileApp
-          runtime={runtime}
-          media={nativeMedia}
-          momo={{ cache: momoCache }}
-          rows={rowCache}
-          lists={listCache}
-          pictures={pictureCache}
-          push={push}
-          appearance={appearance}
-          haptics={haptics}
-          phoneUi={phoneUiControl}
-          homeLayout={homeLayout}
-          version={displayVersion(Constants)}
-          phoneName={phoneName(Constants, deviceModel())}
-          devEndpoints={devEndpointsOf(endpoints)}
-        />
-      </MomoHomeCacheProvider>
+      <ShareContext.Provider value={share}>
+        <MomoHomeCacheProvider runtime={runtime} open={openMomoHomeCache} wasUsed={momoHomeWasUsed} mark={markMomoHomeUsed}>
+          <MobileApp
+            runtime={runtime}
+            media={nativeMedia}
+            momo={{ cache: momoCache }}
+            rows={rowCache}
+            lists={listCache}
+            pictures={pictureCache}
+            push={push}
+            appearance={appearance}
+            haptics={haptics}
+            phoneUi={phoneUiControl}
+            homeLayout={homeLayout}
+            version={displayVersion(Constants)}
+            phoneName={phoneName(Constants, deviceModel())}
+            devEndpoints={devEndpointsOf(endpoints)}
+          />
+        </MomoHomeCacheProvider>
+      </ShareContext.Provider>
     </GestureHandlerRootView>
   );
 }

@@ -330,7 +330,7 @@ export function linkify(text: string, cwd?: string | null): React.ReactNode[] {
     return out;
   }
   // no folder known: a relative path would be looked up against nothing, so mentions stay text
-  const files = cwd ? fileMentions(text) : [];
+  const files = cwd ? fileMentions(text, { links: true }) : [];
   if (files.length) {
     const out: React.ReactNode[] = [];
     let last = 0;

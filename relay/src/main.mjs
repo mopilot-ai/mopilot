@@ -81,6 +81,13 @@ export async function start(env, deps = {}) {
   };
 }
 
+/** The relay's log: a JSON line per event; lines marked `level: 'debug'` (the Host token refresh cycle) are written only with RELAY_LOG_DEBUG=1. */
+export const logWriter =
+  (/** @type {Record<string, string|undefined>} */ env) => (/** @type {string} */ event, /** @type {object} */ data) => {
+    if (/** @type {{ level?: string }} */ (data).level === 'debug' && env.RELAY_LOG_DEBUG !== '1') return;
+    console.log(JSON.stringify({ event, ...data }));
+  };
+
 /**
  * The process entry (bin.mjs): a bad config prints the reason and exits 1, with no stack trace to read through; SIGTERM and
  * SIGINT end the service the way `docker stop` expects (see Hub.shutdown), and a shutdown that hangs is cut off after its grace period.
@@ -89,7 +96,7 @@ export async function run(
   /** @type {Record<string, string|undefined>} */ env,
   /** @type {Parameters<typeof start>[1] & { process?: { once(event: string, fn: () => void): unknown, exit(code: number): void } }} */ deps = {},
 ) {
-  const log = (/** @type {string} */ event, /** @type {object} */ data) => console.log(JSON.stringify({ event, ...data }));
+  const log = logWriter(env);
   try {
     const started = await start(env, { log, ...deps });
     log('listening', { port: started.port });

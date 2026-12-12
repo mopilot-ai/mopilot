@@ -272,9 +272,8 @@
   text-transform: uppercase;
   color: var(--text-3);
 }
-/* a bot's chat nested under its row: its text starts where the bot's name does (row padding + icon + gap) */
+/* a bot's worker nested under its row on the sidebar's family guide (side-children, linked-child): quieter than the bot */
 .sidebarChat {
-  padding-left: calc(8px + 16px + var(--side-row-gap));
   font-size: var(--fs-small);
   color: var(--text-3);
 }

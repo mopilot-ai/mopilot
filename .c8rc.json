@@ -11,6 +11,7 @@
     "mobile/index.js",
     "mobile/metro.config.js",
     "host/**",
+    "native/linux-helper/*.mjs",
     "scripts/**",
     "bench/lib/**",
     "bench/bench-chrome.mjs",

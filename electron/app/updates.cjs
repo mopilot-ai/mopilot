@@ -4,6 +4,7 @@ const { failureWatcher, recordActivation, reportInstalledVersion, takeActivation
 const { updateChannel } = require('../updates/channel.cjs');
 const { confirmStarted } = require('../updates/desktopStage.cjs');
 const { installId } = require('../platform/install.cjs');
+const { doNotTrack } = require('../platform/doNotTrack.cjs');
 const { refreshFlags, isEnabled } = require('../platform/flags.cjs');
 const { createExitGate, isEmpty, quietBlocked } = require('../platform/exitGate.cjs');
 const { anyUnsent } = require('./unsent.cjs');
@@ -80,8 +81,10 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       keepsRunning: () => live.keepsRunning ?? null,
     });
     const watchFailures = failureWatcher((failure) => live.telemetry?.track('update_failed', { ...failure, channel: updater.channel }));
+    // under DO_NOT_TRACK a beta or dogfood check names no install and sends no token, as stable never does
+    const untracked = doNotTrack(process.env);
     updater = new Updater({
-      installId: installId(app.getPath('userData')),
+      installId: untracked ? '' : installId(app.getPath('userData')),
       broadcast: (st) => {
         watchFailures(st);
         restartView(/** @type {{ status?: string }} */ (st).status);
@@ -89,7 +92,7 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       },
       gate: (reason) => exitGate.request(reason, { quiet: !!stealth?.installing }),
       idle: async () => isEmpty(await exitGate.collect()),
-      token: () => live.mopilot.accessToken(),
+      token: untracked ? undefined : () => live.mopilot.accessToken(),
       activationAttempt: (version, channel) => recordActivation(app.getPath('userData'), version, channel),
       rolledBack: () => rolledBack,
     });

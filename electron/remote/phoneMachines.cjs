@@ -18,6 +18,7 @@ const HOST_METHODS = [
   'machines.signInCancel',
   'machines.agentStatus',
   'machines.update',
+  'machines.usage',
 ];
 /** This Mac's id among the machines, as the ownership file names it (electron/host/ownership.cjs LOCAL_HOST_ID). */
 const LOCAL = 'local';
@@ -40,9 +41,10 @@ function viaOf(agent, record, orgCovers) {
 
 /**
  * One machine's row (machines.cjs list) as a phone's.
- * @param {any} row @param {any} record @param {{ now: number, orgCovers: (harness: string) => boolean }} o
+ * @param {any} row @param {any} record @param {{ now: number, orgCovers: (harness: string) => boolean, updateOf?: (row: any) => object | null }} o `updateOf`: how updating its Host stands, for a phone that may press it
  */
-function phoneMachine(row, record, { now, orgCovers }) {
+function phoneMachine(row, record, { now, orgCovers, updateOf }) {
+  const update = updateOf?.(row);
   const agents = Array.isArray(row.agents) ? row.agents : [];
   const { dot, text } = machineLine({ ...row, agents, installable: Array.isArray(row.installable) ? row.installable : [] }, now, 'phone');
   return {
@@ -55,6 +57,7 @@ function phoneMachine(row, record, { now, orgCovers }) {
     lastSeen: Number.isFinite(row.lastSeen) ? row.lastSeen : null,
     localNetwork: NETWORK.has(row.localNetwork) ? row.localNetwork : 'unknown',
     waitingForLogin: row.waitingForLogin === 'restarted' || row.waitingForLogin === 'signed-out' ? row.waitingForLogin : null,
+    ...(update ? { update } : {}),
     // the Host does not report it yet (Remote Run's keep-running switch): unknown, never a guess
     keepRunning: null,
     agents: shownAgents(agents).map((/** @type {any} */ a) => ({
@@ -102,7 +105,8 @@ async function machinesOf(svc) {
   if (host?.allowed() !== true) return [local];
   const now = svc.now();
   const orgCovers = (/** @type {string} */ harness) => host.orgCovers(harness) === true;
-  return [local, ...host.rows().map((/** @type {any} */ r) => phoneMachine(r, host.record(r.id), { now, orgCovers }))];
+  const updateOf = (/** @type {any} */ r) => host.updateOf?.(r) ?? null;
+  return [local, ...host.rows().map((/** @type {any} */ r) => phoneMachine(r, host.record(r.id), { now, orgCovers, updateOf }))];
 }
 
 /**

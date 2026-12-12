@@ -66,7 +66,7 @@ async function findIssue(run, cwd, number, { repo: named = null, withText = fals
  */
 function issueContext(repo, issue, body) {
   const intro = `This chat starts from GitHub issue #${issue.number} in ${repo} (${issue.url}), ${issue.state.toLowerCase()}.`;
-  return quotedTask({ intro, where: 'GitHub', title: issue.title, body });
+  return quotedTask({ link: issue.url, intro, where: 'GitHub', title: issue.title, body });
 }
 
 /**

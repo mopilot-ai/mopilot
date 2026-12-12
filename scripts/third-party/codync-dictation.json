@@ -1,0 +1,14 @@
+{
+  "direct": [],
+  "runtimeRoots": [],
+  "notices": [
+    {
+      "title": "Codync (https://github.com/leepokai/Codync, v2.56.0, Apache-2.0): the phone app's on-device dictation is adapted from its Dictation.swift and OnDeviceSpeech.swift (mobile/modules/mopilot-dictation, mobile/src/presentation/speechSegments.ts)",
+      "path": "docs/licenses/codync-LICENSE.txt"
+    },
+    {
+      "title": "Codync NOTICE",
+      "path": "docs/licenses/codync-NOTICE.txt"
+    }
+  ]
+}
