@@ -26,6 +26,7 @@ const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== nu
  * @param {() => number} [o.now]
  * @param {(error: Error) => void} [o.report]
  * @param {() => string | null} [o.selfKey] this app's client key: an answer it gave is not "on another device"
+ * @param {import('./remoteChatState.cjs').LaneCallbacks['agentOf']} [o.agentOf] a card it raises names the agent kept for the chat after a switch, not the one its id was made for
  * @param {import('./remoteChatState.cjs').LaneCallbacks['attention']} [o.attention] this and the other `LaneCallbacks` are told from a chat's state lane
  */
 function createRemoteChats({
@@ -39,9 +40,10 @@ function createRemoteChats({
   now = () => Date.now(),
   report = (e) => noteIgnored('follow a chat on another machine', e),
   selfKey = () => null,
+  agentOf = () => undefined,
   ...lane
 }) {
-  const chatState = createChatState({ items, emit, state, questions, now, ...lane });
+  const chatState = createChatState({ items, emit, state, questions, now, agentOf, ...lane });
   const journalStatus = createRemoteJournalFaults({ emit, state, report });
   const { textEvent, showText, applyInflight } = createLiveText(emit);
 
@@ -209,7 +211,9 @@ function createRemoteChats({
       const closed =
         event.kind === 'permissionCancelled' ? cardRecord(event, id, /** @type {{ line?: string }} */ (patch).line, now()) : null;
       if (closed) items.append(f.chatId, { ...closed, hostRev: rev, hostGen: /** @type {{ gen: string }} */ (f.cursor).gen });
-      event = { ...event, requestId: id, ...patch };
+      // the agent that asks: a switch on the machine keeps the chat's id, so the card is named by the agent the chat runs on now (the Host's wire kind)
+      const asking = event.kind === 'permission' ? agentOf(f.chatId) : undefined;
+      event = { ...event, requestId: id, ...patch, ...(asking ? { agent: asking } : {}) };
     }
     // a turn is a person's only as a Host that carries who wrote a message says so; an older Host's turns are nobody's (its stream may say what it likes)
     if (event.kind === 'turnStart' && event.human !== undefined && f.host.speaks?.('origin') !== true) {

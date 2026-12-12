@@ -265,9 +265,10 @@ test('a pending harness choice shows its own plan limits at once, beside the ope
   assert.equal(document.querySelector('.ctx-popover'), null);
   // the picker names Claude Code before the session changes: its login's limits, the Codex session's context
   assert.match(one(r.host, '.context-ring').getAttribute('aria-label')!, /^Context: 10% used.*Weekly · All models, 60% used/);
-  // a picker that has not resolved falls back to the session's harness
+  // no harness picked yet: the session's context alone, no plan limits
   await r.rerender(usageRing(null));
-  assert.match(one(r.host, '.context-ring').getAttribute('aria-label')!, /5-hour limit, 50% used/);
+  assert.match(one(r.host, '.context-ring').getAttribute('aria-label')!, /^Context: 10% used[^.]*tokens$/);
+  assert.equal(r.host.querySelector('.context-ring')?.getAttribute('data-usage'), null);
   // an agent with no plan of its own shows the context alone
   await r.rerender(usageRing('acp:kimi'));
   assert.match(one(r.host, '.context-ring').getAttribute('aria-label')!, /^Context: 10% used[^.]*tokens$/);

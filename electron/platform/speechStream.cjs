@@ -4,10 +4,12 @@
 const crypto = require('node:crypto');
 const { userError } = require('../../shared/userError.mjs');
 const { openChatgptDictation } = require('./chatgptDictation.cjs');
+const { dictationSwitch } = require('./dictationSwitch.cjs');
 
 /**
  * @param {{ helper: () => any, noteIgnored: (what: string, error: unknown) => void,
- *   chatgptHeaders: () => Promise<Record<string, string> | null>, WebSocket: any }} o
+ *   chatgptHeaders: () => Promise<Record<string, string> | null>, WebSocket: any,
+ *   dictationSwitch?: { note: (error: unknown) => boolean } }} o
  */
 function createSpeechStreams(o) {
   /**
@@ -26,8 +28,11 @@ function createSpeechStreams(o) {
       const [capture, s] = entry;
       if (method === 'speech.stream.result') return s.send({ text: String(params.text ?? '') });
       streams.delete(capture);
-      // the window only needs to know it stopped (it transcribes the recording instead); the helper's words go to the log
-      o.noteIgnored('stream dictation on this Mac', new Error(String(params.message || 'stopped')));
+      // the window only needs to know it stopped (it transcribes the recording instead); the helper's words go to the log,
+      // and a refusal for macOS's Dictation switch keeps This Mac out of the chain the recording goes along
+      const why = Object.assign(new Error(String(params.message || 'stopped')), { reason: params.reason });
+      (o.dictationSwitch ?? dictationSwitch).note(why);
+      o.noteIgnored('stream dictation on this Mac', why);
       s.send({ error: 'On-device recognition stopped' });
     });
   };

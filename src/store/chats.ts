@@ -1,5 +1,4 @@
 // Chat ids across native sessions, the harness a chat or new chat uses, and notes added to chats. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
-
 import { hostOfChatNow, onMachineNow } from '../lib/hostChats';
 import type { AppState } from './state';
 import type { HarnessKind, Semantic } from '../harness/adapter';
@@ -15,7 +14,7 @@ import type { DefaultFallback, DefaultHarnessInput } from '../harness/defaultHar
 import { ownTable } from '../../shared/ownTable.mjs';
 import { currentNativeId } from '../harness/ownership';
 import { HARNESS_IDS, HARNESS_LABEL, acpHarnessOf, type HarnessId, type HarnessModel } from '../harness/types';
-import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, type HarnessFamily } from '../harness/family';
+import { TEMPORARY_BASIC_HARNESS, currentFamily, firstTierOf, movedAgentLabel, type HarnessFamily } from '../harness/family';
 import { harnessKindOf } from '../harness/registry';
 import { terminalLabelOf } from '../harness/terminalLabels';
 import { segmentAliases } from '../../shared/segmentAlias.mjs';
@@ -66,10 +65,11 @@ export const chatKind = (chatId: string, s: AppState = get()): HarnessKind => {
   const basic = chatBasicHarness(chatId, s);
   return basic ? `acp:${basic}` : firstTierOf(chatFamily(chatId))!;
 };
-/** What the chat's current harness is called ('Codex', 'Claude Code', 'Kimi Code'). */
+/** What the chat's current harness is called ('Codex', 'Claude Code', 'Kimi Code'): on a machine, the agent its Host last said. */
 export const chatHarnessLabel = (chatId: string) => {
   const h = firstTierOf(chatFamily(chatId));
-  return h ? HARNESS_LABEL[h] : (terminalLabelOf(nativeOf(chatId)) ?? runtime().acpLabelOf(nativeOf(chatId)));
+  const own = h ? HARNESS_LABEL[h] : (terminalLabelOf(nativeOf(chatId)) ?? runtime().acpLabelOf(nativeOf(chatId)));
+  return movedAgentLabel(onMachineNow(chatId), get().chatConfig[chatId]?.hostAgent, own);
 };
 /** Codex is connected and signed in. */
 export const codexUsable = (s: AppState = get()) =>

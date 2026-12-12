@@ -1,6 +1,7 @@
 // The composer's dictation button (src/components/ui/Dictation.tsx): record, transcribe with the chosen
 // engine, insert the text, and release the microphone whatever happens.
 import { registerAudioCases } from './support/composer-audio-cases.ts';
+import { registerDictationSettingsCases } from './support/composer-dictation-settings-cases.ts';
 import { speechMock } from './support/speechMock.ts';
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,6 +15,7 @@ import { SPEECH_WAIT_MS } from '../shared/speech.mjs';
 
 const calls: any[][] = [];
 let prefs: any;
+let onScreen: { text: string; kind: string }[] = [];
 let engine: () => Promise<string>;
 let transcribe: (...a: any[]) => Promise<any>;
 let save: () => any;
@@ -21,7 +23,10 @@ let saveAudio: (...a: any[]) => Promise<any>;
 let currentCapture = true;
 let begin = async () => 'capture';
 let wav: (blob: Blob) => Promise<Uint8Array>;
-stubStore({ getState: () => ({ prefs }), toast: (t: string, k?: string) => calls.push(['toast', t, k]) });
+stubStore({
+  getState: () => ({ prefs, toasts: onScreen }),
+  toast: (t: string, k?: string, o?: any) => calls.push(o?.action ? ['toast', t, k, o.action] : ['toast', t, k]),
+});
 installNativeStub({
   speech: {
     ...speechMock((...a) => (calls.push(['transcribe', ...a]), transcribe(...a))),
@@ -32,6 +37,7 @@ installNativeStub({
   dictation: {
     localStatus: async () => ({ authorization: 'authorized', available: true, onDevice: true }),
     transcribe: (...a: any[]) => (calls.push(['transcribe', ...a]), transcribe(...a)),
+    dictationSettings: async () => void calls.push(['dictationSettings']),
   },
   recordings: { save: (bytes: Uint8Array, text: string) => (calls.push(['save', bytes.length, text]), save()) },
 });
@@ -263,7 +269,8 @@ test('denied microphone is a toast; recorder failures release the microphone', a
   try {
     gum = () => Promise.reject(Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' }));
     await press();
-    assert.deepEqual(calls.at(-1), ['toast', 'Microphone access is off for MoPilot.', 'error']);
+    assert.deepEqual(defined(calls.at(-1)).slice(0, 3), ['toast', 'Microphone access is off for MoPilot.', 'error']);
+    assert.equal(defined(calls.at(-1))[3].label, 'Open System Settings');
     gum = () => Promise.reject(Object.assign(new Error('Could not start audio source'), { name: 'NotReadableError' }));
     await press();
     assert.deepEqual(calls.at(-1), ['toast', 'The microphone is in use by another app or could not start.', 'error']);
@@ -462,7 +469,7 @@ test('unmount during service preparation prevents microphone access and transcri
   assert.ok(!calls.some((c) => c[0] === 'transcribe'));
 });
 
-registerAudioCases({
+const fixture = {
   createRef,
   mount,
   createElement,
@@ -493,4 +500,12 @@ registerAudioCases({
   set saveAudio(value) {
     saveAudio = value;
   },
-});
+  set engine(value: () => Promise<string>) {
+    engine = value;
+  },
+  set onScreen(value: { text: string; kind: string }[]) {
+    onScreen = value;
+  },
+};
+registerAudioCases(fixture);
+registerDictationSettingsCases(fixture);

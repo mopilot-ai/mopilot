@@ -10,6 +10,7 @@ const { createComposerDrafts } = require('../../platform/composerDrafts.cjs');
 const { startVoice, stopVoice } = require('../../session/voice.cjs');
 const { ignoring, noteIgnored } = require('../../ignored.cjs');
 const { createSpeechStreams } = require('../../platform/speechStream.cjs');
+const { dictationSwitch } = require('../../platform/dictationSwitch.cjs');
 const { SPEECH_WAIT_MS } = require('../../../shared/speech.mjs');
 
 /** The remote switch that turns each service's stream off. */
@@ -106,7 +107,8 @@ function register(ipcMain, { live, app, readState, isFlagEnabled }) {
         const h = live.computerUse.helper;
         if (!launch && !h.running) return null;
         await h.start();
-        return await h.speechStatus(language);
+        // macOS's Siri & Dictation switch isn't in the status: a recent recognition it refused is (dictationSwitch.cjs)
+        return dictationSwitch.status(await h.speechStatus(language));
       } catch {
         return null;
       }

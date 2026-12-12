@@ -11,6 +11,8 @@ import { voiceUnavailable as checkVoiceAccess } from './voiceAccess';
 import { capsOf } from '../store/session/useCaps';
 import { native } from '../lib/native';
 import { withTimeout, timedOut } from '../lib/localSpeech';
+import { cleanError, VOICE_CONNECT_MS, VOICE_NO_ANSWER } from './voiceText';
+export { VOICE_CONNECT_MS, VOICE_NO_ANSWER };
 import { openMicrophone, reportMicError, MicError } from './microphone';
 import { noSpeechReason } from '../../shared/speech.mjs';
 import { ignoring, noteIgnored, errorText } from '../lib/ignored';
@@ -73,6 +75,8 @@ let raf = 0;
 let ctx: AudioContext | null = null;
 let voiceRun = 0;
 let voiceCapture: string | null = null;
+/** the wait for the started call's answer; cleared once it connects or the session ends */
+let connectTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** Only the current chat's native conversation capability may start this realtime transport. */
 export { VOICE_UNAVAILABLE } from './voiceAccess';
@@ -163,7 +167,10 @@ export async function startVoice(threadId: string, voice = 'cove', signal?: Abor
     };
     peer.onconnectionstatechange = () => {
       if (!current()) return;
-      if (peer.connectionState === 'connected') useVoice.setState({ phase: 'listening' });
+      if (peer.connectionState === 'connected') {
+        clearTimeout(connectTimer);
+        useVoice.setState({ phase: 'listening' });
+      }
       if (peer.connectionState === 'failed') fail('Voice connection failed');
     };
     offNotif = onCodexNotification((method: string, params: unknown) => {
@@ -203,13 +210,18 @@ export async function startVoice(threadId: string, voice = 'cove', signal?: Abor
       threadId: nativeThread,
       outputModality: 'audio',
       version: 'v3',
-      model: 'gpt-live-1-codex',
+      // no model: the app-server's own realtime model, which a newer Codex renames (gpt-live-1-codex is gone in 0.173)
       includeStartupContext: false,
       flushTranscriptTailOnSessionEnd: false,
       transport: { type: 'webrtc', sdp: offer.sdp },
       voice: V3_VOICES.includes(voice) ? voice : 'cove',
     });
     if (current()) meter(stream);
+    // the call is answered by a notification: one that never comes fails here instead of connecting forever
+    if (current() && useVoice.getState().phase === 'connecting')
+      connectTimer = setTimeout(() => {
+        if (current() && useVoice.getState().phase === 'connecting') fail(VOICE_NO_ANSWER);
+      }, VOICE_CONNECT_MS);
   } catch (e) {
     if (!current()) return;
     if (e instanceof MicError && e.failure === 'permission') reportMicError(e);
@@ -224,6 +236,7 @@ export async function stopVoice(notify = true) {
   const { threadId } = useVoice.getState();
   const capture = voiceCapture;
   voiceCapture = null;
+  clearTimeout(connectTimer);
   const ending = capture
     ? native.speech.end(capture).catch((error) => {
         if (voiceRun === stopping) useVoice.setState({ phase: 'error', threadId, error: errorText(error) });
@@ -260,15 +273,6 @@ function fail(message: string) {
   useVoice.setState({ phase: 'error', error: message });
   // the error is shown already; stopVoice releases everything local first
   stopVoice().catch(ignoring('end a voice session that failed'));
-}
-
-function cleanError(m: string) {
-  try {
-    const j = JSON.parse(m);
-    return j?.error?.message ?? m;
-  } catch {
-    return m.split('\n')[0];
-  }
 }
 
 function caption(role: string, text: string, delta: boolean) {

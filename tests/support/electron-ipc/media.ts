@@ -149,6 +149,15 @@ export function registerDictationCases() {
     };
     assert.deepEqual(await request(), { failure: 'The helper is out of date: update MoPilot' });
   });
+
+  test('dictation: Open Settings opens Keyboard settings on macOS only', async () => {
+    const h = await ready();
+    const open = h.electron.shell.openExternal;
+    await withPlatform('win32', () => h.invoke('dictation:dictationSettings'));
+    assert.deepEqual(calls(open), []);
+    await withPlatform('darwin', () => h.invoke('dictation:dictationSettings'));
+    assert.deepEqual(calls(open), [['x-apple.systempreferences:com.apple.Keyboard-Settings.extension']]);
+  });
 }
 
 export function registerRecordingRecoveryCases() {

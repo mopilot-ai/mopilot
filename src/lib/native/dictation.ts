@@ -14,6 +14,8 @@ declare module '../native' {
       micAsk(): Promise<MicAccess>;
       /** Opens System Settings › Privacy & Security › Microphone */
       micSettings(): Promise<void>;
+      /** Opens System Settings › Keyboard (macOS's Dictation switch); This Mac is tried again on the next dictation */
+      dictationSettings(): Promise<void>;
     };
   }
 }

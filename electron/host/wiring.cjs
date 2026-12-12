@@ -413,6 +413,11 @@ function laneOf(ipcMain, allowed, deps) {
     attention: registerAttention(ipcMain, allowed, (/** @type {any} */ e) => deps?.broadcastAll('host:attention', e)).set,
     agent: (/** @type {string} */ chatId, /** @type {string} */ harness) => keepAgent(deps, chatId, harness),
     ownMode: (/** @type {string} */ chatId, /** @type {string | null} */ hostId) => keepOwnMode(deps, chatId, hostId),
+    // the agent kept for the chat after a switch settled (keepAgent), read when a card it raises is shown
+    agentOf: (/** @type {string} */ chatId) => {
+      const kept = deps?.live?.chats?.get(chatId)?.meta?.config?.hostAgent;
+      return typeof kept === 'string' && kept ? kept : undefined;
+    },
     // a switch's divider among the chat's notes, once: the id names the turn, so a replay tells the same note again and adds nothing
     note: (/** @type {string} */ chatId, /** @type {any} */ note) => {
       const chats = deps?.live?.chats;

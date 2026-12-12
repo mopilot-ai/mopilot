@@ -5,6 +5,8 @@ import { currentNativeId, firstTierKind, ownerOf } from './ownership';
 import { acpHarnessOf, HARNESS_IDS, isAcpThread, isTerminalThread, type HarnessId, type Segment } from './types';
 import type { HarnessKind } from './adapter';
 import { PLAN_SIZES, planUnitsOf } from '../../shared/remainingCapacity.mjs';
+import { agentOfKind } from '../../shared/host/chatIds.mjs';
+import { agentLabel } from '../../shared/host/agentReadiness.mjs';
 
 /** Codex, Claude Code, any basic harness over ACP, or an agent's own CLI in a terminal. */
 export type HarnessFamily = HarnessId | 'acp' | 'terminal';
@@ -195,4 +197,10 @@ export function codexThreadOf(segments: Segment[] | null | undefined, chatId: st
   if (!segments?.length) return currentFamily(segments, chatId) === 'codex' ? chatId : null;
   for (let i = segments.length - 1; i >= 0; i--) if (segments[i].harness === 'codex') return segments[i].nativeId;
   return null;
+}
+
+/** What a chat on a machine is called after a switch there settled (its Host's last said agent, 'Codex'): a switch keeps the chat's id, so the agent the id names is not the one it runs on. `own` (the label its id names) for a chat that is this Mac's or never moved. */
+export function movedAgentLabel(onMachine: boolean, hostAgent: string | null | undefined, own: string): string {
+  const moved = onMachine ? agentOfKind(hostAgent) : null;
+  return moved ? agentLabel(moved) : own;
 }

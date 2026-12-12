@@ -2,7 +2,14 @@
 // dictation capture belongs to its window and draft only: the account and engine are resolved when it is transcribed.
 const { noteIgnored } = require('../ignored.cjs');
 const crypto = require('node:crypto');
-const { localSpeechReadiness, speechChain, speechOperations, SPEECH_PROVIDERS, DICTATION_OFF } = require('../../shared/speech.mjs');
+const {
+  localSpeechReadiness,
+  speechChain,
+  speechOperations,
+  SPEECH_PROVIDERS,
+  DICTATION_OFF,
+  SPEECH_DISABLED,
+} = require('../../shared/speech.mjs');
 
 /** @param {any} o dependencies resolve current accounts, settings and capabilities at each operation. */
 function createSpeech(o) {
@@ -83,9 +90,12 @@ function createSpeech(o) {
   }
   return {
     options,
-    /** Whether any service could dictate here: false only when every one is known to be blocked (the button hides). */
+    /**
+     * Whether any service could dictate here: false only when every one is known to be blocked (the button hides). macOS's
+     * Dictation switch is one the user can turn on, so the button stays and says how.
+     */
     async available(chatId = null, hint = {}) {
-      return (await options(chatId, hint, false)).choices.some((c) => c.state !== 'blocked');
+      return (await options(chatId, hint, false)).choices.some((c) => c.state !== 'blocked' || c.reason === SPEECH_DISABLED);
     },
     owner: ownerOf,
     /** One microphone owner across app windows; a second writer cannot replace an active recording. */

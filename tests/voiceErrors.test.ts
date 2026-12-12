@@ -6,6 +6,8 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createDictation, extFor } = require('../electron/platform/voice.cjs');
+const { dictationSwitch } = require('../electron/platform/dictationSwitch.cjs');
+const { SPEECH_DISABLED } = require('../shared/speech.mjs');
 
 const reply = (status: number, body: any) => async () => ({
   ok: status < 400,
@@ -97,6 +99,31 @@ test('local engine: empty text, denied permission, and other helper failures', a
     }).transcribe(wav),
     { error: 'null' },
   );
+});
+
+test("local engine: macOS's Dictation switch, in any language, is one line and leaves This Mac out until the user turns it on", async (t) => {
+  onPlatform(t, 'darwin');
+  dictationSwitch.clear();
+  const refusing = (error: unknown) =>
+    local({
+      start: async () => {},
+      speechTranscribe: async () => {
+        throw error;
+      },
+    }).transcribe(wav);
+  try {
+    assert.deepEqual(await refusing(Object.assign(new Error('Siri und Diktat sind deaktiviert'), { reason: 'speech_disabled' })), {
+      error: SPEECH_DISABLED,
+    });
+    assert.deepEqual(dictationSwitch.status({ available: true }), { available: true, dictationOff: true });
+    dictationSwitch.clear();
+    // a helper older than its own reason says it in Apple's English words
+    assert.deepEqual(await refusing(Object.assign(new Error('Siri and Dictation are disabled'), { reason: 'speech_failed' })), {
+      error: SPEECH_DISABLED,
+    });
+  } finally {
+    dictationSwitch.clear();
+  }
 });
 
 test('local engine: a clip without words is nothing to type, not a recording to retry; other recognizer failures still fail', async (t) => {

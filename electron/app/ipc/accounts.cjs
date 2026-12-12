@@ -2,6 +2,7 @@
 const os = require('node:os');
 const { usageReason } = require('../../identity/contract/usageRefresh.cjs');
 const { createMicAccess } = require('../../platform/micAccess.cjs');
+const { dictationSwitch, DICTATION_SETTINGS } = require('../../platform/dictationSwitch.cjs');
 const { environmentRepository } = require('../../../shared/sidebarRepository.mjs');
 
 /**
@@ -48,7 +49,7 @@ function register(ipcMain, deps) {
     try {
       const h = live.computerUse.helper;
       await h.start();
-      return await h.speechStatus(language);
+      return dictationSwitch.status(await h.speechStatus(language));
     } catch {
       return null;
     }
@@ -69,6 +70,11 @@ function register(ipcMain, deps) {
   const mic = createMicAccess({ systemPreferences, shell });
   ipcMain.handle('dictation:micAsk', () => mic.ask());
   ipcMain.handle('dictation:micSettings', () => mic.openSettings());
+  // System Settings › Keyboard, where macOS's Dictation switch is; This Mac is tried again on the next dictation
+  ipcMain.handle('dictation:dictationSettings', async () => {
+    dictationSwitch.clear();
+    if (process.platform === 'darwin') await shell.openExternal(DICTATION_SETTINGS);
+  });
 
   /* Codex Cloud: environments come from the ChatGPT backend (as the CLI does); tasks go through `codex cloud`. */
   const cloudEnvironments = async () => {

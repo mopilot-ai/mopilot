@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/composerDictation.test.ts": {
+      "maxLines": 512,
+      "reason": "The composer dictation recorder fixture (fake MediaRecorder, microphone, native speech and store stubs) is shared by this file and by the case files it registers (composer-audio-cases.ts, composer-dictation-settings-cases.ts); the cases already live there, and what remains above 500 is the fixture's setters those files need. Splitting the fixture itself would duplicate the recorder and stub wiring that must change together."
+    }
+  }
+}

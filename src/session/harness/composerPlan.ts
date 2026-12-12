@@ -57,12 +57,10 @@ export function refreshComposerUsage(harness: HarnessKind, reason: UsageReason) 
  * a key or MoPilot-billed login, and for a terminal agent.
  */
 export function useComposerPlan(threadId: string | null, selection: HarnessKind | null, here: boolean): ComposerPlan {
-  const picked = !!selection || !threadId;
-  const first = useStore((s) =>
-    !here ? null : picked ? firstTierKind(selection) : firstTierOf(currentFamily(s.segments[threadId], threadId)),
-  );
+  // no harness picked yet: no plan limits, not the open chat's harness's
+  const first = useStore((s) => (!here || !selection ? null : firstTierKind(selection)));
   const basic = useStore((s) => {
-    const id = !here ? null : picked ? parseKind(selection)?.basic : chatBasicHarness(threadId, s);
+    const id = !here || !selection ? null : parseKind(selection)?.basic;
     // Claude Code or Codex on a machine is no basic harness: its plan is a login's
     return id && !hostFamilyLabel(id) ? id : null;
   });

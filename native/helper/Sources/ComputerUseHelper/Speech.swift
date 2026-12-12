@@ -70,6 +70,10 @@ func transcribeSpeech(audio: Data, language: String?) async throws -> [String: A
                 // no words in the clip is an answer (nothing to type), not a failure to retry
                 let e = error as NSError
                 if e.domain == "kAFAssistantErrorDomain" && e.code == 1110 { return c.resume(returning: "") }
+                // macOS's Siri & Dictation switch is off: a reason main can act on, whatever language the text is in
+                if isDictationOffError(domain: e.domain, code: e.code) {
+                    return c.resume(throwing: HelperError(9, "speech_disabled", error.localizedDescription))
+                }
                 c.resume(throwing: HelperError(9, "speech_failed", error.localizedDescription))
             } else if let result, result.isFinal {
                 done = true

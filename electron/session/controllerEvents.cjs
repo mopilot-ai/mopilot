@@ -261,6 +261,8 @@ class ControllerEvents extends ControllerFailures {
           id: e.requestId,
           method: 'acp/permission',
           source: { kind: 'acp', key: e.key },
+          // a machine chat's card names the agent that runs there now (electron/host/remoteChats.cjs), not the one its key was made for
+          ...(typeof e.agent === 'string' && e.agent ? { sourceHarness: e.agent } : {}),
           params: { toolCall: e.toolCall ?? null, options: e.options ?? [], ...(e.warning ? { warning: e.warning } : {}) },
         });
       case 'permissionCancelled':

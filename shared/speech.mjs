@@ -10,11 +10,15 @@ export const SPEECH_PROVIDERS = [
 /** Whether a recording goes to `engine` as WAV. */
 export const takesWav = (engine) => SPEECH_PROVIDERS.some((p) => p.id === engine && p.pcm);
 
+/** macOS's Siri & Dictation switch is off: on-device recognition refuses every clip (electron/platform/dictationSwitch.cjs). */
+export const SPEECH_DISABLED = 'Dictation is off in System Settings';
+
 export function localSpeechReadiness(status) {
   if (!status || typeof status !== 'object') return { state: 'unknown', reason: 'On-device recognition could not be checked' };
   if (status.unsupported === true) return { state: 'blocked', reason: 'On-device recognition needs macOS' };
   if (status.authorization === 'denied' || status.authorization === 'restricted')
     return { state: 'blocked', reason: 'Turn on Speech Recognition in System Settings to dictate' };
+  if (status.dictationOff === true) return { state: 'blocked', reason: SPEECH_DISABLED };
   if (status.available !== true || status.onDevice !== true)
     return { state: 'blocked', reason: 'On-device recognition is unavailable for this language' };
   if (status.authorization === 'notDetermined') return { state: 'permission', reason: 'Allow Speech Recognition to dictate' };
@@ -72,6 +76,9 @@ export function noSpeechReason(preference, choices) {
   const pinned = preference != null && choices.find((c) => c.id === preference)?.reason;
   if (pinned) return pinned;
   if (choices.length && choices.every((c) => c.reason === DICTATION_OFF)) return DICTATION_OFF;
+  // the one service this Mac has needs only macOS's switch: say that, so the fix can be offered
+  if (choices.some((c) => c.id === 'local' && c.reason === SPEECH_DISABLED))
+    return `${SPEECH_DISABLED}. Turn it on, or sign in to a ChatGPT account or to MoPilot`;
   return 'No dictation service is available. Turn on Speech Recognition, or sign in to a ChatGPT account or to MoPilot';
 }
 
