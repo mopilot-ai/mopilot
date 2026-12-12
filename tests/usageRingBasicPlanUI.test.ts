@@ -123,7 +123,7 @@ test("a basic harness's plan draws the same ring and row as a login's, and Refre
   await r.unmount();
 });
 
-test("a chat's own basic session names its plan when no harness is picked; windows only some models use never call it out", async (t) => {
+test("a chat's own basic session shows its plan only once a harness is picked; windows only some models use never call it out", async (t) => {
   useFakeNative(t, basicBridge);
   reset([]);
   session('acp:kimi', { nativeId: 'acp:antigravity:s' });
@@ -132,12 +132,20 @@ test("a chat's own basic session names its plan when no harness is picked; windo
   store.set({
     basicUsage: { readable: ['antigravity'], partial: ['antigravity'], usage: { antigravity: basic([limit('Gemini models · 5h', 100)]) } },
   });
+  // no harness picked yet: the session's context alone, no plan limits
   const r = await render(usageRing(null));
   const ring = one(r.host, '.context-ring');
   assert.equal(ring.getAttribute('aria-label'), 'Context: 10% used, 20k of 200k tokens');
   assert.equal(r.host.querySelector('.context-ring-alert'), null);
   assert.equal(ring.dataset.usage, undefined);
   await act(() => ring.click());
+  await settle(act);
+  assert.equal(panel().querySelector('.usage-limit-value'), null);
+  await act(() => ring.click());
+  await settle(act);
+  // picked: the basic harness's own windows, with the partial note
+  await r.rerender(usageRing('acp:antigravity'));
+  await act(() => one(r.host, '.context-ring').click());
   await settle(act);
   assert.equal(one(panel(), '.usage-limit-value').textContent, '100% used');
   await r.unmount();

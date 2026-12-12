@@ -97,7 +97,9 @@ final class SpeechStreams {
             s.failures += 1
             if s.failures >= 3 {
                 sessions[id] = nil
-                return notify("speech.stream.error", ["session": id, "message": error!.localizedDescription])
+                let e = error! as NSError
+                let reason = isDictationOffError(domain: e.domain, code: e.code) ? "speech_disabled" : "speech_failed"
+                return notify("speech.stream.error", ["session": id, "message": e.localizedDescription, "reason": reason])
             }
         }
         // the request ended before the dictation did (a long pause): keep listening with a new one

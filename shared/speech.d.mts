@@ -20,6 +20,8 @@ export const SPEECH_PROVIDERS: { id: SpeechEngine; label: string; pcm?: boolean 
 export function takesWav(engine: SpeechEngine | string): boolean;
 export function localSpeechReadiness(status: unknown): { state: SpeechReadiness; reason: string | null };
 export const DICTATION_OFF: string;
+/** macOS's Siri & Dictation switch is off, so on-device recognition refuses every clip. */
+export const SPEECH_DISABLED: string;
 /** This Mac's first use: macOS's prompt went up, and the clip ends there rather than going to another service. */
 export const SPEECH_ASKED: string;
 export const SPEECH_WAIT_MS: number;

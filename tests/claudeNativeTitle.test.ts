@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const { createClaudeNativeSessions, TITLES_MAX } = require('../electron/harness/claude/nativeSessions.cjs');
-const { headTitle, CHUNK, HEAD_MAX, TITLE_MAX } = require('../electron/harness/claude/nativeTitle.cjs');
+const { headTitle, CHUNK, HEAD_MAX, LINE_MAX, SKIP_MAX, TITLE_MAX } = require('../electron/harness/claude/nativeTitle.cjs');
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 let root: string;
@@ -105,10 +105,10 @@ test('nothing past the first user prompt is read: one read of the head, never th
   assert.deepEqual(await headTitle(file, { open }), { title: 'the prompt', folder: '/w' });
   assert.deepEqual(reads, [[0, CHUNK]], 'the chunk that holds the prompt, and nothing after it');
   // a prompt that is not in the head is not looked for past it
-  const far = transcript(2, line({ type: 'assistant', message: { content: 'z'.repeat(HEAD_MAX) } }) + user('too far'));
+  const far = transcript(2, line({ type: 'assistant', message: { content: 'z'.repeat(LINE_MAX) } }) + user('too far'));
   reads.length = 0;
   assert.equal(await headTitle(far, { open }), null, 'no whole line in the head: not a transcript this reader knows');
-  assert.equal(Math.max(...reads.map(([p, l]) => p + l)), HEAD_MAX);
+  assert.ok(Math.max(...reads.map(([p, l]) => p + l)) <= LINE_MAX + CHUNK * 2, 'a line is read to its cap and no further');
 });
 
 test('a transcript that is a link or a pipe is never read, and the title read never hangs on one', async () => {
@@ -250,4 +250,98 @@ test('a command typed without arguments (/clear) does not name the session when 
     user('<command-name>/init</command-name>') + line({ type: 'assistant', message: { content: 'x' } }) + user('later'),
   );
   assert.deepEqual(await headTitle(alone), { title: '/init' }, 'the first bare command, when nothing better comes before the answer');
+});
+
+/** An attachment line as the CLI writes it: its payload before its own `type`. */
+const attachment = (size: number, mark = 'ATTACHMENT-BODY') =>
+  `{"parentUuid":null,"isSidechain":false,"attachment":{"type":"file","content":"${'b'.repeat(300)}${mark}${'a'.repeat(size)}"},"type":"attachment","uuid":"u"}\n`;
+/** Reads of a file, as [position, length]. */
+function recordingOpen(reads: [number, number][]) {
+  return async (f: string, flags: number) => {
+    const fh = await fs.promises.open(f, flags);
+    const read = fh.read.bind(fh);
+    (fh as any).read = (b: Buffer, o: number, l: number, p: number) => (reads.push([p, l]), read(b, o, l, p));
+    return fh;
+  };
+}
+
+test('a first prompt past 64 KB of attachment lines is still the title; the attachment lines are read past, never decoded or parsed', async () => {
+  const body =
+    attachment(100_000) + attachment(300) + `{"type":"attachment","attachment":{"type":"x","content":"short"}}\n` + attachment(HEAD_MAX);
+  const file = transcript(1, body + user('the late prompt', { cwd: '/w' }) + user('AFTER-PROMPT'));
+  const seen: string[] = [];
+  const parse = JSON.parse;
+  JSON.parse = (text: string, ...rest: any[]) => (seen.push(text), parse(text, ...rest));
+  const decoded: string[] = [];
+  const toString = Buffer.prototype.toString;
+  Buffer.prototype.toString = function (this: Buffer, ...a: any[]) {
+    const out = toString.apply(this, a as any);
+    decoded.push(out);
+    return out;
+  } as any;
+  const reads: [number, number][] = [];
+  try {
+    assert.deepEqual(await headTitle(file, { open: recordingOpen(reads) }), { title: 'the late prompt', folder: '/w' });
+  } finally {
+    JSON.parse = parse;
+    Buffer.prototype.toString = toString;
+  }
+  assert.ok(Buffer.byteLength(body) > HEAD_MAX, 'the prompt begins past the old cap');
+  assert.ok(
+    ![...seen, ...decoded].some((t) => t.includes('ATTACHMENT-BODY') || t.includes('AFTER-PROMPT')),
+    'attachment lines and what follows the prompt stay unread',
+  );
+  const end = Math.max(...reads.map(([p, l]) => p + l));
+  assert.ok(end >= Buffer.byteLength(body) && end <= Buffer.byteLength(body) + CHUNK, 'read to the chunk holding the prompt, no further');
+});
+
+test('a prompt that mentions an attachment is not skipped; the skipped bytes have their own cap, past which the session is untitled', async () => {
+  const mention = transcript(1, attachment(10) + user('{"attachment":{ "type":"attachment" as I said', { cwd: '/w' }));
+  assert.deepEqual(await headTitle(mention), { title: '{"attachment":{ "type":"attachment" as I said', folder: '/w' });
+  // an attachment line cut by the end of the file is not read as a prompt
+  assert.equal(await headTitle(transcript(2, attachment(5).trimEnd())), null);
+  assert.deepEqual(await headTitle(transcript(3, user('x', { isMeta: true, cwd: '/w' }) + attachment(5).trimEnd())), { folder: '/w' });
+  // inside the cap: titled; past it: untitled (with the folder an earlier line gave), and nothing is read beyond it
+  assert.deepEqual(await headTitle(transcript(4, attachment(SKIP_MAX - 4096) + user('inside the cap'))), { title: 'inside the cap' });
+  const over = transcript(5, user('x', { isMeta: true, cwd: '/w' }) + attachment(SKIP_MAX + 10) + user('beyond the cap'));
+  const reads: [number, number][] = [];
+  assert.deepEqual(await headTitle(over, { open: recordingOpen(reads) }), { folder: '/w' }, 'untitled past the cap');
+  assert.ok(Math.max(...reads.map(([p, l]) => p + l)) <= SKIP_MAX + CHUNK * 2, 'the read stops at the cap');
+  // through the adapter, a session with a late prompt is titled, not unknown
+  transcript(6, attachment(HEAD_MAX * 2) + user('via the adapter', { cwd: '/w' }));
+  const cap = createClaudeNativeSessions();
+  await cap.list();
+  assert.deepEqual((await cap.titles([id(6)])).get(id(6)), { title: 'via the adapter', folder: '/w', folderMissing: true });
+});
+
+test('a first prompt that is itself long (pasted images) is the title; lines that are not attachments only count up to 64 KB before it', async () => {
+  const image = user(
+    [
+      { type: 'image', source: { data: 'x'.repeat(300_000) } },
+      { type: 'text', text: 'what is in this screenshot' },
+    ],
+    { cwd: '/w' },
+  );
+  assert.deepEqual(await headTitle(transcript(1, attachment(10) + image)), { title: 'what is in this screenshot', folder: '/w' });
+  // plain lines are decoded only up to HEAD_MAX before the line that holds the prompt, then the session is untitled
+  const filler = line({ type: 'queue-operation', pad: 'p'.repeat(1000) });
+  const lots = filler.repeat(Math.ceil(HEAD_MAX / filler.length) + 1);
+  const reads: [number, number][] = [];
+  assert.deepEqual(await headTitle(transcript(2, lots + user('too late')), { open: recordingOpen(reads) }), {});
+  assert.ok(Math.max(...reads.map(([p, l]) => p + l)) <= HEAD_MAX + filler.length + CHUNK * 2);
+  // the same filler under the cap, and the prompt after it, is titled; a short attachment line past the cap is still skipped
+  assert.deepEqual(await headTitle(transcript(3, lots + attachment(5) + user('too late'))), {}, 'a plain line past the cap is not decoded');
+  assert.deepEqual(await headTitle(transcript(4, filler.repeat(10) + attachment(5) + user('in time'))), { title: 'in time' });
+  // a line past LINE_MAX is never decoded
+  assert.equal(await headTitle(transcript(5, user('y'.repeat(LINE_MAX)) + user('next'))), null);
+});
+
+test('a cap reached after a bare command leaves the session untitled, not named by that command', async () => {
+  const bare = user('<command-name>/clear</command-name>', { cwd: '/w' });
+  assert.deepEqual(await headTitle(transcript(1, bare + attachment(SKIP_MAX + 10) + user('real'))), { folder: '/w' });
+  assert.deepEqual(await headTitle(transcript(2, bare + user('y'.repeat(LINE_MAX + 5)) + user('real'))), { folder: '/w' });
+  assert.deepEqual(await headTitle(transcript(3, bare + attachment(10) + user('real'))), { title: 'real', folder: '/w' });
+  // CRLF-ended lines, a prompt with no newline at the end of the file
+  const last = JSON.stringify({ type: 'user', message: { content: 'last' } });
+  assert.deepEqual(await headTitle(transcript(4, attachment(10).replace(/\n$/, '\r\n') + last)), { title: 'last' });
 });

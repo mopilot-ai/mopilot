@@ -1,8 +1,19 @@
 // The title of a Claude Code session started outside MoPilot (#5576, Phase 4): its first user prompt, read from the head of its transcript and nothing past it (R2: no content of a native session beyond what its row needs), with the folder that prompt was typed in.
 const { fs } = require('../../platform/ports/fs.cjs');
 
-/** How much of a transcript's head is read in all, and per read: a first prompt is near the start, and past this the session is untitled. */
+/** How much of a transcript's head is decoded in whole lines before the line that may hold the first prompt (not counting skipped attachment lines): a first prompt is near the start. */
 const HEAD_MAX = 64 * 1024;
+/** How long one line may be to be decoded: a first prompt can carry pasted images, but a longer line leaves the session untitled. */
+const LINE_MAX = 1024 * 1024;
+/** How many bytes of whole `attachment` lines (pasted files, images, instructions the CLI writes before the first prompt) are read past unparsed and undecoded, in all: past this the session is untitled, and nothing more is read. */
+const SKIP_MAX = 1024 * 1024;
+/** How much of a line's start tells an attachment line apart. */
+const LINE_HEAD = 256;
+/**
+ * A line the CLI wrote for an attachment, told by its leading bytes alone: its `attachment` key before its payload (`{"parentUuid":...,"isSidechain":...,"attachment":{...`), or its `type` among the first scalar keys. A person's prompt has no such start, so one is never skipped, and an attachment is never a prompt.
+ */
+const ATTACHMENT_LINE =
+  /^\{(?:"parentUuid":(?:null|"[^"]{0,64}"),"isSidechain":(?:true|false),"attachment":\{|[^{}]{0,200}"type":"attachment")/;
 const CHUNK = 8 * 1024;
 const NEWLINE = 0x0a;
 /** How long a title is. */
@@ -54,7 +65,7 @@ function promptOf(entry) {
 }
 
 /**
- * Reads a transcript from its start, in pieces of at most CHUNK bytes, until the line with the first user prompt is whole (never past HEAD_MAX): the rest of the last piece is read from disk but never decoded or parsed. A link, a pipe or anything but a plain file is not opened for reading.
+ * Reads a transcript from its start, in pieces of at most CHUNK bytes, until the line with the first user prompt is whole (a line starts to be decoded only while less than HEAD_MAX bytes of lines were, and is decoded only up to LINE_MAX; up to SKIP_MAX bytes of attachment lines are read past unparsed and undecoded): the rest of the last piece is read from disk but never decoded or parsed. When either cap is reached before a prompt, the session has no title (untitled), never a partial one. A link, a pipe or anything but a plain file is not opened for reading.
  * @param {string} file
  * @param {{ open?: typeof fs.promises.open }} [o] a test's
  * @returns {Promise<{ title?: string, folder?: string } | null>} null: not a transcript this reader knows (nothing in its head parses)
@@ -100,25 +111,69 @@ async function headTitle(file, { open = fs.promises.open } = {}) {
     // bytes of the line being read, from earlier pieces: a line is decoded only when whole, and nothing after the line that ends the read is decoded or parsed
     /** @type {Buffer[]} */
     let pending = [];
-    while (prompt === undefined && !done && offset < HEAD_MAX) {
-      const buffer = Buffer.alloc(Math.min(CHUNK, HEAD_MAX - offset));
+    let pendingLength = 0;
+    /** Whether the line being read was told apart (its leading bytes seen). */
+    let told = false;
+    /** Whether the line being read is an attachment line: its bytes are counted, never kept. */
+    let skipping = false;
+    let skipped = 0;
+    /** Bytes of whole lines decoded so far. */
+    let kept = 0;
+    /** A cap was reached before a prompt: nothing more is read. */
+    let capped = false;
+    /** The line being read, its leading bytes seen: an attachment line is counted as skipped and its kept bytes dropped. */
+    const tell = () => {
+      told = true;
+      if (!ATTACHMENT_LINE.test(Buffer.concat(pending).subarray(0, LINE_HEAD).toString('latin1'))) return;
+      skipped += pendingLength;
+      skipping = true;
+      pending = [];
+      pendingLength = 0;
+    };
+    /** @param {Buffer} segment @param {boolean} ended whether a newline ends it */
+    const feed = (segment, ended) => {
+      if (skipping) {
+        skipped += segment.length;
+      } else {
+        pending.push(segment);
+        pendingLength += segment.length;
+        if (!told && (ended || pendingLength >= LINE_HEAD)) tell();
+        if (!skipping && (pendingLength > LINE_MAX || (told && kept >= HEAD_MAX))) capped = true;
+      }
+      if (skipped >= SKIP_MAX || capped) {
+        capped = true;
+        return;
+      }
+      if (!ended) return;
+      if (!skipping) {
+        kept += pendingLength;
+        take(Buffer.concat(pending).toString('utf8'));
+      }
+      pending = [];
+      pendingLength = 0;
+      told = false;
+      skipping = false;
+    };
+    // a cap ends the read: the line being read is dropped, and nothing after it is read
+    while (prompt === undefined && !done && !capped) {
+      const buffer = Buffer.alloc(CHUNK);
       const { bytesRead } = await fh.read(buffer, 0, buffer.length, offset);
       // the end of the file ends its last line
       if (bytesRead === 0) {
-        take(Buffer.concat(pending).toString('utf8'));
+        if (!told) tell();
+        if (!skipping && kept < HEAD_MAX) take(Buffer.concat(pending).toString('utf8'));
         break;
       }
       offset += bytesRead;
       const piece = buffer.subarray(0, bytesRead);
       let start = 0;
-      for (let end = piece.indexOf(NEWLINE); end !== -1 && prompt === undefined && !done; end = piece.indexOf(NEWLINE, start)) {
-        take(Buffer.concat([...pending, piece.subarray(start, end)]).toString('utf8'));
-        pending = [];
+      for (let end = piece.indexOf(NEWLINE); end !== -1 && prompt === undefined && !done && !capped; end = piece.indexOf(NEWLINE, start)) {
+        feed(piece.subarray(start, end), true);
         start = end + 1;
       }
-      pending.push(piece.subarray(start));
+      if (prompt === undefined && !done && !capped) feed(piece.subarray(start), false);
     }
-    const title = prompt ?? bare;
+    const title = prompt ?? (capped ? undefined : bare);
     if (title !== undefined) return { title: bounded(title), ...(folder ? { folder } : {}) };
     return parsed ? (folder ? { folder } : {}) : null;
   } finally {
@@ -129,4 +184,4 @@ async function headTitle(file, { open = fs.promises.open } = {}) {
 /** @param {string} text */
 const bounded = (text) => (text.length > TITLE_MAX ? `${text.slice(0, TITLE_MAX).trim()}…` : text);
 
-module.exports = { headTitle, promptOf, NOT_A_PROMPT, HEAD_MAX, CHUNK, TITLE_MAX };
+module.exports = { headTitle, promptOf, NOT_A_PROMPT, HEAD_MAX, LINE_MAX, SKIP_MAX, CHUNK, TITLE_MAX };

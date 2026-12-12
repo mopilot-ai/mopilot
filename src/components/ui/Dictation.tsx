@@ -11,6 +11,18 @@ import { Tooltip } from './Popover';
 import { Mic, Spinner } from './icons';
 import { errorText, ignoring } from '../../lib/ignored';
 import { SPEECH_TEXT } from '../../lib/localSpeech';
+import { SPEECH_DISABLED } from '../../../shared/speech.mjs';
+
+/** System Settings › Keyboard, where macOS's Dictation switch is (This Mac is tried again next time). */
+const openDictationSettings = () => void native.dictation.dictationSettings().catch(ignoring('open the Dictation settings'));
+
+/** A dictation that couldn't start: macOS's Dictation switch offers its settings, like a denied microphone does. */
+function dictationToast(text: string) {
+  // two composers reporting one failure (a hotkey reaches both) say it once
+  if (getState().toasts?.some((t) => t.text === text && t.kind === 'error')) return;
+  if (text.includes(SPEECH_DISABLED)) toast(text, 'error', { action: { label: 'Open Settings', run: openDictationSettings } });
+  else toast(text, 'error');
+}
 import { engineLabel, sendAlong } from './dictationSend';
 import { DictationMeter, DICTATION_MAX_MS } from './DictationMeter';
 import { startStream, type LocalStream } from './dictationStream';
@@ -154,7 +166,7 @@ export function Dictation({
       setState('idle');
       requesting.current = false;
       release();
-      return acquiringMicrophone ? reportMicError(error) : toast(errorText(error), 'error');
+      return acquiringMicrophone ? reportMicError(error) : dictationToast(errorText(error));
     }
     requesting.current = false;
     if (!current()) {
@@ -267,7 +279,7 @@ export function Dictation({
         }
       }
       if (!live()) return;
-      if (res.error) toast(res.error, 'error');
+      if (res.error) dictationToast(res.error);
       else if (res.text?.trim()) {
         onTextRef.current(res.text.trim());
         if (!keepRecording) return;
@@ -348,6 +360,11 @@ export function Dictation({
           <span className="dictation-why" title={why}>
             Recording retained. {why}
           </span>
+          {why.includes(SPEECH_DISABLED) && (
+            <button type="button" onClick={openDictationSettings}>
+              Open Settings
+            </button>
+          )}
           <button type="button" onClick={() => retry.current?.()}>
             Retry
           </button>

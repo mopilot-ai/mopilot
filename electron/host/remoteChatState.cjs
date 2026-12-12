@@ -3,6 +3,8 @@ const { provisionalTitle } = require('../../shared/title.mjs');
 const { isHostPermission } = require('../../shared/host/permissions.mjs');
 const { isHostFamily } = require('../../shared/host/chatIds.mjs');
 const { askedQuestions } = require('../../shared/hostAsked.mjs');
+const { agentLabel } = require('../../shared/host/agentReadiness.mjs');
+const { agentOfKind } = require('../../shared/host/chatIds.mjs');
 const { chatAcpOf } = require('../../shared/host/chatAcpView.mjs');
 
 const isObject = (/** @type {unknown} */ v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -18,6 +20,7 @@ const cardId = (chatId, requestId) => `${chatId}|${requestId}`;
  * @typedef {object} LaneCallbacks what a machine chat's state lane keeps beside the session store (wiring.cjs `laneOf`)
  * @property {(chatId: string, value: unknown) => void} [attention] told the chat's `attention` whenever the state lane carries one (attentionLane.cjs)
  * @property {(chatId: string, harness: string) => void} [agent] told the agent a chat runs on whenever the lane says it (after a switch settled): kept with the chat, so the picker and the labels follow it
+ * @property {(chatId: string) => string | undefined} [agentOf] the agent kept for the chat after a switch settled: a question names it, not the agent the chat's id was made for
  * @property {(chatId: string, note: object) => void} [note] told a note the chat keeps beside its turns (the divider of a switch the Host journaled), by an id that tells the same note twice
  * @property {(chatId: string, hostId: string | null) => void} [ownMode] told the machine on which (null: no longer) the agent is in a mode of its own the permission menu has no entry for (the lane's `permission: null`), kept with the chat so no message sends an older pick over it
  */
@@ -31,6 +34,7 @@ const cardId = (chatId, requestId) => `${chatId}|${requestId}`;
  * @param {() => number} o.now
  * @param {LaneCallbacks['attention']} [o.attention]
  * @param {LaneCallbacks['agent']} [o.agent]
+ * @param {LaneCallbacks['agentOf']} [o.agentOf]
  * @param {LaneCallbacks['note']} [o.note]
  * @param {LaneCallbacks['ownMode']} [o.ownMode]
  */
@@ -42,6 +46,7 @@ function createChatState({
   now,
   attention = () => undefined,
   agent = () => undefined,
+  agentOf = () => undefined,
   note = () => undefined,
   ownMode = () => undefined,
 }) {
@@ -140,7 +145,15 @@ function createChatState({
     const id = q?.id;
     if (typeof id !== 'string') return;
     const shown = cardId(f.chatId, id);
-    const label = /^acp:host-claude:/.test(f.chatId) ? 'Claude Code' : /^acp:host-codex:/.test(f.chatId) ? 'Codex' : 'The agent';
+    // a switch on the machine keeps the chat's id: the agent kept for it since names the card, else the one its id names
+    const moved = agentOfKind(agentOf(f.chatId));
+    const label = moved
+      ? agentLabel(moved)
+      : /^acp:host-claude:/.test(f.chatId)
+        ? 'Claude Code'
+        : /^acp:host-codex:/.test(f.chatId)
+          ? 'Codex'
+          : 'The agent';
     questions()?.openRemote({
       chatId: f.chatId,
       label,

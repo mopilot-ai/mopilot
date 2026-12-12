@@ -38,6 +38,12 @@ public func autoSpeechLocale(preferred: [String], system: String, supported: Set
     return "en-US"
 }
 
+/// Whether a recognition error is macOS refusing because Siri & Dictation are turned off (kLSRErrorDomain 201): the
+/// recognizer still reports itself available, so only this error tells.
+public func isDictationOffError(domain: String, code: Int) -> Bool {
+    domain == "kLSRErrorDomain" && code == 201
+}
+
 /// Audio that came over the socket is a base64 WAV; a sane upper bound keeps one request from filling the disk.
 public let maxSpeechAudioBytes = 64 * 1024 * 1024
 

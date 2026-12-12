@@ -217,15 +217,18 @@ afterEach(async () => {
   V.dismissVoiceError();
 });
 
-test('voice uses and releases the original native segment after a harness switch', async () => {
+test('voice uses and releases the original native segment after a harness switch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   await V.startVoice('chat', 'invalid-voice');
   const start = calls.find((c) => c[0] === 'thread/realtime/start');
   assert.equal(start[1].threadId, 'native-thread');
   assert.equal(start[1].voice, 'cove');
+  assert.equal('model' in start[1], false, "the app-server's own realtime model");
   assert.deepEqual(pins, []);
   const peer = fixture.peer;
   peer.connectionState = 'connected';
   peer.onconnectionstatechange();
+  t.mock.timers.tick(V.VOICE_CONNECT_MS);
   assert.equal(V.useVoice.getState().phase, 'listening');
   fixture.nativeId = 'claude:new';
   fixture.harness = 'claude';
@@ -372,6 +375,15 @@ test('permission and connection errors clean up; stale notification and SDP fail
   fixture.peer.connectionState = 'failed';
   fixture.peer.onconnectionstatechange();
   assert.equal(V.useVoice.getState().error, 'Voice connection failed');
+});
+
+test("a call whose answer never comes says it didn't connect and lets go", async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await V.startVoice('chat');
+  t.mock.timers.tick(V.VOICE_CONNECT_MS - 1);
+  assert.equal(V.useVoice.getState().phase, 'connecting');
+  t.mock.timers.tick(1);
+  assert.deepEqual([V.useVoice.getState().error, fixture.peer.closed], [V.VOICE_NO_ANSWER, true]);
 });
 
 test('non-Error start failures produce a readable error and release the microphone', async () => {
