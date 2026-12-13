@@ -232,6 +232,45 @@ test('sheet groups: label, rows with chevron or check, blue link and red sign-ou
   await r.done();
 });
 
+test('a row with a long value keeps its name on one line: `stack` puts the value under it, at the size a value has there', async () => {
+  const beside = await render(
+    createElement(Group, null, createElement(GroupItem, { key: 'a', title: 'Live updates', value: 'missed: 0' })),
+  );
+  assert.equal(text(beside.host, 'missed: 0').getAttribute('data-number-of-lines') ?? '1', '1', 'beside the name, cut to a line');
+  assert.equal(
+    text(beside.host, 'missed: 0').parentElement,
+    text(beside.host, 'Live updates').parentElement!.parentElement,
+    'a sibling of the name’s column',
+  );
+  await beside.done();
+  const under = await render(
+    createElement(
+      Group,
+      null,
+      createElement(GroupItem, {
+        key: 'a',
+        title: 'Live updates',
+        value: 'live events missed: 0 · net re-reads: 0',
+        detail: 'Missed: re-reads.',
+        stack: true,
+      }),
+    ),
+  );
+  const value = text(under.host, 'live events missed: 0 · net re-reads: 0');
+  assert.equal(
+    value.parentElement,
+    text(under.host, 'Live updates').parentElement,
+    'in the name’s own column, so the name is not squeezed',
+  );
+  assert.equal(style(value).color, light.ink2);
+  assert.equal(
+    under.host.textContent,
+    'Live updatesMissed: re-reads.live events missed: 0 · net re-reads: 0',
+    'drawn once, after the grey line',
+  );
+  await under.done();
+});
+
 test('group hairlines are inset as in Claude’s Settings: from where the row above starts its title, to a row padding short of the edge', async () => {
   const r = await render(
     createElement(

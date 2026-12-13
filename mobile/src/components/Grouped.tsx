@@ -66,6 +66,7 @@ export function GroupItem({
   onPress,
   trailing,
   muted = false,
+  stack = false,
 }: {
   title: string;
   /** the grey line under the title */
@@ -85,11 +86,14 @@ export function GroupItem({
   onPress?: () => void;
   /** a control in place of the end mark, such as a switch */
   trailing?: ReactNode;
+  /** the value goes under the name at every text size: a value too long to sit beside the name without squeezing it into a few letters a line */
+  stack?: boolean;
   /** an option that cannot be chosen now (its reason is the grey line): drawn quieter and read as dimmed, still pressable to show why */
   muted?: boolean;
 }) {
   const theme = useTheme();
   const large = useLargeText();
+  const under = large || stack;
   const ink = muted ? theme.ink3 : tone === 'link' ? theme.accent : tone === 'danger' ? theme.bad : theme.ink;
   const body = (
     <>
@@ -98,14 +102,14 @@ export function GroupItem({
         <Text style={{ ...typo.body, color: ink, textAlign: tone === 'danger' && !icon ? 'center' : 'left' }}>{title}</Text>
         {!!detail && <Text style={{ ...typo.subhead, color: theme.ink2 }}>{detail}</Text>}
         {/* at large text the value (a state word) goes under the name: beside it, it would take the width and leave the name a letter a line */}
-        {large && !!value && <Text style={{ ...typo.callout, color: theme.ink2 }}>{value}</Text>}
+        {under && !!value && <Text style={{ ...typo.callout, color: theme.ink2 }}>{value}</Text>}
       </View>
       {!!badge && (
         <View style={{ backgroundColor: theme.sunken, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4 }}>
           <Text style={{ ...typo.subhead, color: theme.ink2 }}>{badge}</Text>
         </View>
       )}
-      {!large && !!value && (
+      {!under && !!value && (
         <Text numberOfLines={1} style={{ ...typo.callout, color: theme.ink2, flexShrink: 1 }}>
           {value}
         </Text>

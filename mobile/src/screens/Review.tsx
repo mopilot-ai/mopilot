@@ -5,6 +5,9 @@ import { Tap } from '../ui/ds/Tap';
 import type { MobileRuntime } from '../contracts';
 import { Button, Card, ErrorLine, useStyles } from '../components/ui';
 import { ScreenHeader } from '../components/ChatHeader';
+import { GlassCircle } from '../components/Glass';
+import { Icon } from '../components/Icon';
+import { PageHeader } from '../components/PageHeader';
 import { Segmented } from '../components/Segmented';
 import { monoFamily } from '../fonts';
 import { useTheme } from '../theme';
@@ -163,44 +166,30 @@ export function Review({
     // the message is in the chat's queue: go where it shows
     back();
   }
-  const file = page.kind === 'diff' ? split(page.change.path) : page.kind === 'file' ? split(page.path) : null;
+  // the file a diff or file page is of; the list has none and never reads it
+  const shown = split(page.kind === 'diff' ? page.change.path : page.kind === 'file' ? page.path : '');
   return (
     <View style={styles.page}>
       {page.kind === 'list' ? (
         <ScreenHeader title="Changes" subtitle={title ?? subtitle} back={back} />
       ) : (
-        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44, paddingHorizontal: 8 }}>
-          <Tap
-            accessibilityRole="button"
-            accessibilityLabel="Back to changes"
-            onPress={() => setPage({ kind: 'list' })}
-            style={{ minWidth: 88, minHeight: 44, justifyContent: 'center' }}
-          >
-            <Text style={{ ...typo.calloutMedium, color: theme.ink }}>‹ Changes</Text>
-          </Tap>
-          <View style={{ flex: 1, alignItems: 'center' }}>
-            <Text accessibilityRole="header" numberOfLines={1} style={{ ...typo.subheadSemibold, color: theme.ink }}>
-              {file?.name}
-            </Text>
-            {!!file?.dir && (
-              <Text numberOfLines={1} style={{ ...typo.caption, color: theme.ink3 }}>
-                {file.dir}
-              </Text>
-            )}
-          </View>
-          {page.kind === 'diff' && page.change.status !== 'deleted' && !page.change.binary ? (
-            <Tap
-              accessibilityRole="button"
-              accessibilityLabel="Open file"
-              onPress={() => setPage({ kind: 'file', path: page.change.path, at: version })}
-              style={{ minWidth: 88, minHeight: 44, justifyContent: 'center', alignItems: 'flex-end' }}
-            >
-              <Text style={{ ...typo.calloutMedium, color: theme.ink }}>File</Text>
-            </Tap>
-          ) : (
-            <View style={{ minWidth: 88 }} />
-          )}
-        </View>
+        // a file's diff and the file itself: the page header every other page has, Back at the left and the file at the right
+        <PageHeader
+          title={shown.name}
+          subtitle={shown.dir || undefined}
+          left={
+            <GlassCircle label="Back to changes" onPress={() => setPage({ kind: 'list' })}>
+              <Icon name="chevron.left" glyph="‹" size={20} />
+            </GlassCircle>
+          }
+          right={
+            page.kind === 'diff' && page.change.status !== 'deleted' && !page.change.binary ? (
+              <GlassCircle label="Open file" onPress={() => setPage({ kind: 'file', path: page.change.path, at: version })}>
+                <Icon name="doc.text" glyph="≣" size={20} />
+              </GlassCircle>
+            ) : undefined
+          }
+        />
       )}
       <ScrollView contentContainerStyle={[styles.body, { padding: 16, gap: 10 }]}>
         <Followed runtime={runtime} chatId={chatId}>
