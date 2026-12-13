@@ -63,6 +63,7 @@ export function AboutPerf({ developer = false }: { developer?: boolean }) {
           title={t('perf.live')}
           value={t('perf.liveValue', { missed: net.missed, quiet: net.quiet })}
           detail={t('perf.liveNote')}
+          stack
         />
         {report && <GroupItem key="js" title={t('perf.js')} value={frames(report.js)} />}
         {report && <GroupItem key="ui" title={t('perf.ui')} value={frames(report.ui)} />}

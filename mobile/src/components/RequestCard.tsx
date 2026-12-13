@@ -1,4 +1,4 @@
-// Render the choices and input fields the desktop actually offers for a pending request.
+// Render the choices and input fields the desktop actually offers for a pending request; a plain approval keeps the approval card's amber hand and its command in mono.
 import { useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { Button, Card, Field, useStyles, Heading } from './ui';
@@ -9,6 +9,9 @@ import { TargetLine } from './TargetLine';
 import { RiskNote } from './RiskNote';
 import { splitApprovalRisk } from '../presentation/approvalRisk';
 import { WaitingCard } from './WaitingCard';
+import { ApprovalAction, isApproval } from './ApprovalCard';
+import { Icon } from './Icon';
+import { useTheme } from '../theme';
 type Choice = { key: string; label: string; deny?: boolean; hold?: boolean };
 type Question = { id: string; question?: string; header?: string; options?: { label: string }[]; isOther?: boolean; multiSelect?: boolean };
 type FieldSchema = { title?: string; description?: string; type?: string; enum?: unknown[]; enumLabels?: string[] };
@@ -55,6 +58,7 @@ export function RequestCard({
   bare?: boolean;
 }) {
   const styles = useStyles();
+  const theme = useTheme();
   const [values, setValues] = useState<Data>({});
   const answers = (id: string): string[] => (Array.isArray(values[id]) ? (values[id] as string[]) : []);
   const [pending, setPending] = useState(false);
@@ -80,18 +84,29 @@ export function RequestCard({
   // one main action: the first choice that is not a refusal; the others are quieter, and the refusal is red text
   const main = choices.find((c) => !c.deny);
   const others = choices.filter((c) => c !== main);
+  // a plain approval (choices and nothing to fill in) reads as the chat's approval card does, wherever it is drawn: the quick review, MoMo's chat
+  const approval = isApproval(card);
   // a tainted turn's reason goes under the action, as on the approval card
   const risk = card.detail ? splitApprovalRisk(card.detail) : null;
   return (
     <Box style={bare ? { gap: 10 } : undefined}>
-      <Heading>{card.title}</Heading>
+      {approval && !done ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Icon name="hand.raised" glyph="✋" size={16} color={theme.amber} />
+          <View style={{ flex: 1 }}>
+            <Heading>{card.title}</Heading>
+          </View>
+        </View>
+      ) : (
+        <Heading>{card.title}</Heading>
+      )}
       {done ? (
         <Text accessibilityRole="alert" style={styles.muted}>
           {receiptLine(done)}
         </Text>
       ) : null}
       {!done && <TargetLine card={card} />}
-      {!done && !!risk && <Text style={styles.text}>{risk.action}</Text>}
+      {!done && !!risk && (approval ? <ApprovalAction text={risk.action} /> : <Text style={styles.text}>{risk.action}</Text>)}
       {!done && !!risk && <RiskNote risk={risk} />}
       {!done && card.kind === 'plan' && !!card.plan && (
         <View style={{ gap: 8 }}>

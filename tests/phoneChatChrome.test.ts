@@ -230,7 +230,7 @@ test('the laptop greys out while the Mac is away', async () => {
   await v.done();
 });
 
-test('off iOS the ⋯ is a small list under the capsule, closed by picking an entry or a second tap', async () => {
+test('off iOS the ⋯ is a small list over the page under the capsule, closed by picking an entry, a second tap, a tap outside or the hardware back', async () => {
   (globalThis as any).__phonePlatform = 'android';
   try {
     const calls: string[] = [];
@@ -249,11 +249,17 @@ test('off iOS the ⋯ is a small list under the capsule, closed by picking an en
     assert.deepEqual(calls, ['terminal']);
     assert.deepEqual(items(), [], 'picking closes it');
     await click('Chat menu');
-    const backs = (): Array<() => boolean> => (globalThis as any).__phoneBackListeners;
-    const whileOpen = backs().length;
-    await act(async () => void backs().at(-1)!());
+    // the list is drawn over the whole screen, under the capsule, so the transcript below the header cannot cover it
+    const over = v.host.querySelector('[role=dialog]') as any;
+    assert.equal(over.getAttribute('data-animation'), 'none');
+    const list = item(v.host, 'Terminal')!.closest('[data-style*="minWidth"]')!;
+    const placed = JSON.parse(list.getAttribute('data-style')!);
+    assert.deepEqual([placed.position, placed.top, placed.right, placed.minWidth], ['absolute', 46, 90, 240]);
+    await act(async () => over.__requestClose());
     assert.deepEqual(items(), [], 'the hardware back closes the list');
-    assert.equal(backs().length, whileOpen - 1, 'and the closed list no longer takes the back');
+    await click('Chat menu');
+    await click('Close menu');
+    assert.deepEqual(items(), [], 'a tap outside the list closes it');
     await v.done();
     // an entry the Mac cannot do is greyed and does nothing
     const old = macOf({ methods: ['options.get'] });

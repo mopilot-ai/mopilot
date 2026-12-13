@@ -91,13 +91,31 @@ test('the review follows the chat, lists changes by scope, pages a word-marked d
       ['src/a.ts', 5, 'uncommitted'],
     ],
   );
+  // the diff's header is the page header every other page has: glass circles for Back and the file, the file's name between them
+  const back = buttons(host, 'Back to changes')[0];
+  assert.deepEqual(
+    [JSON.parse(back.getAttribute('data-style')!).width, JSON.parse(back.getAttribute('data-style')!).borderRadius],
+    [48, 24],
+  );
+  assert.ok(back.querySelector('[data-symbol="chevron.left"]'));
+  assert.ok(buttons(host, 'Open file')[0].querySelector('[data-symbol="doc.text"]'));
+  assert.equal(host.querySelector('[role="header"]')!.textContent, 'a.ts');
   await click('Back to changes');
   await click('View diff');
   await click('Open file');
   await flush();
+  assert.equal(buttons(host, 'Open file').length, 0, 'the file itself has nothing more to open');
+  assert.ok(buttons(host, 'Back to changes')[0]);
   has(host, /file /);
   await click('Load more (1 of 1 KB)');
   has(host, /file body/);
+  await click('Back to changes');
+  // a deleted file has no file to open, and one at the folder's top has no line under its name
+  await act(async () => buttons(host, 'View diff')[2].click());
+  await flush();
+  assert.equal(host.querySelector('[role="header"]')!.textContent, 'gone.ts');
+  assert.equal(host.querySelector('[role="header"]')!.parentElement!.textContent, 'gone.ts', 'no folder line');
+  assert.equal(buttons(host, 'Open file').length, 0);
   await click('Back to changes');
   await click('Back to chat');
   assert.equal(backs(), 1);

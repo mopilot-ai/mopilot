@@ -80,6 +80,28 @@ function Pill({
   );
 }
 
+/** What an approval would do, exactly as the computer sent it: the command in mono on the grey fill, selectable. */
+export function ApprovalAction({ text }: { text: string }) {
+  const theme = useTheme();
+  return (
+    <Text
+      selectable
+      style={{
+        fontFamily: monoFamily(),
+        ...typo.footnote,
+        color: theme.ink,
+        backgroundColor: theme.sunken,
+        borderRadius: 12,
+        paddingHorizontal: 11,
+        paddingVertical: 9,
+        overflow: 'hidden',
+      }}
+    >
+      {text}
+    </Text>
+  );
+}
+
 /** The layout of a card's own choices: the narrowest allow is primary, the first refusal is Deny, the rest wait under More options. */
 export function approvalLayout(choices: readonly Choice[]): { allow: Choice | null; deny: Choice | null; more: Choice[] } {
   const allow = choices.find((c) => !c.deny) ?? null;
@@ -157,23 +179,7 @@ export function ApprovalCard({
         </Text>
       </View>
       <TargetLine card={card} />
-      {!!risk && (
-        <Text
-          selectable
-          style={{
-            fontFamily: monoFamily(),
-            ...typo.footnote,
-            color: theme.ink,
-            backgroundColor: theme.sunken,
-            borderRadius: 12,
-            paddingHorizontal: 11,
-            paddingVertical: 9,
-            overflow: 'hidden',
-          }}
-        >
-          {risk.action}
-        </Text>
-      )}
+      {!!risk && <ApprovalAction text={risk.action} />}
       {!!risk && <RiskNote risk={risk} />}
       {/* not cut to a line: a folder cut short could hide where the command runs */}
       {typeof card.runsOn === 'string' && !!card.runsOn && <Text style={{ ...typo.footnote, color: theme.ink2 }}>{card.runsOn}</Text>}

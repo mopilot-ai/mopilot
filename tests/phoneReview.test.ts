@@ -28,6 +28,32 @@ test('a choice is named by its label, and a plan that was sent back by what that
   assert.equal(choiceLabel({}, 'once'), undefined);
 });
 
+test('a plain approval in the quick review reads as the chat’s approval card: the amber hand, and the command in mono on the grey fill', async () => {
+  const card = { id: 'k', rev: 1, title: 'Run this command?', detail: 'rm -rf dist coverage', choices };
+  const open = await mount(createElement(RequestCard, { bare: true, card, answer: async () => true }));
+  assert.ok(open.host.querySelector('[data-symbol="hand.raised"]'), 'the amber hand heads it');
+  const command = [...open.host.querySelectorAll('span')].find((n) => n.textContent === 'rm -rf dist coverage')!;
+  const shown = JSON.parse(command.getAttribute('data-style')!);
+  assert.deepEqual([shown.fontFamily, shown.backgroundColor, shown.borderRadius], ['Menlo', '#efeeea', 12]);
+  // answered: the receipt, and neither the hand nor the command
+  const done = await mount(createElement(RequestCard, { bare: true, card, answer: async () => true, receipt: { by: 'mac' } }));
+  assert.equal(done.host.querySelector('[data-symbol="hand.raised"]'), null);
+  assert.doesNotMatch(done.host.textContent!, /rm -rf/);
+  // a card with something to fill in is not a plain approval: no hand, and its words stay body text
+  const asks = {
+    id: 'q',
+    rev: 1,
+    title: 'A question for you',
+    detail: 'Pick one',
+    questions: [{ id: 'q', question: 'Which?', options: [{ label: 'One' }] }],
+    choices: [{ key: 'submit', label: 'Send answer' }],
+  };
+  const question = await mount(createElement(RequestCard, { bare: true, card: asks, answer: async () => true }));
+  assert.equal(question.host.querySelector('[data-symbol="hand.raised"]'), null);
+  const words = [...question.host.querySelectorAll('span')].find((n) => n.textContent === 'Pick one')!;
+  assert.equal(JSON.parse(words.getAttribute('data-style')!).fontFamily, undefined);
+});
+
 test('a card keeps its title and loses its buttons once answered, with a receipt of where', async () => {
   const card = { id: 'k', rev: 1, title: 'Run this command?', detail: 'rm -rf dist coverage', choices };
   const open = await mount(createElement(RequestCard, { card, answer: async () => true }));
