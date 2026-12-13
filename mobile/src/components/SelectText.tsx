@@ -1,6 +1,6 @@
 // A message's long-press menu and its "Select Text" sheet: Copy takes the whole message, Select Text opens it as read-only text the system selects any range of (handles, Copy, Look Up, Translate, Share), as Claude for iOS does.
 import { useContext, useState, type ReactNode } from 'react';
-import { ActionSheetIOS, Modal, Platform, Text, TextInput, View } from 'react-native';
+import { Modal, Text, TextInput, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
@@ -9,6 +9,7 @@ import { ownWords } from '../../../shared/quotedReply.mjs';
 import { ReplyContext } from '../replyContext';
 import { replyOn } from '../replyFlag';
 import { useTranslation } from '../ui/i18n';
+import { showActionMenu } from './ActionMenu';
 
 function Sheet({ text, close }: { text: string; close: () => void }) {
   const theme = useTheme();
@@ -68,8 +69,6 @@ export function useMessageMenu(copy: string, plain: () => string, allowReply = t
   const reply = ask && allowReply && replyOn() ? () => ask(ownWords(copy)) : null;
   /** `block`: the code block or table that was pressed, which the menu then offers to copy alone. */
   const show = (block?: { kind: 'code' | 'table' | 'block'; text: string }) => {
-    // Android has no system menu here: it goes straight to the selectable text
-    if (Platform.OS !== 'ios') return select();
     const actions = [
       ...(block && ask ? [{ label: t('message.ask'), run: () => ask(block.text) }] : []),
       ...(!block && reply ? [{ label: t('message.reply'), run: reply }] : []),
@@ -79,10 +78,7 @@ export function useMessageMenu(copy: string, plain: () => string, allowReply = t
       { label: t('message.copy'), run: copyAll },
       { label: t('message.selectText'), run: select },
     ];
-    ActionSheetIOS.showActionSheetWithOptions(
-      { options: [...actions.map((a) => a.label), t('message.cancel')], cancelButtonIndex: actions.length },
-      (index) => actions[index]?.run(),
-    );
+    showActionMenu({ actions, cancel: t('message.cancel') });
   };
   const onBlock = (kind: 'code' | 'table' | 'block', text: string) => show({ kind, text });
   const a11y = {

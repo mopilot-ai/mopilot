@@ -1,6 +1,6 @@
 // A reply's Markdown (CommonMark) as native text: paragraphs, headings, lists, quotes, code blocks, inline code, emphasis and links.
 import { createContext, Fragment, memo, useContext, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
-import { Linking, Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
+import { Linking, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { parseMarkdown } from '../../../shared/markdownParse.mjs';
@@ -65,12 +65,7 @@ export function LinkText({ url, color, children }: { url: string; color: string;
   const words = { open: t('message.openLink'), copy: t('message.copyLink'), cancel: t('message.cancel') };
   const menu = () => showLinkMenu(url, words, chatId || openable(url) ? open : null);
   return (
-    <Text
-      accessibilityRole="link"
-      onPress={open}
-      onLongPress={Platform.OS === 'ios' ? menu : undefined}
-      style={{ color, textDecorationLine: 'underline' }}
-    >
+    <Text accessibilityRole="link" onPress={open} onLongPress={menu} style={{ color, textDecorationLine: 'underline' }}>
       {children}
     </Text>
   );

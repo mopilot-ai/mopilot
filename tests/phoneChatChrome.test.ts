@@ -248,6 +248,12 @@ test('off iOS the ⋯ is a small list under the capsule, closed by picking an en
     await act(async () => item(v.host, 'Terminal')!.click());
     assert.deepEqual(calls, ['terminal']);
     assert.deepEqual(items(), [], 'picking closes it');
+    await click('Chat menu');
+    const backs = (): Array<() => boolean> => (globalThis as any).__phoneBackListeners;
+    const whileOpen = backs().length;
+    await act(async () => void backs().at(-1)!());
+    assert.deepEqual(items(), [], 'the hardware back closes the list');
+    assert.equal(backs().length, whileOpen - 1, 'and the closed list no longer takes the back');
     await v.done();
     // an entry the Mac cannot do is greyed and does nothing
     const old = macOf({ methods: ['options.get'] });

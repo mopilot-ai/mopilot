@@ -148,3 +148,68 @@ test('the frame keeps how much taller than one line the composer is, for the cha
   }
   delete (globalThis as any).__phonePlatform;
 });
+
+test('the frame draws the phone’s own action menu over every screen off iOS, with the home indicator kept clear', async () => {
+  const menuPath = '../mobile/src/components/ActionMenu';
+  const { showActionMenu, shownActionMenu } = await import(menuPath);
+  g.__safeAreaInsets = { top: 47, bottom: 34, left: 0, right: 0 };
+  const picked: string[] = [];
+  const android = await render('android');
+  try {
+    assert.equal(document.querySelector('[role=dialog]'), null, 'nothing is drawn until a menu is asked for');
+    await act(async () =>
+      showActionMenu({ title: 'https://a.example', actions: [{ label: 'Copy link', run: () => picked.push('copy') }], cancel: 'Cancel' }),
+    );
+    const dialog = document.querySelector('[role=dialog]')!;
+    assert.ok(android.host.contains(dialog), 'inside the frame');
+    assert.match(dialog.textContent!, /https:\/\/a\.example/);
+    const card = [...dialog.querySelectorAll('[data-style]')].find(
+      (el) => JSON.parse(el.getAttribute('data-style')!).marginBottom !== undefined,
+    )!;
+    assert.equal(JSON.parse(card.getAttribute('data-style')!).marginBottom, 42, '8 pt above the 34 pt home indicator');
+    await act(async () => ([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Copy link') as HTMLButtonElement).click());
+    assert.deepEqual(picked, ['copy']);
+    assert.equal(shownActionMenu(), null);
+    assert.equal(document.querySelector('[role=dialog]'), null);
+  } finally {
+    await android.done();
+    g.__phonePlatform = undefined;
+  }
+});
+
+test('the action menu fades in over a 28 % scrim; in dark the scrim is 50 %, and under Reduce Motion it just appears', async () => {
+  const menuPath = '../mobile/src/components/ActionMenu';
+  const { showActionMenu, closeActionMenu } = await import(menuPath);
+  const open = () => act(async () => showActionMenu({ actions: [{ label: 'Copy', run: () => {} }], cancel: 'Cancel' }));
+  const drawn = () => {
+    const dialog = document.querySelector('[role=dialog]')!;
+    return [
+      dialog.getAttribute('data-animation'),
+      JSON.parse(dialog.querySelector('[data-style]')!.getAttribute('data-style')!).backgroundColor,
+    ];
+  };
+  const light = await render('android');
+  try {
+    await open();
+    await flush();
+    assert.deepEqual(drawn(), ['fade', 'rgba(0,0,0,0.28)']);
+    assert.equal(document.querySelector('[role=dialog]')!.textContent, 'Copy', 'no heading when the menu has no title');
+    await act(async () => closeActionMenu());
+  } finally {
+    await light.done();
+  }
+  g.__phoneDark = true;
+  g.__phoneReduceMotion = true;
+  const dark = await render('android');
+  try {
+    await open();
+    await flush();
+    assert.deepEqual(drawn(), ['none', 'rgba(0,0,0,0.5)']);
+    await act(async () => closeActionMenu());
+  } finally {
+    await dark.done();
+    g.__phoneDark = undefined;
+    g.__phoneReduceMotion = undefined;
+    g.__phonePlatform = undefined;
+  }
+});

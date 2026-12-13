@@ -1,7 +1,7 @@
 // Selecting part of a message (#4825): a long press on a reply or on your own message offers Copy and Select Text; Select Text opens the message as read-only text the system selects any range of; VoiceOver has the same two actions; prose is no longer selectable whole by the system, and code and tables still are.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush } from './support/phone/component-kit';
+import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
 
 const textPath = '../mobile/src/presentation/replyText';
 const bubblePath = '../mobile/src/components/MessageBubble';
@@ -12,6 +12,8 @@ const { selectableText } = await import(textPath);
 const { MessageBubble } = await import(bubblePath);
 const { MomoTranscript } = await import(momoPath);
 const { showLocale } = await import(i18nPath);
+const actionMenuPath = '../mobile/src/components/ActionMenu';
+const { ActionMenuHost } = await import(actionMenuPath);
 const g = globalThis as any;
 
 const REPLY =
@@ -111,14 +113,32 @@ test('the menu is in the language shown', async () => {
   await v.done();
 });
 
-test('where there is no system menu the long press goes straight to the selectable text', async () => {
+test('where there is no system action sheet the long press opens the same menu as a sheet of rows: Copy, Select Text, and Cancel leaves it', async () => {
   g.__phonePlatform = 'android';
   try {
     g.__actionSheet = undefined;
-    const v = await mount(createElement(MessageBubble, { role: 'assistant', text: 'Hi there' }));
+    g.__clipboard = undefined;
+    const v = await mount(
+      createElement('div', null, createElement(MessageBubble, { role: 'assistant', text: 'Hi **there**' }), createElement(ActionMenuHost)),
+    );
+    const rows = () => [...document.querySelectorAll('[role=dialog] button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
     await act(async () => pressable(v.host).__press.onLongPress());
-    assert.equal(g.__actionSheet, undefined);
+    assert.equal(g.__actionSheet, undefined, 'no iOS sheet is asked for');
+    assert.deepEqual(rows(), ['Cancel', 'Copy', 'Select Text']);
+    await click('Copy');
+    assert.equal(g.__clipboard, 'Hi **there**');
+    assert.equal(document.querySelector('[role=dialog]'), null, 'a choice closes the menu');
+    await act(async () => pressable(v.host).__press.onLongPress());
+    await click('Select Text');
     assert.equal((document.querySelector('[role=dialog] input') as HTMLInputElement).getAttribute('data-text'), 'Hi there');
+    assert.equal(document.querySelectorAll('[role=dialog]').length, 1, 'the menu is gone under the text it opened');
+    await click('Done');
+    await act(async () => pressable(v.host).__press.onLongPress());
+    await click('Cancel');
+    assert.equal(document.querySelector('[role=dialog]'), null);
+    await act(async () => pressable(v.host).__press.onLongPress());
+    await act(async () => (document.querySelector('[role=dialog]') as any).__requestClose());
+    assert.equal(document.querySelector('[role=dialog]'), null, 'the hardware back leaves it');
     await v.done();
   } finally {
     g.__phonePlatform = undefined;

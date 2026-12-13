@@ -1,4 +1,4 @@
-// A "⋯" button (or another trigger) that opens a short menu: on iOS the system menu anchored to the button (an action sheet for a custom trigger), a small list under the button elsewhere.
+// A "⋯" button (or another trigger) that opens a short menu: on iOS the system menu anchored to the button (an action sheet for a custom trigger), a small list under the button elsewhere, which the hardware back closes.
 import { useState, type ReactNode } from 'react';
 import { ActionSheetIOS, Platform, Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -7,6 +7,7 @@ import { Icon, IconButton } from './Icon';
 import { Button as MenuEntry, Host, Image, Menu } from '@expo/ui/swift-ui';
 import { accessibilityLabel } from '@expo/ui/swift-ui/modifiers';
 import { typo } from '../typography';
+import { useHardwareBack } from '../useHardwareBack';
 
 export type MenuItem = { label: string; onPress: () => void };
 
@@ -14,6 +15,8 @@ export type MenuItem = { label: string; onPress: () => void };
 export function MenuButton({ label, items, children }: { label: string; items: MenuItem[]; children?: ReactNode }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
+  // Android's back closes the open list, not the screen under it
+  useHardwareBack(() => setOpen(false), open);
   // the ⋯ itself opens iOS's own menu, anchored to it as in Cursor and Claude
   if (Platform.OS === 'ios' && !children)
     return (

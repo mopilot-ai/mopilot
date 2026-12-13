@@ -80,6 +80,13 @@ test('the menu list shows each item at the callout size where the system menu is
     assert.equal(styleOf(span(view.host, 'Rename')).fontSize, px(typo.callout.fontSize!));
     await click('Rename');
     assert.deepEqual(taps, ['rename']);
+    // Android's back closes the open list, and a closed list leaves the back to the screen
+    await click('More');
+    const backs = (): Array<() => boolean> => (globalThis as any).__phoneBackListeners;
+    const whileOpen = backs().length;
+    await act(async () => void backs().at(-1)!());
+    assert.equal(span(view.host, 'Rename'), undefined);
+    assert.equal(backs().length, whileOpen - 1);
     await view.unmount();
   } finally {
     delete (globalThis as any).__phonePlatform;
