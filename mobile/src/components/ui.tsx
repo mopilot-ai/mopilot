@@ -3,6 +3,7 @@ import React from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { Tap } from '../ui/ds/Tap';
+import { ActionMenuHost } from './ActionMenu';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dark, light, useTheme, type Theme } from '../theme';
 import { typo, typoEyebrow } from '../typography';
@@ -69,6 +70,8 @@ export function ScreenFrame({ children }: { children: React.ReactNode }) {
     <SafeAreaProvider>
       <InsetFrame>
         <PerfFrame>{children}</PerfFrame>
+        {/* a message's and a link's long-press menu where the system has no action sheet */}
+        <ActionMenuHost />
       </InsetFrame>
     </SafeAreaProvider>
   );

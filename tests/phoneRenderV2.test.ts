@@ -15,6 +15,7 @@ const { MarkdownV2 } = await import(String('../mobile/src/components/MarkdownV2'
 const { Markdown: ClassicOrV2 } = await import(String('../mobile/src/components/Markdown'));
 const { ChatLinkContext } = await import(String('../mobile/src/chatLinks'));
 const { bindChatFlag } = await import(String('../mobile/src/ui/chatFlag'));
+const { closeActionMenu, shownActionMenu } = await import(String('../mobile/src/components/ActionMenu'));
 const g = globalThis as any;
 
 const root = (source: string) => parseMobileMarkdownTree(source, false).children;
@@ -136,7 +137,7 @@ test('in the app a chat link opens the chat, a web link goes to iOS, code copies
   await view.done();
 });
 
-test('on iOS a held link offers its menu; elsewhere there is none', async () => {
+test("a held link offers its menu: the system sheet on iOS, the phone's own menu elsewhere", async () => {
   try {
     g.__phonePlatform = 'ios';
     g.__actionSheet = undefined;
@@ -145,8 +146,16 @@ test('on iOS a held link offers its menu; elsewhere there is none', async () => 
     assert.ok(g.__actionSheet.options.includes('Copy link'));
     await ios.done();
     g.__phonePlatform = 'android';
+    g.__actionSheet = undefined;
     const other = await app({ text: '[web](https://a.example)', serif: true });
-    assert.equal((links(other.host)[0] as any).__longPress, undefined);
+    await act(async () => (links(other.host)[0] as any).__longPress());
+    assert.equal(g.__actionSheet, undefined, 'no iOS sheet is asked for');
+    assert.deepEqual(
+      shownActionMenu()?.actions.map((a: { label: string }) => a.label),
+      ['Open in browser', 'Copy link'],
+    );
+    assert.equal(shownActionMenu()?.title, 'https://a.example');
+    closeActionMenu();
     await other.done();
   } finally {
     g.__phonePlatform = undefined;

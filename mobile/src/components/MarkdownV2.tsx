@@ -1,6 +1,5 @@
 // The rebuilt reply renderer as the app mounts it behind `chatV2()`: it takes the classic Markdown's props and wires ui/render to the app's chat links, clipboard, link menu and in-place selection.
 import { useContext, useMemo, useRef } from 'react';
-import { Platform } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 import { ChatLinkContext } from '../chatLinks';
 import { copyText } from '../platform/clipboard';
@@ -50,7 +49,7 @@ export function MarkdownV2({
     const words = { open: t('message.openLink'), copy: t('message.copyLink'), cancel: t('message.cancel') };
     return {
       openLink: (url) => linkOpener(url, openChat)?.(),
-      linkMenu: Platform.OS === 'ios' ? (url) => showLinkMenu(url, words, linkOpener(url, openChat)) : undefined,
+      linkMenu: (url) => showLinkMenu(url, words, linkOpener(url, openChat)),
       copy: (code) => void copyText(code),
     };
   }, [openChat, t]);

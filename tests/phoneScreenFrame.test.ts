@@ -148,3 +148,31 @@ test('the frame keeps how much taller than one line the composer is, for the cha
   }
   delete (globalThis as any).__phonePlatform;
 });
+
+test('the frame draws the phone’s own action menu over every screen off iOS, with the home indicator kept clear', async () => {
+  const menuPath = '../mobile/src/components/ActionMenu';
+  const { showActionMenu, shownActionMenu } = await import(menuPath);
+  g.__safeAreaInsets = { top: 47, bottom: 34, left: 0, right: 0 };
+  const picked: string[] = [];
+  const android = await render('android');
+  try {
+    assert.equal(document.querySelector('[role=dialog]'), null, 'nothing is drawn until a menu is asked for');
+    await act(async () =>
+      showActionMenu({ title: 'https://a.example', actions: [{ label: 'Copy link', run: () => picked.push('copy') }], cancel: 'Cancel' }),
+    );
+    const dialog = document.querySelector('[role=dialog]')!;
+    assert.ok(android.host.contains(dialog), 'inside the frame');
+    assert.match(dialog.textContent!, /https:\/\/a\.example/);
+    const card = [...dialog.querySelectorAll('[data-style]')].find(
+      (el) => JSON.parse(el.getAttribute('data-style')!).marginBottom !== undefined,
+    )!;
+    assert.equal(JSON.parse(card.getAttribute('data-style')!).marginBottom, 42, '8 pt above the 34 pt home indicator');
+    await act(async () => ([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Copy link') as HTMLButtonElement).click());
+    assert.deepEqual(picked, ['copy']);
+    assert.equal(shownActionMenu(), null);
+    assert.equal(document.querySelector('[role=dialog]'), null);
+  } finally {
+    await android.done();
+    g.__phonePlatform = undefined;
+  }
+});

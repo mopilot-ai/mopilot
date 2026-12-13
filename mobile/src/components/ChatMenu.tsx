@@ -1,4 +1,4 @@
-// A chat's ⋯ in a 48 pt glass capsule: on iOS the system menu anchored to it (icons, sections, a red Archive, entries the Mac cannot do greyed), a small list under it elsewhere.
+// A chat's ⋯ in a 48 pt glass capsule: on iOS the system menu anchored to it (icons, sections, a red Archive, entries the Mac cannot do greyed), a small list under it elsewhere, which the hardware back closes.
 import { useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -8,6 +8,7 @@ import { accessibilityLabel, disabled as off } from '@expo/ui/swift-ui/modifiers
 import { useTheme } from '../theme';
 import { Icon } from './Icon';
 import { typo } from '../typography';
+import { useHardwareBack } from '../useHardwareBack';
 
 export type ChatMenuItem = {
   label: string;
@@ -26,6 +27,8 @@ export type ChatMenuSection = { title?: string; items: ChatMenuItem[] };
 export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
   const theme = useTheme();
   const [open, setOpen] = useState(false);
+  // Android's back closes the open list, not the chat under it
+  useHardwareBack(() => setOpen(false), open);
   const capsule = {
     minHeight: 48,
     minWidth: 48,
