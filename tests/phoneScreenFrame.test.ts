@@ -176,3 +176,40 @@ test('the frame draws the phone’s own action menu over every screen off iOS, w
     g.__phonePlatform = undefined;
   }
 });
+
+test('the action menu fades in over a 28 % scrim; in dark the scrim is 50 %, and under Reduce Motion it just appears', async () => {
+  const menuPath = '../mobile/src/components/ActionMenu';
+  const { showActionMenu, closeActionMenu } = await import(menuPath);
+  const open = () => act(async () => showActionMenu({ actions: [{ label: 'Copy', run: () => {} }], cancel: 'Cancel' }));
+  const drawn = () => {
+    const dialog = document.querySelector('[role=dialog]')!;
+    return [
+      dialog.getAttribute('data-animation'),
+      JSON.parse(dialog.querySelector('[data-style]')!.getAttribute('data-style')!).backgroundColor,
+    ];
+  };
+  const light = await render('android');
+  try {
+    await open();
+    await flush();
+    assert.deepEqual(drawn(), ['fade', 'rgba(0,0,0,0.28)']);
+    assert.equal(document.querySelector('[role=dialog]')!.textContent, 'Copy', 'no heading when the menu has no title');
+    await act(async () => closeActionMenu());
+  } finally {
+    await light.done();
+  }
+  g.__phoneDark = true;
+  g.__phoneReduceMotion = true;
+  const dark = await render('android');
+  try {
+    await open();
+    await flush();
+    assert.deepEqual(drawn(), ['none', 'rgba(0,0,0,0.5)']);
+    await act(async () => closeActionMenu());
+  } finally {
+    await dark.done();
+    g.__phoneDark = undefined;
+    g.__phoneReduceMotion = undefined;
+    g.__phonePlatform = undefined;
+  }
+});

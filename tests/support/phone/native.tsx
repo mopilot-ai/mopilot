@@ -363,11 +363,12 @@ export const useWindowDimensions = () => ({
 });
 
 /** The responder a screen asks for: the last one created is kept for a test to feed touches to. */
-/** A modal draws its children while visible, as a dialog. */
-export const Modal = ({ visible, children, onRequestClose }: any) =>
+/** A modal draws its children while visible, as a dialog that keeps how it was asked to appear (`data-animation`). */
+export const Modal = ({ visible, children, onRequestClose, animationType }: any) =>
   visible ? (
     <div
       role="dialog"
+      data-animation={animationType}
       ref={(el: any) => {
         if (el) el.__requestClose = onRequestClose;
       }}
