@@ -31,6 +31,9 @@ export const AVATAR_COLORS: readonly string[] = ['#3e7d68', '#5b6fd6', '#b0569a'
 /** The sketch pad's paper and pens: it draws an image to attach, so its colors are the image's, not the theme's. */
 export const SKETCH = { paper: '#ffffff', ink: '#111111', pens: ['#111111', '#e5534b', '#3a7ff7', '#2fb36b'] } as const;
 
+/** A note's pin or box on a picture: a red mark between a white and a dark edge, readable on any picture. */
+export const NOTE_MARK = { fill: '#d93a30', edge: '#ffffff', shade: '#111111' } as const;
+
 /** The harness marks: Claude Code's rounded square and asterisk, MoPilot's own >_ tile. */
 export const MARKS = {
   claude: { tile: '#d97757', glyph: '#ffffff' },

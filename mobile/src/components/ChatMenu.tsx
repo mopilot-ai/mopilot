@@ -1,16 +1,21 @@
-// A chat's ⋯ in a 48 pt glass capsule: on iOS the system menu anchored to it (icons, sections, a red Archive, entries the Mac cannot do greyed), a small list under it elsewhere, over the page (MenuPopover).
+// A chat's ⋯ for the header's glass: on iOS the system menu anchored to it (icons, sections, a red Archive, entries the Mac cannot do greyed), a small list under it elsewhere, over the page (MenuPopover).
 import { Platform, Text, View } from 'react-native';
+import { GLASS_SIZE } from '../ui/ds/Glass';
 import { Tap } from '../ui/ds/Tap';
 import type { SFSymbol } from 'expo-symbols';
-import { Button as Entry, Host, Image, Menu, Section } from '@expo/ui/swift-ui';
+import { Button as Entry, Host, Image, Menu, Section, Text as Words } from '@expo/ui/swift-ui';
 import { accessibilityLabel, disabled as off } from '@expo/ui/swift-ui/modifiers';
+import { SystemMenuIcon } from '../ui/ds/SystemMenuIcon';
 import { useTheme } from '../theme';
 import { Icon } from './Icon';
 import { typo } from '../typography';
+import { MENU_SHADOW } from '../ui/ds/tokens';
 import { MenuPopover, useMenuPopover } from './MenuPopover';
 
 export type ChatMenuItem = {
   label: string;
+  /** What stands now (the permission, how much changed): a second line. */
+  detail?: string;
   icon: SFSymbol;
   onPress: () => void;
   /** greyed out: the Mac cannot do it */
@@ -26,39 +31,31 @@ export type ChatMenuSection = { title?: string; items: ChatMenuItem[] };
 export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
   const theme = useTheme();
   const menu = useMenuPopover();
-  const capsule = {
-    minHeight: 48,
-    minWidth: 48,
-    borderRadius: 24,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.surface,
-    borderWidth: 1,
-    borderColor: theme.glassLine,
-  } as const;
   if (Platform.OS === 'ios')
     return (
-      <View style={capsule}>
-        {/* a 40 pt box with the SwiftUI content centred in it (a host anchors it top-leading by default) */}
-        <Host alignment="center" style={{ minWidth: 40, minHeight: 40 }}>
-          <Menu label={<Image systemName="ellipsis" size={20} color={theme.ink} />} modifiers={[accessibilityLabel('Chat menu')]}>
-            {sections.map((section) => (
-              <Section key={section.items.map((item) => item.label).join()} title={section.title}>
-                {section.items.map((item) => (
-                  <Entry
-                    key={item.label}
-                    label={item.label}
-                    systemImage={item.icon}
-                    role={item.destructive ? 'destructive' : 'default'}
-                    modifiers={item.disabled ? [off(true)] : undefined}
-                    onPress={item.onPress}
-                  />
-                ))}
-              </Section>
-            ))}
-          </Menu>
-        </Host>
-      </View>
+      // the SwiftUI content centred in its box (a host anchors it top-leading by default)
+      <Host alignment="center" style={{ width: GLASS_SIZE, height: GLASS_SIZE }}>
+        <Menu label={<SystemMenuIcon name="ellipsis" />} modifiers={[accessibilityLabel('Chat menu')]}>
+          {sections.map((section) => (
+            <Section key={section.items.map((item) => item.label).join()} title={section.title}>
+              {section.items.map((item) => (
+                <Entry
+                  key={item.label}
+                  role={item.destructive ? 'destructive' : 'default'}
+                  modifiers={item.disabled ? [off(true)] : undefined}
+                  onPress={item.onPress}
+                >
+                  <>
+                    <Words>{item.label}</Words>
+                    {!!item.detail && <Words>{item.detail}</Words>}
+                    <Image systemName={item.icon} />
+                  </>
+                </Entry>
+              ))}
+            </Section>
+          ))}
+        </Menu>
+      </Host>
     );
   return (
     <View ref={menu.anchor} collapsable={false}>
@@ -67,7 +64,7 @@ export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
         accessibilityLabel="Chat menu"
         accessibilityState={{ expanded: !!menu.place }}
         onPress={menu.toggle}
-        style={capsule}
+        style={{ width: GLASS_SIZE, height: GLASS_SIZE, alignItems: 'center', justifyContent: 'center' }}
       >
         <Icon name="ellipsis" glyph="⋯" size={20} />
       </Tap>
@@ -81,7 +78,7 @@ export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
           borderWidth: 1,
           borderColor: theme.glassLine,
           overflow: 'hidden',
-          boxShadow: '0px 8px 28px rgba(0, 0, 0, 0.14)',
+          boxShadow: MENU_SHADOW,
         }}
       >
         {sections.map((section, i) => (
@@ -96,7 +93,7 @@ export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
               <Tap
                 key={item.label}
                 accessibilityRole="menuitem"
-                accessibilityLabel={item.label}
+                accessibilityLabel={[item.label, item.detail].filter(Boolean).join(', ')}
                 accessibilityState={{ disabled: !!item.disabled }}
                 disabled={item.disabled}
                 onPress={() => {
@@ -108,7 +105,10 @@ export function ChatMenu({ sections }: { sections: ChatMenuSection[] }) {
                   item.disabled && { opacity: 0.4 },
                 ]}
               >
-                <Text style={{ flex: 1, ...typo.body, color: item.destructive ? theme.bad : theme.ink }}>{item.label}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ ...typo.body, color: item.destructive ? theme.bad : theme.ink }}>{item.label}</Text>
+                  {!!item.detail && <Text style={{ ...typo.footnote, color: theme.ink2 }}>{item.detail}</Text>}
+                </View>
                 <Icon name={item.icon} glyph="" size={18} color={item.destructive ? theme.bad : theme.ink} />
               </Tap>
             ))}

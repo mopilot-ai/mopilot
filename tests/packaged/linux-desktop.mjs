@@ -278,6 +278,10 @@ try {
   const managedRow = page.locator('[data-harness="registry-linux-check"]');
   await expect(managedRow.locator('.basic-row-state')).toHaveText('Not signed in');
   await managedRow.getByRole('button', { name: 'Sign in to managed fixture', exact: true }).click();
+  // the advertised command is shown first and starts only on Run: the registry's own sign-in launcher, never the CLI on PATH
+  const ask = page.locator('.basic-login-ask').filter({ hasText: '/registry-agents/linux-check/' });
+  await expect(ask.locator('code')).toContainText(/\/registry-agents\/linux-check\/\S+\/authenticate --login /);
+  await ask.getByRole('button', { name: 'Run', exact: true }).click();
   await expect(managedRow.locator('.basic-row-state')).toHaveText('Ready', { timeout: 60_000 });
   assert.equal(fs.existsSync(path.join(scratch, 'wrong-login')), false, 'Terminal login must not run the shadow CLI on PATH.');
   assert.equal(fs.existsSync(path.join(scratch, 'acp-state/authed')), true);

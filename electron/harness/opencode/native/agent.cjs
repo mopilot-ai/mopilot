@@ -5,6 +5,7 @@ const { EventEmitter } = require('node:events');
 const { clock } = require('../../../platform/ports/clock.cjs');
 const { userError } = require('../../../../shared/userError.mjs');
 const { noteIgnored } = require('../../../ignored.cjs');
+const { inbound } = require('../../../../shared/secretInbound.cjs');
 const { RpcError } = require('../../acp/rpc.cjs');
 const { binStamp } = require('../../acp/agent.cjs');
 const { ServeProcess } = require('./process.cjs');
@@ -180,7 +181,7 @@ class OpencodeAgent extends EventEmitter {
 
   /**
    * The chat's background work: the server's running shell commands in each session's folder, and its sub-agent
-   * (child) sessions still running. A server that is gone raises, and the host says nothing changed.
+   * (child) sessions still running, with saved secrets covered. A server that is gone raises, and the host says nothing changed.
    * @returns {Promise<{ shells: { id: string, command: string }[], agents: { id: string, title: string | null, depth: number }[] }>}
    */
   async backgroundTasks() {
@@ -192,17 +193,16 @@ class OpencodeAgent extends EventEmitter {
       const answer = await api.call('shell.list', { directory });
       const list = Array.isArray(answer) ? answer : Array.isArray(answer?.data) ? answer.data : [];
       for (const shell of list) {
-        const id = typeof shell?.id === 'string' ? shell.id : null;
-        if (!id) continue;
-        this.shellDirs.set(id, directory);
-        shells.push({ id, command: typeof shell.command === 'string' ? shell.command : '' });
+        if (typeof shell?.id !== 'string' || !shell.id) continue;
+        this.shellDirs.set(shell.id, directory);
+        shells.push({ id: shell.id, command: typeof shell.command === 'string' ? shell.command : '' });
       }
     }
     const agents = [...this.sessions.values()]
       .flatMap((s) => [...s.children.values()])
       .filter((c) => c.status === 'running')
       .map((c) => ({ id: c.id, title: c.title ?? null, depth: c.depth }));
-    return { shells, agents };
+    return inbound.value({ shells, agents });
   }
 
   /**

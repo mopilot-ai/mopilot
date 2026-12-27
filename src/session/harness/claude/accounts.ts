@@ -1,4 +1,5 @@
 // Claude account/login detection, verified-auth recovery and chat account selection.
+import { offerTerminalRestart } from '../../../store/terminalRestart';
 import { useSyncExternalStore } from 'react';
 import { native, type ClaudeAccountsEvent, type ClaudeAccountsState } from '../../../lib/native';
 import { errorText, ignoring, noteIgnored } from '../../../lib/ignored';
@@ -104,6 +105,7 @@ export function markClaudeLoginLapsed(account: string) {
 export async function switchClaudeAccount(id: string) {
   try {
     setAccounts(await native.claude.setActiveAccount(id));
+    void offerTerminalRestart('claude');
   } catch (e) {
     toast(errorText(e), 'error');
   }

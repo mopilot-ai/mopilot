@@ -5,18 +5,35 @@ import { useEffect, useState } from 'react';
 import { CHROME_APPROVAL } from '../../../../shared/browser.mjs';
 import { useStore, setPrefs, toast, toastFailure } from '../../../store/core';
 import { native, type ChromeState } from '../../../lib/native';
-import { ignoring } from '../../../lib/ignored';
+import { errorText, ignoring } from '../../../lib/ignored';
+import { cancelOnEscape, isEnter } from '../../../lib/focus';
 import { openLink } from '../../../session/open';
+import { isMac } from '../../../lib/platform';
 import { ClaudeInChromeNote } from '../../browser/ClaudeInChromeNote';
 import { NativeControlStatus } from './NativeControlStatus';
 import { BrowserUseSettings } from './BrowserUse';
 import { BrowserStorageRow } from './BrowserStorage';
 import { BrowserImportData } from './BrowserImportData';
 import { BrowserRoutines } from './BrowserRoutines';
+import { BrowserProfiles } from './BrowserProfiles';
 import { isEnabled } from '../../../lib/flags';
 import { openImportDialog } from '../../../lib/browserImport';
 import { shortPath } from './Rows';
 import { useNativeAvailability } from '../../../session/nativeAvailability';
+
+/** MoPilot's own browser or the system's: where a kind of link opens. */
+function Destination({ value, onChange }: { value: 'in-app' | 'default'; onChange: (v: 'in-app' | 'default') => void }) {
+  return (
+    <Select
+      value={value}
+      options={[
+        { value: 'in-app', label: 'MoPilot' },
+        { value: 'default', label: 'Default browser' },
+      ]}
+      onChange={onChange}
+    />
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* Browser                                                             */
@@ -31,27 +48,39 @@ export function BrowserSettings() {
       <BrowserChannel />
       <BrowserRoutines />
       <Group title="General">
+        <Row title="Open web links in" desc={`${isMac ? 'Command' : 'Ctrl'}-click opens the other one`}>
+          <Destination value={prefs.webLinkDestination ?? 'in-app'} onChange={(v) => setPrefs({ webLinkDestination: v })} />
+        </Row>
         <Row title="Open local sites in">
-          <Select
-            value={prefs.localUrlDestination}
-            options={[
-              { value: 'in-app', label: 'MoPilot' },
-              { value: 'default', label: 'Default browser' },
-            ]}
-            onChange={(v) => setPrefs({ localUrlDestination: v })}
-          />
+          <Destination value={prefs.localUrlDestination} onChange={(v) => setPrefs({ localUrlDestination: v })} />
         </Row>
         <Row title="Show full URL" desc="Include the path, query, and fragment in the address bar">
           <Toggle on={prefs.browserFullUrl} onChange={(v) => setPrefs({ browserFullUrl: v })} />
         </Row>
         {isEnabled('shared.browser.turnTrace') && (
-          <Row title="Record turn replays" desc="Save each turn's browser steps to replay later">
+          <Row title="Record turn replays" desc="Saves screenshots, steps and network requests on this Mac for 7 days">
+            <button
+              className="btn-pill soft"
+              onClick={async () => {
+                if (!confirm('Delete all saved replays on this Mac?')) return;
+                // a replay being recorded stays: main says how many went
+                await native.browser
+                  .deleteTraces()
+                  .then(
+                    (r) => toast(r.deleted ? `Deleted ${r.deleted} ${r.deleted === 1 ? 'replay' : 'replays'}` : 'No replays to delete'),
+                    toastFailure("Couldn't delete replays"),
+                  );
+              }}
+            >
+              Delete all replays
+            </button>
             <Toggle on={prefs.browserTurnTrace} onChange={(v) => setPrefs({ browserTurnTrace: v })} />
           </Row>
         )}
       </Group>
       <BrowserUseSettings />
-      <Group title="Browsing data">
+      <BrowserProfiles />
+      <Group title="Data">
         <BrowserStorageRow />
         <Row
           title="Browsing data"
@@ -205,7 +234,7 @@ function BrowserChannel() {
       {chrome && !own && (
         <Group title="Your Chrome">
           <Row title="Playwright Extension" desc="Install it in Chrome, then test the connection.">
-            <button className="btn-pill soft" onClick={() => state && openLink(state.extensionUrl)}>
+            <button className="btn-pill soft" disabled={!state} onClick={() => state && openLink(state.extensionUrl)}>
               Get the extension
             </button>
           </Row>
@@ -224,6 +253,11 @@ function BrowserChannel() {
               aria-label="Connection token"
               value={token}
               onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter saves what was typed; an empty field never removes the saved token
+                if (isEnter(e) && token.trim()) (e.currentTarget.nextElementSibling as HTMLButtonElement).click();
+                else cancelOnEscape(e, () => setToken(''));
+              }}
             />
             <button
               className="btn-pill soft"
@@ -251,6 +285,10 @@ function BrowserChannel() {
               value={profile}
               onChange={(e) => setProfile(e.target.value)}
               onBlur={() => profile.trim() !== prefs.chromeProfileDir && apply({ chromeProfileDir: profile.trim() })}
+              onKeyDown={(e) => {
+                if (isEnter(e)) e.currentTarget.blur();
+                else cancelOnEscape(e, () => setProfile(prefs.chromeProfileDir));
+              }}
             />
           </Row>
           <Row
@@ -270,7 +308,8 @@ function BrowserChannel() {
               disabled={test === 'running'}
               onClick={async () => {
                 setTest('running');
-                setTest(await native.browser.testChrome());
+                // a call that fails is a result too, or the row would read "Connecting" for good
+                setTest(await native.browser.testChrome().catch((e: unknown) => ({ ok: false, message: errorText(e) })));
               }}
             >
               Test connection

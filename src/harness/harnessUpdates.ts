@@ -25,6 +25,22 @@ export function checkHarnessUpdates(force = false) {
   return native.harnessUpdates.check(force).then(take, ignoring('check for harness updates'));
 }
 
+/** Check for updates as the person asked for it: what it found, or why it could not look. */
+export async function checkNow() {
+  take(await native.harnessUpdates.check(true));
+  const all = useHarnessUpdates.getState().harnesses;
+  // a newer version that can't be run from here counts too: its row says how
+  const n = all.filter((h) => h.updatable || h.newer).length;
+  if (n) return n === 1 ? '1 update is available.' : `${n} updates are available.`;
+  // one that updates itself has no registry to ask: it is neither checked nor a failed check
+  const asked = all.filter((h) => !h.selfUpdates);
+  if (all.length && !asked.length) return 'Updates itself; nothing to check.';
+  // latest null: offline, or a harness with nothing to ask
+  const unknown = asked.filter((h) => !h.latest).length;
+  if (unknown && unknown === asked.length) return "Couldn't check for updates.";
+  return unknown ? 'No updates found.' : 'Every harness is up to date.';
+}
+
 /** The installed harness's version and update, or null when main has none for it. */
 export const useVersionOf = (kind: string) => useHarnessUpdates((s) => s.harnesses.find((h) => h.harness === kind) ?? null);
 

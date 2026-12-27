@@ -56,6 +56,7 @@ export type FlagKey =
   | 'shared.browser.chromeExtensionByDefault'
   | 'shared.browser.chromeExtensionAutoAdd'
   | 'shared.browser.chromePageTree'
+  | 'shared.browser.chromePageDiff'
   | 'shared.browser.chromePageText'
   | 'data.legacyMirror'
   | 'remote.folderPicker'
@@ -72,7 +73,8 @@ export type FlagKey =
   | 'chat.switchKeepsAccess'
   | 'ui.emptyHints'
   | 'cli.enabled'
-  | 'host.cloud';
+  | 'host.cloud'
+  | 'host.enabled';
 
 export function isEnabled(key: FlagKey): boolean {
   return native.flags.isEnabled(key);

@@ -85,3 +85,41 @@ test('out of plan mode, on an older turn, or in a chat with no plan mode the car
   await key(document.body, 'keydown', { key: 'Enter' });
   assert.equal(callsTo('acp:setAcpMode').length, 0);
 });
+
+test('two chats side by side, each with a plan: Enter approves one of them, never both, and not the unfocused pane’s', async () => {
+  const idle = await show(modes('plan'));
+  const other = await show(modes('plan'));
+  idle.host.setAttribute('data-pane-focused', 'false');
+  await key(document.body, 'keydown', { key: 'Enter' });
+  await until(() => callsTo('store:sendMessage').length === 1);
+  await settle(() => {});
+  assert.equal(callsTo('acp:setAcpMode').length, 1);
+  await idle.unmount();
+  await other.unmount();
+});
+
+test('Enter pressed in another chat’s view does not approve this plan', async () => {
+  const v = await show(modes('plan'));
+  const other = document.createElement('div');
+  other.className = 'thread-view';
+  other.tabIndex = 0;
+  document.body.append(other);
+  await key(other, 'keydown', { key: 'Enter' });
+  await settle(() => {});
+  assert.equal(callsTo('acp:setAcpMode').length, 0);
+  other.remove();
+  await v.unmount();
+});
+
+test('a double press of Approve plan sends the go-ahead once', async () => {
+  let switched = (_ok: boolean) => {};
+  impl['acp:setAcpMode'] = () => new Promise((resolve) => (switched = resolve));
+  const v = await show(modes('plan'));
+  await settle(() => approve(v).click());
+  await settle(() => approve(v).click());
+  await key(document.body, 'keydown', { key: 'Enter' });
+  await settle(() => switched(true));
+  await until(() => callsTo('store:sendMessage').length === 1);
+  assert.equal(callsTo('acp:setAcpMode').length, 1);
+  await v.unmount();
+});

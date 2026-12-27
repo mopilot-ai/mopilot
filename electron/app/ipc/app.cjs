@@ -37,6 +37,7 @@ function register(ipcMain, deps) {
   });
   ipcMain.handle('updates:state', () => live.updater.state);
   ipcMain.handle('updates:check', () => live.updater.check({ manual: true }));
+  ipcMain.handle('updates:download', () => live.updater.check({ manual: true, now: true }));
   ipcMain.handle('updates:install', (_e, opts) => live.updater.install(opts));
   ipcMain.handle('updates:configure', (_e, opts) => configureUpdates(opts));
   ipcMain.handle('app:openNotices', () =>
@@ -46,16 +47,19 @@ function register(ipcMain, deps) {
       appPath: app.getAppPath(),
     }),
   );
-  ipcMain.handle('app:info', async () => ({
-    username: systemUsername(),
-    version: app.getVersion(),
-    platform: process.platform,
-    home: os.homedir(),
-    // where Codex keeps its state; older builds put worktrees under it
-    codexHome: shellEnv.childEnv().CODEX_HOME || path.join(os.homedir(), '.codex'),
-    codexBin: await findCodexBinary(),
-    dark: nativeTheme.shouldUseDarkColors,
-  }));
+  ipcMain.handle('app:info', () => {
+    // the Codex program is looked for now, beside the window's boot: whoever needs it shares this look
+    findCodexBinary().catch((error) => require('../../ignored.cjs').noteIgnored('look for the Codex program', error));
+    return {
+      username: systemUsername(),
+      version: app.getVersion(),
+      platform: process.platform,
+      home: os.homedir(),
+      // where Codex keeps its state; older builds put worktrees under it
+      codexHome: shellEnv.childEnv().CODEX_HOME || path.join(os.homedir(), '.codex'),
+      dark: nativeTheme.shouldUseDarkColors,
+    };
+  });
   ipcMain.handle('app:language', () => live.language.snapshot());
   // the same collector a bug report uses (electron/support/bugReport.cjs)
   ipcMain.handle('app:diagnostics', () => require('../../support/bugReport.cjs').collectDiagnostics(deps));

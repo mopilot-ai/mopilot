@@ -8,7 +8,7 @@ import { rawCoverageRun } from './coverage-artifacts.mjs';
 import { specsNote } from './related-tests.mjs';
 import { CI_TEST_TIMEOUT_MS, EXIT_WITH_PARENT, WASM_CODE_GC_GUARD, startHeavyStep, startTestRun, testConcurrency } from './test-slots.mjs';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,8 +42,10 @@ function directoryArg(args, option = '--reports-dir') {
   };
 }
 
+const REPORTERS = ['text-summary', 'json', 'json-summary'];
+
 /** The c8 report over the raw coverage in `tempDir`, written to `reportsDir`; measured only, or held to .c8rc.json's thresholds. */
-export function reportArgs(repoRoot, reportsDir, tempDir, reportOnly, html = false) {
+export function reportArgs(repoRoot, reportsDir, tempDir, reportOnly, reporters = REPORTERS) {
   return [
     path.join(repoRoot, 'node_modules/c8/bin/c8.js'),
     'report',
@@ -53,7 +55,7 @@ export function reportArgs(repoRoot, reportsDir, tempDir, reportOnly, html = fal
     reportsDir,
     '--temp-directory',
     tempDir,
-    ...['text-summary', 'json', 'json-summary', ...(html ? ['html'] : [])].flatMap((name) => ['--reporter', name]),
+    ...reporters.flatMap((name) => ['--reporter', name]),
     // merge the raw files one at a time: the whole suite's data does not fit in a small heap
     '--merge-async',
     ...(reportOnly ? ['--check-coverage=false'] : []),
@@ -127,21 +129,37 @@ export function coveragePlan(args, repoRoot = root, env = process.env, concurren
       ),
       ...files,
     ],
-    report: reportArgs(repoRoot, reportsDir, tempDir, reportOnly, rest.includes('--html')),
+    report: reportArgs(repoRoot, reportsDir, tempDir, reportOnly, rest.includes('--html') ? [...REPORTERS, 'html'] : REPORTERS),
   };
 }
 
 /** A file URL without its query: a module a test imports fresh (`x.ts?case=1`) is still `x.ts`. */
 const bare = (url) => (url.startsWith('file:') ? url.replace(/[?#].*$/, '') : url);
 
+/** The coverage one process wrote as it exited, or null when it was killed while writing (tests kill their children) and the file is cut. */
+const rawCoverage = (file) => {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+};
+
 /**
  * Clean raw V8 coverage files: drop mock.module stand-in scripts, and count copies of a module loaded
- * under a query string as that module, so c8 merges them instead of reporting their branches apart.
+ * under a query string as that module, so c8 merges them instead of reporting their branches apart. A cut
+ * file is left out, as c8 does: a changed line only its process ran is still reported as uncovered.
  */
 export function stripMockScripts(dir) {
   for (const name of readdirSync(dir).filter((f) => f.endsWith('.json'))) {
     const file = path.join(dir, name);
-    const data = JSON.parse(readFileSync(file, 'utf8'));
+    const data = rawCoverage(file);
+    if (!data) {
+      console.warn(`Left out ${name}: its process was killed while writing its coverage.`);
+      rmSync(file);
+      continue;
+    }
     data.result = data.result.filter((script) => !script.url.includes(MOCK_SCRIPT)).map((script) => ({ ...script, url: bare(script.url) }));
     const maps = data['source-map-cache'];
     if (maps)

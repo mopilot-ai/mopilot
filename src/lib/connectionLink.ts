@@ -15,7 +15,7 @@ export function asConnectionLink(arg: unknown): ConnectionLink | null {
   const a = arg as Record<string, unknown> | null;
   if (!a || typeof a !== 'object') return null;
   if (a.kind === 'invalid') return { kind: 'invalid' };
-  if (a.kind === 'tab') return a.tab === 'this-mac' || a.tab === 'other' || a.tab === 'ssh' ? { kind: 'tab', tab: a.tab } : null;
+  if (a.kind === 'tab') return a.tab === 'this-mac' || a.tab === 'other' ? { kind: 'tab', tab: a.tab } : null;
   const folder = typeof a.folder === 'string' ? a.folder : null;
   if (folder === null || typeof a.activate !== 'boolean') return null;
   const at = { folder, activate: a.activate };

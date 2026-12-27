@@ -5,13 +5,19 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import '../tests/support/phone/register.ts';
 const actionsPath = '../mobile/src/push/actions';
-const { CATEGORY_SPECS, OPEN_ACTION, REPLY_ACTION, ALLOW_ACTION, DENY_ACTION } = await import(actionsPath);
+const { categorySpecs, OPEN_ACTION, REPLY_ACTION, ALLOW_ACTION, DENY_ACTION } = await import(actionsPath);
 
 const APPROVAL_WORDS = /allow|approve|deny|accept|reject|always|permit|grant|yes\b|no\b|confirm/i;
 
-test('every category offers Open/Review and a Reply draft; only needs-you adds Allow and Deny', () => {
-  assert.ok(CATEGORY_SPECS.length > 0);
-  for (const spec of CATEGORY_SPECS) {
+test('every category offers Open/Review and a Reply draft; only needs-you adds Allow and Deny, and only while something answers them', () => {
+  assert.ok(categorySpecs(true).length > 0);
+  for (const spec of categorySpecs(false))
+    assert.deepEqual(
+      spec.actions.map((a: any) => a.identifier),
+      [OPEN_ACTION, REPLY_ACTION],
+      spec.id,
+    );
+  for (const spec of categorySpecs(true)) {
     assert.deepEqual(
       spec.actions.map((a: any) => a.identifier),
       spec.id === 'mopilot.needsYou' ? [OPEN_ACTION, ALLOW_ACTION, DENY_ACTION, REPLY_ACTION] : [OPEN_ACTION, REPLY_ACTION],

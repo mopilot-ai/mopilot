@@ -1,7 +1,8 @@
 // Reads, once per connection, whether a computer answers a repeated send id once (its hello says so).
 /** Builds the reader the outbox calls before sending: it fills `sendIds` (this connection) and `lastSendIds` (kept while the computer is away). */
 export function createSendIdLearner(o: {
-  request(method: string, params: Record<string, unknown>): Promise<unknown>;
+  request(method: string, params: Record<string, unknown>, pair: string): Promise<unknown>;
+  /** Counts the sign-ins. */
   generation(): number;
   sendIds: Map<string, boolean>;
   lastSendIds: Map<string, boolean>;
@@ -10,7 +11,7 @@ export function createSendIdLearner(o: {
   return async function learnSendIds(pairId: string) {
     if (o.sendIds.has(pairId)) return true;
     const owner = o.generation();
-    const hello = await o.request('machine.hello', {}).catch((error) => {
+    const hello = await o.request('machine.hello', {}, pairId).catch((error) => {
       if (owner === o.generation()) throw error;
       return null;
     });

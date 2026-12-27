@@ -1,5 +1,5 @@
-// The New chat sheet as the app's stack draws it: the real New chat once the computer is connected and the phone has media, else the waiting page, which becomes New chat by itself when the connection is ready.
-import type { ComponentProps } from 'react';
+// The New chat sheet as the app's stack draws it: the waiting page until the computer is there and the phone has media, then New chat by itself, which stays with everything picked while the computer is away for a while.
+import { type ComponentProps, useRef } from 'react';
 import { clearHandoff, shareDraft } from '../share/handoff';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import type { Media } from '../platform/media';
@@ -35,7 +35,10 @@ export function NewChatRoute({
   pair: () => void;
   computers: () => void;
 } & Pick<ComponentProps<typeof NewChat>, 'drafts' | 'focus' | 'sending' | 'open' | 'created'>) {
-  const waiting = !media || state.phase !== 'online';
+  // the connection New chat was opened on; it is the same one after an outage, another one for another computer
+  const opened = useRef<number | null>(null);
+  if (media && state.phase === 'online') opened.current = state.generation;
+  const waiting = !media || opened.current !== state.generation;
   // the sheet is left with Android's back button as with its Back control; the real New chat answers it itself (it closes its own pickers first)
   useHardwareBack(close, waiting);
   if (waiting)

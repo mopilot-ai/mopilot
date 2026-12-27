@@ -287,6 +287,7 @@ test('Codex quota uses the actual driver, honors read reasons and credential ret
     active: () => raw,
     get: () => raw,
     limited: () => false,
+    isPaused: () => false,
     usageRefresh: {
       capture: () => {
         const started = epoch;

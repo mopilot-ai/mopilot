@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import { createSendIdLearner } from '../mobile/src/remote/sendIdLearner.ts';
 
 function make(request: () => Promise<unknown>) {
-  const state = { generation: 1, calls: 0 };
+  const state = { generation: 1, calls: 0, asked: [] as string[] };
   const sendIds = new Map<string, boolean>();
   const lastSendIds = new Map<string, boolean>();
   const learn = createSendIdLearner({
-    request: () => (state.calls++, request()),
+    request: (_method, _params, pair) => (state.calls++, state.asked.push(pair), request()),
     generation: () => state.generation,
     sendIds,
     lastSendIds,
@@ -20,7 +20,7 @@ test('records the capability once per connection', async () => {
   const t = make(async () => ({ capabilities: { sendId: true } }));
   assert.equal(await t.learn('p1'), true);
   assert.equal(await t.learn('p1'), true);
-  assert.equal(t.state.calls, 1);
+  assert.deepEqual([t.state.calls, t.state.asked], [1, ['p1']], 'the computer itself is asked, on screen or not');
   assert.equal(t.sendIds.get('p1'), true);
   assert.equal(t.lastSendIds.get('p1'), true);
 });

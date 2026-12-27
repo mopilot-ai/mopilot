@@ -42,12 +42,11 @@ test('B1: @dev in a packaged build is ignored', () => {
   assert.deepEqual(localOverride(false, '@dev', o), { 'shared.perf.probe': true, 'shared.browser.chromeExtension': true });
 });
 
-test("@dev turns on today's flags in development: the turn trace (#3571 G5), and only real toggle flags", () => {
+test("@dev turns on exactly today's flags in development", () => {
   const on = parseOverride('@dev', { now: Date.UTC(2026, 10, 3) });
-  assert.equal(on['shared.browser.turnTrace'], true);
-  // a new flag in development joins the preset without this test naming it: what is on is exactly the toggles not past their date
-  const toggles = new Set(FLAG_DEFS.filter((d) => d.mode === 'toggle').map((d) => d.key));
-  assert.ok(Object.keys(on).every((k) => toggles.has(k) && on[k] === true));
+  // no flag is named here: one that joins or ships changes the preset, not this test
+  const toggles = FLAG_DEFS.filter((d) => d.mode === 'toggle' && d.remove >= '2026-11-03').map((d) => d.key);
+  assert.deepEqual(on, Object.fromEntries(toggles.map((k) => [k, true])));
 });
 
 test('the E2E fixtures launch with @dev, and a spec pins a flag off or opts out', () => {

@@ -46,7 +46,6 @@ declare module '../native' {
         platform: string;
         home: string;
         codexHome: string;
-        codexBin: string;
         dark: boolean;
       }>;
       /** The language the interface shows and that language's messages, by their English text (electron/app/language.cjs). */

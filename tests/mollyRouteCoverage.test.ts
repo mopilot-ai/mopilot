@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { createElement as h } from 'react';
 import { render } from './support/shell-chrome-kit.ts';
+import { stubBotLeaves } from './support/botLeaves.ts';
 
 let enabled = true;
 let snapshot: any = { state: null, loading: false };
+stubBotLeaves(mock);
 mock.module('../src/components/thread/ThreadView.tsx', { namedExports: { ThreadView: () => null } });
 mock.module('../src/components/bots/useMolly.ts', {
   namedExports: {
     useMollyEnabled: () => enabled,
+    refreshMolly: async () => undefined,
     useMollyState: () => snapshot,
     selectedBot: () => null,
     mollyCall: async (f: any) => f(),

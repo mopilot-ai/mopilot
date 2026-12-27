@@ -1,10 +1,10 @@
 // The folder picker for a remote machine (package 2.7): browse what the machine shares, clone a repository there with its progress, or make a worktree of a repository; "Use this folder" hands the machine's path back.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Modal } from '../ui/Modal';
 import { HostUpdateAction } from '../host/HostUpdateAction';
 import { ArrowUp, Folder, GitBranch } from '../ui/icons';
 import { native } from '../../lib/native';
-import { busyField } from '../../lib/focus';
+import { busyField, isEnter } from '../../lib/focus';
 import type { HostListing } from '../../lib/native/host';
 import { RemoteGitSignin } from './RemoteGitSignin';
 import { GIT_HOST } from '../../../shared/host/gitLogin.mjs';
@@ -86,6 +86,9 @@ export function HostFolderPicker({
       if (alive.current) setBusy(false);
     }
   };
+  // what the form's button and its fields' Enter both wait for
+  const ready = !busy && !!form && !!(form.kind === 'clone' ? form.url.trim() && form.name.trim() : form.branch.trim());
+  const enter = (e: KeyboardEvent<HTMLInputElement>) => isEnter(e) && ready && submit(form, listing);
   const submit = (formNow: Form, listingNow: HostListing | null) => {
     // the buttons that call this exist only with a form open over a loaded listing
     const form = formNow as NonNullable<Form>;
@@ -110,12 +113,20 @@ export function HostFolderPicker({
           <button className="icon-btn xs" disabled={!up || busy} onClick={() => up && void open(up)} aria-label="Up one folder">
             <ArrowUp size={14} />
           </button>
-          <span>{listing?.path ?? 'Loading…'}</span>
+          <span>
+            <bdi>{listing?.path ?? (notice ? '' : 'Loading…')}</bdi>
+          </span>
         </div>
         {notice && (
           <div className="host-picker-notice" role="alert">
             {notice}
             <HostUpdateAction hostId={hostId} text={notice} />
+            {/* the first listing failed: nothing else in the picker would ask again */}
+            {!listing && (
+              <button className="btn sm" onClick={() => void open()}>
+                Try again
+              </button>
+            )}
           </div>
         )}
         {offer && (
@@ -160,6 +171,7 @@ export function HostFolderPicker({
               placeholder="https://… or git@host:org/repo.git"
               value={form.url}
               {...busyField(busy)}
+              onKeyDown={enter}
               onChange={(e) => {
                 setOffer(null);
                 setForm({ ...form, url: e.target.value, name: repoFolderName(e.target.value) });
@@ -170,6 +182,7 @@ export function HostFolderPicker({
               aria-label="Folder name"
               value={form.name}
               {...busyField(busy)}
+              onKeyDown={enter}
               onChange={(e) => {
                 setOffer(null);
                 setForm({ ...form, name: e.target.value });
@@ -185,6 +198,7 @@ export function HostFolderPicker({
               placeholder={`Branch for ${form.repo.split('/').pop()}`}
               value={form.branch}
               {...busyField(busy)}
+              onKeyDown={enter}
               onChange={(e) => setForm({ ...form, branch: e.target.value })}
             />
           </div>
@@ -201,11 +215,7 @@ export function HostFolderPicker({
                 Cancel
               </button>
               <span style={{ flex: 1 }} />
-              <button
-                className="btn primary sm"
-                disabled={busy || !(form.kind === 'clone' ? form.url.trim() && form.name.trim() : form.branch.trim())}
-                onClick={() => submit(form, listing)}
-              >
+              <button className="btn primary sm" disabled={!ready} onClick={() => submit(form, listing)}>
                 {form.kind === 'clone' ? 'Clone' : 'Create worktree'}
               </button>
             </>

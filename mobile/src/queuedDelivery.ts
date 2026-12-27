@@ -1,23 +1,24 @@
-// Pins queued delivery and re-upload to the selected pair and connection generation.
+// Sends a waiting message, and its files again, to its own computer, whichever one is on screen, for as long as the sign-in lasts.
 import { keptFiles, queuedRequest } from './keptFiles';
 import { MAX_QUEUED, sendCall, sendExtras, type createOutbox, type QueuedSend } from './outbox';
 import { IMAGE_UPDATE } from './remote/messageIdentity';
 import { requestError } from './remote/requestError';
 
 export function queuedDelivery(o: {
-  current: () => { selectedPair: string | null; generation: number };
-  request: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  /** Counts the sign-ins. */
+  generation: () => number;
+  request: (method: string, params: Record<string, unknown>, pair: string) => Promise<unknown>;
   supportsImages: (pair: string) => boolean;
   sendIds: ReadonlyMap<string, boolean>;
   readyToSend: () => Promise<boolean>;
 }) {
   return async (item: QueuedSend) => {
     if (item.images && !o.supportsImages(item.pairId)) throw new Error(IMAGE_UPDATE);
-    const { generation } = o.current();
-    const request = queuedRequest(() => {
-      const now = o.current();
-      return now.generation === generation && now.selectedPair === item.pairId;
-    }, o.request);
+    const generation = o.generation();
+    const request = queuedRequest(
+      () => o.generation() === generation,
+      (method, params) => o.request(method, params, item.pairId),
+    );
     const go = (ready: QueuedSend) => request(...sendCall(ready, o.sendIds.get(ready.pairId) === true, Date.now() + 30000));
     const files = keptFiles();
     if (files && item.attachments.length && !(await o.readyToSend()))

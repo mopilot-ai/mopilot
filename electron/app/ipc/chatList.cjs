@@ -17,13 +17,17 @@ const CLAUDE_PAGES = 4;
  * @param {any} claude
  */
 function chatSources(live, claude) {
+  // a Codex that isn't on this computer fails every read, and its list lacks no chats (app/chromePanelRecent.cjs)
+  const codexGone = (/** @type {Error} */ error) => {
+    throw live.codex.notInstalled?.() ? Object.assign(error, { notInstalled: true }) : error;
+  };
   return {
     codex: async (archived) => {
       const out = [];
       for (const flag of archived ? [false, true] : [false]) {
         let cursor = null;
         for (let page = 0; page < CODEX_PAGES; page++) {
-          const r = await live.codex.threadList({ limit: 100, cursor, sortKey: 'updated_at', archived: flag });
+          const r = await live.codex.threadList({ limit: 100, cursor, sortKey: 'updated_at', archived: flag }).catch(codexGone);
           for (const t of r.data)
             out.push({ key: t.id, title: titleOf(t.name || t.preview), cwd: t.cwd ?? null, at: t.updatedAt * 1000, archived: flag });
           cursor = r.nextCursor;
@@ -95,12 +99,11 @@ function sharedSources(live, claude) {
 }
 
 /**
- * Every chat's title as the sidebar names it, on every harness, archived ones too, for list_chats to search (a fleet
- * of chats finds each other by name). A harness whose list fails or takes longer than `wait` names none of its chats.
+ * Every chat the harnesses list, archived ones too, opened in MoPilot or not. A harness whose list fails or takes longer
+ * than `wait` brings none of its chats.
  * @param {any} live @param {any} claude
- * @returns {() => Promise<Map<string, string>>}
  */
-function chatTitleReader(live, claude, sources = sharedSources(live, claude), wait = TITLE_WAIT_MS) {
+function listedChats(live, claude, sources = sharedSources(live, claude), wait = TITLE_WAIT_MS) {
   return async () => {
     const lists = await Promise.all(
       Object.entries(sources).map(async ([family, read]) => [
@@ -109,9 +112,19 @@ function chatTitleReader(live, claude, sources = sharedSources(live, claude), wa
           new Error(`${family} list timed out`),
       ]),
     );
-    const { chats } = foldSessions(nativeIdsOf(live.chats.records), Object.fromEntries(lists));
-    return new Map([...chats].flatMap(([id, c]) => (c.title ? [[id, c.title]] : [])));
+    return foldSessions(nativeIdsOf(live.chats.records), Object.fromEntries(lists)).chats;
   };
+}
+
+/**
+ * Every chat's title as the sidebar names it, on every harness, for list_chats to search (a fleet of chats finds each
+ * other by name).
+ * @param {any} live @param {any} claude @param {any} [sources] @param {number} [wait]
+ * @returns {() => Promise<Map<string, string>>}
+ */
+function chatTitleReader(live, claude, sources, wait) {
+  const listed = listedChats(live, claude, sources, wait);
+  return async () => new Map([...(await listed())].flatMap(([id, c]) => (c.title ? [[id, c.title]] : [])));
 }
 
 /**
@@ -121,7 +134,13 @@ function chatTitleReader(live, claude, sources = sharedSources(live, claude), wa
 function register(_ipcMain, deps) {
   const { live, app } = deps;
   // list_chats names chats as this list does, on every harness (the sessions open before IPC registers, app/startup.cjs)
-  if (live.peerRuntime) live.peerRuntime.titles = chatTitleReader(live, deps.claude);
+  if (live.peerRuntime) {
+    const listed = listedChats(live, deps.claude);
+    // a chat started since the lists were last read is in none of the kept answers
+    const listedNow = listedChats(live, deps.claude, chatSources(live, deps.claude));
+    live.peerRuntime.titles = chatTitleReader(live, deps.claude);
+    live.peerRuntime.listed = async (/** @type {string} */ id) => (await listed()).get(id) ?? (await listedNow()).get(id) ?? null;
+  }
   if (!live.capabilities) return;
   const file = path.join(app.getPath('userData'), 'projects.json');
   registerChatListTool(live.capabilities, {

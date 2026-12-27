@@ -194,3 +194,22 @@ test('a message with Plan on carries the mode the person had picked as its base;
   // without Plan there is no base
   assert.deepEqual(remotePicks({ ...o, opts: {} }), { hostMode: 'auto-review' });
 });
+
+test("a message that names no mode runs in the machine chat's Plan while that is on, where the Host takes Plan or the agent has it as a setting", () => {
+  const permission = { hostId: 'box', harness: 'codex', value: 'full-access' };
+  const o = { chatId: 'acp:host-codex:c', hostId: 'box', opts: { human: true }, permission, chat: { plan: true }, planOk: () => true };
+  assert.deepEqual(remotePicks(o), { human: true, hostMode: 'plan', hostBase: 'full-access' });
+  assert.deepEqual(remotePicks({ ...o, chat: { plan: false } }), { human: true, hostMode: 'full-access' });
+  // one that leaves Plan says so; a goal has rules of its own
+  assert.deepEqual(remotePicks({ ...o, opts: { plan: false } }), { plan: false, hostMode: 'full-access' });
+  assert.deepEqual(remotePicks({ ...o, opts: { goal: 'ship it' } }), { goal: 'ship it', hostMode: 'full-access' });
+  // a Host that does not take Plan would refuse a message asking for it: this one did not ask
+  assert.deepEqual(remotePicks({ ...o, planOk: () => false }), { human: true, hostMode: 'full-access' });
+  // the agent's own setting: no mode goes along that would leave it
+  const options = ['build', 'plan'].map((value) => ({ value, name: value }));
+  const hostAcp = { configOptions: [{ id: 'mode', category: 'mode', type: 'select', currentValue: 'plan', options }] };
+  assert.deepEqual(
+    remotePicks({ chatId: 'acp:opencode:c', hostId: 'box', opts: {}, chat: { hostAcp }, permissionsOf: () => ['default'] }),
+    {},
+  );
+});

@@ -7,7 +7,7 @@ import { mockStore, render, resetStore, setStore, trustedClick, native, settle }
 mockStore();
 const { useSessions } = await import('../src/store/session/useSession.ts');
 const { EMPTY_SESSION } = await import('../src/store/session/sessionState.ts');
-const { WorkingInStack, THUMB_POLL_MS } = await import('../src/components/thread/WorkingIn.tsx');
+const { WorkingInStack, THUMB_POLL_MS, LIVE_POLL_MS } = await import('../src/components/thread/WorkingIn.tsx');
 const { resetAppNames } = await import('../src/lib/appNames.ts');
 const { setDocked } = await import('../src/lib/docked.ts');
 
@@ -274,7 +274,7 @@ const sized = (answers: Record<string, any>) => {
 };
 const large = () => thumbs.filter((t) => t[3] === 'large').length;
 
-test('a click opens the live view with a larger capture polled once a second, Live while it works; a second click closes it', async () => {
+test('a click opens the live view with a larger capture polled twice a second, Live while it works; a second click closes it', async () => {
   mock.timers.enable({ apis: ['setInterval'] });
   try {
     sized({ card: { thumbnail: 'data:small', bundleId: 'b' }, large: { thumbnail: 'data:big', bundleId: 'b' } });
@@ -299,12 +299,13 @@ test('a click opens the live view with a larger capture polled once a second, Li
     assert.equal(v.$('.working-in-live-badge')!.textContent, 'Live');
     assert.equal(large(), 1);
     const cardCalls = thumbs.filter((t) => t[3] === 'card').length;
-    await settle(() => mock.timers.tick(THUMB_POLL_MS));
-    assert.equal(large(), 2, 'once a second while open and working');
+    await settle(() => mock.timers.tick(LIVE_POLL_MS));
+    await settle(() => mock.timers.tick(LIVE_POLL_MS));
+    assert.equal(large(), 3, 'twice a second while open and working');
     assert.equal(
       thumbs.filter((t) => t[3] === 'card').length,
       cardCalls,
-      'the open view’s picture fills the header too: one capture a second',
+      'the open view’s picture fills the header too: the card takes none of its own',
     );
     assert.equal(v.$('img.working-in-thumb')!.getAttribute('src'), 'data:big');
     // the arrow does not toggle the view

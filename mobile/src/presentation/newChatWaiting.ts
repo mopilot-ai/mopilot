@@ -1,6 +1,7 @@
 // Why New chat cannot start yet, from the app's own state: the page that waits for the connection says this cause and the one fix that is in reach.
 import type { MobileSnapshot } from '../contracts';
-import { connectingNow } from '../macLink';
+import { connectingNow, macLink } from '../macLink';
+import { awayLine } from './newChatStatus';
 
 export type WaitingCause =
   | { kind: 'connecting'; line: string }
@@ -21,6 +22,6 @@ export function newChatWaiting(state: MobileSnapshot): WaitingCause {
   // the app connects the last computer by itself right after it opens: that is still on its way, not "not connected"
   if (state.phase === 'ready' && state.resuming) return { kind: 'connecting', line: 'Connecting to your computer…' };
   if (state.phase === 'ready') return { kind: 'idle', pairId, line: `${name} is paired but not connected.` };
-  if (state.phase === 'offline') return { kind: 'offline', pairId, line: `${name} is offline. Chats start once it is back.` };
+  if (state.phase === 'offline') return { kind: 'offline', pairId, line: awayLine(macLink(state, pairId)) };
   return { kind: 'error', pairId, line: state.error?.trim() || `Could not reach ${name}.` };
 }

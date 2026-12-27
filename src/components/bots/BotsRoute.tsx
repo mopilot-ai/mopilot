@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import type { Route } from '../../../shared/model/window';
 import type { MollyBot } from '../../../shared/model/molly';
 import { native } from '../../lib/native';
+import { ignoring } from '../../lib/ignored';
 import { navigate } from '../../store/panes';
 import { Tooltip } from '../ui/Popover';
 import { SquarePen } from '../ui/icons';
@@ -16,6 +17,8 @@ import { BotActivity } from './BotActivity';
 import { BotMemory } from './BotMemory';
 import { BotSettings } from './BotSettings';
 import { NewBot } from './NewBot';
+import { BotAgentLine } from './BotAgentLine';
+import { initialOf, itemsNeedYou, waitingChats } from './parts';
 import { GroupList, GroupRoom } from './BotGroups';
 import s from './bots.module.css';
 
@@ -54,12 +57,19 @@ function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: strin
       setOpening(false);
     }
   };
+  // how many things of each tab wait on the owner: items, and the chats that ask them something
+  const waiting = waitingChats(bot);
+  const counts: Partial<Record<Tab, number>> = {
+    chat: waiting.filter((c) => c.role === 'home').length,
+    home: itemsNeedYou(bot),
+    chats: waiting.filter((c) => c.role !== 'home').length,
+  };
   // one bar with the window's own buttons: in the title band, unless a split pane's chat title holds it
   const band = useTitleBarSlot();
   const bar = (
     <div className={band ? `${s.header} ${s.inBand}` : s.header}>
       <span className={s.avatar} aria-hidden="true">
-        {bot.name.slice(0, 1).toUpperCase()}
+        {initialOf(bot)}
       </span>
       <div className={s.identity}>
         <h1 className={s.title}>{bot.name}</h1>
@@ -72,7 +82,7 @@ function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: strin
         {TABS.map(([value, label]) => (
           <button type="button" key={value} className={s.tab} aria-selected={tab === value && !chatId} onClick={() => here(value)}>
             {label}
-            {value === 'home' && bot.counts.needs_you ? <span className={s.badge}>{bot.counts.needs_you}</span> : null}
+            {counts[value] ? <span className={s.badge}>{counts[value]}</span> : null}
           </button>
         ))}
       </nav>
@@ -86,6 +96,7 @@ function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: strin
   return (
     <div className={s.page}>
       {band ? createPortal(bar, band) : bar}
+      <BotAgentLine bot={bot} />
       {chatId ? (
         <BotChats bot={bot} chatId={chatId} />
       ) : tab === 'chat' ? (
@@ -95,8 +106,8 @@ function BotPage({ bot, tab, chatId }: { bot: MollyBot; tab: Tab; chatId?: strin
           {tab === 'home' ? <BotHome bot={bot} /> : null}
           {tab === 'chats' ? <BotChats bot={bot} /> : null}
           {tab === 'activity' ? <BotActivity bot={bot} /> : null}
-          {tab === 'memory' ? <BotMemory key={`${bot.id}:${bot.soul}`} bot={bot} /> : null}
-          {tab === 'settings' ? <BotSettings key={`${bot.id}:${bot.updatedAt}`} bot={bot} /> : null}
+          {tab === 'memory' ? <BotMemory key={bot.id} bot={bot} /> : null}
+          {tab === 'settings' ? <BotSettings key={bot.id} bot={bot} /> : null}
         </div>
       )}
     </div>
@@ -120,15 +131,30 @@ export function BotsRoute({ route }: { route: Route }) {
         <div className={`${s.card} ${s.error}`}>
           <h2 className={s.title}>Your bots could not open</h2>
           <p className={s.purpose}>{state.error.message}</p>
-          <div className={s.actions}>
-            <button
-              type="button"
-              className={s.button}
-              onClick={() => void native.molly.acknowledge().then(() => navigate({ name: 'bots' }))}
-            >
-              Start a new database
-            </button>
-          </div>
+          {state.error.code === 'newer' ? null : (
+            <div className={s.actions}>
+              <button
+                type="button"
+                className={s.button}
+                onClick={() =>
+                  void mollyCall(() => native.molly.revealCopy(), 'Could not show the copy').catch(ignoring('show the kept copy'))
+                }
+              >
+                Show the copy
+              </button>
+              <button
+                type="button"
+                className={s.button}
+                onClick={() =>
+                  void mollyCall(() => native.molly.acknowledge(), 'Could not start again')
+                    .then(() => navigate({ name: 'bots' }))
+                    .catch(ignoring('start the bots again'))
+                }
+              >
+                Start again
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );

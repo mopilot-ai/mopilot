@@ -35,7 +35,8 @@ const connection = {
   host: { label: 'Azure DevOps organization', placeholder: 'contoso' },
   user: null,
   token: { label: 'Personal access token' },
-  help: 'Connect each organization you clone from (dev.azure.com/<organization>). Create a personal access token in Azure DevOps (User settings → Personal access tokens) with Code (Read & write) and Work Items (Read).',
+  help: 'Scopes: Code (Read & write) and Work Items (Read).',
+  link: 'https://dev.azure.com/{host}/_usersSettings/tokens',
   /** The account key: the organization, as dev.azure.com names it. */
   key: (/** @type {string | null} */ org) => (org && ORG.test(org) ? accountKeyOf(org) : null),
   verify,

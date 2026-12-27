@@ -1,5 +1,5 @@
-// Settings → Connections → Control this Mac: Codex's Remote Control, the link that lets the user's other devices reach this computer
-// (the summary panel's Session section has the quick switch): its devices are rows of the one device list, its switch and code are in Other settings.
+// Settings → Codex → Advanced → Control from ChatGPT: Codex's Remote Control, the link that lets the user's ChatGPT devices reach this computer
+// (the summary panel's Session section has the quick switch). It is Codex's own: MoPilot's connections are on Settings → Connections.
 import { useState } from 'react';
 import { useStore } from '../../../store/core';
 import { codexUsable } from '../../../store/chats';
@@ -18,7 +18,7 @@ import { toast } from '../../../store/core';
 import { imeComposing } from '../../../lib/focus';
 import { RemoteControlConfirm } from '../../panels/RemoteControlConfirm';
 import { ConsequenceConfirm } from './ConsequenceConfirm';
-import { Row, Toggle } from './Controls';
+import { Group, Row, Toggle } from './Controls';
 
 /** What the switch's row says for each state of the link. */
 function describe(view: CodexRemoteControlView | null) {
@@ -78,10 +78,7 @@ function PairingDialog({ onClose, onAdded }: { onClose: () => void; onAdded: () 
   );
 }
 
-/** Turns Codex's Remote Control off (the one Allow connections switch does it with the phones). */
-export const codexLinkOff = () => setCodexRemoteControl(false);
-
-/** Codex's Remote Control as the tab reads it: whether it is offered (Codex usable), its link, and the devices on it. */
+/** Codex's Remote Control as its settings page reads it: whether it is offered (Codex usable), its link, and the devices on it. */
 export function useCodexControl() {
   const usable = useStore((s) => codexUsable(s));
   const view = useCodexRemoteControl(usable);
@@ -91,7 +88,7 @@ export function useCodexControl() {
 }
 export type CodexControl = ReturnType<typeof useCodexControl>;
 
-/** The ChatGPT devices that may control this computer, as rows of the one device list: each with when it last connected and Revoke access. */
+/** The ChatGPT devices that may control this computer: each with when it last connected and Revoke access. */
 export function CodexClientRows({ control }: { control: CodexControl }) {
   const { connected, clients, error, refresh } = control;
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -176,5 +173,17 @@ export function CodexSwitchRows({ control }: { control: CodexControl }) {
       )}
       {pairing && <PairingDialog onClose={() => setPairing(false)} onAdded={refresh} />}
     </>
+  );
+}
+
+/** The group on Codex's own page: the switch, the code for a new device and the devices added. Nothing where Codex is not usable. */
+export function CodexRemoteControlGroup() {
+  const control = useCodexControl();
+  if (!control.usable) return null;
+  return (
+    <Group title="Control from ChatGPT">
+      <CodexSwitchRows control={control} />
+      <CodexClientRows control={control} />
+    </Group>
   );
 }

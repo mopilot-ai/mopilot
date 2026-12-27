@@ -2,6 +2,7 @@
 
 import { askSettings } from './asks.mjs';
 import { eventList } from './events.mjs';
+import { factsOf } from './memory.mjs';
 
 /** Look around starts off: the owner turns it on, as each look uses their plan. */
 export const LOOK_DEFAULTS = Object.freeze({ on: false, everyHours: 4, from: 8, to: 20, weekdaysOnly: true, focus: '' });
@@ -11,6 +12,10 @@ export const TIDY_DEFAULTS = Object.freeze({ on: true, hour: 3 });
 export const FOCUS_MAX = 500;
 /** The most gateway servers one bot may use. */
 export const TOOLS_MAX = 50;
+/** The most folders a bot remembers its owner naming. */
+export const FOLDERS_MAX = 50;
+/** The fewest lines of MEMORY.md a nightly tidy-up is worth running for. */
+export const TIDY_MIN_LINES = 60;
 /** How many suggestions one look may add. */
 export const LOOK_SUGGESTIONS_MAX = 3;
 
@@ -37,6 +42,8 @@ export function botSettings(raw) {
     asks: askSettings(s.asks),
     events: eventList(s.events),
     // the MCP gateway's servers this bot may use, by key (bots get none by default)
+    // folders the owner named to this bot in their own words: real paths, newest last
+    folders: Array.isArray(s.folders) ? [...new Set(s.folders.filter((k) => typeof k === 'string' && k))].slice(-FOLDERS_MAX) : [],
     tools: Array.isArray(s.tools) ? [...new Set(s.tools.filter((k) => typeof k === 'string' && k))].slice(0, TOOLS_MAX) : [],
   };
 }
@@ -66,4 +73,13 @@ export function tidyDue(settings, lastAt, lastChatAt, now) {
   const since = slot.getTime();
   if (Number.isFinite(lastAt) && lastAt >= since) return false;
   return Number.isFinite(lastChatAt) && lastChatAt > (Number.isFinite(lastAt) ? lastAt : 0);
+}
+
+/**
+ * Whether MEMORY.md is worth a tidy-up: at least TIDY_MIN_LINES lines, and not as the last tidy-up left it
+ * (`left` is null when none ran yet). A bot with little memory costs nothing at night.
+ */
+export function memoryWorthTidy(memory, left) {
+  const text = typeof memory === 'string' ? memory : '';
+  return factsOf(text).length >= TIDY_MIN_LINES && text !== left;
 }

@@ -3,6 +3,7 @@ import { Text } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
+import { radii } from '../ui/ds/tokens';
 
 export function Pill({
   title,
@@ -35,7 +36,7 @@ export function Pill({
           minHeight: 44,
           paddingHorizontal: 16,
           paddingVertical: 10,
-          borderRadius: 22,
+          borderRadius: radii.pill,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: strong ? theme.btn : theme.sunken,

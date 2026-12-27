@@ -106,3 +106,36 @@ test('Update all leaves a harness that waits for its chats to that wait', async 
   assert.equal(all.current, 'codex');
   assert.equal(s.info('acp:kimi').state, 'waiting');
 });
+
+test('Update all leaves out an agent set to Off', async () => {
+  const s = setup();
+  await s.updates.check();
+  s.updates.o.off = (kind: string) => kind !== 'codex';
+  s.updates.updateAll();
+  assert.deepEqual([s.updates.all.total, s.updates.all.current], [1, 'codex']);
+});
+
+test('a sign-in already open for the agent is not taken for its update, and a waiting update goes on waiting', async () => {
+  const s = setup();
+  await s.updates.check();
+  s.setBusy({ 'acp:kimi': [{ id: 'c1', title: 't' }] });
+  await s.updates.update('acp:kimi', { when: 'idle' });
+  const launch = s.runs.launch.bind(s.runs);
+  s.runs.launch = () => ({ ok: true, joined: true, run: { id: 'sign-in' } });
+  assert.deepEqual(await s.updates.update('acp:kimi', { when: 'now' }), { ok: false, error: 'busy', by: 'acp:kimi' });
+  assert.deepEqual([s.updates.pending.size, s.updates.waits.size, s.info('acp:kimi').state], [0, 1, 'waiting']);
+  // the chats end while the sign-in is still open: the row says why nothing was updated
+  s.setBusy({});
+  await s.tick();
+  assert.deepEqual([s.info('acp:kimi').state, s.updates.waits.size], ['idle', 0]);
+  assert.equal(s.info('acp:kimi').outcome.message, "Didn't update. Another install or sign-in was running.");
+  for (const [message, said] of [
+    [undefined, "Didn't update. Couldn't start its updater."],
+    ['Installations are closing.', "Didn't update. Installations are closing."],
+  ]) {
+    s.updates.failedStart('acp:kimi', { error: 'spawn', message });
+    assert.equal(s.info('acp:kimi').outcome.message, said);
+  }
+  s.updates.failedStart('gone', { error: 'spawn' });
+  s.runs.launch = launch;
+});

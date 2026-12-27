@@ -48,7 +48,7 @@ export function claudeFakes({
     'setChromeLinkListener',
     'setChromeScope',
     'setProcessListener',
-    ...['nativeChromeOf', 'toolsOf', 'setIsolated', 'setChatNames'],
+    ...['nativeChromeOf', 'toolsOf', 'setIsolated', 'setOwnAttachment', 'setChatNames'],
     'chromeLinks',
     'chromeLinkOf',
     'chromeReconnect',

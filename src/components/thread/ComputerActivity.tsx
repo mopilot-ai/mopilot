@@ -1,6 +1,7 @@
 // The strip above the composer while an agent controls the Mac from this chat: what it controls, take over, resume and stop.
 
 import { navigate } from '../../store/panes';
+import { chatRoute } from '../../lib/botChatRoute';
 import { threadTitle, useStore } from '../../store/core';
 import { useSession } from '../../store/session/useSession';
 import { native } from '../../lib/native';
@@ -55,12 +56,19 @@ export function ComputerActivity({ threadId }: { threadId: string }) {
     icon = <Hourglass size={14} />;
     lead = whole ? 'Your computer' : null;
     hint = holder ? `in use by “${holder}”` : 'in use by another chat';
-    if (c.holder && c.holder !== threadId)
-      action = (
-        <button className="btn-pill ghost" onClick={() => navigate({ name: 'thread', id: c.holder! })}>
-          View
+    // Stop ends the wait and the turn, as in the active state
+    action = (
+      <>
+        {c.holder && c.holder !== threadId && (
+          <button className="btn-pill ghost" onClick={() => navigate(chatRoute(c.holder!))}>
+            View
+          </button>
+        )}
+        <button className="btn-pill ghost" onClick={(e) => e.nativeEvent.isTrusted && liveClick(native.computer.stop(threadId))}>
+          Stop
         </button>
-      );
+      </>
+    );
   } else if (c.state === 'reading') {
     lead = readText(c.read);
     named = false;

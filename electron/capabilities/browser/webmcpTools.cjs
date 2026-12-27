@@ -9,6 +9,7 @@ const { oneLine } = require('./hostUtil.cjs');
 const { catalogOf, watchWebMcp, resultText, callMs, UNTRUSTED, CALL_MAX_MS, FLAG } = require('./webmcp.cjs');
 const { isEnabled } = require('../../platform/flags.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { acted } = require('./pageProblems.cjs');
 
 const FRAME = { type: 'string', description: 'The frame that publishes the tool, when several frames publish one with that name.' };
 
@@ -82,6 +83,7 @@ function webmcpTools({ tabs, grants, pageGate, checkPage, tabArg, enabled = isEn
       // its answer is page content: the page must still be one the chat may read
       await pageGate(tab, 'read', ctx);
       const id = String(args.result);
+      acted(tab); // the page's tool is at work until it answers
       const { tool, r } = await c.result(id, { signal: ctx.signal, timeoutMs: callMs(args.timeout) });
       if (r.status === 'Running')
         return `Page tool ${JSON.stringify(oneLine(tool.name, 80))} (call ${oneLine(id, 60)}) is still running. Ask again for its result, or cancel it.`;

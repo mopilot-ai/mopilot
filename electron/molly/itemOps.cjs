@@ -74,6 +74,8 @@ function createItemOps({ need, requireBot, botChats, broadcast }) {
     if (!['session', 'pr', 'url', 'file', 'automation'].includes(kind)) throw failure('bad_link', 'Unknown link kind.');
     if (typeof ref !== 'string' || !ref.trim()) throw failure('bad_link', 'A link needs its reference.');
     const saved = s.items.link(botId, number, kind, ref.trim());
+    // a worker linked to planned work has started it
+    if (kind === 'session' && saved.status === 'planned') return updateItem(botId, number, { status: 'working' }, { actor: 'mopilot' });
     broadcast('molly:changed');
     return saved;
   }

@@ -23,10 +23,14 @@ use dispatch::{Call, CallRoute, Route};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeSet;
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{BufReader, ErrorKind, Read};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// How much of a file read a line at a time is taken at once.
+const READ_BYTES: usize = 1 << 20;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,8 +182,8 @@ fn contains(payload: &[u8]) -> Result<Vec<u8>, String> {
 
 fn checkpoints(payload: &[u8]) -> Result<Vec<u8>, String> {
     let ask: Checkpoints = header(payload, "transcript.checkpoints")?;
-    let bytes = crate::head(&ask.file, ask.size).map_err(|error| error.to_string())?;
-    Ok(json!(crate::checkpoints(&String::from_utf8_lossy(&bytes))).to_string().into_bytes())
+    let read = File::open(&ask.file).and_then(|file| crate::checkpoints(&mut BufReader::with_capacity(READ_BYTES, file.take(ask.size))));
+    Ok(json!(read.map_err(|error| error.to_string())?).to_string().into_bytes())
 }
 
 fn has(payload: &[u8]) -> Result<Vec<u8>, String> {

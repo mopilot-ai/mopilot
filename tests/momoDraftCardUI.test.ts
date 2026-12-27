@@ -177,3 +177,15 @@ test('Cancel puts the words back; an empty, too long or badly addressed edit is 
   await v.click('Cancel');
   assert.equal(v.host.querySelector('[role="alert"]'), null);
 });
+
+test('while private details are hidden, the draft’s copy button asks before it copies', async () => {
+  const { useStore } = await import('../src/store/core.ts');
+  const prefs = useStore.getState().prefs;
+  useStore.setState({ prefs: { ...prefs, hidePrivateDetails: true } });
+  f.copied = [];
+  const v = await mount({ ...DRAFT, body: 'Call +1 (415) 555-0132' });
+  await v.click('Copy');
+  assert.deepEqual(f.copied, []);
+  assert.ok(v.button('Copy with hidden details'));
+  useStore.setState({ prefs });
+});

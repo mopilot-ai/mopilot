@@ -49,7 +49,7 @@ test('a ready first-class harness by its login: quiet, signed out again, or at i
     line: null,
     action: { do: 'relogin', label: 'Sign in to Codex', account: lapsed.account },
   });
-  const limited = row({ active: true, state: 'limited', name: 'meggie@example.com' });
+  const limited = row({ active: true, state: 'limited', name: 'morgan@example.com' });
   // no other account with room: it says when it resets, with nothing to do
   assert.deepEqual(firstClassRowState(view({ active: limited, accounts: [limited, row({ id: 'x', state: 'limited' })] }), false), {
     kind: 'limit',

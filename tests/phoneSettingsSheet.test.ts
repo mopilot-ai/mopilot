@@ -49,7 +49,7 @@ async function openSettings(snap: any, props: any = {}) {
   s.runtime.start = async () => {};
   s.runtime.subscribe = () => () => {};
   const calls: string[] = [];
-  s.runtime.connect = async (id: string) => void calls.push(`connect:${id}`);
+  s.runtime.reconnect = async (id: string) => void calls.push(`connect:${id}`);
   s.runtime.unpair = async (id: string) => void calls.push(`unpair:${id}`);
   const { host } = await mount(createElement(MobileApp, { runtime: s.runtime, ...props }));
   await click('Settings');
@@ -102,6 +102,8 @@ test('Settings › Haptic feedback is a switch on the App group: it shows the sa
   const { host } = await openSettings(online, { haptics });
   assert.match(host.textContent!, /AppNotifications|AppPrivacy|App.*Haptic feedback/);
   assert.equal(toggle('Haptic feedback'), 'Off');
+  const look = JSON.parse(host.querySelector('[role="switch"][aria-label="Haptic feedback"]')!.getAttribute('data-style')!);
+  assert.equal(look.place, 'center', 'level with its words: React Native by itself puts it at the top of the row');
   await click('Haptic feedback');
   assert.equal(toggle('Haptic feedback'), 'On');
   haptics.fail = true;
@@ -113,7 +115,7 @@ test('Settings › Haptic feedback is a switch on the App group: it shows the sa
 test('a Mac row opens its page: connected shows no check and offers Reconnect; Remove asks first and Keep backs out', async () => {
   const { host, calls } = await openSettings(online);
   assert.match(host.textContent!, /MacBook ProConnected/);
-  assert.match(host.textContent!, /ComputerOffline/, 'a pair without a name is "Computer"');
+  assert.match(host.textContent!, /ComputerNot connected/, 'a pair without a name is "Computer"');
   await openComputer('MacBook Pro');
   assert.match(host.textContent!, /MacBook Pro.*Status.*Connected/);
   assert.doesNotMatch(host.textContent!, /Connection check/, 'nothing to check while connected');
@@ -168,8 +170,8 @@ test('a Mac page while busy: Connecting… and no removal; a failed share says s
 
 test('the account row shows the initials and email; its page names the account and offers Delete account', async () => {
   const { host } = await openSettings(online);
-  assert.match(host.textContent!, /DZdana@example\.comMoPilot account/);
-  await click('dana@example.com');
+  assert.match(host.textContent!, /DZ.*Dana Zhu.*dana@example\.com/);
+  await click('Dana Zhu');
   assert.match(host.textContent!, /Dana Zhu · MoPilot account/);
   assert.match(host.textContent!, /Delete account/);
   await click('Back');
@@ -191,13 +193,13 @@ test('a dev build names its relay and account under About; Privacy says where th
     { ...online, user: { id: 'u' } },
     { devEndpoints: { relayUrl: 'ws://10.0.0.2:8787', accountOrigin: 'http://10.0.0.2:8787' } },
   );
-  assert.match(host.textContent!, /uMoPilot account/, 'with no name or email the id stands in');
+  assert.match(host.textContent!, /Uu/, 'with no name or email the id stands in');
   await click('About');
   assert.match(host.textContent!, /Relayws:\/\/10\.0\.0\.2:8787/);
   assert.match(host.textContent!, /Development build/);
 });
 
-test('the hardware back closes a page first, then the sheet; Settings is presented as a sheet', async () => {
+test('the hardware back closes a page first, then Settings; Settings is a pushed page', async () => {
   g.__phonePlatform = 'android';
   try {
     const { host } = await openSettings(online);
@@ -209,11 +211,11 @@ test('the hardware back closes a page first, then the sheet; Settings is present
     await press();
     assert.match(host.textContent!, /Computers/, 'back on the list');
     await press();
-    assert.doesNotMatch(host.textContent!, /Add a computer/, 'the sheet closed');
+    assert.doesNotMatch(host.textContent!, /Add a computer/, 'Settings closed');
   } finally {
     delete g.__phonePlatform;
     g.__phoneBackListeners = [];
   }
   const settings = stackOf({ settings: true } as any).at(-1);
-  assert.equal(settings?.sheet, true);
+  assert.equal(settings?.sheet, undefined);
 });

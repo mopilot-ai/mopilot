@@ -4,25 +4,15 @@ import type { Data, Thread } from '../presentation/thread';
 import { type Owned, explain, str } from './client';
 import { usePagesHeld } from './usePagesHeld';
 import { useGestureQueue } from './useGestureQueue';
-import { AppState } from 'react-native';
 import { AHEAD_PAGE, earlierRow, keptAbove, newRows, oldestId, readEarlier, snapshotRows } from './earlier';
+import { backfill, BACKFILL_PAGE, FILL_RETRIES, inBackground, STREAMING } from './earlierFill';
 import { earlierScroll, type Scrolled } from './earlierScroll';
+import { afterTransition } from '../transition';
 import type { PageCache, PageSnapshot } from './pageCache';
 
 export { NEAR_TOP, AHEAD_SCREENS, AHEAD_MIN, MAX_CHAIN, SETTLE_MS } from './earlierScroll';
+export { backfill, BACKFILL_PAGE, FILL_RETRIES };
 
-/**
- * The rows filled above the snapshot in the background: a page of BACKFILL_PAGE every `gap` ms, at most `rows` rows and `bytes` of their text
- * held. The fill is silent (it shows no row and no error) and polite: it waits while a turn streams, while the app is not in front, while a
- * finger is on the list, and after a failure for `retry` ms (doubling, up to `retryMax`), FILL_RETRIES times in a row at most. The values are
- * fields so that a test can run the same loop at a thousandth of the pace.
- */
-export const backfill = { rows: 1000, bytes: 1_500_000, gap: 250, retry: 5000, retryMax: 60_000, save: 5000 };
-export const BACKFILL_PAGE = 100;
-export const FILL_RETRIES = 5;
-const STREAMING = new Set(['running', 'inProgress']);
-/** The app is away or on its way away (the switcher, a call): background work waits. */
-const inBackground = () => AppState.currentState === 'background' || AppState.currentState === 'inactive';
 /** What a page that adds nothing, though the computer says the chat goes back further, shows. */
 const NO_PROGRESS = 'Earlier messages did not load. Try again.';
 /** Rows already on the phone that are not mounted yet: how many, and the way to mount a page of them; `holds` false: the list cannot keep the reader's place while rows join above (a sent message is pinned), so none are added. */
@@ -43,9 +33,12 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   const held = useRef<Data[]>([]);
   const commit = useCallback((next: Data[]) => {
     held.current = next;
-    setRows(next);
+    // none before and none now is no change: the page that just opened is not drawn again for it
+    setRows((old) => (old.length || next.length ? next : old));
   }, []);
   const running = useRef(false);
+  // the row the page on its way was asked before, until its rows have joined
+  const asked = useRef<string | null>(null);
   // the rows this chat was left with, read from the sealed copy, until a snapshot places them or they are found not to belong; and the snapshot they were placed for
   const seed = useRef<PageSnapshot | null>(null);
   const snapshot = useRef<Thread | null>(null);
@@ -54,8 +47,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   const generation = useRef<string | undefined>(undefined);
   // an ask that came while a page was on its way: the next scroll under the finger asks again
   const wanted = useRef(false);
-  // the text held above the snapshot, whether the chat starts there, and the quiet fill's failures in a row and when it may ask again
-  const bytes = useRef(0);
+  // whether the chat starts above the rows held, and the quiet fill's failures in a row and when it may ask again
   const ended = useRef(false);
   const fails = useRef(0);
   const retryAt = useRef(0);
@@ -95,6 +87,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
     }
     const mine = era.current;
     running.current = true;
+    asked.current = before;
     if (!quiet) {
       setBusy(true);
       setError(null);
@@ -112,7 +105,6 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       const arrived = newRows(page.rows, known);
       // the cursor moves on when the page ARRIVES, not when it joins: a new drag at the top before the finger lifted asks for the page after this one, never this one again
       oldest.current = str(arrived[0]?.id) ?? oldest.current;
-      bytes.current += arrived.reduce((n, r) => n + JSON.stringify(r).length, 0);
       // a page that says there is more but adds nothing would be asked for again as it is: a failure to retry, not the end of the chat
       if (page.more && arrived.length === 0) throw new Error(NO_PROGRESS);
       fails.current = 0;
@@ -121,6 +113,8 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       queue.after(() => {
         // the chat may have been read again while the page waited for the reader to rest
         if (mine !== era.current) return;
+        // the page after this one may be on its way already
+        if (asked.current === before) asked.current = null;
         const shown = new Set([...held.current, ...snapshotRows(thread)].map((r) => str(r.id)).filter((id): id is string => !!id));
         commit([...newRows(page.rows, shown), ...held.current]);
         ended.current = !page.more;
@@ -130,6 +124,7 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       });
     } catch (e) {
       if (mine === era.current) {
+        asked.current = null;
         if (!quiet) setError(explain(e));
         else retryAt.current = Date.now() + Math.min(backfill.retryMax, backfill.retry * 2 ** fails.current++);
       }
@@ -177,35 +172,35 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   const loader = useRef(load);
   loader.current = load;
   /**
-   * Fills the rows above the snapshot in the background while the chat is open, a page every BACKFILL_GAP_MS, up to backfill.rows: called from an
-   * effect, it returns what stops it (the chat left, another page landed, the chat read from its start). It is another function whenever what it
-   * looks at changes, so the effect runs again then. It waits while a request is out or a finger is on the list, and stops at the start of the
-   * chat, at the cap and after a failure. The rows are held in memory only, for this screen.
+   * Asks for the next page above the snapshot in the background while `need` (fewer than `backfill.ahead` rows are held above the rows mounted): called from an
+   * effect, it returns what stops it (the chat left, a page landed that settled the need, the chat read from its start). It waits for the chat to appear, while a request is out or a finger is on the list,
+   * and stops at the start of the chat and after FILL_RETRIES failures. The rows are held in memory only, for this screen.
    */
   // whether this Mac pages from held rows: an older Mac reads the transcript for every page, so it is asked for a page only when the reader is near
   const { cheap, askAgain } = usePagesHeld(request);
   const probeAgain = useRef(askAgain);
   probeAgain.current = askAgain;
   const fillRows = useCallback(
-    (thread: Thread | null) => {
+    (thread: Thread | null, need: boolean) => {
+      // a page that joined (more rows held) starts the ask again, or ends it when enough is held
+      void rows.length;
       if (
+        !need ||
+        !backfill.ahead ||
         !cheap ||
         !thread ||
         busy ||
         more === false ||
         error ||
-        rows.length >= backfill.rows ||
-        bytes.current >= backfill.bytes ||
         fails.current >= FILL_RETRIES ||
         !(oldest.current ?? oldestId(thread))
       )
         return undefined;
       let alive = true;
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const tick = async () => {
         // read from the refs: a page that just landed has not been rendered yet, and the tick that was set before it must not ask again
-        if (ended.current || fails.current >= FILL_RETRIES || held.current.length >= backfill.rows || bytes.current >= backfill.bytes)
-          return;
+        if (ended.current || fails.current >= FILL_RETRIES) return;
         const now = Date.now();
         // a turn streaming, the app away, a finger on the list, a page on its way, or a failure not long ago: not now
         if (
@@ -218,13 +213,18 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
           timer = setTimeout(tick, Math.max(backfill.gap, retryAt.current - now));
           return;
         }
+        const before = held.current;
         await loader.current(thread, BACKFILL_PAGE, true);
-        // a page that landed changes what the effect looks at, which starts it again; a failure or a page on its way does not
-        if (alive) timer = setTimeout(tick, backfill.gap);
+        // a page that joined changes what the effect looks at, which starts it again (and stops it when enough is held); a failure or a page on its way does not
+        if (alive && held.current === before) timer = setTimeout(tick, backfill.gap);
       };
-      timer = setTimeout(tick, backfill.gap);
+      // the screen sliding in is not slowed by a request or the rows it brings
+      const stop = afterTransition(() => {
+        if (alive) timer = setTimeout(tick, backfill.gap);
+      });
       return () => {
         alive = false;
+        stop();
         clearTimeout(timer);
       };
     },
@@ -232,10 +232,10 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   );
   // what the next save writes: the rows above the snapshot and the snapshot's own, once the Mac has answered; the last one wrote nothing smaller than what it replaces by being short
   const lastSave = useRef<() => void>(() => undefined);
-  /** Runs in the chat's effect: saves the rows `backfill.save` ms after the last change, and starts the fill. Returns what stops both. */
+  /** Runs in the chat's effect: saves the rows `backfill.save` ms after the last change, and starts the ask for older rows when `need`. Returns what stops both. */
   const fill = useCallback(
-    (thread: Thread | null) => {
-      const stopFill = fillRows(thread);
+    (thread: Thread | null, need = false) => {
+      const stopFill = fillRows(thread, need);
       if (!pageCache || !pageKey || !thread) return stopFill;
       const save = () => {
         const all = [...held.current, ...snapshotRows(thread)];
@@ -261,12 +261,12 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
   const reset = useCallback(() => {
     era.current++;
     running.current = false;
+    asked.current = null;
     queue.clear();
     armed.current = false;
     chain.current = 0;
     landed.current = 0;
     wanted.current = false;
-    bytes.current = 0;
     ended.current = false;
     fails.current = 0;
     retryAt.current = 0;
@@ -321,13 +321,13 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
           const fresh = newRows(page.rows, here);
           era.current++;
           running.current = false;
+          asked.current = null;
           wanted.current = false;
           chain.current = 0;
           fails.current = 0;
           retryAt.current = 0;
           ended.current = !page.more;
           oldest.current = str(fresh[0]?.id) ?? null;
-          bytes.current = fresh.reduce((sum, r) => sum + JSON.stringify(r).length, 0);
           verified.current = Date.now();
           commit(fresh);
           setMore(page.more);
@@ -356,7 +356,6 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       if (!first || at <= 0 || match?.role !== first.role || match?.text !== first.text || saved.epoch !== next.epoch) return false;
       const kept = saved.rows.slice(0, at);
       oldest.current = str(kept[0]?.id);
-      bytes.current = kept.reduce((n, r) => n + JSON.stringify(r).length, 0);
       commit(kept);
       setMore(saved.more);
       // the copy is as right as it was when it was last known to be: the Mac's epoch matching is knowing it now
@@ -416,15 +415,20 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
       const savedBefore = previous ? snapshotRows(previous) : [];
       const kept = savedBefore.length && previous?.epoch === next.epoch ? keptAbove([...held.current, ...savedBefore], next) : null;
       if (!kept) return reset();
-      // A page in flight (including one queued behind a touch) belonged to the previous snapshot, even if their first rows match.
-      era.current++;
-      running.current = false;
-      wanted.current = false;
-      queue.clear();
-      setBusy(false);
+      const first = str(kept[0]?.id);
       base.current = oldestId(next);
-      oldest.current = str(kept[0]?.id);
-      bytes.current = kept.reduce((n, r) => n + JSON.stringify(r).length, 0);
+      // a page on its way (or waiting for the reader to rest) stays when it was asked for the rows before the one that is still the oldest, in a history
+      // the computer names: on a slow line the reads again, some seconds apart, would drop and ask for the same page for ever
+      if (next.epoch === undefined || asked.current === null || asked.current !== (first ?? base.current)) {
+        // any other belonged to the previous snapshot, even if their first rows match
+        era.current++;
+        running.current = false;
+        asked.current = null;
+        wanted.current = false;
+        queue.clear();
+        setBusy(false);
+        oldest.current = first;
+      }
       // a prefix of the same rows with the same length is the same rows: nothing to redraw
       if (kept.length !== held.current.length) commit(kept);
     },
@@ -453,6 +457,8 @@ export function useEarlier(request: Owned, chatId: string, pageCache: PageCache 
         return local.hidden ? local.reveal() : void load(thread as Thread);
       },
     }),
+    /** Runs `apply` now, or once the reader rests: what mounts rows above them waits for that. */
+    whenRest: queue.after,
     /** A finger went down on the list: the gesture may ask for one page. */
     grab,
     /** The reader let go (the finger lifted, the glide ended or fell silent): what waited for them joins. */

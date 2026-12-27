@@ -14,10 +14,18 @@ export const radii = {
   control: 12,
   /** Labels and round buttons: badges, chips, status pills, dots, avatars, and the composer's own buttons. */
   pill: 999,
-  /** Everything that holds content: cards, groups, sheets, banners, code boxes, multi-line boxes, menus. */
-  surface: 16,
-  /** Layers floating over content: the composer box and dialogs. */
+  /** Everything that holds content: cards, banners, multi-line boxes (design-v2: 20). */
+  surface: 20,
+  /** Layers floating over content: a bubble and dialogs. */
   floating: 24,
+  /** A grouped list inside a sheet. */
+  group: 26,
+  /** The composer opened into its card. */
+  composer: 28,
+  /** A popover: the plus menu, the header menu. */
+  popover: 32,
+  /** A sheet's top corners. */
+  sheet: 36,
   /** Square icon tiles. */
   tile: 10,
   /** Inline code, check squares and tiny icons. */

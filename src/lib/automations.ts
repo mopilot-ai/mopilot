@@ -15,6 +15,16 @@ export interface Automation {
   rrule?: string;
   /** the event that starts it too, or instead (shared/trigger.mjs); MoPilot's only, never the Codex app's or Claude Desktop's */
   trigger?: Trigger;
+  /** a shell command run in the task's folder before each scheduled run: the run starts only when it exits 0 (shared/scheduleGate.mjs); MoPilot's only */
+  precheck?: string;
+  /** a run that starts adds the command's output to its prompt, as quoted data */
+  precheck_output?: boolean;
+  /** listed only: MoPilot signed the command (false: its file was edited outside MoPilot, or came from another app's folder, so it does not run until the task is saved) */
+  precheck_trusted?: boolean;
+  /** sent with a save from the dialog, never stored: the person has seen the command and allows it */
+  precheck_confirmed?: boolean;
+  /** only in the answer to a save: the apps that ran the task until it got a command */
+  left_apps?: ('codex-app' | 'claude-desktop')[];
   /** the events before this were there already (a new trigger, or one resumed) */
   trigger_from?: number;
   model?: string;
@@ -67,6 +77,12 @@ export interface AutomationRun {
   manual?: boolean;
   /** 'codex-app' for a run the Codex app made itself; MoPilot's runs name no app */
   by?: unknown;
+  /** runs main folded into this row: the "Only run if" check skipped them in a row (`gate`; `reason` says so in words with the last exit code), or the same failure; 1 for a run by itself */
+  count?: number;
+  gate?: boolean;
+  /** the newest row of a task the check skipped: when the last run that started was (null: none has), counted over everything the ledger kept; `atLeast`: the count reached what it keeps */
+  lastStartedAt?: number | null;
+  atLeast?: boolean;
   /** a run the task's trigger started: the event, in a line, and its link */
   event?: { what: string; url: string; title?: string };
 }

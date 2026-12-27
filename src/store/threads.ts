@@ -8,7 +8,7 @@ import { HARNESS_TRAITS, nativeFamily, type HarnessFamily } from '../harness/fam
 import { claudeTurnKey } from '../harness/claudeTranslate';
 import { turnsAboveAfterPage } from './turnPages';
 import { turnFromServer } from '../../shared/codexTurns.mjs';
-import { createCodexOpener, markRunningElsewhere, unfinished } from './codexOpen';
+import { createCodexOpener, otherClientsTurn } from './codexOpen';
 import { sessionOf } from './session/useSession';
 import { turnBusy } from './session/sessionState';
 import { TranscriptReads } from '../../shared/transcriptReads.mjs';
@@ -104,6 +104,8 @@ const OPEN_IN: Record<HarnessFamily, (id: string) => Promise<void> | undefined> 
 export async function openThread(id: string, attempt = 0): Promise<void> {
   if (deletionVisibility.has(id)) return;
   set((s) => (s.unread[id] ? { unread: { ...s.unread, [id]: false } } : {}));
+  // a chat that came back from a snooze is done being new once opened
+  if (get().chatSnooze?.[id]?.back) native.snooze.opened(id).catch(ignoring("clear a chat's back mark"));
   // the model can set goals itself, so read the chat's goal whenever it is opened (a harness that keeps one)
   if (HARNESS_TRAITS[chatFamily(id)].readsGoalOnOpen && !get().threads[id]?.ephemeral)
     // the goal stays as last known; thread/goal/updated reports any change
@@ -125,9 +127,6 @@ export async function openThread(id: string, attempt = 0): Promise<void> {
   }
 }
 
-/** A writer that has been silent this long has probably exited without finishing its turn. */
-const SILENT_WRITER_MS = 60_000;
-
 /**
  * Follow an open Codex chat on disk while Sage doesn't hold it: re-read its latest turns whenever
  * its rollout file changes (and every few seconds while another client is running it). Changes
@@ -136,7 +135,7 @@ const SILENT_WRITER_MS = 60_000;
  */
 const diskFollows = new Map<string, { poll: () => void; lastChange: number }>();
 let rolloutListener: (() => void) | null = null;
-function followOnDisk(id: string) {
+function followOnDisk(id: string, writtenAt = 0) {
   if (diskFollows.has(id)) return;
   if (!rolloutListener)
     rolloutListener = native.codex.onRollout((tid) => {
@@ -161,7 +160,7 @@ function followOnDisk(id: string) {
     // nothing to watch: the poll below still refreshes a chat another app is running
     .catch((error) => noteIgnored("watch a Codex chat's rollout file", error));
   diskFollows.set(id, {
-    lastChange: 0,
+    lastChange: writtenAt,
     // parked while the window is hidden: the rollout watcher still reports changes, and a show re-reads (wake)
     poll: visiblePoll(`codex-follow:${id}`, 4000, () => {
       // a message held for it keeps the chat followed off screen: the other app finishing is what sends it
@@ -191,8 +190,8 @@ async function refreshFromDisk(id: string) {
     const latest = page.data.map(turnFromServer).reverse();
     if (!latest.length) return;
     // the other client may have quit mid-turn: after a long silence, stop showing it running
-    const running = latest.some(unfinished) && !!f && Date.now() - f.lastChange < SILENT_WRITER_MS;
-    if (running) markRunningElsewhere(latest);
+    const theirs = f && otherClientsTurn(id, latest, f.lastChange);
+    if (theirs) theirs.status = 'inProgress';
     patchRuntime(id, (r) => {
       const at = r.turns.findIndex((t) => t.id === latest[0].id);
       const ids = new Set(latest.map((t) => t.id));
@@ -201,7 +200,7 @@ async function refreshFromDisk(id: string) {
       return { turns: [...keep, ...refreshed] };
     });
     const was = get().elsewhere[id];
-    if (running) setElsewhere(id, { app: 'codex', running: true, hard: true });
+    if (theirs) setElsewhere(id, { app: 'codex', running: true, hard: true });
     else if (was?.running) otherAppDone(id);
   } catch (error) {
     if (!current()) return;

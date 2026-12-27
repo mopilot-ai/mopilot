@@ -12,6 +12,8 @@ export const f: any = {
   CircleX,
   Target,
   whyText: (why: any) => why.code,
+  // the prompt stash is not under test here: a box with nothing parked
+  useComposerStash: () => ({ open: false, setOpen() {}, stash() {}, restore() {} }),
   state: {},
   session: { queue: [] },
   cap,
@@ -19,7 +21,10 @@ export const f: any = {
   notices: [],
   refs: [],
   blocked: null,
-  useStore: Object.assign((select: any) => select(f.state), { getState: () => f.state }),
+  // no basic harness reports a permission map here, so the picker alone says a mode
+  useStore: Object.assign((select: any) => select({ basicHarnesses: [], ...f.state }), { getState: () => f.state }),
+  // the attachment tray's thumbnails draw as pictures; their preview is tests/composerDialogKeys.test.ts
+  ZoomableImage: (props: Record<string, unknown>) => createElement('img', props),
   getState: () => f.state,
   // the store slice's own name for the barrel's getState (a component importing core gets it as get)
   get: () => f.state,
@@ -52,6 +57,8 @@ export const f: any = {
   useComposerLocation: () => ({ machine: null, pending: false }),
   useAttachmentTarget: () => ({ why: null, read: () => ({ key: 'local', blocked: false }) }),
   useFolderHere: (_id: string | null, cwd: string) => cwd,
+  // no pasted text here has lost its file
+  useMissingPasted: () => new Set<string>(),
   useHostMachines: () => ({ machines: [], resolved: false }),
   dropGoneHostPick: () => undefined,
   // no plugin skills: the basic tier's / menu is the harness's own commands here
@@ -64,9 +71,12 @@ export const f: any = {
   useSession: () => f.session,
   useSessionField: (id: any, pick: any) => pick(((() => f.session) as (id: any) => any)(id)),
   sessionOf: () => f.session,
-  useCap: (_id: any, semantic: string) => ({ state: semantic === 'shell' && f.shell ? 'sage' : 'absent', via: 'none' }),
-  // the chat's capabilities as main answered them: its goal, and a steer it takes (Send's label and hint)
-  useChatCaps: () => ({ caps: { goal: f.cap, steer: { state: 'native', via: 'rpc' } }, loaded: true }),
+  useCap: () => ({ state: 'absent', via: 'none' }),
+  // the chat's capabilities as main answered them: its goal, a steer it takes (Send's label and hint), and who runs !commands
+  useChatCaps: () => ({
+    caps: { goal: f.cap, steer: { state: 'native', via: 'rpc' }, shell: { state: f.shell ? 'sage' : 'absent', via: 'none' } },
+    loaded: true,
+  }),
   useClaudeCommands: () => null,
   useClaudeSkillFiles: () => null,
   useCommandProvider: () => f.provider,
@@ -106,7 +116,7 @@ export const f: any = {
   // the + menu's terminal agents (a new chat's): none here
   useTerminalOffers: () => [],
   BrowserTabRows: (p: any) => f.tabRows?.(p) ?? null,
-  tabToken: (t: any) => `<${t.key}>`,
+  tabRowText: (t: any) => `<${t.key}> `,
   threadTitle: (t: any) => t.title,
   searchThreads: async () => ({}),
   composerCodexSkills: () => [],

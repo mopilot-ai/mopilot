@@ -4,12 +4,12 @@ import { savedHistoryClear } from '../remote/savedHistory';
 import { Text, View } from 'react-native';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { SheetFrame } from '../components/SheetFrame';
+import { SettingsFrame } from '../components/SettingsFrame';
 import { AboutPerf } from './AboutPerf';
 import { AboutTrace } from './AboutTrace';
-import { t } from '../ui/i18n';
-import type { PhoneUiControl } from '../ui/flag';
-import { PhoneUiChoice, usePhoneUiMarker } from '../ui/phoneUi/PhoneUiChoice';
+import licenceData from '../licences.json' with { type: 'json' };
+import { LicencesScreen } from '../ui/licences/LicencesScreen';
+import { licenceRows } from '../ui/licences/licenceRows';
 import { Button, Card, ErrorLine, useStyles } from '../components/ui';
 import { DeleteAccount } from '../components/DeleteAccount';
 import { APPEARANCES, APPEARANCE_WORD, type Appearance, type AppearanceControl } from '../appearance';
@@ -19,7 +19,6 @@ import { NotificationSettings } from '../push/NotificationSettings';
 import { MacNotificationSettings } from '../push/MacNotificationSettings';
 import type { PushController, PushUi } from '../push/controller';
 import { useTheme } from '../theme';
-import { useHardwareBack } from '../useHardwareBack';
 import { typo, typoWeight } from '../typography';
 
 /** Two letters for the account's circle: the name's first two words, else the email's first letter. */
@@ -78,12 +77,11 @@ export function AccountPage({
   deleteAccount: (confirm: string) => Promise<void>;
   signOut: () => void;
 }) {
-  useHardwareBack(back);
   // asked once more, as removing a computer is: signing out clears this phone's pairs, so the next use signs in and pairs again
   const [signingOut, setSigningOut] = useState(false);
   const user = state.user;
   return (
-    <SheetFrame title="Account" onClose={back} back>
+    <SettingsFrame title="Account" back={back}>
       <Group>
         <GroupItem
           title={accountTitle(user)}
@@ -102,7 +100,7 @@ export function AccountPage({
         </Group>
       )}
       <DeleteAccount email={user?.email} busy={busy} deleteAccount={deleteAccount} />
-    </SheetFrame>
+    </SettingsFrame>
   );
 }
 
@@ -121,10 +119,9 @@ export function NotificationsPage({
   liveActivityAvailable: boolean;
   back: () => void;
 }) {
-  useHardwareBack(back);
   const styles = useStyles();
   return (
-    <SheetFrame title="Notifications" onClose={back} back>
+    <SettingsFrame title="Notifications" back={back}>
       <ErrorLine text={pushUi.notice} />
       {pushUi.step === 'granted' ? (
         <NotificationSettings
@@ -145,7 +142,7 @@ export function NotificationsPage({
       <BadgeSetting />
       {/* when, which kinds and quiet hours live on the Mac, which decides when to push */}
       {state.phase === 'online' && <MacNotificationSettings key={`${state.generation}:${state.selectedPair}`} runtime={runtime} />}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }
 
@@ -171,26 +168,24 @@ export function useAppearance(appearance: AppearanceControl) {
 }
 
 export function AppearancePage({ mode, choose, back }: { mode: Appearance; choose: (next: Appearance) => void; back: () => void }) {
-  useHardwareBack(back);
   return (
-    <SheetFrame title="Appearance" onClose={back} back>
+    <SettingsFrame title="Appearance" back={back}>
       <Group>
         {APPEARANCES.map((value) => (
           <GroupItem key={value} title={APPEARANCE_WORD[value]} end={mode === value ? 'check' : 'none'} onPress={() => choose(value)} />
         ))}
       </Group>
-    </SheetFrame>
+    </SettingsFrame>
   );
 }
 
 export function PrivacyPage({ back }: { back: () => void }) {
-  useHardwareBack(back);
   const theme = useTheme();
   // only where this build keeps saved chat history: a copy of recent chats sealed on this phone, cleared here
   const clear = savedHistoryClear();
   const [cleared, setCleared] = useState(false);
   return (
-    <SheetFrame title="Privacy" onClose={back} back>
+    <SettingsFrame title="Privacy" back={back}>
       <Text style={{ ...muted, color: theme.ink2 }}>
         Your chats, approvals and files stay on your Mac. This app reaches them end-to-end encrypted through a relay that cannot read them.
       </Text>
@@ -219,7 +214,7 @@ export function PrivacyPage({ back }: { back: () => void }) {
           />
         </>
       )}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }
 
@@ -229,7 +224,7 @@ const WHY: Record<string, string> = { saved: 'set on this phone', build: 'this b
 export function AboutPage({
   version,
   devEndpoints,
-  phoneUi,
+  developer = false,
   machineChats,
   back,
 }: {
@@ -237,16 +232,16 @@ export function AboutPage({
   /** Whether this phone follows a machine's chat itself, and why: what to read first when a machine's chats do not open. */
   machineChats?: { on: boolean; why: string };
   devEndpoints?: { relayUrl: string; accountOrigin: string };
-  /** The Phone UI switch: Classic or New, applied the next launch; the version line says which one is drawn. */
-  phoneUi?: PhoneUiControl;
+  /** A development build: the performance log shows its developer-only rows. */
+  developer?: boolean;
   back: () => void;
 }) {
-  useHardwareBack(back);
-  const marker = usePhoneUiMarker(phoneUi);
+  const [licences, setLicences] = useState(false);
+  if (licences) return <LicencesScreen rows={licenceRows(licenceData.entries)} back={() => setLicences(false)} />;
   return (
-    <SheetFrame title="About" onClose={back} back>
+    <SettingsFrame title="About" back={back}>
       <Group>
-        <GroupItem key="app" title="MoPilot" value={version ? `Version ${version}${marker ? ` · ${marker}` : ''}` : undefined} />
+        <GroupItem key="app" title="MoPilot" value={version ? `Version ${version}` : undefined} />
         {machineChats && (
           <GroupItem
             key="machine-chats"
@@ -256,17 +251,11 @@ export function AboutPage({
         )}
         {devEndpoints && <GroupItem key="relay" title="Relay" detail={devEndpoints.relayUrl} />}
         {devEndpoints && <GroupItem key="account" title="Account" detail={devEndpoints.accountOrigin} />}
+        <GroupItem key="licences" title="Licences" end="chevron" onPress={() => setLicences(true)} />
       </Group>
-      {phoneUi && (
-        <>
-          <GroupLabel>{t('phoneUi.title')}</GroupLabel>
-          <PhoneUiChoice control={phoneUi} />
-        </>
-      )}
-      {/* the Phone UI control exists on development builds only (platform/phoneUi.ts), so it says which build this is */}
-      <AboutPerf developer={phoneUi !== undefined} />
+      <AboutPerf developer={developer} />
       {devEndpoints && <GroupLabel>Development build</GroupLabel>}
       {devEndpoints && <AboutTrace />}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }

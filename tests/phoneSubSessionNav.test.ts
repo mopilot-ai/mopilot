@@ -102,7 +102,7 @@ test('Back from a sub-session of an untitled chat is read as going back to the c
   ];
   assert.deepEqual(chatHeader(chats, 'c', ['p']), {
     title: 'Child',
-    subtitle: 'Sub-session of Untitled chat',
+    subtitle: 'Sub-chat of New chat',
     pinned: true,
     backLabel: 'Back to the chat',
     // the row itself, as text: a gone chat is read again when it appears or changes
@@ -168,9 +168,11 @@ test('pinning reads the list again and archiving leaves the chat for the list, f
   await click('Archive');
   await flush();
   assert.equal(stack(), 'home', 'an archived chat closes');
-  // the laptop says where the chat runs and opens the Mac's settings
+  // the line under the title opens what is known of the computer, and from there its settings
   await click('Open chat Fix login');
-  await click('Runs on Mac, Connected');
+  await act(async () => (host.querySelector('button[aria-label$="Runs on Mac, Connected"]') as HTMLElement).click());
+  await click('Computer settings');
+  await flush();
   assert.match(stack()!, /settings/);
   await act(async () => root.unmount());
   host.remove();
@@ -202,4 +204,29 @@ test('a chat opened to ask what should change in a plan says so, and only until 
   await act(async () => t.clear());
   assert.equal(t.ask, null);
   await act(async () => root.unmount());
+});
+
+test('the chats a chat started are grouped by what they want of you: an answer, nothing yet, a look, nothing', async () => {
+  const trailPath = '../mobile/src/useChatTrail';
+  const { subsessionsOf } = await import(trailPath);
+  const child = (id: string, more: object) => ({ id, title: id, parentId: 'p', ...more });
+  const chats = [
+    { id: 'p', title: 'Parent' },
+    child('asks', { state: 'waiting' }),
+    child('works', { state: 'running', at: Date.now() }),
+    child('works long', { state: 'running', at: 1 }),
+    child('broke', { ended: 'failed' }),
+    child('rests', { state: 'idle' }),
+  ];
+  assert.deepEqual(
+    subsessionsOf(chats, 'p').map((row: any) => [row.id, row.group]),
+    [
+      ['asks', 'needsInput'],
+      ['works', 'working'],
+      ['works long', 'working'],
+      ['broke', 'stopped'],
+      ['rests', 'done'],
+    ],
+  );
+  assert.deepEqual([subsessionsOf(chats, null), subsessionsOf(null, 'p')], [[], []]);
 });

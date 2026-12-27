@@ -7,9 +7,16 @@ import os from 'node:os';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { send } from './fixtures/mm3Journey';
-import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
+import {
+  REMOTE_FOLDER,
+  type RemoteHost,
+  connectRemote,
+  pickMachineAgent,
+  sshToSelf,
+  startRemoteChat,
+  startRemoteHost,
+} from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
 const HOME = os.homedir();
@@ -61,7 +68,7 @@ const card = (page: Page) => page.locator('.approval-card');
 test('Claude Code → Codex on a machine: Codex’s approval card names Codex, not the agent the chat started on', async ({ harness }) => {
   const page = harness.page;
   await connectRemote(page, remote, 'claude');
-  await startRemoteChat(page, 'Kimi Code', 'first-label');
+  await startRemoteChat(page, 'Kimi Code', 'first-label', false, () => pickMachineAgent(page, 'Claude Code'));
   await expect(main(page)).toContainText('fake-claude: first-label', { timeout: 120_000 });
   await idle(page);
   const chat = await page.locator('[data-shortcut-recents] [data-sidebar-chat^="acp:"]').first().getAttribute('data-sidebar-chat');

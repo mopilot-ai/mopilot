@@ -1,5 +1,6 @@
 // Draft ownership survives chat navigation, only takes back the text the computer accepted, and drops the keyboard's late report of it.
 import { withQuote } from '../replyContext';
+import type { DraftKeeper } from './keptDrafts';
 import { splitDraft } from './quoteChips';
 
 export type Drafts = Record<string, string>;
@@ -29,9 +30,22 @@ export type DraftHandle = {
   focusTick?: () => number;
 };
 
-/** The drafts of every chat, kept for the app's lifetime outside the React tree: a handle per key, stable, so a screen that gets one as a prop is not re-rendered by a key typed anywhere. */
-export function createDraftStore() {
+/**
+ * The drafts of every chat, outside the React tree: a handle per key, stable, so a screen that gets one as a prop is not re-rendered by a key typed anywhere.
+ * With `kept` they outlive the app: every change is told to the device, and what it holds is put back once at start, only where nothing was typed, set or
+ * cleared since. Without it, or when it cannot be opened, they live as long as the app does.
+ */
+export function createDraftStore(kept?: Promise<DraftKeeper | null>) {
   let drafts: Drafts = {};
+  let keeper: DraftKeeper | null = null;
+  // until the device was asked for what it holds
+  let reading = !!kept;
+  // the drafts that changed since the app started: the device's older words are not put over these
+  const touched = new Set<string>();
+  // words the app put in (a reply typed under a notification) before the device was read: its older words go above them, so it is told of them only then
+  const under = new Set<string>();
+  // drafts that went for good while the device was being read
+  const gone: ((key: string) => boolean)[] = [];
   const listeners = new Map<string, Set<() => void>>();
   const handles = new Map<string, DraftHandle>();
   const ticks = new Map<string, number>();
@@ -39,10 +53,50 @@ export function createDraftStore() {
   const echoes = new Map<string, string>();
   // the fields that have reported typing since they last took or lost focus: only they can still hold a composition to commit
   const composing = new Set<string>();
-  const changed = (key: string) => {
+  const tell = (key: string) => {
     for (const listener of [...(listeners.get(key) ?? [])]) listener();
   };
+  const changed = (key: string) => {
+    touched.add(key);
+    if (!under.has(key)) keeper?.changed(key, drafts[key]);
+    tell(key);
+  };
+  async function readBack(found: DraftKeeper) {
+    keeper = found;
+    for (const key of touched) if (!under.has(key)) found.changed(key, drafts[key]);
+    for (const which of gone) await found.drop(which);
+    for (const [key, text] of await found.load()) {
+      if (gone.some((which) => which(key)) || (touched.has(key) && !under.has(key))) continue;
+      drafts = writeDraft(drafts, key, drafts[key] ? `${text}\n${drafts[key]}` : text);
+      tell(key);
+    }
+  }
+  void kept
+    ?.then((found) => found && readBack(found))
+    .catch(() => undefined)
+    .then(() => {
+      reading = false;
+      const joined = [...under];
+      under.clear();
+      joined.forEach(changed);
+    });
   return {
+    /** Adds words on their own line under what the draft holds, also under what the device still has of it. */
+    add(key: string, words: string) {
+      if (reading && !touched.has(key)) under.add(key);
+      drafts = writeDraft(drafts, key, drafts[key] ? `${drafts[key]}\n${words}` : words);
+      changed(key);
+    },
+    /** The account left this phone (every draft), or a computer was removed (`which`): these go, here and on the device, and none is put back. */
+    async forget(which: (key: string) => boolean = () => true) {
+      if (reading) gone.push(which);
+      for (const key of Object.keys(drafts).filter((key) => drafts[key] && which(key))) {
+        drafts = writeDraft(drafts, key, '');
+        changed(key);
+      }
+      // one that is still being opened is told as it opens
+      await keeper?.drop(which);
+    },
     of(key: string): DraftHandle {
       const set = (text: string) => {
         echoes.delete(key);
@@ -75,7 +129,7 @@ export function createDraftStore() {
           },
           focus() {
             ticks.set(key, (ticks.get(key) ?? 0) + 1);
-            changed(key);
+            tell(key);
           },
           focusTick: () => ticks.get(key) ?? 0,
           subscribe(listener) {

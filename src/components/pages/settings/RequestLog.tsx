@@ -5,9 +5,12 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { native } from '../../../lib/native';
 import type { LedgerFilter, LedgerLine } from '../../../lib/native/ledger';
+import { useSearchHits } from '../../../lib/searchHit';
 import { useEffectOn } from '../../../lib/effects';
 import { errorText } from '../../../lib/ignored';
+import { t } from '../../../lib/i18n';
 import { copyText } from '../../../session/clipboard';
+import { CopyFace, useHiddenCopy } from '../../../session/hiddenCopy';
 import { toastFailure, useStore } from '../../../store/core';
 import {
   accountText,
@@ -22,6 +25,9 @@ import {
   type LedgerFocus,
 } from '../../../lib/requestLog';
 import { Group } from './Controls';
+import { ModelPrice } from './ModelPrice';
+import { ownPrices } from '../../../lib/modelPrices';
+import { countsUsage, modelOfLine } from '../../../../shared/costSummary.mjs';
 
 const TAB = 'request-log';
 
@@ -29,9 +35,11 @@ export function RequestLogAdvanced() {
   const route = useStore((s) => s.route);
   const tab = route.name === 'settings' ? route.tab : undefined;
   const focus = route.name === 'settings' ? (route.ledger ?? null) : null;
+  const searched = route.name === 'settings' && route.find === t('Request log');
   const [open, setOpen] = useState(tab === TAB);
-  useEffectOn([tab, focus?.chat, focus?.from], () => {
-    if (tab === TAB) setOpen(true);
+  const pressed = useSearchHits();
+  useEffectOn([tab, searched, pressed, focus?.chat, focus?.from], () => {
+    if (tab === TAB || searched) setOpen(true);
   });
   return (
     <>
@@ -166,6 +174,9 @@ export function RequestLog({ focus }: { focus: LedgerFocus | null }) {
 }
 
 function LineRow({ l, marked }: { l: LedgerLine; marked: boolean }) {
+  const hidden = useHiddenCopy();
+  const prices = useStore((s) => s.prefs.modelPrices);
+  const model = modelOfLine(l);
   const cls = [marked ? 'marked' : '', l.outcome !== 'ok' ? `outcome-${l.outcome}` : ''].filter(Boolean).join(' ');
   return (
     <>
@@ -178,10 +189,13 @@ function LineRow({ l, marked }: { l: LedgerLine; marked: boolean }) {
         <td>{accountText(l)}</td>
         <td>{modelText(l)}</td>
         <td>{tokensText(l)}</td>
-        <td>{costText(l)}</td>
+        <td>
+          {costText(l, ownPrices(prices))}
+          {model && countsUsage(l) && <ModelPrice model={model} />}
+        </td>
         <td className="request-log-fixed">
-          <button className="link-muted" onClick={() => copyText(JSON.stringify(l), 'Line copied')}>
-            Copy
+          <button className="link-muted" onClick={() => hidden.pass(JSON.stringify(l)) && copyText(JSON.stringify(l), 'Line copied')}>
+            <CopyFace asking={hidden.armed !== null}>Copy</CopyFace>
           </button>
         </td>
       </tr>

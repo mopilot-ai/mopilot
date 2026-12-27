@@ -16,7 +16,7 @@ let notify: (v: any) => void = () => {};
 let view: any = { children: {}, deliveries: {}, proposals: {}, queue: [], plans: {}, wrapUps: {} };
 stubStore({
   useStore: store.useStore,
-  // a chat link's ⌥-click (session/openChat.ts)
+  getState: store.get,
   openInSplit: () => {},
   navigate: (r: any) => calls.push(['navigate', r]),
   toast: (...a: any[]) => calls.push(['toast', ...a]),
@@ -303,6 +303,15 @@ test('the caption: the step it is on while it works, its report once it ends, it
   assert.equal(sessionCaption(view, 'a', 'archived', 'fb'), 'Broke');
   assert.equal(sessionCaption(view, 'b', 'working', 'fb'), 'fb');
   assert.equal(sessionCaption(view, 'b', 'done', 'fb'), '');
+  // what a worker wrote as Markdown reads as plain words: its report, its step and its question
+  const marked: any = {
+    children: { a: { lastReport: { report: 'Fixed `foo()` in **bar.ts**' } } },
+    plans: { b: { items: [{ content: 'Run `npm test` and *fix* it', status: 'in_progress' }] } },
+    wrapUps: { c: { ask: 'Use `main` or **develop**?' } },
+  };
+  assert.equal(sessionCaption(marked, 'a', 'done', 'fb'), 'Fixed foo() in bar.ts');
+  assert.equal(sessionCaption(marked, 'b', 'working', 'fb'), 'Run npm test and fix it');
+  assert.equal(sessionCaption(marked, 'c', 'needsInput', 'fb'), 'Use main or develop?');
   assert.equal(sessionCaption(view, 'x', 'queued', 'fb'), 'Queued for this session');
   assert.equal(sessionCaption(view, 'q', 'queued', 'fb'), 'Queued for this session');
   assert.equal(sessionCaption({ ...view, children: { a: { lastReport: { how: 'finished', report: ' ' } } } }, 'a', 'done', 'fb'), '');

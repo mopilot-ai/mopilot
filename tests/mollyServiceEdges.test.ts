@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { refusedSend } from './support/refusedSend.ts';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -59,7 +60,7 @@ function world({
     },
     controller: { state: { get: () => ({ turn: 'idle', queue: [] }) } },
     send: async (chatId: string, item: any) => {
-      if (sendFails) throw new Error('send failed');
+      if (sendFails) return refusedSend(item, 'send failed');
       sent.push({ chatId, item });
       return { action: 'started' };
     },
@@ -77,7 +78,7 @@ test('a damaged or newer store is reported, and the page can start fresh', () =>
   const damaged: any = Object.assign(new Error('the database could not be read'), { name: 'StoreDamagedError' });
   const newer: any = Object.assign(new Error('from a newer app'), { name: 'StoreNewerError' });
   const w = world({ openFail: damaged });
-  assert.deepEqual(w.service.state(), { ok: false, error: { code: 'damaged', message: 'the database could not be read' } });
+  assert.deepEqual(w.service.state(), { ok: false, error: { code: 'damaged', message: 'Your bots could not be read. A copy was kept.' } });
   assert.equal(w.errors.length, 1);
   w.service.clearError();
   w.setOpen(newer);
@@ -136,7 +137,7 @@ test('closed items stay closed, unknown bots and waits are refused, and a wait t
   fs.rmSync(w.root, { recursive: true, force: true });
 });
 
-test('a failing wait is tried three times and then canceled', async () => {
+test('a failing wait is tried three times and then waits for the owner, never canceled', async () => {
   const w = world({ sendFails: true });
   const bot = w.service.createBot({ name: 'Molly' });
   const { chatId } = await w.service.openChat(bot.id, 'home');
@@ -148,7 +149,11 @@ test('a failing wait is tried three times and then canceled', async () => {
   await w.service.tick();
   assert.equal(w.store.waits.get(wait.id).attempts, 2);
   await w.service.tick();
-  assert.equal(w.store.waits.get(wait.id).status, 'canceled');
+  const left = w.store.waits.get(wait.id);
+  assert.equal(left.status, 'open');
+  assert.equal(left.spec.undelivered.cause, 'The message could not be sent.');
+  await w.service.tick();
+  assert.equal(w.store.waits.get(wait.id).attempts, 3, 'it is not tried again until the owner says so');
   const stop = w.service.start();
   stop();
   fs.rmSync(w.root, { recursive: true, force: true });
@@ -164,7 +169,7 @@ test('a wait must be in the future and a suggestion is never repeated', async ()
   assert.equal(w.service.suggest(bot.id, 'try this'), null);
   w.service.dismissSuggestion(bot.id, one.id);
   assert.equal(w.service.suggest(bot.id, 'Try this'), null);
-  assert.throws(() => w.service.startSuggestion(bot.id, 'nope'), /No such suggestion/);
+  await assert.rejects(w.service.startSuggestion(bot.id, 'nope'), /No such suggestion/);
   assert.throws(() => w.service.undoMemory(bot.id, 999), /cannot be undone/);
   assert.throws(() => w.service.updateSoul(bot.id, ''), /needs words/);
   fs.rmSync(w.root, { recursive: true, force: true });

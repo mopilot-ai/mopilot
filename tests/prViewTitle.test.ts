@@ -23,7 +23,10 @@ const said: string[] = [];
 mockSource('src/components/pages/pullRequest/HostMarkdown.tsx', { HostMarkdown: () => null });
 mockSource('src/components/diff/DiffView.tsx', { parseUnifiedDiff: () => [], InlineDiff: () => null });
 mockSource('src/session/open.ts', { openLink: () => undefined });
-mockSource('src/components/pages/pullRequest/prChat.ts', { startRepoChat: async (_repo: string, text: string) => void asked.push(text) });
+mockSource('src/components/pages/pullRequest/prChat.ts', {
+  startRepoChat: async (_repo: string, text: string) => void asked.push(text),
+  useChatStarting: () => false,
+});
 const { useStore } = await import('../src/store/core.ts');
 const { PRView } = await import('../src/components/pages/review/PullRequestView.tsx');
 

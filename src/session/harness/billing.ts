@@ -24,6 +24,8 @@ import { getMoPilot, useMoPilot } from '../../lib/mopilot';
 import { billingOptions, type BillingMode } from '../../lib/billingModes';
 import { getClaudeKey, publishClaudeKey, subscribeClaudeKey } from '../../harness/claudeKeyState';
 import { createLimitOfferStore, offerExpiry } from '../../harness/limitOfferStore';
+import { getAccountMeta, loadAccountMeta } from './accountMeta';
+import { isPaused } from '../../harness/accountMeta';
 import { limitChoice, mostLeft, onUnavailable, payPerUseText, sameLane, type LaneInstance } from '../../../shared/switch.mjs';
 
 export type { BillingMode };
@@ -149,6 +151,8 @@ export function limitInstances(
   key = getClaudeKey(),
   mopilot = getMoPilot().signedIn,
 ): { from: LaneInstance | null; candidates: LaneInstance[] } {
+  // the logins the user paused from automatic switching are never taken over to
+  const notes = getAccountMeta();
   if (h === 'codex') {
     // MoPilot credits on Codex are an account row once signed in
     const all: LaneInstance[] = s.accounts.accounts.map((a) => ({
@@ -157,6 +161,7 @@ export function limitInstances(
       billing: a.mopilot ? 'credits' : a.kind === 'apiKey' ? 'apiKey' : 'subscription',
       status: a.status === 'expired' ? 'expired' : 'ok',
       limited: !!a.limits?.reached && resetAhead(a.limits.resetsAt),
+      paused: isPaused(notes, 'codex', a.id),
     }));
     return { from: all.find((a) => a.id === s.accounts.active) ?? null, candidates: all };
   }
@@ -166,6 +171,7 @@ export function limitInstances(
     billing: /api.?key|console/i.test(a.authMethod ?? '') ? 'apiKey' : 'subscription',
     status: a.loggedIn ? 'ok' : 'signedOut',
     limited: reached(loginUsage(s.claudeUsage, s.claudeAccounts, a.id)?.windows),
+    paused: isPaused(notes, 'claude', a.id),
   }));
   const from = logins.find((a) => a.id === s.claudeAccounts.active) ?? {
     id: 'default',
@@ -293,8 +299,12 @@ export function startLimitWatch() {
     return (chatId && switchTargetOf(sessionOf(chatId))?.harness) ?? null;
   };
   let lastPending = pendingHarness();
+  // an offer reads which logins are paused: it waits until the notes are read (a failed read leaves them empty)
+  let notesRead = false;
+  let watching = true;
   const check = () => {
     lastPending = pendingHarness();
+    if (!notesRead) return;
     checkLimit('codex');
     checkLimit('claude');
   };
@@ -306,7 +316,12 @@ export function startLimitWatch() {
     if (pendingHarness() === lastPending) return;
     check();
   });
+  void loadAccountMeta().then(() => {
+    notesRead = true;
+    if (watching) check();
+  });
   return () => {
+    watching = false;
     unsubStore();
     unsubSessions();
   };

@@ -29,7 +29,8 @@ export function registerNewChatLinkCases(fx: any) {
       await cmd('new-chat-link', { folder: null, text: 'from a link' });
       await drafted();
       assert.deepEqual([getState().newChatTemporary, getState().route], [false, { name: 'home' }]);
-      assert.equal(calls.filter((c: unknown[]) => c[0] === 'clearProject').length, 1);
+      // without a project; where Settings names a machine it starts there (newChatDefaultDraft.test.ts)
+      assert.equal(getState().newChatProjectId, 'none');
       assert.deepEqual(calls.at(-1), ['giveBack', null, 'from a link']);
     } finally {
       await unmount();

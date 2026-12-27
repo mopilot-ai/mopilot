@@ -139,7 +139,7 @@ test("the context panel's rows are flush: name and reset, a thin toned bar, and 
     assert.match(html, /^<div class="limit-rows">/);
     assert.match(
       html,
-      /<div class="limit-row-name"><span>5h<\/span><span class="limit-row-reset">Resets in 2h 0m · [^<]+<\/span><\/div><div class="limit-row-bar"><i class="" style="width:91%"><\/i><\/div><span class="limit-row-left">91% left<\/span>/,
+      /<div class="limit-row-name"><span>5h<\/span><span class="limit-row-reset">Resets in 2h 0m · [^<]+<\/span><\/div><div class="limit-row-bar"><i class="" style="width:91%"><\/i><b class="pace-tick" aria-hidden="true" style="left:40%"><\/b><\/div><span class="limit-row-left">91% left<\/span>/,
     );
     assert.match(html, /<span>Weekly<\/span><\/div><div class="limit-row-bar"><i class="low"/);
     assert.match(

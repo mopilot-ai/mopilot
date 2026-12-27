@@ -96,3 +96,13 @@ test.describe('Import from Conductor', () => {
     expect(git(repo, 'worktree', 'list', '--porcelain')).toContain(`worktree ${fs.realpathSync(workspace)}`);
   });
 });
+
+test.describe('Import from Conductor on the welcome page', () => {
+  test.use({ harnesses: 'codex', env: { FAKE_CODEX_AUTH: 'signed-out' }, seed: { files: conductorInstall } });
+
+  test('the welcome page’s Import brings the workspaces in', async ({ page, harness }) => {
+    await page.getByTestId('welcome-conductor').getByRole('button', { name: 'Import', exact: true }).click();
+    await expect.poll(() => savedProjects(harness.dir).map(([name]) => name)).toEqual(['acme']);
+    await expect(page.getByTestId('welcome-conductor')).toContainText('Done');
+  });
+});

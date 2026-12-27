@@ -192,7 +192,7 @@ const SPECS = {
   browser_computer: {
     policy: 'act',
     description:
-      'Mouse, keyboard and screen actions on a tab. Target an element with ref (scrolled into view, clicked at its center) or coordinate (viewport CSS pixels, in the frame screenshot reports). left_click_drag takes start_coordinate and coordinate; scroll takes scroll_direction and scroll_amount (1-10); scroll_to takes ref; type takes text at the focus; key takes text ("Enter", "ctrl+a", "Backspace Backspace"; repeat; a chord\'s modifiers go down first, up last); screenshot takes scale (0.1-1, smaller); zoom takes region [x0, y0, x1, y1]; wait takes duration (seconds, up to 30). Press and hold: duration on a click or key action holds each press that long (at most 30 s; a stop lets go). Clicking and typing need the site to allow read and write. In an exec script read an image with image(c) per content item; text(r) prints its bytes.',
+      'Mouse, keyboard and screen actions on a tab. Target an element with ref (scrolled into view, clicked at its center) or coordinate (viewport CSS pixels, in the frame screenshot reports). left_click_drag takes start_coordinate and coordinate; scroll takes scroll_direction and scroll_amount (1-10); scroll_to takes ref; type takes text at the focus; key takes text ("Enter", "ctrl+a", "Backspace Backspace"; repeat; a chord\'s modifiers go down first, up last); screenshot takes scale (0.1-1, smaller); zoom takes region [x0, y0, x1, y1]; wait takes duration (seconds, up to 30), or one of until_text, until_text_gone, until_url to end when the page shows it (duration is then the limit, default 10). Press and hold: duration on a click or key action holds each press that long (at most 30 s; a stop lets go). Clicking and typing need the site to allow read and write. In an exec script read an image with image(c) per content item; text(r) prints its bytes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -209,10 +209,13 @@ const SPECS = {
           type: 'number',
           minimum: 0,
           maximum: 30,
-          description: 'Seconds: how long wait waits, or how long a click or key action holds each press down.',
+          description: 'Seconds: how long wait waits (its limit with until_*), or how long a click or key action holds each press down.',
         },
         repeat: { type: 'integer', minimum: 1, maximum: 100 },
         scale: { type: 'number', minimum: 0.1, maximum: 1 },
+        until_text: { type: 'string' },
+        until_text_gone: { type: 'string' },
+        until_url: { type: 'string', description: 'Part of the address.' },
         message_kind: MESSAGE_KIND,
         tabId: TAB_ID,
       },
@@ -269,13 +272,14 @@ const SPECS = {
   browser_resize_window: {
     policy: 'observe',
     description:
-      'Emulate a device for the tab: preset "mobile" (375x812 at 3x, touch, phone user agent), "tablet" (768x1024 at 2x, touch, tablet user agent) or "desktop" (end the emulation), or a width and height in CSS pixels (under 768 wide is a phone). The user sees the active device in the browser pane. Reload the page afterwards so it re-checks the device. Emulation ends with the turn.',
+      'Emulate a device for the tab: preset "mobile" (375x812 at 3x, touch, phone user agent), "tablet" (768x1024 at 2x, touch, tablet user agent) or "desktop" (end the emulation), or a width and height in CSS pixels (under 768 wide is a phone). color_scheme "light" or "dark" sets prefers-color-scheme (alone, or with a size). The user sees the active device in the browser pane. Reload the page afterwards so it re-checks the device. Emulation ends with the turn.',
     inputSchema: {
       type: 'object',
       properties: {
         width: { type: 'integer' },
         height: { type: 'integer' },
         preset: { type: 'string', enum: ['mobile', 'tablet', 'desktop'] },
+        color_scheme: { type: 'string', enum: ['light', 'dark'] },
         tabId: TAB_ID,
       },
     },

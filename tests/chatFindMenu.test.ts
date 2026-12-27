@@ -48,11 +48,14 @@ test('Edit → Find in Chat sends the find-in-chat shortcut and holds no acceler
   }
 });
 
-test('⌘F resolves to find in the chat in the app, to the page’s find in a browser page, and to nothing in a terminal', () => {
+test('⌘F resolves to find in the chat in the app, to the page’s find in a browser page, and to the terminal’s own in a terminal', () => {
   assert.equal(resolveShortcut('⌘F', {}, 'app')?.id, 'find-in-chat');
   // a focused page finds in itself (browserPanel/FindBar.tsx), never in the chat
   assert.equal(resolveShortcut('⌘F', {}, 'browser')?.id, 'browser-find');
-  assert.equal(resolveShortcut('⌘F', {}, 'terminal'), null);
+  assert.equal(resolveShortcut('⌘F', {}, 'terminal')?.id, 'terminal-find');
+  // off macOS Ctrl+F stays the shell's
+  assert.equal(resolveShortcut('⌘F', {}, 'terminal', 'win32'), null);
+  assert.equal(resolveShortcut('⇧⌘F', {}, 'terminal', 'win32')?.id, 'terminal-find');
   // other chat actions still reach a focused page, as before
   assert.equal(resolveShortcut('⇧⌘A', {}, 'browser')?.id, 'archive');
   // a key rebound onto find keeps the same rule

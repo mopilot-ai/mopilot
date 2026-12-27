@@ -1,4 +1,5 @@
 // The fold of a Host's stream into a chat's records (#2709, X4), one code for the Mac and the phone: which stream items are events a chat shows, which events leave a transcript record, which cards a batch of records has already closed, and the finished items a handoff is made from. Moved from electron/host/remoteChats.cjs and remoteSummary.cjs without a change of behaviour.
+import { cleanReceipt } from '../handoffReceipt.mjs';
 import { createStartPairs } from './turnStartPairs.mjs';
 import { shownInterruption, toldEnd } from './interrupted.mjs';
 import { scopeHostPictures } from './images.mjs';
@@ -52,6 +53,8 @@ export const switchRecord = (item, at) => ({
   text: String(item.text).slice(0, 300),
   at,
   ...(typeof item.to === 'string' && item.to ? { to: item.to.slice(0, 200) } : {}),
+  // what the handoff carried, numbers only (shared/handoffReceipt.mjs)
+  ...(cleanReceipt(item.receipt) ? { receipt: cleanReceipt(item.receipt) } : {}),
 });
 
 /** The transcript record an event of a recorded kind leaves (RECORDED). @param {any} ev @param {number} at */

@@ -36,6 +36,21 @@ beforeEach(() => {
   impl['proxy.send'] = async () => ({ action: 'started', id: 'send-input' });
 });
 
+test('opening a chat that came back from a snooze tells main, so its back mark goes; a snoozed or ordinary chat is not told', async () => {
+  const now = Date.now();
+  set({
+    chatSnooze: {
+      back: { until: null, at: now, back: 'time' },
+      asleep: { until: now + 3_600_000, at: now, back: null },
+    },
+  });
+  await S.openThread('plain');
+  await S.openThread('asleep');
+  assert.deepEqual(callsOf('snooze.opened'), []);
+  await S.openThread('back');
+  assert.deepEqual(callsOf('snooze.opened'), [['back']]);
+});
+
 test('openThread hands a switched, basic or Claude chat to its own loader, once', async () => {
   set({ unread: { s1: true }, segments: { s1: [{ nativeId: 'n', harness: 'claude', start: 0 }] as any } });
   await S.openThread('s1');

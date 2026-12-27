@@ -323,10 +323,17 @@ test('main browser handoff query and registration consumers stay explicit in the
       'tests/browserPageEdgesWiring.test.ts',
       'tests/controlMatrixChromeDefault.test.ts',
       'tests/e2e/browser-blank-tab-recovery.spec.ts',
+      'tests/e2e/sweep-panels-press-notices.spec.ts',
       'tests/support/chrome-matrix/main-wiring.ts',
     ],
-    handoffContinuation: ['tests/support/chrome-matrix/main-wiring.ts'],
-    continueInChrome: ['tests/support/chrome-matrix/main-wiring.ts', 'tests/support/electron-wiring/browser-routing.ts'],
+    handoffContinuation: ['tests/e2e/sweep-phone-strips.spec.ts', 'tests/support/chrome-matrix/main-wiring.ts'],
+    continueInChrome: [
+      'tests/chromeExtensionAway.test.ts',
+      'tests/e2e/sweep-panels-press-notices.spec.ts',
+      'tests/e2e/sweep-phone-strips.spec.ts',
+      'tests/support/chrome-matrix/main-wiring.ts',
+      'tests/support/electron-wiring/browser-routing.ts',
+    ],
   });
   const graph = reverseGraph(root);
   assert.deepEqual([...(graph.get(['electron', 'app', 'ipc', 'browser.cjs'].join('/')) ?? [])].sort(), [
@@ -335,9 +342,11 @@ test('main browser handoff query and registration consumers stay explicit in the
     'tests/automationsTriggers.test.ts', // the same: the trigger watcher's wiring
     'tests/browserDuplicateWiring.test.ts',
     'tests/browserPreviewIpc.test.ts',
+    'tests/chromeExtensionAway.test.ts', // which Chrome profile the hand-off opens the site in
     'tests/controlMatrixChromeDefault.test.ts', // this executable source-inventory owner
     'tests/harnessNamedCopy.test.ts', // reads electron/app/ipc's source text for its copy scan; registers nothing
     'tests/moduleBoundaries.test.ts', // boundary fixtures name electron/app; loads no IPC module
+    'tests/signedOutKeepsTheWayIn.invariant.test.ts', // reads electron/app/ipc's source text; registers remoteSettings only
     'tests/support/site-contracts/contracts.ts',
     'tests/support/site-contracts/handoff.ts',
   ]);

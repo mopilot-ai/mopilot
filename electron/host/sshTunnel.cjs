@@ -9,6 +9,7 @@ const { clock } = require('../platform/ports/clock.cjs');
 const frames = require('../../shared/host/frames.mjs');
 const { hostAccess, onHostAccess } = require('./access.cjs');
 const { sshTarget } = require('../../shared/host/sshDestination.mjs');
+const started = require('./started.cjs');
 
 /** @typedef {'online' | 'connecting' | 'offline'} TunnelState */
 
@@ -61,6 +62,10 @@ function createTunnel({
   let state = 'offline';
   let reason = '';
   let refs = 0;
+  /** The app is quitting: no ssh starts again, whoever still holds the tunnel or asks for a lease. */
+  let ended = false;
+  /** Bumped by `close`: a lease taken before it no longer counts, so its late release cannot drive `refs` below the leases taken after. */
+  let era = 0;
   let attempt = 0;
   /** When the tunnel last came online, until it goes down. @type {number | null} */
   let onlineAt = null;
@@ -145,6 +150,7 @@ function createTunnel({
 
   function launch() {
     timer = null;
+    if (ended) return;
     const gen = ++generation;
     setState('connecting');
     let stderr = '';
@@ -183,6 +189,7 @@ function createTunnel({
         ],
         { stdio: ['ignore', 'ignore', 'pipe'], env: env() },
       );
+      started.track(child); // killed at once if the process ends without a quit (electron/host/started.cjs)
     } catch (e) {
       return down(/** @type {Error} */ (e).message);
     }
@@ -226,12 +233,14 @@ function createTunnel({
      */
     acquire() {
       refs++;
+      const mine = era;
       let released = false;
       let settle = /** @type {(ok: boolean) => void} */ (/** @type {any} */ (null));
       const ready = new Promise((resolve) => {
         settle = (ok) => (waiting.delete(settle), resolve(ok));
       });
-      if (state === 'online') settle(true);
+      if (ended) settle(false);
+      else if (state === 'online') settle(true);
       else waiting.add(settle);
       if (refs === 1) launch();
       return {
@@ -241,7 +250,7 @@ function createTunnel({
           if (released) return;
           released = true;
           settle(false);
-          if (--refs === 0) stop();
+          if (mine === era && --refs === 0) stop();
         },
       };
     },
@@ -251,9 +260,15 @@ function createTunnel({
     },
     /** Stop ssh now whoever still holds a lease (Host access was lost): waiting leases settle false, and the holders' releases then do nothing more. */
     close() {
+      era++;
       refs = 0;
       for (const settle of [...waiting]) settle(false);
       stop();
+    },
+    /** The app is quitting: like `close`, and final. No lease or timer starts ssh afterwards, and a lease asked for now settles false at once. */
+    end() {
+      ended = true;
+      this.close();
     },
     /** How many leases are held. */
     get leases() {
@@ -319,6 +334,7 @@ function mergeSshArgs(defaults, own) {
 function createTunnelPool({ dir, allowed = hostAccess, watch = onHostAccess, ...defaults }) {
   /** @type {Map<string, ReturnType<typeof createTunnel>>} */
   const tunnels = new Map();
+  let ended = false;
   const closeAll = () => {
     for (const t of tunnels.values()) t.close();
     tunnels.clear();
@@ -331,8 +347,15 @@ function createTunnelPool({ dir, allowed = hostAccess, watch = onHostAccess, ...
   return {
     /** Stops ssh for every Host whoever still holds a lease (the app is quitting): a heartbeat's lease would otherwise keep its ssh running after the app. */
     closeAll,
+    /** The app is quitting for good: every tunnel ends and no Host can be asked for again (unlike `closeAll`, which losing Host access uses, and access can return). */
+    end() {
+      ended = true;
+      for (const t of tunnels.values()) t.end();
+      tunnels.clear();
+    },
     /** @param {{ destination: string, remoteSocket: string, sshArgs?: string[] }} target */
     get(target) {
+      if (ended) throw Object.assign(new Error('The app is closing.'), { code: 'host_unreachable' });
       if (!allowed()) throw new Error('Host is not available for this account.');
       const key = `${target.destination}\n${target.remoteSocket}\n${(target.sshArgs ?? []).join(' ')}`;
       let tunnel = tunnels.get(key);

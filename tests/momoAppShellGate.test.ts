@@ -39,6 +39,8 @@ let groupsValue: any = { groups: [{ threads: [{ id: 'a' }, { id: 'b' }] }], rece
 function reset(over: any = {}) {
   state = {
     route: { name: 'home' },
+    back: [],
+    forward: [],
     ...shellPanels({ summaryOpen: false }),
     diffPanel: { open: false },
     bottomPanelOpen: false,
@@ -149,7 +151,7 @@ mock.module('../src/lib/environments.ts', {
     },
   },
 });
-mock.module('../src/session/voice.ts', { namedExports: { startVoiceChat: rec('voice') } });
+mock.module('../src/session/voice.ts', { namedExports: { startVoiceChat: rec('voice'), useVoice: () => false } });
 // copying confirms only after the write (src/session/clipboard.ts, tests/clipboard.test.ts); here it records the copy and its toast
 const writes: string[] = [];
 mock.module('../src/session/clipboard.ts', {
@@ -160,7 +162,7 @@ mock.module('../src/session/harness/select.ts', {
 });
 // how new chats start is its own (tests/newChatStart.test.ts)
 mock.module('../src/session/newChatStart.ts', { namedExports: { applyNewChatDefault: () => {} } });
-mock.module('../src/session/updates.ts', { namedExports: { useUpdatePrefsSync: () => {} } });
+mock.module('../src/session/updates.ts', { namedExports: { useUpdatePrefsSync: () => {}, useAgentUpdatesSync: () => {} } });
 let _resizeProps: any = null;
 mock.module('../src/components/sidebar/SidebarResize.tsx', {
   namedExports: {
@@ -175,6 +177,9 @@ mock.module('../src/components/titleBar/TitleBar.tsx', { namedExports: stubs('Ti
 mock.module('../src/components/sidebar/PageNavColumn.tsx', { namedExports: stubs('PageNavColumn') });
 mock.module('../src/components/momo/MomoNav.tsx', { namedExports: stubs('MomoNav') });
 mock.module('../src/components/momo/MomoRoute.tsx', { namedExports: { MomoRoute: () => null } });
+// the Bots pages have their own tests: loading them here would make this one need a stand-in for all they import
+mock.module('../src/components/bots/BotsNav.tsx', { namedExports: stubs('BotsNav') });
+mock.module('../src/components/bots/BotsRoute.tsx', { namedExports: { BotsRoute: () => null } });
 let momoAllowed = true;
 mock.module('../src/lib/momo.ts', {
   namedExports: {
@@ -274,8 +279,68 @@ test('the connections-link command holds a link for ConnectionLinks.tsx; a bad m
   await mount();
   await cmd('connections-link', 7);
   assert.equal(pendingConnectionLink(), null);
-  await cmd('connections-link', { kind: 'tab', tab: 'ssh' });
-  assert.deepEqual(pendingConnectionLink(), { kind: 'tab', tab: 'ssh' });
+  await cmd('connections-link', { kind: 'tab', tab: 'other' });
+  assert.deepEqual(pendingConnectionLink(), { kind: 'tab', tab: 'other' });
   takeConnectionLink();
   await unmount();
+});
+
+test("a composer's shortcut goes to the focused composer as its command, and next-attention opens only a waiting chat", async () => {
+  await import('../src/lib/native/clipboard.ts');
+  reset();
+  await mount();
+  const composer = document.createElement('div');
+  composer.dataset.composerMain = 'true';
+  document.body.append(composer);
+  const heard: unknown[] = [];
+  composer.addEventListener('send-and-go', (e) => heard.push((e as CustomEvent).detail));
+  await cmd('shortcut', 'send-and-next');
+  composer.remove();
+  assert.deepEqual(heard, [{ to: 'next' }]);
+
+  // the Edit menu's Paste and Match Style reaches the composer that has the window
+  const pasted: string[] = [];
+  const main = document.createElement('div');
+  main.dataset.composerMain = 'true';
+  main.dataset.composerChat = 'a';
+  const field = main.appendChild(document.createElement('div'));
+  Object.defineProperty(field, 'isContentEditable', { value: true });
+  field.tabIndex = 0;
+  document.body.append(main);
+  field.focus();
+  main.addEventListener('paste-plain', () => pasted.push('paste-plain'));
+  await cmd('paste-plain');
+  main.remove();
+  assert.deepEqual(pasted, ['paste-plain']);
+
+  calls.length = 0;
+  await cmd('next-attention');
+  assert.deepEqual(
+    calls.filter(([name]) => name === 'navigate'),
+    [],
+  );
+  await set({ unread: { a: true, b: true, c: true } });
+  await cmd('next-attention');
+  assert.equal(calls.filter(([name]) => name === 'navigate').length, 1);
+  await unmount();
+});
+
+test('the open-chat-link command shows a chat this window has and says when none matches; the shortcut dispatcher is offered while the shell is mounted', async () => {
+  const { shortcutRunner } = await import('../src/session/shortcutRunner.ts');
+  reset({ route: { name: 'home' } });
+  await mount();
+  await cmd('open-chat-link', 'a');
+  assert.deepEqual(state.route, { name: 'thread', id: 'a' });
+  calls.length = 0;
+  await cmd('open-chat-link', 'nowhere');
+  assert.deepEqual(state.route, { name: 'thread', id: 'a' });
+  assert.ok(calls.some(([k, m]) => k === 'toast' && m === 'No chat matches that link'));
+  // the palette runs an action through the dispatcher, on the focused chat
+  assert.equal(typeof shortcutRunner.current, 'function');
+  await act(async () => void shortcutRunner.current!('pin'));
+  assert.deepEqual(state.pinned, { a: true });
+  await act(async () => void shortcutRunner.current!('mark-unread'));
+  assert.deepEqual(state.unread, { a: true });
+  await unmount();
+  assert.equal(shortcutRunner.current, null, 'a window that is gone offers none');
 });

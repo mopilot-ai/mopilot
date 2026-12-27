@@ -14,25 +14,18 @@ import {
   type Tone,
 } from '../../../lib/prPage';
 import type { PageRefusal, PullRequestPage } from '../../../lib/native/codePages';
-import { startRepoChat } from './prChat';
+import { startRepoChat, useChatStarting } from './prChat';
 import { usePrPage } from './usePrPage';
+import { usePrAction } from './usePrAction';
+import { PrActions } from './PrActions';
 import { PrConversation } from './PrConversation';
+import { useReplyDrafts } from './PrThreadActions';
 import { PrChecks } from './PrChecks';
 import { PrFiles } from './PrFiles';
 import styles from './prPage.module.css';
 
-const STATE_WORDS = {
-  open: 'Open',
-  draft: 'Draft',
-  merged: 'Merged',
-  closed: 'Closed',
-} as const;
-const TONE_ICON: Record<Tone, typeof CircleCheck> = {
-  success: CircleCheck,
-  warning: CircleDot,
-  danger: CircleX,
-  neutral: CircleDot,
-};
+const STATE_WORDS = { open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed' } as const;
+const TONE_ICON: Record<Tone, typeof CircleCheck> = { success: CircleCheck, warning: CircleDot, danger: CircleX, neutral: CircleDot };
 
 /** Why the page can't be shown, with the one thing to do about it. */
 export function PageProblem({ error, url, retry }: { error: PageRefusal; url: string; retry: () => void }) {
@@ -68,6 +61,8 @@ function Skeleton() {
 }
 
 function StatusStrip({ page }: { page: PullRequestPage }) {
+  const fixing = useChatStarting(fixChecksRequest(page));
+  const reviewing = useChatStarting(reviewRequest(page));
   const status = pageStatus(page);
   const running = runningChecks(page.checks) > 0 && page.state !== 'merged' && page.state !== 'closed';
   const Icon = TONE_ICON[status.tone];
@@ -79,12 +74,24 @@ function StatusStrip({ page }: { page: PullRequestPage }) {
       </span>
       <div className={styles.actions}>
         {status.canFixChecks && (
-          <button type="button" className="btn-pill" onClick={() => void startRepoChat(page.repo.split('/')[1], fixChecksRequest(page))}>
-            Fix checks
+          <button
+            type="button"
+            className="btn-pill"
+            disabled={fixing}
+            aria-busy={fixing}
+            onClick={() => void startRepoChat(page.repo, fixChecksRequest(page))}
+          >
+            {fixing && <Spinner size={13} />} {fixing ? 'Starting…' : 'Fix checks'}
           </button>
         )}
-        <button type="button" className="btn primary sm" onClick={() => void startRepoChat(page.repo.split('/')[1], reviewRequest(page))}>
-          Review in new chat
+        <button
+          type="button"
+          className="btn primary sm"
+          disabled={reviewing}
+          aria-busy={reviewing}
+          onClick={() => void startRepoChat(page.repo, reviewRequest(page))}
+        >
+          {reviewing && <Spinner size={13} />} {reviewing ? 'Starting…' : 'Review in new chat'}
         </button>
       </div>
     </div>
@@ -93,6 +100,8 @@ function StatusStrip({ page }: { page: PullRequestPage }) {
 
 export function PrPage({ url }: { url: string }) {
   const { page, error, loading, reload } = usePrPage(url);
+  const api = usePrAction(url, reload);
+  const drafts = useReplyDrafts();
   const [tab, setTab] = useState<'conversation' | 'checks' | 'files'>('conversation');
   if (!page) return <div className={styles.page}>{error ? <PageProblem error={error} url={url} retry={reload} /> : <Skeleton />}</div>;
   const summary = checkSummary(page);
@@ -136,6 +145,7 @@ export function PrPage({ url }: { url: string }) {
         </div>
       )}
       <StatusStrip page={page} />
+      <PrActions page={page} api={api} />
       <div className="segmented tabs-seg" role="tablist" aria-label="Pull request sections">
         {(
           [
@@ -159,7 +169,12 @@ export function PrPage({ url }: { url: string }) {
       </div>
       <div role="tabpanel">
         {tab === 'conversation' && (
-          <PrConversation page={page} address={open ? () => void startRepoChat(page.repo.split('/')[1], addressRequest(page)) : null} />
+          <PrConversation
+            api={api}
+            drafts={drafts}
+            page={page}
+            address={open ? () => void startRepoChat(page.repo, addressRequest(page)) : null}
+          />
         )}
         {tab === 'checks' && <PrChecks checks={page.checks} />}
         <PrFiles page={page} shown={tab === 'files'} />

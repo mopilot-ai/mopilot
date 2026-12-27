@@ -23,10 +23,10 @@ test('Codex: the thread is pinned to the account and the model is the chat’s o
 });
 
 test('Claude Code: the login is pinned in the chat and the model goes with it, in MoMo’s workspace', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'sonnet' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'sonnet' } } } } });
   const { chatId } = await w.svc.ensureMainChat();
-  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'du@work', pinned: true });
-  assert.deepEqual(w.claude.own.get(chatId), { model: 'sonnet', effort: null, account: 'du@work' });
+  assert.deepEqual(w.chats.records.get(chatId).meta.account, { id: 'jo@work', pinned: true });
+  assert.deepEqual(w.claude.own.get(chatId), { model: 'sonnet', effort: null, account: 'jo@work' });
   assert.deepEqual(w.log[0], ['claude', chatId, { cwd: path.join(w.root, 'momo', 'workspace') }]);
   // no project: the chat names none
   assert.equal(w.chats.records.get(chatId).meta.projectId, null);

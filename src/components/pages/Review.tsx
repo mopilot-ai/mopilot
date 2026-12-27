@@ -2,8 +2,10 @@
 
 import { useEffectOn } from '../../lib/effects';
 import { toast } from '../../store/core';
-import { projectForThread } from '../../store/projects';
+import { currentCwdForNewChat, projectForThread } from '../../store/projects';
 import { errorText } from '../../lib/ignored';
+import { basename } from '../../lib/paths';
+import { native } from '../../lib/native';
 import { relativeTime } from '../../lib/format';
 import { Menu, MenuItem, MenuSeparator, Tooltip, useAnchor } from '../ui/Popover';
 import { Search, Ellipsis, FileDiff, RefreshCw } from '../ui/icons';
@@ -14,7 +16,7 @@ import { PRView } from './review/PullRequestView';
 import { LocalReview } from './review/LocalReview';
 import { PrPage } from './pullRequest/PrPage';
 import { useFlag } from '../../lib/flags';
-import { githubPullRequestUrl } from '../../../shared/pullRequest.mjs';
+import { githubPullRequestUrl, pullRequestParts } from '../../../shared/pullRequest.mjs';
 export { noChecksReported } from './review/PullRequestView';
 
 /** Whether the list's row is the pull request picked: a chat's menu picks it by its canonical (lowercased) link. */
@@ -37,16 +39,15 @@ export function ReviewNav() {
         m.length === 3
           ? ['pr', 'view', m[2], '--repo', m[1], '--json', FIELDS.replace(',repository', '') + ',headRepository']
           : ['pr', 'view', m[1], '--json', FIELDS.replace(',repository', '')];
-      const pr = JSON.parse(await gh(args));
-      useReview.setState({
-        selected: {
-          ...pr,
-          repository: {
-            nameWithOwner: m.length === 3 ? m[1] : '',
-            name: m.length === 3 ? m[1].split('/')[1] : '',
-          },
-        },
-      });
+      // a bare number names a pull request of the folder a new chat would use; its link says which repository that is
+      const cwd = m.length === 3 ? undefined : currentCwdForNewChat();
+      // run in a folder that is gone, gh fails with nothing to say
+      if (cwd && !(await native.git.run(cwd, ['--version'])).ok) return toast(`${basename(cwd)} isn’t there any more.`, 'error');
+      const pr = JSON.parse(await gh(args, cwd));
+      const repo = m.length === 3 ? m[1] : pullRequestParts(pr.url)?.repo;
+      // another host's link names no repository this page can read
+      if (!repo) return toast('Only github.com pull requests can open here.', 'error');
+      useReview.setState({ selected: { ...pr, repository: { nameWithOwner: repo, name: repo.slice(repo.indexOf('/') + 1) } } });
     } catch (e) {
       toast(errorText(e), 'error');
     }
@@ -104,7 +105,14 @@ export function ReviewNav() {
         />
       </div>
       <div className="sidebar-scroll">
-        {error && <div className="side-row empty-note recents">{error}</div>}
+        {error && (
+          <div className="side-row empty-note recents" role="alert">
+            {error}{' '}
+            <button type="button" className="btn-pill" onClick={loadLists}>
+              Retry
+            </button>
+          </div>
+        )}
         {section('Authored by me', lists.mine)}
         {section('Needs my review', lists.review)}
         {section("Needs my team's review", lists.team, teamError)}

@@ -13,6 +13,7 @@ test('shared gate retains deleted, archived, external, crashed and paused reques
     state: () => state,
     goalStatus: () => state.goal?.status ?? null,
     ref: () => ({ kind: 'receiver' }),
+    elsewhere: async () => state.runningElsewhere === true,
     availability: () => {
       contacted++;
       return null;
@@ -45,6 +46,7 @@ test('all receiving adapter families propagate unavailability rather than silent
       state: () => ({ turn: 'idle' }),
       goalStatus: () => null,
       ref: () => ({ kind, id: 'native-B' }),
+      elsewhere: async () => false,
       availability: (ref: any, record: any) => {
         assert.equal(ref.kind, kind);
         assert.equal(record, chat);
@@ -66,6 +68,7 @@ test('a chat that runs on another machine is running elsewhere for a peer messag
     state: () => ({ turn: 'idle' }),
     goalStatus: () => null,
     ref: () => ({ kind: 'receiver' }),
+    elsewhere: async () => false,
     availability: () => null,
     remote: { owns: (id: string) => id === 'B' },
   });

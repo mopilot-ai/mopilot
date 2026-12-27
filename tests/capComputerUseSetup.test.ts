@@ -272,7 +272,7 @@ test('status: only a helper that ran before the read may be relaunched for a fre
   r.runtime.cu.controlling = 'c';
   await r.ipc('computer:status');
   r.runtime.cu.controlling = null;
-  r.runtime.apps.locks.set('com.apple.notes', { chatId: 'c', name: 'Notes', bundleId: 'com.apple.Notes', windows: new Set() });
+  r.runtime.apps.locks.set('com.apple.notes', { chatId: 'c', name: 'Notes', bundleId: 'com.apple.Notes', windows: new Map() });
   await r.ipc('computer:status');
   r.runtime.apps.locks.clear();
   // computer use giving the Mac back (switched off, quitting): kept

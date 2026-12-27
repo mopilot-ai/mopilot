@@ -2,6 +2,7 @@
 import { Group, GroupItem, GroupLabel } from './Grouped';
 import type { StartedChat } from '../remote/hostChat';
 import type { ChatListItem } from './ChatRow';
+import { rowTitle } from '../presentation/homeRows';
 
 /** How many chats the page lists: the newest ones; the rest are on Home. */
 export const MACHINE_CHATS_SHOWN = 20;
@@ -30,7 +31,7 @@ export function MachineChats({ chats, open }: { chats: ChatListItem[]; open: (ch
         {chats.map((c) => (
           <GroupItem
             key={c.id}
-            title={c.title?.trim() || 'Untitled chat'}
+            title={rowTitle(c)}
             detail={c.state === 'waiting' ? 'Needs input' : (c.project ?? undefined)}
             end="chevron"
             onPress={() => open(c.id)}

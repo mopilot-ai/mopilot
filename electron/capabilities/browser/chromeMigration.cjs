@@ -58,14 +58,27 @@ function compareVersions(a, b) {
   return 0;
 }
 
+/** What Chrome's Local State says of the profiles in its folder; {} when it can't be read. @param {typeof fs} f @param {string} root */
+function profilesState(f, root) {
+  try {
+    return JSON.parse(f.readFileSync(path.join(root, 'Local State'), 'utf8'))?.profile ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /** The profile Chrome opens when none is named (Local State's profile.last_used), or null when it doesn't say. */
 function lastUsedProfile(f, root) {
-  try {
-    const last = JSON.parse(f.readFileSync(path.join(root, 'Local State'), 'utf8'))?.profile?.last_used;
-    return typeof last === 'string' && last ? last : null;
-  } catch {
-    return null;
-  }
+  const last = profilesState(f, root).last_used;
+  return typeof last === 'string' && last ? last : null;
+}
+
+/** Every profile Chrome lists in its folder (Local State's profile.info_cache), the one used most lately first. @param {typeof fs} f @param {string} root */
+function profilesByUse(f, root) {
+  const used = (/** @type {any} */ p) => Number(p?.active_time) || 0;
+  return Object.entries(profilesState(f, root).info_cache ?? {})
+    .sort(([, a], [, b]) => used(b) - used(a))
+    .map(([dir]) => dir);
 }
 
 /**
@@ -123,5 +136,6 @@ module.exports = {
   compareVersions,
   chromeUserData,
   lastUsedProfile,
+  profilesByUse,
   PLAYWRIGHT_EXTENSION_ID,
 };

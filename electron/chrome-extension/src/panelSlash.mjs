@@ -104,6 +104,8 @@ export class PanelSlash {
         return b;
       }),
     );
+    // the arrow keys reach rows below the menu's fold
+    menu.children[this.at].scrollIntoView({ block: 'nearest' });
   }
 
   /** A key in the message box while the menu is open; true when the menu took it. */

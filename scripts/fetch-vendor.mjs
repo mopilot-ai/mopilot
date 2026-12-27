@@ -17,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { flagValue } from './argv.mjs';
+import { download as downloadPinned } from './download.mjs';
 
 export const RIPGREP_VERSION = '15.2.0';
 const BASE = `https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}`;
@@ -71,7 +72,7 @@ export function verifyArchive(target, buf) {
  * @param [o.host] the platform this runs on (process.platform)
  * @returns the path of the rg binary
  */
-export async function fetchRipgrep({ platform, arch, out, from, download = defaultDownload, host = process.platform }) {
+export async function fetchRipgrep({ platform, arch, out, from, download = downloadPinned, host = process.platform }) {
   const target = `${platform}-${arch}`;
   const pin = RIPGREP[target];
   if (!pin) throw new Error(`No ripgrep ${RIPGREP_VERSION} is pinned for ${target}`);
@@ -101,13 +102,6 @@ export async function fetchRipgrep({ platform, arch, out, from, download = defau
     rmSync(tmp, { recursive: true, force: true });
   }
   return dest;
-}
-
-/** Downloads `url` (following redirects) into a Buffer; throws on an HTTP error. */
-export async function defaultDownload(url, fetchImpl = fetch) {
-  const res = await fetchImpl(url, { redirect: 'follow' });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  return Buffer.from(await res.arrayBuffer());
 }
 
 /** The command line (see the top of this file); returns the rg path. */

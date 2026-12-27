@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
+import { tabBuffers } from '../tabBuffers.ts';
 export { tick } from '../async-scenarios.ts';
 
 const require = createRequire(import.meta.url);
@@ -38,8 +39,8 @@ export const code = (c: string, re?: RegExp) => (e: any) => {
 export function fakeTabs() {
   const calls: any[][] = [];
   const check = () => {};
-  const tab: any = { id: 't1', url: 'https://a.test/', title: 'A', dialog: null, kind: 'tab', check };
-  const other: any = { id: 't2', url: 'https://b.test/', title: 'B', dialog: null, kind: 'tab', check };
+  const tab: any = { id: 't1', url: 'https://a.test/', title: 'A', dialog: null, kind: 'tab', check, ...tabBuffers() };
+  const other: any = { id: 't2', url: 'https://b.test/', title: 'B', dialog: null, kind: 'tab', check, ...tabBuffers() };
   const t: any = {
     calls,
     tab,

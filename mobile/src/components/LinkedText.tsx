@@ -1,7 +1,7 @@
 // A message of yours as plain words with its web and mail addresses as links, so a tap or a long press on one does what it does in a reply.
 import { Fragment, useMemo } from 'react';
 import { bareLinks } from '../../../shared/markdownParse.mjs';
-import { LinkText } from './Markdown';
+import { LinkText } from './MarkdownInline';
 
 /** `text` as it was written, each address in it a link; to be drawn inside a Text. */
 export function LinkedText({ text, color }: { text: string; color: string }) {

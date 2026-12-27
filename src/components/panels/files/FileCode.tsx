@@ -10,6 +10,9 @@ import type { BlameLine } from '../../../lib/gitBlame';
 import type { CodeEditor, ServerStatus } from './editor/codeEditor';
 import { FileServerStatus } from './FileServerStatus';
 import { onServerTrusted } from './serverTrust';
+import { QuoteSelection, useCanQuote, useQuotedRanges } from './QuoteSelection';
+import type { LookupKind } from '../../../lib/codeNav';
+import { takePending, useFolderNav } from '../../../lib/fileNav';
 
 type EditorModule = typeof import('./editor/codeEditor');
 
@@ -31,7 +34,12 @@ export const editorLoader = {
   },
 };
 
-export type FileCodeHandle = { find: () => void; goToLine: () => void };
+export type FileCodeHandle = {
+  find: () => void;
+  goToLine: () => void;
+  /** the editor once it is made */
+  editor: () => CodeEditor | null;
+};
 
 type Props = {
   path: string;
@@ -49,12 +57,16 @@ type Props = {
   blame?: BlameLine[] | null;
   /** the folder a language server works in */
   root: string;
-  /** shows another file of the folder (go to definition into it) */
-  onOpenFile: (path: string) => void;
+  /** F12 or ⌘-click (definition) and ⇧F12 (references), at `offset` of the text shown */
+  onLookup: (kind: LookupKind, offset: number) => void;
+  /** a go-to-line jump from the caret's line to `line` */
+  onJump: (from: { line: number; column: number }, line: number) => void;
+  /** the chat the pane belongs to, which selected lines can be added to (null: the new-chat composer) */
+  chatId?: string | null;
 };
 
 export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
-  { path, name, base, text: given, lang, wrap, line, endLine, onSave, blame, root, onOpenFile },
+  { path, name, base, text: given, lang, wrap, line, endLine, onSave, blame, root, onLookup, onJump, chatId },
   ref,
 ) {
   // shown and edited with \n endings, as the editor reads them; a draft keeps the file's own (fileDrafts.ts)
@@ -67,9 +79,14 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
   const [jump, setJump] = useState<number | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<CodeEditor | null>(null);
-  const latest = useRef({ path, base, onSave, onOpenFile });
-  latest.current = { path, base, onSave, onOpenFile };
-  useImperativeHandle(ref, () => ({ find: () => setFind((k) => (k ?? 0) + 1), goToLine: () => setGoTo(true) }), []);
+  const latest = useRef({ path, base, onSave, onLookup });
+  latest.current = { path, base, onSave, onLookup };
+  const made = useRef<CodeEditor | null>(null);
+  useImperativeHandle(
+    ref,
+    () => ({ find: () => setFind((k) => (k ?? 0) + 1), goToLine: () => setGoTo(true), editor: () => made.current }),
+    [],
+  );
   // a newly cited line or range takes the place of the last go-to-line jump
   useEffectOn([line, endLine], () => {
     setJump(null);
@@ -99,14 +116,17 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
       wrap,
       onChange: (edited) => setFileDraft(latest.current.path, latest.current.base, edited),
       onSave: () => latest.current.onSave(),
+      onLookup: (kind, offset) => latest.current.onLookup(kind, offset),
     }),
   );
   useLayoutEffect(() => {
     if (!module) return;
-    const made = make(module, host.current!);
-    setEditor(made);
+    const created = make(module, host.current!);
+    made.current = created;
+    setEditor(created);
     return () => {
-      made.destroy();
+      made.current = null;
+      created.destroy();
       setEditor(null);
     };
   }, [module]);
@@ -124,6 +144,22 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
     scrolledTo.current = target;
   }, [editor, line, endLine, jump]);
 
+  // a jump on its way to this file: taken once the editor holds its text
+  const pending = useFolderNav(root).pending;
+  useLayoutEffect(() => {
+    if (!editor || !pending) return;
+    const place = takePending(root, path);
+    if (!place) return;
+    const landed = editor.goToPlace(place.line, place.column, place.word);
+    // the marking above has this line's target already, so it does not scroll again
+    scrolledTo.current = `${landed}:${landed}`;
+    setJump(landed);
+  }, [editor, pending, path, root]);
+
+  const canQuote = useCanQuote(chatId, null);
+  const quoted = useQuotedRanges(chatId, path);
+  useLayoutEffect(() => editor?.markQuoted(quoted), [editor, quoted]);
+
   // the language server for the file's folder; Restart (or Check again) connects anew
   const [server, setServer] = useState<ServerStatus | null>(null);
   const [serverAttempt, setServerAttempt] = useState(0);
@@ -134,10 +170,11 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
   useEffectOn([editor, root, serverAttempt], () => {
     setServer(null);
     if (!editor) return;
-    return editor.connectLanguageServer({ root, path, open: (p) => latest.current.onOpenFile(p) }, setServer);
+    return editor.connectLanguageServer({ root, path }, setServer);
   });
 
   const go = (n: number) => {
+    onJump(editor!.caret(), n);
     setGoTo(false);
     setJump(n);
     editor?.goTo(n);
@@ -170,6 +207,9 @@ export const FileCode = forwardRef<FileCodeHandle, Props>(function FileCode(
           }
         }}
       />
+      {canQuote && editor && (
+        <QuoteSelection hostRef={host} chatId={chatId!} path={path} read={editor.selectedLines} onAdded={editor.clearSelection} />
+      )}
       {server && <FileServerStatus status={server} onRestart={() => setServerAttempt((n) => n + 1)} />}
     </>
   );

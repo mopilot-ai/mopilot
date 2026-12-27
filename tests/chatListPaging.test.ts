@@ -48,6 +48,24 @@ test('paging: a start offset, the archive alone, and a cap only a caller that pa
   assert.equal(listChats({ ...many, maxLimit: 201 }, { limit: 500 }).chats.length, 201);
 });
 
+test('a phone’s search looks through all chats by title or project name, and pages what it finds', () => {
+  const w = world();
+  w.sessions.codex = [
+    { key: 'c1', title: 'Fix the Login page', cwd: '/w/shop', at: 4 * H },
+    { key: 'c3', title: null, cwd: '/w/login-service', at: 3 * H },
+    { key: 'c5', title: 'Write docs', cwd: '/w/shop', at: 2 * H },
+    { key: 'c7', title: 'Plan the week', at: H },
+  ];
+  const find = (query: string | undefined, args: any = {}) => listChats({ ...w, query }, args).chats.map((c: any) => c.id);
+  assert.deepEqual(find('  LOGIN '), ['c1', 'c3'], 'a title and a project’s name, whatever the case');
+  assert.deepEqual(find('login', { offset: 1 }), ['c3']);
+  assert.equal(listChats({ ...w, query: 'login' }, { limit: 1 }).more, 1);
+  assert.deepEqual(find('new chat'), ['c3'], 'a chat without a title goes by the name it is shown under');
+  assert.deepEqual(find('week'), ['c7'], 'a chat without a project goes by its title alone');
+  assert.deepEqual(find('nothing like it'), []);
+  for (const none of [undefined, '', '  ']) assert.equal(find(none).length, 4);
+});
+
 test('chats with the same time keep one order from call to call, so a page boundary never repeats or skips one', () => {
   const tied = (order: string[]) => {
     const w = world();

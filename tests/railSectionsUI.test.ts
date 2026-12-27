@@ -202,12 +202,13 @@ test('sections move up and down as Claude Desktop’s drag does, the order outli
 
 test('a section dragged by its header onto another takes its place before or after it, as Claude Desktop’s', async () => {
   const r = await render(two('a'));
+  const carried: string[][] = [];
   const drag = async (from: string, to: string, lower: boolean) => {
     const source = header(r.host, from);
     const target = section(r.host, to)!;
     target.getBoundingClientRect = () =>
       ({ top: 0, height: 40, bottom: 40, left: 0, right: 100, width: 100, x: 0, y: 0, toJSON() {} }) as DOMRect;
-    const data = { effectAllowed: '', setData() {} };
+    const data = { effectAllowed: '', setData: (...given: string[]) => void carried.push(given) };
     const over = Object.assign(new window.Event('dragover', { bubbles: true, cancelable: true }), { clientY: lower ? 30 : 10 });
     await act(() => {
       source.dispatchEvent(Object.assign(new window.Event('dragstart', { bubbles: true }), { dataTransfer: data }));
@@ -225,6 +226,7 @@ test('a section dragged by its header onto another takes its place before or aft
   assert.deepEqual(rail.sectionOrder(prefs().railSections.order).slice(0, 2), ['connectors', 'environment']);
   assert.equal(section(r.host, 'environment')!.getAttribute('data-drop'), null, 'the line goes with the drop');
   await drag('connectors', 'environment', true);
+  assert.deepEqual(carried.at(-1), ['text/x-mopilot-rail-section', 'connectors'], 'never as text, which the composer would take');
   assert.deepEqual(rail.sectionOrder(prefs().railSections.order).slice(0, 2), ['environment', 'connectors']);
   // dragging over itself, leaving, or a drag that is not a section's changes nothing
   const before = prefs().railSections.order;

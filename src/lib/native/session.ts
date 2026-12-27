@@ -37,6 +37,12 @@ declare module '../native' {
         error?: string;
         waitingFor?: 'compaction' | 'compactionRetry' | 'host';
       }>;
+      /** "Send all": this Mac's queued messages join into one, in order with every attachment, and it is sent now; 'nothing' when fewer than two can join */
+      sendAllQueued(chatId: string): Promise<{
+        status: 'sent' | 'queued' | 'held' | 'missing' | 'failed' | 'nothing';
+        error?: string;
+        waitingFor?: 'compaction' | 'compactionRetry' | 'host';
+      }>;
       /** a Claude session this window just created (a new chat, a side chat, a later segment): its first message starts it instead of resuming it */
       claudeNew(key: string, info: { cwd?: string | null; ephemeral?: boolean; forkFrom?: string | null }): Promise<boolean>;
       /** what the chat picked for itself, so main starts its turns with it (null clears) */

@@ -8,7 +8,7 @@ const { applyPlanMode } = require('./planMode.cjs');
 const { takeAfterPlan } = require('./afterPlan.cjs');
 const { momoLiteralText } = require('../../../shared/momoCommands.mjs');
 const hooks = require('./quirkHooks.cjs');
-const { endLate } = require('./lateWork.cjs');
+const { endLate } = require('./sessionUpdates.cjs');
 
 /**
  * session/prompt for the run, and how it ends. A harness whose session is gone (its quirks' sessionLost: it restarted, or could

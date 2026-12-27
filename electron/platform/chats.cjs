@@ -19,6 +19,7 @@ const { windowPatch } = require('./windowMetaPatch.cjs');
 const v2 = require('./chatRecord.cjs');
 const { switchedOwner } = require('../../shared/segmentAlias.mjs');
 const { segmentKey } = require('./segmentOwner.cjs');
+const { windowHandoff, wholeHandoff, handoffTexts } = require('./handoffTexts.cjs');
 const { labeled } = require('../perf/stalls.cjs');
 const { defaultHarnessPatch } = require('../../shared/defaultHarness.mjs');
 const { observe } = require('../../shared/observations.cjs');
@@ -47,12 +48,15 @@ function toRendererSegment(s) {
     handoff: s.handoff ?? null,
   };
 }
-function fromRendererSegment(s) {
+/** @param {any} s @param {any} [kept] the hand-over the record being written holds for this segment */
+function fromRendererSegment(s, kept) {
   const kind = String(s.harness);
   const prefix = `${kind}:`;
   const nativeId = kind !== 'codex' && String(s.nativeId).startsWith(prefix) ? String(s.nativeId).slice(prefix.length) : String(s.nativeId);
-  return v2.segment({ ...s, kind, nativeId });
+  return v2.segment({ ...s, kind, nativeId, handoff: wholeHandoff(s.handoff, kept) });
 }
+/** A segment as a window is sent it: the hand-over's text stays here (handoffTexts.cjs). */
+const windowSegment = (s) => ({ ...toRendererSegment(s), handoff: windowHandoff(s.handoff ?? null) });
 
 /** A chat as the renderer gets it: segments only when it spans several native sessions. */
 /** A chat's own first segment, from its id: 'acp:<harness>:<id>', 'terminal:<agent>:<id>', 'claude:<id>' or a bare Codex id. */
@@ -62,7 +66,7 @@ function firstSegment(id) {
 }
 
 function view(rec) {
-  return { segments: rec.segments.length > 1 ? rec.segments.map(toRendererSegment) : null, kind: rec.segments[0].kind, meta: rec.meta };
+  return { segments: rec.segments.length > 1 ? rec.segments.map(windowSegment) : null, kind: rec.segments[0].kind, meta: rec.meta };
 }
 
 /* ------------------------------------------------------------------ */
@@ -351,7 +355,13 @@ class ChatsStore {
   setSegments(id, segments) {
     if (typeof id !== 'string' || !id) return false;
     const rec = this.record(id);
-    const next = Array.isArray(segments) && segments.length ? segments.map(fromRendererSegment) : rec.segments.slice(0, 1);
+    const next =
+      Array.isArray(segments) && segments.length
+        ? segments.map((s) => {
+            const same = (r) => rendererNative(r.kind, r.nativeId) === s.nativeId && (r.start ?? 0) === (s.start ?? 0);
+            return fromRendererSegment(s, rec.segments.find(same)?.handoff);
+          })
+        : rec.segments.slice(0, 1);
     if (JSON.stringify(next) === JSON.stringify(rec.segments) && this.records.has(id)) return false;
     if (!this.records.has(id) && next.length < 2) return false;
     return this.commit({ ...rec, segments: next });
@@ -439,6 +449,7 @@ function registerChats(
     if (ok) broadcast('chats:changed', null, { id, chat: store.get(id) });
     return ok;
   });
+  ipcMain.handle('chats:handoffTexts', (_e, held) => handoffTexts(held));
   ipcMain.handle('chats:setSegments', (e, id, segments) => {
     if (store.isDeleted(id)) throw new Error('Chat was deleted');
     const ok = store.setSegments(id, segments);

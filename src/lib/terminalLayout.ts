@@ -22,6 +22,10 @@ export function panesOf(n: PaneNode): string[] {
   return isLeaf(n) ? [n.pane] : [...panesOf(n.a), ...panesOf(n.b)];
 }
 
+/** The same arrangement with other shells: `idOf` names the one that takes each pane's place. */
+export const withPanes = (n: PaneNode, idOf: (pane: string) => string): PaneNode =>
+  isLeaf(n) ? leaf(idOf(n.pane)) : { ...n, a: withPanes(n.a, idOf), b: withPanes(n.b, idOf) };
+
 /** `pane` split in two along `dir`, the new pane `added` after it (right of it or below it), each taking half. */
 export function splitPane(n: PaneNode, pane: string, dir: PaneSplit['dir'], added: string): PaneNode {
   if (isLeaf(n)) return n.pane === pane ? { dir, a: n, b: leaf(added), ratio: 0.5 } : n;
@@ -70,6 +74,91 @@ export function parseLayout(raw: unknown, depth = 0, seen = new Set<string>()): 
   const a = parseLayout(r.a, depth + 1, seen);
   const b = a && parseLayout(r.b, depth + 1, seen);
   return a && b ? { dir: r.dir, a, b, ratio: clampRatio(r.ratio as number) } : null;
+}
+
+/** The side of a pane another is put on. */
+export type PaneSide = 'left' | 'right' | 'up' | 'down';
+
+/** `added` (a pane not in the layout) beside `target`, on that side, each taking half; the layout as it was for no such target. */
+export function putBeside(n: PaneNode, target: string, added: string, side: PaneSide): PaneNode {
+  const dir = side === 'left' || side === 'right' ? 'row' : 'column';
+  const first = side === 'left' || side === 'up';
+  if (isLeaf(n)) return n.pane === target ? { dir, a: first ? leaf(added) : n, b: first ? n : leaf(added), ratio: 0.5 } : n;
+  const a = putBeside(n.a, target, added, side);
+  const b = a === n.a ? putBeside(n.b, target, added, side) : n.b;
+  return a === n.a && b === n.b ? n : { ...n, a, b };
+}
+
+/** Whether a split would allow this layout: no pane under the smallest share of the tab, and shallow enough to be kept. */
+export function fits(n: PaneNode): boolean {
+  const small = MIN_RATIO - 1e-9;
+  return !!parseLayout(n) && Object.values(paneRects(n).panes).every((b) => b.w >= small && b.h >= small);
+}
+
+/** Where a dragged pane is dropped: beside a pane of a tab, or (tab null) into a new tab of its own. */
+export type PaneDrop = { tab: string; pane: string; side: PaneSide } | { tab: null };
+
+/**
+ * A pane taken out of `from` and put where `drop` says (`into`: that tab's layout). What each tab has afterwards, `from`
+ * null when its last pane left; null for a drop that changes nothing (no such pane or target, or one too small).
+ */
+export function dropPane(
+  from: PaneNode,
+  into: PaneNode | null,
+  fromTab: string,
+  pane: string,
+  drop: PaneDrop,
+): { from: PaneNode | null; to: PaneNode } | null {
+  if (!panesOf(from).includes(pane)) return null;
+  const rest = closePane(from, pane);
+  // the only pane is its tab already
+  if (drop.tab === null) return rest && { from: rest, to: leaf(pane) };
+  const same = drop.tab === fromTab;
+  const base = same ? rest : into;
+  if (!base || drop.pane === pane || !panesOf(base).includes(drop.pane)) return null;
+  const to = putBeside(base, drop.pane, pane, drop.side);
+  if (!fits(to) || (same && JSON.stringify(to) === JSON.stringify(from))) return null;
+  return { from: same ? to : rest, to };
+}
+
+/**
+ * The pane moved one place to `side` without a mouse: beyond the pane next to it there, or, at none, along that whole
+ * side of the tab. The layout as it was when it stands there already or would be too small.
+ */
+export function movePane(n: PaneNode, pane: string, side: PaneSide): PaneNode {
+  const rest = closePane(n, pane);
+  const at = paneRects(n).panes[pane];
+  if (!rest || !at) return n;
+  const across = side === 'left' || side === 'right';
+  const back = side === 'left' || side === 'up';
+  const [p, size, o, span] = across ? (['x', 'w', 'y', 'h'] as const) : (['y', 'h', 'x', 'w'] as const);
+  const near = Object.entries(paneRects(n).panes).find(
+    ([id, b]) =>
+      id !== pane &&
+      Math.abs(back ? b[p] + b[size] - at[p] : at[p] + at[size] - b[p]) < 1e-9 &&
+      b[o] < at[o] + at[span] - 1e-9 &&
+      at[o] < b[o] + b[span] - 1e-9,
+  );
+  if (near) {
+    const next = putBeside(rest, near[0], pane, side);
+    return fits(next) ? next : n;
+  }
+  // at that edge: it takes the whole side, unless it has it already
+  if (at[span] > 1 - 1e-9) return n;
+  const dir = across ? 'row' : 'column';
+  const next: PaneNode = { dir, a: back ? leaf(pane) : rest, b: back ? rest : leaf(pane), ratio: 0.5 };
+  return fits(next) ? next : n;
+}
+
+/** The side of a box (x, y in 0..1 of it) a point is nearest to. */
+export function nearestSide(x: number, y: number): PaneSide {
+  const d: [number, PaneSide][] = [
+    [x, 'left'],
+    [1 - x, 'right'],
+    [y, 'up'],
+    [1 - y, 'down'],
+  ];
+  return d.reduce((best, next) => (next[0] < best[0] ? next : best))[1];
 }
 
 /** A share of the tab's area, each side 0..1. */

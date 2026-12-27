@@ -48,7 +48,7 @@ test('no saved login for the site: no button; an import or a saved password that
   f.handlers.logins = async () => list;
   await render(createElement(BrowserLoginKey, { url: 'https://a.test/login', pageId: () => 7 }));
   assert.equal(key(), null);
-  assert.deepEqual(f.calls[0], ['logins', 'https://a.test/login']);
+  assert.deepEqual(f.calls[0], ['logins', 'https://a.test/login', 7]);
   list = [{ id: 'l1', username: 'me' }];
   await act(async () => f.progress.forEach((cb: () => void) => cb()));
   assert.ok(key());

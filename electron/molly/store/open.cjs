@@ -22,7 +22,7 @@ const defaultOpen = (file) => new (require('node:sqlite').DatabaseSync)(file);
  */
 function openDatabase({ file, now, openDb = defaultOpen, fsOps, migrate, assertKnown }) {
   if (fsOps.existsSync(markerOf(file))) {
-    throw new StoreDamagedError(`Molly is stopped: ${fsOps.readFileSync(markerOf(file), 'utf8')}`, null);
+    throw new StoreDamagedError(`Bots are stopped: ${fsOps.readFileSync(markerOf(file), 'utf8')}`, null);
   }
   let db;
   try {
@@ -45,7 +45,7 @@ function openDatabase({ file, now, openDb = defaultOpen, fsOps, migrate, assertK
     if (!isDamage(e)) throw e;
     const setAside = `${file}.damaged-${now()}`;
     const message = `the database could not be read (${e.message}${closeNote}); it was kept as ${setAside}`;
-    // the marker first: a crash between it and the renames still leaves Molly stopped, never a fresh empty database
+    // the marker first: a crash between it and the renames still leaves Bots stopped, never a fresh empty database
     fsOps.writeFileSync(markerOf(file), message, { mode: 0o600 });
     const moved = [];
     try {
@@ -62,9 +62,9 @@ function openDatabase({ file, now, openDb = defaultOpen, fsOps, migrate, assertK
         `the database could not be read (${e.message}) and could not be set aside (${renameError.message}); it was left in place`,
         { mode: 0o600 },
       );
-      throw new StoreDamagedError(`Molly stopped: could not set the damaged database aside (${renameError.message})`, null);
+      throw new StoreDamagedError(`Bots stopped: could not set the damaged database aside (${renameError.message})`, null);
     }
-    throw new StoreDamagedError(`Molly stopped: ${message}`, setAside);
+    throw new StoreDamagedError(`Bots stopped: ${message}`, setAside);
   }
 }
 

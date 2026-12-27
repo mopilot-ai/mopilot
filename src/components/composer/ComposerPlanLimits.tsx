@@ -6,6 +6,7 @@ import { withKeys } from '../../lib/listKeys';
 import { type ComposerPlanUsage, refreshComposerUsage } from '../../session/harness/composerPlan';
 import { openSessionPane } from '../../store/outputs/pane';
 import { RefreshCw } from '../ui/icons';
+import { PaceTick, PaceWord, windowPace } from '../accounts/pace';
 
 export { planWindowName };
 
@@ -22,9 +23,12 @@ function PlanWindow({ harness, window }: { harness: string; window: UsageWindow 
   const name = planWindowName(harness, window.label);
   const used = windowUsed(window);
   const reset = used === null ? RESET_SINCE_READ : resetWhen(window);
+  const pace = windowPace(window);
   return (
     <div className="limit-row" data-level={used === null ? undefined : limitLevel(used)}>
-      <span>{name}</span>
+      <span>
+        {name} <PaceWord pace={pace} />
+      </span>
       <span className="usage-limit-value">{used === null ? '—' : `${used}% used`}</span>
       <div
         className="limit-row-bar"
@@ -39,6 +43,7 @@ function PlanWindow({ harness, window }: { harness: string; window: UsageWindow 
             })}
       >
         {used !== null && <i style={{ width: `${used}%` }} />}
+        <PaceTick pace={pace} side="used" />
       </div>
       {reset && <span className="limit-row-reset">{reset}</span>}
     </div>

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { codexRecycler, IDLE_MS, CHECK_MS } = require('../electron/harness/codexRecycle.cjs');
 const { CodexConnection } = require('../electron/harness/codexConnection.cjs');
+const { createInbound } = require('../shared/secretInbound.cjs');
 
 type Answer = (method: string, params: any) => any;
 
@@ -218,6 +219,7 @@ test('the connection stamps activity only when a thread is loaded or worked in, 
   const sent: any[] = [];
   const conn: any = Object.assign(Object.create(CodexConnection.prototype), {
     serverObservers: new Set(),
+    inbound: createInbound(),
     now: () => t,
     seq: 0,
     pending: new Map(),

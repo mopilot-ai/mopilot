@@ -133,6 +133,24 @@ test('reopening the project menu checks the remote folder instead of the default
   await expect(projectChip).toHaveText('Sage');
 });
 
+test('a folder list that fails offers Try again, which reads it', async ({ page }) => {
+  const moved = `${ROOT}-away`;
+  await expect(page.locator('.ctxbar .ctx-btn').first()).toBeVisible();
+  fs.renameSync(ROOT, moved);
+  try {
+    await page.locator('.ctxbar .ctx-btn').first().click();
+    await page.getByText('Folder on box…').click({ timeout: 45_000 });
+    const dialog = page.locator('.dialog');
+    await expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible({ timeout: 45_000 });
+    await expect(dialog.locator('.host-picker-path')).toHaveText('');
+    fs.renameSync(moved, ROOT);
+    await dialog.getByRole('button', { name: 'Try again' }).click();
+    await expect(dialog.locator('.host-picker-path')).toHaveText(ROOT, { timeout: 45_000 });
+  } finally {
+    if (fs.existsSync(moved)) fs.renameSync(moved, ROOT);
+  }
+});
+
 test('browse, a refused clone, a clone with progress, and the folder becomes the target', async ({ page, harness }) => {
   await page.locator('.ctxbar .ctx-btn').first().click();
   await page.getByText('Folder on box…').click({ timeout: 45_000 });
@@ -158,7 +176,7 @@ test('browse, a refused clone, a clone with progress, and the folder becomes the
 
   await dialog.getByLabel('Repository address').fill('https://example.com/org/tool.git');
   await expect(dialog.getByLabel('Folder name')).toHaveValue('tool');
-  await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
+  await dialog.getByLabel('Folder name').press('Enter');
   await expect(dialog.locator('.host-picker-progress')).toHaveText('Receiving objects 60%');
   await shootBoth(page, harness.app, 'picker-clone-progress');
   await expect(dialog).toHaveCount(0);
@@ -167,4 +185,21 @@ test('browse, a refused clone, a clone with progress, and the folder becomes the
   await expect(page.locator('.ctxbar .ctx-btn').first()).toHaveText('tool');
   await expect(page.locator('.ctxbar .ctx-btn').first()).toHaveAttribute('aria-label', 'Change project: tool · box');
   await expect(page.locator('button.host-ctx')).toHaveAttribute('aria-label', /^Run on: box, /);
+});
+
+test('Enter in the worktree branch field makes the worktree', async ({ page }) => {
+  await page.locator('.ctxbar .ctx-btn').first().click();
+  await page.getByText('Folder on box…').click({ timeout: 45_000 });
+  const dialog = page.locator('.dialog');
+  await dialog.getByRole('button', { name: 'projects' }).click({ timeout: 45_000 });
+  // Cancel drops the clone form and keeps the folders
+  await dialog.getByRole('button', { name: 'Clone repository…' }).click();
+  await expect(dialog.getByLabel('Repository address')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog.getByLabel('Repository address')).toHaveCount(0);
+  await dialog.locator('.host-picker-row', { hasText: 'app' }).getByRole('button', { name: 'Worktree…' }).click();
+  await dialog.getByLabel('Branch').fill('topic-enter');
+  await dialog.getByLabel('Branch').press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.ctxbar .ctx-btn').first()).toHaveText('topic-enter');
 });

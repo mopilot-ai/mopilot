@@ -1,7 +1,17 @@
 // Focused mobile component scenarios with native boundaries replaced by test controls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click, inputText, openComputer, openScanner } from './support/phone/component-kit';
+import {
+  act,
+  createElement,
+  createRoot,
+  flush,
+  click,
+  inputText,
+  openComputer,
+  openScanner,
+  sheetGone,
+} from './support/phone/component-kit';
 import { withOutbox } from './support/phone/outbox-kit';
 const phoneModulePath = '../mobile/src/MobileApp';
 const { MobileApp } = await import(phoneModulePath);
@@ -56,7 +66,7 @@ test('account, pairing, thread and retryable input render through mobile compone
   assert.match(host.textContent!, /Chat title/);
   await click('Open chat');
   assert.match(host.textContent!, /Approve\?/);
-  assert.match(host.textContent!, /Thinking…/);
+  assert.match(host.textContent!, /Thinking/);
   const input = host.querySelector('input')!;
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
@@ -65,7 +75,7 @@ test('account, pairing, thread and retryable input render through mobile compone
   });
   await click('Send');
   // the refused message stays on screen with what the computer said, ready to be sent again or cancelled
-  assert.match(host.textContent!, /Not sent: refused/);
+  assert.match(host.textContent!, /Not sent\. refused/);
   assert.match(host.textContent!, /keep this/);
   assert.equal(input.value, '');
   await click('Yes');
@@ -74,7 +84,7 @@ test('account, pairing, thread and retryable input render through mobile compone
   await click('Add a computer');
   await openScanner();
   await flush();
-  assert.match(host.textContent!, /Camera access is off/);
+  assert.match(host.textContent!, /Camera is off/);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -116,7 +126,8 @@ test('account and computer states expose sign-in, pairing confirmation, reconnec
     cancelPairing: async () => {
       cancel++;
     },
-    connect: async () => {
+    connect: async () => assert.fail('Settings asks for a fresh connection'),
+    reconnect: async () => {
       connections++;
     },
     request: async () => response,
@@ -132,26 +143,26 @@ test('account and computer states expose sign-in, pairing confirmation, reconnec
   await click('Sign in');
   assert.equal(sign, 1);
   await change({ phase: 'ready', user: { id: 'u', email: 'e' }, pendingPair: true, safetyNumber: '123456' });
+  await sheetGone();
   await click('Check the number');
   assert.match(host.textContent!, /123 456/);
-  await click('Cancel pairing');
+  await click('Cancel');
   assert.equal(cancel, 1);
   await change({ pendingPair: false, pairs: [], phase: 'offline' });
-  assert.match(host.textContent!, /No computer of yours yet/);
-  assert.match(host.textContent!, /Add a computer to see its chats here/);
+  assert.match(host.textContent!, /No computer yetInstall MoPilot on your computer, then scan its code\./);
   assert.doesNotMatch(host.textContent!, /offline/, 'after a cancelled pairing there is no computer to be offline');
   await click('Add a computer');
   await openScanner();
-  await click('Close');
+  await click('Back');
   await change({ phase: 'online', pairs: [{ pairId: 'p', macId: 'm' }], selectedPair: 'p' });
   await flush();
-  assert.match(host.textContent!, /No recent chats/);
+  assert.match(host.textContent!, /No chats yet\./);
   await click('Settings');
   await openComputer();
   await click('Reconnect');
   assert.equal(connections, 1);
   await click('Back');
-  await click('Close');
+  await click('Back');
   response = { wrong: true };
   await click('Pull to refresh');
   assert.match(host.textContent!, /Could not read chats/);
@@ -207,7 +218,7 @@ test('account list failure can refresh and a successful send clears the owned dr
   await inputText('Message this chat', 'send me');
   await click('Send');
   assert.equal((host.querySelector('input') as HTMLInputElement).value, '');
-  assert.ok(host.querySelector('[aria-label^="Activity:"]'));
+  assert.match(host.textContent!, /Notice/);
   await act(async () => root.unmount());
   host.remove();
 });
@@ -249,7 +260,7 @@ test('account startup and action errors remain visible and paired computers can 
       throw 'signout failed';
     },
     cancelPairing: async () => {},
-    connect: async () => {
+    reconnect: async () => {
       throw 'connect failed';
     },
     request: async () => ({}),
@@ -257,6 +268,7 @@ test('account startup and action errors remain visible and paired computers can 
   await act(async () => root.render(createElement(MobileApp, { runtime })));
   await flush();
   assert.match(host.textContent!, /startup failed/);
+  await sheetGone();
   assert.match(host.textContent!, /Click Connect in MoPilot on your computer\./);
   state = { ...state, pendingPair: false };
   await act(async () => listener());
@@ -337,6 +349,7 @@ test('startup failure offers retry and interrupted pairing offers cleanup retry'
   const listener = () => subs.forEach((f) => f());
   let starts = 0;
   let cleanups = 0;
+  let leaves = false;
   let state: any = {
     phase: 'error',
     generation: 1,
@@ -362,6 +375,8 @@ test('startup failure offers retry and interrupted pairing offers cleanup retry'
     cancelPairing: async () => {
       cleanups++;
       if (cleanups === 1) throw Error('Cleanup failed');
+      state = { ...state, pendingPair: false, pairCleanup: false, error: null, user: leaves ? null : state.user };
+      listener();
     },
     request: async () => ({}),
   };
@@ -372,11 +387,25 @@ test('startup failure offers retry and interrupted pairing offers cleanup retry'
   assert.equal(starts, 2);
   state = { ...state, phase: 'ready', user: { id: 'u' }, pendingPair: true, pairCleanup: true, error: 'Interrupted' };
   await act(async () => listener());
-  assert.doesNotMatch(host.textContent!, /Waiting for approval/);
-  await click('Remove unfinished pairing');
+  await sheetGone();
+  assert.match(host.textContent!, /Not connected/);
+  assert.doesNotMatch(host.textContent!, /Waiting for your computer/);
+  await click('Try again');
   assert.match(host.textContent!, /Cleanup failed/);
-  await click('Remove unfinished pairing');
+  await sheetGone();
+  assert.doesNotMatch(document.body.textContent!, /Camera is off/, 'an attempt that would not go keeps its page');
+  await click('Try again');
   assert.equal(cleanups, 2);
+  await sheetGone();
+  assert.match(document.body.textContent!, /Camera is off/, 'the camera’s page is open for the next code');
+  await click('Back');
+  state = { ...state, pendingPair: true, pairCleanup: true };
+  await act(async () => listener());
+  await sheetGone();
+  leaves = true;
+  await click('Try again');
+  await sheetGone();
+  assert.doesNotMatch(document.body.textContent!, /Camera is off/, 'signed out meanwhile: nothing opens over the way in');
   await act(async () => root.unmount());
   host.remove();
 });

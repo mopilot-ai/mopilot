@@ -1,16 +1,14 @@
-// MoMo's one continuous chat in Claude's Dispatch layout: dotted day lines, your messages as grey bubbles, MoMo's words in serif, reminders as cards with Snooze, Dismiss and Done, MoMo's requests in order, and the one-line pill composer with its orange send.
+// MoMo's one continuous chat in Claude's Dispatch layout: dotted day lines, your messages as grey bubbles, MoMo's words in the reply sans, reminders as cards with Snooze, Dismiss and Done, MoMo's requests in order, and the one-line pill composer with its ink send.
 import type { ComponentProps } from 'react';
 import type { DraftHandle } from '../presentation/drafts';
 import { useDraft } from '../presentation/useDraft';
 import { type ComponentRef, Fragment, type ReactNode, useRef } from 'react';
-import { Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Text, useWindowDimensions, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { authoredCardOf } from '../components/AuthoredCard';
 import { Icon } from '../components/Icon';
 import { MessageBubble } from '../components/MessageBubble';
 import { RequestCard, type CardData } from '../components/RequestCard';
-import { Spark } from '../components/Spark';
-import { serifFamily } from '../fonts';
 import { cardKey } from '../momo/needs';
 import type { AnsweredHere } from '../momo/useNeeds';
 import { receiptLine } from '../presentation/receipts';
@@ -30,6 +28,8 @@ import { Pill } from './MomoPill';
 import { BriefCard, type BriefAction } from './MomoBriefCard';
 import type { BriefState } from '../momo/useBriefStates';
 import { briefCardOfRow } from '../momo/stateContract';
+import { radii } from '../ui/ds/tokens';
+import { TextInput } from '../ui/ds/TextInput';
 
 export type NudgeAction = 'done' | 'snooze' | 'dismiss';
 /** What a reminder reads once it was answered here. */
@@ -70,17 +70,17 @@ export function NudgeCard({
         backgroundColor: theme.surface,
         borderWidth: 1,
         borderColor: theme.line,
-        borderRadius: 20,
+        borderRadius: radii.surface,
         padding: 14,
         marginBottom: 14,
         gap: 8,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Spark size={14} />
+        <Icon name="sparkles" glyph="✦" size={14} color={theme.ink2} />
         <Text style={{ ...typo.calloutSemibold, color: theme.ink }}>{nudge.title}</Text>
       </View>
-      {!!nudge.quote && <Text style={{ fontFamily: serifFamily(), ...typo.body, color: theme.ink }}>“{nudge.quote}”</Text>}
+      {!!nudge.quote && <Text style={{ ...typo.body, color: theme.ink }}>“{nudge.quote}”</Text>}
       {!!nudge.why && <Text style={{ ...typo.subhead, color: theme.ink2 }}>{nudge.why}</Text>}
       {state ? (
         <View accessibilityRole="text" style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginTop: 4 }}>
@@ -127,7 +127,7 @@ function Message({ role, text, id }: { role: string; text: string; id: string })
             alignSelf: 'flex-end',
             maxWidth: '82%',
             backgroundColor: theme.sunken,
-            borderRadius: 22,
+            borderRadius: radii.floating,
             paddingVertical: 10,
             paddingHorizontal: 16,
             marginTop: 6,
@@ -143,7 +143,7 @@ function Message({ role, text, id }: { role: string; text: string; id: string })
         </View>
       </RiseIn>
     );
-  // MoMo's words go through the one Markdown renderer every transcript uses (bold next to CJK text included), in the same serif
+  // MoMo's words go through the one Markdown renderer every transcript uses (bold next to CJK text included), in the same sans
   if (role === 'assistant' || role === 'preview') return <MessageBubble id={id} role={role} text={text} streaming={role === 'preview'} />;
   // a step or a note: a quiet one-liner
   return (
@@ -269,7 +269,7 @@ export function MomoTranscript({
           accessibilityLiveRegion="polite"
           style={{ flexDirection: 'row', gap: 9, alignItems: 'center', paddingTop: 6, paddingBottom: 12 }}
         >
-          <Spark size={18} spin />
+          <ActivityIndicator size="small" color={theme.ink2} />
           <Text style={{ ...typo.subhead, color: theme.ink2 }}>{progress || 'Working…'}</Text>
         </View>
       )}
@@ -277,7 +277,7 @@ export function MomoTranscript({
   );
 }
 
-/** Dispatch's single-line pill: the field, then the orange send (or Stop while MoMo works). MoMo takes no attachments, so there is no +. */
+/** Dispatch's single-line pill: the field, then the ink send (or Stop while MoMo works). MoMo takes no attachments, so there is no +. */
 export function MomoComposer({
   draft,
   setDraft,
@@ -322,7 +322,7 @@ export function MomoComposer({
           backgroundColor: theme.surface,
           borderWidth: 1,
           borderColor: theme.line,
-          borderRadius: 30,
+          borderRadius: radii.composer,
           paddingVertical: 8,
           paddingRight: 8,
           paddingLeft: 18,
@@ -362,7 +362,7 @@ export function MomoComposer({
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radii.pill,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: theme.sunken,
@@ -380,7 +380,7 @@ export function MomoComposer({
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radii.pill,
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: theme.btn,
@@ -401,10 +401,10 @@ export function MomoComposer({
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 22,
+                  borderRadius: radii.pill,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: theme.orange,
+                  backgroundColor: theme.btn,
                   opacity: canSend ? 1 : 0.45,
                 }}
               >

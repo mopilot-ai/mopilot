@@ -7,6 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { fs } = require('../../platform/ports/fs.cjs');
 const sqlite = require('../../../host/src/native/acpSqlite.mjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { agyMessages, opencodeMessages, recordsOf, guarded } = require('./nativeHistory.cjs');
 
 /** The harnesses whose terminal chats can be adopted, each with how its files are read. */
@@ -57,7 +58,7 @@ function createAdopter({ items, chats, home = os.homedir(), now = Date.now, uuid
       const details = await cap.titles(shown.map((s) => s.id));
       return shown.map((s) => ({
         id: s.id,
-        title: details.get(s.id)?.title ?? null,
+        title: redactor.value(details.get(s.id)?.title ?? null),
         cwd: details.get(s.id)?.folder ?? null,
         updatedAt: s.updatedAt,
       }));
@@ -77,12 +78,13 @@ function createAdopter({ items, chats, home = os.homedir(), now = Date.now, uuid
       const detail = row ? (await cap.titles([id])).get(id) : null;
       if (!row) throw new Error('That session is no longer there');
       if (!detail?.folder || !path.isAbsolute(detail.folder)) throw new Error('That session has no folder');
-      const messages = await messagesOf(harness, id);
+      // the agent's own files hold what it printed
+      const messages = redactor.value(await messagesOf(harness, id));
       if (!messages.length) throw new Error("Its messages can't be read");
       const key = `acp:${harness}:${uuid()}`;
       const at = now();
       items.append(key, { t: 'session', harness, sessionId: id, cwd: detail.folder, at: row.createdAt || at });
-      items.append(key, { t: 'title', name: (detail.title ?? messages[0].text).slice(0, 200), auto: true, at });
+      items.append(key, { t: 'title', name: redactor.text(detail.title ?? messages[0].text).slice(0, 200), auto: true, at });
       for (const rec of recordsOf(messages, uuid)) items.append(key, rec);
       await items.flush?.(key);
       return key;

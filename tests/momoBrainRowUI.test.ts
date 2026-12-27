@@ -88,13 +88,13 @@ function everyFamily() {
     claude: {
       phase: 'ready',
       accounts: [
-        row('work', 'du@work', { h: 'claude', plan: 'Claude Max', left: 82 }),
+        row('work', 'jo@work', { h: 'claude', plan: 'Claude Max', left: 82 }),
         row('key', 'API key', { h: 'claude', state: 'billed', kind: 'apiKey' }),
         // per use whatever its state says: an API key still being checked, MoPilot credits
         row('key2', 'Second key', { h: 'claude', state: 'checking', kind: 'apiKey', left: 100 }),
         row('credits', 'MoPilot', { h: 'claude', plan: 'MoPilot credits', left: 100 }),
         row('who', 'who@x', { h: 'claude', state: 'unverified', left: 100 }),
-        row('home', 'du@home', { h: 'claude', plan: 'Claude Pro', left: 96, state: 'checking' }),
+        row('home', 'jo@home', { h: 'claude', plan: 'Claude Pro', left: 96, state: 'checking' }),
       ],
     },
   };
@@ -142,7 +142,7 @@ test('a harness with no models starts on its own; a basic harness is the choice 
 });
 
 test('nothing signed in (signed out, turned off, only lapsed logins, no basic harness): why, and a way to sign in', async () => {
-  views = { codex: { phase: 'signed-out', accounts: [] }, claude: { phase: 'ready', accounts: [row('work', 'du@work', { h: 'claude' })] } };
+  views = { codex: { phase: 'signed-out', accounts: [] }, claude: { phase: 'ready', accounts: [row('work', 'jo@work', { h: 'claude' })] } };
   enabled = ['codex'];
   store.setState({ basicHarnesses: [{ id: 'goose', state: 'missing' }] });
   routes.length = 0;
@@ -183,7 +183,7 @@ test('#2308: Codex signed in with API keys only says MoMo needs a ChatGPT sign-i
   enabled = ['codex', 'claude'];
   store.setState({ basicHarnesses: [] });
   const key = row('key', 'API key', { h: 'codex', kind: 'apiKey' });
-  views = { codex: { phase: 'ready', accounts: [key] }, claude: { phase: 'ready', accounts: [row('work', 'du@work', { h: 'claude' })] } };
+  views = { codex: { phase: 'ready', accounts: [key] }, claude: { phase: 'ready', accounts: [row('work', 'jo@work', { h: 'claude' })] } };
   const one = await render(h(Setup));
   assert.equal(one.host.querySelector('.momo-setup-note')?.textContent, 'MoMo needs a ChatGPT sign-in on Codex');
   assert.equal(shown.account, 'work');

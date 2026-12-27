@@ -11,6 +11,10 @@ export type FilePreviewKind =
   | 'word'
   | 'slides'
   | 'legacy'
+  | 'notebook'
+  | 'database'
+  | 'book'
+  | 'rich'
   | 'source';
 export function previewExtension(path: string): string;
 export function previewMediaType(path: string): string | null;

@@ -112,6 +112,20 @@ export function registerSuggestionsPasswordsCases() {
     assert.equal(fixture.calls.filter((c: any) => c[0] === 'move').length, 2);
   });
 
+  test('Escape in the address bar gives up what was typed for the page’s own address, empty on a blank tab', async () => {
+    await setup({ tab: { agentChat: undefined, url: 'https://kept.test/page' }, props: { threadId: null } });
+    await act(async () => void input().dispatchEvent(new (window as any).FocusEvent('focusin', { bubbles: true })));
+    await change('.browser-addr input', 'half typed');
+    await key('Escape');
+    assert.equal((input() as HTMLInputElement).value, 'https://kept.test/page');
+    await act(async () => root.unmount());
+    container.remove();
+    await setup({ tab: { agentChat: undefined, url: undefined }, props: { threadId: null } });
+    await change('.browser-addr input', 'half typed');
+    await key('Escape');
+    assert.equal((input() as HTMLInputElement).value, '');
+  });
+
   test('an agent tab has no first-run import card, and a user tab has', async () => {
     await setup({ tab: { agentChat: 'agent-chat' } });
     assert.equal(container.querySelector('.import-card-stub'), null);

@@ -3,12 +3,18 @@
 
 import { useComposerText } from './useComposerText';
 import { useDraftRestore } from './useDraftRestore';
+import { useTryNowInserts } from './useTryNowInserts';
+import { useComposerStash } from './useComposerStash';
+import { useSendAndGo } from './useSendAndGo';
+import { ComposerStash } from './ComposerStash';
+import { pressSendQueued, queuedSendable } from './queueSend';
 import { QueuedList } from './QueuedList';
-import { useCallback, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useContext, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { composerSlashItems, hasSlashCommandToken, mentionToken, slashCommandPresentation } from '../../lib/composerSkills';
-import { useStore, setDraft, toast, toastFailure, get as getState, threadTitle } from '../../store/core';
+import { useStore, setDraft, toast, toastFailure, threadTitle } from '../../store/core';
 import { sendMessage, giveBackToComposer, loadCloudTasks } from '../../store/send';
 import { navigate } from '../../store/panes';
+import { chatRoute } from '../../lib/botChatRoute';
 import { sessionToken } from '../../lib/sessionMentions';
 import { useComposerReferences } from './useComposerReferences';
 import { withChatReferences } from '../../../shared/chatReferences.mjs';
@@ -17,7 +23,6 @@ import { whyText } from '../../harness/caps';
 import { ModelPicker } from '../harnessPicker/HarnessPicker';
 import { ContextRing } from './ContextRing';
 import { RoutingChip } from './RoutingChip';
-import { goalOff } from '../../session/harness/goalCommand';
 import { parseGoalCommand } from '../../lib/codexGoals';
 import { composerFamily } from '../../session/harness/select';
 import { useComposerHarness } from '../../session/useComposerHarness';
@@ -26,12 +31,13 @@ import { activityUx } from '../../session/activityUx';
 import { StartingChat, type StartingChatProps } from '../thread/StartingChat';
 import { useClaudeCommands, useCommandProvider } from '../../session/harness/claude';
 import { composeCommands, resolveTyped } from '../../harness/commands';
-import { useCap, useChatCaps } from '../../store/session/useCaps';
+import { useCap } from '../../store/session/useCaps';
+import { useComposerCaps } from './useComposerCaps';
 import { copy } from '../../harness/copy';
 import { parseBang } from '../../harness/polyfills/shell';
-import { codexAttachBlocked } from '../../harness/entries';
 import { native } from '../../lib/native';
-import { useComposerPlan, planCommandOff } from './useComposerPlan';
+import { useComposerPlan, planCommandOff, sendAsPlan } from './useComposerPlan';
+import { makeGiveBack } from './composerGiveBack';
 import { errorText, ignoring } from '../../lib/ignored';
 import { useComposerAttachments } from './useComposerAttachments';
 import { ComposerDictation } from '../momo/ComposerDictation';
@@ -39,9 +45,14 @@ import { ComposerVoice } from './ComposerVoice';
 import { prepareAudioSubmission } from '../../session/audioSubmission';
 import { ComposerAttachments } from './ComposerAttachments';
 import { useSelectionAttachments } from './useSelectionAttachments';
+import { useComposerDrop } from './useComposerDrop';
 import { useComposerDraft } from './useComposerDraft';
+import { useComposerSecrets } from './useComposerSecrets';
+import { isExactNative } from './exactNative';
+import { SecretChips } from './SecretChips';
+import { openAddSecret } from '../../store/secretChips';
 import { useComposerSpeech } from './useComposerSpeech';
-import { composerGoalMessage, composerGoalReason } from '../../harness/composerGoalMessage';
+import { composerGoalMessage, TYPED } from '../../harness/composerGoalMessage';
 import { expandPageAnnotations } from '../../lib/pageAnnotations';
 import type { Attachment, Thread } from '../../store/types';
 import { ComposerInput, type ComposerInputElement } from './ComposerInput';
@@ -53,15 +64,16 @@ import { SendButton } from './SendButton';
 import { useSendBlock } from '../../session/useHostSigninNeed';
 import { StatusStrip } from '../thread/StatusStrip';
 import { useNextStep } from './useNextStep';
+import { NextStepHint } from './NextStepHint';
 import { acceptsNextStep } from '../../lib/nextStep';
 import { recordPrompt } from '../../lib/promptHistory';
 import { useComposerHistory } from './useComposerHistory';
-import { composerSendHint, composerSendIntent, composerSendShortcuts } from '../../lib/composerSendKeys';
+import { composerQueuedHint, composerSendHint, composerSendIntent, composerSendShortcuts } from '../../lib/composerSendKeys';
 import { useComposerSteers } from './useComposerSteers';
 import { imeComposing } from '../../lib/focus';
 import { ComposerStrips } from './ComposerStrips';
 import type { BrowserTabOption } from './BrowserTabMentions';
-import { tabToken } from '../../../shared/tabMentions.mjs';
+import { tabRowText } from '../../store/chromePick';
 import { NextMessageChip } from './NextMessageChip';
 import { useSessionField } from '../../store/session/useSession';
 import { composerFields } from './ComposerCommands';
@@ -79,9 +91,10 @@ import { sayChanged, useComposerBusy } from './useBusyRelease';
 
 export { permissionIcon } from './ComposerMenus';
 
-/* ------------------------------------------------------------------ */
-/* Composer                                                            */
-/* ------------------------------------------------------------------ */
+/** `text`, `plan`: send this text as a plan turn (/plan <text>); `onSent`: called once the message went out (Send and go on). */
+type SubmitOptions = { raw?: boolean; steer?: boolean; text?: string; plan?: boolean; onSent?: () => void };
+
+/* Composer */
 export function Composer({ threadId, variant, inPane = false }: { threadId: string | null; variant: 'home' | 'thread'; inPane?: boolean }) {
   const draftKey = threadId ?? 'home';
   const draft = useStore((s) => s.drafts[draftKey]);
@@ -94,8 +107,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const [momo, momoPlaceholder] = [useMomoChat(threadId), useContext(MomoPlaceholder)];
   const [slashNote, setSlashNote] = useState<{ note: string; text: string } | null>(null);
   const cloudCap = useCap(threadId, 'cloud', hint).state === 'native';
-  // !cmd runs on this Mac through MoPilot where the harness has no shell of its own
-  const bangByMoPilot = useCap(threadId, 'shell', hint).state === 'sage';
+  const { chatCaps, capsLoaded, goalOffWhy, capsToSend } = useComposerCaps(threadId, hint);
   const [text, setRawText] = useState(draft?.text ?? '');
   const [goalMode, setGoalMode] = useState(draft?.goal ?? false);
   const [attachments, setRawAttachments] = useState<Attachment[]>(draft?.attachments ?? []);
@@ -109,7 +121,6 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     historyStep.current++;
     setRawAttachments(v);
   }, []);
-  const [dragOver, setDragOver] = useState(false);
   const { planMode, setPlanMode, planOffWhy } = useComposerPlan(threadId, session.plan, { harness, basic });
   const taRef = useRef<ComposerInputElement>(null);
   const currentDraftKey = useRef(draftKey);
@@ -117,7 +128,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const currentDraftOptions = useRef({ attachments, goalMode, planMode });
   currentDraftOptions.current = { attachments, goalMode, planMode };
   const boxRef = useRef<HTMLDivElement>(null);
-  const { addFiles, pickFiles, addSketch, onPaste, setIncoming, admit, attachmentOff } = useComposerAttachments({
+  const { addFiles, pickFiles, addSketch, onPaste, setIncoming, admit, attachmentOff, canAttachText } = useComposerAttachments({
     draftKey,
     currentDraftKey,
     taRef,
@@ -125,9 +136,10 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     attachments,
     threadId,
   });
+  const secrets = useComposerSecrets(draftKey, threadId);
   const speech = useComposerSpeech(threadId, draftKey, boxRef, taRef, setText);
   const { preparingReferences, prepareReferences } = useComposerReferences(
-    { threadId, text, attachments, goalMode, planMode, kind: hint?.kind ?? null, cloudCap },
+    { threadId, text, attachments, goalMode, planMode, kind: hint?.kind ?? null, cloudCap, capsLoaded },
     taRef,
   );
   const { voiceHere, voiceOn, dictationControl, ownerKey } = speech;
@@ -138,12 +150,8 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   const history = useComposerHistory(threadId, setRawText, setRawAttachments, admit, historyStep);
   const chatCwd = useChatFolderHere(threadId);
   const nativeCmds = useClaudeCommands(threadId, chatCwd);
-  // typing and the / menu both read this provider (Claude's catalog or Codex's table)
   const provider = useCommandProvider(threadId, chatCwd);
-  // commands the harness can't do at all stay out of the menu; the footer says so
-  const { caps: chatCaps, loaded: capsLoaded } = useChatCaps(threadId, hint);
   const hiddenCommands = nativeCmds ? composeCommands(nativeCmds, chatCaps as never).hidden.length > 0 : false;
-  // finished tasks stay in the list (the Background tasks tab shows them): only running ones count
   const liveTasks = session.tasks.filter((t) => !t.ambient && isRunningTask(t));
   const { confirmStopAll, setConfirmStopAll, stopTurn, onStopKey } = useComposerStop(threadId, running, liveTasks.length, taRef);
 
@@ -164,19 +172,20 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     : undefined;
   const suggestedFollowUp = useNextStep(threadId);
   const nextStep = busyNote || attachments.length ? null : suggestedFollowUp;
+  const takeNextStep = (step: string) => (setText(step), taRef.current?.setCaretAfter(step, step.length));
   const sendKeys = composerSendShortcuts(prefs.sendWith);
   const steers = useComposerSteers(threadId, capsLoaded ? chatCaps.steer : null, basic);
   const queuesFollowUps = !steers || prefs.followUp === 'queue';
-  const sendHint = composerSendHint(prefs.sendWith, prefs.followUp, steers);
-  // a temporary chat can't have a goal: the Goal entries are greyed with the reason (D-49)
-  const goalSessionOff = useStore((s) => goalOff(threadId, s));
-  const goalOffWhy = composerGoalReason(chatCaps.goal, goalSessionOff);
+  const sendHint = queuedSendable(threadId, session.queue, attachments.length > 0)
+    ? composerQueuedHint(prefs.sendWith)
+    : composerSendHint(prefs.sendWith, prefs.followUp, steers);
+  const lastSendAt = useRef(0);
   const sendBlock = useSendBlock(threadId, harness ?? basic);
   const canSend =
     !lockedOut &&
     !preparingReferences &&
     !starting &&
-    (goalMode ? text.trim().length > 0 : text.trim().length > 0 || attachments.length > 0);
+    (goalMode ? text.trim().length > 0 : text.trim().length > 0 || attachments.length > 0 || secrets.count > 0);
   // the round button morphs between send, stop and voice as the Codex composer's does (composer.css)
   const voiceChat = !momo && chatCaps.voiceChat?.state === 'native'; // else the empty composer keeps a disabled Send
   const { morph, onAnimationEnd: morphEnd } = useSendMorph(running && !canSend ? 'stop' : canSend || !voiceChat ? 'send' : 'voice');
@@ -187,28 +196,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     requestAnimationFrame(() => taRef.current?.focus());
   };
 
-  /**
-   * Input that didn't go out (main refused the send, or the command failed) goes back where it was typed, in this
-   * box or in its chat's saved draft, unless something new was typed there meanwhile. `goal` says whether it was a
-   * goal; left out, the box keeps its goal mode.
-   */
-  const giveBack = (value: string, atts: Attachment[], goal?: boolean) => {
-    const saved = getState().drafts[draftKey];
-    if (!saved) return;
-    const active = currentDraftKey.current === draftKey && !!taRef.current;
-    if (active) {
-      if (taRef.current!.value || currentDraftOptions.current.attachments.length) return;
-      setText(value);
-      setAttachments(atts);
-      if (goal !== undefined) setGoalMode(goal);
-    } else if (saved.text || saved.attachments.length) return;
-    setDraft(draftKey, {
-      ...saved,
-      text: value,
-      attachments: atts,
-      goal: goal ?? (active ? currentDraftOptions.current.goalMode : saved.goal),
-    });
-  };
+  const giveBack = makeGiveBack({ draftKey, currentDraftKey, taRef, currentDraftOptions, setText, setAttachments, setGoalMode });
 
   // A completed local command that takes text uses or drops its attachments, one that takes none leaves them with the
   // text; a failed or refused one (it resolves false: a send main didn't take, which already said why) retains its draft.
@@ -235,7 +223,11 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
 
   // /plan typed is the composer's own mode switch, the / menu's Plan mode entry; a MoMo chat runs MoMo's commands alone
   const commandNamed = (typed: string[], names = momoNames(momo, typed)): SlashCommand | undefined =>
-    names.includes('plan') ? { name: 'plan', run: () => setPlanMode(!planMode) } : SLASH_COMMANDS.find((c) => names.includes(c.name));
+    names.includes('plan')
+      ? { name: 'plan', takesText: true, run: ({ args }) => (args.trim() ? planSend(args.trim()) : setPlanMode(!planMode)) }
+      : SLASH_COMMANDS.find((c) => names.includes(c.name));
+  // "/plan <text>": Plan mode on, and the text goes now as a plan turn (a refused Plan mode keeps the typed line)
+  const planSend = (rest: string) => sendAsPlan(setPlanMode, submit, rest);
 
   const { runPopupCommand, pick, insertSkill } = useSlashPick({
     draftKey,
@@ -249,15 +241,18 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     currentOptions: currentDraftOptions,
   });
 
-  const submit = async (o?: { raw?: boolean; steer?: boolean }) => {
-    const value = text;
+  const submit = async (o?: SubmitOptions) => {
+    const value = o?.text ?? text;
     if (!canSend || sendBlock) return sayBlocked(sendBlock, text, attachments.length);
     if (goalMode && goalOffWhy) return toast(goalOffWhy, 'error');
     if (goalMode && blocked(threadId, 'goal')) return;
+    const asked = capsToSend(value, goalMode, taRef.current);
+    const caps = asked instanceof Promise ? await asked : asked;
+    if (!caps) return;
     setSlashNote(null);
     const raw = o?.raw === true || (momo && momoTypedAsText(value));
     if (basic && !raw && !goalMode) {
-      const r = acpTyped(value, basic, acpCommands);
+      const r = acpTyped(value, basic, acpCommands, momo ? undefined : caps.plan);
       if (r.kind === 'blocked') return toast(`/${r.name} isn't sent. Close the chat instead.`);
       // the harness pushed a command list and this isn't on it
       if (r.kind === 'unknown') return setSlashNote({ note: r.note.replace(/\s*·[^·]*$/, ''), text: value });
@@ -271,7 +266,6 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
         return;
       }
     }
-    // slash command?
     const sm = basic || goalMode ? null : /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(value.trim());
     // Native commands pass through; goals, init and compaction keep their shared action handling.
     const typed = provider && sm ? resolveTyped(value, composeCommands(provider)) : null;
@@ -298,7 +292,8 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
         return;
       }
     }
-    const bang = bangByMoPilot && !basic && !momo && !raw && !goalMode ? parseBang(value) : null;
+    // !cmd runs on this Mac through MoPilot where the harness has no shell of its own
+    const bang = caps.shell.state === 'sage' && !basic && !momo && !raw && !goalMode ? parseBang(value) : null;
     if (bang) {
       recordPrompt(threadId, value);
       setText('');
@@ -307,13 +302,16 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
       setPopup(null);
       // the command line goes back when its output didn't go out
       if ((await runBang(threadId, bang.cmd)) === false) giveBack(value, attachments);
+      else o?.onSent?.();
       return;
     }
-    const prepared = await prepareReferences();
+    const prepared = await prepareReferences(o?.text === undefined ? undefined : { text: o.text });
     if (!prepared?.isCurrent()) return void (prepared && sayChanged(taRef.current, value, prepared.isLatest()));
     const { refs, cloudEnv } = prepared;
     // Two Enter events can prepare references before React paints the disabled composer.
     if (submissionRef.current?.draftKey === draftKey) return;
+    const sealed = await secrets.seal(!goalMode && !cloudEnv, !!attachmentOff);
+    if (!sealed || !prepared.isCurrent()) return sealed?.restore();
     recordPrompt(threadId, value, attachments);
     // a browser page-annotation chip goes out as its image plus its text, which every harness takes
     const atts = expandPageAnnotations([...attachments.filter((a) => a.kind !== 'session'), ...refs]);
@@ -321,7 +319,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     // a goal this chat can't send as written (a text-only goal with files): say why, and keep everything as typed
     if (goalMode)
       try {
-        goal = composerGoalMessage(chatCaps.goal, value, atts);
+        goal = composerGoalMessage(caps.goal, value, atts);
       } catch (e) {
         return toast(errorText(e), 'error');
       }
@@ -334,19 +332,19 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
       setSubmission(attempt);
     }
     let audioTransfer: string | null | undefined;
+    const giveUp = () => {
+      sealed.restore();
+      submissionRef.current = null;
+      setSubmission(null);
+    };
     try {
       if (atts.some((a) => a.kind === 'audio'))
         audioTransfer = await prepareAudioSubmission(draftKey, value, atts, threadId, hint, prepared.isCurrent);
     } catch (e) {
-      submissionRef.current = null;
-      setSubmission(null);
+      giveUp();
       return toastFailure("Couldn't retain audio message")(e);
     }
-    if (audioTransfer === null) {
-      submissionRef.current = null;
-      setSubmission(null);
-      return;
-    }
+    if (audioTransfer === null) return giveUp();
     setText('');
     setAttachments([]);
     setGoalMode(false);
@@ -360,6 +358,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
           false
         )
           giveBack(value, sentAttachments, true);
+        else o?.onSent?.();
         return;
       }
       if (!threadId && cloudEnv) {
@@ -371,18 +370,21 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
         }
         // cannot reject: loadCloudTasks records a list it couldn't read and keeps the last one
         void loadCloudTasks();
-        return navigate({ name: 'cloud', id: r.id });
+        navigate({ name: 'cloud', id: r.id });
+        return o?.onSent?.();
       }
       if (
-        (await sendMessage(threadId, value, atts, {
-          plan: planMode,
-          human: true,
+        (await sendMessage(threadId, sealed.text(value), atts, {
+          plan: planMode || o?.plan === true,
+          ...TYPED,
           ...(o?.steer !== undefined ? { steer: o.steer } : {}),
           ...(audioTransfer ? { audioTransfer } : {}),
         })) === false
       )
-        giveBack(value, sentAttachments, false);
+        sealed.restore(), giveBack(value, sentAttachments, false);
+      else o?.onSent?.();
     } catch (e) {
+      sealed.restore();
       toastFailure("Couldn't send")(e);
       giveBack(value, sentAttachments, !!goal);
     } finally {
@@ -394,18 +396,27 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     }
   };
 
-  // the send button and Enter: whatever submit didn't handle itself is a toast, not a click that did nothing
-  const send = (o?: { raw?: boolean; steer?: boolean }) => {
+  const send = (o?: SubmitOptions) => {
+    if (text || attachments.length || secrets.count) lastSendAt.current = Date.now();
     submit(o).catch(toastFailure("Couldn't send"));
   };
 
-  // "/usage" typed in full is the harness's own command: Enter sends it rather than picking from the menu (D-20)
-  const exactNative = () => {
-    if (!nativeCmds || popup?.kind !== 'slash' || popup.skillsOnly || !/^\/[\w-]+$/.test(text.trim())) return false;
-    const typed = resolveTyped(text, composeCommands(nativeCmds));
-    if (typed.kind === 'rpc') return typed.command.semantic === 'compact';
-    return typed.kind === 'passthrough' && !!typed.command && typed.command.name !== 'goal' && typed.command.name !== 'init';
-  };
+  useSendAndGo(boxRef, threadId, send);
+  const stash = useComposerStash({
+    threadId,
+    text,
+    attachments,
+    goalMode,
+    goalOffWhy,
+    draftKey,
+    anchor: boxRef,
+    input: taRef,
+    setText,
+    setAttachments,
+    setGoalMode,
+  });
+
+  const exactNative = () => isExactNative(nativeCmds, popup, text);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     // keys while an input method is composing (Japanese, Chinese…) are the IME's: Enter confirms a candidate
@@ -433,15 +444,13 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
         }
       }
     }
-    if (acceptsNextStep(e, text, nextStep)) {
-      e.preventDefault();
-      setText(nextStep);
-      return taRef.current?.setCaretAfter(nextStep, nextStep.length);
-    }
+    if (acceptsNextStep(e, text, nextStep)) return e.preventDefault(), takeNextStep(nextStep);
     if (onStopKey(e)) return;
     const intent = composerSendIntent(e, prefs.sendWith, prefs.followUp);
     if (intent) {
       e.preventDefault();
+      // nothing typed and messages waiting: the send key sends the first of them now
+      if (!text && !attachments.length && !busy && pressSendQueued(threadId, session.queue, e, lastSendAt.current)) return;
       send(running && !goalMode ? { steer: intent === 'steer' } : undefined);
       return;
     }
@@ -449,32 +458,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
     history.onKey(e, !text && !attachments.length);
   };
 
-  // "Try now" from the Skills page attaches the skill to the new-chat composer.
-  useEffect(() => {
-    if (threadId) return;
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      if (attachmentOff) return toast(attachmentOff);
-      const no = codexAttachBlocked(harness);
-      if (no) return toast(no);
-      insertSkill({ name: d.name, path: d.path, displayName: d.displayName });
-    };
-    // "Try now" on a plugin page attaches the plugin mention.
-    const m = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      if (attachmentOff) return toast(attachmentOff);
-      const no = codexAttachBlocked(harness);
-      if (no) return toast(no);
-      setIncoming((a) => (a.some((x) => x.path === d.path) ? a : [...a, { kind: 'file', name: d.name, path: d.path }]));
-      taRef.current?.focus();
-    };
-    window.addEventListener('insert-skill', h);
-    window.addEventListener('insert-mention', m);
-    return () => {
-      window.removeEventListener('insert-skill', h);
-      window.removeEventListener('insert-mention', m);
-    };
-  }, [threadId, harness, setIncoming, attachmentOff, insertSkill]);
+  useTryNowInserts({ threadId, harness, attachmentOff, setIncoming, insertSkill, input: taRef });
   const slashItems = useSlashItems(threadId, planMode, setPlanMode, selectGoal, {
     goalOffWhy,
     planOffWhy,
@@ -484,7 +468,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   });
   // a basic harness's / menu: Sage's UI commands, then the commands the harness listed
   const basicSlashItems: SlashItem[] = basic
-    ? acpRegistry(basic, acpCommands).menu.map((c) => {
+    ? acpRegistry(basic, acpCommands, momo ? undefined : chatCaps.plan).menu.map((c) => {
         const cmd = c.dispatch === 'passthrough' ? null : commandNamed([c.name]);
         const run = c.name === 'goal' ? selectGoal : cmd && (() => cmd.run({ threadId, args: '' }));
         return {
@@ -516,40 +500,32 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
   };
   // a browser tab from the @ menu: a chip each harness adapter serializes on send (shared/tabMentions.mjs)
   const applyTabMention = (start: number, tab: BrowserTabOption) => {
-    taRef.current!.replaceRange(start, taRef.current!.selectionStart, tabToken(tab) + ' ');
+    taRef.current!.replaceRange(start, taRef.current!.selectionStart, tabRowText(tab, threadId));
     setPopup(null);
   };
+
+  const { dragOver, drop } = useComposerDrop({ threadId, busy, input: taRef, addFiles });
 
   return (
     <div className={`composer-wrap v-${variant}`} data-composer-chat={threadId ?? ''} data-composer-main={main}>
       {starting && <StartingChat {...starting} />}
       {variant === 'home' && <ContextBar />}
-      <ComposerStrips threadId={threadId} agent={harness ?? basic} />
+      <ComposerStrips threadId={threadId} agent={harness ?? basic} draft={momo ? null : { has: canSend, send }} />
       {threadId && <StatusStrip threadId={threadId} approval={false} confirm={confirmStopAll} setConfirm={setConfirmStopAll} />}
       {variant === 'thread' && !momo && <FullAccessBanner threadId={threadId} harness={harness} basic={basic} />}
       {threadId && <QueuedList threadId={threadId} onEdit={(q) => giveBackToComposer(threadId, q.text, q.attachments, true)} />}
       <div
         ref={boxRef}
         className={`composer ${dragOver ? 'drag-over' : ''}`}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragOver(false);
-          const paths = [...e.dataTransfer.files].map((f) => native.fs.pathForFile(f)).filter(Boolean);
-          // cannot reject: a preview that can't be read is left out, not the file
-          void addFiles(paths);
-        }}
+        {...drop}
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button, a, .attachment, textarea, input, [contenteditable], .selection-pop')) return;
           e.preventDefault();
           taRef.current?.focus();
         }}
       >
-        <ComposerAttachments attachments={attachments} onChange={setAttachments} onFocus={() => taRef.current?.focus()} />
+        <ComposerAttachments {...{ threadId, attachments }} onChange={setAttachments} onFocus={() => taRef.current?.focus()} />
+        <SecretChips draftKey={draftKey} box={taRef} />
         <NextMessageChip threadId={threadId} />
         {!threadId && <RoutingChip />}
         {slashNote && slashNote.text === text && (
@@ -566,9 +542,10 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
           </div>
         )}
         {voiceHere && <VoiceBar />}
+        <NextStepHint step={text || voiceOn ? null : nextStep} onTake={takeNextStep} />
         <ComposerInput
           ref={taRef}
-          onSessionOpen={(id) => navigate({ name: 'thread', id })}
+          onSessionOpen={(id) => navigate(chatRoute(id))}
           onSessionSend={peerCompose}
           value={text}
           commandPresentation={commandPresentation}
@@ -584,7 +561,8 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
             updatePopup(value, caret);
           }}
           onKeyDown={onKeyDown}
-          onPaste={onPaste}
+          onPaste={(e) => onPaste(e, !momo)}
+          canAttach={canAttachText}
           onSelect={updatePopup}
         />
         <div className="composer-footer">
@@ -606,8 +584,10 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
               onAttach={(att) => setIncoming((a) => [...a.filter((x) => x.kind !== att.kind), att])}
               threadId={threadId}
               momo={momo}
+              onSecret={attachmentOff || momo ? undefined : () => openAddSecret(draftKey)}
               onAudioMessage={chatCaps.audioInput?.state === 'native' ? () => void dictationControl.current?.audio() : undefined}
             />
+            <ComposerStash open={stash.open} setOpen={stash.setOpen} composer={boxRef.current} restore={stash.restore} />
             <ComposerModeChips
               {...{ threadId, basic, harness, goalMode, planMode }}
               onClearGoal={() => {
@@ -624,8 +604,7 @@ export function Composer({ threadId, variant, inPane = false }: { threadId: stri
               key={ownerKey}
               threadId={threadId}
               hint={hint}
-              control={dictationControl}
-              onText={speech.insertText}
+              {...speech.dictation}
               onAudio={(a) => setIncoming((x) => [...x, a])}
             />
             <ComposerVoice

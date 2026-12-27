@@ -1,6 +1,8 @@
 // The E2E Chrome fixture's pure parts (tests/e2e/fixtures/chromeProfile.ts): the DevTools port Chrome writes, and the scratch profile the app is pointed at.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import { CHROME_BIN, chromeBin, devToolsPort, scratchChromeProfile } from './e2e/fixtures/chromeProfile.ts';
 
@@ -23,7 +25,10 @@ test('a scratch profile points the app at its folder only, and is made and remov
     MOPILOT_CHROME_NATIVE_HOST: '1',
     MOPILOT_CHROME_RELAY_USER_DATA_DIR: a.dir,
     MOPILOT_CHROME_RELAY_EXECUTABLE: CHROME_BIN,
+    MOPILOT_CHROME_PORT: a.env.MOPILOT_CHROME_PORT,
   });
+  // side by side with another journey's MoPilot: none tries the port every MoPilot tries first
+  assert.match(a.env.MOPILOT_CHROME_PORT, /^2\d{4}$/);
   assert.equal(fs.existsSync(a.dir), false);
   a.create();
   fs.writeFileSync(`${a.dir}/x`, '');
@@ -57,6 +62,30 @@ test('scratch cleanup preserves other profiles, is idempotent and keeps filesyst
   a.remove();
   assert.equal(fs.existsSync(a.dir), false);
   assert.equal(fs.readFileSync(`${b.dir}/keep`, 'utf8'), 'another profile');
+});
+
+test('a Chrome still running on the folder is ended, and a lock that names any other process ends nothing', async (t) => {
+  const a = scratchChromeProfile();
+  a.create();
+  t.after(() => a.remove());
+  const start = (...args: string[]) => {
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)', '--', ...args], { stdio: 'ignore' });
+    t.after(() => child.kill('SIGKILL'));
+    return child;
+  };
+  const lock = `${a.dir}/SingletonLock`;
+  const other = start('--user-data-dir=/another/folder');
+  await a.quit();
+  fs.symlinkSync(`my-host-${other.pid}`, lock);
+  await a.quit();
+  assert.deepEqual([other.exitCode, other.signalCode], [null, null]);
+  fs.unlinkSync(lock);
+  const own = start(`--user-data-dir=${a.dir}`);
+  const ended = once(own, 'exit');
+  fs.symlinkSync(`my-host-${own.pid}`, lock);
+  await a.quit();
+  assert.deepEqual(await ended, [null, 'SIGTERM']);
+  await a.quit();
 });
 
 test('Chrome’s default path is the platform’s own, and CHROME_BIN wins', () => {

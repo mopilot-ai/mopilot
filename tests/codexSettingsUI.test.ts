@@ -98,7 +98,7 @@ test('ImportSection detects setup, imports a source and records it, or shows why
   try {
     assert.ok(v.row('Checking for imports'), 'a spinner row while detecting');
     assert.equal(v.row('Content to sync').querySelector('.row-desc').textContent, 'Available after your first import');
-    assert.equal(v.row('Content to sync').querySelector('button').disabled, true);
+    assert.equal(v.row('Content to sync').querySelector('button'), null, 'no button that could never be pressed');
     await act(async () => release());
     assert.deepEqual(fixture.params[0], ['externalAgentConfig/detect', { includeHome: true, cwds: ['/proj'] }]);
     assert.deepEqual(
@@ -181,7 +181,7 @@ test('ImportSection detects setup, imports a source and records it, or shows why
   try {
     await empty.flush();
     assert.ok(empty.row('Nothing to import'));
-    assert.equal(empty.row('Content to sync').querySelector('button').textContent, 'Customize');
+    assert.equal(empty.row('Content to sync').querySelector('button'), null);
   } finally {
     await empty.dispose();
   }
@@ -316,6 +316,8 @@ test('Hooks lists hooks by plugin and config, expands a group, and refreshes', a
       (v.host.querySelector('button[title="Refresh"]') as any).dispatchEvent(new window.MouseEvent('click', { bubbles: true })),
     );
     await v.flush();
+    // a Refresh answers, since the list usually comes back unchanged
+    assert.deepEqual(fixture.toasts.at(-1), ['Hooks are up to date.']);
     assert.equal(v.host.querySelector('section + section')?.getAttribute('data-title'), 'From Plugins');
     await v.clickLink('Learn more');
     assert.deepEqual(fixture.opened, ['https://developers.openai.com/codex/hooks']);

@@ -6,18 +6,12 @@
 const { keptOf, switchedConfig } = require('./keepSelection.cjs');
 const { turnFromServer } = require('../../shared/codexTurns.mjs');
 const { readChatTurns } = require('../harness/items/acpTranslator.cjs');
-const {
-  composeHandoff,
-  estimateTokens,
-  goalAgain,
-  heldText,
-  sliceSegments,
-  switchDivider,
-  workspaceText,
-} = require('../../shared/handoff.mjs');
+const { HandoffTooLarge, estimateTokens, goalAgain, sliceSegments, switchDivider, workspaceText } = require('../../shared/handoff.mjs');
+const { composeFor, basicRecord, tooLargeSaid } = require('./switchHandoff.cjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const acpQuirks = require('../harness/quirks/index.cjs');
 const { switchAdapter: inPlace, switchLabel } = require('./switchAdapters.cjs');
+const { leftBehind, owed } = require('./chatMove.cjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { toRendererSegment } = require('../platform/chats.cjs');
 const { noteIgnored, messageOf } = require('../ignored.cjs');
@@ -69,6 +63,9 @@ class SwitchRunner {
    * @param [o.isolated] (chatId) => boolean: the chat is kept apart from the coding side (MoMo's)
    * @param [o.flag] (key) => boolean: whether a feature flag is on (off for every flag when absent)
    * @param [o.continues] - { pending(chatId), done(chatId) }: the handoffs of chats that came back to this Mac from another Host
+   * @param [o.windowOf] (chatId, harness, model, prevSegment) => number | null (or a promise of it): the target model's real context window, tokens, when known
+   * @param [o.historyFile] (handoffHistory.cjs) the file keeper, `pathOf` and `write` by chat id: the chat's history in a file of its private folder, for an agent without MoPilot's tools
+   * @param [o.hasTools] (harness) => boolean (or a promise of it): MoPilot's tools reach that harness now, as its caps say (a Host's agents do not: they get the file)
    * @param [o.workspaceOf] (chatId) => string | null: the folder an isolated chat always runs in (MoMo's workspace), whatever
    *   its old session says; null for any other chat
    */
@@ -96,6 +93,9 @@ class SwitchRunner {
     this.workspaceOf = o.workspaceOf ?? (() => null);
     this.continues = o.continues ?? null;
     this.flag = o.flag ?? (() => false);
+    this.windowOf = o.windowOf ?? (() => null);
+    this.historyFile = o.historyFile ?? null;
+    this.hasTools = o.hasTools ?? ((/** @type {string} */ harness) => !parseKind(harness)?.basic || !!this.acpHost?.tools);
   }
 
   /** The continue waiting for the chat's next message (it came back to this Mac from another Host), shaped as the pending switch the controller settles first. */
@@ -248,24 +248,16 @@ class SwitchRunner {
   }
 
   /**
-   * The <sage-handoff> block for the target. `turns` are the chat's turns before the switch;
-   * `since` is the first one the target hasn't seen.
+   * The <sage-handoff> block for the target. `turns` are the chat's turns before the switch; `since` is the first one the
+   * target hasn't seen. Its caller sends the text alone, so it names the earlier pictures' files and attaches none.
    */
-  async handoff({ chatId, mode, since, from, ref, target, cwd, turns, fromModel, holds = true }) {
-    const note = mode === 'summary' ? await this.summarize(chatId, from, ref, cwd) : null;
-    return composeHandoff({
-      from,
-      fromLabel: this.label(from),
-      fromModel,
-      mode,
-      turns: turns.slice(since),
-      since,
-      targetModel: target.model,
-      note,
-      workspace: await this.workspace(cwd),
-      // the tabs and locks are the chat's, not the segment's: the new harness is told which it holds (a new chat holds none)
-      held: holds ? heldText(this.held(chatId), target.harness) : '',
-    });
+  async handoff(input) {
+    return (await this.handoffWith({ ...input, pictures: false })).text;
+  }
+
+  /** handoff(), with its receipt and the earlier pictures to send again (switchHandoff.cjs); throws HandoffTooLarge when nothing useful fits. */
+  handoffWith(input) {
+    return composeFor(this, input);
   }
 
   /**
@@ -296,25 +288,9 @@ class SwitchRunner {
     });
   }
 
-  /** A basic-harness chat's handoff record: its conversation from its transcript (its first `keep` turns, when given), in the folder its session ran in. */
-  async basicRecord(ref, keep) {
-    const key = ref.key ?? `${ref.kind}:${ref.id}`;
-    // a turn still running there is handed over as far as it got, not as cut off
-    const { turns, cwd } = this.acpHost
-      ? await readChatTurns(this.acpHost, key, key, { cwd: this.home, find: true, live: true })
-      : { turns: [], cwd: this.home };
-    return composeHandoff({
-      from: ref.kind,
-      fromLabel: this.acpQuirks.describe(parseKind(ref.kind)?.basic)?.label ?? ref.kind,
-      fromModel: null,
-      mode: 'auto',
-      turns: keep === undefined ? turns : turns.slice(0, Math.max(0, keep)),
-      since: 0,
-      targetModel: '',
-      note: null,
-      // the tabs and locks stay with the chat they were taken for: the new chat holds none
-      workspace: await this.workspace(cwd),
-    });
+  /** A basic-harness chat's handoff record (switchHandoff.cjs basicRecord). */
+  basicRecord(ref, keep) {
+    return basicRecord(this, ref, keep);
   }
 
   /* -- switching ------------------------------------------------------ */
@@ -370,25 +346,30 @@ class SwitchRunner {
     const n = turns.length;
     const cur = segs[segs.length - 1];
     cur.count = n - cur.start;
-    const carry = carried(this, chatId, cur, ps.harness, ps.access, !!ps.auto);
+    const carry = carried(this, chatId, cur, ps.harness, ps.access, ps.auto);
     // a switch that would widen access waits for the user's tap (chat.switchKeepsAccess)
     const refused = carry.refuse();
-    if (refused) return this.toast('error', refused, origin), { ready: false, error: unsettled(refused) };
+    if (refused) return this.toast('error', refused, origin), { ready: false, held: true, error: unsettled(refused) };
 
     // returning to a harness this chat used before: resume that session and hand over only what it missed
-    const prev = [...segs].reverse().find((x) => x.kind === ps.harness);
-    let mode = ps.mode;
+    const held = [...segs].reverse().filter((x) => x.kind === ps.harness);
+    const prev = held.find((x) => !leftBehind(this.chats.record(chatId), x));
+    // a session a move made and nothing was sent in can't write a note, and has nothing to catch up from
+    let mode = ps.mode === 'summary' && owed(this.chats.record(chatId), cur) ? 'auto' : ps.mode;
     let since = 0;
     let nativeId;
     let fresh = false;
     let prepared;
     const claim = (key) => (claimed.push(key), this.claim(key, chatId));
+    const unsent = !!prev && owed(this.chats.record(chatId), prev);
+    // an agent that only takes an id on trust has nothing on disk for it: it starts anew
+    const back = unsent && !own.resume ? undefined : prev;
     try {
-      if (prev) {
-        prepared = own.resume ? await own.resume(this, prev, cwd, claim, chatId, ps.config) : { nativeId: prev.nativeId, fresh: false };
+      if (back) {
+        prepared = own.resume ? await own.resume(this, back, cwd, claim, chatId, ps.config) : { nativeId: back.nativeId, fresh: false };
         ({ nativeId, fresh } = prepared);
-        if (!fresh && !prepared.needsContext) {
-          since = prev.start + (prev.count ?? 0);
+        if (!fresh && !prepared.needsContext && !unsent) {
+          since = back.start + (back.count ?? 0);
           if (ps.mode === 'auto') mode = 'delta';
         }
       } else {
@@ -405,21 +386,30 @@ class SwitchRunner {
 
     check();
     const over = await carry.into(prepared, origin);
-    if (over) return { ready: false, error: unsettled(over) };
+    if (over) return { ready: false, error: unsettled(over), held: carry.held() };
     if (mode === 'summary') this.toast('info', `${this.label(from)} is writing a handoff note…`, origin);
-    const input = { chatId, since, from, ref, target: ps, cwd, turns, fromModel: cur.model };
-    let text;
+    const input = { chatId, since, from, ref, target: ps, cwd, turns, fromModel: cur.model, prev: back, prepared };
+    let record;
     try {
-      text = await this.handoff({ ...input, mode });
+      record = await this.handoffWith({ ...input, mode });
     } catch (e) {
       check();
+      // a conversation that cannot fit the target's window is said, with the choices the sheet has: never cut to nothing
+      if (e instanceof HandoffTooLarge) {
+        const why = tooLargeSaid(this.label(ps.harness));
+        this.toast('error', why, origin);
+        return { ready: false, error: unsettled(why) };
+      }
       this.toast('error', `Handoff note failed (${e?.message ?? e}); continuing with the workspace only`, origin);
       mode = 'workspace';
-      text = await this.handoff({ ...input, mode });
+      record = await this.handoffWith({ ...input, mode });
     }
     check();
+    const text = record.text;
+    const { receipt } = record;
     const tokens = estimateTokens(text);
-    const caught = prev ? n - since : undefined;
+    const caught = back ? n - since : undefined;
+    const [carriedConfig, lowers] = [carry.config(), carry.loweredRecord()]; // before the segment: it saves a lowered Full access
     segs.push({
       kind: ps.harness,
       nativeId,
@@ -428,12 +418,12 @@ class SwitchRunner {
       model: ps.model,
       start: n,
       count: null,
-      handoff: { mode, tokens, text, ...(caught != null ? { caught } : {}) },
+      handoff: { mode, tokens, text, receipt, ...(caught != null ? { caught } : {}), ...lowers },
     });
     // Preserve edits made during the handoff; the old segment keeps its effort and tier for a switch back.
     const now = this.chats.record(chatId);
     cur.kept = keptOf(now.meta?.config);
-    const config = { ...switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort), ...carry.config() };
+    const config = { ...switchedConfig(now.meta?.config, ps.model, prev?.kept, ps.effort), ...carriedConfig };
     // An adapter prepares its account choice before the commit and undoes it if the write fails: a retry still has the previous segment.
     let automatic;
     if (ps.automaticAccount === true) {
@@ -463,10 +453,14 @@ class SwitchRunner {
     if (!saved) return rollback('The chat could not save its new session');
     started.length = 0; // committed: the chat names these sessions now, whatever a later step throws
     this.invalidate();
-    // the chat goes on the account picked with the switch, or its own pin there, before its first turn starts
+    // the chat goes on the account picked with the switch, or its own pin there (a session a move left hands its pin on),
+    // before its first turn starts
     try {
       if (automatic) automatic.after?.(chatId);
-      else await this.putAccount?.({ chatId, harness: ps.harness, nativeId, account: typeof ps.account === 'string' ? ps.account : null });
+      else {
+        const account = typeof ps.account === 'string' ? ps.account : null;
+        await this.putAccount?.({ chatId, harness: ps.harness, nativeId, account, ...(!back && held[0] && { from: held[0].nativeId }) });
+      }
     } catch (e) {
       this.toast(
         'error',
@@ -494,11 +488,11 @@ class SwitchRunner {
       start: n,
     });
     // an automatic switch names why and the target's billing, a return to a harness used before says so
-    const label = switchDivider(this.label(from), this.label(ps.harness), ps.modelLabel, ps.billing, !!prev, ps.cause);
-    const note = { kind: 'switch', text: label, handoff: text };
+    const label = switchDivider(this.label(from), this.label(ps.harness), ps.modelLabel, ps.billing, !!back, ps.cause);
+    const note = { kind: 'switch', ...carry.said(label), handoff: text, receipt, ...lowers };
     // a goal the user chose to continue is set again on the new segment once the message's turn is over
     const after = ps.goal && inPlace(ps.harness)?.summarize ? [goalAgain(ps.harness, ps.goal)] : undefined;
-    return { ready: true, prefix: text, note, ...(after ? { after } : {}) };
+    return { ready: true, prefix: text, note, ...(record.images.length ? { images: record.images } : {}), ...(after ? { after } : {}) };
   }
 }
 

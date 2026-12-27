@@ -137,3 +137,17 @@ test('a turn the app-server ends at its usage limit has the login it started on 
   await a.refreshUsage(['b']);
   assert.deepEqual(reads, ['b', 'b']);
 });
+
+test('a read that works clears the failure an earlier one left on the account', async (t) => {
+  const { a, at } = manager(t, [account('a')]);
+  const read = a.readUsage;
+  a.readUsage = async () => {
+    throw new Error('offline');
+  };
+  await a.refreshUsage(['a'], 'now');
+  assert.equal(a.get('a').error, 'offline');
+  at(Date.now() + 60 * MIN);
+  a.readUsage = read;
+  await a.refreshUsage(['a'], 'now');
+  assert.equal(a.get('a').error, null);
+});

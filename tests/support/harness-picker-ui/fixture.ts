@@ -70,8 +70,8 @@ mock.module('../../../src/store/session/useSession.ts', {
 mock.module('../../../src/store/session/useCaps.ts', {
   namedExports: { useChatCaps: (id: any, hint: any) => (events.push(['caps', id, hint]), { provider: fx.provider }) },
 });
-// useFlag: src/session/switchAccess.ts (#6336 A1) reads chat.switchKeepsAccess through it; off by default, matching
-// the flag's own shipped default, but a case may turn it on via fx.switchAccessOn to exercise that path for real.
+// useFlag: src/session/switchAccess.ts (#6336 A1) reads chat.switchKeepsAccess through it; the flag ships on, but most cases here are
+// about the picker itself, so it reads off until a case turns it on via fx.switchAccessOn to exercise that path for real.
 mock.module('../../../src/lib/flags.ts', {
   namedExports: {
     useEnabledHarnesses: () => fx.enabled,

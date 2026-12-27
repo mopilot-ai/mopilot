@@ -194,7 +194,8 @@ shared presence store exists.
 | `HOST_AUTH_ADDRESS_PER_SECOND`, `HOST_AUTH_ADDRESS_BURST` | `10`, `100` | The same across every Host id of one remote address, so a caller that makes up a new Host id for each try is held too (wider, as an office behind one NAT holds many Hosts) |
 | `AUTH_CLOCK_TOLERANCE_SECONDS` | `5` | How far the relay's clock may differ from the account server's before a fresh access token reads as expired or not yet valid (0 to 59; revocation tokens always get 5). Keep both on NTP; raise this only to bridge a known offset |
 | `PAIR_JOIN_SECONDS` | `180` | How long a registered pair waits for its phone (the QR lives two minutes) |
-| `PING_SECONDS`, `SWEEP_SECONDS` | `30`, `300` | Socket ping interval (three missed pings = gone), mailbox expiry sweep |
+| `PING_SECONDS`, `SWEEP_SECONDS` | `10`, `300` | Socket ping interval: a Mac or a Host is pinged every round, a phone and an app's own lane to a Host every third (three missed pings = gone, so 30 to 40 s for a Mac or a Host and 90 to 120 s for the others, whose pong can wait behind a slow upload; any message from the device counts as a sign of life), mailbox expiry sweep |
+| `OFFLINE_PUSH_SECONDS` | `120` | How long the "machine offline" push is held; it is dropped if that Mac connects again, says it is sleeping, or is removed first |
 | `DB_POOL_MAX`, `DB_STATEMENT_TIMEOUT_SECONDS` | `10`, `15` | Postgres connections the relay may hold, and how long one statement may run before the database cancels it |
 | `HEALTH_DB_TIMEOUT_MS`, `METRICS_TOKEN` | `2000`, empty | How long `/healthz` and `/readyz` wait for the database; the bearer token `/metrics` requires (empty leaves `/metrics` off) |
 | `SHUTDOWN_SECONDS` | `8` | On SIGTERM or SIGINT: how long to let each connection finish the message it is handling before closing it. keep it below the compose file's `stop_grace_period` (12 s): the process also ends itself `SHUTDOWN_SECONDS` + 3 s after SIGTERM |
@@ -293,7 +294,7 @@ What one client can ask of the relay, and what happens past it (every value is a
 | sockets | the socket is taken and closed at once with `4503` (`capacity`) when the relay holds 5000, `4429` (`account_limit`) when one account already has 16 devices connected; it never reaches the hub and is ended 2 s later whatever its client does. A device refused more often than it may connect (`CONNECTS_PER_SECOND`, `CONNECT_BURST`) is answered a plain `429` instead, which costs no handshake. A device that has a socket replaces it and never counts. The apps show "Mobile Remote is at capacity" (or the device-limit wording) and ask again after 15 s, doubling to 5 minutes |
 | an account switched off | `4423` (`account_disabled`) for every socket it has and every one it opens; see Account switch |
 | a receiver that stops reading | more than 8 MiB unsent, or a send that does not finish in 15 s: closed `1013`, its frames stay stored |
-| a client that stops answering | pinged every `PING_SECONDS`; three unanswered (a socket the relay itself has paused is not judged) ends it, and a Mac that vanished raises "machine offline" |
+| a client that stops answering | pinged every `PING_SECONDS` (a phone every third time); three unanswered (a socket the relay itself has paused is not judged) ends it, and a Mac that vanished raises "machine offline" after `OFFLINE_PUSH_SECONDS` unless it is back by then |
 | a relay token | ES256 only, issuer and audience checked, `exp` required, a clock tolerance of `AUTH_CLOCK_TOLERANCE_SECONDS`; a refresh must be the same account, device and kind of device; a socket whose token ran out is closed `4401` a minute after (the clock tolerance is capped below that minute) |
 
 **A frame the relay fails to store is tried again, then ends the connection.** "A counter at or below the stream's high-water mark with no stored frame" is answered
@@ -324,13 +325,13 @@ all of them go with their pair.
 
 The upgrade carries `Authorization: Bearer <account access JWT>`. A phone's token has claim `dk: "phone"`; any other token is a
 desktop. The token lives 15 minutes: send `{t:"auth", token}` with a fresh one before it ends, or the relay closes the socket
-(`4401`) a minute after expiry. Close codes: `4000` replaced by a newer socket of the same device, `4401` auth, `4403` revoked,
+(`4401`) a minute after expiry. Close codes: `4000` replaced by a newer socket of the same device (from a Mac: it gave this line up and opens another, so its phones hear `gone` only when it is not back in 10 s), `4401` auth, `4403` revoked,
 `4503` the relay holds all the sockets it serves, `4429` the account has its most devices connected (both: ask again later, with a wait that grows), `4423` the account's relay access is switched off (ask the account service for a token before dialing again; it refuses one while the switch is off),
 `1012` the relay is restarting (reconnect at once), `1013` the relay dropped a receiver that stopped reading (reconnect; its frames are still stored). `4500` the relay could not store a frame (see below; reconnect and resend).
 
 Client → relay: `pair.register {pair}` (Mac), `pair.join {pair}` (phone, same account), `pair.remove {pair}`,
 `frame {pair, dir, ctr, nonce, box}` (`dir` is `m2p` from the Mac, `p2m` from the phone; `box` up to 256 KB),
-`presence {state: "online"|"sleeping"}` (Mac), `push.register {platform: "apns"|"fcm", token}` / `push.unregister` (phone),
+`presence {state: "online"|"sleeping"}` (Mac; one that said `sleeping` connects again in every dark wake: it stays asleep, since the first time, until it says `online`, and its phones are told once; a phone that connects later finds `presence` in its hello, and `presenceAt` with a Mac that sleeps), `push.register {platform: "apns"|"fcm", token}` / `push.unregister` (phone),
 `push {pair, kind, ref, sealed?, card?, sealedBody?, sealedStamp?}` (Mac; `sealedStamp` is the lease `{homeId, leaseEpoch}` of the MoMo home that sent a `momoNeedsYou` or `cleared`, sealed for the phone under its pair root: the relay checks only its form (a non-empty base64url string of at most 256 characters, else `bad_message`), forwards it unread as `ss` (APNs and FCM data), keeps nothing about it, logs nothing and ignores it on any other kind. The relay does no suppression, so a relay restart or several instances open no hole. It is a fence only once the phone opens it, and today nothing in `mobile/` does; a stamp-only push has no `mutable-content`, so iOS shows the alert before any app code runs; a merged "(n)" push (push.mjs) carries no stamp; `kind` is `needsYou|done|momoNeedsYou|machineOffline`, or `cleared` from a Host only (a Mac's `cleared` is refused `bad_message`); `card` is the opaque handle of the MoMo card a `momoNeedsYou` is for, forwarded as `card` unless the push is merged; `sealedBody` is MoMo's opt-in body, the user's own routine name sealed for the phone, forwarded unread as `sb` on an unmerged `momoNeedsYou`, never in the alert body), `activity.register {token}` /
 `activity.unregister` (phone, the Live Activity's push-to-update token in hex), `activity {pair, state}` (Mac, a snapshot of counts;
 answered `push.result`). Any message may carry `rid`, echoed in the reply.
@@ -340,6 +341,8 @@ The host lane (`as=hostlink`) and a Host's own socket (`Authorization: Bearer mh
 Relay → client: `hello {pairs}` on connect, `ok`, `error {code}`, `frame` (to the peer), `ack {pair, dir, ctr, via: "live"|"mailbox"}`,
 `push.result {status}`, and events `machine.presence`, `pair.joined`, `pair.removed`, `mailbox.dropped`, and to a Mac `peer {pair, online}`
 when one of its phones connects or leaves (its hello says `peerEvents: true`).
+A message of 16 KB or more to a phone or on the host lane follows an `incoming {bytes}` with its size: a WebSocket client hears nothing
+until a whole message has arrived, so without it a large message on a weak network is not told from a dead socket.
 
 Delivery from the mailbox is at-least-once and ordered per direction; the endpoints' strict counters (not the relay) reject
 replays. `ack via:"live"` means the peer's socket accepted the frame, not that the peer read it: a half-open connection can still

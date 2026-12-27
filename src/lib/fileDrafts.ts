@@ -184,3 +184,6 @@ export function useFileDraft(path: string): { draft: FileDraft | undefined; savi
   const busy = useSyncExternalStore(subscribe, () => saving.has(path));
   return { draft, saving: busy };
 }
+
+/** The paths with an unsaved edit. */
+export const draftPaths = () => [...all().keys()];

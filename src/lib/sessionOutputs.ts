@@ -6,6 +6,8 @@ import { parseUnifiedDiff } from './diff';
 import { artifactCall, type ArtifactRef } from './designToolCall';
 import type { TurnState } from '../../shared/model/store';
 import { memoByObject } from './memoByObject';
+import type { MovedChat } from './chatMeta';
+import { turnFolder } from './turnFolder';
 
 export type OutputFile = { path: string; turnId: string };
 export type OutputWrite = { path: string; deleted: boolean };
@@ -50,12 +52,12 @@ const turnWrites = memoByObject((turn: TurnState): { path: string; deleted: bool
 /** A turn's published pages, read once per turn object. */
 const turnPages = memoByObject((turn: TurnState): ArtifactRef[] => turn.items.flatMap((item) => artifactCall(item) ?? []));
 
-export function sessionOutputs(turns: readonly TurnState[], cwd: string): OutputFile[] {
+export function sessionOutputs(turns: readonly TurnState[], cwd: string, moved?: MovedChat): OutputFile[] {
   const files = new Map<string, OutputFile>();
   for (const turn of turns) {
     if (turn.undone) continue;
     for (const write of turnWrites(turn)) {
-      const path = pathSpelling(write.path, cwd);
+      const path = pathSpelling(write.path, turnFolder(moved, turn, cwd));
       const key = pathKey(path);
       files.delete(key);
       if (!write.deleted) files.set(key, { path, turnId: turn.id });

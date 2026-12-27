@@ -39,6 +39,8 @@ export interface QueuedOptions {
   retainInMain?: true;
   chromePanelTab?: import('../chromeHandoff.mjs').ChromePanelTarget;
   chromeHandoff?: import('../chromeHandoff.mjs').HandoffPrecondition;
+  /** a composer's mark: the person typed the text (true), or this part of it; unset for any other send */
+  typed?: boolean | string;
   plan?: boolean;
   acceptedPlan?: { itemId: string; text: string };
   goal?: string;
@@ -51,7 +53,7 @@ export interface QueuedOptions {
   /** a new chat's first message: the Auto mode it starts in, before its saved config reaches main */
   autoMode?: 'harness' | 'global';
   prefix?: string;
-  note?: { kind: string; text: string; handoff?: string };
+  note?: { kind: string; text: string; handoff?: string; receipt?: import('./handoffReceipt').HandoffReceipt };
   human?: boolean;
   /** the message goes into the running turn on a machine's Host (the person chose steer and the agent takes it) */
   steer?: boolean;
@@ -132,7 +134,7 @@ export interface SessionState {
   rev: number;
   turn: TurnPhase;
   /** `human`: a person started it; `userEngaged`: a person subsequently steered; `compact`: manual maintenance until this turn ends. */
-  activeTurn: { id: string; human: boolean; userEngaged?: boolean; compact?: true } | null;
+  activeTurn: { id: string; human: boolean; userEngaged?: boolean; compact?: true; silent?: true } | null;
   crashed: string | null;
   /** when the running turn last made progress, ms epoch, to the 5 s (electron/session/turnProgress.cjs); null once it ends */
   progressAt?: number | null;
@@ -191,6 +193,8 @@ export interface SessionState {
   remoteControl: RemoteControlView | null;
   /** another app is running a turn on the chat (main reconciles its rollout or jsonl) */
   runningElsewhere: boolean;
+  /** the turn MoPilot was running here when it last quit or crashed (shared/turnKey.mjs names it), or null */
+  cutOffTurn: string | null;
   /** the chat is a scheduled task's run (src/lib/scheduleTask.ts) */
   scheduled: ScheduledMark | null;
 }

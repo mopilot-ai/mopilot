@@ -148,7 +148,11 @@ test("needs sign-in, can't run, checking and first use: one line each, and the o
   assert.equal(text(row().querySelector('.hrow-sub')), 'Sign in once, then MoPilot can use it.');
   assert.ok(row().querySelector('.hrow-action.primary'));
   await click(row().querySelector('.hrow-action'));
-  assert.deepEqual(calls.splice(0), [['signInHarness', 'claude']]);
+  // its sign-in terminal is on the agent's own page, so the row goes there first
+  assert.deepEqual(calls.splice(0), [
+    ['navigate', { name: 'settings', section: 'claude' }],
+    ['signInHarness', 'claude'],
+  ]);
   // can't run: the cause; Re-check looks again, and a check that throws says why
   status.claude = { state: 'error', version: null, error: "MoPilot can't find the claude command\nmore" };
   await r.render(h(HarnessRow, { h: 'claude' }));
@@ -185,13 +189,13 @@ test("needs sign-in, can't run, checking and first use: one line each, and the o
 });
 
 test('limit reached: when it resets, with its meters, and the next account to use; a lapsed login signs in again', async () => {
-  const limited = acct({ email: 'meggie@example.com', limited: { resetsAt: Date.now() + 3_600_000 }, left: 0 });
+  const limited = acct({ email: 'morgan@example.com', limited: { resetsAt: Date.now() + 3_600_000 }, left: 0 });
   const next = acct({ id: 'b', email: 'daxhill6@example.test' });
   views.codex = { harness: 'codex', active: limited, accounts: [limited, next], multi: true };
   const r = await mount(h(HarnessRow, { h: 'codex' }));
   const row = () => r.host.querySelector('[data-harness-row]')!;
   assert.equal(row().getAttribute('data-row-state'), 'limit');
-  assert.match(text(row().querySelector('.hrow-sub')), /^meggie@example.com · Team · Limit reached.* · 2 accounts$/);
+  assert.match(text(row().querySelector('.hrow-sub')), /^morgan@example.com · Team · Limit reached.* · 2 accounts$/);
   assert.ok(row().querySelector('.hp-meters'));
   await click(button(r.host, 'Use daxhill6@'));
   assert.deepEqual(calls.splice(0), [['chooseAccount', 'b']]);
@@ -200,7 +204,10 @@ test('limit reached: when it resets, with its meters, and the next account to us
   await r.render(h(HarnessRow, { h: 'codex' }));
   assert.equal(row().querySelector('.hp-meters'), null);
   await click(button(r.host, 'Sign in to Codex'));
-  assert.deepEqual(calls.splice(0), [['chooseAccount', 'a']]);
+  assert.deepEqual(calls.splice(0), [
+    ['navigate', { name: 'settings', section: 'codex' }],
+    ['chooseAccount', 'a'],
+  ]);
   await r.unmount();
 });
 

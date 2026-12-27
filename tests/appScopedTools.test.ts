@@ -223,7 +223,7 @@ test('a missing permission raises the permission card through DesktopControl', a
   assert.ok(r.cu.blocked.has('c1'));
 });
 
-test('locks: one chat per app at a time; different chats in different apps; display-scope control excludes others; release and turn end', async () => {
+test('locks: one chat per app at a time (a chat that waits out the limit is answered busy, CM-D29 holds the waiting); different chats in different apps; display-scope control excludes others; release and turn end', async () => {
   const r = rig();
   await r.shoot('com.apple.Notes', 'c1');
   await r.shoot('com.apple.mail', 'c2');

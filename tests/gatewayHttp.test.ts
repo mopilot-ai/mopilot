@@ -74,3 +74,24 @@ test('a server reached with no credential of the gateway’s (MoMo’s servers) 
   assert.equal(h.seen[0].auth, undefined);
   await client.close();
 });
+
+test('OAuth’s own fetch (auth.fetch), when the credential carries one, reaches the server in place of a plain request', async () => {
+  const { connectServer } = require('../electron/gateway/client.cjs');
+  const h = await httpServer((r) => r.headers.authorization === 'Bearer from-oauth-fetch');
+  let calls = 0;
+  const auth = {
+    headers: {},
+    url: null,
+    fetch: (url: string | URL, init?: RequestInit) => {
+      calls++;
+      const headers = new Headers(init?.headers);
+      headers.set('Authorization', 'Bearer from-oauth-fetch');
+      return fetch(url, { ...init, headers });
+    },
+  };
+  const client = await connectServer({ type: 'http', url: h.url, headers: {} }, { auth: auth as any });
+  const { tools } = await client.listTools();
+  assert.ok(tools.length > 0);
+  assert.ok(calls > 0);
+  await client.close();
+});

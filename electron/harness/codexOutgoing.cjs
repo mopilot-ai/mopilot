@@ -24,9 +24,10 @@ function outgoingRequest(adapter, request, helper, refuse, fork) {
   if (guarded) assertInputCurrent(params);
   let msg = request;
   // Each opened thread uses the account relay and the current model provider, including resumed and forked threads.
-  // `autoChat` is the renderer's marker for an Auto chat's new thread (harness/codex.cjs threadProvider): never sent to Codex.
+  // `autoChat` is the renderer's marker for an Auto chat's new thread (harness/codex.cjs threadProvider), `trustFolder` that
+  // of a moved chat's fork, which is trusted in the folder it goes to as a new thread is: neither is sent to Codex.
   if (THREAD_OPENS.has(method)) {
-    const { autoChat: _autoChat, ...wire } = params ?? {};
+    const { autoChat: _autoChat, trustFolder, ...wire } = params ?? {};
     msg = {
       ...msg,
       params: withProvider(
@@ -37,8 +38,8 @@ function outgoingRequest(adapter, request, helper, refuse, fork) {
     };
     // a resume or fork names no folder: it is the thread's, as the app-server last told us
     msg = { ...msg, params: codexThreadEnv(msg.params, params?.cwd ?? adapter.cwdOf?.(params?.threadId)) };
+    if (method === 'thread/start' || trustFolder) msg = { ...msg, params: withTrust(msg.params, adapter.userTrust) };
   }
-  if (method === 'thread/start') msg = { ...msg, params: withTrust(msg.params, adapter.userTrust) };
   const outgoing = adapter.tools ? adapter.tools.outgoing(msg, { helper }) : msg;
   if (fork) forkAnswers.set(outgoing, { ...fork, refuse });
   if (guarded)

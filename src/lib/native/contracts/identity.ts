@@ -18,7 +18,7 @@ export type ClaudeAccountsEvent =
 export type AccountsEvent =
   | { type: 'changed'; state: AccountsState }
   | { type: 'notice'; kind: 'switched'; reason: 'limit' | 'expired'; from: string | null; to: string | null; threadId?: string | null }
-  | { type: 'notice'; kind: 'exhausted' }
+  | { type: 'notice'; kind: 'exhausted'; paused?: true }
   | { type: 'notice'; kind: 'mopilotSignedOut' }
   | { type: 'notice'; kind: 'resume'; threadId: string; from: string | null; to: string | null }
   | {
@@ -74,6 +74,8 @@ export type MoPilotStatus = {
   user: { id: string; email: string; name?: string | null; image?: string | null; internal?: boolean; features?: string[] } | null;
   /** when the server last answered for the account in this run (ms), null until then */
   checkedAt?: number | null;
+  /** why this computer is signed out when the person did not ask for it; absent or null otherwise */
+  signedOut?: 'ended' | 'disabled' | 'unreadable' | null;
   /** spendable credits (balance minus in-flight reservations); null until loaded */
   balanceMicros: number | null;
   shareUsageData: boolean | null;

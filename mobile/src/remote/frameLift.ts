@@ -1,4 +1,4 @@
-// The numbers the app's frame and a chat share (#5686): how far the keyboard has lifted the frame, in points, as of this frame of its slide, and how much taller than one line the composer is now.
+// The numbers the app's frame and a chat share (#5686): how far the keyboard has lifted the frame, in points, as of this frame of its slide, and how much taller than one line the composer is now. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { createContext, useContext } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -12,8 +12,6 @@ export const useFrameLift = () => useContext(FrameLift);
  */
 export type ComposerGrowth = {
   extra: number;
-  /** The Changes chip above the composer, while it shows: it goes away when a send starts the next turn, and its height goes back to the chat's view with the composer's. */
-  chip?: number;
 };
 export const ComposerGrowthContext = createContext<ComposerGrowth | null>(null);
 export const useComposerGrowth = () => useContext(ComposerGrowthContext);

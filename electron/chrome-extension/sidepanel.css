@@ -43,21 +43,24 @@ body.side:has(#composer[hidden]) #more { display: none; }
 .side-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .side-head img { width: 18px; height: 18px; }
 .side-head span { flex: 1; }
+/* in sight however far the list is scrolled */
+#side-error { position: sticky; top: 0; z-index: 5; flex: none; padding: 6px; background: var(--bg); overflow-wrap: anywhere; }
 .sidebar input[type=search] { font: inherit; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); }
 .sidebar h3 { margin: 8px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .side-row { display: flex; align-items: center; gap: 8px; }
 .side-row h3 { flex: 1; }
 .side-row select { font: 12px system-ui, sans-serif; color: var(--muted); background: transparent; border: 0; }
 .side-row .group { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 12px; color: var(--muted); }
-.side-list { display: grid; }
+/* as wide as the panel, not as the longest name: that pushed every row's ⋯ out of it */
+.side-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .side-item, .row-chat { display: flex; gap: 8px; align-items: center; width: 100%; border: 0; text-align: left; padding: 6px; border-radius: 6px; }
 .side-item:hover, .row-chat:hover, .row-chat.on { background: var(--hover); }
 .row { display: flex; align-items: center; position: relative; }
 .row .row-chat { flex: 1; min-width: 0; }
 .row-chat .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-chat small, .side-list .none, .group-head { color: var(--muted); font-size: 12px; }
-.side-list .none { padding: 6px; }
-.group-head { padding: 6px 6px 2px; }
+.side-list .none, .group-head { padding: 6px; overflow-wrap: anywhere; }
+.group-head { padding-bottom: 2px; }
 .row-more { border: 0; padding: 2px 6px; color: var(--muted); }
 .row-menu { position: absolute; right: 0; top: 28px; z-index: 4; background: var(--menu-bg); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--shadow-row-menu); padding: 4px; display: grid; min-width: 180px; }
 .row-menu button { border: 0; text-align: left; padding: 6px 8px; border-radius: 6px; }
@@ -65,7 +68,7 @@ body.side:has(#composer[hidden]) #more { display: none; }
 .side-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 6px; display: grid; }
 .center { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: 10px; padding: 24px; }
 .center h2 { margin: 0; font-size: 15px; }
-.center p { margin: 0; color: var(--muted); max-width: 30ch; }
+.center p { margin: 0; color: var(--muted); max-width: 30ch; overflow-wrap: anywhere; }
 .empty-mark { width: 56px; height: 56px; opacity: 0.3; filter: grayscale(1); }
 /* Empty state (B7): the MoPilot mark, about 56px wide, grayscale at 30%, centered, with nothing else. The tip line (class empty-tip: panel.css's .tip is the options page's own, with a margin) is the tip cycle (panelTips.mjs), drawn over the box: it shares the box's grid cell, so it sits exactly where the box's own text starts, takes no clicks and is muted; it leaves y 0 to -6px fading over 0.2s ease-in-out, then enters from y 6px to 0 over 0.2s. Its size is the box's own 13px, so typed text and the tip line up. Under reduced motion the line changes with no animation. */
 .text-wrap { display: grid; min-width: 0; }
@@ -77,8 +80,6 @@ body.side:has(#composer[hidden]) #more { display: none; }
 .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--fg); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
-.sugg { display: grid; gap: 6px; width: 100%; max-width: 300px; }
-.sugg button { text-align: left; border-radius: 9px; padding: 7px 10px; }
 .thread { flex: 1; min-height: 0; overflow: hidden auto; padding: 12px 18px 18px; display: flex; flex-direction: column; gap: 16px; scrollbar-width: thin; }
 /* a row never widens the thread: long words wrap, and a wide table or code block scrolls in its own box */
 .thread > *, .rows > * { min-width: 0; max-width: 100%; }
@@ -138,15 +139,18 @@ body.side:has(#composer[hidden]) #more { display: none; }
 }
 .omitted { margin: 0; color: var(--muted); font-size: 12px; text-align: center; }
 .meta { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cards { display: grid; gap: 8px; }
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .cards:empty { display: none; }
-.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; display: grid; gap: 8px; }
-.card .q { font-weight: 600; overflow-wrap: anywhere; }
-.card pre { margin: 0; max-height: 140px; overflow: auto; font: 12px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
-.card .choices { display: grid; gap: 6px; }
+/* as wide as the panel: a long address, path or option wraps, so its buttons stay in sight */
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.card .q { font-weight: 600; }
+.card pre { margin: 0; max-height: 140px; overflow: auto; font: 12px ui-monospace, monospace; color: var(--muted); white-space: pre-wrap; }
+.card .choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .card .choices button { font-size: 13px; padding: 8px 10px; border-radius: 8px; text-align: left; }
 .card .choices button:not(.primary) { border-color: var(--line-strong); }
 .card label { font: 13px system-ui, sans-serif; margin: 5px 0; }
+.card label small { display: block; margin-left: 26px; color: var(--muted); }
+.card select { max-width: 100%; }
 .card input[type=checkbox], .card input[type=radio] { width: auto; margin-right: 8px; accent-color: var(--accent); }
 .card fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .card .holding { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -253,9 +257,6 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--fg); outli
 .risks li { display: grid; gap: 2px; }
 .risks span { color: var(--muted); font-size: 13px; }
 .dots { color: var(--muted); letter-spacing: 4px; }
-.tasks { display: grid; gap: 6px; margin: 8px 0 16px; width: 100%; max-width: 360px; }
-.tasks .task { display: flex; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: none; color: inherit; font: inherit; padding: 8px 10px; cursor: pointer; text-align: left; }
-.tasks .task small { color: var(--muted); white-space: nowrap; }
 .loading { display: flex; justify-content: center; padding: 24px 0; }
 .load-error { color: var(--muted); text-align: center; padding: 16px 0; }
 .footer { margin: 2px 4px 0; font-size: 10px; line-height: 1.4; color: var(--muted); text-align: center; }

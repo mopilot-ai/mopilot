@@ -1,12 +1,15 @@
-// The rows of a connection log: elapsed time, a level glyph and the line with its detail; colours and spacing come in as props so the file reaches no theme.
+// The rows of a connection log: the line's time, a level glyph and the line; times, colours and spacing come in as props so the file reaches no theme.
+import { Fragment } from "react";
 import { Text, View } from "react-native";
 
 export type LogRowEntry = {
   id: string;
-  ts: number;
+  /** When it happened, as it is shown. */
+  time: string;
+  /** Words above the line: its day, where that is another one than the line before. */
+  heading?: string;
   level: "info" | "success" | "warn" | "error";
   message: string;
-  detail?: string;
 };
 
 export type LogRowColors = {
@@ -24,26 +27,12 @@ const LEVEL_GLYPH: Record<LogRowEntry["level"], string> = {
   error: "✕",
 };
 
-export function formatElapsed(ts: number, baseTs: number): string {
-  // Elapsed seconds expose connection stalls better than wall-clock time.
-  const elapsed = Math.max(0, ts - baseTs) / 1000;
-  if (elapsed < 10) {
-    return `+${elapsed.toFixed(2)}s`;
-  }
-  if (elapsed < 100) {
-    return `+${elapsed.toFixed(1)}s`;
-  }
-  return `+${Math.round(elapsed)}s`;
-}
-
 export function LogRows({
   entries,
-  baseTs,
   colors,
   mono,
 }: {
   entries: readonly LogRowEntry[];
-  baseTs: number;
   colors: LogRowColors;
   mono?: string;
 }) {
@@ -55,45 +44,48 @@ export function LogRows({
         seen.set(entry.id, occurrence + 1);
         const key = occurrence === 0 ? entry.id : `${entry.id}:${occurrence}`;
         return (
-          <View
-            key={key}
-            style={{ flexDirection: "row", gap: 8, paddingVertical: 4 }}
-          >
-            <Text
-              style={{
-                width: 64,
-                fontSize: 12,
-                color: colors.muted,
-                fontFamily: mono,
-              }}
-            >
-              {formatElapsed(entry.ts, baseTs)}
-            </Text>
-            <Text
-              style={{ width: 14, fontSize: 12, color: colors[entry.level] }}
-            >
-              {LEVEL_GLYPH[entry.level]}
-            </Text>
-            <View style={{ flex: 1 }}>
+          <Fragment key={key}>
+            {entry.heading ? (
               <Text
                 style={{
-                  fontSize: 14,
-                  lineHeight: 19,
-                  color: colors[entry.level],
+                  fontSize: 12,
+                  color: colors.muted,
+                  paddingTop: 12,
+                  paddingBottom: 4,
                 }}
               >
-                {entry.message}
+                {entry.heading}
               </Text>
-              {entry.detail ? (
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8, paddingVertical: 4 }}>
+              <Text
+                style={{
+                  minWidth: 64,
+                  fontSize: 12,
+                  color: colors.muted,
+                  fontFamily: mono,
+                }}
+              >
+                {entry.time}
+              </Text>
+              <Text
+                style={{ width: 14, fontSize: 12, color: colors[entry.level] }}
+              >
+                {LEVEL_GLYPH[entry.level]}
+              </Text>
+              <View style={{ flex: 1 }}>
                 <Text
-                  numberOfLines={2}
-                  style={{ fontSize: 12, lineHeight: 16, color: colors.muted }}
+                  style={{
+                    fontSize: 14,
+                    lineHeight: 19,
+                    color: colors[entry.level],
+                  }}
                 >
-                  {entry.detail}
+                  {entry.message}
                 </Text>
-              ) : null}
+              </View>
             </View>
-          </View>
+          </Fragment>
         );
       })}
     </View>

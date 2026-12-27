@@ -148,7 +148,7 @@ test('the Host lane: its address, the account token, requests and frames', async
       getIdentity: async () => ({ ed: prim.edKeypair() }),
     } as any,
     relayUrl: 'wss://r/v1/ws',
-    auth: { relayToken: async () => 'tok' },
+    auth: { relayToken: async () => 'tok', relayExpiresAt: () => 0 },
     open: (url: string, token: string) => {
       const socket: any = {
         url,
@@ -207,7 +207,7 @@ test('the Host lane: its address, the account token, requests and frames', async
   off();
 });
 
-test('a card a Host holds is on the home: a count on its row with the reason, the chat under Needs input, and a tap lands on the card', async () => {
+test('a card a Host holds is on the home as its chat under Needs input, the drawer says what the machine lacks, and both lead to the card', async () => {
   const p = path({ enrolled: true });
   await p.direct.phones.load();
   p.direct.cards.setPending(HOST_KEY, [CARD] as any);
@@ -215,13 +215,11 @@ test('a card a Host holds is on the home: a count on its row with the reason, th
   const needy = { ...studio, status: 'needs-setup', line: 'Needs attention', tone: 'warn', agents: [] };
   const chat = { id: 'c1', title: 'Fix the build', state: 'idle', updatedAt: Date.now(), hostId: 'h1', project: 'repo' };
   const host = await open({ direct: p.direct, machines: [local, needy], home: true, chats: [chat] });
-  assert.match(host.textContent!, /Studio/);
-  assert.match(host.textContent!, /Needs attention · No agent is ready · Direct/, 'the row says why');
-  assert.match(host.textContent!, /1 need input/, "the Host's own card is counted");
-  assert.match(host.textContent!, /Needs input/, 'the chat the card is for sits under Needs input');
+  assert.match(host.textContent!, /Needs inputFix the build/, 'the chat the card is for sits under Needs input');
   assert.match(host.textContent!, /Needs you on Studio/, 'and its row says where');
   assert.equal(document.querySelector('[data-screen="settings"]'), null);
-  await click('Studio, Needs attention · No agent is ready · Direct, 1 need input');
+  await click('Open menu');
+  await click('Studio, No agent is ready');
   await flush();
   assert.ok(document.querySelector('[data-screen="settings"]'));
   assert.match(host.textContent!, /Waiting/, 'one tap lands on the machine page with the card');
@@ -264,7 +262,8 @@ test('a machine with no card waiting opens its own page from the home too', asyn
   const p = path({ enrolled: true });
   await p.direct.phones.load();
   const host = await open({ direct: p.direct, machines: [local, studio], home: true });
-  await click('Studio, Online · direct · Direct');
+  await click('Open menu');
+  await click('Studio, Online');
   await flush();
   assert.match(host.textContent!, /Reach/);
 });
@@ -298,7 +297,7 @@ test('a machine page lists the chats on that machine, newest first, while the ph
   await open({ direct: p.direct, machines: [local, studio], chats });
   await tapRow(/^Studio/);
   const text = document.querySelector('[data-screen="settings"]')!.textContent!;
-  assert.match(text, /ChatsShip the releaseNeeds input›Untitled chat›Fix the buildrepo›/, 'this machine’s chats only, newest first');
+  assert.match(text, /ChatsShip the releaseNeeds input›New chat›Fix the buildrepo›/, 'this machine’s chats only, newest first');
   assert.doesNotMatch(text, /On the Mac/);
   const row = [...document.querySelectorAll('button')].find((b) => (b.textContent ?? '').startsWith('Fix the build')) as HTMLElement;
   await act(async () => row.click());

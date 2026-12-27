@@ -32,7 +32,7 @@ export function PendingChatDeletions() {
   if (failed)
     return (
       <p className="settings-group-desc" role="status">
-        Pending chat deletions could not be read. Their files were kept; repair this app's storage, then retry.
+        Couldn’t read the chat deletions waiting for your machines. Their files are kept.
       </p>
     );
   return count ? (

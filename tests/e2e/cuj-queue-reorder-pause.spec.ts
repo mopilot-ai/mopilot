@@ -12,7 +12,6 @@ for (const family of [
   { label: 'ACP', harnesses: 'none', acp: { kimi: {} }, defaultHarness: 'acp:kimi', log: 'fake-acp-kimi.jsonl', steers: false },
 ] as const) {
   test.describe(`queue reorder and pause on ${family.label}`, () => {
-    test.skip(process.platform !== 'darwin' && !family.steers, 'ACP admission requires macOS');
     test.use({
       harnesses: family.harnesses,
       acp: family.acp,

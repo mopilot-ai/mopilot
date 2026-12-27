@@ -9,6 +9,7 @@
   font-size: var(--fs-code);
   line-height: var(--lh-code);
   color: var(--text-3);
+  user-select: text;
 }
 .setup-banner .fa-text {
   min-width: 0;
@@ -22,10 +23,12 @@
 .ctx-wt-sparse {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   height: 24px;
+  min-width: 24px;
   max-width: 180px;
-  margin-left: 6px;
+  margin-left: 2px;
   padding: 0 6px;
   border-radius: 9999px;
   color: var(--text);

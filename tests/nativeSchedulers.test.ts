@@ -442,3 +442,20 @@ test('atomic edits preserve local Claude fallback but refuse unreadable canonica
   await assert.rejects(store.update('task', { name: 'Lost' }), /ENOENT/);
   assert.equal((await store.list()).tasks.find((a: any) => a.id === 'task').name, 'task', 'ordinary listing remains permissive');
 });
+
+test('a tasks folder that cannot be read is reported, not listed as empty', async (t) => {
+  const { AutomationStore } = require('../electron/platform/automationStore.cjs');
+  const root = tmp(t);
+  // a file where the folder should be: readdir fails with something other than "not there"
+  fs.writeFileSync(path.join(root, 'mopilot'), '');
+  const store = new AutomationStore({
+    codexDir: () => path.join(root, 'absent'),
+    mopilotDir: () => path.join(root, 'mopilot'),
+    desktop: { list: () => [] },
+    codexApp: {},
+  });
+  const { tasks, errors } = await store.list();
+  assert.deepEqual(tasks, []);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /^Couldn't read the scheduled tasks in .*mopilot: /);
+});

@@ -218,6 +218,7 @@ test('the brain’s effort is picked from what its model offers where the Mac al
   const effort = label('Effort, High');
   assert.equal(effort, null, 'shown as a row, not a button');
   assert.match(second.text(), /EffortHigh/);
+  assert.match(second.text(), /Change these on your Mac\./, 'says where to change what is only shown');
   assert.equal(label('Use this brain'), null);
   await second.unmount();
 });

@@ -8,7 +8,7 @@ import type { MomoBriefView } from '../shared/momoView.ts';
 import { argsFit, INTENT_TABLE } from '../shared/momoIntents.mjs';
 
 const brief = (over: Partial<Brief> = {}): Brief =>
-  ({ dayKey: '2026-11-23', name: 'Du', needsYou: [], checked: { mail: 3 }, keptQuiet: [], ...over }) as unknown as Brief;
+  ({ dayKey: '2026-11-23', name: 'Jo', needsYou: [], checked: { mail: 3 }, keptQuiet: [], ...over }) as unknown as Brief;
 const kept = (matterKey: string, quietRule?: { ruleId: string; label: string }) => ({
   matterKey,
   title: `Mail ${matterKey}`,

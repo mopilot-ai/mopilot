@@ -67,6 +67,8 @@ async function unfit(o, kind, needs) {
   if (o.lapsed?.(kind) === true) return 'signed out (its sign-in expired)';
   const cap = o.quota?.(kind);
   if (cap?.limited === true) return cap.payPerUse === 'credits' ? 'out of MoPilot credits' : 'at its usage limit';
+  // its logins with usage left are paused from automatic switching: Auto has none to pick
+  if (cap?.paused === true) return 'has no login free for automatic picks (its logins are paused)';
   return null;
 }
 
@@ -262,8 +264,11 @@ async function offerRestart(orch, childId) {
   const id = open?.[0] ?? (choice ? `task_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}` : null);
   const now = o.now();
   const lead = `The session "${child.title}" you started (${child.name}, ${childId}) stopped because its harness, ${child.harness}, is at its usage limit.`;
+  // a bot's worker restarts where it worked, for its item; a bot's own chat starts a card with its own tool
+  const botItem = o.chats.records.get(childId)?.meta?.botItem;
+  const startWith = o.chats.records.get(parentId)?.meta?.bot ? 'bot_worker_start' : 'start_session';
   const body = choice
-    ? `${lead} A restart on ${choice.harness} is proposed as ${id}, with its task, its recent conversation${branch ? ` and its branch "${branch}"` : ''}. Tell the user in one line; start it with start_session {"proposal_id": "${id}"} only when they ask, or send_message the session once its usage resets.`
+    ? `${lead} A restart on ${choice.harness} is proposed as ${id}, with its task, its recent conversation${branch ? ` and its branch "${branch}"` : ''}. Tell the user in one line; start it with ${startWith} {"proposal_id": "${id}"} only when they ask, or send_message the session once its usage resets.`
     : `${lead} No other harness can take it now: ${none}. Tell the user in one line; send_message the session once its usage resets.`;
   journal.change((d) => {
     if (!d.children[childId]) return; // deleted meanwhile: forget.cjs told the parent
@@ -280,6 +285,9 @@ async function offerRestart(orch, childId) {
           initiation: 'own_initiative',
           context: 'fresh',
           useWorktree: !!child.useWorktree,
+          ...(child.from ? { inFolder: child.from, folderIfNoWorktree: true } : {}),
+          ...(child.shared ? { shareFolder: true } : {}),
+          ...(botItem ? { botItem } : {}),
           // a session in the parent's folder keeps the write scope it had (writeScope.cjs)
           paths: child.paths ?? null,
           harness: choice.harness,

@@ -3,9 +3,12 @@ const { ChatDeletion } = require('../../session/chatDeletion.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { within, deadline } = require('../../host/boundedWait.cjs');
 const { createAutoArchive } = require('../autoArchive.cjs');
+const { createIdleCompaction } = require('../idleCompaction.cjs');
 const { zoomLevelOf } = require('../../../shared/zoom.mjs');
 const { permissionKey: codexPermissionKey } = require('../../harness/codexParams.cjs');
 const { appChatTitles } = require('../chatTitles.cjs');
+const { setHidden, setNames, isHidden } = require('../../platform/hidePrivate.cjs');
+const { forgetMute } = require('../noticeMutes.cjs');
 
 /**
  * @param {import('electron').IpcMain} ipcMain
@@ -27,6 +30,7 @@ function register(ipcMain, deps) {
     live,
   } = deps;
   ipcMain.handle('state:read', () => readState());
+  setHidden(readState()?.prefs?.hidePrivateDetails);
   const deletion = new ChatDeletion({
     store: live.chats,
     remove: {
@@ -59,11 +63,13 @@ function register(ipcMain, deps) {
       terminal: async (target) => live.terminalChats?.remove(target.key),
     },
     broadcast: (receipt) => broadcastAll('chats:deleted', receipt),
+    folderOf: (id) => live.chatProjects?.chatProject(id),
   });
   // the orchestration journal hooks onDeleted once it starts (app/orchestration.cjs)
   live.chatDeletion = deletion;
   ipcMain.handle('chats:delete', async (_e, id) => {
     const result = await deletion.delete(id);
+    forgetMute(live, readState, id);
     try {
       live.queueJournal?.delete(id);
       live.composerDrafts?.delete(id);
@@ -78,9 +84,15 @@ function register(ipcMain, deps) {
   // a name the user gives a chat goes into every session behind it, on every harness it ran on (session/chatTitle.cjs)
   const titles = appChatTitles(live);
   ipcMain.handle('chats:rename', (_e, id, name) => titles.rename(String(id), String(name)));
+  // the chat menu's Regenerate title: a new title from the chat's first message, written by the chat's own agent (the window names the chat with it)
+  ipcMain.handle('chats:writeTitle', (_e, id, prompt) => titles.write(String(id), String(prompt)));
   // Settings → General → Automatically archive inactive chats: main sweeps, with or without a window open
   const autoArchive = createAutoArchive({ live, readState, broadcastAll, claude: deps.claude });
   autoArchive.start();
+  // the worktree cleanup rules read the same chats (app/worktreeRulesChats.cjs)
+  live.autoArchive = autoArchive;
+  // Settings → Claude Code → Compact long idle chats before their cache expires: main's timer, with or without a window
+  createIdleCompaction({ live, readState, claude: deps.claude, broadcastAll }).start();
   // a linked session's parent archives it the same way, after the user said yes (orchestration archive_session)
   live.archiveChat = (chatId) => autoArchive.archive(chatId);
   let codexPrefs = codexPermissionKey(readState()?.prefs);
@@ -103,6 +115,8 @@ function register(ipcMain, deps) {
       live.codexReplan?.();
       if (prefs?.notifyOnComplete) live.notifyMode = prefs.notifyOnComplete;
       if (prefs?.notifyKinds) live.notifyKinds = prefs.notifyKinds;
+      // a sound no longer chosen takes its copies with it, a new one gets the copy a Mac's banner plays
+      live.notifySounds?.settle(prefs);
       // new quiet hours may have ended the ones in force: what waited is said now
       void live.notifier?.quietChanged();
       // a new permission reaches live Claude CLIs now, mid-turn too (Claude in Chrome follows the session's mode)
@@ -117,15 +131,21 @@ function register(ipcMain, deps) {
       live.acpOwnMcp?.changed();
       // a new zoom level (View → Zoom In, Zoom Out, Actual Size, from any window) goes to every window
       deps.zoom.set(zoomLevelOf(prefs));
+      const hiddenChanged = (prefs?.hidePrivateDetails === true) !== isHidden();
+      setHidden(prefs?.hidePrivateDetails);
       // rebinding a menu action moves its accelerator, and a new language renames every menu
       const kb = prefs?.keybindings || {};
       const languageChanged = live.language?.refresh();
-      if (languageChanged || JSON.stringify(kb) !== JSON.stringify(live.menuKeybindings)) {
+      if (hiddenChanged || languageChanged || JSON.stringify(kb) !== JSON.stringify(live.menuKeybindings)) {
         live.menuKeybindings = kb;
         buildMenu();
       }
     },
   }).patchPrefs;
+  // the menu-bar list was written without these names: written again once they are known
+  ipcMain.handle('prefs:privateNames', (_e, names) => {
+    if (setNames(names) && isHidden()) buildMenu();
+  });
   ipcMain.handle('migration:status', () => (live.cookieStatus ? [...live.migration, live.cookieStatus] : live.migration));
   const reloadChats = (done) => {
     const candidate = Object.assign(Object.create(Object.getPrototypeOf(live.chats)), live.chats, {

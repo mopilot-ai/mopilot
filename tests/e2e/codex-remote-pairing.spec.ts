@@ -1,4 +1,4 @@
-// Pairing a device with Codex's Remote Control (electron/harness/codexRemoteControl.cjs): the card's Manage opens Settings → Connections,
+// Pairing a device with Codex's Remote Control (electron/harness/codexRemoteControl.cjs): the card's Manage opens Codex's own settings page (Advanced),
 // where a code is shown, a device that uses it is listed, and its access can be revoked. Runs against fake-codex.mjs.
 // e2e-covers: src/components/panels/SummaryEnvironment.tsx src/components/panels/SummaryPanel.tsx
 import type { Page } from '@playwright/test';
@@ -29,7 +29,7 @@ test('Manage opens the devices page: a code pairs a device, which is listed and 
   await card(page).getByRole('button', { name: 'Manage' }).click();
 
   const link = page.getByRole('switch', { name: 'Allow this computer to be controlled' });
-  await expect(page.getByRole('heading', { name: 'Other settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Control from ChatGPT' })).toBeVisible();
   await expect(link).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByText('No devices added yet')).toBeVisible();
 

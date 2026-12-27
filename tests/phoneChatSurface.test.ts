@@ -184,7 +184,7 @@ test('a choice that must be held answers only to a long press, and says so', asy
   const v = await mount(createElement(ApprovalCard, { card, answer: take, comment: () => {} }));
   const allow = v.host.querySelector('button[aria-label="Allow"]') as any;
   assert.equal(allow.getAttribute('aria-description'), 'Press and hold to confirm');
-  assert.match(allow.textContent, /Hold to confirm/);
+  assert.match(allow.textContent, /Hold to allow/);
   await act(async () => allow.click());
   assert.deepEqual(picked, [], 'a tap does nothing');
   // a screen reader's double tap is a plain press, so the held choice is offered to it as the long press action
@@ -202,7 +202,7 @@ test('a choice that must be held answers only to a long press, and says so', asy
   const more = await mount(createElement(ApprovalCard, { card: { ...card, id: 'b' }, answer: take, comment: () => {} }));
   await act(async () => (more.host.querySelector('button[aria-label="More options"]') as HTMLElement).click());
   const once = more.host.querySelector('button[aria-label="Allow once"]') as any;
-  assert.match(once.textContent, /Hold to confirm/);
+  assert.match(once.textContent, /Hold to allow/);
   await holdDown(once);
   assert.deepEqual(picked, ['yes', 'yes', 'once']);
   await more.done();
@@ -274,8 +274,7 @@ test('the chat header says where a running turn works, and goes back to its agen
   withOutbox(runtime);
   const v = await mount(createElement(Thread, { runtime, chatId: 'c', back: () => {}, subtitle: 'Codex', drafts: fakeDraft('') }));
   await flush();
-  assert.match(v.host.textContent!, /Working in shop\.example\.com/);
-  assert.doesNotMatch(v.host.textContent!, /Codex/);
+  assert.match(v.host.textContent!, /Codex · Working in shop\.example\.com/);
   await act(async () => listener({ kind: 'event', chatId: 'c', ev: 'session.patch', rev: 2, patch: { turn: 'completed' } }));
   await flush();
   assert.doesNotMatch(v.host.textContent!, /Working in/);

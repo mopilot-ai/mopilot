@@ -82,7 +82,7 @@ test('routine switch shows target, timing, carryover and actions without the det
   const html = render();
   assert.match(html, /Continue on Claude Code · Opus/);
   assert.match(html, /Applies to your next message/);
-  assert.match(html, /conversation and workspace carry over/);
+  assert.match(html, /conversation and workspace are sent/);
   assert.match(html, /More options/);
   assert.match(html, />Cancel</);
   assert.match(html, />Switch</);

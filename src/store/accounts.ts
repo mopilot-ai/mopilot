@@ -1,5 +1,6 @@
 // Codex sign-in and the multiple-accounts pool. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
 
+import { offerTerminalRestart } from './terminalRestart';
 import { codexApi } from '../harness/adapters/codexApi';
 import { native, type AccountsEvent } from '../lib/native';
 import { errorText, ignoring } from '../lib/ignored';
@@ -61,6 +62,7 @@ const accountLabel = (email: string | null | undefined) => email ?? 'another acc
 export async function switchAccount(id: string) {
   try {
     set({ accounts: await native.accounts.switchTo(id) });
+    void offerTerminalRestart('codex');
     await Promise.allSettled([refreshAccount(), refreshRateLimits()]);
   } catch (e) {
     toast(errorText(e), 'error');
@@ -169,9 +171,13 @@ export function onAccountsEvent(e: AccountsEvent) {
     }
     case 'exhausted':
       if (codexNoticeInPlay())
-        toast('All your accounts have reached their usage limits', 'error', {
-          action: { label: 'View usage', run: () => navigate({ name: 'settings', section: 'account' }) },
-        });
+        toast(
+          e.paused ? 'Usage limit reached. A paused account still has usage left.' : 'All your accounts have reached their usage limits',
+          'error',
+          {
+            action: { label: 'View usage', run: () => navigate({ name: 'settings', section: 'account' }) },
+          },
+        );
       break;
     case 'expired':
       if (codexNoticeInPlay())

@@ -24,7 +24,7 @@ test('cached remote-only search row disappears immediately after receipt', async
       deletionVisibility.accept({ chatId: 'cached-main', nativeKeys: ['cached-main'], nativeDeleted: true, metadata: 'retained' });
       stale.click();
     });
-    assert.equal(store.getState().route, null);
+    assert.deepEqual(store.getState().route, { name: 'home' });
     assert.equal(items(host).includes('Remote Match'), false);
     assert.ok(items(host).includes('Other Match'));
   } finally {
@@ -48,7 +48,7 @@ test('stale search alias metadata preserves a live chat until an authoritative a
     assert.ok(items(host).includes('Remote Match'));
     await act(async () => item(host, 'Remote Match').click());
     assert.deepEqual(store.getState().route, { name: 'thread', id });
-    await act(async () => store.setState({ route: null }));
+    await act(async () => store.setState({ route: { name: 'home' } }));
     await open();
     await type(input(host), 'Match');
     await debounce();
@@ -63,7 +63,7 @@ test('stale search alias metadata preserves a live chat until an authoritative a
       });
       stale.click();
     });
-    assert.equal(store.getState().route, null);
+    assert.deepEqual(store.getState().route, { name: 'home' });
     assert.equal(items(host).includes('Remote Match'), false);
     assert.ok(items(host).includes('Other Match'));
     await act(async () => {
@@ -131,7 +131,7 @@ test('a terminal receipt prevents a stale keyboard-selected search row from navi
       });
       input(host).dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     });
-    assert.equal(store.getState().route, null);
+    assert.deepEqual(store.getState().route, { name: 'home' });
     assert.equal(store.getState().searchOpen, true);
     assert.equal(items(host).includes('Keyboard Match'), false);
   } finally {
@@ -158,7 +158,7 @@ test('receipt applied synchronously while closing the palette still prevents the
     });
     await act(async () => item(host, 'Reentrant Match').click());
     assert.equal(applied, true);
-    assert.equal(store.getState().route, null);
+    assert.deepEqual(store.getState().route, { name: 'home' });
     assert.equal(store.getState().threads[id], undefined);
   } finally {
     unsubscribe();
@@ -186,7 +186,7 @@ test('current segment ownership remaps cached matches and blocks stale mouse/key
         if (method === 'mouse') stale.click();
         else input(host).dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
-      assert.equal(store.getState().route, null);
+      assert.deepEqual(store.getState().route, { name: 'home' });
       assert.ok(items(host).includes('Canonical discussion'));
       assert.equal(items(host).includes('Alias Match'), false);
       const canonical = item(host, 'Canonical discussion');
@@ -195,7 +195,7 @@ test('current segment ownership remaps cached matches and blocks stale mouse/key
         if (method === 'mouse') canonical.click();
         else input(host).dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
-      assert.equal(store.getState().route, null);
+      assert.deepEqual(store.getState().route, { name: 'home' });
       assert.equal(items(host).includes('Canonical discussion'), false);
       await act(async () => store.setState({ threads: { [root]: thread(root, 'Canonical discussion') } }));
       await act(async () => item(host, 'Canonical discussion').click());

@@ -23,6 +23,7 @@ import { monoFamily } from '../fonts';
 import { useTheme } from '../theme';
 import { Loadable } from './Loadable';
 import { typo, typoWeight } from '../typography';
+import { radii } from '../ui/ds/tokens';
 
 /** The row's text split at its changed span. */
 const parts = (row: Row) =>
@@ -64,15 +65,12 @@ const Line = memo(function Line({
         {line ?? ''}
       </Text>
       {/* the sign says added or removed as well as the tint */}
-      <Text style={{ ...mono, minWidth: 14, fontWeight: typoWeight.bold, color: add ? theme.ok : theme.bad }}>
+      <Text style={{ ...mono, minWidth: 14, fontWeight: typoWeight.bold, color: add ? theme.ink : theme.bad }}>
         {add ? '+' : del ? '−' : ''}
       </Text>
       <Text selectable style={{ ...mono, flex: 1, color: theme.ink, paddingRight: 8 }}>
         {parts(row).map((s) => (
-          <Text
-            key={s.key}
-            style={s.changed ? { fontWeight: typoWeight.bold, textDecorationLine: del ? 'line-through' : 'underline' } : undefined}
-          >
+          <Text key={s.key} style={s.changed ? { fontWeight: typoWeight.bold, textDecorationLine: 'underline' } : undefined}>
             {s.text}
           </Text>
         ))}
@@ -91,6 +89,8 @@ const Line = memo(function Line({
       accessibilityRole="button"
       accessibilityLabel={label ?? `Line ${line}: ${row.t}`}
       accessibilityHint="Add a note"
+      // its words can be selected, and a native button leaves a touch on such words to them: a tap on the line would do nothing
+      feel="none"
       onPress={() => open(row.id)}
       style={style}
     >
@@ -125,7 +125,7 @@ function Rows({
     return () => onDrafting(false);
   }, [editing, onDrafting]);
   return (
-    <View style={{ borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: theme.line }}>
+    <View style={{ borderRadius: radii.control, overflow: 'hidden', borderWidth: 1, borderColor: theme.line }}>
       {numbered.map(({ row, line }) => {
         if (row.k === 'hunk' || row.k === 'meta')
           return (
@@ -249,6 +249,7 @@ export function DiffView({
   notes,
   onNotes,
   onDrafting,
+  onRead,
 }: {
   request: Owned;
   chatId: string;
@@ -261,10 +262,17 @@ export function DiffView({
   onNotes: (next: Note[]) => void;
   /** Whether a note is being written, which the screen waits for before sending. */
   onDrafting: (open: boolean) => void;
+  /** The first page as it was read, by which the screen tells whether the diff changed since. */
+  onRead?: (first: DiffPage) => void;
 }) {
   const page = async (from: number) => readDiff(request, chatId, change, scope, from, await caps);
+  const start = async () => {
+    const first = await page(0);
+    onRead?.(first);
+    return first;
+  };
   return (
-    <Loadable what="diff" load={() => page(0)}>
+    <Loadable what="diff" load={start}>
       {(first) => (
         <Pages first={first} more={page} open={open} path={change.path} notes={notes} onNotes={onNotes} onDrafting={onDrafting} />
       )}

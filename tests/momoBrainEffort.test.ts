@@ -88,10 +88,10 @@ test('a brain’s effort is checked against its harness’s live list', async ()
   // the login's own probe, and none yet
   const asked: unknown[] = [];
   await brainEffort(
-    { harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' },
+    { harness: 'claude', account: 'jo@work', model: 'opus', effort: 'low' },
     { ...src, claudeProbe: (a: unknown) => (asked.push(a), null) },
   );
-  assert.deepEqual(asked, ['du@work']);
+  assert.deepEqual(asked, ['jo@work']);
   assert.equal(
     await brainEffort({ harness: 'claude', account: null, model: 'opus', effort: 'low' }, { ...src, claudeProbe: () => ({}) }),
     'low',
@@ -110,12 +110,12 @@ test('main’s sources: Codex’s app-server list and the login’s last Claude 
   const asked: unknown[] = [];
   const src = effortSources({
     codex: { modelList: async () => ({ data: [] }) },
-    claudeTurns: { probeInfo: (a: unknown) => (asked.push(a), a === 'du@work' ? { models: [] } : undefined) },
+    claudeTurns: { probeInfo: (a: unknown) => (asked.push(a), a === 'jo@work' ? { models: [] } : undefined) },
   });
   assert.deepEqual(await src.codexModels(), { data: [] });
-  assert.deepEqual(src.claudeProbe('du@work'), { models: [] });
+  assert.deepEqual(src.claudeProbe('jo@work'), { models: [] });
   assert.equal(src.claudeProbe('other'), null);
-  assert.deepEqual(asked, ['du@work', 'other']);
+  assert.deepEqual(asked, ['jo@work', 'other']);
   const none = effortSources({});
   assert.equal(await none.codexModels(), undefined);
   assert.equal(none.claudeProbe(), null);
@@ -128,40 +128,40 @@ test('a brain is read with its effort; a basic harness names none', () => {
 });
 
 test('setBrain keeps the effort asked for where the model offers it, else the model’s default; carried across changes', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus' } } } } });
   w.codexModels = codexList;
   w.claudeProbe = claudeProbe;
   const { chatId } = await w.svc.ensureMainChat();
-  let r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'max' });
+  let r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'max' });
   assert.equal(r.brain.effort, 'max');
   assert.equal(w.svc.getBrain().effort, 'max');
   // applied now: the pin over a window's push, and the chat's own pick
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, 'max');
   assert.equal(w.brains.at(-1).effort, 'max');
   // one opus doesn't offer: the model's default, and Claude Code names none, so no effort and no pin
-  r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'xhigh' });
+  r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'xhigh' });
   assert.equal(r.brain.effort, null);
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, null);
   // a model change that names no effort keeps it where the new model offers it
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' });
-  r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'low' });
+  r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus' });
   assert.equal(r.brain.effort, 'low');
   // a model without levels has none, and its pin clears
-  r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'haiku' });
+  r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'haiku' });
   assert.equal(r.brain.effort, null);
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, null);
   // the composer's own model pick (#2304) goes through the same check
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'max' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'max' });
   await w.svc.setChatModel(chatId, 'haiku', 'Haiku');
   assert.equal(w.svc.getBrain().effort, null);
 });
 
 test('a harness change carries the effort where the new harness’s model offers it, pinned for the switch’s own turn', async () => {
-  const w = world({ prefs: { model: 'gpt-5', momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus' } } } } });
+  const w = world({ prefs: { model: 'gpt-5', momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus' } } } } });
   w.codexModels = codexList;
   w.claudeProbe = claudeProbe;
   const { chatId } = await w.svc.ensureMainChat();
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'high' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'high' });
   // to Codex: high is one gpt-5 offers, pinned now (the switch rewrites the chat's config when it lands)
   let r = await w.svc.setBrain({ harness: 'codex', account: null, model: 'gpt-5' });
   assert.equal(r.applied, 'nextMessage');
@@ -173,7 +173,7 @@ test('a harness change carries the effort where the new harness’s model offers
   assert.equal(r.brain.effort, 'medium');
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, 'medium');
   // back to Claude Code with no effort named: medium is one opus offers
-  r = await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus' });
+  r = await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus' });
   assert.equal(r.brain.effort, 'medium');
   assert.equal(w.chats.records.get(chatId).meta.momoEffort, 'medium');
 });
@@ -189,12 +189,12 @@ test('a basic harness’s brain names no effort, and its chat has no pin', async
 });
 
 test('a background pass runs at the effort it asks for, where its model offers it', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus', effort: 'max' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus', effort: 'max' } } } } });
   w.claudeProbe = claudeProbe;
-  const run = await w.svc.startBackground({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' }, { momo: 'memory' });
+  const run = await w.svc.startBackground({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'low' }, { momo: 'memory' });
   assert.equal(w.chats.records.get(run).meta.momoEffort, 'low');
   // haiku has no levels: none
-  const cheap = await w.svc.startBackground({ harness: 'claude', account: 'du@work', model: 'haiku', effort: 'low' }, { momo: 'nudge' });
+  const cheap = await w.svc.startBackground({ harness: 'claude', account: 'jo@work', model: 'haiku', effort: 'low' }, { momo: 'nudge' });
   assert.equal(w.chats.records.get(cheap).meta.momoEffort, null);
   // the main brain's effort is untouched
   assert.equal(w.svc.getBrain().effort, 'max');
@@ -271,13 +271,13 @@ const turnEffort = (w: any, chatId: string, base: string | null = null) =>
   ).effort;
 
 test('a message sent right after an effort pick runs at the effort the chip shows: the send waits for the change main is still checking (#3907)', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus' } } } } });
   w.claudeProbe = claudeProbe;
   const { chatId } = await w.svc.ensureMainChat();
   // the chip moved at once; main is still checking that the harness can run, which comes before the pin is written
   const list = gate();
   w.usableGate = list.p;
-  const change = w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'medium' });
+  const change = w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'medium' });
   await new Promise((r) => setTimeout(r, 5));
   assert.notEqual(
     turnEffort(w, chatId),
@@ -295,10 +295,10 @@ test('a message sent right after an effort pick runs at the effort the chip show
 });
 
 test('the wait for a brain change: not for a chat that is not MoMo’s, over when the change failed (the pin is what main has), bounded, and never for later changes', async () => {
-  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'du@work', model: 'opus', effort: 'high' } } } } });
+  const w = world({ prefs: { momo: { brain: { main: { harness: 'claude', account: 'jo@work', model: 'opus', effort: 'high' } } } } });
   w.claudeProbe = claudeProbe;
   const { chatId } = await w.svc.ensureMainChat();
-  await w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'high' });
+  await w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'high' });
   // nothing in flight, a chat that is not MoMo's, or MoMo off: no wait and no failure
   await settledFor(w.svc, chatId);
   await settledFor(w.svc, 'someone-elses');
@@ -309,7 +309,7 @@ test('the wait for a brain change: not for a chat that is not MoMo’s, over whe
   const list = gate();
   w.usableGate = list.p;
   w.unusable.add('claude');
-  const failing = w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' });
+  const failing = w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'low' });
   const failed = assert.rejects(failing, { code: 'unavailable' });
   const settled = settledFor(w.svc, chatId);
   list.open();
@@ -320,7 +320,7 @@ test('the wait for a brain change: not for a chat that is not MoMo’s, over whe
   // a change that never settles: the send is held only for the bound
   const stuck = gate();
   w.usableGate = stuck.p;
-  const hung = w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'low' });
+  const hung = w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'low' });
   const t0 = Date.now();
   await settledFor(w.svc, chatId, 30);
   assert.ok(Date.now() - t0 >= 25 && Date.now() - t0 < 2000, 'bounded');
@@ -330,7 +330,7 @@ test('the wait for a brain change: not for a chat that is not MoMo’s, over whe
   const later = gate();
   w.usableGate = later.p;
   const early = settledFor(w.svc, chatId);
-  const after = w.svc.setBrain({ harness: 'claude', account: 'du@work', model: 'opus', effort: 'medium' });
+  const after = w.svc.setBrain({ harness: 'claude', account: 'jo@work', model: 'opus', effort: 'medium' });
   await early;
   later.open();
   await after;

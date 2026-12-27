@@ -6,20 +6,20 @@ const { createSessionLifetime } = require('./sessionLifetime.cjs');
 const { addDirectories } = require('./directoryGrants.cjs');
 const { setNativePermission, applyNativeFlags, observeNativeRestoreMode } = require('./nativeSettings.cjs');
 const { moved, settled } = require('./readOnlyBoundary.cjs');
-const { replyPermission, planPermissionReply } = require('./permissionReplies.cjs');
+const { replyPermission, planPermissionReply, answerOrAsk } = require('./permissionReplies.cjs');
 const { fullAccessAllow, notePermission } = require('./fullAccessAsks.cjs');
 const { StderrTail } = require('../stderrTail.cjs');
 const { assertInputReady, assertInputCurrent, hasInputReadiness } = require('../../session/contract/inputGuard.cjs');
 const { emptyTasks, reduceTasks, taskList, runningTasks, settleAll, noteSchedule, keepAlive } = require('./tasks.cjs');
 const { createLiveOutput } = require('./liveOutput.cjs');
+const { inbound } = require('../../../shared/secretInbound.cjs');
 const { anyWindowVisible } = require('./windowVisibility.cjs');
 const { createRemoteControl } = require('./remoteControl.cjs');
 const { createElicitation } = require('./elicitation.cjs');
 const { ChromeTabs } = require('./chromeTabs.cjs');
 const chromeLink = require('./chromeLink.cjs');
 const mcpVerbs = require('./mcpVerbs.cjs');
-const { autoAllow } = require('../../capabilities/mcp/sdkMcp.cjs');
-const { prepareSessionTools } = require('./sessionTools.cjs');
+const { prepareSessionTools, lacksNewTools } = require('./sessionTools.cjs');
 const { noteIgnored, ignoring } = require('../../ignored.cjs');
 const { transcriptTip, ownTip, presence, checkpoints } = require('./transcripts.cjs');
 const { keepOnDisk } = require('./ownSessions.cjs');
@@ -113,8 +113,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
       stderr: new StderrTail(2000),
       done: new Promise((r) => (finished = r)),
     };
-    // the chat the process serves (retireChat, its Claude in Chrome link), looked up at each read like its tools'
-    // owner: a process started without its chat finds it once the chat records the session
+    // the chat the process serves (retireChat, its Chrome link), read at each use: one started without a chat finds it later
     const chatOfProcess = () => opts.chatId || state.chatOf(key);
     // MoMo's chat (kept apart) has no Claude in Chrome: it reaches Chrome through its own chrome_* tools (harness/claude/isolation.cjs)
     s.isolated = state.isolated?.(chatOfProcess()) === true;
@@ -139,9 +138,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
       canUseTool: (toolName, toolInput, o) =>
         !lifetime.active(s)
           ? Promise.resolve({ behavior: 'deny', message: 'Session closed' })
-          : (s.sageTools && autoAllow(s.sageTools, toolName, toolInput)) || requestPermission(s, toolName, toolInput, o),
-      // an MCP server asking the user for input (a form or a sign-in link); unanswered, the SDK declines
-      onElicitation: (request, o) => requestElicitation(s, request, o),
+          : answerOrAsk(state, s, key, toolName, toolInput, () => requestPermission(s, toolName, toolInput, o)),
+      onElicitation: (request, o) => requestElicitation(s, request, o), // a form or sign-in link an MCP server asks for; unanswered, the SDK declines
     });
     if (!s.isolated) options.promptSuggestions = true;
     await prepareSessionTools(state, cli, bin, options, s, opts, key, chatOfProcess);
@@ -169,7 +167,8 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
             q: s.q,
             visible: anyWindowVisible,
             emit: (msg) =>
-              lifetime.active(s) && state.emit({ key, kind: 'message', msg, login: s.billing === 'subscription', plan: s.plan }),
+              lifetime.active(s) &&
+              state.emit({ key, kind: 'message', msg: inbound.liveOutput(msg), login: s.billing === 'subscription', plan: s.plan }),
           });
     s.sessionId = s.unpersisted ? null : opts.sessionId;
     state.sessions.set(key, s);
@@ -179,7 +178,7 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     state.emit({ key, kind: 'tasks', tasks: [] });
     (async () => {
       try {
-        for await (const msg of q) {
+        for await (const msg of inbound.claudeStream(key, q)) {
           if (!lifetime.active(s)) continue;
           if (msg.type === 'prompt_suggestion') {
             if (!s.busy && typeof msg.suggestion === 'string') state.emit({ key, kind: 'promptSuggestion', text: msg.suggestion });
@@ -208,7 +207,6 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
             s.results++;
             // a group left with only blank tabs, or a chat archived mid-turn: the idle CLI ends, and its exit hook closes the group
             if (s.chrome?.blankOnly() || s.retireAfterTurn) retireLater(s);
-            // a browser picked in settings during the turn applies now that it ended
             if (!s.busy && s.pendingBrowser)
               chrome
                 .browserAfterTurn(s)
@@ -260,15 +258,15 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     return s;
   }
   function requestPermission(s, toolName, toolInput, o) {
-    // the SDK may give up on a request before it reaches us (an interrupt): no card for it
-    if (o?.signal?.aborted) return Promise.resolve({ behavior: 'deny', message: 'Cancelled' });
+    // the SDK may give up on a request before it reaches us (an interrupt), or its CLI be replaced while a Read's file was looked up: no card for it
+    if (o?.signal?.aborted || !lifetime.active(s)) return Promise.resolve({ behavior: 'deny', message: 'Cancelled' });
     const allowed = fullAccessAllow(s, toolName, toolInput, o);
     if (allowed) return allowed;
     return new Promise((resolve) => {
       const requestId = `cperm-${crypto.randomUUID()}`;
       const finish = (result) => {
         o?.signal?.removeEventListener('abort', abort);
-        resolve(result);
+        resolve(inbound.reply({ updatedInput: toolInput, updatedPermissions: o?.suggestions }, result));
       };
       const abort = () => {
         if (!s.perms.delete(requestId)) return;
@@ -279,21 +277,23 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
       s.perms.set(requestId, planPermissionReply({ state, lifetime, s, toolName, options: o, requestId, finish }));
       s.lastActive = clock.now();
       o?.signal?.addEventListener('abort', abort, { once: true });
-      state.emit({
-        key: s.key,
-        kind: 'permission',
-        requestId,
-        toolName,
-        input: toolInput,
-        toolUseID: o?.toolUseID ?? null,
-        agentID: o?.agentID ?? null,
-        displayName: o?.displayName ?? null,
-        suggestions: o?.suggestions ?? null,
-        blockedPath: o?.blockedPath ?? null,
-        title: o?.title ?? null,
-        description: o?.description ?? null,
-        decisionReason: o?.decisionReason ?? null,
-      });
+      state.emit(
+        inbound.value({
+          key: s.key,
+          kind: 'permission',
+          requestId,
+          toolName,
+          input: toolInput,
+          toolUseID: o?.toolUseID ?? null,
+          agentID: o?.agentID ?? null,
+          displayName: o?.displayName ?? null,
+          suggestions: o?.suggestions ?? null,
+          blockedPath: o?.blockedPath ?? null,
+          title: o?.title ?? null,
+          description: o?.description ?? null,
+          decisionReason: o?.decisionReason ?? null,
+        }),
+      );
     });
   }
 
@@ -306,16 +306,16 @@ function createSessions(state, { auth, cli, catalog, chrome, handedOff, shownTit
     // a CLI warmed when its chat was opened (warm.cjs) and any CLI this send starts in its place are the chat's from its first send
     if (s?.warmOnly) s.warmOnly = false;
     state.prewarmed.delete(key);
-    // The chat moved to another account, or another app (Claude desktop, the CLI) added to the session since this process last wrote it: a
-    // live CLI only knows the history it has in memory, so it would answer without those turns and branch the transcript off its own older
-    // tip, hiding them. End it and resume from disk. (an unpersisted session can't be resumed elsewhere, so it stays on its account)
+    // The chat moved to another account, or another app (Claude desktop, the CLI) added to the session since: a live CLI answers from the history
+    // in its memory and would branch the transcript off its older tip, so it ends and resumes from disk (an unpersisted one can't, and stays).
     const replace =
       !!s &&
       !priority &&
       ((opts.account && s.account !== opts.account && !s.unpersisted) ||
         billingStale(s, opts.plan ?? s.plan) ||
         stale(s) ||
-        moved(s, opts));
+        moved(s, opts) ||
+        lacksNewTools(s));
     if (!s || replace) {
       const old = s;
       const job = (async () => {

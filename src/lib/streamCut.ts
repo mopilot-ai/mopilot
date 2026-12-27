@@ -35,8 +35,8 @@ function tableRow(line: string) {
 
 /**
  * Where the paragraph holding the line at `lineStart` starts: back over the lines it continues, to a blank line or a
- * line that starts a block (a list item, a heading, a quote, a table row, a fence). Emphasis, code spans and links
- * can run across the lines of a paragraph, not out of it.
+ * line that starts or ends a block (a list item, a heading, a quote, a table row, a fence, `$$` math). Emphasis, code
+ * spans and links can run across the lines of a paragraph, not out of it.
  */
 function paragraphStart(text: string, lineStart: number) {
   let start = lineStart;
@@ -44,6 +44,8 @@ function paragraphStart(text: string, lineStart: number) {
     if (/\S/.test(lineAt(text, start).text.slice(0, markerLength(lineAt(text, start).text)))) break;
     const previous = lineAt(text, start - 1);
     if (!previous.text.trim() || FENCE_OPEN.test(previous.text) || FENCE_CLOSE.test(previous.text) || /^ {0,3}#/.test(previous.text)) break;
+    // the line that closed a math block: its `$$` opens nothing in the text under it
+    if (blockAt(text, previous.start)?.math) break;
     start = previous.start;
   }
   return start;
@@ -193,7 +195,8 @@ export function openConstruct(s: string, from = 0): number {
       // a run at the end of the text may still open: more text decides
       const canOpen = !intraword && !/\s/.test(after) && !(ch === '_' && /\w/.test(before));
       const canClose = !intraword && !/\s/.test(before) && i > from;
-      const kinds = end - i >= 2 ? [ch + ch, ...(ch !== '~' && (end - i) % 2 === 1 ? [ch] : [])] : [ch];
+      // one tilde alone is an approximation or a home folder (`~5 minutes`, `~/src`) far more often than struck text: it holds nothing
+      const kinds = end - i >= 2 ? [ch + ch, ...(ch !== '~' && (end - i) % 2 === 1 ? [ch] : [])] : ch === '~' ? [] : [ch];
       for (const kind of kinds) {
         if (emphasis.has(kind)) {
           if (canClose) emphasis.delete(kind);

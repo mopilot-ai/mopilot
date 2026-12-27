@@ -4,7 +4,9 @@ import { openMessageLink, openMessagePath } from '../../session/open';
 import { pathCandidate, useMessagePath, type LineSpan, type MessagePath } from '../../lib/messagePaths';
 import { linkTarget } from '../../lib/linkTarget';
 import { modKey } from '../../lib/platform';
+import { peekTarget } from '../../../shared/linkPeek.mjs';
 import { useFileMenu } from '../ui/FileMenu';
+import { ImagePeek } from './ImagePeek';
 import { FileTypeIcon } from '../ui/FileTypeIcon';
 import { fileBaseName } from '../../lib/fileIcon';
 import type { ReactNode } from 'react';
@@ -60,17 +62,20 @@ export function MessageLink({ href, cwd, children }: { href?: string; cwd?: stri
   const menu = useFileMenu(found?.path ?? '', { kind: found?.kind });
   return (
     <>
-      <a
-        href={href}
-        title={href}
-        {...(found && menu.target)}
-        onClick={(e) => {
-          e.preventDefault();
-          if (href) openMessageLink(href, cwd, e, true);
-        }}
-      >
-        {children}
-      </a>
+      <ImagePeek path={found?.kind === 'file' ? found.path : undefined}>
+        <a
+          href={href}
+          /* a link with a hover card has no tooltip over it */
+          title={peekTarget(href) ? undefined : href}
+          {...(found && menu.target)}
+          onClick={(e) => {
+            e.preventDefault();
+            if (href) openMessageLink(href, cwd, e, true);
+          }}
+        >
+          {children}
+        </a>
+      </ImagePeek>
       {found && menu.menu}
     </>
   );
@@ -100,19 +105,21 @@ function PathLink({
   return (
     <>
       {/* a real link, so Tab reaches it and Enter opens it like a click */}
-      <a
-        className={className}
-        href={text}
-        title={title ?? found.path}
-        {...menu.target}
-        onClick={(e) => {
-          e.preventDefault();
-          // asked as written, so the click's answer (gone by now, say) is the one this link shows
-          void openMessagePath(path, cwd, { line: span.line, endLine: span.endLine }, modKey(e));
-        }}
-      >
-        {children}
-      </a>
+      <ImagePeek path={found.kind === 'file' ? found.path : undefined}>
+        <a
+          className={className}
+          href={text}
+          title={title ?? found.path}
+          {...menu.target}
+          onClick={(e) => {
+            e.preventDefault();
+            // asked as written, so the click's answer (gone by now, say) is the one this link shows
+            void openMessagePath(path, cwd, { line: span.line, endLine: span.endLine }, modKey(e));
+          }}
+        >
+          {children}
+        </a>
+      </ImagePeek>
       {menu.menu}
     </>
   );

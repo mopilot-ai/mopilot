@@ -11,13 +11,14 @@ const { draftOf, draftLine } = require('../../../shared/momoDraft.mjs');
 const { readSend } = require('../../../shared/momoDraftSend.mjs');
 const { briefCardOf } = require('../../../shared/momoBriefNote.mjs');
 const { withOptions } = require('../../../shared/momoOptions.mjs');
-const { parseUserText, prettyCommand } = require('../../../shared/userText.mjs');
+const { parseUserText } = require('../../../shared/userText.mjs');
+const { quotedIn } = require('../../../shared/quotedContext.mjs');
 const { stepDetails } = require('../contract/chromePanelStep.cjs');
-const { toolLine, stateOfCall, say, line } = require('./chromePanelToolLines.cjs');
+const { stateOfCall, stepOf, MAX_COMMAND } = require('./chromePanelToolLines.cjs');
 const { stateOf } = require('../../remote/chatState.cjs');
 
 /** @typedef {import('./chromePanelToolLines.cjs').StepState} StepState */
-/** @typedef {{ role: 'user' | 'assistant' | 'step' | 'note', text: string, options?: string[], images?: number, state?: 'running' | 'failed', tab?: string, runId?: string, id?: string, phoneId?: string, detail?: string, thumbnail?: string, surface?: string, truncated?: boolean, limit?: boolean, refusal?: boolean, workedMs?: number, nudge?: PanelNudge, routine?: { name: string, completed: boolean }, draft?: import('../../../shared/momoDraft.mjs').Draft, send?: import('../../../shared/momoDraftSend.mjs').Send, suggestion?: import('../../../shared/momoBriefNote.mjs').BriefCard }} PanelRow */
+/** @typedef {{ role: 'user' | 'assistant' | 'step' | 'note', text: string, options?: string[], images?: number, quoted?: import('../../../shared/quotedContext.mjs').QuotedPart[], asSent?: string, state?: 'running' | 'failed', tab?: string, runId?: string, id?: string, phoneId?: string, detail?: string, thumbnail?: string, surface?: string, truncated?: boolean, limit?: boolean, refusal?: boolean, workedMs?: number, nudge?: PanelNudge, routine?: { name: string, completed: boolean }, draft?: import('../../../shared/momoDraft.mjs').Draft, send?: import('../../../shared/momoDraftSend.mjs').Send, suggestion?: import('../../../shared/momoBriefNote.mjs').BriefCard }} PanelRow */
 /** @typedef {{ loopId: string, title: string, quote?: string, saidAt?: number, trigger?: string, why?: string }} PanelNudge a MoMo nudge's loop and why it was sent (app/momoNudges.cjs nudgeNote), for its Done, Snooze and Dismiss */
 
 /** How long a panel's watch lasts unless it reads the chat again (a panel closed without saying so). */
@@ -30,10 +31,8 @@ const MAX_STEPS = 2000;
 const MAX_TEXT = 20_000;
 /** All the rows' text together: the recent end of a long chat, so one read stays small. */
 const MAX_TOTAL = 400_000;
-/** A command's line: its first line, cut to this many characters. */
-const MAX_COMMAND = 80;
-/** Files an edit names before "and N more". */
-const NAMED_FILES = 2;
+/** The newest message comes as its agent got it too, for a phone's Try again, up to this many characters: past it the phone does not offer to send it again. */
+const MAX_AS_SENT = 16_000;
 
 /** Codex notifications that move a turn on (anything else, deltas aside, changes nothing the panel shows). */
 const CODEX_CHANGES = new Set(['item/started', 'item/completed', 'turn/started', 'turn/completed', 'thread/name/updated']);
@@ -129,80 +128,14 @@ class PanelWatch {
   }
 }
 
-/** What a user's message carries (text parts, joined), and the Chrome tab it was sent from. */
-function userText(/** @type {any} */ item) {
-  const parts = Array.isArray(item.content) ? item.content : [];
-  // what the user typed, as the app shows it: no referenced chats' snapshots, handoff or memory blocks before it
-  return parseUserText(
-    parts
-      .filter((c) => c?.type === 'text' && typeof c.text === 'string')
-      .map((c) => c.text)
-      .join('\n'),
-  );
-}
-
-/**
- * A command in one short line: the model's own description of it (the same in every state: it is the model's wording),
- * else its first line, cut short: "Running npm test", "Ran npm test", "npm test failed" (a command that ran and failed is
- * not one that could not run).
- */
-function commandLine(/** @type {any} */ item, /** @type {StepState} */ state) {
-  if (typeof item.description === 'string' && item.description.trim()) {
-    const description = item.description.trim().split('\n')[0];
-    return description.length > MAX_COMMAND ? `${prefixUnits(description, MAX_COMMAND)}…` : description;
-  }
-  const command = typeof item.command === 'string' ? prettyCommand(item.command).trim() : '';
-  if (!command) return say(line('Running a command', 'Ran a command', 'A command failed'), state);
-  const [first] = command.split('\n');
-  const cut = first.length > MAX_COMMAND ? `${prefixUnits(first, MAX_COMMAND)}…` : first !== command ? `${first} …` : first;
-  return say(line(`Running ${cut}`, `Ran ${cut}`, `${cut} failed`), state);
-}
-
-/** An edit in one short line, naming its files: "Edited a.md, b.html and 2 more" ("Created" when every one is new). */
-function editLine(/** @type {any} */ item, /** @type {StepState} */ state) {
-  const changes = Array.isArray(item.changes) ? item.changes : [];
-  const paths = [...new Set(changes.map((c) => (typeof c?.path === 'string' ? c.path : '')).filter((p) => p && !/[\\/]$/.test(p)))];
-  const bases = paths.map((p) => p.replace(/^.*[\\/]/, ''));
-  const counts = new Map();
-  for (const name of bases) counts.set(name, (counts.get(name) ?? 0) + 1);
-  const names = paths.map((p, i) => (counts.get(bases[i]) > 1 ? p : bases[i]));
-  const created = changes.length > 0 && changes.every((c) => c?.kind?.type === 'add');
-  const [doing, done, failed] = created ? ['Creating', 'Created', 'Couldn’t create'] : ['Editing', 'Edited', 'Couldn’t edit'];
-  const more = names.length - NAMED_FILES;
-  const what = names.length ? `${names.slice(0, NAMED_FILES).join(', ')}${more > 0 ? ` and ${more} more` : ''}` : 'files';
-  return say(line(`${doing} ${what}`, `${done} ${what}`, `${failed} ${what}`), state);
-}
-
-/**
- * A step the agent took, in one short line, as its state words it (a call with no status reads as done).
- * @param {any} item @param {boolean} [ended] the item's turn was stopped or failed: a call it left running runs no more
- */
-function stepOf(item, ended = false) {
-  const state = stateOfCall(item, ended);
-  const query = typeof item.query === 'string' ? item.query : '';
-  switch (item.type) {
-    case 'commandExecution':
-      return commandLine(item, state);
-    case 'fileChange':
-      return editLine(item, state);
-    case 'webSearch':
-      return say(
-        query
-          ? line(`Searching for ${query}`, `Searched for ${query}`, `Couldn’t search for ${query}`)
-          : line('Searching the web', 'Searched the web', 'Couldn’t search the web'),
-        state,
-      );
-    case 'mcpToolCall':
-    case 'dynamicToolCall':
-      return toolLine(item, state);
-    case 'collabAgentToolCall':
-      return say(line('Running a sub-agent', 'Ran a sub-agent', 'Couldn’t run the sub-agent'), state);
-    case 'plan':
-      return say(line('Updating the plan', 'Updated the plan', 'Couldn’t update the plan'), state);
-    default:
-      return null;
-  }
-}
+/** A user's message as its agent got it (text parts, joined). */
+const rawText = (/** @type {any} */ item) =>
+  (Array.isArray(item.content) ? item.content : [])
+    .filter((/** @type {any} */ c) => c?.type === 'text' && typeof c.text === 'string')
+    .map((/** @type {any} */ c) => c.text)
+    .join('\n');
+/** What a user's message carries, and the Chrome tab it was sent from: what the user typed, as the app shows it, with no referenced chats' snapshots, handoff or memory blocks before it. */
+const userText = (/** @type {any} */ item) => parseUserText(rawText(item));
 
 const clip = (/** @type {string} */ t) => (t.length > MAX_TEXT ? `${prefixUnits(t, MAX_TEXT)}…` : t);
 
@@ -252,6 +185,8 @@ function allRowsOf(turns, running = false, momo = false) {
   const rows = [];
   /** @type {string | null} */
   let runId = null;
+  /** @type {{ row: any, raw: string } | null} the newest message, while it is one that quotes */
+  let newest = null;
   const all = Array.isArray(turns) ? turns : [];
   for (const [at, turn] of all.entries()) {
     // the turn's steps, and how many runs of them it has: a turn that worked in one run says how long it worked
@@ -273,21 +208,29 @@ function allRowsOf(turns, running = false, momo = false) {
           : {};
       if (['userMessage', 'agentMessage', 'statusNote'].includes(item.type)) (runId = null), (inRun = false);
       if (item.type === 'userMessage') {
-        const { text, chromeTab } = userText(item);
+        const said = userText(item);
+        const { text, chromeTab, viaCli } = said;
+        const quoted = quotedIn(said);
         // the pictures it came with: how many (a phone fetches each by its place, messages.image); history leaves their bytes out
         const images = (Array.isArray(item.content) ? item.content : []).filter(
           (/** @type {any} */ c) => c?.type === 'image' || c?.type === 'localImage',
         ).length;
-        if (text || images)
+        if (text || images) {
           rows.push({
             role: 'user',
             text: clip(text),
             ...(images ? { images } : {}),
+            // what the message quotes, which its text leaves out: a phone shows it above the words
+            ...(quoted.length ? { quoted } : {}),
             ...(typeof item.clientId === 'string' ? { clientId: item.clientId } : {}),
             ...identity,
             ...(text.length > MAX_TEXT ? { truncated: true } : {}),
             ...(chromeTab ? { tab: prefixUnits(chromeTab, 2048) } : {}),
+            // an optional field: a phone that doesn't know it ignores it
+            ...(viaCli ? { via: 'cli' } : {}),
           });
+          newest = quoted.length ? { row: rows.at(-1), raw: rawText(item) } : null;
+        }
       } else if (item.type === 'agentMessage') {
         if (typeof item.text === 'string' && item.text.trim()) {
           // MoMo's reply with its `Options:` line out of the text and its labels beside it (shared/momoOptions.mjs); no `options` when it has none
@@ -357,6 +300,7 @@ function allRowsOf(turns, running = false, momo = false) {
     if (runs === 1 && turn?.status === 'completed' && Number.isFinite(turn?.durationMs) && turn.durationMs >= 1000)
       for (const row of turnSteps) row.workedMs = Math.round(turn.durationMs);
   }
+  if (newest && newest.raw.length <= MAX_AS_SENT) newest.row.asSent = newest.raw;
   return rows;
 }
 
@@ -379,6 +323,7 @@ function clipRows(rows) {
       continue;
     }
     total += rows[i].text.length + (rows[i].tab?.length ?? 0) + (rows[i].detail?.length ?? 0) + (rows[i].draft?.body.length ?? 0);
+    if (rows[i].quoted) total += JSON.stringify(rows[i].quoted).length + (rows[i].asSent?.length ?? 0);
     if (rows[i].role !== 'step' || recent.at(-1)?.role !== 'step') blocks++;
     if (total > MAX_TOTAL || blocks > MAX_ROWS) {
       clipped = true;

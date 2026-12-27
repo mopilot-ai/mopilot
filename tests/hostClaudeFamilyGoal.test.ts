@@ -10,7 +10,7 @@ const restore = installElectronPorts({ paths: { dataDir: '/data', configDir: '/d
 after(restore);
 
 /** The family over stand-ins: `held` is the chat's goal in the store, `asked` what the adapter was told to do. */
-function family(held: any = null) {
+function family(held: any = null, emitted: any[] = []) {
   const store: any = { goal: held };
   const ctx: any = {
     paths: { dataDir: '/data' },
@@ -18,7 +18,7 @@ function family(held: any = null) {
     state: { publish: () => undefined, get: () => store, patch: () => true, has: () => true, all: () => [] },
     chats: { records: new Map(), get: () => null, patchMeta: () => undefined },
     controller: () => ({ ref: () => ({ kind: 'claude' }), chatOf: (k: string) => k }),
-    emit: () => undefined,
+    emit: (e: any) => void emitted.push(e),
     log: () => undefined,
   };
   const made = createClaudeFamily({ sdk: async () => ({}) })(ctx);
@@ -66,4 +66,18 @@ test('B: an action the adapter fails is refused with its own words, whether it t
   s.store.goal = undefined;
   s.made.claudeTurns.goalAction = async () => undefined;
   assert.equal(await s.made.goal({ chatId: 'claude:c', action: 'resume' }), null);
+});
+
+test('a move the chat\u2019s access dropped tells the stream of the turn that started while it was held, once, and nothing when no turn runs', () => {
+  const emitted: any[] = [];
+  const s = family(null, emitted);
+  s.store.turn = 'idle';
+  (s.made as any).dropped('claude:c');
+  assert.equal(emitted.length, 0);
+  s.store.turn = 'running';
+  (s.made as any).dropped('claude:c');
+  assert.deepEqual(
+    emitted.map((e) => e.kind),
+    ['turnStart'],
+  );
 });

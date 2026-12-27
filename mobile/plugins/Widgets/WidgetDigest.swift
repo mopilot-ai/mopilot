@@ -130,7 +130,7 @@ enum WidgetDigest {
     case .signedOut: return "Open MoPilot"
     case .noData: return "Open MoPilot to update"
     case .known:
-      if digest.count == 0 { return "Nothing needs you" }
+      if digest.count == 0 { return "All clear" }
       return digest.count == 1 ? "1 chat needs you" : "\(digest.count) chats need you"
     }
   }

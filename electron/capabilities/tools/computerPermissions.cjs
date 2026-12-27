@@ -1,6 +1,7 @@
 // Chat-owned permission guides survive activity cleanup; only a current successful retry or recheck clears them.
 const { noteIgnored } = require('../../ignored.cjs');
 const { ComputerHold } = require('./computerHold.cjs');
+const { DeskQueue } = require('./deskQueue.cjs');
 const { mayAct, unguarded } = require('../contract/actionGuard.cjs');
 const { INPUT } = require('../contract/desktopPolicy.cjs');
 
@@ -19,13 +20,21 @@ const permissionRetry = (tool) =>
 /** @typedef {{ lifecycle: object, revision: object | undefined }} PermissionOwner */
 
 class ComputerPermissions extends ComputerHold {
-  /** @param {(chatId: string, activity: Activity | null) => void} [onActivity] */
+  /**
+   * @param {(chatId: string, activity: Activity | null) => void} [onActivity]
+   * @param {{ ms?: number, pollMs?: number }} [queue] how long, and how often, a chat waits for the Mac
+   */
   constructor(
     onActivity = () => {
       /* no activity listener */
     },
+    queue = {},
   ) {
     super();
+    /** The line for the Mac: a chat that finds the screen or an app in use waits its turn (deskQueue.cjs). */
+    this.queue = new DeskQueue(queue);
+    /** Whether the chat's turn read flagged content (main sets it from the taint ledger): its risky clicks ask (taintedAsk.cjs). @type {(chatId: string) => boolean} */
+    this.tainted = () => false;
     /** The visible permission guide for each blocked chat. */
     /** @type {Map<string, Activity>} */
     this.blocked = new Map();
@@ -46,8 +55,11 @@ class ComputerPermissions extends ComputerHold {
   }
 
   set closed(value) {
+    this.queue.closed = !!value;
     if (value && !this.closed_) {
       this.closed_ = true;
+      // a chat waiting for the Mac gives up now
+      this.queue.wake();
       this.permissionLifecycle = {};
       const chats = [...this.blocked.keys()];
       this.blocked.clear();

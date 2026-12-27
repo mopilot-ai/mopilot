@@ -26,6 +26,13 @@ function lastCustomTitle(text) {
 }
 
 /**
+ * A copied transcript's line, the title line without the " (fork)" the SDK puts after the name: the copy is the same chat.
+ * @param {any} record
+ */
+const sameTitle = (record) =>
+  record.type === 'custom-title' ? { ...record, customTitle: record.customTitle.replace(/ \(fork\)$/, '') } : record;
+
+/**
  * @param {(sessionId: string) => Promise<string | null>} findTranscript
  * @returns {(sessionId: string) => Promise<string | null>} the session's own name (its last `custom-title`, or the
  *   sidecar custom-title.json that outlasts the transcript's size), or null when only the CLI has titled it; rejects
@@ -61,4 +68,21 @@ function createUserTitle(findTranscript) {
   };
 }
 
-module.exports = { createUserTitle };
+/**
+ * False when the name file beside a transcript names it, or cannot be read, and the SDK's row of it lacks the name: the
+ * SDK's read of that file failed, so the row is not to be kept.
+ * @param {string | undefined} file the name file, when there is one @param {Record<string, unknown> | undefined} row
+ */
+async function carriesName(file, row) {
+  if (!file || !row || row.customTitle) return true;
+  try {
+    const { customTitle } = JSON.parse(String(await fs.promises.readFile(file, 'utf8')));
+    return typeof customTitle !== 'string' || !customTitle.trim();
+  } catch (error) {
+    noteIgnored("read a transcript's name", error, ['ENOENT']);
+    // a damaged file names nothing, for the SDK too
+    return error instanceof SyntaxError;
+  }
+}
+
+module.exports = { createUserTitle, sameTitle, carriesName };

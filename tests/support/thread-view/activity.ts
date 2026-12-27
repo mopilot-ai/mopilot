@@ -427,6 +427,12 @@ export function registerActivity() {
     assert.ok(!v.$('.worked-for svg'), 'nothing to unfold');
     await settle(() => (v.$('.worked-for') as HTMLButtonElement).click());
     assert.ok(!v.$('.worked-for.open'));
+    // cut off before the agent did anything (the app quit): Stopped on every harness; with no recorded end, no clock
+    assert.equal(await label({ status: 'interrupted' }, []), 'Stopped');
+    assert.equal(await label({ status: 'interrupted', startedAt: 10, completedAt: 12 }, []), 'Stopped after 2s');
+    assert.equal(await label({ status: 'completed' }, []), '');
+    assert.equal(await label({ status: 'interrupted', durationMs: 0 }, []), 'Stopped');
+    assert.equal(await label({ status: 'interrupted', durationMs: 2000 }, []), 'Stopped after 2s');
     assert.equal(await label({ status: 'completed', stoppedByYou: true, startedAt: 10, completedAt: 12 }), 'Worked for 2s');
     assert.equal(await label({ startedAt: 10 }), 'Worked for 2s');
     assert.equal(await label({ durationMs: Infinity }), 'Worked for 0s');

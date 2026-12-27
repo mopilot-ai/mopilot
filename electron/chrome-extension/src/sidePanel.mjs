@@ -9,7 +9,7 @@ import { PanelThread, PROGRESS } from './panelThread.mjs';
 import { PanelSidebar } from './panelSidebar.mjs';
 import { PanelMenus } from './panelMenus.mjs';
 import { PanelMenuDismiss } from './panelMenuDismiss.mjs';
-import { PanelHarnesses, pickHarness } from './panelHarnesses.mjs';
+import { HARNESS_AGAIN_MS, PanelHarnesses, pickHarness } from './panelHarnesses.mjs';
 import { PanelAttach } from './panelAttach.mjs';
 import { autosize } from './panelAutosize.mjs';
 import { PanelSlash } from './panelSlash.mjs';
@@ -17,18 +17,16 @@ import { PanelMention } from './panelMention.mjs';
 import { PanelDictate } from './panelDictate.mjs';
 import { PanelWelcome } from './panelWelcome.mjs';
 import { PanelNotice } from './panelNotice.mjs';
-import { PanelTab, tabOf } from './panelTab.mjs';
+import { PanelTab, showTabChip, tabOf } from './panelTab.mjs';
 import { CHAT_GONE, CHAT_GONE_TEXT, reportPanelError, PanelErrors } from './panelErrors.mjs';
 import { CONNECTION_LOST } from './panelLink.mjs';
 
 export { PROGRESS };
 
 import { PLACEHOLDER, STATES, stateOf } from './panelConnection.mjs';
+import { StatusFollow, restartExtension } from './statusFollow.mjs';
 import { PanelTips } from './panelTips.mjs';
-export { PLACEHOLDER, STATES, stateOf, pickHarness, tabOf };
-
-/** How soon a harness list that failed is asked for again. */
-export const HARNESS_AGAIN_MS = 5_000;
+export { HARNESS_AGAIN_MS, PLACEHOLDER, STATES, stateOf, pickHarness, tabOf };
 
 /**
  * Starts the panel in its window (`g`: chrome, document, and the window's own timers, called on it).
@@ -48,7 +46,6 @@ export function startSidePanel(g) {
   const $ = (id) => document.getElementById(id);
   /** @type {any} the background's last answer */
   let conn = null;
-  let follow = null;
   /** @type {{ id: number, url: string, title: string, icon: string } | null} */
   let tab = null;
   let tabOff = false;
@@ -87,7 +84,7 @@ export function startSidePanel(g) {
     onPick: (/** @type {any} */ c) => void openChat(String(c.id), String(c.title ?? 'New chat'), { state: c.state }),
     onNew: (p) => newChat(p),
     onOpen: (chatId, page) => void openInApp(chatId, page),
-    onSettings: () => void Promise.resolve(chrome.runtime.openOptionsPage()).catch((e) => error(String(e.message))),
+    onSettings: () => void Promise.resolve(chrome.runtime.openOptionsPage()).catch((e) => sidebar.say(String(e.message))),
     onError: error,
   });
   const harnessList = new PanelHarnesses({
@@ -96,16 +93,24 @@ export function startSidePanel(g) {
     request,
     setMenu: (list) => menus.setHarnesses(list),
     log: (what, e) => own.log(what, e),
+    last: async () => (await chrome.storage.local.get('panelHarness'))?.panelHarness,
+    onError: error,
+    onOver: (text) => errors.over(text),
+    onRead: () => (newChatMenus(), sync()),
+    connected: () => !stateOf(conn),
+    onLost: () => (harnessesRead = false),
+    timers,
   });
   const menus = new PanelMenus({
     document,
     request,
     onError: error,
+    onOver: (text) => errors.over(text),
     onHarness: (id) => (($('harness').value = id), harnessPicked()),
     onModelMenu: () => void harnessList.refresh(),
   });
-  // the model, permission and + menus close on Escape and on a press outside them
-  new PanelMenuDismiss({ document, close: () => menus.close() });
+  // the composer's menus and the list's ⋯ menus close on Escape and on a press outside them
+  new PanelMenuDismiss({ document, close: () => (menus.close(), sidebar.closeMenu()), row: () => sidebar.menu });
   /** The next new chat's harness picked: its / menu and model menus follow. */
   const harnessPicked = () => {
     slash.reset();
@@ -127,10 +132,10 @@ export function startSidePanel(g) {
     onError: error,
     onChange: () => sync(),
   });
-  /** The menus for the next new chat, on the harness picked. */
+  /** The menus for the next new chat, on the harness picked; none without one. */
   const newChatMenus = () => {
-    const select = $('harness');
-    if (!chat && select.value) void menus.load({ harness: select.value });
+    const harness = $('harness').value;
+    if (!chat) harness ? void menus.load({ harness }) : menus.clear();
   };
   const draftChanged = () => {
     own.changed();
@@ -165,6 +170,7 @@ export function startSidePanel(g) {
     document,
     request,
     onError: error,
+    onOver: (text) => errors.over(text),
     onOpen: (chatId) => void openInApp(chatId),
     // Send turns into Stop while the open chat's turn runs
     onTurn: () => sync(),
@@ -183,8 +189,8 @@ export function startSidePanel(g) {
   const draftFailed = (/** @type {unknown} */ e) => own.log('restore this tab’s draft', e);
 
   /** Shows the connection's state, or the panel's chat once connected. */
-  function show(/** @type {any} */ r) {
-    conn = r;
+  function show(/** @type {any} */ answer) {
+    const r = (conn = status.shown(answer));
     const st = stateOf(r);
     $('state').hidden = !st;
     // a first-run step stands before the chat: the composer waits
@@ -213,37 +219,17 @@ export function startSidePanel(g) {
       $('state-act').dataset.send = st.send ?? '';
     } else if (!harnessesRead) {
       harnessesRead = true;
-      void loadHarnesses();
+      void harnessList.load();
       void welcome.start();
-      void welcome.pinTip();
       void reopen().catch((e) => own.log('restore this tab’s chat', e));
     }
-    timers.clearTimeout(follow);
-    follow = null;
     // a state that may change by itself is asked again (the background's updates are missed while it sleeps)
     const settling = r?.asking ? 'asking' : r?.starting ? 'starting' : String(r?.status);
     const ms = st ? (FOLLOW_MS[settling] ?? FOLLOW_MS.connecting) : 0;
-    if (ms) follow = timers.setTimeout(() => void refresh(), ms);
+    status.next(ms);
   }
-  const refresh = () => ask({ type: 'status' }).then(show);
-
-  async function loadHarnesses() {
-    try {
-      const { harnesses = [] } = await request('harnesses');
-      const saved = await chrome.storage.local.get('panelHarness');
-      harnessList.apply(harnesses, saved?.panelHarness);
-      if (!harnesses.length) error('No harness can start a chat now. Check Settings in MoPilot.');
-      newChatMenus();
-    } catch (e) {
-      error(String(/** @type {Error} */ (e).message));
-      // asked again shortly while connected (a harness slow to answer the first time)
-      timers.setTimeout(() => {
-        if (!stateOf(conn)) void loadHarnesses();
-        else harnessesRead = false;
-      }, HARNESS_AGAIN_MS);
-    }
-    sync();
-  }
+  const status = new StatusFollow(g, show);
+  const refresh = () => status.ask();
 
   /** The send button and the tab chip follow what is typed and which tab is in front. */
   function sync() {
@@ -256,14 +242,7 @@ export function startSidePanel(g) {
     const stop = !!chat && thread.state === 'running' && !$('text').value.trim();
     $('stop').hidden = !stop;
     $('send').hidden = stop;
-    const t = tabOff ? null : tab;
-    $('tab').hidden = !tab;
-    $('tab-title').textContent = tab?.title ?? '';
-    $('tab-off').textContent = t ? "Don't include this tab" : 'Include this tab';
-    $('tab-off').setAttribute('aria-label', $('tab-off').textContent);
-    $('tab-off').setAttribute('aria-pressed', String(!!t));
-    $('tab-icon').hidden = !t?.icon;
-    if (t?.icon) $('tab-icon').src = t.icon;
+    showTabChip($, tab, tabOff);
   }
 
   async function readTab() {
@@ -300,11 +279,16 @@ export function startSidePanel(g) {
     project = inProject;
     slash.reset();
     thread.close();
-    if (!preserveInput) $('text').value = '';
+    if (!preserveInput) {
+      $('text').value = '';
+      attach.reset();
+    }
     sync();
     error('');
     show(conn);
     newChatMenus();
+    // with no harness to start it on the list is read again: one may be ready by now
+    if (!$('harness').value) void harnessList.load();
     $('text').focus();
   }
 
@@ -324,12 +308,26 @@ export function startSidePanel(g) {
     sending = true;
     error('');
     sync();
-    const sent = fromBox ? attach.ids : [];
+    const files = fromBox ? [...attach.list] : [];
+    const sent = files.map((f) => f.id);
+    // the files New chat took out of the composer meanwhile are named with the message they went with
+    const notSent = (/** @type {unknown} */ reason, inBox = false, /** @type {(() => unknown) | undefined} */ retry = undefined) =>
+      errors.failed(
+        String(reason),
+        text,
+        inBox,
+        retry,
+        files.filter((f) => !attach.list.includes(f)).map((f) => f.name),
+      );
     const skills = fromBox ? [...slash.skills] : [];
+    let failed = false;
     try {
       const t = tabOff ? null : tab;
+      // the tabs picked from the @ menu and still in the text go with Send (the extension checks each again)
+      const picked = mention.mentioned(text);
       const context = {
         ...(t ? { tab: { id: t.id, url: t.url, title: t.title } } : {}),
+        ...(picked.length ? { mentions: picked } : {}),
         ...(sent.length ? { attachments: sent } : {}),
         ...(skills.length ? { skills } : {}),
       };
@@ -365,7 +363,7 @@ export function startSidePanel(g) {
           ...(project ? { projectId: project.id } : {}),
         });
         if (!current()) {
-          if (sendError) errors.failed(`The earlier message was not sent: ${sendError}`, text, false);
+          if (sendError) notSent(`The earlier message was not sent: ${sendError}`);
           else {
             attach.clear(sent);
             if (own.draftRevision === draftRevision) $('text').value = '';
@@ -375,7 +373,7 @@ export function startSidePanel(g) {
         }
         if (sendError) {
           void openChat(chatId, text.split('\n')[0], { preserveSkills: true });
-          errors.failed(String(sendError), text, own.draftRevision === draftRevision);
+          notSent(sendError, own.draftRevision === draftRevision);
           return;
         }
         project = null;
@@ -395,29 +393,27 @@ export function startSidePanel(g) {
           thread.unsent(text);
           void thread.read();
         }
-        errors.failed(String(e.message), text, false);
+        notSent(e.message);
         return;
       }
+      failed = true;
       // the text stays in the box to send again (a Retry's was never in it); the banner's Retry sends the box again after a lost transport
       const inBox = fromBox && current() && own.draftRevision === draftRevision;
-      errors.failed(String(/** @type {Error} */ (e).message), text, inBox, e.code === CONNECTION_LOST ? () => void send() : undefined);
+      notSent(e.message, inBox, e.code === CONNECTION_LOST ? () => void send() : undefined);
     } finally {
       sending = false;
+      if (!failed) mention.spent();
       sync();
     }
   }
 
-  async function openInApp(/** @type {string | null} */ chatId, /** @type {string} */ page = '') {
-    try {
-      await request('open', page ? { page } : chatId ? { chatId } : {});
-    } catch (e) {
-      error(String(/** @type {Error} */ (e).message));
-    }
-  }
+  const openInApp = (/** @type {string | null} */ chatId, /** @type {string} */ page = '') =>
+    request('open', page ? { page } : chatId ? { chatId } : {}).catch((/** @type {Error} */ e) => sidebar.say(String(e.message)));
 
   $('state-act').addEventListener('click', (/** @type {any} */ e) => {
     const what = e.currentTarget.dataset.send;
-    if (what) void ask({ type: what }).then(show, (/** @type {any} */ err) => show({ ...conn, error: String(err.message) }));
+    if (what === 'restart') return void restartExtension(chrome);
+    if (what) void status.press({ type: what });
   });
   // the sidebar: the bar's ☰ and the title open it, as Claude's panel does
   const toggleSidebar = () => {

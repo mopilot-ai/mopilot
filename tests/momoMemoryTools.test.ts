@@ -275,7 +275,7 @@ test('a save that looks like a password, key or token is refused, whatever the m
   // ordinary facts and a fact about a memory tag go in; an address needs a card, which this world cannot show
   for (const text of ['Prefers short replies', 'Uses <momo-context> blocks in tests'])
     assert.equal((await call('momo_memory_save', { text })).ok, true, text);
-  assert.equal((await call('momo_memory_save', { text: 'Email is du@example.com' })).ok, false);
+  assert.equal((await call('momo_memory_save', { text: 'Email is jo@example.com' })).ok, false);
   assert.equal(store.list().facts.length, 2);
 });
 

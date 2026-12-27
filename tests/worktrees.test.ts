@@ -229,6 +229,11 @@ test('restoration honors a recorded legacy branch and refuses an ambiguous id af
     const restored = await wt.worktreeRestore(old.path, root, repo, 'mopilot/');
     assert.equal(restored.branch, old.branch);
     await wt.removeWorktree({ path: old.worktree, repo });
+    // the removal noted the branch it had, so two that end in its id are no puzzle
+    assert.equal((await wt.worktreeRestore(old.path, root, repo, 'mopilot/')).branch, old.branch);
+    await wt.removeWorktree({ path: old.worktree, repo });
+    // removed by a build that noted none
+    execFileSync('git', ['config', '--unset', `mopilotremoved.${id}.branch`], { cwd: repo });
     const ambiguous = await wt.worktreeRestore(old.path, root, repo, 'mopilot/');
     assert.equal(ambiguous.ok, false);
     assert.match(ambiguous.error, /Multiple branches/);

@@ -1,7 +1,7 @@
 // A bot's Chat tab, which opens first: its Home Chat filling the page. Before that chat exists, a greeting, a composer and starter prompts; the first message opens the Home Chat and goes into it.
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUp } from '../ui/icons';
-import { errorText } from '../../lib/ignored';
+import { errorText, ignoring } from '../../lib/ignored';
 import { busyField, imeComposing } from '../../lib/focus';
 import { native } from '../../lib/native';
 import { navigate } from '../../store/panes';
@@ -11,6 +11,8 @@ import { templateOf } from '../../../shared/molly/templates.mjs';
 import type { MollyBot } from '../../../shared/model/molly';
 import { ThreadView } from '../thread/ThreadView';
 import { mollyCall } from './useMolly';
+import { initialOf, itemsNeedYou } from './parts';
+import { BotPermission } from './BotPermission';
 import s from './bots.module.css';
 
 const STARTERS = ['What can you help me with?', 'What needs my attention today?', 'Remember something for me'];
@@ -47,7 +49,7 @@ function Greeting({
       onOpened(opened.chatId);
       // the chat replaces this greeting; the message queues (never steers the first-run turn), and one main does not take
       // waits in that chat's composer with the reason shown
-      await sendOrDraft(opened.chatId, words, { steer: false });
+      await sendOrDraft(opened.chatId, words, { steer: false, human: true, typed: fromBox });
     } catch {
       // mollyCall showed why; the words go back in the box
       if (fromBox) setText(message);
@@ -58,7 +60,7 @@ function Greeting({
   return (
     <div className={s.greeting}>
       <span className={`${s.avatar} ${s.avatarLarge}`} aria-hidden="true">
-        {bot.name.slice(0, 1).toUpperCase()}
+        {initialOf(bot)}
       </span>
       <h2 className={s.greetingTitle}>Hi, I'm {bot.name}.</h2>
       <p className={s.purpose}>{bot.purpose || 'What should we work on?'}</p>
@@ -88,6 +90,18 @@ function Greeting({
           <ArrowUp size={16} strokeWidth={2} />
         </button>
       </form>
+      {/* what the bot may do without asking, seen before its first message reaches it */}
+      <div className={s.composerFoot}>
+        <BotPermission
+          value={bot.permission}
+          harness={bot.harness}
+          onChange={(permission) =>
+            void mollyCall(() => native.molly.update(bot.id, { permission }), 'Could not change its permission').catch(
+              ignoring('change the bot permission'),
+            )
+          }
+        />
+      </div>
       <div className={s.starters}>
         {starters(bot).map((starter) => (
           // aria-disabled rather than disabled while it sends, so the focus stays on the button (send ignores the click)
@@ -134,7 +148,7 @@ export function BotHomeChat({ bot }: { bot: MollyBot }) {
       </div>
     );
   }
-  const needs = bot.counts.needs_you;
+  const needs = itemsNeedYou(bot);
   return (
     <div className={s.chat}>
       {needs ? (

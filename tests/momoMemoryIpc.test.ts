@@ -110,9 +110,9 @@ test('edit, delete and the two documents reach the store; a stale id or wrong in
   assert.deepEqual(await call('forget', 'f1'), { ok: true });
   assert.deepEqual(await call('forget', 'f1'), { ok: false, error: 'That fact is no longer in memory' });
   assert.deepEqual(await call('forget', 3), { ok: false, error: 'A fact id is needed' });
-  assert.deepEqual(await call('writeFile', 'aboutYou', 'Du, Berlin'), { ok: true });
+  assert.deepEqual(await call('writeFile', 'aboutYou', 'Jo, Berlin'), { ok: true });
   assert.deepEqual(await call('writeFile', 'persona', 'Brief.'), { ok: true });
-  assert.deepEqual(await call('files'), { ok: true, aboutYou: 'Du, Berlin', persona: 'Brief.', unreadable: [] });
+  assert.deepEqual(await call('files'), { ok: true, aboutYou: 'Jo, Berlin', persona: 'Brief.', unreadable: [] });
   assert.deepEqual(await call('writeFile', 'toString', 'x'), { ok: false, error: 'No such memory file: toString' });
   assert.deepEqual(await call('writeFile', 'persona', 5), { ok: false, error: 'The file text must be a string' });
 });

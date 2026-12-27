@@ -24,17 +24,17 @@ reset();
 fx.native.claude = { apiKey: async () => ({ mode: 'subscription', set: false }) };
 billing.startLimitWatch();
 
-/** meggie (the login in use) is out of usage; `cli` is the CLI's own login as the window last heard of it */
+/** morgan (the login in use) is out of usage; `cli` is the CLI's own login as the window last heard of it */
 function outOfUsage(cli: Record<string, unknown>, resetsAt: number) {
   fx.state.newChatFamily = 'claude';
   fx.mopilot.signedIn = true;
   fx.state.claude.status = { state: 'ready', usage: { windows: [{ label: 'Weekly', usedPercent: 100, resetsAt }] } };
   fx.state.claudeAccounts = {
-    active: 'meggie',
+    active: 'morgan',
     autoSwitch: true,
     accounts: [
       { id: 'default', email: 'cli@example.test', authMethod: 'claude.ai', loggedIn: false, ...cli },
-      { id: 'meggie', email: 'meggie@example.test', authMethod: 'claude.ai', loggedIn: true },
+      { id: 'morgan', email: 'morgan@example.test', authMethod: 'claude.ai', loggedIn: true },
     ],
   };
 }

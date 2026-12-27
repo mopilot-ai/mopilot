@@ -10,6 +10,10 @@ const MAX_PENDING = 1000;
 const MAX_PENDING_BYTES = 1_000_000;
 /** A quiet re-read waits this long after the first reason for it, so a burst of events costs one read. */
 export const RESYNC_MS = 300;
+/** Such re-reads in a row that stay quick; past them, within the span, each next one waits longer: a turn whose every event is one this phone cannot follow (a computer of another version) is read every other second, not several times in each. */
+export const RESYNC_BURST = 4;
+export const RESYNC_SPAN_MS = 10_000;
+export const RESYNC_SLOW_MS = 2000;
 /** After a failed quiet re-read: 1 s, 2 s, 4 s; then the person is told. */
 export const RETRY_MS = [1000, 2000, 4000];
 /** After a first read that failed (nothing shown yet): read again after 2, 4 and 8 s, then every 15 s while the chat is open, so a chat whose relay or computer answers again, or that a computer still starting did not have yet, comes back by itself. */
@@ -38,12 +42,12 @@ const RUNNING = new Set(['running', 'inProgress', 'awaitingUser']);
 type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (id: unknown) => void };
 
 /**
- * @param read the follow request; its reply is a snapshot
+ * @param read the follow request; its reply is a snapshot, or `unchanged` for the one named by `have` (the mark a computer put on it)
  * @param subscribe the runtime's events for this chat (an event for another chat is not passed)
  * @param on `thread`: what to show now; `failed`: a read that could not be had (`quiet`: the rows on screen are kept)
  */
 export function createFollowFeed(o: {
-  read: () => Promise<unknown>;
+  read: (have?: string) => Promise<unknown>;
   subscribe: (handle: (event: Data) => void) => () => void;
   on: { thread: (thread: Thread, reread: boolean) => void; failed: (message: string, quiet: boolean) => void };
   /** The same chat's last confirmed snapshot while replacing its transport. */
@@ -51,6 +55,7 @@ export function createFollowFeed(o: {
   /** The chat the snapshot names, for a feed that does not know it in advance (MoMo's): events of any other chat are dropped. */
   accepts?: (event: Data, snap: Thread) => boolean;
   timers?: Timers;
+  now?: () => number;
   /** Opts into the safety net under the live events (see liveWatch.ts); a chat whose live events never come is read again while its turn runs. */
   watch?: WatchOptions;
 }): FollowFeed {
@@ -63,6 +68,8 @@ export function createFollowFeed(o: {
   let generation = 0;
   let reading = false;
   let again = false;
+  /** The computer's mark for what is shown, while that is a snapshot of it to the letter: no live event has changed it since. */
+  let mark: string | null = null;
   let timer: unknown = null;
   let failures = 0;
   let pending: Data[] = [];
@@ -137,6 +144,18 @@ export function createFollowFeed(o: {
       void load(true);
     }, ms);
   };
+  const now = o.now ?? Date.now;
+  /** When the last re-reads for a reason the live events gave were asked for. */
+  let resyncs: number[] = [];
+  /** Reads the chat again soon, for an event the feed could not take. */
+  const resync = () => {
+    mark = null;
+    if (timer !== null) return;
+    const at = now();
+    resyncs = resyncs.filter((asked) => at - asked < RESYNC_SPAN_MS);
+    schedule(resyncs.length < RESYNC_BURST ? RESYNC_MS : RESYNC_SLOW_MS);
+    resyncs.push(at);
+  };
   const retryOrGiveUp = () => {
     failures += 1;
     if (failures > RETRY_MS.length) {
@@ -153,10 +172,12 @@ export function createFollowFeed(o: {
     pending = [];
     pendingBytes = 0;
     try {
-      const value = await o.read();
+      const value = (await o.read(mark ?? undefined)) as Data | null;
       if (stopped || mine !== generation) return;
+      const same = current !== null && value?.unchanged === true;
+      if (!same) mark = typeof value?.mark === 'string' ? value.mark : null;
       // what the snapshot says of its own staleness is the Mac's view at that moment; only an event after it counts here
-      const incoming = snapshot(value);
+      const incoming = same ? current! : snapshot(value);
       const held = current === null ? o.held?.() : null;
       if (
         (incoming.historyStale || incoming.liveUnavailable) &&
@@ -176,10 +197,13 @@ export function createFollowFeed(o: {
         !thread.items.length &&
         !thread.history.length &&
         (current.items.length || current.history.length)
-      )
+      ) {
         thread = { ...thread, items: current.items, history: current.history, shape: current.shape };
+        mark = null;
+      }
       for (const event of pending) {
         if (o.accepts && !o.accepts(event, thread)) continue;
+        mark = null;
         try {
           thread = update(thread, event);
         } catch {
@@ -192,7 +216,7 @@ export function createFollowFeed(o: {
       reading = false;
       failures = 0;
       emit(thread, quiet);
-      if (again) schedule(RESYNC_MS);
+      if (again) resync();
     } catch (e) {
       if (stopped || mine !== generation) return;
       reading = false;
@@ -231,20 +255,25 @@ export function createFollowFeed(o: {
       next = update(current, event);
     } catch {
       // an event this phone cannot read (a Mac that is newer or older): the rows are read again instead
-      schedule(RESYNC_MS);
+      resync();
       return;
     }
     const stale = next.historyStale;
-    if (next !== current) emitLive(next);
-    if (stale) schedule(RESYNC_MS);
+    if (next !== current) {
+      mark = null;
+      emitLive(next);
+    }
+    if (stale) resync();
   };
   const net: FollowFeed & { netRead(): boolean } = {
     start() {
       stopped = false;
       current = null;
+      mark = null;
       reading = false;
       again = false;
       failures = 0;
+      resyncs = [];
       off = o.subscribe(handle);
       watch?.start();
       void load(false);
@@ -275,6 +304,8 @@ export function createFollowFeed(o: {
     },
     refresh() {
       if (stopped) return;
+      // asked for by the person or after a gap: every row, whatever is shown
+      mark = null;
       failures = 0;
       if (timer !== null) timers.clear(timer);
       timer = null;

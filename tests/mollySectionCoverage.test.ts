@@ -4,11 +4,13 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { createElement as h } from 'react';
 import { render, click, byText } from './support/shell-chrome-kit.ts';
+import { stubBotLeaves } from './support/botLeaves.ts';
 
 let enabled = true;
 let snapshot: any = { state: null, loading: false };
 let route: any = { name: 'home' };
 const navigations: any[] = [];
+stubBotLeaves(mock);
 mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => enabled } });
 mock.module('../src/store/core.ts', { namedExports: { useStore: (sel: (s: any) => unknown) => sel({ route }) } });
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (r: any) => navigations.push(r) } });

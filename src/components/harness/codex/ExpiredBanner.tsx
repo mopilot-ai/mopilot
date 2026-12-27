@@ -24,12 +24,12 @@ export function CodexExpiredBanner() {
     <div className="acct-banner" role="alert">
       <AlertTriangle size={14} />
       <span className="acct-banner-text">
-        Your <b>Codex</b> sign-in for <b>{a.email ?? 'this account'}</b> has expired.
+        Your <b>Codex</b> sign-in for <b>{a.name ?? a.email ?? 'this account'}</b> has expired.
       </span>
       <span className="acct-banner-actions">
         {other && (
           <button className="btn-pill" onClick={() => switchAccount(other.id)}>
-            Use {other.email}
+            Use {other.name ?? other.email}
           </button>
         )}
         <button className="btn primary sm" onClick={() => addAccount(a.id)}>

@@ -71,11 +71,7 @@ test('the total is at list price, with plan chats said to be included and unpric
     ['Gemini', '2', '1.1k', 'No list price'],
   ]);
   assert.equal(host.querySelectorAll('.estimated-cost-day').length, 30);
-  assert.equal(
-    host.querySelector('.estimated-cost-day:last-child')?.getAttribute('aria-label'),
-    '2026-11-22: $4.50',
-    'each bar says its day',
-  );
+  assert.equal(host.querySelector('.estimated-cost-day:last-child')?.getAttribute('aria-label'), 'Nov 22: $4.50', 'each bar says its day');
   await unmount();
 });
 
@@ -174,7 +170,7 @@ test('a request log line shows its cost at list price, a dash with no usage, and
   assert.equal(costText(l({ served: 'gpt-5.5', in: 1000 })), '$0.0050');
   assert.equal(costText(l({ served: 'gpt-5.5', in: 1 })), '<$0.0001');
   assert.equal(costText(l({ served: 'gpt-5.5' })), '—');
-  assert.equal(costText(l({ served: 'house', in: 10 })), 'No price');
+  assert.equal(costText(l({ served: 'house', in: 10 })), 'No list price');
 });
 
 test('searching Settings for cost, spend or price finds Accounts & billing', async () => {
@@ -231,7 +227,7 @@ test('Include sessions run outside MoPilot imports them, says what it found, and
   const before = reads().length;
   await click(button(host, 'Include sessions run outside MoPilot'));
   await flush();
-  const busy = button(host, 'Reading Claude Code and Codex sessions…') as HTMLButtonElement;
+  const busy = button(host, 'Include sessions run outside MoPilot') as HTMLButtonElement;
   assert.equal(busy.disabled, true, 'one import at a time');
   await act(() => finish({ claude: { files: 12, read: 3, failed: 0 }, codex: { files: 40, read: 1, failed: 0 } }));
   await flush();

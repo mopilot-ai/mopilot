@@ -6,8 +6,9 @@ import { navigate } from '../../store/panes';
 import { openThread } from '../../store/threads';
 import type { MollyBot } from '../../../shared/model/molly';
 import { ThreadView } from '../thread/ThreadView';
+import { harnessKindLabel } from '../../harness/defaultHarness';
 import { mollyCall } from './useMolly';
-import { chatRoute, when } from './parts';
+import { Status, chatRoute, when } from './parts';
 import s from './bots.module.css';
 
 const ROLE: Record<string, string> = { home: 'Home Chat', side: 'Side chat', worker: 'Worker chat', ask: 'Request', group: 'Group chat' };
@@ -70,10 +71,10 @@ export function BotChats({ bot, chatId }: { bot: MollyBot; chatId?: string }) {
         >
           <span className={s.cardTitle}>
             {ROLE[chat.role ?? 'side'] ?? 'Chat'}
-            {chat.item ? ` · item #${chat.item}` : ''}
+            {chat.item ? ` · item #${chat.item}` : ''} {chat.needs ? <Status status="needs_you" /> : null}
           </span>
           <span className={s.meta}>
-            {when(chat.at)} · {chat.kind ?? 'chat'}
+            {when(chat.at)} · {harnessKindLabel((chat.kind ?? 'codex') as never)}
           </span>
         </button>
       ))}

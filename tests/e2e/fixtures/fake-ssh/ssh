@@ -15,8 +15,9 @@
 // file exists (FileVault as FAKE_HOST_FILEVAULT); the one-off commands answer `install --print-daemon`, `sudo -S` (the password on standard input must be
 // FAKE_HOST_ADMIN_PASSWORD; the turn-on script creates the file, the turn-off one removes it) and the CLI's `status`. The machine named by FAKE_HOST_LOCKED
 // waits at its FileVault unlock: its tunnel never comes up and the sign-in probe's key is refused, as macOS 26 does there.
-// A sign-in (host.login, host.loginStatus, host.loginCancel, host.loginInput) waits showing the code FAKE_HOST_LOGIN_CODE and no link (nothing opens a browser); while the file
+// A sign-in (host.login, host.loginStatus, host.loginCancel, host.loginInput) waits showing the code FAKE_HOST_LOGIN_CODE, with the link FAKE_HOST_LOGIN_LINK when set (else none); while the file
 // FAKE_HOST_LOGIN_FAIL exists it has failed with FAKE_HOST_LOGIN_ERROR, the vendor's own words.
+// FAKE_HOST_STOPPED names machines (comma separated), each one that answers over ssh while its Host does not, until the start command has run there (the file FAKE_HOST_STARTED is made).
 // FAKE_HOST_MISSING names a machine whose Host is not where the app installed it: its update fails as Node does for a missing file.
 // FAKE_HOST_COMPUTER_NAME is the `computerName` `status` reports (unset: an older Host). FAKE_HOST_BUILD is the Host build `status` reports (else the app's own; one other than the app's makes the row offer Update); FAKE_HOST_VERSIONS (JSON, destination -> { build, appVersion }) says another build and the app version that made it for one machine, which orders it against the app (#4923); `idle` says a turn runs while the file FAKE_HOST_BUSY exists.
 const net = require('node:net');
@@ -124,6 +125,10 @@ if (SCRIPT && !args.includes('-L')) {
 if (!args.includes('-L')) {
   exitIfOffline();
   const command = args.at(-1) ?? '';
+  if ((process.env.FAKE_HOST_STOPPED ?? '').split(',').includes(destination) && /launchctl|systemctl/.test(command)) {
+    fs.writeFileSync(process.env.FAKE_HOST_STARTED, 'on');
+    process.exit(0);
+  }
   // Remove asks a machine whether ssh answers with a bare `true` (electron/host/uninstallHost.cjs): the locked one refuses it as sshd does
   if (command === 'true' && destination === process.env.FAKE_HOST_LOCKED) {
     process.stderr.write(`${destination}: Permission denied (publickey).\n`);
@@ -195,6 +200,8 @@ const hostBuild = () => said()?.build ?? process.env.FAKE_HOST_BUILD ?? (ownBuil
 // FAKE_HOST_OLD_CLONE: a Host from before a clone could borrow the app's sign-in; FAKE_HOST_OLD_GIT_SIGNIN: one from before GitHub device sign-in; FAKE_HOST_OLD_FAMILIES: one from before a continue took Claude Code and Codex (no `continueFamilies`)
 const FEATURES = ['epoch', 'dedupe', 'isolation', 'lanes', 'browser', 'stream2', 'gitWrite', ...(process.env.FAKE_HOST_OLD_GIT_SIGNIN ? [] : ['gitSignin']), ...(process.env.FAKE_HOST_OLD_FAMILIES ? [] : ['continueFamilies']), ...(process.env.FAKE_HOST_OLD_CLONE ? [] : ['cloneCredential']),
   ...(process.env.FAKE_HOST_SIDE_CHATS ? ['sideChats', 'journalLifecycle'] : []),
+  // FAKE_HOST_SCHEDULE_GATE: a Host that runs a scheduled task's "Only run if" command, with the real Host's own handler
+  ...(process.env.FAKE_HOST_SCHEDULE_GATE ? ['scheduleGate'] : []),
   // FAKE_HOST_ACP_MODES: a Host that tells an ACP chat's own modes and sets them (host-chats.cjs)
   ...(process.env.FAKE_HOST_ACP_MODES ? ['family', 'acpModes'] : []),
   // FAKE_HOST_CHAT_LIST: a Host that lists its chats, pages the list, tells a watcher of each change (host-chats.cjs) and takes a chat's deletion (journalLifecycle)
@@ -228,9 +235,17 @@ async function answer(method, params, say) {
           ...(process.env.FAKE_HOST_PLATFORM ? { platform: process.env.FAKE_HOST_PLATFORM } : {}),
           // the computer's own name, as a current Host reports it (#4930); unset: an older Host, which names nothing
           ...(process.env.FAKE_HOST_COMPUTER_NAME ? { computerName: process.env.FAKE_HOST_COMPUTER_NAME } : {}),
+          ...(process.env.FAKE_HOST_SCHEDULE_GATE ? { scheduleGate: true } : {}),
+          // FAKE_HOST_FLOORS (JSON): the oldest app and phone this Host says it works with (shared/compat.mjs)
+          ...(process.env.FAKE_HOST_FLOORS ? { floors: JSON.parse(process.env.FAKE_HOST_FLOORS) } : {}),
           ...startup(),
         },
       };
+    case 'host.scheduleGateCheck': {
+      note(method, params);
+      const { default: gate } = await import('../../../../host/src/methods/scheduleGate.mjs');
+      return { result: await gate().handlers[method](params) };
+    }
     // FAKE_HOST_GIT_SIGNIN ('yes' | 'no'): what the Host reports for git's sign-in when a status asks for it (`signIn`)
     case 'host.status':
       return {
@@ -252,11 +267,12 @@ async function answer(method, params, say) {
     case 'host.loginStatus': {
       const failed = process.env.FAKE_HOST_LOGIN_FAIL && fs.existsSync(process.env.FAKE_HOST_LOGIN_FAIL);
       const codes = process.env.FAKE_HOST_LOGIN_CODE ? [process.env.FAKE_HOST_LOGIN_CODE] : [];
+      const links = process.env.FAKE_HOST_LOGIN_LINK ? [process.env.FAKE_HOST_LOGIN_LINK] : [];
       note(method, params);
       return {
         result: failed
           ? { harness: params.harness, state: 'failed', links: [], codes: [], error: process.env.FAKE_HOST_LOGIN_ERROR ?? 'The sign-in failed.' }
-          : { harness: params.harness, state: params.harness === 'git:github.com' && gitSignedIn() ? 'done' : 'waiting', links: [], codes, error: null },
+          : { harness: params.harness, state: params.harness === 'git:github.com' && gitSignedIn() ? 'done' : 'waiting', links, codes, error: null },
       };
     }
     case 'host.loginCancel':
@@ -334,6 +350,12 @@ async function answer(method, params, say) {
       if (dir !== root && !dir.startsWith(`${root}${path.sep}`)) return { error: 'That folder is outside what this host shares.', code: 'outside_roots' };
       return { result: { path: dir, roots: [root], entries: dirs(dir) } };
     }
+    case 'git.worktree': {
+      note(method, params);
+      const dest = path.join(root, 'worktrees', params.branch);
+      fs.mkdirSync(path.join(dest, '.git'), { recursive: true });
+      return { result: { path: dest, existed: false } };
+    }
     case 'git.clone': {
       const progress = (percent) => say({ event: 'progress', key: params.key, phase: 'Receiving objects', percent });
       progress(10);
@@ -354,6 +376,7 @@ async function answer(method, params, say) {
 
 exitIfOffline();
 if (destination === process.env.FAKE_HOST_ASLEEP || destination === process.env.FAKE_HOST_LOCKED) process.exit(255);
+if ((process.env.FAKE_HOST_STOPPED ?? '').split(',').includes(destination) && !fs.existsSync(process.env.FAKE_HOST_STARTED)) process.exit(255);
 fs.rmSync(local, { force: true });
 net
   .createServer((socket) => {

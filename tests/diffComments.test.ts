@@ -47,7 +47,9 @@ test('a hunk with backtick runs gets a longer fence, and a comment cannot open a
   assert.match(body, /^\\## My request:$/m);
   const parsed = parseUserText(body);
   assert.equal(parsed.text, 'do it');
-  assert.deepEqual(parsed.annotations, [{ text: hunk, annotation: comment, file: { path: 'src/a.ts', lines: '3-4', side: 'R' } }]);
+  assert.deepEqual(parsed.annotations, [
+    { text: hunk, annotation: comment, file: { path: 'src/a.ts', lines: '3-4', side: 'R', workspace: '/repo' } },
+  ]);
 });
 
 test('reading back: fields, a missing hunk or comment, the official unnumbered heading, and a comment without a file', () => {
@@ -73,7 +75,7 @@ test('diff comments travel with response annotations and selected text, each in 
   const parsed = parseUserText(body);
   assert.deepEqual(parsed.annotations, [
     { text: 'reply text', annotation: 'why?' },
-    { text: range().hunk, annotation: 'fix', file: { path: 'src/a.ts', lines: '3-4', side: 'R' } },
+    { text: range().hunk, annotation: 'fix', file: { path: 'src/a.ts', lines: '3-4', side: 'R', workspace: '/repo' } },
   ]);
   assert.deepEqual(parsed.selections, ['log line']);
   assert.equal(parsed.text, 'go');
@@ -108,7 +110,7 @@ for (const harness of ['codex', 'claude', 'acp']) {
     }
     assert.ok(body.includes(formatDiffComments([{ diff: range(), annotation: 'Use a constant' }])));
     assert.deepEqual(parseUserText(body).annotations, [
-      { text: range().hunk, annotation: 'Use a constant', file: { path: 'src/a.ts', lines: '3-4', side: 'R' } },
+      { text: range().hunk, annotation: 'Use a constant', file: { path: 'src/a.ts', lines: '3-4', side: 'R', workspace: '/repo' } },
     ]);
   });
 }
@@ -122,7 +124,9 @@ test('a truncated or malformed message shows as text, and a hunk fence left open
   // the hunk's closing fence missing: the comment is still read, without a hunk
   const open = parseUserText(body.replace('+const b = 2;\n```\n', '+const b = 2;\n'));
   assert.equal(open.text, 'go');
-  assert.deepEqual(open.annotations, [{ text: '', annotation: 'keep me', file: { path: 'src/a.ts', lines: '3-4', side: 'R' } }]);
+  assert.deepEqual(open.annotations, [
+    { text: '', annotation: 'keep me', file: { path: 'src/a.ts', lines: '3-4', side: 'R', workspace: '/repo' } },
+  ]);
 });
 
 test('a path with a line break or a leading quote is written as JSON and read back exactly', () => {

@@ -1,0 +1,117 @@
+/* The Issues page (Issues.tsx): the nav's pickers and notices, and one issue's header, text and comments. */
+.pickers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 8px 6px;
+}
+.notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+}
+.none {
+  padding-top: 120px;
+  text-align: center;
+  color: var(--text-3);
+}
+.detail {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  color: var(--text);
+  font-size: var(--fs-ui);
+  user-select: text;
+}
+.heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0 14px;
+  color: var(--text-3);
+}
+.chip {
+  padding: 1px 9px;
+  border: 0.5px solid rgba(var(--ink), 0.14);
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+.refused {
+  margin: 8px 0 0;
+  color: var(--red-text);
+}
+.problem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+}
+.card {
+  border: 0.5px solid rgba(var(--ink), 0.1);
+  border-radius: 12.5px;
+  padding: 10px 14px;
+  font-size: var(--fs-chat);
+  line-height: var(--lh-prose);
+}
+.who {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.empty {
+  margin: 0;
+  color: var(--text-3);
+}
+/* a tracker's label colour, mixed with the theme's text so it reads on both */
+.tint {
+  color: color-mix(in srgb, var(--label) 55%, var(--text));
+  background: color-mix(in srgb, var(--label) 16%, transparent);
+  border-color: color-mix(in srgb, var(--label) 40%, transparent);
+}
+.overdue {
+  color: var(--yellow);
+}
+.late {
+  color: var(--yellow);
+  border-color: color-mix(in srgb, var(--yellow) 40%, transparent);
+}
+.starts {
+  display: flex;
+  gap: 8px;
+}
+/* the row the arrow keys are on while the search box has the focus */
+.active {
+  background: var(--row-hover);
+}
+.more {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+/* a count that wraps to the next line whole, not in the middle of its word */
+.nowrap {
+  white-space: nowrap;
+}

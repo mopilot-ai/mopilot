@@ -18,6 +18,8 @@ test('wrap: only the browser tools a recording reads; the rest pass through as t
   const read = { name: 'browser_find', handler: () => 'x' };
   assert.equal(r.wrap(read), read);
   assert.ok(RECORDED.has('browser_computer'));
+  // a tab the user shared for the task: a replay has to ask them again, so it hands off there
+  assert.ok(RECORDED.has('browser_request_tab'));
   const act = { name: 'browser_computer', handler: () => 'x', policy: 'act' };
   const wrapped = r.wrap(act);
   assert.notEqual(wrapped, act);

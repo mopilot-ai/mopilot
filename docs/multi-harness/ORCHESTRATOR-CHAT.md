@@ -32,7 +32,7 @@ A session over the limit waits as one waiting for other sessions does: its brief
 
 ## Stalled sessions
 
-Behind `sessions.watchdog` (off by default), main watches every linked session that still reports to a chat, on every harness and with no window open (`watchdog.cjs`; `watchdogEvents.cjs` reads each family's tool events). A session may be stalled on:
+Main watches every linked session that still reports to a chat, on every harness and with no window open (`watchdog.cjs`; `watchdogEvents.cjs` reads each family's tool events). A session may be stalled on:
 
 - the same tool call with the same result at least six times in a row, spanning more than ten minutes of awake time, so a burst or a poll that has waited less is not one;
 - five tool failures in a row (a call the user declined is neither a failure nor a success);

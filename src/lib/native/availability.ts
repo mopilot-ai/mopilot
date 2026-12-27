@@ -2,10 +2,11 @@
 import type { ChromeLinkEntry, ChromeLinkResult, NativeAvailabilityStatus, PairedBrowser } from '../native';
 
 /**
- * What Pair did: opened the page; connected (nothing to pair); missing or off (not on in the profile it pairs in);
+ * What Pair did: opened the page; offered (opened it with a code, so the user goes on in Chrome); connected (nothing to
+ * pair); missing or off (not on in the profile it pairs in);
  * unreadable (the saved pairing can't be read); unavailable (main doesn't serve the extension).
  */
-export type ChromePairResult = 'opened' | 'connected' | 'missing' | 'off' | 'unreadable' | 'unavailable';
+export type ChromePairResult = 'opened' | 'offered' | 'connected' | 'missing' | 'off' | 'unreadable' | 'unavailable';
 
 declare module '../native' {
   interface NativeApi {

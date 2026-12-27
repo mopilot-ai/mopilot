@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState, type Dispatch, type RefObject, ty
 import { flushSync } from 'react-dom';
 import { removeAnnotation, updateAnnotation } from '../../lib/annotations';
 import { removeComposerAnnotation, retainComposerAttachment, retainComposerAnnotation } from '../../session/composerAttach';
+import { composerOpened } from '../../lib/composerPresence';
 import { receiveComposerSelection } from '../../lib/composerEvents';
 import type { Attachment } from '../../store/types';
 
@@ -18,6 +19,7 @@ export function useSelectionAttachments(
   useLayoutEffect(() => {
     if (receipt && receipt.threadId === threadId) receipt.committed = true;
   }, [receipt, threadId]);
+  useEffect(() => composerOpened(threadId), [threadId]);
   useEffect(() => {
     let active = true;
     const add = (e: Event) =>

@@ -473,3 +473,22 @@ test('a worktree that fails in a repo is refused, never swapped for the folder, 
   assert.equal(h.journal.proposal(id).status, 'open');
   assert.ok(!h.log.some((l) => /^start|fork/.test(l[0])), 'no chat was made');
 });
+
+test('a clicked start refused for a busy shared folder says so to the person, and the card stays to press again', async () => {
+  const h = orchestration();
+  const ids: string[] = [];
+  for (const [title, paths] of [['Audit alpha'], ['Audit gamma'], ['Audit docs', ['docs/**']]] as [string, string[]?][])
+    ids.push((await h.orch.start('top', task({ initiation: 'own_initiative', title, use_worktree: false, paths }))).task_id);
+  const first = (await h.orch.act(ids[0], 'start', { useWorktree: false })).chat_id;
+  h.states.set(first, { turn: 'running' });
+  await assert.rejects(
+    h.orch.act(ids[1], 'start', { useWorktree: false }),
+    (e: any) => e.code === 'paths_required' && /^“Audit gamma” didn’t start: “Audit alpha” is still working/.test(e.message),
+  );
+  assert.equal(h.journal.proposal(ids[1]).status, 'open');
+  // one that named its files is refused beside a session that named none, in the same words
+  await assert.rejects(
+    h.orch.act(ids[2], 'start', { useWorktree: false }),
+    (e: any) => e.code === 'paths_overlap' && /^“Audit docs” didn’t start: “Audit alpha” is still working/.test(e.message),
+  );
+});

@@ -78,8 +78,8 @@ test('a chat waited for while its computer is away shows the rows it last showed
   assert.match(host.textContent!, /Fixed the import in build\.ts/);
   await change({ phase: 'offline', generation: 2, selectedPair: null, reconnect: { pairId: 'p', attempt: 1, nextAt: Date.now() + 5000 } });
   // the same chat screen stays: its laptop says the Mac is away, and it shows the last rows (the run by its summary)
-  assert.ok(host.querySelector('button[aria-label^="Runs on"][aria-label$=", Offline"]'));
-  assert.match(host.textContent!, /Fix the build▤Read 2 files›?Fixed the import in build\.ts/);
+  assert.ok(host.querySelector('button[aria-label*=". Runs on "][aria-label$=", Not connected"]'));
+  assert.match(host.textContent!, /Fix the buildRead 2 files›?Fixed the import in build\.ts/);
   assert.equal(s.calls.filter(([m]) => m === 'chat.follow').length, 1, 'nothing is followed while the Mac is away');
   // the composer is there to queue, and a message waiting for the Mac says so under it
   assert.ok(host.querySelector('[aria-label="Message this chat"]'));

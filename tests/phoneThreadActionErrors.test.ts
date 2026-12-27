@@ -53,7 +53,7 @@ test('an error the card handler claims shows no text and frees the busy composer
   await s.settle();
   await flush();
   assert.doesNotMatch(s.host.textContent!, /already answered/);
-  assert.match(s.host.textContent!, /Answered on your Mac/);
+  assert.match(s.host.textContent!, /Answered on your computer/);
   assert.equal(s.stop().disabled, false, 'busy is cleared');
   await act(async () => s.root.unmount());
   s.host.remove();
@@ -67,7 +67,7 @@ test('an error with no handler (Stop) shows what it means, clears busy and is re
   await s.settle();
   await flush();
   // the runtime's words are worded for the person, as the other screens word them
-  assert.match(s.host.textContent!, /Your computer is offline or asleep\. Wake it and try again\./);
+  assert.match(s.host.textContent!, /Your computer is offline or asleep\. Wake it, check MoPilot is signed in there, and try again\./);
   assert.equal(s.stop().disabled, false);
   fail = false;
   await click('Stop');

@@ -4,7 +4,6 @@ import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useTheme } from '../../theme';
 import { typo } from '../../typography';
-import { serifFamily } from '../../fonts';
 import { ButtonRow } from '../ButtonRow';
 import { Pill } from '../MomoPill';
 
@@ -12,6 +11,7 @@ export { ButtonRow };
 import { useBusy } from './useMomoStore';
 import type { Intent } from '../../momoPhone/types';
 import type { Action, Dot } from '../../momoPhone/common';
+import { radii } from '../../ui/ds/tokens';
 
 export type Act = (intent: Intent) => void;
 
@@ -32,12 +32,19 @@ export function ActPill({ title, intent, act, strong, off }: { title: string; in
 
 export function StateDot({ dot }: { dot: Dot }) {
   const theme = useTheme();
-  const color = dot === 'green' ? theme.ok : dot === 'amber' ? theme.warn : dot === 'red' ? theme.bad : theme.ink3;
+  // warn is for the approval risk icon only: a waiting state is a ring, so shape and not hue tells it from the rest
+  const ring = dot === 'amber';
+  const color = dot === 'green' ? theme.accent : ring ? theme.ink2 : dot === 'red' ? theme.bad : theme.ink3;
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ width: 8, aspectRatio: 1, borderRadius: 4, backgroundColor: color }}
+      style={{
+        width: 8,
+        aspectRatio: 1,
+        borderRadius: radii.pill,
+        ...(ring ? { borderWidth: 1.5, borderColor: color } : { backgroundColor: color }),
+      }}
     />
   );
 }
@@ -69,7 +76,9 @@ export function Actions({ actions, act }: { actions: Action[]; act: Act }) {
 export function Card({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'warn' }) {
   const theme = useTheme();
   return (
-    <View style={{ borderRadius: 22, padding: 16, marginBottom: 12, backgroundColor: tone === 'warn' ? theme.warnSoft : theme.surface }}>
+    <View
+      style={{ borderRadius: radii.floating, padding: 16, marginBottom: 12, backgroundColor: tone === 'warn' ? theme.fill : theme.surface }}
+    >
       {children}
     </View>
   );
@@ -87,9 +96,9 @@ export const Body = ({ children, dim = true }: { children: string; dim?: boolean
   const theme = useTheme();
   return <Text style={{ ...typo.subhead, color: dim ? theme.ink2 : theme.ink, marginTop: 4 }}>{children}</Text>;
 };
-export const Serif = ({ children }: { children: string }) => {
+export const Words = ({ children }: { children: string }) => {
   const theme = useTheme();
-  return <Text style={{ ...typo.body, fontFamily: serifFamily(), color: theme.ink }}>{children}</Text>;
+  return <Text style={{ ...typo.body, color: theme.ink }}>{children}</Text>;
 };
 
 /** The real cause of a refused action, and its fix when there is one. */
@@ -105,7 +114,10 @@ export function Failure({
   const theme = useTheme();
   if (!failure) return null;
   return (
-    <View accessibilityLiveRegion="polite" style={{ borderRadius: 16, padding: 12, marginBottom: 12, backgroundColor: theme.badSoft }}>
+    <View
+      accessibilityLiveRegion="polite"
+      style={{ borderRadius: radii.surface, padding: 12, marginBottom: 12, backgroundColor: theme.badSoft }}
+    >
       <Text style={{ ...typo.subhead, color: theme.ink }}>{failure.cause}</Text>
       <ButtonRow top={8}>
         {failure.fix && <ActPill title={failure.fix.label} strong intent={failure.fix.intent} act={act} />}
@@ -121,7 +133,7 @@ export function Skeleton() {
   return (
     <View accessibilityLabel={say('loading')} accessibilityRole="progressbar" style={{ gap: 12, padding: 16 }}>
       {[0.8, 0.55, 0.7].map((w) => (
-        <View key={w} style={{ minHeight: 18, width: `${w * 100}%`, borderRadius: 9, backgroundColor: theme.sunken }} />
+        <View key={w} style={{ minHeight: 18, width: `${w * 100}%`, borderRadius: radii.tile, backgroundColor: theme.sunken }} />
       ))}
     </View>
   );

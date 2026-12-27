@@ -143,7 +143,6 @@ test('the real Markdown component with the native view present draws every kind 
           root.render(
             createElement(Markdown, {
               text: markdown,
-              serif: true,
               inPlace: { copyMessage: () => undefined, selectText: () => undefined },
             }),
           ),

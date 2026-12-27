@@ -61,7 +61,7 @@ test('typing / on New chat lists the commands of the agent and project picked; a
   assert.deepEqual(rows(), ['Command /review, Review the changes', 'Skill /pdf, Read PDF files']);
   await pick(/pdf/);
   await flush();
-  assert.ok(button(host, '/pdf ×'));
+  assert.ok(button(host, 'Remove skill pdf'));
   await typeIn('summarize');
   await click('Start chat');
   const start = calls.find((c) => c[0] === 'chat.start')![1];
@@ -254,7 +254,7 @@ test('the mounted image viewer handles native swipe and system dismissal with a 
   );
   await tap(host.querySelector<HTMLElement>('button[aria-label="View local"]')!);
   assert.ok(host.querySelector('img[src="file:///photo.png"]'));
-  await act(async () => (globalThis as any).__scrollEvents.onScrollEndDrag({ nativeEvent: { contentOffset: { y: -150 } } }));
+  await act(async () => (globalThis as any).__scrollViews['image-page-0'].onScrollEndDrag({ nativeEvent: { contentOffset: { y: -150 } } }));
   assert.equal(host.querySelector('[role="dialog"]'), null);
   await tap(host.querySelector<HTMLElement>('button[aria-label="View local"]')!);
   await act(async () => (host.querySelector('[role="dialog"]') as any).__requestClose());

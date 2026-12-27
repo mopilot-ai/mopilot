@@ -142,7 +142,7 @@ test('gate: a pointer action checks the app under the point as well as the front
 });
 
 /* -- the lock ----------------------------------------------------------- */
-test('lock: one chat controls the desktop; another is refused at once with busy, not queued', async () => {
+test('lock: one chat controls the desktop; another that waits out the limit (50 ms here) is answered busy; CM-D26 holds the waiting', async () => {
   const r = rig();
   await r.ready([NOTES]);
   await r.call('desktop_left_click', { coordinate: [10, 10] });

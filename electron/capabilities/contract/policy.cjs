@@ -123,6 +123,7 @@ const labelOf = (el) =>
         .join(' ')
         .trim()
     : '';
+/** What an approval card shows of a name or a text. */
 const clip = (s, n = 80) => (s.length > n ? `${prefixUnits(s, n - 1)}…` : s);
 
 /**
@@ -286,6 +287,8 @@ module.exports = {
   grantedLevel,
   denied,
   irreversible,
+  NOT_ACTIONS,
+  clip,
   unattendedReason,
   anchorOf,
   decide,

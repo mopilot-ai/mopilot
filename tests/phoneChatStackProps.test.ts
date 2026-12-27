@@ -28,7 +28,7 @@ test('A: a covered chat keeps its own header, and unchanged props keep their ide
       forget: (id: string) => calls.push(`forget:${id}`),
       close: () => calls.push('close'),
       refresh: () => calls.push('refresh'),
-      openSettings: () => calls.push('settings'),
+      openPage: (page: string) => calls.push(`settings:${page}`),
     });
     return null;
   }
@@ -56,7 +56,7 @@ test('A: a covered chat keeps its own header, and unchanged props keep their ide
   child.terminal();
   back();
   changed();
-  where();
+  where('computer:p');
   archived();
   assert.deepEqual(calls, [
     'review:true',
@@ -65,7 +65,7 @@ test('A: a covered chat keeps its own header, and unchanged props keep their ide
     'mirror:terminal',
     'close',
     'refresh',
-    'settings',
+    'settings:computer:p',
     'forget:child',
     'close',
     'refresh',

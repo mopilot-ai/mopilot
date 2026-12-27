@@ -140,7 +140,8 @@ export interface AgentTabView {
   /** the page's site permission for this chat; null for a blank page */
   access: 'full' | 'write' | 'read' | 'denied' | 'ask' | null;
   /** the agent handed the tab to the user to sign in (browser_request_signin), and why */
-  signin?: { reason: string; credential?: boolean } | null;
+  /** the user's turn on a tab; `share`: the agent asked for a tab to share (no tab yet; the user picks one in Chrome) */
+  signin?: { reason: string; credential?: boolean; since?: number; share?: boolean } | null;
   /** the user took the tab's hand-off to their Chrome */
   moved?: boolean;
   /** the device the agent emulates in this tab (browser_resize_window); null or absent for none */

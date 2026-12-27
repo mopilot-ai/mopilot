@@ -1,9 +1,10 @@
 // Connecting the code hosts MoPilot reaches with the user's own token: the kinds Settings offers (every provider with a `connection`), checking a token with its host before it is kept, and the accounts the window may see (never a token, only its last four characters).
 const { listProviders } = require('./index.cjs');
+const { typedHost } = require('../../../shared/typedAddress.mjs');
 
 /**
  * @typedef {{ label: string, placeholder?: string, optional?: boolean }} Field
- * @typedef {{ host: Field | null, user: Field | null, token: Field, help: string,
+ * @typedef {{ host: Field | null, user: Field | null, token: Field, help: string, link: string, hostError?: string,
  *   key(host: string | null): string | null, verify(o: { host: string | null, user: string | null, token: string }): Promise<{ ok: true, name: string | null } | { ok: false, error: string }> }} Connection
  */
 
@@ -29,6 +30,7 @@ function createConnections(store, providers = listProviders) {
         user: c.user,
         token: c.token,
         help: c.help,
+        link: c.link,
       })),
     /** The connected accounts: their host kind, key, user and name, and the token's last four characters. */
     list: () => store.list().map((a) => ({ provider: a.provider, key: a.key, user: a.user, name: a.name, last4: a.token.slice(-4) })),
@@ -42,9 +44,12 @@ function createConnections(store, providers = listProviders) {
       const c = p.connection;
       const token = text(input.token);
       if (!token || /\s/.test(token)) return { ok: /** @type {const} */ (false), error: `Paste your ${c.token.label}.` };
-      const host = c.host ? (text(input.host)?.toLowerCase() ?? null) : null;
+      const host = c.host ? typedHost(text(input.host) ?? '').toLowerCase() || null : null;
       const key = c.key(host);
-      if (!key) return { ok: /** @type {const} */ (false), error: `Enter the ${c.host?.label ?? 'host'} as it appears in its links.` };
+      if (!key) {
+        const error = c.hostError ?? `Enter the ${c.host?.label ?? 'host'} as it appears in its links.`;
+        return { ok: /** @type {const} */ (false), error };
+      }
       const user = c.user ? text(input.user) : null;
       if (c.user && !c.user.optional && !user) return { ok: /** @type {const} */ (false), error: `Enter your ${c.user.label}.` };
       const checked = await c.verify({ host, user, token });

@@ -4,6 +4,7 @@
 // command is typed only after the user allows that exact line on a card, except in a full-access chat, and never in a
 // read-only chat. Output comes from the pty's own tail kept in main (platform/pty.cjs info()), not from the window.
 const { ToolError } = require('../contract/registry.cjs');
+const { handedOver } = require('../../../shared/secretShape.mjs');
 
 const READY_QUIET_MS = 300;
 const READY_MAX_MS = 5000;
@@ -16,6 +17,16 @@ const DEFAULT_LINES = 120;
 const MAX_LINES = 500;
 const MAX_TEXT = 20000;
 
+/** The terminals chats opened, by pty key: the chat, and when its agent typed each command (the latest 50).
+ * @type {Map<string, { chatId: string, typed: number[] }>} */
+const agentTabs = new Map();
+const agentTabOf = (key) => agentTabs.get(key) ?? null;
+/** The agent is typing a command in its tab; what a person types there is told apart by these times. */
+const agentTyped = (key, at = Date.now()) => {
+  const tab = agentTabs.get(key);
+  if (tab) tab.typed = [...tab.typed, at].slice(-50);
+};
+
 /** The tabs each chat opened: chat id -> tab id -> the pty key (`wc<window>:<tab>`) and the folder it started in. */
 class TerminalTabs {
   constructor() {
@@ -26,6 +37,7 @@ class TerminalTabs {
   /** Remember a tab the chat opened in window `windowId`. */
   opened(chatId, windowId, tabId, cwd) {
     const tabs = this.byChat.get(chatId) ?? new Map();
+    agentTabs.set(`wc${windowId}:${tabId}`, { chatId, typed: [] });
     tabs.set(tabId, { key: `wc${windowId}:${tabId}`, windowId, cwd, typedAt: 0 });
     this.byChat.set(chatId, tabs);
   }
@@ -88,7 +100,8 @@ function plain(raw) {
 /** The last `count` lines of `text`, cut to MAX_TEXT characters from the start. */
 function lastLines(text, count) {
   const lines = text.replace(/\n+$/, '').split('\n');
-  const kept = lines.slice(-count).join('\n');
+  // the way to a secret's file goes before the cut: the rest of one is not seen as one
+  const kept = handedOver(lines.slice(-count).join('\n'));
   return kept.length > MAX_TEXT ? kept.slice(-MAX_TEXT) : kept;
 }
 
@@ -208,6 +221,7 @@ function registerTerminalTools(o) {
             );
           const info = live(caller, tab);
           if (info.typed) throw theirs(tab);
+          agentTyped(tab.key);
           o.pty.write(tab.key, `${command}\r`);
           o.terminals.typed(caller, tab.tabId, now());
           return {
@@ -281,4 +295,4 @@ function registerTerminalTools(o) {
   ];
 }
 
-module.exports = { registerTerminalTools, TerminalTabs, commandOf, plain, lastLines };
+module.exports = { registerTerminalTools, TerminalTabs, commandOf, plain, lastLines, agentTabOf, agentTyped };

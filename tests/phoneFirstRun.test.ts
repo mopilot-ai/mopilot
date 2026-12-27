@@ -1,7 +1,7 @@
 // The first minute: the welcome screen, the pairing cards (safety number, finishing, unfinished) and the development host tag.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, click } from './support/phone/component-kit';
+import { act, createElement, createRoot, click, sheetGone } from './support/phone/component-kit';
 
 const welcomePath = '../mobile/src/screens/Welcome';
 const cardsPath = '../mobile/src/components/PairingCards';
@@ -15,6 +15,7 @@ async function mount(node: any) {
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(node));
+  if (JSON.stringify(Object.keys(node.props ?? {})).includes('"state"')) await sheetGone();
   return {
     host,
     done: async () => {
@@ -51,17 +52,17 @@ test('a pairing under way waits for the Connect on the Mac, with the safety numb
       cancel: () => calls.push('cancel'),
     }),
   );
-  assert.match(v.host.textContent!, /Confirm on your computer/);
-  assert.doesNotMatch(v.host.textContent!, /123 599/, 'the number is a tap away, not on the card');
+  assert.match(v.host.textContent!, /Waiting for your computer/);
+  assert.doesNotMatch(v.host.textContent!, /123 599/, 'the number is a tap away, not on the page');
   assert.match(v.host.textContent!, /Click Connect in MoPilot on your computer\./);
   await click('Check the number');
   assert.match(v.host.textContent!, /123 599/);
   assert.ok(v.host.querySelector('[aria-label^="Safety number"]'), 'read digit by digit');
-  assert.match(v.host.textContent!, /If it doesn't, decline there\./);
+  assert.match(v.host.textContent!, /If it does not, decline there\./);
   await click('Check the number');
   assert.doesNotMatch(v.host.textContent!, /123 599/, 'and closes again');
   assert.equal(v.host.querySelector('[role="alert"]'), null, 'comparing is not a step: no warning');
-  await click('Cancel pairing');
+  await click('Cancel');
   assert.deepEqual(calls, ['cancel']);
   await v.done();
 
@@ -70,11 +71,16 @@ test('a pairing under way waits for the Connect on the Mac, with the safety numb
   await waiting.done();
 });
 
-test('a pairing that is finishing, one left unfinished, and none show what they should', async () => {
+test('a pairing that is finishing, one that failed, and none show what they should', async () => {
   const finishing = await mount(
-    createElement(PairingCards, { state: { ...base, pendingPair: true, pairingCommit: true }, busy: false, cancel: () => {} }),
+    createElement(PairingCards, {
+      state: { ...base, pendingPair: true, pairingCommit: true },
+      busy: false,
+      cancel: () => {},
+      again: () => {},
+    }),
   );
-  assert.match(finishing.host.textContent!, /Finishing pairing/);
+  assert.match(finishing.host.textContent!, /Finishing…/);
   await finishing.done();
 
   const calls: string[] = [];
@@ -82,15 +88,17 @@ test('a pairing that is finishing, one left unfinished, and none show what they 
     createElement(PairingCards, {
       state: { ...base, pendingPair: true, pairCleanup: true },
       busy: false,
-      cancel: () => calls.push('remove'),
+      cancel: () => calls.push('done'),
+      again: () => calls.push('again'),
     }),
   );
-  assert.match(left.host.textContent!, /Unfinished pairing/);
-  await click('Remove unfinished pairing');
-  assert.deepEqual(calls, ['remove']);
+  assert.match(left.host.textContent!, /Not connected/);
+  await click('Try again');
+  await click('Done');
+  assert.deepEqual(calls, ['again', 'done']);
   await left.done();
 
-  const none = await mount(createElement(PairingCards, { state: base, busy: false, cancel: () => {} }));
+  const none = await mount(createElement(PairingCards, { state: base, busy: false, cancel: () => {}, again: () => {} }));
   assert.equal(none.host.textContent, '');
   await none.done();
 });
@@ -99,4 +107,21 @@ test('a development build tags its host', async () => {
   const v = await mount(createElement(DevHostTag, { host: '192.168.1.5:8787' }));
   assert.equal(v.host.textContent, 'Dev host: 192.168.1.5:8787');
   await v.done();
+});
+
+test('a second tap on Sign in while the first is pending opens nothing, and the button says Opening', async () => {
+  let calls = 0;
+  let done!: () => void;
+  const v = await mount(createElement(Welcome, { busy: false, signIn: () => (calls++, new Promise<void>((resolve) => (done = resolve))) }));
+  const button = () => v.host.querySelector('button')!;
+  // both before the screen drew once: the button is not disabled yet
+  await act(async () => (button().click(), button().click()));
+  assert.equal(calls, 1);
+  assert.match(button().textContent!, /Opening/);
+  assert.equal(button().disabled, true);
+  await act(async () => button().click());
+  assert.equal(calls, 1);
+  await act(async () => done());
+  assert.match(button().textContent!, /Sign in/);
+  assert.equal(button().disabled, false);
 });

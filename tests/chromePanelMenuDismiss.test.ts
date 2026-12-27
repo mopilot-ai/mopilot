@@ -3,6 +3,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import type { HTMLElement } from 'happy-dom';
 import { window } from './support/dom.ts';
+import { tick } from './support/extension-background/fixture.ts';
 import { panelPage } from './support/side-panel-page.ts';
 
 const { PanelMenuDismiss } = await import('../electron/chrome-extension/src/panelMenuDismiss.mjs');
@@ -77,6 +78,17 @@ test("a press on another menu's button is that button's own (it switches the men
   assert.equal(f.closed(), 0);
 });
 
+test("the chat list's open ⋯ menu closes the same way, with its own button", () => {
+  const f = fixture();
+  let row: [any, any] | null = [f.$('outside'), f.$('model')];
+  let closed = 0;
+  live.push(new PanelMenuDismiss({ document: doc, row: () => row, close: () => (closed++, (row = null)) }));
+  f.press(f.$('outside'));
+  assert.equal(closed, 0, 'a press in it');
+  f.key({ key: 'Escape' });
+  assert.deepEqual([closed, doc.activeElement === (f.$('model') as any)], [1, true]);
+});
+
 test('with no menu open, Escape and a press do nothing', () => {
   const f = fixture();
   f.key({ key: 'Escape' });
@@ -110,12 +122,12 @@ test('after dispose, nothing closes the menus', () => {
 test("the panel's own menus close through the listeners it registers on its document", async () => {
   const p = panelPage();
   await startSidePanel(p.g).ready;
+  // the harnesses' answer draws the menus
+  await tick();
   const { keydown, pointerdown } = p.g.document.listeners;
   // hidden until opened, as in sidepanel.html
-  for (const id of ['model-menu', 'perm-menu', 'plus-menu']) {
-    p.els[id].hidden = true;
-    p.els[id].contains = () => false;
-  }
+  for (const id of ['model-menu', 'perm-menu', 'plus-menu'])
+    Object.assign(p.g.document.getElementById(id), { hidden: true, contains: () => false });
   for (const id of ['model', 'perm', 'plus']) p.els[id].contains = () => false;
   p.els['plus-menu'].hidden = false;
   keydown({ key: 'Escape' });

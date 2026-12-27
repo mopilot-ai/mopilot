@@ -7,7 +7,8 @@ import { FakeWC, FakeView, FakeWindow, setup } from './support/browser-view-fixt
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { registerViewIpc, isViewTab, scaleBounds, HARDENED, PARKED, CLOSED_MAX } = require('../electron/capabilities/browser/views.cjs');
+const { isViewTab, scaleBounds, HARDENED, PARKED, CLOSED_MAX } = require('../electron/capabilities/browser/views.cjs');
+const { registerViewIpc } = require('../electron/capabilities/browser/viewIpc.cjs');
 const { assertCdpTarget } = require('../electron/capabilities/browser/cdp.cjs');
 const { isPaneTab } = require('../electron/capabilities/browser/annotate.cjs');
 const { BrowserWindows } = require('../electron/capabilities/browser/windows.cjs');
@@ -164,8 +165,8 @@ test('bind: by pane id, else an agent tab, else a new view for a web address; cl
   // no agentView lookup at all
   const plain = setup();
   assert.ok(plain.views.bind('p9', plain.sender, { chatId: 'c1', url: 'about:blank' }));
-  // a closed pane's tab is dropped instead of reopened
-  views.close('p1');
+  // a tab whose page went is dropped instead of reopened (tests/browserViewAgain.test.ts: one the window closed)
+  views.close(e);
   assert.deepEqual(views.bind('p1', sender, { url: 'https://a.test/' }), { closed: true });
 });
 
@@ -327,6 +328,9 @@ test('release: a window that goes or reloads closes the user views only it bound
   assert.equal(shared.wc.destroyed, false);
   assert.equal(agent.wc.destroyed, false);
   assert.equal(unbound.wc.destroyed, false);
+  // the reload closed the page, not the tab: a pinned one brought back under its id gets a new page
+  const back = views.bind('u', sender, { url: 'https://u.test/' });
+  assert.ok(back.id && back.id !== user.id);
   // binding again after a reload listens once
   views.bind('s', sender, {});
   sender2.emit('destroyed');

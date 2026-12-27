@@ -48,11 +48,15 @@ function captureContents(contents, rect) {
 
 /** Follows a tab's page loads: a new load clears the failure, a failed one records it, a navigation tells the pane. */
 function watchLoads(tab, contents) {
+  tab.openedAt = 0; // when its page was last opened: a navigation of the main frame, not one within the page
   contents.on('did-start-loading', () => {
     tab.failure = null;
   });
   // the pane shows the site and its permission: say when the page changes
-  contents.on('did-navigate', () => tab.host.emit?.(tab.chatId));
+  contents.on('did-navigate', () => {
+    tab.openedAt = Date.now();
+    tab.host.emit?.(tab.chatId);
+  });
   contents.on('did-navigate-in-page', () => tab.host.emit?.(tab.chatId));
   contents.on('did-fail-load', (_event, code, description, url, mainFrame) => {
     if (isFailedLoad(contents, code, url, mainFrame)) tab.failure = description || String(code);

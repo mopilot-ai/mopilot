@@ -82,6 +82,8 @@ test('pane retains the error, removes only that queued input, and sends fresh co
       },
     },
   });
+  // a narrow pane hides the button's words (browser-narrow.css): its name stays
+  assert.ok(document.querySelector('.browser-chrome-btn[aria-label="Continue in Chrome"]'));
   // one click: the page opens in Chrome and the continuation goes out by itself
   await click('Continue in Chrome');
   assert.equal(receipts[0].action, 'queued');

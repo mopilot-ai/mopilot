@@ -1,7 +1,7 @@
 // Native permission projection preserves temporary restrictions, unknown boundaries and destination ownership across harnesses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { effectivePermission, reportedPermission } from '../shared/effectivePermission.mjs';
+import { effectivePermission, namesNoMode, reportedPermission, standingMode } from '../shared/effectivePermission.mjs';
 
 test('native restrictions win over saved settings and unknown reports retain the saved fallback', () => {
   for (const [native, expected] of [
@@ -61,4 +61,28 @@ test('ACP session modes and config-option modes resolve only their own declared 
     reportedPermission({ permission: 'dontAsk', acp: { modes: { currentModeId: 'own' }, anchors: { own: 'full' } } }),
     'read-only',
   );
+});
+
+test('what comes next starts from the mode last confirmed, but not from a Plan switched off since', () => {
+  assert.equal(standingMode({ permission: 'plan', plan: true }), 'plan');
+  assert.equal(standingMode({ permission: 'plan' }), 'plan', 'a session that says nothing of Plan is taken at its word');
+  assert.equal(standingMode({ permission: 'plan', plan: false }), null);
+  assert.equal(standingMode({ permission: 'default', plan: false }), 'default');
+  assert.equal(standingMode({ plan: false }), null);
+  assert.equal(standingMode(null), null);
+});
+
+test('a message leaves its mode to the chat unless it names Plan or a permission, or is a goal or a compaction', () => {
+  for (const opts of [{}, { human: true, model: 'm' }, { goal: undefined, compact: false }])
+    assert.equal(namesNoMode(opts), true, JSON.stringify(opts));
+  for (const opts of [
+    { plan: false },
+    { plan: true },
+    { permission: 'read-only' },
+    { goal: 'ship it' },
+    { goalRestart: 'r' },
+    { acpGoalRun: { id: 'g' } },
+    { compact: true },
+  ])
+    assert.equal(namesNoMode(opts), false, JSON.stringify(opts));
 });

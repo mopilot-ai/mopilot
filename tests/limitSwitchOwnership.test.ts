@@ -111,7 +111,7 @@ for (const stage of ['history', 'native', 'handoff']) {
       const gate = deferred<void>();
       const entered = deferred<void>();
       const target = stage === 'native' ? t.runner.codex : t.runner;
-      const name = stage === 'history' ? 'chatTurns' : stage === 'native' ? 'startThread' : 'handoff';
+      const name = stage === 'history' ? 'chatTurns' : stage === 'native' ? 'startThread' : 'handoffWith';
       const original = target[name].bind(target);
       target[name] = async (...args: any[]) => {
         const result = await original(...args);

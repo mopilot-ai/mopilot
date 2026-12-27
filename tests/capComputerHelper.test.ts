@@ -76,9 +76,11 @@ function fakeOpen(o: { code?: number; error?: boolean; delayMs?: number; noServe
   return { spawn, launched };
 }
 
-test('lineDecoder: bad lines go to the default no-op error handler', () => {
+test('lineDecoder: bad lines go to the default no-op error handler', async () => {
   const got: any[] = [];
-  lineDecoder((m: any) => got.push(m))('nope\n{"a":1}\n');
+  const feed = lineDecoder((m: any) => got.push(m));
+  feed('nope\n{"a":1}\n');
+  await new Promise<void>((done) => feed.reader.finishInput(done));
   assert.deepEqual(got, [{ a: 1 }]);
 });
 

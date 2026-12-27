@@ -51,6 +51,11 @@ test('typing in a field keeps its keys', () => {
   assert.equal(isTypingTarget({ tagName: 'DIV', isContentEditable: true }), true);
   assert.equal(isTypingTarget({ tagName: 'BODY' }), false);
   assert.equal(isTypingTarget(null), false);
+  // a dialog over the chat keeps its keys; a card's own confirmation is still the card's
+  const within = (card: object | null) => ({ tagName: 'DIV', closest: () => ({ closest: () => card }) });
+  assert.equal(isTypingTarget(within(null)), true);
+  assert.equal(isTypingTarget(within({})), false);
+  assert.equal(isTypingTarget({ tagName: 'DIV', closest: () => null }), false);
 });
 
 test('Enter approves only from outside a control: on a focused Deny or chevron the button takes it', () => {
@@ -203,4 +208,15 @@ test('a site or app card asks one question, and names where Always allow saves o
   assert.equal(app.saved, 'Saved for every chat. Remove in Settings → Computer use.');
   assert.equal(scopeCopy('Codex', { kind: 'computerAccess', origin: 'https://b.test' }, { always: false }).what, 'https://b.test');
   assert.equal(scopeCopy('Codex', { kind: 'computerAccess' }, { always: false }).what, 'this app');
+});
+
+test("a card's autofocus stays out while a dialog is over the chat", async () => {
+  const { cardAutoFocus } = await import('../src/components/thread/approvalLogic.ts');
+  let focused = 0;
+  const button = (backdrop: object | null) => ({ ownerDocument: { querySelector: () => backdrop }, focus: () => focused++ }) as any;
+  cardAutoFocus(button({}));
+  cardAutoFocus(null);
+  assert.equal(focused, 0);
+  cardAutoFocus(button(null));
+  assert.equal(focused, 1);
 });

@@ -4,15 +4,18 @@ import { Group, Row, Toggle } from './Controls';
 import { abbreviateHome, basename, isAbsolutePath } from '../../../lib/paths';
 import { ChevronLeft, ChevronRight, Trash2, Spinner, RefreshCw, Folder } from '../../ui/icons';
 import { useRef, useState } from 'react';
+import { useSearchHits } from '../../../lib/searchHit';
 import { useEffectOn } from '../../../lib/effects';
 import { useStore, setPrefs, toast } from '../../../store/core';
 import { createProject } from '../../../store/projects';
 import { inCodexWorktrees, worktreeRootOf } from '../../../store/types';
 import { native } from '../../../lib/native';
 import { errorText } from '../../../lib/ignored';
+import { followCleanups } from '../../../lib/worktreeCleanups';
 import { openFile } from '../../../session/open';
 import { useRowIds } from '../../../lib/listKeys';
-import { WebLink } from '../../ui/WebLink';
+import { DraftInput } from './Rows';
+import { t } from '../../../lib/i18n';
 import {
   readEnvironment,
   resolveEnvironment,
@@ -23,6 +26,7 @@ import {
 } from '../../../lib/environments';
 import { OrcaEnvironment } from './OrcaEnvironment';
 import { WorktreeCleanup } from './WorktreeCleanup';
+import { WorktreeRules } from './WorktreeRules';
 import { useFlag } from '../../../lib/flags';
 import { ConductorEnvironment } from './ConductorEnvironment';
 import { ConductorImport } from './ConductorImport';
@@ -36,7 +40,12 @@ export function GitSettings() {
     <>
       <Group>
         <Row title="Branch prefix" desc="Prefix used when an agent creates new branches">
-          <input className="text-input slim" value={prefs.branchPrefix} onChange={(e) => setPrefs({ branchPrefix: e.target.value })} />
+          <input
+            className="text-input slim"
+            aria-label="Branch prefix"
+            value={prefs.branchPrefix}
+            onChange={(e) => setPrefs({ branchPrefix: e.target.value })}
+          />
         </Row>
         <Row
           title="Show only last turn changes"
@@ -58,6 +67,9 @@ const notFullPath = (p: string | null) => {
   return !!r && r !== '~' && !/^~[\\/]/.test(r) && !isAbsolutePath(r);
 };
 
+/** The General tab's rows, as Settings search names them. */
+const GENERAL_ROWS = ['Worktree root', 'Delete old worktrees', 'Delete branch on archive', 'Worktrees to keep'];
+
 export function Worktrees() {
   const prefs = useStore((s) => s.prefs);
   const home = useStore((s) => s.home);
@@ -66,6 +78,12 @@ export function Worktrees() {
   const cleanup = useFlag('shared.worktrees.flow');
   const root = worktreeRootOf(prefs, home);
   const [tab, setTab] = useState<'general' | 'env'>('general');
+  // a search hit on a row of the General tab goes back to it, or the hit would land on nothing
+  const find = useStore((s) => (s.route.name === 'settings' ? s.route.find : undefined));
+  const pressed = useSearchHits();
+  useEffectOn([find, pressed], () => {
+    if (find && GENERAL_ROWS.includes(find)) setTab('general');
+  });
   if (tab === 'env')
     return (
       <>
@@ -87,11 +105,13 @@ export function Worktrees() {
                 : 'Leave empty to use the default folder.'
           }
         >
-          <input
+          <DraftInput
             className="text-input slim wide"
+            aria-label="Worktree root"
+            spellCheck={false}
             placeholder={worktreeRootOf({ worktreeRoot: null }, home)}
             value={prefs.worktreeRoot ?? ''}
-            onChange={(e) => setPrefs({ worktreeRoot: e.target.value || null })}
+            onCommit={(v) => setPrefs({ worktreeRoot: v.trim() || null })}
           />
         </Row>
         <Row title="Delete old worktrees" desc="Remove older managed worktrees when the limit is reached.">
@@ -104,15 +124,22 @@ export function Worktrees() {
           <Toggle on={!!prefs.deleteBranchOnArchive} onChange={(v) => setPrefs({ deleteBranchOnArchive: v })} />
         </Row>
         <Row title="Worktrees to keep">
-          <input
+          <DraftInput
             className="text-input slim num"
+            aria-label="Worktrees to keep"
             type="number"
             min={1}
-            value={prefs.autoDeleteLimit}
-            onChange={(e) => setPrefs({ autoDeleteLimit: Number(e.target.value) || 15 })}
+            value={String(prefs.autoDeleteLimit)}
+            onCommit={(v) => {
+              // a whole number of at least one: anything else would delete more worktrees than was asked for
+              const n = Number(v);
+              if (!Number.isInteger(n) || n < 1) return false;
+              setPrefs({ autoDeleteLimit: n });
+            }}
           />
         </Row>
       </Group>
+      <WorktreeRules />
       {cleanup ? <WorktreeCleanup root={root} /> : <WorktreeList root={root} />}
       <ConductorImport />
     </>
@@ -138,13 +165,11 @@ function WorktreeList({ root }: { root: string }) {
     setList(r.found);
     setError(r.error);
   };
-  // another worktree folder lists its own worktrees
-  useEffectOn([root], () => {
-    void load();
-  });
+  // another worktree folder lists its own worktrees, and a cleanup rule's removal changes them
+  useEffectOn([root], () => followCleanups(load));
   return (
     <Group
-      title={list && list.length ? `${list.length} worktrees` : error ? 'Worktrees' : 'No worktrees yet'}
+      title={list?.length ? `${list.length} worktrees` : list && !error ? 'No worktrees yet' : 'Worktrees'}
       action={
         <button className="icon-btn" onClick={load} title="Refresh">
           <RefreshCw size={14} />
@@ -199,10 +224,7 @@ function LocalEnvironments() {
   if (proj) return <EnvironmentEditor root={proj.roots[0].path} name={proj.name} onBack={() => setSel(null)} />;
   return (
     <>
-      <p className="settings-sub settings-lead env-lead">
-        Local environments tell the agent how to set up worktrees for a project.{' '}
-        <WebLink href="https://developers.openai.com/codex">Learn more</WebLink>
-      </p>
+      <p className="settings-sub settings-lead env-lead">Local environments tell the agent how to set up worktrees for a project.</p>
       <Group
         title="Select a project"
         action={
@@ -218,6 +240,7 @@ function LocalEnvironments() {
           </button>
         }
       >
+        {!projects.length && <div className="connections-empty">No projects yet</div>}
         {projects.map((p) => (
           <Row
             key={p.id}
@@ -237,7 +260,10 @@ function LocalEnvironments() {
   );
 }
 
-const ACTION_ICONS = ['tool', 'run', 'debug', 'test'] as const;
+/** Edits not saved yet, by project folder: the page can be left by many ways, and coming back shows them again. */
+const drafts = new Map<string, LocalEnvironment>();
+
+const ACTION_ICONS = { tool: t('Tool'), run: t('Run'), debug: t('Debug'), test: t('Test') } as const;
 function EnvironmentEditor({ root, name, onBack }: { root: string; name: string; onBack: () => void }) {
   const [env, setEnv] = useState<LocalEnvironment | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -258,8 +284,9 @@ function EnvironmentEditor({ root, name, onBack }: { root: string; name: string;
         ({ r, e }) => {
           if (!live) return;
           setResolved(r);
-          setEnv(e ?? { version: 1, name, setup: { script: '' }, actions: [] });
-          setDirty(false);
+          const draft = drafts.get(root);
+          setEnv(draft ?? e ?? { version: 1, name, setup: { script: '' }, actions: [] });
+          setDirty(!!draft);
         },
         (e) => live && setReadError(errorText(e)),
       );
@@ -284,7 +311,9 @@ function EnvironmentEditor({ root, name, onBack }: { root: string; name: string;
   if (resolved.source === 'conductor' || resolved.source === 'conductor-json')
     return <ConductorEnvironment root={root} name={name} resolved={resolved} onBack={onBack} onConverted={() => setReads((n) => n + 1)} />;
   const patch = (p: Partial<LocalEnvironment>) => {
-    setEnv({ ...env, ...p });
+    const next = { ...env, ...p };
+    drafts.set(root, next);
+    setEnv(next);
     setDirty(true);
   };
   const actions = env.actions ?? [];
@@ -298,23 +327,37 @@ function EnvironmentEditor({ root, name, onBack }: { root: string; name: string;
         <button className="link-muted" onClick={onBack}>
           <ChevronLeft size={14} /> Environments
         </button>
-        <button
-          className="btn-white"
-          disabled={!dirty}
-          onClick={async () => {
-            try {
-              await writeEnvironment(root, env);
-              setDirty(false);
-              // the saved file is the project's source from here on
-              setResolved({ ...resolved, source: 'environment' });
-              toast('Environment saved');
-            } catch (e) {
-              toast(errorText(e), 'error');
-            }
-          }}
-        >
-          Save
-        </button>
+        <div className="env-head-actions">
+          {dirty && (
+            <button
+              className="btn-pill soft"
+              onClick={() => {
+                drafts.delete(root);
+                setReads((n) => n + 1);
+              }}
+            >
+              Discard
+            </button>
+          )}
+          <button
+            className="btn-white"
+            disabled={!dirty}
+            onClick={async () => {
+              try {
+                await writeEnvironment(root, env);
+                if (drafts.get(root) === env) drafts.delete(root);
+                setDirty(false);
+                // the saved file is the project's source from here on
+                setResolved({ ...resolved, source: 'environment' });
+                toast('Environment saved');
+              } catch (e) {
+                toast(errorText(e), 'error');
+              }
+            }}
+          >
+            Save
+          </button>
+        </div>
       </div>
       {resolved.notice && (
         <div className="config-warning" role="alert">
@@ -370,14 +413,15 @@ function EnvironmentEditor({ root, name, onBack }: { root: string; name: string;
           <div key={actionRows.ids[i]} className="env-action">
             <select
               className="text-input slim"
+              aria-label="Action icon"
               value={a.icon ?? 'tool'}
               onChange={(e) =>
                 patch({ actions: actions.map((x, j) => (j === i ? { ...x, icon: e.target.value as (typeof x)['icon'] } : x)) })
               }
             >
-              {ACTION_ICONS.map((ic) => (
+              {Object.entries(ACTION_ICONS).map(([ic, name]) => (
                 <option key={ic} value={ic}>
-                  {ic}
+                  {name}
                 </option>
               ))}
             </select>

@@ -7,15 +7,30 @@ import { HARNESS_TRAITS } from '../harness/family';
 import { createLatestLoader } from '../lib/latestLoader';
 
 /**
+ * Chrome writes down an extension the user just added or turned on up to ten seconds later, and tells nobody: while it
+ * is said to be missing or off, the status is read again this often, and this many times once the user is back.
+ */
+const AGAIN_MS = 3_000;
+const AGAIN_TIMES = 5;
+const NOT_ON_YET = new Set<string | undefined>(['chrome.install', 'chrome.installEnhanced', 'chrome.extensionOff']);
+
+/**
  * The status, reloaded when main finds a change, when the window is focused, and when the browser channel
  * changes; null until the first answer. `refresh`: probe again first (a settings page was opened).
  */
 export function useNativeAvailability(refresh = false): NativeAvailabilityStatus | null {
   const [status, setStatus] = useState<NativeAvailabilityStatus | null>(null);
   useEffect(() => {
+    let left = AGAIN_TIMES;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const show = (s: NativeAvailabilityStatus) => {
+      setStatus(s);
+      clearTimeout(timer);
+      if (left > 0 && NOT_ON_YET.has(s?.extension?.reasonCode)) timer = setTimeout(() => (left--, load()), AGAIN_MS);
+    };
     const loader = createLatestLoader(
       (_current, again: boolean) => native.availability.status(again),
-      setStatus,
+      show,
       // the last answer stays; focus or the next change asks again
       ignoring('read the native-control status'),
     );
@@ -23,10 +38,14 @@ export function useNativeAvailability(refresh = false): NativeAvailabilityStatus
     const load = () => void loader.load(false);
     const offChanged = native.availability.onChanged(load);
     const offChannel = native.browser.onChannelChanged(load);
-    const onFocus = load;
+    const onFocus = () => {
+      left = AGAIN_TIMES;
+      load();
+    };
     window.addEventListener('focus', onFocus);
     return () => {
       loader.stop();
+      clearTimeout(timer);
       offChanged();
       offChannel();
       window.removeEventListener('focus', onFocus);

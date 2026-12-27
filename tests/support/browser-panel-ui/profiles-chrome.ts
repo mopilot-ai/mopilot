@@ -186,6 +186,45 @@ export function registerProfilesChromeCases() {
     assert.equal(container.querySelector('.browser-handoff'), null);
   });
 
+  test("MoPilot's extension missing from a Chrome whose store warns first: the notice says which button goes on (#6560)", async () => {
+    let route = 'setup-extension';
+    let status = async (): Promise<any> => ({ extension: { reasonCode: 'chrome.installEnhanced' } });
+    await setup({ handlers: { handoffRoute: async () => route, availabilityStatus: () => status() } });
+    const said = async () => {
+      await click('Continue in Chrome');
+      return container.querySelector('.browser-handoff .browser-notice-body > span')!.textContent;
+    };
+    assert.equal(
+      await said(),
+      'Add the MoPilot extension to Chrome. If Chrome says it isn’t trusted, click Continue to install.',
+      'in the notice as it first shows',
+    );
+    await click('Add to Chrome');
+    assert.deepEqual(fixture.calls.at(-1), ['chromeInstall']);
+    // turned off in Chrome, no answer, or a status that can't be read: the route's own words
+    const plain = "Add MoPilot's extension to Chrome to continue there.";
+    for (const next of [
+      async () => ({ extension: { reasonCode: 'chrome.extensionOff' } }),
+      async () => ({ extension: null }),
+      async () => {
+        throw new Error('no status');
+      },
+    ]) {
+      status = next;
+      await click('Cancel');
+      assert.equal(await said(), plain);
+    }
+    // a route with nothing to add never asks
+    fixture.calls.length = 0;
+    route = 'none';
+    await click('Cancel');
+    assert.match((await said())!, /This chat can't use your Chrome\./);
+    assert.equal(
+      fixture.calls.some((c: any) => c[0] === 'availabilityStatus'),
+      false,
+    );
+  });
+
   test('a chat no agent can reach Chrome from offers Browser settings, never a hand-off that can only fail', async () => {
     await setup({ handlers: { handoffRoute: async () => 'none' } });
     await click('Continue in Chrome');

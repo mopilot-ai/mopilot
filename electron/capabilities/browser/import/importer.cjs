@@ -26,6 +26,7 @@ class BrowserImporter {
    *   session: () => any,
    *   logins: () => { saveMany(l: any[], source: string): { imported: number, replaced: number } | null, importedSources(): any[], deleteImported(source?: string): number },
    *   ledger: InstanceType<typeof import('./cookies.cjs').ImportLedger>,
+   *   target?: (profile: string) => { session: () => any, logins: () => any, ledger: any } | null,
    *   broadcast?: (channel: string, payload: any) => void,
    *   jobMs?: number,
    * }} o
@@ -176,15 +177,20 @@ class BrowserImporter {
   /**
    * Writes what the user chose: bookmarks, then history, then the cookies of the chosen sites. Progress goes out as
    * each category finishes; the results say per category what happened.
-   * @param {{ jobId: string, sites?: string[] }} req
+   * @param {{ jobId: string, sites?: string[], profile?: string }} req
    * @returns {Promise<Record<string, KindResult>>}
    */
-  async run({ jobId, sites = [] }) {
+  async run({ jobId, sites = [], profile = 'default' }) {
     const job = this.job;
     if (!job || job.id !== jobId) throw new ImportError('cancelled', 'This import is no longer running.');
     // a second run of the same job (a double click) must not write everything twice
     if (job.running) throw new ImportError('busy', 'This import is already running.');
-    this.o.ledger.assertWritable(); // format ownership admits the whole import before any category writes
+    // cookies and passwords go into the chosen profile; bookmarks and history are shared by all of them
+    const into = profile === 'default' ? this.o : this.o.target?.(profile);
+    if (!into) throw new ImportError('profile_deleted', 'That profile was deleted.');
+    into.ledger.assertWritable(); // format ownership admits the whole import before any category writes
+    job.into = profile;
+    job.target = into;
     job.running = true;
     // the user's choice is in: the job no longer expires while it writes
     clearTimeout(job.timer);
@@ -223,7 +229,7 @@ class BrowserImporter {
       }
       if (kind === 'passwords') {
         const chosen = job.passwords.filter((l) => choice.has(siteOfOrigin(l.origin)));
-        const out = this.o.logins().saveMany(chosen, `import:${src.id}`);
+        const out = job.target.logins().saveMany(chosen, `import:${src.id}`);
         if (!out) return { status: 'failed', code: 'storage_unavailable' };
         return {
           status: 'ok',
@@ -233,11 +239,12 @@ class BrowserImporter {
         };
       }
       const chosen = job.cookies.filter((c) => choice.has(siteOf(c.host)));
-      return await this.o.ledger.runCookieMutation(async () => {
+      const { session, ledger } = job.target;
+      return await ledger.runCookieMutation(async () => {
         this.#live(job); // a cancelled job may have waited behind a removal before its turn starts
-        const out = await writeCookies(this.o.session(), chosen, {
+        const out = await writeCookies(session(), chosen, {
           isCurrent: () => this.job === job && !job.cancelled,
-          onWritten: (written) => this.o.ledger.recordCookies(src.id, written, siteOf),
+          onWritten: (written) => ledger.recordCookies(src.id, written, siteOf),
         });
         this.#live(job);
         return { status: 'ok', imported: out.imported, failed: out.failed, sites: new Set(out.written.map((c) => siteOf(c.host))).size };
@@ -255,6 +262,11 @@ class BrowserImporter {
     job.cancelled = true;
     this.#end(job);
     return true;
+  }
+
+  /** Whether an import is writing into this profile now. */
+  importingInto(profileId) {
+    return !!this.job?.running && this.job.into === profileId;
   }
 
   /** What imports brought, for Settings → Browser → Imported data. */

@@ -1,12 +1,11 @@
 // The pictures a message of yours carries, as small tiles above its text (right-aligned like the bubble): each is read from the computer when its row mounts, and a tap opens it full screen. `local` are pictures this phone already holds (a message not yet sent).
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Image, View } from 'react-native';
+import { ActivityIndicator, Image, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { useTranslation } from '../ui/i18n';
 import { ImageViewer } from './ImageViewer';
 import { Icon } from './Icon';
-import { Spark } from './Spark';
 import { FULL_SIDE, THUMB_SIDE } from '../remote/messageImage';
 
 /** A tile's side, in points: about three to a row, as Claude's iOS app lays a message's pictures. */
@@ -87,7 +86,7 @@ function Tile({
       ) : failed ? (
         <Icon name="photo" glyph="▨" size={24} color={theme.ink3} />
       ) : (
-        <Spark size={18} spin />
+        <ActivityIndicator color={theme.ink2} />
       )}
     </Tap>
   );

@@ -23,8 +23,10 @@ const FILES: Record<string, string[]> = {
   'src/components/pages/settings/ComputerHistoryDays.tsx': ['computer-history'],
   'src/components/pages/settings/ComputerAccess.tsx': ['computer-access'],
   'src/components/pages/settings/Voice.tsx': ['voice'],
+  'src/components/pages/settings/VoiceVocabulary.tsx': ['voice'],
   'src/components/pages/settings/Connections.tsx': ['connections'],
   'src/components/pages/settings/Git.tsx': ['git', 'worktrees'],
+  'src/components/pages/settings/WorktreeRules.tsx': ['git', 'worktrees'],
   'src/components/pages/settings/About.tsx': ['about', 'codex'],
   'src/components/pages/settings/Browser.tsx': ['browser'],
   'src/components/pages/settings/BrowserUse.tsx': ['browser'],
@@ -41,6 +43,7 @@ const FILES: Record<string, string[]> = {
   'src/components/harness/codex/settingsConfig.tsx': ['codex'],
   'src/components/harness/codex/settingsImport.tsx': ['codex'],
   'src/components/harness/claude/parts.tsx': ['claude'],
+  'src/components/harness/claude/IdleCompactRow.tsx': ['claude'],
   'src/components/harness/claude/Extensions.tsx': ['claude'],
 };
 
@@ -118,6 +121,8 @@ test('the words people type for General and Voice rows find them', () => {
   finds('language', 'voice');
   finds('request log', 'about');
   finds('branch prefix', 'git');
+  for (const q of ['worktree', 'clean up', 'cleanup', 'branch merged', 'no commits or changes', 'chat deleted', 'not used for'])
+    finds(q, 'git');
   finds('update channel', 'about');
   finds('blocked apps', 'computer');
   finds('restart codex', 'codex');

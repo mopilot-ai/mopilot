@@ -143,6 +143,20 @@ test('AppVisibility: the strip lists the apps a chat holds, the latest first, wi
   assert.deepEqual([s.store.get('c1').appControl.apps[0].title, s.store.get('c1').appControl.apps[0].thumbnail], [null, null]);
 });
 
+test('AppVisibility: the window a chat works in is known only while it holds the app', () => {
+  const v = new AppVisibility({ sessions: sessions() });
+  const notes = { bundleId: 'com.apple.Notes', name: 'Notes' };
+  assert.equal(v.windowOf('c1', 'com.apple.Notes'), null, 'nothing held');
+  v.acted('c1', { app: notes, windowId: 5, title: 'Doc', action: 'screenshot', points: [], effect: 'confirmed' });
+  assert.equal(v.windowOf('c1', 'com.apple.Notes'), null, 'a window only looked at');
+  v.locked('c1', notes, true);
+  assert.equal(v.windowOf('c1', 'com.apple.notes'), 5);
+  assert.equal(v.windowOf('c1', 'com.apple.mail'), null, 'another app');
+  assert.equal(v.windowOf('c2', 'com.apple.Notes'), null, 'another chat');
+  v.locked('c1', notes, false);
+  assert.equal(v.windowOf('c1', 'com.apple.Notes'), null);
+});
+
 test('AppVisibility: a thumbnail at most once a second per chat; forget drops what was seen; no cursor is fine', () => {
   const s = sessions();
   let now = 0;

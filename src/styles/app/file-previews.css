@@ -10,13 +10,173 @@
 .preview-notice { padding: 8px; color: var(--text-2); font-size: var(--fs-ui); }
 .file-table-preview, .file-pdf-preview { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .preview-table-scroll, .pdf-page-scroll { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.preview-table-scroll table { border-collapse: collapse; font-size: var(--fs-ui); min-width: 100%; }
+.preview-table-scroll table { border-collapse: collapse; font-size: var(--fs-ui); min-width: 100%; user-select: text; }
 .preview-table-scroll td, .preview-table-scroll th { padding: 6px 10px; border: 1px solid var(--hairline-strong); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 400px; text-align: left; vertical-align: top; }
 .preview-table-scroll th { color: var(--text-3); background: var(--row-hover); }
 .pdf-page-scroll { padding: 12px; scrollbar-gutter: stable; }
 .pdf-page-scroll canvas { display: block; background: var(--bg); box-shadow: 0 1px 8px rgba(var(--shadow-ink), .15); }
 .pdf-page-scroll canvas[hidden] { display: none; }
-.pdf-page-text { padding: 12px 0; font-size: var(--fs-ui); }
+.pdf-page-text { padding: 12px 0; font-size: var(--fs-ui); user-select: text; }
 .pdf-page-text p { white-space: pre-wrap; }
-.file-legacy-preview { flex: 1; min-height: 0; overflow: auto; }
+.file-legacy-preview { flex: 1; min-height: 0; overflow: auto; user-select: text; }
 .file-legacy-preview pre { padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+
+/* File previews that read their format themselves: notebooks, databases, books, and safe HTML from a file. */
+.preview-failure-actions {
+  display: flex;
+  gap: 8px;
+}
+.nb-preview,
+.safe-html {
+  user-select: text;
+}
+.nb-preview {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 12px 24px 4px;
+  container-type: inline-size;
+}
+.nb-cell {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.nb-count {
+  padding-top: 8px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  color: rgba(var(--ink), 0.45);
+  user-select: none;
+}
+.nb-body > .code-block {
+  margin: 0;
+}
+.nb-output {
+  margin-top: 6px;
+  overflow-x: auto;
+}
+.nb-output img,
+.nb-body .md img,
+.safe-html img {
+  max-width: 100%;
+  height: auto;
+}
+/* plots draw dark ink on a clear ground: give them paper in both themes */
+.nb-output > img {
+  background: var(--paper);
+  border-radius: 6px;
+}
+.nb-text {
+  margin: 0;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+}
+.nb-text.stderr,
+.nb-text.error {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--red) 9%, transparent);
+}
+.nb-text.error {
+  color: var(--red);
+}
+.nb-body a[role='link'] {
+  color: var(--accent);
+  cursor: pointer;
+}
+.nb-more {
+  margin-left: 50px;
+}
+.preview-missing-picture {
+  font-size: var(--fs-small);
+  color: rgba(var(--ink), 0.5);
+}
+@container (max-width: 420px) {
+  .nb-cell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .nb-count {
+    padding-top: 0;
+    text-align: left;
+  }
+  .nb-more {
+    margin-left: 0;
+  }
+}
+.remote-source-toggle {
+  align-self: flex-start;
+  margin: 4px 8px;
+}
+.file-rich-preview,
+.file-database-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  user-select: text;
+}
+.file-database-preview .file-table-preview {
+  flex: 1;
+  min-height: 0;
+}
+.preview-null {
+  color: rgba(var(--ink), 0.45);
+  font-style: italic;
+}
+.file-book-preview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  user-select: text;
+}
+.file-book-preview select {
+  max-width: 220px;
+}
+.book-chapter {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 12px 24px;
+}
+.pdf-sheet[hidden] {
+  display: none;
+}
+.pdf-sheet canvas {
+  margin: 0 auto;
+}
+.file-image-preview.zoomed,
+.lightbox.zoomed {
+  display: block;
+  overflow: auto;
+}
+.file-image-preview.zoomed > img,
+.lightbox.zoomed > .lightbox-image {
+  display: block;
+  margin: auto;
+}
+.pinch-fit {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  margin-bottom: 8px;
+}
+.lightbox.zoomed > button {
+  position: fixed;
+}
+.lightbox .lightbox-fit {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  color: var(--on-color);
+  background: rgba(var(--shadow-ink), 0.6);
+}

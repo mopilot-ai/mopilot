@@ -23,6 +23,18 @@ const quote = (s) => JSON.stringify(String(s));
 const asksForAuto = (text) =>
   /(?<![\w-])auto(?![\w-])(?!\s+(?:merge|fix|review|approve|accept|archive|mode|permission)\b)/i.test(text) &&
   /\b(?:models?|harness(?:es)?|rout(?:e|es|ing|er)|picks?)\b/i.test(text);
+/** A session title as it is saved: one line of 1 to 200 visible characters, or why not. */
+function titleFrom(raw) {
+  const title = raw.trim().replace(/\s+/g, ' ');
+  if (!title) throw new ToolError('title is required.', 'invalid_title');
+  if (title.length > 200) throw new ToolError('title must be 1 to 200 characters.', 'invalid_title');
+  if (INVISIBLE.test(title))
+    throw new ToolError(
+      'title must be plain visible text: no control or invisible characters. The title was left unchanged; resend it without them.',
+      'invalid_title',
+    );
+  return title;
+}
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
@@ -99,14 +111,7 @@ function registerSessionControlTools(registry, { orchestrator = {}, owner, host 
       'act',
       async (a, caller) => {
         const { id, isSelf } = target(caller, a.session_id, { self: true, scope: 'descendant', verb: 'renamed' });
-        const title = a.title.trim().replace(/\s+/g, ' ');
-        if (!title) throw new ToolError('title is required.', 'invalid_title');
-        if (title.length > 200) throw new ToolError('title must be 1 to 200 characters.', 'invalid_title');
-        if (INVISIBLE.test(title))
-          throw new ToolError(
-            'title must be plain visible text: no control or invisible characters. The title was left unchanged; resend it without them.',
-            'invalid_title',
-          );
+        const title = titleFrom(a.title);
         const who = isSelf ? 'this session' : `session ${label(id)}`;
         const facts = await host.describe(id);
         if (!facts) throw new ToolError(`Could not rename ${who} - it is no longer available.`, 'not_found');
@@ -415,4 +420,4 @@ function registerSessionControlTools(registry, { orchestrator = {}, owner, host 
   return () => disposers.forEach((dispose) => dispose());
 }
 
-module.exports = { registerSessionControlTools, MAX_DELETE };
+module.exports = { registerSessionControlTools, titleFrom, MAX_DELETE };

@@ -1,4 +1,6 @@
 // The sidebar's chat lists beside the projects: Pinned, Recents, the activity view's Priority, Codex Cloud tasks, and every project chat in one list.
+import { useContext } from 'react';
+import { AbsentChats, useLeftOutListed } from '../../session/listedChats';
 import { activeCloudTask } from '../../store/route';
 import { Fragment, useCallback, useRef, useState } from 'react';
 import { Collapse } from '../ui/Presence';
@@ -20,10 +22,12 @@ import {
   sortManual,
 } from './projectGroups';
 import { DraggableChat, ThreadRow } from './ThreadRow';
+import { useChatDrop } from './ChatSections';
 import { CloudTaskRow, cloudRunning } from './CloudTaskRow';
 import { mergeProjectRows, projectRows, sortProjectRows } from './projectRows';
 import type { CloudTask } from '../../lib/native';
 import { ChildRows } from './ChildRows';
+import { HiddenMachinesNote } from './HiddenMachines';
 import { useFoldedList } from './WindowFoot';
 import { useRequiredChats } from './useRequiredChats';
 import { familiesOf } from '../../lib/sidebarFamilyIndex';
@@ -95,7 +99,10 @@ export function RecentsSection({
 }) {
   const starting = useChatStarts();
   const [collapsed, setCollapsed] = useState(false);
+  const unfile = useChatDrop(null);
   const loading = useLoadingEmpty();
+  const empty = list.length === 0 && starting.length === 0;
+  const hidden = useLeftOutListed(useFamilyLineage(), empty).size > 0;
   // A project's list reaches its required chats; Recents owns only families with no listed project.
   const grouped = new Set(groups.flatMap((g) => g.threads.map((t) => t.id)));
   const required = useRequiredChats(
@@ -112,7 +119,7 @@ export function RecentsSection({
     if (g) setState((s) => ({ collapsedProjects: { ...s.collapsedProjects, [groupKey(g)]: false } }));
   }, []);
   return (
-    <div className="sidebar-section" data-shortcut-recents>
+    <div className={`sidebar-section ${unfile.over ? 'drag-over' : ''}`} data-shortcut-recents {...unfile.drop}>
       <div className="side-label-row">
         <button className="side-label" onClick={() => setCollapsed((c) => !c)}>
           Recents
@@ -127,9 +134,8 @@ export function RecentsSection({
       </div>
       <Collapse open={!collapsed} className="side-collapse">
         <StartingChatRows entries={starting} />
-        {list.length === 0 && starting.length === 0 && (
-          <div className="side-row empty-note recents">{loading ? 'Loading…' : 'No chats'}</div>
-        )}
+        {empty &&
+          (hidden ? <HiddenMachinesNote /> : <div className="side-row empty-note recents">{loading ? 'Loading…' : 'No chats'}</div>)}
         {visible.map((t) => (
           <Fragment key={t.id}>
             <DraggableChat id={t.id} orderKey={RECENTS_ORDER} ids={list.map((t) => t.id)} reorder={reorderChat}>
@@ -155,6 +161,7 @@ export function OneList({
   reorderChat: ReorderChat;
 }) {
   const v = useFamilyLineage();
+  const absent = useContext(AbsentChats);
   const threads = useStore((s) => s.threads);
   const rewoundAt = useStore((s) => s.chatRewoundAt);
   const listed = useStore((s) => s.threadOrder);
@@ -164,7 +171,7 @@ export function OneList({
   const manual = chatSort === 'manual';
   // Manual order keeps the stored list; the other modes sort it here, as the project lists do.
   const orderBy = manual ? 'listed' : chatSort === 'created' ? 'created' : 'activity';
-  const roots = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt).roots;
+  const roots = familiesOf(v, listed, threads, momoChats, botChats, orderBy, rewoundAt, absent).roots;
   const rank = new Map(roots.map((id, i) => [id, i]));
   const all = groups.flatMap((g) => g.threads.map((t) => ({ t, project: g.name }))).sort((a, b) => rank.get(a.t.id)! - rank.get(b.t.id)!);
   const order = useStore((s) => s.prefs.chatOrder[LIST_ORDER] ?? EMPTY_IDS);

@@ -8,7 +8,9 @@ import { deferred, type Deferred } from './support/async-scenarios';
 const sheetPath = '../mobile/src/components/ChatModelSheet';
 const hookPath = '../mobile/src/remote/useChatControls';
 const clientPath = '../mobile/src/remote/client';
-const { ChatModelPill, ChatModelSheets } = await import(sheetPath);
+const pillsPath = '../mobile/src/components/ChatPills';
+const { ChatModelSheets } = await import(sheetPath);
+const { ChatPills } = await import(pillsPath);
 const { useChatControls } = await import(hookPath);
 const { ownedRequest } = await import(clientPath);
 
@@ -160,9 +162,10 @@ async function mount(runtime: any, ownHarness: string | undefined = 'claude') {
     return createElement(
       'div',
       null,
-      createElement(ChatModelPill, {
+      createElement(ChatPills, {
         controls: s.controls,
-        open: () => setSheet('model'),
+        openModel: () => setSheet('model'),
+        openPermission: () => setSheet('permission'),
       }),
       createElement(ChatModelSheets, {
         request,
@@ -263,7 +266,7 @@ test('a pick while the Mac is offline is taken back and says so', async () => {
   await click('Model, M1 Low');
   await click('M3');
   await flush();
-  assert.deepEqual(v.failures, ['Your computer is offline or asleep. Wake it and try again.']);
+  assert.deepEqual(v.failures, ['Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.']);
   assert.ok(has(v.host, 'Model, M1 Low'));
 });
 

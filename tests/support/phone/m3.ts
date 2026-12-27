@@ -69,6 +69,8 @@ export function scripted(
     snapshot: () => ({ presence: {}, reconnect: null, ...state.snap }),
     subscribe: () => () => {},
     onEvent: () => () => {},
+    // an app asks for its computer again when a person opens a chat or pulls the list while it is away
+    connect: async () => {},
     request: async (method: string, params: any) => {
       calls.push([method, params]);
       const base: any = {
@@ -109,16 +111,6 @@ export function fakeMedia(over: Record<string, any> = {}) {
       log.push('camera');
       if (over.cameraError) throw new Error(over.cameraError);
       return over.camera === undefined ? photo : over.camera;
-    },
-    recent: async () => (log.push('recent'), over.recent ?? { access: 'full' as const, photos: [] }),
-    manageLimited: async () => {
-      log.push('manage');
-      if (over.manageError) throw new Error(over.manageError);
-    },
-    photos: async (ids: string[]) => {
-      log.push(`photos:${ids.join(',')}`);
-      if (over.failPhoto && ids.includes(over.failPhoto)) throw new Error('That photo could not be read.');
-      return ids.map((id) => ({ name: `${id}.jpg`, mime: 'image/jpeg', base64: 'QUJD' }));
     },
     files: async () => (log.push('files'), over.files ?? []),
     startRecording: async () => {

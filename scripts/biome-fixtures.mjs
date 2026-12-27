@@ -43,3 +43,18 @@ export function lintFixtures(files, run = spawnSync) {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
+
+/**
+ * The errors Biome reports for the staged files of a small repository of a test's own at `dir`, as the commit hook asks for
+ * them (scripts/precommit.mjs), each as its rule and its file.
+ * @param {string} dir a folder outside the checkout, with a biome.json
+ * @param {string[]} [more] the hook's own arguments
+ * @returns {string[]}
+ */
+export function stagedErrors(dir, more = []) {
+  const args = ['check', '--staged', '--files-ignore-unknown=true', '--diagnostic-level=error', '--reporter=json', ...more];
+  const result = spawnSync(process.execPath, [biome, ...args], { cwd: dir, encoding: 'utf8' });
+  return decodeBiomeReport(result, { file: dir, input: args.join(' ') })
+    .diagnostics.map((/** @type {any} */ d) => JSON.stringify([d.category, d.location?.path]))
+    .sort();
+}

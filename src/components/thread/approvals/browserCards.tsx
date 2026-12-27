@@ -8,7 +8,7 @@ import { Globe, AlertTriangle } from '../../ui/icons';
 import { allowsAllSites, browserUseAnswer, type BrowserUseApproval, type BrowserUseChoice } from '../../../harness/elicitation';
 import { chromeApproval, chromeSuggestion, chromeTabUrl } from '../../../harness/chromeApproval';
 import { codexApi } from '../../../harness/adapters/codexApi';
-import { approvalKey, approvesOnEnter, cardOwnsKey, isTypingTarget } from '../approvalLogic';
+import { approvalKey, approvesOnEnter, cardAutoFocus, cardOwnsKey, isTypingTarget } from '../approvalLogic';
 import { Card, Rows, type ElicitationRequest, type ElicitationView } from './shared';
 /** What the card says Codex wants, with the site's host first. */
 function browserMessage(a: BrowserUseApproval, agent: string, message: unknown): React.ReactNode {
@@ -150,7 +150,7 @@ export function BrowserUseCard({ req, approval, agent }: { req: ElicitationReque
             <button className="ap-btn deny" onClick={human(() => setConfirming(false))}>
               Cancel <kbd>Esc</kbd>
             </button>
-            <button className="ap-btn allow solo" autoFocus onClick={human(() => answer('allSites'))}>
+            <button className="ap-btn allow solo" ref={cardAutoFocus} onClick={human(() => answer('allSites'))}>
               Allow any website
             </button>
           </>

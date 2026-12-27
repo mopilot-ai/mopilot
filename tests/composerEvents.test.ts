@@ -211,3 +211,28 @@ test('a refused selection is distinct from an unmounted receiver and never falls
   );
   assert.equal(dispatchComposerSelection(target, 'c', 'quote'), 'refused');
 });
+
+test('a chip goes where the caret is, one space on each side, to the composer it names alone', async () => {
+  const { dispatchComposerChip, receiveComposerText, withChip } = await import('../src/lib/composerEvents.ts');
+  assert.deepEqual(
+    [withChip('', 'T'), withChip('see', 'T'), withChip('see ', 'T'), withChip('see\n', 'T')],
+    ['T ', 'see T ', 'see T ', 'see\nT '],
+  );
+  // characters from the end: before a word, at a space, at the start, and in a text that got shorter meanwhile
+  assert.deepEqual(
+    [withChip('see this', 'T', 4), withChip('see this', 'T', 5), withChip('see', 'T', 3), withChip('see', 'T', 9)],
+    ['see T this', 'see T this', 'T see', 'T see'],
+  );
+  const target = new EventTarget();
+  assert.equal(dispatchComposerChip(target, null, 'T'), false, 'no composer is there');
+  const got: any[] = [];
+  target.addEventListener('composer-insert', (e) =>
+    receiveComposerText(e, null, false, (...args) => {
+      got.push(args);
+      return { committed: true };
+    }),
+  );
+  assert.equal(dispatchComposerChip(target, 'chat', 'T'), false);
+  assert.equal(dispatchComposerChip(target, null, 'T'), true);
+  assert.deepEqual(got, [['T', [], false, 'chip']]);
+});

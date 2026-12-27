@@ -11,6 +11,7 @@
 const { noteIgnored } = require('../../ignored.cjs');
 const { clearBrowsingData } = require('./clearData.cjs');
 const { SHARED_PARTITION, browserPartition, isChatPartition } = require('../../../shared/browserStorage.mjs');
+const { isProfilePartition } = require('../../../shared/browserProfiles.mjs');
 
 /** Clears data and live tab history; chat cleanup tolerates failure, explicit user requests reject.
  * @param {{ clearStorageData(): Promise<void>, clearCache(): Promise<void>, clearHistory?: () => Promise<void> }} ses
@@ -29,15 +30,17 @@ async function clearSession(ses, pages = [], strict = false) {
 
 class BrowserStorage {
   /**
-   * @param {{ fromPartition: (partition: string) => any, configure?: (ses: any) => void, clearHistory?: () => void }} o
+   * @param {{ fromPartition: (partition: string) => any, configure?: (ses: any, partition: string) => void, clearHistory?: () => void,
+   *           profileExists?: (partition: string) => boolean, profilePartitions?: () => string[] }} o
    *   fromPartition: Electron's session.fromPartition
-   *   configure: sets up a chat's new session as the shared one is (downloads, passkey account picker)
+   *   configure: sets up a new session as the shared one is (downloads, passkey account picker)
    *   clearHistory: empties the browser's own history store (Clear browsing data)
+   *   profileExists, profilePartitions: the named profiles (profiles.cjs)
    */
   constructor(o) {
     this.o = o;
-    /** partition -> session, for the chats' own partitions in use */
-    this.chats = new Map();
+    /** partition -> session, for the chats' own partitions and the named profiles in use */
+    this.own = new Map();
     /** sessions configure() already ran on (a partition used again after its chat ended) */
     this.configured = new WeakSet();
   }
@@ -48,45 +51,66 @@ class BrowserStorage {
   }
 
   /**
-   * The partition a new panel tab gets for the one it asked for: a chat's own in-memory partition, else
-   * the shared profile. A chat's partition is set up the first time it is used.
+   * The partition a new panel tab gets for the one it asked for: a named profile's or a chat's own in-memory
+   * partition, else the shared profile. Null for a profile that was deleted: it is never the shared one instead.
+   * A partition is set up the first time it is used.
    */
   partition(requested) {
-    if (!isChatPartition(requested)) return SHARED_PARTITION;
-    if (!this.chats.has(requested)) {
+    if (isProfilePartition(requested)) {
+      if (!this.o.profileExists?.(requested)) return null;
+    } else if (!isChatPartition(requested)) return SHARED_PARTITION;
+    if (!this.own.has(requested)) {
       const ses = this.o.fromPartition(requested);
-      this.chats.set(requested, ses);
+      this.own.set(requested, ses);
       if (!this.configured.has(ses)) {
         this.configured.add(ses);
         try {
-          this.o.configure?.(ses);
+          this.o.configure?.(ses, requested);
         } catch (error) {
           // auth/download setup is optional; the partition remains usable
-          noteIgnored("set up a chat's browser partition (auth, downloads)", error);
+          noteIgnored('set up a browser partition (auth, downloads)', error);
         }
       }
     }
     return requested;
   }
 
-  /** Every session a panel tab may be in: the shared profile and the chats' own partitions in use. */
+  /** The session of an existing partition, set up. */
+  session(partition) {
+    const real = this.partition(partition);
+    return real === SHARED_PARTITION ? this.shared : this.own.get(real);
+  }
+
+  /** The partition of a page's session, or null for one that is no panel's. */
+  partitionOf(ses) {
+    for (const [partition, own] of this.own) if (own === ses) return partition;
+    return ses === this.shared ? SHARED_PARTITION : null;
+  }
+
+  /** A deleted profile's session is no panel session any more. */
+  drop(partition) {
+    this.own.delete(partition);
+  }
+
+  /** Every session a panel tab may be in: the shared profile and the other partitions in use. */
   sessions() {
-    return [this.shared, ...this.chats.values()];
+    return [this.shared, ...this.own.values()];
   }
 
   /** The chat ended: its own partition is cleared and no longer a panel session. False when it had none. */
   async endChat(chatId) {
     const partition = browserPartition('session', chatId);
-    const ses = this.chats.get(partition);
+    const ses = this.own.get(partition);
     if (!ses) return false;
-    this.chats.delete(partition);
+    this.own.delete(partition);
     await clearSession(ses);
     return true;
   }
 
-  /** "Clear browsing data": the shared profile and every chat's own partition. */
+  /** "Clear browsing data": the shared profile, every named profile and every chat's own partition. */
   /** @param {import('electron').WebContents[]} [pages] */
   async clearAll(pages = []) {
+    for (const partition of this.o.profilePartitions?.() ?? []) this.partition(partition);
     await Promise.all(this.sessions().map((ses) => clearSession(ses, pages, true)));
     this.o.clearHistory?.();
   }

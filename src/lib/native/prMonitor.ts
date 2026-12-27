@@ -78,6 +78,17 @@ export interface PrCreateInput {
 export type PrCreateResult = { status: 'created' | 'exists'; url: string; bound: boolean } | { status: 'web'; why: string } | PrRefusal;
 /** `accepted`: GitHub took the merge but the pull request is not merged yet (a merge queue); never shown as merged. */
 export type PrMergeResult = { status: 'merged'; method: string; text?: string } | { status: 'accepted'; text: string } | PrRefusal;
+export type { FinishRepoState } from '../../../shared/finishFlow.mjs';
+import type { FinishRepoState } from '../../../shared/finishFlow.mjs';
+/**
+ * What a finish step answers: `rejected` is a push the remote refused because it has commits the branch lacks, `hook`
+ * what a pre-push hook said when it stopped one, `conflicts` the files a pull would leave in conflict (it changed nothing).
+ */
+export type FinishStepResult =
+  | { ok: true; branch?: string }
+  | { ok: false; rejected?: boolean; text: string; hook?: string; conflicts?: string[] };
+/** What finishWrite answers for each kind of text. */
+export type FinishWritten = { commit: string; pr: { title: string; body: string } };
 declare module '../native' {
   interface NativeApi {
     prMonitor: {
@@ -92,6 +103,12 @@ declare module '../native' {
       create(chatId: string, input: PrCreateInput): Promise<PrCreateResult>;
       /** Merges only the head commit named: a click made on an older read is refused. */
       merge(chatId: string, url: string, head: string): Promise<PrMergeResult>;
+      /** Where the folder's branch stands for the finish button; null on a detached head. */
+      finishState(chatId: string, cwd: string): Promise<FinishRepoState | null>;
+      /** A new branch, a push or a pull in `cwd`, one at a time per folder, never forced. */
+      finishStep(chatId: string, cwd: string, step: 'branch' | 'push' | 'pull', arg?: string): Promise<FinishStepResult>;
+      /** A commit message ('commit', written from `material`) or a pull request's title and body ('pr') by the chat's own provider; null when it could not. */
+      finishWrite<K extends keyof FinishWritten>(chatId: string, cwd: string, kind: K, material?: string): Promise<FinishWritten[K] | null>;
       onChanged(cb: (chatId: string) => void): () => void;
     };
   }

@@ -64,16 +64,16 @@ test('the IPC connects with the user’s key, says only its last four characters
     { safeStorage: safe, fetch },
   );
   const call = (name: string, ...a: unknown[]) => handlers.get(name)!({}, ...a);
-  assert.deepEqual(await call('linear:status'), { connected: false, last4: null });
+  assert.deepEqual(await call('linear:status'), { connected: false, last4: null, name: null });
   assert.deepEqual(await call('linear:connect', KEY), { ok: true, name: 'Pat' });
-  assert.deepEqual(await call('linear:status'), { connected: true, last4: 'yyyy' });
+  assert.deepEqual(await call('linear:status'), { connected: true, last4: 'yyyy', name: 'Pat' });
   const issue = await call('linear:issue', 'ENG-12');
   assert.equal(issue.branch, 'eng-12-t');
   assert.match(issue.context, /Linear issue ENG-12/);
   // the picker's lookup reaches the same connection
   assert.equal((await findStartSource(async () => ({ ok: false }), '/w', 'ENG-12')).key, 'ENG-12');
   assert.deepEqual(await call('linear:disconnect'), { ok: true });
-  assert.deepEqual(await call('linear:status'), { connected: false, last4: null });
+  assert.deepEqual(await call('linear:status'), { connected: false, last4: null, name: null });
   setLinear(null);
 });
 

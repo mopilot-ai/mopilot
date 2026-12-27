@@ -165,6 +165,7 @@ test('the menu-bar item shows the paired-phone state and Open MoPilot while the 
     'separator',
     'Phones · 1 connected',
     'separator',
+    'Prevent sleep',
     'Quit MoPilot',
   ]);
   assert.ok(labels.includes('Open MoPilot'));

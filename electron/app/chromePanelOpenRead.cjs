@@ -11,6 +11,9 @@ const { isPhoneMomoChat } = require('./phoneMomoChat.cjs');
  */
 const CARD_TURNS = 3;
 
+/** How much of a chat's end is read for its cards when its last turns are longer than that: a card is nearly always the last turn's. */
+const CARD_BYTES = 4 * 1024 * 1024;
+
 /**
  * @param {object} o
  * @param {any} o.live main's late-bound services (the chat records, the controller's state)
@@ -66,8 +69,8 @@ function createOpenReads({ live, reachable, historyOf, forkTurns = () => null })
       return rowsFor(history.turns).rows.slice(-n);
     },
     /** The turns a phone's cards are read from: the last few. @param {string} chatId */
-    cardTurns: (chatId) => historyOf.recent(chatId, { enough: (turns) => turns.length >= CARD_TURNS }),
+    cardTurns: (chatId) => historyOf.recent(chatId, { enough: (turns) => turns.length >= CARD_TURNS, within: CARD_BYTES }),
   };
 }
 
-module.exports = { createOpenReads, CARD_TURNS };
+module.exports = { createOpenReads, CARD_TURNS, CARD_BYTES };

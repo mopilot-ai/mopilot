@@ -74,7 +74,8 @@ pub fn ancestry(table: &[Process], pid: i32) -> Vec<i32> {
 
 /// The file process `pid` runs, by the kernel: `argv[0]` is the process's own word, this is not. On macOS `proc_pidpath`
 /// fails when that file has been deleted. On Linux `/proc/<pid>/exe` then reads `<path> (deleted)`. Either way a deleted
-/// file does not read as the path it had. Unsupported elsewhere.
+/// file does not read as the path it had. On Windows a running file can't be deleted, only renamed, and reads as its new name.
+/// Unsupported elsewhere.
 pub fn executable(pid: i32) -> io::Result<String> {
     #[cfg(target_os = "macos")]
     {
@@ -91,7 +92,9 @@ pub fn executable(pid: i32) -> io::Result<String> {
     {
         std::fs::read_link(format!("/proc/{pid}/exe")).map(|file| file.to_string_lossy().into_owned())
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    return proc::executable(pid);
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = pid;
         Err(io::Error::new(io::ErrorKind::Unsupported, "no process files on this platform"))
@@ -209,6 +212,13 @@ mod tests {
     #[test]
     fn there_are_no_unix_socket_peers_elsewhere() {
         assert_eq!(peer_pid(3).expect_err("unsupported").kind(), io::ErrorKind::Unsupported);
-        assert_eq!(executable(4).expect_err("unsupported").kind(), io::ErrorKind::Unsupported);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_process_on_windows_runs_the_file_the_kernel_names() {
+        let me = std::env::current_exe().expect("this test").to_string_lossy().to_lowercase();
+        assert_eq!(executable(std::process::id() as i32).expect("a file").to_lowercase(), me);
+        assert!(executable(-7).is_err(), "no process");
     }
 }

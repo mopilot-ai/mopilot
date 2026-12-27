@@ -76,7 +76,8 @@ function containerScript({ triple, libc }, crate) {
   const arch = /** @type {'x86_64' | 'aarch64'} */ (triple.split('-')[0]);
   return [
     'set -e',
-    `curl -fsSL -o /tmp/rustup-init ${RUSTUP}/${triple}/rustup-init`,
+    // the image's curl is too old for --retry-all-errors
+    `curl -fsSL --retry 5 -o /tmp/rustup-init ${RUSTUP}/${triple}/rustup-init`,
     `echo '${RUSTUP_SHA256[arch]}  /tmp/rustup-init' | sha256sum -c -`,
     'chmod +x /tmp/rustup-init',
     '/tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain none',

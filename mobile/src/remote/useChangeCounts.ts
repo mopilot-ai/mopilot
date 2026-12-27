@@ -1,6 +1,7 @@
 // The lines a chat has changed on the Mac (uncommitted), for the Changes chip; nothing until read, and nothing when the Mac cannot say.
 import { useEffect, useState } from 'react';
 import type { MobileRuntime } from '../contracts';
+import { afterTransition } from '../transition';
 import { capabilities, type Owned } from './client';
 import { listChanges } from './review';
 import { useReviewEvents } from './useReviewEvents';
@@ -28,24 +29,29 @@ export function useChangeCounts(
     // the Changes screen is not offered while the computer is away (a reconnect): that says nothing new about the changes, so the last read stays
     if (!offered) return;
     let active = true;
-    void (async () => {
-      let counts: ChangeCounts | null = null;
-      try {
-        const changes = await listChanges(request, chatId, 'uncommitted', await capabilities(request).catch(() => null));
-        // the lines of a list the Mac cut short would be a wrong total: only the files are said
-        const partial = changes.truncated || changes.omitted > 0;
-        counts = {
-          files: changes.files.length,
-          added: partial ? 0 : changes.files.reduce((n, f) => n + f.added, 0),
-          removed: partial ? 0 : changes.files.reduce((n, f) => n + f.removed, 0),
-        };
-      } catch {
-        /* the chip is a shortcut: without counts it is not shown, and the Changes screen explains the failure */
-      }
-      if (active) setRead({ chatId, counts });
-    })();
+    // the read waits for the screen to have slid in
+    const cancel = afterTransition(
+      () =>
+        void (async () => {
+          let counts: ChangeCounts | null = null;
+          try {
+            const changes = await listChanges(request, chatId, 'uncommitted', await capabilities(request).catch(() => null));
+            // the lines of a list the Mac cut short would be a wrong total: only the files are said
+            const partial = changes.truncated || changes.omitted > 0;
+            counts = {
+              files: changes.files.length,
+              added: partial ? 0 : changes.files.reduce((n, f) => n + f.added, 0),
+              removed: partial ? 0 : changes.files.reduce((n, f) => n + f.removed, 0),
+            };
+          } catch {
+            /* the chip is a shortcut: without counts it is not shown, and the Changes screen explains the failure */
+          }
+          if (active) setRead({ chatId, counts });
+        })(),
+    );
     return () => {
       active = false;
+      cancel();
     };
   }, [request, chatId, offered, enabled, version]);
   return read?.chatId === chatId ? read.counts : undefined;

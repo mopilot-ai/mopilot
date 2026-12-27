@@ -41,3 +41,14 @@ The existing right-side SummaryPanel still covers changes, plans, and related re
 ## Evidence and verification boundaries
 
 To verify a change here, run `npm run test:coverage -- --changed --suite navigation --suite sidebar-resize`. The suites exercise the production navigation and resize components with mocked layout and network boundaries, and per-chat metadata persistence. They do not cover CSS layout, transitions or physical pointer behavior, which need a live visual check.
+
+## Reply and rewind
+
+Hovering a message offers **Reply**, on a person's message and on an agent's reply, on every harness. It puts the
+message into the composer as a quote under who said it, in `> ` lines any agent reads as text, and a quote in a sent
+message jumps to the message it was taken from (kept on this Mac, never in the words the agent reads). The server can
+switch it off with `chat.replyToMessage`.
+
+Editing a message and resending rewinds the conversation to it. Where that would restore files, the question names them
+and offers **Cancel**, **Keep files** (the conversation goes back, the files stay as they are) or **Restore files**
+(`chat.rewindKeepFiles` switches it off). A rewind with no file to restore asks nothing more than before.

@@ -1,7 +1,7 @@
 // e2e-runner: bench
 // Pairing two Macs by a code with the RUNNING app as Mac A (R2b of #5576): the Mac app (a dev instance, `host.codePair` on) adds Mac B from Settings › Connections › Control other devices › Add machine by typing B's code; B is a real Host process with its own data dir, socket and config folder inside it (MOPILOT_HOST_CODE_PAIR=1), on the same VM as a second machine, and both reach a test relay with RENDEZVOUS on (scripts/host-accept/codePair/relay.mjs), never MoPilot's. The account service the app asks for its relay token is a stand-in here (MOPILOT_API) that signs with the test relay's keys.
 // B allows with the test's own software P-256 key (enrolled as weak): no prompt is answered by automation. The app shows the safety number B shows, lists B, runs a turn on B's agent through the relay, shows B as attention with the cause while B's "Allow connections" is off (B audits the refusal) and online again when it is on, and is told B removed it when B resets its approval (from the app, or from a terminal while its Host serves, #5752) or revokes its access (the row offers Remove; B retires, then forgets, its link; #5747). Each row's result and time go to ~/cp-journey/rows.jsonl.
-// VM only (MOPILOT_ACCEPT_VM=1, never a developer's Mac): `scripts/vm-exec.sh --vm mopilot-bench …` with the VM lock taken first. Named on the command line only.
+// A CI runner or the isolated VM (MOPILOT_ACCEPT_VM=1), never a developer's Mac: `scripts/vm-exec.sh --vm mopilot-bench …` with the VM lock taken first. Named on the command line only.
 // e2e-covers: src/components/pages/settings/AddByCodeDialog.tsx electron/host/codePairWiring.cjs electron/host/codePairClient.cjs
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,11 +13,14 @@ import { test, expect } from './fixtures/app';
 import { openConnections } from './fixtures/settings';
 import { openHarnessList } from './fixtures/harnessPicker';
 import { send } from './fixtures/mm3Journey';
-import { REMOTE_DIR, REMOTE_FOLDER, type RemoteHost, startRemoteHost } from './fixtures/remoteHost';
+import { REMOTE_DIR, REMOTE_FOLDER, type RemoteHost, pickMachineAgent, startRemoteHost } from './fixtures/remoteHost';
 import { waitFor } from '../support/waitFor';
 
 test.skip(process.platform !== 'darwin', 'pairing by code is accepted only on a Mac (the approval key is a Mac’s)');
-test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only: a second Host on the machine it runs on');
+test.skip(
+  !process.env.GITHUB_ACTIONS && !process.env.MOPILOT_ACCEPT_VM,
+  'a runner or an isolated VM only: a second Host on the machine it runs on',
+);
 
 /** Ports of this worker's own: the app's environment names the relay and the account service before it starts. */
 const index = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
@@ -324,6 +327,7 @@ async function startChatOnB(page: Page, name: string, message: string, picked: (
   await expect(dialog.locator('.host-picker-path')).toHaveText(REMOTE_FOLDER);
   await dialog.getByRole('button', { name: 'Use this folder' }).click();
   picked();
+  await pickMachineAgent(page, 'Claude Code');
   await send(page, message);
 }
 

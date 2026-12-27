@@ -24,18 +24,27 @@ test('historically produced v1 completed and pending entries retain their meanin
   const file = path.join(tempDir(), 'sends.json');
   await fs.writeFile(file, JSON.stringify(historical.record));
   const r = rig();
-  (r.link.mac as any).sendLedger = new SendLedger({ file, fs });
+  // the clock of the day the record was written: a finished receipt answers a repeat until its keep time has passed
+  const then = () => historical.record.entries[0][1].at + 86_400_000;
+  (r.link.mac as any).sendLedger = new SendLedger({ file, fs, now: then });
   assert.deepEqual(await call(r, historical.completed), historical.receipt);
   assert.equal(r.calls.filter((c) => c[0] === 'send').length, 0);
   await assert.rejects(call(r, { ...historical.completed, text: 'changed' }), { code: 'send_conflict' });
   // Reopen on every retry: even the second or Nth process never erases the historical pending reservation.
   for (let n = 0; n < 4; n++) {
-    (r.link.mac as any).sendLedger = new SendLedger({ file, fs });
+    (r.link.mac as any).sendLedger = new SendLedger({ file, fs, now: then });
     await assert.rejects(call(r, historical.pending), { code: 'send_uncertain' });
   }
   assert.equal(r.calls.filter((c) => c[0] === 'send').length, 0);
   await call(r, historical.pending, 'p2');
   assert.equal(r.calls.filter((c) => c[0] === 'send').length, 1, 'another pair never receives p1’s receipt');
+  // today the finished receipt is long past its keep time and gone; the pending reservation is still there
+  const today = new SendLedger({ file, fs });
+  await today.load();
+  assert.deepEqual(
+    [...today.entries].map(([k, e]) => [k, e.state]),
+    [['p1:c1:send-0002', 'pending']],
+  );
 });
 
 test('ordinary canonical fingerprints ignore property ordering/deadline but preserve all delivery inputs', async () => {

@@ -5,6 +5,7 @@ const { serializeNativeSettings, ownsNative } = require('./permissions.cjs');
 const { cliLoginRead } = require('./cliLoginRead.cjs');
 const { noteAutoTurn } = require('./own.cjs');
 const { carryInputGuard } = require('../../session/contract/inputGuard.cjs');
+const { handoffImageAttachments } = require('../../../shared/handoffImages.mjs');
 
 /** How long a turn waits for an old chat's transcript to say its effort. */
 const READ_MS = 2000;
@@ -80,7 +81,8 @@ function claudeTurnInput(item, clientId) {
   const attachments = Array.isArray(item.attachments) ? item.attachments : [];
   const content = {
     text: String(item.text ?? ''),
-    attachments: attachments.map(({ previewUrl: _p, ...a }) => a),
+    // the earlier pictures a switch sends again go to the model beside the user's own, and are never shown as theirs
+    attachments: [...attachments, ...handoffImageAttachments(opts)].map(({ previewUrl: _p, ...a }) => a),
     ...(opts.prefix ? { prefix: opts.prefix } : {}),
   };
   // Handoff text is MoPilot's; a message carrying it is not attributed as the user's own.

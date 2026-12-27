@@ -6,10 +6,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures/app';
 import { answerTheQuestion, logged, pickerOffersOnly } from './fixtures/hostQuestion';
-import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
+import {
+  REMOTE_FOLDER,
+  type RemoteHost,
+  connectRemote,
+  pickMachineAgent,
+  sshToSelf,
+  startRemoteChat,
+  startRemoteHost,
+} from './fixtures/remoteHost';
 import { selectCompletedReply } from './fixtures/replySelection';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
 const HOME = os.homedir();
@@ -61,7 +68,7 @@ test('J4 on Claude Code: the agent asks a question, the card shows, the answer r
 }) => {
   const page = harness.page;
   await connectRemote(page, remote, 'claude');
-  await startRemoteChat(page, 'Kimi Code', 'ASKMULTI now');
+  await startRemoteChat(page, 'Kimi Code', 'ASKMULTI now', false, () => pickMachineAgent(page, 'Claude Code'));
   await answerTheQuestion(page, remote.claudeLog, remote.hostLog);
   await expect(page.getByRole('main').getByText(/\[answers: /)).toBeVisible({ timeout: 60_000 });
   expect(JSON.stringify(logged(remote.claudeLog).filter((e) => e.kind === 'question')), 'the agent got the answer').toContain('a.ts');
@@ -78,15 +85,15 @@ test('J4 on Codex: the agent asks a question, the card shows, the answer reaches
   await pickerOffersOnly(page, 'Codex', /Kimi Code|Claude Code|opencode/);
 });
 
-for (const { agent, row, speaker } of [
-  { agent: 'claude', row: 'Kimi Code', speaker: 'fake-claude' },
-  { agent: 'codex', row: 'Codex', speaker: 'codex' },
+for (const { agent, label, row, speaker } of [
+  { agent: 'claude', label: 'Claude Code', row: 'Kimi Code', speaker: 'fake-claude' },
+  { agent: 'codex', label: 'Codex', row: 'Codex', speaker: 'codex' },
 ]) {
   test(`${agent} on a machine: Reply and Start a side chat send their quotes to the right conversations`, async ({ page }) => {
     const proof = `parent words for ${agent}`;
     const reply = `${speaker}: ${proof}`;
     await connectRemote(page, remote, agent);
-    await startRemoteChat(page, row, proof);
+    await startRemoteChat(page, row, proof, false, () => pickMachineAgent(page, label));
     const toolbar = page.locator('.selection-toolbar');
     await selectCompletedReply(page, reply);
     await toolbar.getByRole('button', { name: 'Reply', exact: true }).click();

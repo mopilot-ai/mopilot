@@ -15,6 +15,7 @@ import type { OrchestrationView, SideSessionEnding } from '../../../shared/orche
 import { Archive, ChevronRight, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from '../ui/icons';
 import { SessionWork } from './SessionWork';
 import { ShimmerSpan } from '../ui/ShimmerBand';
+import { plainLine } from '../../lib/plainLine';
 
 /** What the card says a session is doing (Claude Desktop's status words). */
 export type SessionCardState =
@@ -87,6 +88,11 @@ export function sessionCardState(o: {
 
 /** The line under the title: what it is doing now while it works, else how its last turn ended, else `fallback`. */
 export function sessionCaption(view: OrchestrationView, chatId: string, state: SessionCardState, fallback: string): string {
+  // what a worker wrote may be Markdown; the card's one line is plain words
+  return plainLine(captionOf(view, chatId, state, fallback));
+}
+
+function captionOf(view: OrchestrationView, chatId: string, state: SessionCardState, fallback: string): string {
   if (view.children[chatId]?.awaitingBrief) return 'Writing the brief…';
   // a stall is what the user may have to act on; an ended or archived session's is over
   const stalled = state === 'working' || state === 'needsInput' || state === 'idle' ? stallCaption(view, chatId) : null;

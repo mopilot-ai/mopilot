@@ -52,6 +52,17 @@ type KeyEv = {
  */
 export const imeComposing = (e: KeyEv) => !!(e.nativeEvent?.isComposing ?? e.isComposing) || e.keyCode === 229;
 
+/**
+ * The letter or digit a bare key press types, for a panel with no field of its own that sends typing to a search: null for
+ * any other key, one with Control, Command or Alt held (a shortcut), one an input method is composing, and one meant for a
+ * field (the text is that field's).
+ */
+export function typedText(e: KeyEv & { target: EventTarget | null }): string | null {
+  if (imeComposing(e) || e.ctrlKey || e.metaKey || e.altKey || !/^[\p{L}\p{N}]$/u.test(e.key)) return null;
+  const t = e.target as El | null;
+  return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) ? null : e.key;
+}
+
 /** Enter that is the user's, not an input method confirming a candidate. */
 export const isEnter = (e: KeyEv) => e.key === 'Enter' && !imeComposing(e);
 

@@ -108,6 +108,7 @@
   font-size: var(--fs-chat);
   line-height: 1.65;
   color: var(--text);
+  user-select: text;
 }
 .file-markdown-preview > .md {
   max-width: 860px;
@@ -120,6 +121,15 @@
   font-family: var(--font-mono);
   line-height: 1.55;
 }
+.file-preview-quoted {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.remote-file-text mark {
+  display: block;
+  color: inherit;
+}
+
 .file-preview-target {
   background: var(--row-hover);
   outline: 1px solid var(--hairline-strong);

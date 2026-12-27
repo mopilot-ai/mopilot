@@ -65,6 +65,50 @@ test('Allow offers the user’s claim the next ask takes; Not now holds until re
   assert.deepEqual(changes, [true, false, true, false, true, false], 'a reset with nothing up changes nothing');
 });
 
+test('Connect pressed in the extension takes back a Not now, and says so to whoever shows the question', () => {
+  const { o } = offers();
+  const raised: unknown[] = [];
+  o.on('change', (...a: unknown[]) => raised.push(a));
+  assert.equal(o.forHost({ ...AT, auto: true }), PENDING);
+  o.answer(false);
+  assert.equal(o.forHost({ ...AT, auto: true }), null);
+  assert.equal(o.forHost({ ...AT, auto: true, by: 'user' }), PENDING);
+  assert.deepEqual(raised, [
+    [true, false],
+    [false, false],
+    [true, true],
+  ]);
+  assert.equal(o.forHost({ ...AT, auto: true }), PENDING, 'its next asks go on with that question');
+  // pressed while the question is up behind Chrome: said again, so it comes to the front
+  assert.equal(o.forHost({ ...AT, auto: true, by: 'user' }), PENDING);
+  assert.deepEqual(raised.slice(3), [[true, true]]);
+  // connected already: nothing to ask, whoever pressed
+  assert.equal(o.forHost({ ...AT, auto: true, by: 'user', connected: true }), null);
+  o.reset();
+});
+
+test('a Not now is the answer for a step only once nothing else brings the extension: never paired, or lost its code', () => {
+  const { o, changes } = offers();
+  const [never, once] = [{ paired: false }, { paired: true }];
+  assert.deepEqual([o.comesBack(never), o.comesBack(once), o.comesBack(null)], [false, true, false]);
+  assert.equal(o.refused(never), false, 'nobody was asked yet');
+  // an extension asks by itself, another profile's perhaps, and the user says Not now
+  assert.equal(o.forHost({ ...AT, auto: true, paired: true }), PENDING);
+  o.answer(false);
+  assert.deepEqual([o.refused(never), o.refused(once)], [true, false], 'the paired one may only be away');
+  // the page MoPilot opened in the paired one's profile asks: it has no code that works, and the step hears the Not now
+  assert.equal(o.forHost({ ...AT, auto: true, paired: true, by: 'page' }), null);
+  assert.deepEqual([o.comesBack(once), o.refused(once)], [false, true]);
+  assert.equal(o.forHost({ ...AT, auto: true, paired: true, by: 'page' }), null);
+  assert.deepEqual(changes, [true, false, false], 'said once');
+  // it connected, or the user paired from Settings: all of it is over
+  o.reset();
+  assert.deepEqual([o.comesBack(once), o.refused(once)], [true, false]);
+  // it reached nobody at the very port its code names: MoPilot has only just started, so there is nothing to ask or to give up
+  assert.equal(o.forHost({ ...AT, auto: true, paired: true, tried: AT.port, by: 'page' }), null);
+  assert.deepEqual([o.asking, o.comesBack(once)], [false, true]);
+});
+
 test('the default clock is the real one', () => {
   const o = new PairOffers();
   const t = o.offer(true);

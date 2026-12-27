@@ -1,6 +1,7 @@
 // The Files pane editor's marks: the cited (or gone-to) lines, kept on their line numbers as the text changes, and find in file's matches, the current one set apart.
 import { StateEffect, StateField, type EditorState, type Range } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
+import { locateFileQuote } from '../../../../../shared/fileQuotes.mjs';
 import { foldText, occurrences } from '../../../../lib/textFind';
 
 /** The lines to mark, 1-based and inclusive; 0 marks none. */
@@ -13,6 +14,26 @@ const markedLines = StateField.define<MarkedLines>({
 });
 
 const target = Decoration.line({ class: 'file-preview-target' });
+
+/** What the chat's draft quotes: each mark goes where its text stands now, however the lines above it move. */
+export type QuotedText = { text: string; startLine: number; endLine: number };
+export const setQuotedLines = StateEffect.define<QuotedText[]>();
+const quotedLines = StateField.define<QuotedText[]>({
+  create: () => [],
+  update: (value, tr) => tr.effects.reduce((v, e) => (e.is(setQuotedLines) ? e.value : v), value),
+});
+const quoted = Decoration.line({ class: 'file-preview-quoted' });
+function quoteMarks(state: EditorState): DecorationSet {
+  const ranges: Range<Decoration>[] = [];
+  const quotes = state.field(quotedLines);
+  const content = quotes.length ? state.doc.toString() : '';
+  for (const quote of quotes) {
+    const found = locateFileQuote(content, quote);
+    for (let n = found?.first ?? 1; found && n <= Math.min(found.last, state.doc.lines); n++)
+      ranges.push(quoted.range(state.doc.line(n).from));
+  }
+  return Decoration.set(ranges, true);
+}
 
 /** Line marks for the marked lines that the text still has, drawn again by number after any change (a reload). */
 function lineMarks(state: EditorState): DecorationSet {
@@ -54,4 +75,10 @@ export function findInEditor(view: EditorView, needle: string, index: number, re
   return ranges.length;
 }
 
-export const editorMarks = [markedLines, EditorView.decorations.compute([markedLines, 'doc'], lineMarks), found];
+export const editorMarks = [
+  markedLines,
+  EditorView.decorations.compute([markedLines, 'doc'], lineMarks),
+  quotedLines,
+  EditorView.decorations.compute([quotedLines, 'doc'], quoteMarks),
+  found,
+];

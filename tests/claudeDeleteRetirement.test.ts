@@ -193,6 +193,7 @@ test('real archive retirement and repeated retire do not let deletion skip the e
     clearTimeout: () => {},
   });
   deps['./sessionLifetime.cjs'] = lifetime.exports;
+  deps['../../../shared/secretInbound.cjs'] = { inbound: { claude: (_key: string, msg: unknown) => msg } };
   runInNewContext(readFileSync(new URL('../electron/harness/claude/sessions.cjs', import.meta.url), 'utf8'), {
     module,
     require: (name: string) => {

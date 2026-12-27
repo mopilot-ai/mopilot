@@ -10,6 +10,7 @@ import type { HostMachineRow } from '../src/lib/hostMachines.ts';
 let machine: ChatMachine | null = null;
 mockSource('src/lib/chatMachine.ts', { useChatMachine: () => ({ machine, pending: false }) });
 mockSource('src/components/harness/OwnMcp.tsx', { OwnMcpNotice: () => null });
+mockSource('src/lib/lowResources.ts', { useMachineWarning: (id: string | null) => (id === 'ssh:low' ? 'Low on memory' : null) });
 const { createElement: h } = await import('react');
 const { ThreadNotices } = await import('../src/components/thread/ThreadNotices.tsx');
 
@@ -87,4 +88,15 @@ test('a relay-only older Host says where to update and has no Update button', as
   t.after(view.unmount);
   assert.equal($('.machine-folder-note', view.host).textContent, 'Box · Host is out of date · Update it on the machine');
   assert.equal($('button', view.host), null);
+});
+
+test('a chat on a machine that is short says so, and one that is away does not', async (t) => {
+  const chat = () => h(ThreadNotices, { threadId: 'acp:host-claude:c1' });
+  machine = on(row({ id: 'ssh:low' }));
+  const view = await mount(chat());
+  t.after(view.unmount);
+  assert.equal($('.machine-folder-note', view.host).textContent, 'Box · Low on memory');
+  machine = on(row({ id: 'ssh:low', status: 'offline' }));
+  await view.render(chat());
+  assert.equal(view.host.querySelector('.machine-folder-note'), null);
 });

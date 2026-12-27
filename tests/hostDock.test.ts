@@ -32,7 +32,9 @@ function fake(o: { protectedApi?: boolean } = {}) {
     setVisibleOnAllWorkspaces = (on: boolean) => void (this.allSpaces = on);
     setContentProtection = (on: boolean) => void (this.protectedNow = on);
     isContentProtected = o.protectedApi === false ? undefined : () => this.protectedNow;
-    webContents = { send: (...a: any[]) => this.sent.push(a) };
+    /** the window's width at each thing the page was told */
+    toldAt: number[] = [];
+    webContents = { send: (...a: any[]) => (this.toldAt.push(this.bounds.width), this.sent.push(a)) };
     show = () => ((this.visible = true), events.push('show'));
     showInactive = () => ((this.visible = true), events.push('showInactive'));
     hide = () => ((this.visible = false), events.push('hide'));
@@ -77,6 +79,7 @@ test('hide: the largest window docks as the panel on the chat (not the overlay),
     ['app:command', 'docked', true],
     ['app:command', 'open-chat', 'c1'],
   ]);
+  assert.equal(main.toldAt[0], 1200, 'told before it is narrow: its panes are hidden, not squeezed');
   assert.deepEqual([settings.visible, tiny.visible, overlay.visible], [false, false, true]);
   // again within the hold: nothing more docks or hides
   assert.equal(host.hide('c1'), true);
@@ -89,6 +92,7 @@ test('hide: the largest window docks as the panel on the chat (not the overlay),
   assert.deepEqual([main.onTop, main.allSpaces, main.protectedNow], [false, false, false]);
   assert.deepEqual(main.min, [760, 500]);
   assert.deepEqual(main.sent.at(-1), ['app:command', 'docked', false], 'the page shows the whole app again');
+  assert.equal(main.toldAt.at(-1), 1200, 'told once it has its room back: its panes do not open at the small width');
   assert.equal(settings.visible, true);
   assert.equal(f.events.at(-1), 'app:focus:true');
   assert.equal(host.attend(), false, 'nothing docked');

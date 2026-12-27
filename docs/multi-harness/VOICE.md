@@ -151,6 +151,10 @@ Do not add shared text-to-speech as an implicit dependency. Existing Codex nativ
 remain available through its conversation mode; any future shared playback advertises its own
 service and availability.
 
+## After the engine: vocabulary, silence, cleanup
+
+The window applies one vocabulary (Settings > Voice; `shared/dictationWords.mjs`) to every engine's text, for every project or one, and never inside a link, a domain, a path or a code span. The same words are hints for this Mac's recognizer and MoPilot credits; the ChatGPT endpoint takes none. Chrome's side panel and a phone's clips get the entries for every project. "Stop after silence" reads the level of the recording's own audio, so it works with the window hidden, only after something was heard and never while the shortcut is held. "Clean up dictation" (off by default) sends the text, never audio, to the chat's own agent without tools (Claude's cheapest model; Codex's cheapest listed one; an ACP agent's own default, on its shared process when the chat has none running). Chats on another machine have no such route yet and keep the raw words; the raw words are inserted first and are replaced, as one undoable edit, only while the message box is as the dictation left it. A new chat, a MoMo chat, a chat at its usage limit, a failure, a refusal or 5 seconds keep the raw words.
+
 ## Architecture and capability contract
 
 Use one main-process speech service with typed adapter bindings, integrated into `CapsService`.

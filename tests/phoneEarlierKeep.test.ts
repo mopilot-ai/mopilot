@@ -56,6 +56,91 @@ test('a read again with no snapshot before it, or one that is not of rows, forge
   await act(async () => root.unmount());
 });
 
+/** The hook alone, with a computer that answers a page when the test says so. */
+async function slow() {
+  const { useEarlier } = await import(useEarlierPath);
+  const asks: { before: string; answer: (page: object) => void }[] = [];
+  const request = (method: string, p: { before: string }) =>
+    method === 'chat.read'
+      ? new Promise((answer) => void asks.push({ before: p.before, answer: answer as (page: object) => void }))
+      : Promise.resolve({});
+  const at: { api: any } = { api: null };
+  const Probe = () => ((at.api = useEarlier(request as any, 'c')), null);
+  const root = createRoot(document.createElement('div'));
+  await act(async () => root.render(createElement(Probe)));
+  return {
+    asks,
+    busy: () => at.api.busy as boolean,
+    ids: () => at.api.rows.map((r: any) => r.id) as string[],
+    ask: (thread: object) => act(async () => void at.api.load(thread)),
+    read: (previous: object | null, next: object) => act(async () => at.api.reread(previous, next)),
+    page: (at: number, ...ids: string[]) => act(async () => asks[at].answer({ rows: rows(...ids), more: true })),
+    grab: () => act(async () => at.api.grab()),
+    release: () => act(async () => at.api.release()),
+    done: () => act(async () => root.unmount()),
+  };
+}
+const named = (epoch: string | undefined, ...ids: string[]) => ({ ...snap('rows', rows(...ids)), epoch });
+
+test('a page on its way when the chat is read again still joins, and is not asked for again: a slow line would never get to it', async () => {
+  const t = await slow();
+  const first = named('e1', 'r5', 'r6');
+  await t.read(null, first);
+  await t.ask(first);
+  assert.deepEqual(
+    t.asks.map((a) => a.before),
+    ['r5'],
+  );
+  const again = named('e1', 'r5', 'r6', 'r7');
+  await t.read(first, again);
+  assert.equal(t.busy(), true, 'the reader still waits for it');
+  await t.ask(again);
+  assert.equal(t.asks.length, 1, 'asked for once');
+  await t.page(0, 'r3', 'r4');
+  assert.deepEqual(t.ids(), ['r3', 'r4']);
+  assert.equal(t.busy(), false);
+
+  // a page that arrived under a finger waits for the reader to rest: a read again meanwhile does not lose it
+  await t.grab();
+  await t.ask(again);
+  await t.page(1, 'r1', 'r2');
+  assert.deepEqual(t.ids(), ['r3', 'r4']);
+  const third = named('e1', 'r5', 'r6', 'r7', 'r8');
+  await t.read(again, third);
+  // the next page is asked for before the first row of the one that waits, and is on its way when that one joins
+  await t.ask(third);
+  assert.deepEqual(
+    t.asks.map((a) => a.before),
+    ['r5', 'r3', 'r1'],
+  );
+  await t.release();
+  assert.deepEqual(t.ids(), ['r1', 'r2', 'r3', 'r4']);
+  await t.read(third, named('e1', 'r5', 'r6', 'r7', 'r8', 'r9'));
+  await t.page(2, 'r0');
+  assert.deepEqual(t.ids(), ['r0', 'r1', 'r2', 'r3', 'r4']);
+  await t.done();
+});
+
+test('a page on its way is dropped when the chat read again is another history, names none, or reaches past the row it was asked before', async () => {
+  for (const [why, before, after] of [
+    ['another history', named('e1', 'r5', 'r6'), named('e2', 'r5', 'r6')],
+    ['a computer that names no history', named(undefined, 'r5', 'r6'), named(undefined, 'r5', 'r6')],
+    ['rows from further back', named('e1', 'r5', 'r6'), named('e1', 'r4', 'r5', 'r6')],
+  ] as const) {
+    const t = await slow();
+    await t.read(null, before);
+    await t.ask(before);
+    await t.read(before, after);
+    assert.equal(t.busy(), false, why);
+    await t.page(0, 'r3', 'r4');
+    assert.deepEqual(t.ids(), [], why);
+    // and the next ask is for what is above the rows shown now
+    await t.ask(after);
+    assert.equal(t.asks[1].before, after.items[0] && (after.items[0] as { id: string }).id, why);
+    await t.done();
+  }
+});
+
 test('a page adds only the rows that are not held, and a row with no id is always new', () => {
   const held = new Set(['r3', 'r4']);
   assert.deepEqual(
@@ -154,13 +239,11 @@ test('a page that repeats rows already held adds them once; one that adds nothin
   assert.ok(inOrder(order(host, 'r9', 'r10', 'r11')));
   await click('Load earlier messages');
   assert.equal(host.textContent!.split('text r9').length - 1, 1);
-  assert.match(host.textContent!, /Earlier messages did not load\. Try again\./, 'it says so, and the older history is not hidden');
-  assert.match(host.textContent!, /Load earlier messages/, 'the row stays: the person can ask again');
-  await click('Load earlier messages');
+  assert.match(host.textContent!, /Couldn’t load earlier messages/, 'it says so, and the older history is not hidden');
+  await click('Couldn’t load earlier messages. Retry');
   assert.deepEqual(calls.at(-1), ['chat.read', { chatId: 'c', before: 'r9', limit: 40 }], 'asked again from the same row');
   assert.ok(inOrder(order(host, 'r6', 'r7', 'r9', 'r10', 'r11')), 'the page that came next is joined above');
-  assert.doesNotMatch(host.textContent!, /did not load/);
-  assert.doesNotMatch(host.textContent!, /Load earlier messages/, 'the chat starts there');
+  assert.doesNotMatch(host.textContent!, /earlier messages/, 'the chat starts there');
 });
 
 test('a read again that arrives before the screen drew a page that just landed keeps that page', async () => {

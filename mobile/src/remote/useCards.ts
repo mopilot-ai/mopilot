@@ -1,4 +1,4 @@
-// A chat's cards as the phone keeps them: the ones up, the ones answered here or elsewhere (with receipts until the next send), closed plan sheets, and what the composer is asked for next.
+// A chat's cards as the phone keeps them: the ones up, the ones answered here or elsewhere (with receipts until the chat goes on), closed plan sheets, and what the composer is asked for next.
 import { useCallback, useRef, useState } from 'react';
 import { answeredElsewhere } from '../../../shared/remote/cardAnswered.mjs';
 import { asksForChanges, cardKey, type CardData } from '../components/RequestCard';
@@ -11,12 +11,15 @@ export type Feedback = 'plan' | 'comment' | null;
 /** `answer` sends one answer and resolves whether the Mac took it; `handled` sees a refusal first and says whether it dealt with it. */
 type Answer = (params: Data, handled: (e: unknown) => boolean) => Promise<boolean>;
 
+/** An empty record, the same one when it is empty already: a page that opens resets what it never had, and must not be drawn again for it. */
+const emptied = <T>(old: Record<string, T>): Record<string, T> => (Object.keys(old).length ? {} : old);
+
 /** `asking`: the key of the plan the quick review's "Ask for changes" was tapped on, so that plan waits unanswered while the person says what should change. */
 export function useCards(up: unknown, answer: Answer, asking: string | null = null) {
   // the refusal goes with the words, so a person who leaves without writing any sends nothing; it is that plan's, and no other
   const [owing, setOwing] = useState(asking);
   const refusing = useRef(false);
-  // cards another device answered first, kept to say so until the next message is sent
+  // cards another device answered first, kept to say so until the chat goes on
   const [settled, setSettled] = useState<Record<string, CardData>>({});
   // where the cards this phone answered were answered, so each keeps a receipt after the Mac takes it down
   const [receipts, setReceipts] = useState<Record<string, Receipt>>({});
@@ -24,13 +27,21 @@ export function useCards(up: unknown, answer: Answer, asking: string | null = nu
   // plans whose sheet was closed: they stay in the chat as a row that reopens it
   const [closedPlans, setClosedPlans] = useState<string[]>([]);
   const cards: CardData[] = Array.isArray(up) ? (up as CardData[]) : [];
+  const listed = useRef<Set<string>>(new Set());
+  listed.current = new Set(cards.map(cardKey));
   const shown = [...cards, ...Object.values(settled).filter((c) => !cards.some((now) => cardKey(now) === cardKey(c)))];
-  // reading the chat again starts the cards over; stable, so the read's effect does not run again for it
+  // another transcript starts the cards over; stable, so the read's effect does not run again for it
   const reset = useCallback(() => {
-    setSettled({});
-    setReceipts({});
+    setSettled(emptied);
+    setReceipts(emptied);
     setFeedback(null);
-    setClosedPlans([]);
+    setClosedPlans((old) => (old.length ? [] : old));
+  }, []);
+  /** The transcript has newer rows: an answered card's line under them would read as the last thing that happened. One the computer still lists stays answered. */
+  const passed = useCallback(() => {
+    const keep = <T>(old: Record<string, T>) => Object.fromEntries(Object.entries(old).filter(([key]) => listed.current.has(key)));
+    setSettled((old) => (Object.keys(old).length ? keep(old) : old));
+    setReceipts((old) => (Object.keys(old).length ? keep(old) : old));
   }, []);
   const settle = (card: CardData) => setSettled((old) => ({ ...old, [cardKey(card)]: card }));
 
@@ -96,10 +107,11 @@ export function useCards(up: unknown, answer: Answer, asking: string | null = nu
     sent: () => {
       setOwing(null);
       setFeedback(null);
-      setSettled({});
-      setReceipts({});
+      setSettled(emptied);
+      setReceipts(emptied);
     },
-    /** The chat is read again from the start. */
+    passed,
+    /** The page follows another transcript. */
     reset,
   };
 }

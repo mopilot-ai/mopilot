@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { publicRemote } from '../../shared/host/codeTransfer.mjs';
+import { commitTarget, compareTarget, listCommits, listRefs } from '../../shared/gitHistory.mjs';
 import { branchListAt } from '../../shared/gitBranchOps.mjs';
 import { BRANCH_COMPARISON_GIT_ENV, branchComparisonBase } from '../../shared/gitComparisonBase.mjs';
 import { HostRefusal } from './hostFs.mjs';
@@ -200,17 +201,31 @@ export function createHostRead({ hostFs, run = runGit, fsp = fs.promises }) {
     const inside = await git(dir, ['rev-parse', '--is-inside-work-tree']);
     if (!inside.ok || inside.stdout.trim() !== 'true') return { isRepo: false };
     const filters = await neutralize(dir);
+    const head = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD']);
+    /** @type {string | null} */
+    let base = null;
+    if (head.ok && SHA.test(head.stdout.trim())) {
+      base = scope === 'branch' ? await branchComparisonBase((args) => git(dir, args, BRANCH_COMPARISON_GIT_ENV)) : 'HEAD';
+      if (!base) return { isRepo: true, patch: '', truncated: false, unreadable: true };
+    }
+    const answer = await workPatch(dir, base, scope === 'branch' ? { ...filters, ...BRANCH_COMPARISON_GIT_ENV } : filters, filters);
+    if (answer.unreadable) return answer;
+    // the files a commit would refuse on, so the pane marks them (inside this folder only; the uncommitted scope is the one that commits, this Mac's pane reads them there too)
+    const unmerged = scope === 'uncommitted' ? await git(dir, [...UNMERGED_ARGS, '--', '.']) : null;
+    return { ...answer, conflicted: unmerged?.ok ? unmergedPaths(unmerged.stdout) : [] };
+  }
+
+  /** The patch of `dir`'s folder from `base` (null: no commit yet) to the work tree, its untracked files added. */
+  async function workPatch(
+    /** @type {string} */ dir,
+    /** @type {string | null} */ base,
+    /** @type {Record<string, string>} */ env,
+    /** @type {Record<string, string>} */ filters,
+  ) {
     let patch = '';
     let truncated = false;
-    const head = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD']);
-    if (head.ok && SHA.test(head.stdout.trim())) {
-      const base = scope === 'branch' ? await branchComparisonBase((args) => git(dir, args, BRANCH_COMPARISON_GIT_ENV)) : 'HEAD';
-      if (!base) return { isRepo: true, patch: '', truncated: false, unreadable: true };
-      const r = await git(
-        dir,
-        ['diff', '--no-color', '--relative', ...SAFE_DIFF, base, '--', '.'],
-        scope === 'branch' ? { ...filters, ...BRANCH_COMPARISON_GIT_ENV } : filters,
-      );
+    if (base) {
+      const r = await git(dir, ['diff', '--no-color', '--relative', ...SAFE_DIFF, base, '--', '.'], env);
       if (!r.ok && !r.cut) return { isRepo: true, patch: '', truncated: false, unreadable: true };
       patch = r.stdout;
       truncated = r.cut === true;
@@ -238,9 +253,34 @@ export function createHostRead({ hostFs, run = runGit, fsp = fs.promises }) {
     }
     // a cut ends at a whole line, so the last file is not read as one with a broken line
     if (truncated && patch && !patch.endsWith('\n')) patch = patch.slice(0, patch.lastIndexOf('\n') + 1);
-    // the files a commit would refuse on, so the pane marks them (inside this folder only; the uncommitted scope is the one that commits, this Mac's pane reads them there too)
-    const unmerged = scope === 'uncommitted' ? await git(dir, [...UNMERGED_ARGS, '--', '.']) : null;
-    return { isRepo: true, patch, truncated, unreadable: false, conflicted: unmerged?.ok ? unmergedPaths(unmerged.stdout) : [] };
+    return { isRepo: true, patch, truncated, unreadable: false };
+  }
+
+  /**
+   * The commits or branches of the repository holding `path`, or the patch of one commit (against its first parent) or of what changed since the branch left `ref` (`gone` when that branch is no longer there), inside that folder.
+   * @param {{ path: string, op: 'commits' | 'refs' | 'commit' | 'compare', skip?: number, query?: string, sha?: string, ref?: string }} q
+   */
+  async function history({ path: p, op, skip, query, sha = '', ref = '' }) {
+    const dir = await hostFs.requireDirectory(p);
+    const inside = await git(dir, ['rev-parse', '--is-inside-work-tree']);
+    if (!inside.ok || inside.stdout.trim() !== 'true') return { isRepo: false };
+    const filters = await neutralize(dir);
+    const env = { ...filters, ...BRANCH_COMPARISON_GIT_ENV };
+    const read = (/** @type {string[]} */ args) => git(dir, args, env);
+    if (op === 'commits') return { isRepo: true, ...(await listCommits(read, { skip, query })) };
+    if (op === 'refs') return { isRepo: true, ...(await listRefs(read)) };
+    if (op === 'compare') {
+      const to = await compareTarget(read, ref);
+      if (to.gone) return { isRepo: true, gone: true };
+      return to.from ? workPatch(dir, to.from, env, filters) : { isRepo: true, patch: '', truncated: false, unreadable: true };
+    }
+    const found = await commitTarget(read, sha);
+    if (!found) return { isRepo: true, missing: true };
+    const r = await git(dir, ['diff', '--no-color', '--relative', ...SAFE_DIFF, found.from, found.info.sha, '--', '.'], env);
+    if (!r.ok && !r.cut) return { isRepo: true, patch: '', truncated: false, unreadable: true };
+    // a cut ends at a whole line
+    const patch = r.cut ? r.stdout.slice(0, r.stdout.lastIndexOf('\n') + 1) : r.stdout;
+    return { isRepo: true, patch, truncated: r.cut === true, unreadable: false, info: found.info };
   }
 
   /**
@@ -256,5 +296,5 @@ export function createHostRead({ hostFs, run = runGit, fsp = fs.promises }) {
     return { isRepo: true, ...list, branches: list.branches.slice(0, MAX_BRANCHES), top, sub: prefix.replace(/\/$/, '') };
   }
 
-  return { status, diff, branches };
+  return { status, diff, branches, history };
 }

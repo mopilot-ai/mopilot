@@ -26,7 +26,7 @@ function globalWorld(o: any) {
     chats: { records: new Map([['chat', record]]), patchMeta: (_id: string, p: any) => (Object.assign(record.meta, p), true) },
     settings: {
       catalogOf: async () => [{ id: 'm', efforts: [] }],
-      switchHarness: async (_id: string, w: any) => {
+      routeHarness: async (_id: string, w: any) => {
         switched.push(w.harness);
         kind = w.harness;
       },
@@ -48,7 +48,9 @@ function globalWorld(o: any) {
     globalTimeoutMs: 30,
   });
   const start = () => service.beforeStart({ chatId: 'chat', item: { id: 'm', text: 'Fix the failing test', attachments: [], opts: {} } });
-  return { start, switched, scored, states, record };
+  /** The send settled the move Global Auto recorded: the chat has moved. */
+  const settled = (harness: string) => service.switchSettled({ chatId: 'chat', ps: { harness }, dropped: false });
+  return { start, switched, scored, states, record, settled };
 }
 
 test('a chat on pay per use moves at once to a subscription, past a lead it would wait on and a cooldown', async () => {
@@ -61,6 +63,9 @@ test('a chat on pay per use moves at once to a subscription, past a lead it woul
   await w.start();
   assert.deepEqual(w.scored, [['claude']]);
   assert.deepEqual(w.switched, ['claude']);
+  // the move counts once the send has settled it
+  assert.deepEqual(w.record.meta.config.autoRouteState, { turns: 3, switchedAt: 1 });
+  w.settled('claude');
   assert.match(w.states.chat.autoRoute.reason, /^codex runs on pay per use, and a subscription goes first; claude takes it\.$/);
   assert.deepEqual(w.record.meta.config.autoRouteState, { turns: 3, switchedAt: 2 });
 });
@@ -211,6 +216,7 @@ test('the wiring reads billing from the orchestrator’s quota: MoPilot credits 
       table: { benchmarks: [], idf: {}, centroids: {}, results: {} },
     });
     await live.controller.beforeStart({ chatId: 'a', item: { text: 'Fix the failing pytest', opts: {} } });
+    await live.controller.onSwitchSettled({ chatId: 'a', ps: { harness: 'claude' }, dropped: false });
     assert.equal(states.a.autoRoute.harness, 'claude');
     assert.match(states.a.autoRoute.reason, /^codex runs on pay per use, and a subscription goes first; claude takes it\.$/);
   }

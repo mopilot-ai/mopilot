@@ -195,7 +195,7 @@ test('B: the Host’s status is asked through one paired exchange, which is clos
   await assert.rejects(calls.hostStatus('gone'), { code: 'unknown_machine' });
 });
 
-test('B: the IPC answers the four channels with the ids as text, and the bridge carries them and the phone switch to the window', async () => {
+test('B: the IPC answers its channels with the ids as text, and the bridge carries them and the phone switch to the window', async () => {
   const handlers = new Map<string, (...a: unknown[]) => unknown>();
   const sent: string[] = [];
   const session = {
@@ -214,7 +214,17 @@ test('B: the IPC answers the four channels with the ids as text, and the bridge 
   registerMachinePage({ handle: (c: string, fn: any) => handlers.set(c, fn), service: () => service });
   assert.deepEqual(
     [...handlers.keys()],
-    ['host:clients', 'host:removeClient', 'host:audit', 'host:hostStatus', 'host:check', 'host:startHost'],
+    [
+      'host:clients',
+      'host:removeClient',
+      'host:health',
+      'host:audit',
+      'host:hostStatus',
+      'host:chatServers',
+      'host:stopChatServer',
+      'host:check',
+      'host:startHost',
+    ],
   );
   assert.deepEqual(await handlers.get('host:clients')!(7), { clients: [] });
   await handlers.get('host:removeClient')!(7, 9);
@@ -232,6 +242,7 @@ test('B: the IPC answers the four channels with the ids as text, and the bridge 
     'clients',
     'removeClient',
     'audit',
+    'health',
     'hostStatus',
     'check',
     'ownerPolicy',
@@ -302,4 +313,30 @@ test('I: a Host that answers thinly still gives the page what it can: a client w
   const without: any = { pairedFor: async () => session };
   registerMachinePage({ handle: (c: string, fn: any) => handlers.set(c, fn), service: () => without });
   assert.equal(((await handlers.get('host:clients')!('m')) as any).clients[0].self, false);
+});
+
+test('a chat’s servers on a machine are read and stopped by the id its Host knows, and an older Host is asked nothing', async () => {
+  const seen: [string, any][] = [];
+  let features = ['chatServers'];
+  const calls = createMachinePageCalls({
+    pairedFor: async () => ({
+      call: async (m: string, p: any) => {
+        seen.push([m, p]);
+        if (m === 'host.hello') return { features };
+        if (m === 'host.chatServers') return { servers: [{ id: 's', name: 'vite', port: 3 }] };
+        return { stopped: true };
+      },
+      close: () => undefined,
+    }),
+  });
+  assert.equal((await calls.chatServers('ssh:box', 'abc'))[0].port, 3);
+  assert.equal(await calls.stopChatServer('ssh:box', 'abc', 's'), true);
+  assert.deepEqual(seen.at(-1), ['host.chatServerStop', { chatId: 'abc', id: 's' }]);
+  features = [];
+  seen.length = 0;
+  await assert.rejects(calls.chatServers('ssh:box', 'abc'), { code: 'feature_missing' });
+  assert.deepEqual(
+    seen.map((s) => s[0]),
+    ['host.hello'],
+  );
 });

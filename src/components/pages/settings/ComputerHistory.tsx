@@ -156,6 +156,9 @@ function SitesGroup({ state, change }: { state: ComputerHistoryState; change: Ch
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => isEnter(e) && add()}
         />
+        <button className="btn-pill soft" disabled={!draft.trim()} onClick={add}>
+          Add
+        </button>
       </Row>
     </Group>
   );

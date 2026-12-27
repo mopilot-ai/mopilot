@@ -43,8 +43,8 @@ export function pullToDismiss(drag: SharedValue<number>, close: () => void) {
   };
 }
 
-/** Two taps within this many milliseconds are a double tap. */
-export const DOUBLE_TAP_MS = 300;
+/** From the end of one tap to the end of the next: iOS leaves 350 ms between the two, and the second lasts about 100. */
+export const DOUBLE_TAP_MS = 450;
 /** How far a double tap zooms in. */
 export const DOUBLE_TAP_ZOOM = 2.5;
 /** More than this is zoomed in (iOS reports a zoom scale a hair over 1 after a pinch back out). */
@@ -92,8 +92,9 @@ function ZoomPage({
     pull.onScroll(e);
   };
   // a second tap soon after the first zooms in on the spot, or back out to the whole picture
-  const tap = (e: NativeSyntheticEvent<{ locationX?: number; locationY?: number }>) => {
-    const now = Date.now();
+  const tap = (e: NativeSyntheticEvent<{ locationX?: number; locationY?: number; timestamp?: number }>) => {
+    // when the finger left the glass, not when a busy app heard of it
+    const now = e.nativeEvent.timestamp ?? Date.now();
     const double = now - lastTap.current < DOUBLE_TAP_MS;
     lastTap.current = double ? 0 : now;
     if (!double) return;

@@ -242,4 +242,22 @@ export function registerGitFilesCases() {
     }
     for (const p of [recent, other, f]) fs.rmSync(p, { force: true });
   });
+  test('fs:savePastedText keeps a large paste as a private .txt in the data folder, and refuses a non-string or an oversize one', async () => {
+    const h = await ready();
+    const text = 'あ'.repeat(11_000);
+    const f = await h.invoke('fs:savePastedText', text);
+    const dir = path.dirname(f);
+    assert.equal(
+      dir,
+      path.join(h.electron.app.getPath('userData'), 'pasted-text'),
+      "the app's own folder, not the temp folder macOS empties",
+    );
+    assert.match(path.basename(f), /^pasted-text-\d+-[0-9a-f]{6}\.txt$/);
+    assert.equal(fs.readFileSync(f, 'utf8'), text);
+    assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+    assert.equal(await h.invoke('fs:savePastedText', 42), null);
+    assert.equal(await h.invoke('fs:savePastedText', 'a'.repeat(8 * 1024 * 1024 + 1)), null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 }

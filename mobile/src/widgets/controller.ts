@@ -2,6 +2,7 @@
 import { CHAT_PAGE, chatPage } from '../chatPages';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { requestForOneJob } from '../remote/client';
+import { onRelinked } from '../remote/relinked';
 import { parseUsage } from '../remote/usage';
 import { ownerKey } from '../share/contract';
 import {
@@ -233,6 +234,7 @@ export function createWidgets(o: WidgetDeps) {
     start() {
       const offs = [
         o.runtime.subscribe(follow),
+        onRelinked(o.runtime, soon),
         o.runtime.onEvent((event) => {
           const { kind, ev } = event as { kind?: unknown; ev?: unknown };
           if (kind === 'event' && (ev === 'chats.changed' || ev === 'push.titleKey')) soon();

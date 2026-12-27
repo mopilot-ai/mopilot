@@ -30,6 +30,17 @@ test('codex-background: a background terminal is listed with Stop, and stopping 
   expect(stop.params).toMatchObject({ processId: '4242' });
 });
 
+test('codex-background: the summary row stops its own task', async ({ page, harness }) => {
+  await expect(home(page)).toBeVisible();
+  await send(page, 'start the server BGTERM');
+  const rows = page.locator('.summary-background-tasks .summary-task');
+  await rows.getByRole('button', { name: 'Stop sleep 300' }).click();
+  await expect(rows.getByRole('button', { name: 'Stop sleep 300' })).toHaveCount(0);
+  await expect
+    .poll(() => harness.codexLog().find((e) => e.method === 'thread/backgroundTerminals/terminate')?.params)
+    .toMatchObject({ processId: '4242' });
+});
+
 test("codex-subagent: a spawned agent's thread opens beside the chat, read-only", async ({ page }) => {
   await expect(home(page)).toBeVisible();
   await send(page, 'check it SPAWN');

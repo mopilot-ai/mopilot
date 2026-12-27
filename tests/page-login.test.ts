@@ -9,6 +9,7 @@ const calls: any[] = [];
 let status: any = { state: 'ready' };
 let restartFails = false;
 // the store's restartCodex: main restarts Codex's app-server, then the window connects to it
+let conn = 'ready';
 stubStore({
   restartCodex: async () => {
     calls.push(['restart']);
@@ -17,6 +18,7 @@ stubStore({
   },
   toastFailure: (what: string) => (e: Error) => calls.push(['failed', what, e.message]),
   toast: (text: string, kind: string) => calls.push(['toast', text, kind]),
+  get: () => ({ conn }),
 });
 mock.module('../src/session/open.ts', {
   namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: (u: string) => calls.push(['open', u]) },
@@ -118,6 +120,12 @@ test('signed out offers sign in, missing offers the installer, an error restarts
   await click(byText(v.host, 'Retry'));
   await flush();
   assert.deepEqual(calls.slice(-2), [['restart'], ['connect']]);
+  // Codex that fails to start again leaves the same notice: the press says so
+  conn = 'error';
+  await click(byText(v.host, 'Retry'));
+  await flush();
+  assert.deepEqual(calls.at(-1), ['toast', "Codex still couldn't start.", 'error']);
+  conn = 'ready';
   await v.unmount();
 });
 

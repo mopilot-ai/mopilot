@@ -111,9 +111,9 @@ test("a Codex chat shows the computer's link, needs no turn, asks before turning
   row.set(true);
   assert.deepEqual(codexSets, [true]);
   assert.deepEqual(claudeSets, []);
-  // its devices are managed in Settings
+  // its devices are managed on Codex's own settings page
   row.manage();
-  assert.deepEqual(navigations, [{ name: 'settings', section: 'connections' }]);
+  assert.deepEqual(navigations, [{ name: 'settings', section: 'codex', tab: 'advanced' }]);
   // a Codex login that is not a ChatGPT one cannot
   caps = loaded('codex', { layer: 'account', code: 'account.remoteControlNeedsChatGPT' });
   await m.render(h(Probe, { id: 't1' }));
@@ -212,4 +212,12 @@ test('while capabilities are read again the last answer stands; before any, the 
   assert.equal(row.set(true), undefined);
   assert.equal(row.confirmOn, false);
   await m.unmount();
+});
+
+test('signed out of MoPilot, a basic chat draws no Remote Control switch: there is nothing for it to do', async () => {
+  caps = loaded('acp:opencode', undefined, 'remoteControl');
+  relayView = { visible: true, signedIn: false, locked: false, enabled: false, devices: [] };
+  const view = await mount(h(Probe, { id: 't1' }));
+  assert.equal(row.visible, false);
+  await view.unmount();
 });

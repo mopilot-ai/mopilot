@@ -7,7 +7,7 @@ import { fakeNative } from './support/ports/native.ts';
 import { installNative } from '../src/lib/native.ts';
 import { fakeStore, render, one } from './support/shell-panels-kit.ts';
 import { stubStore } from './support/stubs.ts';
-stubStore(fakeStore({ threads: { t1: { cwd: '/srv/app' }, root: { cwd: '/' }, bare: {} } }).exports);
+stubStore(fakeStore({ threads: { t1: { cwd: '/srv/app' }, root: { cwd: '/' }, bare: {} }, drafts: {} }).exports);
 // the diff pane's file glyph pulls in the whole Markdown stack: a stand-in glyph is enough here
 mock.module('../src/components/panels/DiffPanel.tsx', { namedExports: { LangIcon: () => h('i', { className: 'lang' }) } });
 const { RemoteFilePreview, RemoteFilesPanel } = await import('../src/components/panels/files/RemoteFiles.tsx');
@@ -68,6 +68,29 @@ test('the folder lists folders first and opens one on a click, with an empty fol
   await v.unmount();
 });
 
+test('a right-click on a row offers its path on the machine, and says why Finder cannot show it', async () => {
+  const v = await render(h(RemoteFilesPanel, { machine: BOX, threadId: 't1' }));
+  await settle();
+  await click(v.host, 'src');
+  await settle();
+  const copied: string[] = [];
+  fake.clipboard.write = async (text: string) => void copied.push(text);
+  for (const name of ['README.md', 'src', 'a.ts']) {
+    const row = [...v.host.querySelectorAll('.file-node')].find((n) => n.textContent === name)!;
+    await settle(() => row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    const items = [...document.querySelectorAll('[role=menuitem]')] as HTMLElement[];
+    assert.deepEqual(
+      items.map((i) => i.textContent),
+      ['Copy path', 'Reveal in FinderThis folder is on box, not on this Mac'],
+      name,
+    );
+    assert.equal(items[1].getAttribute('aria-disabled'), 'true');
+    await settle(() => items[0].click());
+  }
+  assert.deepEqual(copied, ['/srv/app/README.md', '/srv/app/src', '/srv/app/src/a.ts']);
+  await v.unmount();
+});
+
 test('a file opens beside the tree as read-only text; a long one says it is the start; a binary one says its size; Read again reads both again', async () => {
   const v = await render(h(RemoteFilesPanel, { machine: BOX, threadId: 't1' }));
   await settle();
@@ -121,6 +144,19 @@ test('a folder or a file the machine refuses says why, and a very small file is 
   assert.match(huge.host.textContent!, /Binary file, 5\.0 MB\./);
   await huge.unmount();
   await v.unmount();
+});
+
+test('a whole notebook from the machine renders its cells, and a cut one reads as text', async () => {
+  const text = JSON.stringify({ nbformat: 4, cells: [{ cell_type: 'raw', source: 'cell words' }] });
+  for (const truncated of [false, true]) {
+    files['/srv/app/a.ipynb'] = { value: { kind: 'text', text, size: text.length, truncated } };
+    const v = await render(h(RemoteFilePreview, { machineId: BOX.id, path: '/srv/app/a.ipynb' }));
+    await settle();
+    await settle();
+    assert.equal(!!v.host.querySelector('.nb-preview'), !truncated);
+    assert.equal(!!v.host.querySelector('.remote-file-text'), truncated);
+    await v.unmount();
+  }
 });
 
 test('a link’s line is marked and scrolled to, a range marks its lines, and a line past the end marks nothing', async () => {

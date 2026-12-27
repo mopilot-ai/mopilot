@@ -19,5 +19,7 @@ export function MomoDictation({
 }) {
   const local = useFlag('shared.dictation.local');
   if (!(isMac && local)) return null;
-  return <Dictation onText={onText} engine="local" keepRecording={false} control={control} threadId={threadId} hint={hint} />;
+  return (
+    <Dictation onText={onText} engine="local" keepRecording={false} cleanup={false} control={control} threadId={threadId} hint={hint} />
+  );
 }

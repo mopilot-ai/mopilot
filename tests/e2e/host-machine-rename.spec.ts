@@ -7,7 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, expect } from './fixtures/app';
 import { send } from './fixtures/mm3Journey';
-import { REMOTE_FOLDER, type RemoteHost, connectRemote, sshToSelf, startRemoteChat, startRemoteHost } from './fixtures/remoteHost';
+import {
+  REMOTE_FOLDER,
+  type RemoteHost,
+  connectRemote,
+  pickMachineAgent,
+  sshToSelf,
+  startRemoteChat,
+  startRemoteHost,
+} from './fixtures/remoteHost';
 
 test.skip(!process.env.GITHUB_ACTIONS, 'a runner only: it turns on sshd and writes the ssh config');
 
@@ -60,7 +68,7 @@ test('a chat on a machine is renamed from the sidebar row menu: the Host and a s
 }) => {
   const page = harness.page;
   await connectRemote(page, remote, 'claude');
-  await startRemoteChat(page, 'Kimi Code', 'first-rename');
+  await startRemoteChat(page, 'Kimi Code', 'first-rename', false, () => pickMachineAgent(page, 'Claude Code'));
   await expect(page.getByRole('main')).toContainText('fake-claude: first-rename', { timeout: 120_000 });
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0, { timeout: 90_000 });
 

@@ -6,7 +6,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures/app';
+import { test, expect, type Harness } from './fixtures/app';
 import { pickScope } from './fixtures/approvalScope';
 import { standaloneNewChat } from './fixtures/sidebar';
 import { openHarnessList } from './fixtures/harnessPicker';
@@ -86,7 +86,8 @@ test.afterAll(() => {
   server.close();
 });
 
-async function journey(page: Page, w: Way) {
+async function journey(page: Page, w: Way, harness: Harness) {
+  test.setTimeout(150_000);
   await expect(home(page)).toBeVisible();
   await newChatOn(page, w);
 
@@ -116,6 +117,12 @@ async function journey(page: Page, w: Way) {
   await expectIdle(page);
   expect(await sawUnresponsive(page)).toBe(false);
 
+  // the agent bar's own Stop ends the turn the same way
+  await send(page, [slowCall(IN_FLIGHT_S), call(w, 'get_page_text')]);
+  await expect(agentBar(page)).toHaveAttribute('data-state', 'active');
+  await agentBar(page).getByRole('button', { name: 'Stop', exact: true }).click();
+  await expectIdle(page, (IN_FLIGHT_S + 15) * 1000);
+
   // 3. the user closes the agent's tab under a navigation: the turn ends, and the next one opens a tab again
   await send(page, [slowCall(IN_FLIGHT_S), call(w, 'get_page_text')]);
   await expect(agentBar(page)).toHaveAttribute('data-state', 'active');
@@ -137,6 +144,18 @@ async function journey(page: Page, w: Way) {
   await expect(transcript(page)).toContainText('Handed ');
   // the tab handed to the user keeps its own Stop on the pane's agent bar; the composer's is gone with the turn
   await expect(composerStop(page)).toHaveCount(0);
+  // on a site the agent may only read, the access label opens Browser settings (main's view, told as read only);
+  // the hand-off's bar stays up with no turn running
+  const chats: Record<string, object[]> = await page.evaluate(() => (window as any).native.browser.agentTabs());
+  await harness.app.evaluate(({ BrowserWindow }, chats) => {
+    for (const w of BrowserWindow.getAllWindows())
+      for (const [chatId, tabs] of Object.entries(chats))
+        w.webContents.send('browser:agentTabsChanged', { chatId, tabs: tabs.map((t) => ({ ...t, access: 'read' })) });
+  }, chats);
+  await handoff.getByRole('button', { name: 'Read only', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Browser', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(handoff).toBeVisible();
   // the user answers in the chat instead of Done, continue: the hand-off ends, and the agent goes on from the tab
   const before = await transcript(page).getByText('Case lookup').count();
   await send(page, ['I typed 42, go on', call(w, 'get_page_text')]);
@@ -152,12 +171,14 @@ test.use({ harnesses: 'both' });
 
 test('browser-interruptions on Codex: slow page loads, message mid-turn, Stop then go on, tab closed under a call, a hand-off answered by message', async ({
   page,
+  harness,
 }) => {
-  await journey(page, CODEX);
+  await journey(page, CODEX, harness);
 });
 
 test('browser-interruptions on Claude Code: slow page loads, message mid-turn, Stop then go on, tab closed under a call, a hand-off answered by message', async ({
   page,
+  harness,
 }) => {
-  await journey(page, CLAUDE);
+  await journey(page, CLAUDE, harness);
 });

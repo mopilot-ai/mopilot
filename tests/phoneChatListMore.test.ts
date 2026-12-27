@@ -134,7 +134,7 @@ test('only one page is asked for at a time, and a page that lands after the list
   const mac = await mount((p) => (p.offset ? new Promise((resolve) => (late.release = resolve)) : { chats: chatsOf(0, 3), more: true }));
   const more = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Load more chats')!;
   await act(async () => more.click());
-  const loading = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Loading…') as HTMLButtonElement;
+  const loading = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Loading') as HTMLButtonElement;
   assert.ok(loading, 'the button says it is loading');
   assert.equal(loading.disabled, true);
   await click('Pull to refresh');
@@ -155,7 +155,8 @@ test('moving to another computer drops the loaded pages', async () => {
   // the list stays as the last one read, claims no state, and pages no more
   assert.equal(mac.rows(), 5);
   assert.equal(mac.has('Load more chats'), false);
-  assert.match(document.body.textContent!, /Offline/);
+  await click('Open menu');
+  assert.match(document.body.textContent!, /Not connected/, 'the menu says it');
   await mac.stop();
 });
 
@@ -167,6 +168,7 @@ test('reconnecting keeps the whole loaded list visible while its pages are verif
     return { chats: chatsOf(offset, Math.min(limit, 250 - offset)), more: offset + limit < 250 };
   });
   try {
+    await click('View');
     await click('By state');
     for (let i = 0; i < 4; i++) await click('Load more chats');
     assert.equal(mac.rows(), 250);

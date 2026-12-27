@@ -186,9 +186,11 @@ test('frames go live both ways under the link id and are never stored; each end 
   assert.equal(alone.socket.of('hello')[0].pairs[0].peerOnline, false);
   await alone.say(hf('m2p', 3));
   assert.equal(alone.socket.last().code, 'peer_offline');
-  // an account token cannot take the lane over
+  // an account token cannot take the lane over: auth is answered and changes nothing
+  const held = r.hub.conns.get(String(alone.socket.of('hello')[0].device))!.identity;
   await alone.say({ t: 'auth', token: 'tok-anything' });
-  assert.equal(alone.socket.closedWith?.code, 4401);
+  assert.equal(alone.socket.closedWith, null);
+  assert.equal(r.hub.conns.get(held.deviceId)!.identity, held);
 });
 
 test('homelink.remove closes the lane with 4403 and tells the target; it is safe to repeat and stays within the account', async () => {
@@ -414,4 +416,17 @@ test('only the app device that issued the target Host may add or remove its link
   await r.register(SPARE, second);
   await second.say({ t: 'homelink.add', home: HOME, target: SPARE, link: 'p_homelink03' });
   assert.equal(second.socket.last().op, 'homelink.add');
+});
+
+test('auth on a home link socket is answered ok and changes nothing while the link is held; once the link is gone it closes 4403', async () => {
+  const r = await rig();
+  await r.app.say({ t: 'homelink.add', home: HOME, target: TARGET, link: LINK });
+  const home = await r.linkLane();
+  r.clock.advance(11 * 60_000);
+  await home.say({ t: 'auth', token: 'whatever', rid: 'a' });
+  assert.deepEqual(home.socket.last(), { t: 'ok', op: 'auth', rid: 'a' });
+  assert.equal(home.socket.closedWith, null);
+  await r.hub.hosts.removeLink({ linkId: LINK, userId: 'u1', ownerDeviceId: 'mac1' });
+  await home.say({ t: 'auth', token: 'whatever' });
+  assert.deepEqual(home.socket.closedWith, { code: 4403, reason: 'revoked' });
 });

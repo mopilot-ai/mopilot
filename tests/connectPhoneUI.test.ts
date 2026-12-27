@@ -1,4 +1,4 @@
-// Connect your phone, the dialog every entry opens: sign-in and the opt-in when they are missing, the QR up at once with a code to copy, one Connect / Decline prompt, You're connected, and what happens to a QR nobody scans.
+// Connect your phone, the dialog every entry opens: the opt-in when it is missing, the QR up at once with a code to copy, one Connect / Decline prompt, You're connected, and what happens to a QR nobody scans.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, responses, resetCtl, render, click, text, button, flush, calls } from './support/settings-harness.ts';
@@ -57,62 +57,6 @@ test('closed it asks nothing; open, the QR is up at once with who is signed in a
   );
   await v.unmount();
   assert.equal(count('remoteSettings.cancel'), 1, 'leaving ends the pairing');
-});
-
-test('signed out it offers sign-in; connecting is the consent, so the code follows with no second click (#5320)', async () => {
-  let state: any = { ...base, signedIn: false, account: null, enabled: false, running: false };
-  const v = await dialog(() => state);
-  responses['mopilot.signIn'] = () => {
-    state = { ...state, signedIn: true };
-    return { ok: true };
-  };
-  responses['remoteSettings.setEnabled'] = (on: boolean) => {
-    state = { ...state, enabled: on, running: on };
-    return true;
-  };
-  responses['remoteSettings.begin'] = () => {
-    state = { ...state, pairing: { state: 'waiting', qr: 'q' } };
-    return state.pairing;
-  };
-  assert.equal(count('remoteSettings.setEnabled'), 0, 'nothing is switched on before anyone is signed in');
-  await click(button(v.host, 'Sign in to MoPilot'));
-  await flush(1100);
-  assert.deepEqual(
-    calls.filter((c) => c[0] === 'remoteSettings.setEnabled'),
-    [['remoteSettings.setEnabled', true]],
-  );
-  await flush(1100);
-  assert.equal(count('remoteSettings.begin'), 1);
-  assert.match(text(v.host), /Only connect devices you own/);
-  assert.equal(
-    [...v.host.querySelectorAll('button')].some((b) => /Allow & show code|Later/.test(b.textContent ?? '')),
-    false,
-    'no separate consent step',
-  );
-  await v.unmount();
-  closeConnectPhone();
-
-  responses['mopilot.signIn'] = () => ({ ok: false, error: 'The browser was closed' });
-  const refused = await dialog(() => ({ ...base, signedIn: false, enabled: false, running: false }));
-  await click(button(refused.host, 'Sign in to MoPilot'));
-  assert.match(text(refused.host), /The browser was closed/);
-  await refused.unmount();
-  closeConnectPhone();
-
-  // a Mac that cannot be switched on says why and tries again on Try again
-  resetCtl();
-  let tries = 0;
-  responses['remoteSettings.setEnabled'] = () => {
-    if (++tries === 1) throw new Error('Settings are locked');
-    return true;
-  };
-  const failing = await dialog(() => ({ ...base, enabled: false, running: false }));
-  await flush(50);
-  assert.match(text(failing.host), /Settings are locked/);
-  assert.equal(tries, 1, 'one try, not a loop');
-  await click(button(failing.host, 'Try again'));
-  assert.equal(tries, 2);
-  await failing.unmount();
 });
 
 test('after the scan: one prompt with the phone name, Connect and Decline, the number small beside it; then You’re connected', async () => {
@@ -497,4 +441,15 @@ test('the toast names the phone, not the "Replaces … with …" line of a re-pa
   await flush(1100);
   assert.deepEqual(toasts(), ['Connected: this phone']);
   await w.unmount();
+});
+
+test('phone access found on and turned off elsewhere while the dialog is open stays off until Turn on', async () => {
+  let state: any = { ...base, enabled: true, running: true, pairing: { state: 'waiting', qr: 'q' } };
+  const v = await dialog(() => state);
+  await flush(50);
+  state = { ...state, enabled: false, running: false, pairing: null };
+  await flush(1100);
+  assert.equal(count('remoteSettings.setEnabled'), 0);
+  assert.match(text(v.host), /Phone access is off/);
+  await v.unmount();
 });

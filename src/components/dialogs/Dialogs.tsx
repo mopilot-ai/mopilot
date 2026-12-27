@@ -25,6 +25,8 @@ import { resetWhen, usedNow } from '../../harness/usageWindows';
 import { statusRows } from '../../harness/entries';
 import { ArchiveFamilyDialog } from './ArchiveFamilyDialog';
 import { ScriptApprovalDialog } from './ScriptApprovalDialog';
+import { MoveChatDialog } from './MoveChatDialog';
+import { CloneDialog } from './CloneDialog';
 
 /** The bug report, "/status" and context dialogs, opened through window events (the slash menu, the Help menu, Settings), and Chrome's allow question. */
 export function Dialogs() {
@@ -79,6 +81,8 @@ export function Dialogs() {
       <ChromeAllowDialog />
       <ArchiveFamilyDialog />
       <ScriptApprovalDialog />
+      <MoveChatDialog />
+      <CloneDialog />
     </>
   );
 }
@@ -138,7 +142,7 @@ function FirstTierStatus({ h, threadId, onClose }: { h: HarnessId; threadId: str
         ? chatAccountLabel(own, accounts)
         : def?.unverified
           ? accountName(def)
-          : (status.email ?? status.plan),
+          : (def?.name ?? status.email ?? status.plan),
     context,
     totalTokens,
     limits: windows.map((w) => ({ label: w.label, usedPercent: usedNow(w), reset: resetWhen(w) })),

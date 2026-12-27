@@ -39,12 +39,13 @@ function sessionsOf(chats, chatId, gone) {
  * @param {{ remove: (key: string) => void }} o.acpHost closes an ACP chat's session and removes its transcript
  * @param {{ claude: { deleteSession: (sessionId: string) => Promise<unknown> } } | undefined} o.claude the Claude Code family, when this Host runs it
  * @param {{ codex: { threadDelete: (threadId: string) => Promise<unknown> } } | undefined} o.codex the Codex family, when this Host runs it
+ * @param {{ remove: (chatId: string) => Promise<unknown> } | undefined} [o.history] the history file a switch wrote for an agent without MoPilot's tools (electron/session/handoffHistory.cjs): it goes with the chat
  * @param {NodeJS.ProcessEnv} [o.env] the agents' environment (CODEX_HOME, CLAUDE_CONFIG_DIR), where their own stores are
  * @param {(message: string) => void} o.report where a chat whose record cannot be read is said
  * @param {(line: string) => void} [o.log] the Host's log: one content-free line (ids and what happened) for each session removed
  * @returns {(chatId: string) => Promise<void>} rejects with what could not be removed (the deletion is run again, as every step is safe to repeat)
  */
-export function createChatRetire({ chats, acpHost, claude, codex, env = process.env, report, log = () => undefined }) {
+export function createChatRetire({ chats, acpHost, claude, codex, history, env = process.env, report, log = () => undefined }) {
   const leftovers = createAgentLeftovers({ env });
   /** The chats deleted in this process: their record is never written again, whatever event still arrives for them. @type {Set<string>} */
   const gone = new Set();
@@ -97,6 +98,11 @@ export function createChatRetire({ chats, acpHost, claude, codex, env = process.
         failed.push(/** @type {Error} */ (error).message);
         log(`${at} ${outcome}; its store could not be cleaned: ${String(/** @type {Error} */ (error).message).slice(0, 160)}`);
       }
+    }
+    try {
+      await history?.remove(chatId);
+    } catch (error) {
+      failed.push(/** @type {Error} */ (error).message);
     }
     // the record names the sessions a retry removes, so it stays until every one is gone
     if (failed.length) throw new Error(failed.join(' '));

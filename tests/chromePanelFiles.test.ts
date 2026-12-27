@@ -146,7 +146,7 @@ test('main: the files attached go with the message as the queue takes them; one 
   assert.deepEqual(item.attachments, [
     { kind: 'image', path: path.join(dir, 'files', `panel-${shot.id}`, 'Screenshot_of_Example.png'), name: 'Screenshot of Example.png' },
   ]);
-  assert.deepEqual(item.opts, { human: true });
+  assert.deepEqual(item.opts, { human: true, typed: true });
   await ask('send', { chatId: 'th-1', text: 'and again', attachments: [shot.id] });
   assert.equal(calls.at(-1)[2].attachments.length, 1);
   const before = calls.length;

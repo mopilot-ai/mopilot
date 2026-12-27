@@ -1,10 +1,10 @@
 // The phone's direct sessions with its Hosts (#2709, P3 and X3): which machines it holds an enrollment with, one live session each (opened on
 // demand, closed when the app goes to the background, the Host leaves the relay or the enrollment is revoked), the cards each Host waits
 // on, and an answer sent once per tap. Pure: the relay lane, the vault, the Mac channel and the card store are injected.
-import { createPhoneHost, mintKey, REPLACED, systemClock } from './phoneHost.mjs';
+import { mintKey, REPLACED, systemClock } from './phoneHost.mjs';
+import { createHostSessions, tried } from './phoneHostSessions.mjs';
 import { enrollDirect, DirectEnrollError, phoneHostRecord } from './phoneDirectEnroll.mjs';
 import { createStandaloneEnrollment } from './phoneStandaloneEnrollment.mjs';
-import { fromBase64 } from './envelope.mjs';
 import { closedOf } from '../host/approvals.mjs';
 import { agentsOf } from '../host/agentReadiness.mjs';
 import { shownAgents } from '../host/machineLine.mjs';
@@ -41,6 +41,10 @@ export const HEAL_RETRY_MS = 600_000;
  * @param {(machineId: string) => void} [o.onSessionEnd] a machine's session ended (not replaced by a new connect): chats followed through it are out of date
  * @param {(machineId: string, hostKey?: string) => void} [o.onForget] direct access to a machine was given up: what the phone kept for it goes
  * @param {{ setInterval: (fn: () => void, ms: number) => any, clearInterval: (id: any) => void, now: () => number }} [o.timers] the clock `watch` ticks on (the global one by default)
+ * @param {(use: { sessions: number, owed: number, watchers: number }) => void} [o.use] told what the lane is used for each time that changes: sessions open or opening, requests the Hosts owe an answer to, screens that watch
+ * @param {number} [o.requestMs] how long a Host gets to answer a request (the session's own default when not given)
+ * @param {(machineId: string) => boolean} [o.holds] whether a chat is followed through the machine's session; a session nobody follows a chat through does not keep the lane (all open sessions count when not given)
+ * @param {number} [o.checkMs] how long a Host gets to answer the short question that tells a slow read from a dead session
  */
 export function createPhoneHosts({
   prim,
@@ -56,29 +60,29 @@ export function createPhoneHosts({
   onSessionEnd,
   onForget,
   timers = systemClock(),
+  use,
+  holds,
+  requestMs,
+  checkMs,
 }) {
   /** @type {Record<string, any>} */
   let hosts = {};
   /** @type {Map<string, 'working' | 'failed' | 'update'>} */
   const setup = new Map();
-  /** Whether the last read of a Host got an answer. @type {Map<string, boolean>} */
+  /** Whether the last read of a Host got an answer, whatever kept it from coming. @type {Map<string, boolean>} */
   const up = new Map();
-  /** One live session at a time per machine. @type {Map<string, ReturnType<typeof createPhoneHost>>} */
-  const sessions = new Map();
-  /** A not-yet-saved standalone pairing proves its Host on the same lane before publishing anything. */
-  const pairingSessions = new Map();
+  /** Whether a Host was there when a lane that worked last asked for it: what a screen may say of the machine. @type {Map<string, boolean>} */
+  const heard = new Map();
   /** The machines whose last failed read was on a session already open: it says nothing of what a new connect would hear. @type {Set<string>} */
   const unproven = new Set();
-  /** The idempotency key of a tap, kept until the Host answered so a retry is the same request. @type {Map<string, string>} */
-  const keys = new Map();
+  /** The choice last sent for a card and its idempotency key, kept until the Host answered so a retry is the same request. @type {Map<string, { choice: string, key: string }>} */
+  const taps = new Map();
   /** A set-up that was given up on while it ran. @type {Map<string, number>} */
   const epochs = new Map();
   /** What each Host last reported of its agents, and when. @type {Map<string, { at: number, list: any[] | null, failure?: string }>} */
   const agents = new Map();
   /** The Hosts being asked for their agents now: one question at a time each. @type {Set<string>} */
   const asking = new Set();
-  /** @type {ReturnType<typeof makeLane> | null} */
-  let lane = null;
   /** The screens that want the cards read now and then (`watch`), the clock they share, and the Hosts being read or tried too lately. @type {Set<{ ms: number }>} */
   const watchers = new Set();
   /** @type {any} */
@@ -113,84 +117,23 @@ export function createPhoneHosts({
       Math.min(...[...watchers].map((w) => w.ms)),
     );
   }
-  /** A best-effort step: whether it worked. @param {() => Promise<unknown>} step */
-  async function tried(step) {
-    try {
-      await step();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  const theLane = () => (lane ??= makeLane());
+  const live = createHostSessions({
+    prim,
+    vault,
+    lane: makeLane,
+    record: (id) => hosts[id],
+    removed: (id, h) => removedByHost(id, h),
+    changed,
+    onEvent,
+    onSessionEnd,
+    use,
+    holds,
+    watching: () => watchers.size,
+    requestMs,
+    checkMs,
+  });
+  const { sessions, pairingSessions, theLane, makeSession, opened, report } = live;
   const byPair = (/** @type {string} */ pair) => Object.entries(hosts).find(([, h]) => h.pairId === pair);
-
-  /** Sends a frame on the lane without waiting for the relay's receipt. @param {any} frame */
-  const send = (frame) => {
-    const l = theLane();
-    if (!l.connected()) return false;
-    void tried(() => l.send(frame));
-    return true;
-  };
-
-  /** A session using exactly this enrollment. @param {string} machineId @param {any} h @param {{pk: Uint8Array, sk: Uint8Array}} ed */
-  function makeSession(machineId, h, ed) {
-    const s = createPhoneHost({
-      prim,
-      enrollment: { root: fromBase64(h.root), pairId: h.pairId, hostKey: h.hostKey },
-      identity: h.authEd ? { pk: fromBase64(h.authEd.pk), sk: fromBase64(h.authEd.sk) } : ed,
-      send,
-      onEvent: (event) => onEvent?.(machineId, event),
-      onState: (state, reason) => {
-        const current = sessions.get(machineId) === s;
-        if (state === 'closed' && current) sessions.delete(machineId);
-        // a chat followed through the session hears of its end (a new connect replacing it is not one)
-        if (state === 'closed' && current && reason !== REPLACED) onSessionEnd?.(machineId);
-        if (current) changed();
-      },
-    });
-    return s;
-  }
-
-  /** The session of a machine, made on first use with the phone's key. @param {string} machineId */
-  async function sessionFor(machineId) {
-    const prior = sessions.get(machineId);
-    if (prior) return prior;
-    const h = hosts[machineId];
-    const { ed } = await vault.getIdentity();
-    const current = sessions.get(machineId);
-    if (current) return current;
-    if (!h || h !== hosts[machineId]) throw new Error('The machine connection changed.');
-    const s = makeSession(machineId, h, ed);
-    sessions.set(machineId, s);
-    return s;
-  }
-
-  /** The machine's session, open: the lane first, then the session on it. @param {string} machineId */
-  async function opened(machineId) {
-    const h = hosts[machineId];
-    if (h?.removed) {
-      await removedByHost(machineId, h);
-      throw Object.assign(new Error('That machine removed this phone.'), { code: 'unknown_client', details: { linkRemoved: true } });
-    }
-    let s = await sessionFor(machineId);
-    // a stream the Host cut leaves its session up with nothing on it: the session goes (the chats followed through it hear), and a new one is made
-    if (s.state === 'open' && s.lost) {
-      s.close('The Host closed the connection.');
-      s = await sessionFor(machineId);
-    }
-    if (s.state !== 'open') {
-      const l = theLane();
-      if (!l.connected()) await l.connect();
-      try {
-        await s.connect();
-      } catch (error) {
-        if (/** @type {any} */ (error)?.details?.linkRemoved === true) await removedByHost(machineId, h);
-        throw error;
-      }
-    }
-    return s;
-  }
 
   /**
    * The Host removed this phone (its relay link answers only that, #5750): no repair brings it back, and the record says so from here on, so
@@ -214,7 +157,7 @@ export function createPhoneHosts({
 
   /**
    * The agents the Host says it has (installed, signed in or not), read now and then: a report younger than AGENTS_MS stands, a Host that does
-   * not answer keeps the last one. @param {string} machineId @param {ReturnType<typeof createPhoneHost>} s @param {string} name
+   * not answer keeps the last one. @param {string} machineId @param {import('./phoneHostSessions.mjs').HostSession} s @param {string} name
    */
   async function readAgents(machineId, s, name) {
     const known = agents.get(machineId);
@@ -241,33 +184,57 @@ export function createPhoneHosts({
     }
   }
 
+  /** The machine is there. Says whether that is news. @param {string} machineId */
+  function answered(machineId) {
+    const news = up.get(machineId) !== true || heard.get(machineId) !== true;
+    up.set(machineId, true);
+    heard.set(machineId, true);
+    downSince.delete(machineId);
+    return news;
+  }
+
+  /** The machine could not be reached, or did not answer on a session already open (`wasOpen`). @param {string} machineId @param {boolean} wasOpen */
+  function missed(machineId, wasOpen) {
+    up.set(machineId, false);
+    if (wasOpen) unproven.add(machineId);
+    else unproven.delete(machineId);
+    // without its own way to the relay the phone has seen nothing of the machine: what it last said stands, and how long it is down is counted from what a working lane says
+    if (!theLane().connected()) downSince.delete(machineId);
+    else {
+      heard.set(machineId, false);
+      if (!downSince.has(machineId)) downSince.set(machineId, timers.now());
+    }
+    changed();
+    void api.heal(machineId);
+  }
+
   /** Reads the Host's waiting cards over a session opened for it: whether it answered. @param {string} machineId */
   async function readHost(machineId) {
     const h = hosts[machineId];
     if (!h) return false;
     const before = sessions.get(machineId);
     const wasOpen = before?.state === 'open' && !before.lost;
+    /** The session whose read failed, when it is one that may be closed. @type {import('./phoneHostSessions.mjs').HostSession | null} */
+    let failed = null;
     try {
       const s = await opened(machineId);
       if (hosts[machineId] !== h) return false;
-      up.set(machineId, true);
-      downSince.delete(machineId);
+      answered(machineId);
       if (!s.supportsCards()) return changed(), false;
+      failed = s;
       const result = /** @type {{ cards?: any[] }} */ (await s.pending());
       if (hosts[machineId] !== h) return false;
       if (Array.isArray(result?.cards)) cards.setPending(h.hostKey, result.cards, closedOf(result));
       void readAgents(machineId, s, h.name);
       changed();
       return true;
-    } catch {
+    } catch (error) {
       if (hosts[machineId] !== h) return false;
-      sessions.get(machineId)?.close('The Host could not be read.');
-      up.set(machineId, false);
-      if (wasOpen) unproven.add(machineId);
-      else unproven.delete(machineId);
-      if (!downSince.has(machineId)) downSince.set(machineId, timers.now());
-      changed();
-      void api.heal(machineId);
+      // a session that could not be opened has nothing in use to protect; one that was read and failed is closed only when it is dead
+      if (!failed) sessions.get(machineId)?.close('The Host could not be read.');
+      else if (await live.dead(machineId, failed, error)) failed.close('The Host could not be read.');
+      if (hosts[machineId] !== h) return false;
+      missed(machineId, wasOpen);
       return false;
     }
   }
@@ -289,7 +256,7 @@ export function createPhoneHosts({
       sessions.set(machineId, session);
       previous?.close('Direct access was set up again.');
       reads.delete(machineId);
-      up.set(machineId, true);
+      answered(machineId);
       agents.delete(machineId);
       changed();
       void api.refresh(machineId);
@@ -301,8 +268,18 @@ export function createPhoneHosts({
     /** The agents a Host last reported, or null before it has. @param {string} machineId */
     agents: (machineId) => agents.get(machineId)?.list ?? null,
     agentsFailure: (machineId) => agents.get(machineId)?.failure ?? null,
-    /** The machine's session, open (a chat's requests go on it). @param {string} machineId */
-    session: (machineId) => opened(machineId),
+    /** The machine's session, open (a chat's requests go on it). Whether it opened is what the phone knows of the machine from then on. @param {string} machineId */
+    async session(machineId) {
+      const h = hosts[machineId];
+      try {
+        const s = await opened(machineId);
+        if (hosts[machineId] === h && answered(machineId)) changed();
+        return s;
+      } catch (error) {
+        if (h && hosts[machineId] === h && /** @type {any} */ (error)?.code === 'unreachable') missed(machineId, false);
+        throw error;
+      }
+    },
     /** Reads the enrollments the vault holds. */
     async load() {
       hosts = await vault.getHosts();
@@ -312,9 +289,9 @@ export function createPhoneHosts({
     enrolled: (machineId) => Object.prototype.hasOwnProperty.call(hosts, machineId),
     /** The enrolled machines, as the phone lists them. */
     records: () => Object.values(hosts).map(phoneHostRecord),
-    /** True or false once a Host was read, null before. @param {string} machineId */
-    reachable: (machineId) => up.get(machineId) ?? null,
-    /** What the phone knows of its own link to a machine: read and answered ('up'), read and not answered ('down'), or not read yet or not enrolled ('unknown'). @param {string} machineId @returns {'up' | 'down' | 'unknown'} */
+    /** Whether the machine was there when it was last asked over a lane that worked: true or false, null before. The phone's own outage is no answer. @param {string} machineId */
+    reachable: (machineId) => heard.get(machineId) ?? null,
+    /** The phone's own path to a machine, which a message goes by: read and answered ('up'), read and not answered for whatever reason ('down'), or not read yet or not enrolled ('unknown'). @param {string} machineId @returns {'up' | 'down' | 'unknown'} */
     link: (machineId) => (!api.enrolled(machineId) || !up.has(machineId) ? 'unknown' : up.get(machineId) ? 'up' : 'down'),
     /** The machines the Mac says are up now (a list of ids): the one fact the phone cannot learn from its own path. @param {string[]} ids */
     macSays(ids) {
@@ -352,11 +329,18 @@ export function createPhoneHosts({
       const found = byPair(frame?.pair);
       if (found) sessions.get(found[0])?.handleFrame(frame);
     },
-    /** The relay says a Host came or went: a session of a Host that left is over. @param {{ ev?: string, pair?: string, online?: boolean }} event */
+    /** The relay says a Host came or went: a session of a Host that left is over, and one found down is read again as soon as it is back. @param {{ ev?: string, pair?: string, online?: boolean }} event */
     handleEvent(event) {
-      if (event?.ev !== 'peer' || event.online !== false) return;
+      if (event?.ev !== 'peer') return;
       const found = byPair(/** @type {string} */ (event.pair));
-      if (found) sessions.get(found[0])?.close('The machine left the relay.');
+      if (!found) return;
+      if (event.online === false) sessions.get(found[0])?.close('The machine left the relay.');
+      else if (up.get(found[0]) === false) void api.refresh(found[0]);
+    },
+    /** The relay had nobody to pass a frame on to: the machine's session ends now, not after the Host's silence. A pairing waits its own time (its Host may still be on its way to the relay). @param {string} pair */
+    absent(pair) {
+      const found = byPair(pair);
+      if (found) sessions.get(found[0])?.close('The machine is not connected to the relay.');
     },
     /** Sets direct access up through the Mac (it must be online once). @param {string} machineId */
     async setUp(machineId) {
@@ -389,6 +373,7 @@ export function createPhoneHosts({
         setup.delete(machineId);
         sessions.get(machineId)?.close('Direct access was set up again.');
         up.delete(machineId);
+        heard.delete(machineId);
         downSince.delete(machineId);
         unproven.delete(machineId);
         agents.delete(machineId);
@@ -442,7 +427,7 @@ export function createPhoneHosts({
     /** Whether the Host speaks what a card needs ("Update <machine>" when not). @param {string} machineId */
     supportsCards: (machineId) => sessions.get(machineId)?.supportsCards() ?? false,
     /**
-     * One tap: the key is minted once for the card and reused by every retry; the Host's reply or refusal settles the card.
+     * One tap: a retry of the same choice reuses its key, so the Host takes it once; another choice is another request, or the Host would answer it with what it did for the first. The Host's reply or refusal settles the card.
      * @param {string} machineId @param {string} machineName @param {string} cardId @param {string} optionId
      * @param {(error: any, machine: string, optionId: string) => CardState} failure
      * @param {(kind: 'allow' | 'deny' | 'other') => CardState} answered
@@ -452,25 +437,30 @@ export function createPhoneHosts({
       const shown = cards.list().find((c) => c.id === cardId);
       const h = hosts[machineId];
       if (!shown || !h) return;
-      let key = keys.get(cardId);
-      if (!key) keys.set(cardId, (key = mintKey(prim)));
+      const choice = JSON.stringify([optionId, form ?? null]);
+      let tap = taps.get(cardId);
+      if (tap?.choice !== choice) taps.set(cardId, (tap = { choice, key: mintKey(prim) }));
       cards.sending(cardId, optionId);
       try {
-        const s = await opened(machineId);
+        const s = await opened(machineId).catch((error) => {
+          // nothing was asked of the Host: the card waits on, unless the machine removed this phone
+          if (error?.details?.linkRemoved === true) throw error;
+          throw Object.assign(new Error(error?.message), { code: 'unreachable' });
+        });
         await s.answer({
           chatId: shown.card.chatId,
           epoch: shown.card.epoch,
           requestId: shown.card.requestId,
           ...(form ? { form } : { optionId }),
-          key,
+          key: tap.key,
         });
         const kind = shown.card.options.find((o) => o.optionId === optionId)?.kind ?? 'other';
         cards.settle(cardId, answered(kind));
-        keys.delete(cardId);
+        taps.delete(cardId);
       } catch (error) {
         const state = failure(error, machineName, optionId);
         // a closed card is settled for good; one that could not be reached keeps its key for the retry
-        if (state.kind === 'closed') keys.delete(cardId);
+        if (state.kind === 'closed') taps.delete(cardId);
         cards.settle(cardId, state);
       }
     },
@@ -484,17 +474,21 @@ export function createPhoneHosts({
       const mine = { ms };
       watchers.add(mine);
       retime();
+      report();
       return () => {
         watchers.delete(mine);
         retime();
+        report();
       };
     },
-    /** The app went to the background (or the lane was lost, `why`): every session ends and the lane closes; nothing is queued. */
-    background(why = 'The app went to the background.') {
-      for (const s of [...sessions.values()]) s.close(why);
-      lane?.close();
-      lane = null;
-    },
+    /** What decides whether a session is in use changed (a chat began or stopped being followed through one). */
+    holdsChanged: () => report(),
+    /** The lane's socket was lost (`why`): every session on it ends, and the lane goes on dialling by itself, so the next use finds it up. @param {string} why */
+    laneLost: (why) => live.end(why),
+    /** The lane was let go of because nothing used it: the sessions left on it end without telling the chats (none follows through them). */
+    laneIdle: () => live.end(REPLACED),
+    /** Every session ends and the lane is let go of (sign-out, `why`); nothing is queued. */
+    background: (why = 'The app went to the background.') => live.letGo(why),
   };
   return api;
 }

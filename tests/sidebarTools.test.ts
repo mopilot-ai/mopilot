@@ -45,7 +45,7 @@ function setup(over: { prefs?: any; allow?: boolean; saves?: boolean; ids?: stri
     const res = await r.invoke(chat, seg, tool, args);
     return res.ok ? JSON.parse(res.content[0].text) : { error: res.error };
   };
-  return { r, call, prefs, patches, asked };
+  return { r, call, prefs, patches, asked, metas };
 }
 
 test('the tools: names and policies', () => {
@@ -53,6 +53,9 @@ test('the tools: names and policies', () => {
   assert.deepEqual(
     t.r.list().map((x: any) => [x.name, x.policy]),
     [
+      ['rename_chat', 'act'],
+      ['archive_chat', 'act'],
+      ['snooze_chat', 'act'],
       ['set_pinned', 'act'],
       ['set_unread', 'act'],
       ['list_sections', 'observe'],
@@ -82,7 +85,7 @@ test('a pin or unread dot: this chat ("self" or empty), another chat, never MoMo
     ['other', { unread: false }],
   ]);
   // another chat's row asks the user first; this chat's own does not
-  assert.deepEqual(t.asked, ['me: set the unread dot of another chat', 'me: clear the unread dot of another chat']);
+  assert.deepEqual(t.asked, ['me: mark "Untitled chat" unread', 'me: mark "Untitled chat" read']);
   assert.equal((await t.call('set_pinned', { session_id: 'momo', pinned: true })).error.code, 'not_found');
   assert.equal((await t.call('set_pinned', { session_id: 'nope', pinned: true })).error.code, 'not_found');
   assert.equal((await t.call('set_pinned', { session_id: 'self', pinned: true }, 'me', 'stranger')).error.code, 'no_owner');
@@ -91,7 +94,7 @@ test('a pin or unread dot: this chat ("self" or empty), another chat, never MoMo
   assert.equal((await no.call('set_pinned', { session_id: 'other', pinned: true })).error.code, 'denied');
   assert.equal((await no.call('set_pinned', { session_id: 'self', pinned: true })).changed, true);
   assert.deepEqual(no.patches, [['me', { pinned: true }]]);
-  assert.deepEqual(no.asked, ['me: set the pin of another chat']);
+  assert.deepEqual(no.asked, ['me: pin "Untitled chat"']);
 });
 
 test('sections: create, list, file a project, take it out; a repeated name reuses the section', async () => {
@@ -105,8 +108,8 @@ test('sections: create, list, file a project, take it out; a repeated name reuse
   assert.equal((await t.call('move_project', { project: '/work/beta', section_id: 's2' })).project, 'Beta');
   assert.deepEqual(await t.call('list_sections', {}), {
     sections: [
-      { id: 's1', name: 'Work stuff', projects: ['Alpha'] },
-      { id: 's2', name: 'Home', projects: ['Beta'] },
+      { id: 's1', name: 'Work stuff', projects: ['Alpha'], chats: [] },
+      { id: 's2', name: 'Home', projects: ['Beta'], chats: [] },
     ],
     unsectioned: ['Beta'],
   });
@@ -195,4 +198,20 @@ test('the default id is short and unused', async () => {
   });
   const made = JSON.parse((await r.invoke('me', 'seg', 'create_section', { name: 'A' })).content[0].text);
   assert.match(made.id, /^[a-z0-9]+$/);
+});
+
+test('list_sections names the chats filed in each section, never archived ones or MoMo’s', async () => {
+  const t = setup({ prefs: { sidebarSections: [{ id: 'a', name: 'Release' }] } });
+  t.metas.set('me', { meta: { section: 'a' } });
+  t.metas.set('other', { meta: { section: 'a', archived: 5 } });
+  t.metas.set('momo', { meta: { section: 'a', momo: 'main' } });
+  t.metas.set('gone', { meta: { section: 'removed' } });
+  assert.deepEqual(await t.call('list_sections', {}), {
+    sections: [{ id: 'a', name: 'Release', projects: [], chats: ['me'] }],
+    unsectioned: ['Alpha', 'Beta', 'Beta'],
+  });
+  // deleting the section leaves every chat's record alone
+  await t.call('delete_section', { section_id: 'a' });
+  assert.deepEqual(t.patches, []);
+  assert.equal(t.metas.get('me').meta.section, 'a');
 });

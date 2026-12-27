@@ -348,3 +348,21 @@ test('a lone login at its limit is not re-read: there is nowhere to move', async
   assert.deepEqual(reads, [[]]);
   assert.ok(!requests().includes('account/rateLimits/read'));
 });
+
+/* ---------- nowhere to go, with a paused login in the pool ---------- */
+test('with a paused login still holding usage, the notice does not say every login is out', async (t) => {
+  const { a, notices } = setup(t, { state: { accounts: [sub('b'), sub('c')] }, homes });
+  a.refreshUsage = async () => {};
+  a.switchTo = async () => {
+    throw new Error('token refresh failed');
+  };
+  a.meta = { paused: (_h: string, id: string) => id === 'c', get: () => null } as never;
+  const said = () => notices().filter((n) => n.kind === 'exhausted');
+  await a.onTurnLimit('t1');
+  assert.deepEqual(said(), [{ kind: 'exhausted', paused: true }]);
+  // a paused login that is out of usage too is no usage left
+  t.mock.timers.tick(30 * 60_000);
+  a.markLimited(a.get('c'), 9e9);
+  await a.onTurnLimit('t1');
+  assert.deepEqual(said().at(-1), { kind: 'exhausted' });
+});

@@ -7,6 +7,7 @@ import { ownTable } from './ownTable.mjs';
 const line = (doing, done, failed) => ({ doing, done, failed });
 
 export const OWN_LINES = ownTable({
+  request_secret: line('Asking for a secret', 'Asked for a secret', 'Couldn’t ask for a secret'),
   configure_main_repair: line('Setting main repair', 'Set main repair', 'Couldn’t set main repair'),
   request_main_repair: line('Checking main repairs', 'Checked main repairs', 'Couldn’t check main repairs'),
   get_main_repair: line('Reading main repair status', 'Read main repair status', 'Couldn’t read main repair status'),
@@ -33,6 +34,32 @@ export const OWN_LINES = ownTable({
   reply_to_message: line('Replying', 'Replied', 'Couldn’t reply'),
   get_message_status: line('Checking a message', 'Checked a message', 'Couldn’t check a message'),
   wait_for_message: line('Waiting for a reply', 'Waited for a reply', 'Couldn’t wait for a reply'),
+  // Bots (electron/molly/tools.cjs): each tool in the words of what the bot is doing, never its code name
+  bot_item_list: line('Reading items', 'Read items', 'Couldn’t read items'),
+  bot_item_show: line('Reading an item', 'Read an item', 'Couldn’t read the item'),
+  bot_item_add: line('Adding an item', 'Added an item', 'Couldn’t add the item'),
+  bot_item_update: line('Updating an item', 'Updated an item', 'Couldn’t update the item'),
+  bot_item_comment: line('Commenting on an item', 'Commented on an item', 'Couldn’t comment on the item'),
+  bot_item_link: line('Linking to an item', 'Linked to an item', 'Couldn’t link to the item'),
+  bot_worker_start: line('Starting a worker', 'Started a worker', 'Couldn’t start a worker'),
+  bot_item_close: line('Closing an item', 'Closed an item', 'Couldn’t close the item'),
+  bot_memory_add: line('Remembering', 'Remembered', 'Couldn’t remember'),
+  bot_memory_forget: line('Forgetting', 'Forgot', 'Couldn’t forget'),
+  bot_memory_tidy: line('Tidying memory', 'Tidied memory', 'Couldn’t tidy memory'),
+  bot_soul_update: line('Updating who I am', 'Updated who I am', 'Couldn’t update who I am'),
+  bot_suggest: line('Suggesting a next step', 'Suggested a next step', 'Couldn’t suggest a next step'),
+  bot_wait_list: line('Checking waits', 'Checked waits', 'Couldn’t check waits'),
+  bot_wait_create: line('Setting a reminder', 'Set a reminder', 'Couldn’t set a reminder'),
+  bot_wait_cancel: line('Canceling a wait', 'Canceled a wait', 'Couldn’t cancel the wait'),
+  bot_list: line('Checking other bots', 'Checked other bots', 'Couldn’t check other bots'),
+  bot_watch_pr: line('Watching a pull request', 'Watching a pull request', 'Couldn’t watch the pull request'),
+  bot_schedule: line('Setting a schedule', 'Set a schedule', 'Couldn’t set a schedule'),
+  bot_on_event: line('Setting an automation', 'Set an automation', 'Couldn’t set the automation'),
+  bot_event_list: line('Checking automations', 'Checked automations', 'Couldn’t check automations'),
+  bot_event_remove: line('Stopping an automation', 'Stopped an automation', 'Couldn’t stop the automation'),
+  bot_reply: line('Replying to a request', 'Replied to a request', 'Couldn’t reply to the request'),
+  bot_send: line('Asking another bot', 'Asked another bot', 'Couldn’t ask the other bot'),
+  group_post: line('Posting to the group', 'Posted to the group', 'Couldn’t post to the group'),
   // linked sessions beyond the ones sessionToolCall.ts words (electron/capabilities/tools/sessions.cjs)
   list_sessions: line('Checking sessions', 'Checked sessions', 'Couldn’t check sessions'),
   send_message: line('Messaging a session', 'Messaged a session', 'Couldn’t message a session'),
@@ -82,6 +109,9 @@ export const OWN_LINES = ownTable({
   // the sidebar, plugin skills and design systems (chatList.cjs, pluginSkills.cjs, designTools.cjs)
   list_sidebar: line('Checking the sidebar', 'Checked the sidebar', 'Couldn’t check the sidebar'),
   // the sidebar, settings and connector tools (sidebarTools.cjs, settingsTools.cjs, connectorTools.cjs, mcpRegistry.cjs)
+  rename_chat: line('Renaming a chat', 'Renamed a chat', 'Couldn’t rename the chat'),
+  archive_chat: line('Archiving a chat', 'Changed a chat’s archive', 'Couldn’t archive the chat'),
+  snooze_chat: line('Snoozing a chat', 'Changed a chat’s snooze', 'Couldn’t snooze the chat'),
   set_pinned: line('Changing a pin', 'Changed a pin', 'Couldn’t change the pin'),
   set_unread: line('Marking a chat', 'Marked a chat', 'Couldn’t mark the chat'),
   list_sections: line('Checking sidebar sections', 'Checked sidebar sections', 'Couldn’t check sidebar sections'),

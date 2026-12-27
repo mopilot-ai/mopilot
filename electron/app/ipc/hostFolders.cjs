@@ -41,6 +41,7 @@ function registerHostFolders({ handle, folders, app, machine }) {
   });
   handle('host:gitStatus', ask('status'));
   handle('host:gitDiff', ask('diff'));
+  handle('host:gitHistory', ask('history'));
   handle('host:gitTurnDiff', ask('turnDiff'));
   handle('host:gitBranches', ask('branches'));
   handle('host:gitSwitch', ask('switchBranch'));

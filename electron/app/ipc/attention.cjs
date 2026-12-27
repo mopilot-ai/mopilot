@@ -4,6 +4,7 @@ const path = require('node:path');
 const { AttentionFeed } = require('../../session/attentionFeed.cjs');
 const { noticeHooks } = require('../noticeHooks.cjs');
 const { addHook } = require('../../session/hookChain.cjs');
+const { onHold } = require('../../session/needsYou.cjs');
 const { isMomoMeta } = require('../../../shared/momoChat.mjs');
 const { isBotMeta } = require('../../../shared/molly/chat.mjs');
 
@@ -27,14 +28,19 @@ function listedChat(live, chatId) {
  */
 function register(ipcMain, deps) {
   const { app, live, broadcastAll } = deps;
-  const { isLinkedChild } = noticeHooks(live);
+  const { isLinkedChild, isSnoozed } = noticeHooks(live);
   const feed = new AttentionFeed({
     file: path.join(app.getPath('userData'), 'attention.json'),
     // get() would make a state for a chat the store does not track
     session: (chatId) => (live.controller?.state.has?.(chatId) ? live.controller.state.get(chatId) : null),
     chat: (chatId) => listedChat(live, chatId),
     seen: (chatId) => !!live.controller?.viewing(chatId) && !live.notifier?.away(),
+    // a compaction main started on its own is no new work to the person (controller runtime `silent`)
+    quiet: (chatId) => live.controller?.rts?.get(chatId)?.silent === true,
     isLinkedChild,
+    // a snoozed chat leaves the feed, the Dock count and the next-attention list; a need or a failure wakes it (electron/session/chatSnooze.cjs)
+    snoozed: isSnoozed,
+    wake: (chatId, reason) => live.snooze?.wake(chatId, reason),
     publish: (items) => {
       // the Dock icon on macOS (the launcher's count on Linux; nothing on Windows)
       app.setBadgeCount?.(items.length);
@@ -42,6 +48,8 @@ function register(ipcMain, deps) {
     },
   });
   live.attention = feed;
+  // a sign-in handed to the person outlives its turn: the chat waits for them, it did not just finish
+  onHold(live, (chatId, step) => feed.held(chatId, step));
   // after every IPC module has made its services (ipc/chats.cjs makes the deletion service after this one)
   setImmediate(() => {
     if (live.chatDeletion) addHook(live.chatDeletion, 'onDeleted', (/** @type {{ chatId: string }} */ r) => feed.forget(r.chatId));

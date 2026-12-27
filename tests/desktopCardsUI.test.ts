@@ -678,6 +678,18 @@ test('terminal card: running a command shows the exact line and allows it once',
   assert.deepEqual(answers().at(-1), ['sage-11', { decision: 'allow', scope: 'chat' }]);
 });
 
+test('terminal card: a command the command line asked for says so', async () => {
+  fx.approvals = [
+    card(
+      { kind: 'terminalTab', harness: 'claude', cwd: '/p/web', command: 'npm test', tool: 'run_in_terminal', asked: 'command line' },
+      'sage-12',
+    ),
+  ];
+  await render(createElement(Approvals, { threadId: 't1', cwd: '/p' }));
+  const hints = [...container.querySelectorAll('p.sage-access-hint')].map((p) => p.textContent);
+  assert.deepEqual(hints, ['npm test', 'in /p/web', 'Asked by the command line.']);
+});
+
 /* -- the browser permission card (a page the user drives asks for the camera, location...) -- */
 test('browser permission card: names the site and what it wants; Allow once (Enter, 1), Always (2), Esc denies; other keys pass', async () => {
   fx.approvals = [

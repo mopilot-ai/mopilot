@@ -10,11 +10,16 @@ const { Upstreams, lockedText } = require('./upstream.cjs');
 const { OAuthTokens } = require('./oauthTokens.cjs');
 const { signIn } = require('./oauthSignIn.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { found } = require('./importer.cjs');
+const { shownLine } = require('./review.cjs');
+const { maskedLine, addressOf } = require('../../shared/mcpSecrets.mjs');
+const { userError } = require('../../shared/userError.mjs');
+const { parseKind } = require('../../shared/harnessKind.mjs');
 
 /**
  * @typedef {import('./servers.cjs').ManagedServer} ManagedServer
  * @typedef {{ key: string, name: string, transport: 'stdio' | 'http', target: string, auth: ManagedServer['auth'],
- *   credential: 'saved' | 'none' | 'locked', signingIn: boolean, status: 'off' | import('./upstream.cjs').Status, error: string | null,
+ *   enabled: boolean, off: string[], credential: 'saved' | 'none' | 'locked', signingIn: boolean, status: 'off' | import('./upstream.cjs').Status, error: string | null,
  *   tools: { name: string, offered: string, description: string, readOnly: boolean, blocked: string | null }[] }} ServerView
  * @typedef {{ state: 'ok', servers: ServerView[] } | { state: 'locked', reason: string, servers: [] }} GatewayView
  */
@@ -28,10 +33,16 @@ class Gateway extends EventEmitter {
 
   /**
    * @param {{ dir: string, safeStorage: import('./sealedFile.cjs').SafeStorage | null | undefined, now?: () => number,
-   *   connect?: ConstructorParameters<typeof Upstreams>[0]['connect'], fetch?: typeof fetch }} o
+   *   connect?: ConstructorParameters<typeof Upstreams>[0]['connect'], fetch?: typeof fetch,
+   *   sources?: import('./importer.cjs').Sources | null }} o
+   *   sources: Claude Code's and Codex's config files, which Import reads (none: nothing to import)
    */
-  constructor({ dir, safeStorage, now = Date.now, connect, fetch: doFetch = fetch }) {
+  constructor({ dir, safeStorage, now = Date.now, connect, fetch: doFetch = fetch, sources = null }) {
     super();
+    this.sources = sources;
+    /** main's: the tools this offers to chats and the user's rules for them, which a card's calls go through too */
+    this.offer = /** @type {InstanceType<typeof import('./offer.cjs').GatewayOffer> | null} */ (null);
+    this.policy = /** @type {InstanceType<typeof import('./policy.cjs').GatewayPolicy> | null} */ (null);
     this.on('changed', () => {
       this.#managed = null;
     });
@@ -88,11 +99,14 @@ class Gateway extends EventEmitter {
           key: s.key,
           name: s.name,
           transport: s.launch.type,
-          target: s.launch.type === 'stdio' ? s.launch.command : s.launch.url,
+          // what a row shows again: the command with a key's value hidden, an address without its query (never a key)
+          target: s.launch.type === 'stdio' ? maskedLine(s.launch) : addressOf(s.launch.url),
           auth: s.auth,
+          enabled: s.enabled !== false,
+          off: s.off ?? [],
           credential: kinds === null ? 'locked' : kinds[s.key] ? 'saved' : 'none',
           signingIn: this.signIns.has(s.key),
-          status: r?.status ?? 'off',
+          status: s.enabled === false ? 'off' : (r?.status ?? 'off'),
           error: r?.error ?? null,
           tools: (r?.tools ?? []).map((t) => ({
             name: t.name,
@@ -116,6 +130,12 @@ class Gateway extends EventEmitter {
     const server = this.servers.get(key);
     if (!server) {
       this.upstreams.stop(key);
+      return;
+    }
+    if (server.enabled === false) {
+      // switched off: nothing runs and nothing is offered
+      this.upstreams.stop(key);
+      this.emit('changed');
       return;
     }
     // start rejects only as stale: a newer stop or start decides
@@ -151,6 +171,73 @@ class Gateway extends EventEmitter {
     return server;
   }
 
+  /** Switches a server on (it starts) or off (it stops and offers nothing), keeping its credential. */
+  async setEnabled(/** @type {string} */ key, /** @type {boolean} */ on) {
+    this.cancelSignIn(key);
+    if (!on) this.upstreams.stop(key);
+    await this.#inTurn(key, () => this.servers.setState(key, { enabled: on }));
+    this.emit('changed');
+    await this.restart(key);
+  }
+
+  /** Offers a server to one harness family (claude, codex or acp) or withholds it: the next chat's tool list decides. */
+  async setAgent(/** @type {string} */ key, /** @type {string} */ agent, /** @type {boolean} */ offered) {
+    await this.#inTurn(key, () => this.servers.setState(key, { agent, offered }));
+    this.emit('changed');
+    this.upstreams.emit('tools', key);
+  }
+
+  /** Whether a server is offered to the chats of a harness kind: switched on, and not withheld from its family. */
+  offeredTo(/** @type {string} */ key, /** @type {unknown} */ kind) {
+    const server = this.#managedServers().find((s) => s.key === key);
+    if (!server) return true;
+    if (server.enabled === false) return false;
+    const off = server.off ?? [];
+    const family = parseKind(kind)?.family;
+    // a chat whose harness can't be read is not offered a server withheld from any agent
+    return family ? !off.includes(family) : off.length === 0;
+  }
+
+  /** What Import lists: the servers in Claude Code's and Codex's configs, without any secret's value. */
+  async importList() {
+    if (!this.sources) return [];
+    return (await found(this.sources, this.managedKeys())).map((f) => f.entry);
+  }
+
+  /**
+   * Copies the chosen servers into the gateway. Each pick carries the command line the user was shown: a config that
+   * changed since (or a server that can't run here) is refused, never copied unreviewed.
+   * @param {{ id: string, command: string }[]} picks @returns {Promise<{ added: number, failed: { id: string, error: string }[] }>}
+   */
+  async importServers(picks) {
+    const list = this.sources ? await found(this.sources, this.managedKeys()) : [];
+    const failed = [];
+    let added = 0;
+    for (const pick of picks) {
+      const f = list.find((x) => x.entry.id === pick.id);
+      const error = !f
+        ? 'It is no longer in that config'
+        : f.entry.problem
+          ? f.entry.problem
+          : f.entry.already
+            ? 'Already in the list'
+            : shownLine(/** @type {any} */ (f.spec).launch) !== pick.command
+              ? 'It changed since you looked at it'
+              : null;
+      if (error !== null) {
+        failed.push({ id: pick.id, error });
+        continue;
+      }
+      try {
+        await this.add(/** @type {any} */ (f).spec);
+        added += 1;
+      } catch (e) {
+        failed.push({ id: pick.id, error: userError(e) });
+      }
+    }
+    return { added, failed };
+  }
+
   /** Turns a server off: it stops at once (a call in flight ends as stale), then its credential and its entry go. */
   remove(/** @type {string} */ key) {
     this.cancelSignIn(key);
@@ -170,7 +257,7 @@ class Gateway extends EventEmitter {
     await this.#inTurn(key, async () => {
       // read in the turn: a removal asked for before this one has finished
       const server = this.servers.get(key);
-      if (!server) throw new Error('That server is not managed by the gateway');
+      if (!server) throw new Error('That server is no longer in the list');
       if (server.auth === 'none' || server.auth === 'oauth') throw new Error(`${server.name} doesn’t take a saved credential`);
       if (/** @type {any} */ (credential)?.type !== server.auth) throw new Error(`${server.name} takes a credential of another kind`);
       // the old connection ends before the new credential is saved: nothing started with the old one publishes after it
@@ -188,7 +275,7 @@ class Gateway extends EventEmitter {
    */
   async signIn(key, open) {
     const server = this.servers.get(key);
-    if (!server) throw new Error('That server is not managed by the gateway');
+    if (!server) throw new Error('That server is no longer in the list');
     if (server.auth !== 'oauth' || server.launch.type !== 'http') throw new Error(`${server.name} doesn’t sign in with OAuth`);
     this.cancelSignIn(key);
     const ac = new AbortController();

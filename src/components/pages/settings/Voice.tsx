@@ -1,6 +1,8 @@
 // Settings → Voice: dictation engine, microphone, voice and hotkey, and saved recordings.
 
-import { Group, Row, Select } from './Controls';
+import { Group, Row, Select, Toggle } from './Controls';
+import { Vocabulary } from './VoiceVocabulary';
+import { SILENCE_CHOICES } from '../../../../shared/dictationAfter.mjs';
 import { isMac } from '../../../lib/platform';
 import { ChevronDown, ChevronRight } from '../../ui/icons';
 import { useEffect, useRef, useState } from 'react';
@@ -108,14 +110,16 @@ export function VoiceSettings() {
             onChange={(v) => setPrefs({ dictationLanguage: v })}
           />
         </Row>
-      </Group>
-      <Group title="Codex voice">
-        <Row title="Voice" desc="Voice for this chat’s native realtime provider" applies="codex">
+        <Row title="Stop after silence" desc="Ends a dictation once you stop speaking; a held key never does">
           <Select
-            value={V3_VOICES.includes(prefs.voice) ? prefs.voice : 'cove'}
-            options={V3_VOICES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
-            onChange={(v) => setPrefs({ voice: v })}
+            label="Stop after silence"
+            value={String(prefs.dictationSilenceMs || 0)}
+            options={SILENCE_CHOICES.map((ms) => ({ value: String(ms), label: ms ? `${ms / 1000} seconds` : 'Off' }))}
+            onChange={(v) => setPrefs({ dictationSilenceMs: Number(v) })}
           />
+        </Row>
+        <Row title="Clean up dictation" desc="Sends the text, never the audio, to the chat’s AI. Not on machine chats">
+          <Toggle label="Clean up dictation" on={!!prefs.dictationCleanup} onChange={(v) => setPrefs({ dictationCleanup: v })} />
         </Row>
         <Row title="Voice input hotkey" desc="Dictate into the focused chat from anywhere on desktop">
           <HotkeyField
@@ -133,7 +137,17 @@ export function VoiceSettings() {
           />
         </Row>
       </Group>
-      <Group title="Dictation">
+      <Vocabulary />
+      <Group title="Codex voice">
+        <Row title="Voice" desc="Voice for this chat’s native realtime provider" applies="codex">
+          <Select
+            value={V3_VOICES.includes(prefs.voice) ? prefs.voice : 'cove'}
+            options={V3_VOICES.map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))}
+            onChange={(v) => setPrefs({ voice: v })}
+          />
+        </Row>
+      </Group>
+      <Group title="Recordings">
         <Recordings />
       </Group>
     </>
@@ -172,7 +186,8 @@ function Recordings() {
       {open && error && <div className="settings-pad tight center-text settings-row-desc">Couldn't read the recordings: {error}</div>}
       {open &&
         !error &&
-        (list?.length ? (
+        list &&
+        (list.length ? (
           <>
             {list.map((r) => (
               <Row
@@ -199,6 +214,7 @@ function Recordings() {
               <button
                 className="btn-pill danger"
                 onClick={async () => {
+                  if (!confirm('Delete all saved recordings? This can’t be undone.')) return;
                   const version = readVersion.current;
                   try {
                     await native.recordings.clear();

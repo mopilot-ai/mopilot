@@ -7,10 +7,14 @@ import type { BlameLine } from '../../../../lib/gitBlame';
 import { noteIgnored } from '../../../../lib/ignored';
 import { fileEditorLook } from './editorTheme';
 import { languageFor, loadLanguage } from './editorLanguage';
-import type { LspStatus } from './editorLsp';
+import type { LspStatus, askServer } from './editorLsp';
+import type { Location, LookupKind } from '../../../../lib/codeNav';
+import { placeAt, targetLine } from '../../../../lib/codeNav';
+import { isMac } from '../../../../lib/platform';
+import { navKeys } from '../../../../lib/fileNav';
 import { serverForLanguage } from '../../../../../shared/languageServers.mjs';
 import { blameGutter } from './editorBlame';
-import { editorMarks, findInEditor, setMarkedLines } from './editorMarks';
+import { editorMarks, findInEditor, setMarkedLines, setQuotedLines, type QuotedText } from './editorMarks';
 
 export type CodeEditorOptions = {
   /** the text shown, with \n endings */
@@ -23,6 +27,8 @@ export type CodeEditorOptions = {
   /** each edit the user makes, as the whole text */
   onChange: (text: string) => void;
   onSave: () => void;
+  /** F12 or ⌘-click (definition) and ⇧F12 (references), at `offset` */
+  onLookup?: (kind: LookupKind, offset: number) => void;
   /** the languages to choose from (CodeMirror's own by default) */
   languages?: readonly LanguageDescription[];
 };
@@ -37,8 +43,20 @@ export type CodeEditor = {
   /** marks lines `first`–`last` (0: none) and scrolls to them when `scroll`: `start` for a range, else centered */
   markLines: (first: number, last: number, scroll: boolean) => void;
   find: (needle: string, index: number, reveal: boolean) => number;
+  /** marks the lines the chat's draft quotes */
+  markQuoted: (quotes: QuotedText[]) => void;
+  /** leaves the caret at the end of the selection, so a quoted range shows as its mark alone */
+  clearSelection: () => void;
+  /** the text selected, its 1-based lines and where it shows; null for none, or one scrolled out of sight */
+  selectedLines: () => { text: string; startLine: number; endLine: number; rect: DOMRect } | null;
   /** puts the caret at the start of 1-based `line`, with focus */
   goTo: (line: number) => void;
+  /** where the caret is: its offset, 1-based line and 0-based column */
+  caret: () => { offset: number; line: number; column: number };
+  /** puts the caret at `column` of `line`, or of the nearest line that still holds `word`, centered and with focus */
+  goToPlace: (line: number, column: number, word?: string) => number;
+  /** the language server's definition of or references to what is at `offset`; null when it has no answer */
+  ask: (kind: LookupKind, offset: number) => Promise<Location[] | null>;
   /** resolves once the file's language is loaded (or there is none) */
   language: Promise<void>;
   /**
@@ -49,8 +67,8 @@ export type CodeEditor = {
   destroy: () => void;
 };
 
-/** Where an editor's language server works: its folder, the file's path, and how another file of it is shown. */
-export type ServerTarget = { root: string; path: string; open: (path: string) => void };
+/** Where an editor's language server works: its folder and the file's path. */
+export type ServerTarget = { root: string; path: string };
 /** What the editor says about its language server: `none` when its language has none MoPilot knows. */
 export type ServerStatus = LspStatus | { kind: 'none'; language: string };
 
@@ -86,6 +104,11 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
   const blame = new Compartment();
   const indent = new Compartment();
   const server = new Compartment();
+  let lsp: typeof askServer | null = null;
+  const lookupKey = (kind: LookupKind) => (view: EditorView) => {
+    options.onLookup?.(kind, view.state.selection.main.head);
+    return true;
+  };
   const wrapWith = (wrap: boolean): Extension => (wrap ? EditorView.lineWrapping : []);
   const view = new EditorView({
     parent,
@@ -122,7 +145,24 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
             },
           }),
         ),
-        keymap.of([{ key: 'Tab', run: insertIndent }, ...defaultKeymap, ...historyKeymap]),
+        EditorView.domEventHandlers({
+          mousedown: (e, view) => {
+            if (!options.onLookup || e.button !== 0 || !e[navKeys(isMac).click]) return false;
+            const offset = view.posAtCoords({ x: e.clientX, y: e.clientY });
+            if (offset == null) return false;
+            e.preventDefault();
+            view.dispatch({ selection: EditorSelection.cursor(offset) });
+            options.onLookup('definition', offset);
+            return true;
+          },
+        }),
+        keymap.of([
+          { key: 'F12', run: lookupKey('definition') },
+          { key: 'Shift-F12', run: lookupKey('references') },
+          { key: 'Tab', run: insertIndent },
+          ...defaultKeymap,
+          ...historyKeymap,
+        ]),
         EditorView.updateListener.of((u) => {
           if (u.docChanged && !u.transactions.some((tr) => tr.annotation(external))) options.onChange(u.state.doc.toString());
         }),
@@ -154,10 +194,43 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
       if (scroll && !line) view.scrollDOM.scrollTop = 0;
     },
     find: (needle, index, reveal) => findInEditor(view, needle, index, reveal),
+    markQuoted: (quotes) => view.dispatch({ effects: setQuotedLines.of(quotes) }),
+    clearSelection: () => view.dispatch({ selection: EditorSelection.cursor(view.state.selection.main.head) }),
+    selectedLines() {
+      const { from, to } = view.state.selection.main;
+      const text = view.state.sliceDoc(from, to);
+      if (!text.trim()) return null;
+      const a = view.coordsAtPos(from);
+      const b = view.coordsAtPos(to);
+      const top = a ?? b;
+      const bottom = b ?? a;
+      if (!top || !bottom) return null;
+      const startLine = view.state.doc.lineAt(from).number;
+      // a selection that ends at the start of a line leaves that line out
+      const end = view.state.doc.lineAt(to);
+      const endLine = to === end.from && end.number > startLine ? end.number - 1 : end.number;
+      // around the whole selection, so the bar stands clear of the selected lines
+      const left = Math.min(top.left, bottom.left);
+      const width = Math.max(top.right, bottom.right) - left;
+      return { text, startLine, endLine, rect: new DOMRect(left, top.top, width, bottom.bottom - top.top) };
+    },
     goTo(line) {
       view.focus();
       view.dispatch({ selection: EditorSelection.cursor(view.state.doc.line(line).from) });
     },
+    caret() {
+      const offset = view.state.selection.main.head;
+      return { offset, ...placeAt(view.state.doc.toString(), offset) };
+    },
+    goToPlace(line, column, word) {
+      const { doc } = view.state;
+      const at = doc.line(targetLine(doc.toString().split('\n'), line, word));
+      const offset = Math.min(at.from + column, at.to);
+      view.focus();
+      view.dispatch({ selection: EditorSelection.cursor(offset), effects: EditorView.scrollIntoView(offset, { y: 'center' }) });
+      return at.number;
+    },
+    ask: async (kind, offset) => (lsp ? lsp(view, kind, offset) : null),
     language: loadLanguage(options.name, options.lang, options.languages).then(
       (ext) => {
         if (alive && ext) view.dispatch({ effects: language.reconfigure(ext) });
@@ -174,8 +247,9 @@ export function createCodeEditor(parent: HTMLElement, options: CodeEditorOptions
       }
       let detach: (() => void) | null = null;
       let connected = true;
-      void import('./editorLsp').then(({ attachLanguageServer }) => {
+      void import('./editorLsp').then(({ attachLanguageServer, askServer }) => {
         if (!connected || !alive) return;
+        lsp = askServer;
         detach = attachLanguageServer(
           {
             ...target,

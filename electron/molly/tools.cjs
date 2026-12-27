@@ -9,7 +9,13 @@ const { closeAllButAsk } = require('./requestChats.cjs');
 
 const str = (description) => ({ type: 'string', description });
 /** Where a tool is offered: the bot's own chats, a look-around run (reading, plus its suggestions), a tidy-up run (its one tool). Changing anything of the bot is its own decision, never one a request from outside ('ask') can make for it: a tool that changes something is offered there only by naming CHAT. */
-const OWN = ['home', 'side', 'worker', 'group', null];
+const OWN = ['home', 'side', 'group', null];
+/** A worker is the bot's hands in someone's project: it reads the items and writes on its own one, and changes nothing else of the bot. */
+const WORKER = 'worker';
+/** The chats of a bot that may start a worker. */
+const STARTERS = ['home', 'side', 'group'];
+/** The tools that start work are the bot's one way to do so (bot_worker_start): its own chats are not offered the session tools that start a chat of another folder. */
+const STARTS = new Set(['start_session', 'hand_off_to_session']);
 /** Every chat, the one answering someone outside included. */
 const CHAT = [...OWN, 'ask'];
 const READS = [...CHAT, 'look'];
@@ -19,11 +25,18 @@ const num = (description) => ({ type: 'integer', description });
 
 /**
  * @param {any} registry
- * @param {{ service: any, owner: (ctx: any) => string | null, asks?: any, groups?: any }} o the service, the chat a call came from, the requests intake, and the groups
+ * @param {{ service: any, owner: (ctx: any) => string | null, asks?: any, groups?: any, workers?: any }} o the service, the chat a call came from, the requests intake, the groups, and the workers
  * @returns {() => void} removes the tools
  */
-function registerMollyTools(registry, { service, owner, asks = null, groups = null }) {
+function registerMollyTools(registry, { service, owner, asks = null, groups = null, workers = null }) {
   const roleOf = (chatId) => (typeof service.roleOfChat === 'function' ? service.roleOfChat(chatId) : null);
+  /** The one item a worker may write on: the one it was started for. */
+  const ownItem = (chatId, number) => {
+    if (roleOf(chatId) === WORKER && service.itemOfChat(chatId) !== number)
+      throw Object.assign(new Error('A worker writes only on the item it was started for.'), { code: 'not_yours' });
+  };
+  /** Whether a chat may see an item: any chat of the bot, except a request's chat, which sees only its own thread's. */
+  const inScope = (chatId, item) => roleOf(chatId) !== 'ask' || service.itemInThread(chatId, item);
   /** The chat's bot, refused for any other chat, a chat whose role does not offer the tool, or a turned-off flag. */
   const scoped = (handler, roles) => (args, ctx) => {
     if (!service.enabled) throw new ToolError('Bots are off.', 'off');
@@ -58,6 +71,9 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
 
   const disposers = [
     ...closeAllButAsk(registry, (chatId) => roleOf(chatId) === 'ask'),
+    ...(typeof registry.closeTo === 'function'
+      ? [registry.closeTo((name, chatId) => STARTS.has(name) && service.enabled && !!service.botOfChat(chatId))]
+      : []),
     add(
       'bot_item_list',
       "List this bot's items: one deliverable or decision each, with its status, what it is waiting on and its question for the owner. Open items by default; include_closed adds finished ones.",
@@ -67,9 +83,10 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
       },
       [],
       'observe',
-      (args, botId) =>
+      (args, botId, chatId) =>
         service
           .items(botId, { includeClosed: args.include_closed === true, status: typeof args.status === 'string' ? args.status : null })
+          .filter((item) => inScope(chatId, item))
           .map((item) => ({
             number: item.number,
             title: item.title,
@@ -79,6 +96,7 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
             updated_at: item.updatedAt,
             version: item.version,
           })),
+      [...READS, WORKER],
     ),
     add(
       'bot_item_show',
@@ -86,23 +104,33 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
       { number: num('The item number') },
       ['number'],
       'observe',
-      (args, botId) => {
-        const item = service.item(botId, args.number);
+      (args, botId, chatId) => {
+        const found = service.item(botId, args.number);
+        // an item a request's chat may not see is answered as missing, so it learns nothing of it
+        const item = found && inScope(chatId, found) ? found : null;
         if (!item) throw Object.assign(new Error(`No item #${args.number}.`), { code: 'not_found' });
         return { ...item, events: service.itemEvents(botId, args.number).map(shownEvent) };
       },
+      [...READS, WORKER],
     ),
     add(
       'bot_item_add',
-      'Open one item for a deliverable or decision the owner cares about. Write the title to be skimmed, and say what "done" means.',
+      'Open one item for a deliverable or decision the owner cares about. Write the title to be skimmed, and say what "done" means. It starts as planned; linking a worker to it moves it to working.',
       {
         title: str('What the work is, in plain words'),
         done_means: str('How the owner can tell it is done'),
         description: str('Optional detail: the area, the pull request, the constraint'),
+        status: str('planned (the default), or working when you start on it yourself now'),
       },
       ['title'],
       'act',
-      (args, botId) => service.addItem(botId, { title: args.title, doneMeans: args.done_means, description: args.description }),
+      (args, botId) =>
+        service.addItem(botId, {
+          title: args.title,
+          doneMeans: args.done_means,
+          description: args.description,
+          status: args.status || 'planned',
+        }),
     ),
     add(
       'bot_item_update',
@@ -147,13 +175,17 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
       ['number', 'text'],
       'act',
       // a comment written while answering someone outside is kept as such: the bot's own chats read it as their words
-      (args, botId, chatId) =>
-        service.updateItem(botId, args.number, { comment: args.text }, { actor: roleOf(chatId) === 'ask' ? 'outside' : 'bot' }),
-      CHAT,
+      (args, botId, chatId) => {
+        ownItem(chatId, args.number);
+        const found = service.item(botId, args.number);
+        if (found && !inScope(chatId, found)) throw Object.assign(new Error(`No item #${args.number}.`), { code: 'not_found' });
+        return service.updateItem(botId, args.number, { comment: args.text }, { actor: roleOf(chatId) === 'ask' ? 'outside' : 'bot' });
+      },
+      [...CHAT, WORKER],
     ),
     add(
       'bot_item_link',
-      'Link something to one item: the session of a worker you started, its pull request, a URL or a file.',
+      "Link something to one item: the chat of a worker you started with bot_worker_start (never your own agent's subagent or background task, which your owner cannot open), its pull request, a URL, a file, or one of your open waits as an automation.",
       {
         number: num('The item number'),
         kind: str('session, pr, url, file or automation'),
@@ -161,7 +193,46 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
       },
       ['number', 'kind', 'ref'],
       'act',
-      (args, botId) => service.linkItem(botId, args.number, args.kind, args.ref),
+      (args, botId, chatId) => {
+        ownItem(chatId, args.number);
+        // a worker links its pull request or a file to its own item; another worker or chat is the bot's to link
+        if (roleOf(chatId) === WORKER && !['pr', 'url', 'file'].includes(args.kind))
+          throw Object.assign(new Error('A worker links a pull request, a URL or a file.'), { code: 'not_yours' });
+        // a link to nothing is refused with what to do instead (an agent's own subagent is not a chat here)
+        service.checkLink(botId, args.kind, args.ref);
+        const saved = service.linkItem(botId, args.number, args.kind, args.ref);
+        // a link to the bot's own worker chat tells that chat its item
+        if (args.kind === 'session') service.markWorkerItem(botId, args.number, String(args.ref).trim());
+        return saved;
+      },
+      [...OWN, WORKER],
+    ),
+    add(
+      'bot_worker_start',
+      "Start a worker on one open item: a chat of its own that does the code work in the project your owner means, in a worktree of its own when that folder is a git repository, linked to the item from the start. Pass project (a project's name, or its folder) for work in a project; leave it out for work that belongs to no project (it works in your home folder). A project is one of your owner's, or a folder they named to you in their own words; for any other, ask your owner which one. Write task as the brief: what to do, where, and what done looks like. The worker reports in its last message, which arrives here. In a turn your owner did not begin, it leaves a card asking them to start it. Pass only proposal_id to start a card you were told of, when your owner asks.",
+      {
+        item: num('The number of an open item of yours'),
+        proposal_id: str('A card you were told of (a restart after a usage limit): pass it alone'),
+        title: str('Under 60 characters; names the worker in the sidebar (default: the item title)'),
+        task: str('The brief: the task, the files or area, and what done looks like'),
+        project: str("One of your owner's projects, by name or folder; left out, the worker works in your home folder"),
+        background: str('Optional: decisions and constraints from this chat the worker needs; the app adds who you are and the item'),
+        harness: str('Optional: codex, claude or acp:<id>, only when your owner named one'),
+        model: str('Optional model at or below this chat’s own cost'),
+        effort: str('Optional effort at or below this chat’s own'),
+        permission_mode: str('Optional permissions at or below this chat’s own; never higher'),
+        use_worktree: {
+          type: 'boolean',
+          description: 'Default true in a git repository: its own worktree and branch. false: work in the folder itself',
+        },
+      },
+      [],
+      'act',
+      (args, botId, chatId) => {
+        if (!workers) throw Object.assign(new Error('Workers are not available here.'), { code: 'unavailable' });
+        return workers.start(args, botId, chatId);
+      },
+      STARTERS,
     ),
     add(
       'bot_item_close',
@@ -174,6 +245,18 @@ function registerMollyTools(registry, { service, owner, asks = null, groups = nu
       ['number'],
       'act',
       (args, botId) => service.closeItem(botId, args.number, { note: args.note, status: args.canceled === true ? 'canceled' : 'done' }),
+    ),
+    add(
+      'bot_memory_add',
+      'Remember one fact. The app writes the dated line in MEMORY.md and records it in History for your owner; there is no approval card to wait for. Use it instead of editing MEMORY.md yourself.',
+      { fact: str('The fact, in one plain line') },
+      ['fact'],
+      'act',
+      (args, botId) => {
+        const { added, fact } = service.rememberMemory(botId, args.fact);
+        return { remembered: fact, ...(added ? {} : { note: 'Already remembered.' }) };
+      },
+      OWN,
     ),
     add(
       'bot_memory_forget',

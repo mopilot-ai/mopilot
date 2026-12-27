@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { refusedSend } from './support/refusedSend.ts';
 
 const require = createRequire(import.meta.url);
 const { createBotChats } = require('../electron/molly/chats.cjs');
@@ -47,7 +48,7 @@ function world() {
     controller: { state: { get: (id: string) => records.get(id)?.state ?? { turn: 'idle', queue: [] } } },
     root,
     send: async (chatId: string, item: any) => {
-      if (records.get(chatId)?.sendFails) throw new Error('send failed');
+      if (records.get(chatId)?.sendFails) return refusedSend(item, 'send failed');
       sent.push({ chatId, item });
       return { action: 'started' };
     },
@@ -81,7 +82,7 @@ test('each harness family starts a bot chat in the bot folder, and a side chat i
   const acp = await w.botChats.open(bot({ harness: 'acp:kimi' }), 'worker', 4);
   assert.equal(w.records.get(acp.chatId)!.meta.botItem, 4);
   assert.equal(w.started.find((s) => s.kind === 'acp:kimi').options.permission, 'default');
-  assert.throws(() => w.botChats.create(bot({ harness: 'terminal:zsh' }), 'home'), /cannot run in a terminal/);
+  await assert.rejects(w.botChats.create(bot({ harness: 'terminal:zsh' }), 'home'), /cannot run in a terminal/);
   assert.equal(w.botChats.list('b1').length, 3);
   assert.equal(w.botChats.current('b1', 'home'), codex.chatId);
   w.chats.patchMeta('empty', { bot: 'b1', botRole: 'home' });

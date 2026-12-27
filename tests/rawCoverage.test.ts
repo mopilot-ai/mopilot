@@ -70,12 +70,41 @@ test('coverage packed on one runner is unpacked under another checkout path, wit
   assert.deepEqual(JSON.parse(text).result, [{ url: '@REPO_URL@/src/a.tsx', functions: [] }]);
   writeFileSync(path.join(packed, 'notes.txt'), 'not coverage');
   const temp = path.join(dir, 'coverage/unit/tmp');
-  assert.equal(unpackRaw(packed, temp, LINUX), 2);
+  assert.deepEqual(unpackRaw(packed, temp, LINUX, ['src/a.tsx']), { files: 2, kept: 2 });
   assert.deepEqual(readdirSync(temp).sort(), names.map((name) => `coverage-${name}`).sort());
   assert.deepEqual(JSON.parse(readFileSync(path.join(temp, `coverage-${names[0]}`), 'utf8')), entry(LINUX));
 });
 
-test('the merge refuses two compilations of one file, which c8 cannot merge into real functions', () => {
+test("the merge gets the changed files' scripts alone, and nothing of a process that ran none of them", () => {
+  const dir = tempDir('raw-coverage-changed-');
+  const packed = path.join(dir, 'packed');
+  mkdirSync(packed);
+  const script = (file: string) => ({ url: `@REPO_URL@/${file}`, functions: [] });
+  const map = { lineLengths: [1], data: { version: 3, sources: [], mappings: '' } };
+  const changed = ['src/a.tsx', 'web/app/[id]/a page.tsx', 'src/fresh.ts', 'docs/a.md'];
+  // a module imported under a query is that module, and a path is the same however its URL escapes it
+  const own = ['src/a.tsx', 'web/app/[id]/a%20page.tsx', 'web/app/%5Bid%5D/a%20page.tsx', 'src/fresh.ts?case=1'].map(script);
+  writeFileSync(
+    path.join(packed, 'a.json'),
+    JSON.stringify({
+      timestamp: 7,
+      result: [own[0], script('src/a.tsx.other.ts'), own[1], own[2], script('src/b.ts'), own[3]],
+      'source-map-cache': { '@REPO_URL@/src/a.tsx': map, '@REPO_URL@/src/b.ts': map },
+    }),
+  );
+  writeFileSync(path.join(packed, 'b.json'), JSON.stringify({ result: [script('src/b.ts')] }));
+  const temp = path.join(dir, 'temp');
+  assert.deepEqual(unpackRaw(packed, temp, LINUX, changed), { files: 2, kept: 1 });
+  assert.deepEqual(readdirSync(temp), ['coverage-a.json']);
+  const here = (text: string) => text.replaceAll('@REPO_URL@', pathToFileURL(LINUX).href);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(temp, 'coverage-a.json'), 'utf8')), {
+    timestamp: 7,
+    result: JSON.parse(here(JSON.stringify(own))),
+    'source-map-cache': { [url(LINUX, 'src/a.tsx')]: map },
+  });
+});
+
+test('the merge refuses two compilations of one changed file, which c8 cannot merge into real functions', () => {
   const dir = tempDir('raw-coverage-compiled-');
   const packed = path.join(dir, 'packed');
   mkdirSync(packed);
@@ -88,11 +117,14 @@ test('the merge refuses two compilations of one file, which c8 cannot merge into
   writeFileSync(path.join(packed, 'b.json'), entry([10, 20]));
   // the same compilation in two processes merges, and a file without source maps has nothing to compare
   writeFileSync(path.join(packed, 'c.json'), JSON.stringify({ result: [{ url: '@REPO_URL@/src/b.ts', functions: [] }] }));
-  assert.equal(unpackRaw(packed, path.join(dir, 'ok'), LINUX), 3);
+  const changed = ['src/a.tsx', 'src/b.ts'];
+  assert.deepEqual(unpackRaw(packed, path.join(dir, 'ok'), LINUX, changed), { files: 3, kept: 3 });
   // rolldown in one shard, esbuild in another; or code whose lines happen to keep their lengths but not their columns
   const refused = /^Error: src\/a\.tsx was compiled differently in two test processes; their coverage cannot be merged\.$/;
   writeFileSync(path.join(packed, 'd.json'), entry([10, 21]));
-  assert.throws(() => unpackRaw(packed, path.join(dir, 'bad'), LINUX), refused);
+  assert.throws(() => unpackRaw(packed, path.join(dir, 'bad'), LINUX, changed), refused);
   writeFileSync(path.join(packed, 'd.json'), entry([10, 20], 'AACA'));
-  assert.throws(() => unpackRaw(packed, path.join(dir, 'bad'), LINUX), refused);
+  assert.throws(() => unpackRaw(packed, path.join(dir, 'bad'), LINUX, changed), refused);
+  // of a file the change leaves alone nothing is merged, so its compilations need not agree
+  assert.deepEqual(unpackRaw(packed, path.join(dir, 'other'), LINUX, ['src/b.ts']), { files: 4, kept: 1 });
 });

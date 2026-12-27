@@ -9,7 +9,13 @@ import { autoMock } from './support/thread-kit.ts';
 autoMock('src/components/thread/TaskProposalCard.tsx', 'sessionCards', {
   TaskProposalCard: (p: any) => h('div', { 'data-stub': 'TaskProposalCard', 'data-chat': p.threadId, 'data-session': p.call.chatId }),
   TurnSuggestions: (p: any) =>
-    h('div', { 'data-stub': 'TurnSuggestions', 'data-chat': p.threadId, 'data-tasks': p.calls.map((c: any) => c.taskId).join(',') }),
+    h('div', {
+      'data-stub': 'TurnSuggestions',
+      'data-chat': p.threadId,
+      'data-tasks': p.calls.map((c: any) => c.taskId).join(','),
+      'data-writing': String(p.writing),
+      'data-reply': p.reply?.id,
+    }),
 });
 const { render, flush, chat, turn, user, reply, view, text } = await import('./support/thread-view/fixture.ts');
 const { isBlockItem } = await import('../src/components/thread/items/stepModel.ts');
@@ -74,9 +80,23 @@ test("a turn's proposals are one suggestion card after its reply, and their line
   assert.equal(cards.length, 1);
   assert.equal(cards[0].dataset.tasks, 'task_a,task_b');
   assert.equal(cards[0].dataset.chat, 'thr');
+  assert.equal(cards[0].dataset.writing, 'false', 'the reply is written out');
   // the proposals render once, in the suggestion card, not also as a card of their own
   assert.equal(v.$('[data-stub="TaskProposalCard"]'), null);
   await v.unmount();
+});
+
+test('while the turn runs its suggestion card is told that the reply is not written out, and which reply it follows', async () => {
+  chat([{ ...turn('t1', [user('u1', 'Docs too'), suggested, reply('r1', 'I am still')]), status: 'inProgress' }]);
+  const v = await render(view());
+  await flush();
+  assert.equal(v.$('[data-stub="TurnSuggestions"]')!.dataset.writing, 'true');
+  await v.unmount();
+  chat([turn('t1', [user('u1', 'Docs too'), suggested, reply('r1', 'Pick one.')])]);
+  const done = await render(view());
+  await flush();
+  assert.equal(done.$('[data-stub="TurnSuggestions"]')!.dataset.reply, 'r1');
+  await done.unmount();
 });
 
 test('every item BlockItem draws as a dedicated card is a block, so the thread reaches it', () => {
@@ -246,4 +266,30 @@ test('sessions started back to back are one stack in the turn, in view while its
   assert.ok(v.$('.session-stack'));
   assert.equal(v.$('.turn-status-slot .claude-activity .working-mark')?.getAttribute('data-activity'), 'think');
   await v.unmount();
+});
+
+test("a bot's bot_worker_start is a session call: its started worker is a card, its proposal a suggestion", async () => {
+  const { sessionCallLine, turnProposals } = await import('../src/lib/sessionToolCall.ts');
+  const worker = call(
+    'w1',
+    'bot_worker_start',
+    { item: 1, title: 'Cart fix', task: 't' },
+    { status: 'started', chat_id: 'w-1', title: 'Cart fix', name: 'cart-fix', worktree: true },
+  );
+  const proposal = call(
+    'w2',
+    'bot_worker_start',
+    { item: 1, title: 'Footer', task: 't' },
+    { status: 'proposed', task_id: 'task_w', title: 'Footer', folder: '/shop' },
+  );
+  assert.deepEqual(
+    [sessionToolCall(worker)?.kind, isBlockItem(worker as any), sessionCallLine(worker)?.text],
+    ['started', true, 'Started session'],
+  );
+  assert.deepEqual(
+    turnProposals([proposal]).map((p) => [p.taskId, p.title]),
+    [['task_w', 'Footer']],
+  );
+  // another server's tool of the name is not ours
+  assert.equal(sessionToolCall({ ...worker, server: 'other' }), null);
 });

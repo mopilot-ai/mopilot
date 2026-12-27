@@ -1,5 +1,6 @@
 // The app's side of scheduled tasks a machine fires itself (#2709 phase 2): each machine that keeps schedules is sent the tasks that run there on an agent signed in on it, the Mac stops firing those, and the runs the machine fired while the Mac was away are adopted (their chats listed and followed, their times in the task's history).
 const { machineOf, machineHarnessOf } = require('../../shared/scheduleTask.mjs');
+const { gateOf, gateWantsOutput, gateUntrusted } = require('../../shared/scheduleGate.mjs');
 const { readJsonRecord, writeAtomic } = require('../platform/fsutil.cjs');
 
 /**
@@ -42,10 +43,12 @@ function createHostSchedules({
     return next;
   };
 
-  /** Whether the machine runs this task itself: an agent signed in there (not one this Mac lends a key), for a machine task with a folder. @param {any} task */
+  /** Whether the machine runs this task itself: an agent signed in there (not one this Mac lends a key), for a machine task with a folder, and, for one with an "Only run if" command, a Host that says it runs the check. @param {any} task */
   function eligible(task) {
     const hostId = machineOf(task);
     if (!hostId || !task.cwds?.[0] || !task.rrule) return false;
+    // a Host that predates the check would fire the task at every time, ungated: such a task is never sent (this Mac refuses its runs, visibly)
+    if (gateOf(task) && (gateUntrusted(task) || rowOf(hostId)?.scheduleGate !== true)) return false;
     const there = rowOf(hostId)?.harnesses?.find((/** @type {any} */ h) => h.id === machineHarnessOf(task));
     return !!there?.detected && there.signedIn === true;
   }
@@ -73,6 +76,8 @@ function createHostSchedules({
       scheduleFrom: from,
       // how the machine treats a card its run raises with nobody there (the task's own setting, as for a run on this Mac)
       onApproval: task.on_approval === 'skip' ? 'skip' : 'wait',
+      // the machine runs "Only run if" in the task's folder there, before each time it fires
+      ...(gateOf(task) ? { gate: gateOf(task), ...(gateWantsOutput(task) ? { gateOutput: true } : {}) } : {}),
       ...(task.model ? { model: String(task.model) } : {}),
       ...(task.reasoning_effort ? { effort: String(task.reasoning_effort) } : {}),
       ...(typeof task.project_id === 'string' && task.project_id ? { projectId: task.project_id } : {}),

@@ -8,11 +8,16 @@ import { useStore, setPrefs, toast, toastFailure } from '../../../store/core';
 import { projectlessFolderOf } from '../../../store/types';
 import { AutoArchiveRow } from './AutoArchiveRow';
 import { FallbackOrder } from './FallbackOrder';
+import { NotificationMutes } from './NotificationMutes';
+import { NotificationSounds } from './NotificationSounds';
+import { KeepAwakeRow } from './KeepAwakeRow';
 import { LanguageRow } from './LanguageRow';
+import { NewChatMachineRow } from './NewChatMachineRow';
 import { CommandLineRow } from './CommandLineRow';
+import { QuickActionsRow } from './QuickActionsRow';
 import { TimeInput } from '../../momo/settings/Proactivity';
 import { autoApplyReviewFixes } from '../../../../shared/reviewAutoFix.mjs';
-import { autoSwitchBilling, resumeAfterQuotaReset, switchHarnessAtLimit } from '../../../../shared/limitPolicy.mjs';
+import { autoSwitchBilling, keepFullOnAutoSwitch, resumeAfterQuotaReset, switchHarnessAtLimit } from '../../../../shared/limitPolicy.mjs';
 import { native } from '../../../lib/native';
 import { shortPath } from './Rows';
 import type { Automation } from '../../../lib/automations';
@@ -63,10 +68,7 @@ function ScheduledTasks() {
         <div className="settings-row sched-apps-row">
           <div className="settings-row-text">
             <div className="settings-row-title">Other apps that run these tasks</div>
-            <div className="settings-row-desc">
-              An open app runs its own tasks. When it's closed, MoPilot runs them and records each run in that app, so it doesn't run them
-              again.
-            </div>
+            <div className="settings-row-desc">MoPilot runs an app’s tasks only while that app is closed.</div>
             <div className="sched-app-status">
               {rows.map((r) => (
                 <div key={r.app} className="sched-app-status-row">
@@ -110,6 +112,7 @@ export function General() {
       </Group>
       <Group title="General">
         <LanguageRow />
+        <NewChatMachineRow />
         <Row title="Task folder" desc="For chats outside projects.">
           <span className="settings-path">{shortPath(projectless)}</span>
           <button
@@ -139,6 +142,8 @@ export function General() {
             }}
           />
         </Row>
+        <KeepAwakeRow />
+        <QuickActionsRow />
         <Row title="Confirm before quitting" desc="Ask before stopping running work.">
           <Select
             value={prefs.confirmClose}
@@ -185,6 +190,17 @@ export function General() {
             onChange={(v) => setPrefs({ sendWith: v })}
           />
         </Row>
+        <Row title="Suggest a next message" desc="After a turn ends. Tab takes it.">
+          <Select
+            value={prefs.nextStepSuggestions ?? 'own'}
+            options={[
+              { value: 'own', label: 'Where built in' },
+              { value: 'all', label: 'Every agent' },
+              { value: 'off', label: 'Off' },
+            ]}
+            onChange={(v) => setPrefs({ nextStepSuggestions: v === 'own' ? undefined : v })}
+          />
+        </Row>
         <Row title="When you ask for an unrelated task" desc="Whether it runs in a new session or in this chat.">
           <Select
             value={prefs.newTaskPrompt}
@@ -195,6 +211,9 @@ export function General() {
             ]}
             onChange={(v) => setPrefs({ newTaskPrompt: v })}
           />
+        </Row>
+        <Row title="Open chats where you left off">
+          <Toggle on={prefs.reopenWhereLeft} onChange={(v) => setPrefs({ reopenWhereLeft: v })} />
         </Row>
         <Row title="Auto (all harnesses) picks for" desc="How much price counts when Auto chooses a chat’s harness and model.">
           <Select
@@ -207,10 +226,7 @@ export function General() {
             onChange={(v) => setPrefs({ autoRouteCost: v })}
           />
         </Row>
-        <Row
-          title="Auto prefers your subscription"
-          desc="When an agent is set to pay per use (an API key, MoPilot credits, a cloud account or a Console login), Auto chats run on a signed-in subscription that has usage left."
-        >
+        <Row title="Auto prefers your subscription" desc="Auto chats use a subscription with usage left before paying per use.">
           <Toggle on={prefersSubscription(prefs)} onChange={(v) => setPrefs({ autoPreferSubscription: v })} />
         </Row>
         <AutoArchiveRow />
@@ -225,11 +241,17 @@ export function General() {
         </Row>
         <Row
           title="Switch harness at a usage limit"
-          desc="Automatically continue on another available harness when all accounts on the current harness run out of quota. Chats on Auto (all harnesses) always do."
+          desc="Continue on another harness when this one is out of quota. Auto chats always do."
         >
           <Toggle on={switchHarnessAtLimit(prefs)} onChange={(v) => setPrefs({ autoSwitchHarnessOnLimit: v })} />
         </Row>
         <FallbackOrder />
+        <Row
+          title="Keep Full access when switching by itself"
+          desc="A usage limit, the fallback order or Auto may carry Full access to an agent that has it."
+        >
+          <Toggle on={keepFullOnAutoSwitch(prefs)} onChange={(v) => setPrefs({ keepFullAccessOnAutoSwitch: v })} />
+        </Row>
         <Row title="Automatic switching may use" desc="For usage-limit switches and sessions MoPilot starts on any harness.">
           <Select
             value={autoSwitchBilling(prefs)}
@@ -288,6 +310,8 @@ export function General() {
           />
         </Row>
         <NotificationQuietHours />
+        <NotificationSounds />
+        <NotificationMutes />
         <Row title="Show reasoning">
           <Toggle on={prefs.showReasoning} onChange={(v) => setPrefs({ showReasoning: v })} />
         </Row>

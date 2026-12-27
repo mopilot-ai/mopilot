@@ -4,9 +4,6 @@
 import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const HOUR = 3_600_000;
 const museUsage = JSON.stringify({
   schemaVersion: 1,

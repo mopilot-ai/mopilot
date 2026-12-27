@@ -64,7 +64,13 @@ export function makeHostPairOffer({ prim, publicKey, name, relayUrl, now = Date.
     open(reply) {
       if (now() >= offer.expires) throw new Error('This pairing code expired. Make a new one.');
       if (reply.length > MAX_HOST_PAIR_TEXT) throw new Error('Invalid Host reply.');
-      const frame = JSON.parse(reply);
+      let frame;
+      try {
+        frame = JSON.parse(reply);
+      } catch {
+        // half a paste, or the wrong line of the terminal
+        throw new Error('This is not the reply to this pairing code.');
+      }
       const body = frame?.pair === offer.pairId && frame.dir === 'm2p' ? openEnroll(prim, m2p, frame) : null;
       if (
         body?.type !== PREFIX ||

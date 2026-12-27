@@ -36,3 +36,21 @@ export function twoCodexAccounts(d: Dirs, second: 'ok' | 'expired' = 'ok') {
   };
   fs.writeFileSync(path.join(d.userData, 'accounts.json'), JSON.stringify({ active: 'default', accounts: [account] }));
 }
+
+/**
+ * Three ChatGPT logins for a switch that must choose: the CLI's own (first@, out of usage: its home says 100% used), "second" with
+ * the MOST left (5% used) and "third" with less (60% used). The added logins are listed second first, so only a paused "second"
+ * keeps the pick away from it. Each login's home says its own usage (fixtures/fake-codex-accounts.mjs homeUsage).
+ */
+export function threeCodexAccounts(d: Dirs) {
+  twoCodexAccounts(d);
+  const base = { kind: 'chatgpt', planType: 'plus', status: 'ok', addedAt: 1 };
+  const second = { id: 'second', email: 'second@example.test', chatgptAccountId: 'acct-second', ...base };
+  const third = { id: 'third', email: 'third@example.test', chatgptAccountId: 'acct-third', ...base };
+  chatgptLogin(path.join(d.userData, 'accounts', 'third'), 'third@example.test', 'acct-third');
+  fs.writeFileSync(path.join(d.userData, 'accounts.json'), JSON.stringify({ active: 'default', accounts: [second, third] }));
+  const says = (home: string, used: number) => fs.writeFileSync(path.join(home, '.fake-usage'), JSON.stringify({ used, resetIn: 14400 }));
+  says(d.codexHome, 100);
+  says(path.join(d.userData, 'accounts', 'second'), 5);
+  says(path.join(d.userData, 'accounts', 'third'), 60);
+}

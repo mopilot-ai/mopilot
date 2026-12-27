@@ -1,6 +1,7 @@
 // Replay on a turn (#3571, G5): when the user records turn replays and this turn used the built-in browser, a button in its actions opens the turn's trace: its frames on a scrubber, the steps beside them, and the console and request counts.
 import { useEffect, useState } from 'react';
 import { native } from '../../../lib/native';
+import { toast, toastFailure } from '../../../store/core';
 import { noteIgnored } from '../../../lib/ignored';
 import { isEnabled } from '../../../lib/flags';
 import { Tooltip } from '../../ui/Popover';
@@ -42,6 +43,12 @@ export function useTurnTraces(chatId: string, on: boolean): TurnTrace[] {
         cache.delete(s.chatId);
         for (const fn of listeners) fn(s.chatId);
       });
+      // Delete all replays: every chat's list is stale
+      native.browser.onTracesDeleted(() => {
+        const chats = [...cache.keys()];
+        cache.clear();
+        for (const id of chats) for (const fn of listeners) fn(id);
+      });
     }
     listeners.add(saved);
     load();
@@ -56,10 +63,18 @@ export function useTurnTraces(chatId: string, on: boolean): TurnTrace[] {
 /** How long each frame shows while playing. */
 const PLAY_MS = 250;
 
-export function ReplayDialog({ trace, onClose }: { trace: TurnTrace; onClose: () => void }) {
+export function ReplayDialog({ trace, chatId, onClose }: { trace: TurnTrace; chatId: string; onClose: () => void }) {
   const [frame, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [saving, setSaving] = useState(false);
   const last = Math.max(0, trace.frames.length - 1);
+  // main keeps the trace on screen from being deleted for age or size
+  useEffect(() => {
+    const watch = (id: string | null) =>
+      native.browser.watchTrace(chatId, id).catch((error: unknown) => noteIgnored('tell main which replay is shown', error));
+    void watch(trace.id);
+    return () => void watch(null);
+  }, [chatId, trace.id]);
   useEffect(() => {
     if (!playing) return;
     if (frame >= last) {
@@ -122,6 +137,19 @@ export function ReplayDialog({ trace, onClose }: { trace: TurnTrace; onClose: ()
         </ol>
         <div className={styles.meta}>
           {trace.requests} requests · {trace.console.length} console{errors ? ` (${errors} errors)` : ''}
+          <button
+            className="btn-pill soft"
+            disabled={!trace.frames.length || saving}
+            onClick={() => {
+              setSaving(true);
+              native.browser
+                .saveTraceGif(chatId, trace.id)
+                .then((r) => r && toast('Saved GIF'), toastFailure("Couldn't save the GIF"))
+                .finally(() => setSaving(false));
+            }}
+          >
+            Save as GIF
+          </button>
         </div>
       </div>
     </Modal>
@@ -150,7 +178,7 @@ export function TurnReplay({
           <History size={15} />
         </button>
       </Tooltip>
-      {open && <ReplayDialog trace={trace} onClose={() => setOpen(false)} />}
+      {open && <ReplayDialog trace={trace} chatId={threadId} onClose={() => setOpen(false)} />}
     </>
   );
 }

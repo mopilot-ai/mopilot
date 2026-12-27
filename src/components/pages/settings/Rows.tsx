@@ -3,9 +3,10 @@
 import { abbreviateHome } from '../../../lib/paths';
 import { Row } from './Controls';
 import { X, ChevronDown, Pencil } from '../../ui/icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react';
 import { useStore, setPrefs } from '../../../store/core';
 import { effortLabel } from '../../../lib/format';
+import { hotkeyGlyphs } from '../../../lib/hotkeyLabel';
 import { Menu, MenuItem, useAnchor, Tooltip } from '../../ui/Popover';
 import { cancelOnEscape, imeComposing, isEnter } from '../../../lib/focus';
 import { withKeys } from '../../../lib/listKeys';
@@ -85,6 +86,49 @@ export function BinPathRow({ name, value, onChange }: { name: string; value: str
   );
 }
 
+/**
+ * A field whose half-typed value must not be used: it is saved on Enter or when left, and Escape puts the saved value
+ * back. `onCommit` answers false for a value it refuses, and the field shows the saved one again.
+ */
+export function DraftInput({
+  value,
+  onCommit,
+  ...input
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur' | 'onKeyDown'> & {
+  value: string;
+  onCommit: (v: string) => unknown;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  // what a removal still has to save: nothing once saved, refused or put back
+  const unsaved = useRef<(() => void) | null>(null);
+  const commit = () => {
+    unsaved.current = null;
+    if (draft !== value && onCommit(draft) === false) setDraft(value);
+  };
+  useEffect(() => () => unsaved.current?.(), []);
+  return (
+    <input
+      {...input}
+      value={draft}
+      onChange={(e) => {
+        const typed = e.target.value;
+        setDraft(typed);
+        unsaved.current = () => void (typed !== value && onCommit(typed));
+      }}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (isEnter(e)) commit();
+        else
+          cancelOnEscape(e, () => {
+            unsaved.current = null;
+            setDraft(value);
+          });
+      }}
+    />
+  );
+}
+
 export function shortPath(p: string, max = 28) {
   if (p.length <= max) return p;
   return prefixUnits(p, 13) + '…' + suffixUnits(p, max - 16);
@@ -127,14 +171,12 @@ export function HotkeyField({ value, onChange }: { value: string | null; onChang
     window.addEventListener('keydown', h, true);
     return () => window.removeEventListener('keydown', h, true);
   }, [rec, onChange]);
-  const pretty = (acc: string) =>
-    acc.replace('Control+', '⌃').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Command+', '⌘').replace('Space', 'Space');
   return (
     <span className="hotkey-field">
       {rec ? (
         <span className="kbd-recording">Press keys…</span>
       ) : value ? (
-        <kbd>{pretty(value)}</kbd>
+        <kbd>{hotkeyGlyphs(value)}</kbd>
       ) : (
         <span className="settings-value">Off</span>
       )}

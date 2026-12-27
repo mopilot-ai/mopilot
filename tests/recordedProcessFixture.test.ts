@@ -98,7 +98,7 @@ test('missing publication and unavailable recording have a bounded visible no-pr
     if (published) fs.writeFileSync(f.ready, '123\n');
     await assert.rejects(
       waitForRecordedProcess({ ...f, watcher: { tick: async () => {} } }),
-      /controlled writer publishes its recorded identity/,
+      published ? /recorded identity \(no birth of 123 was recorded\)/ : /recorded identity \(no PID was published\)/,
     );
     assert.equal(f.now(), 30);
   }

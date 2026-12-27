@@ -315,7 +315,7 @@ test('the tab: title, clear finished (persisted; a task that runs again comes ba
   await click(v.$('[aria-label="Collapse"]'));
   assert.equal(app.get().paneFull, false);
   await click(v.$('[aria-label="Close"]'));
-  assert.deepEqual(calls, [['closePaneTab', 'tab1']]);
+  assert.deepEqual(calls, [['askClosePaneTab', 'tab1']]);
   await v.unmount();
 });
 

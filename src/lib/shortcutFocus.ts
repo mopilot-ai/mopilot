@@ -17,6 +17,11 @@ export function textOwnsShortcut(combo: string | null, target: Element | null) {
   return isEditingShortcut(combo, platform) || (!/[⌃⌥⌘◆]/.test(combo) && !/^(?:⇧)?(?:Escape|F\d+)$/.test(combo));
 }
 
+/** Whether Escape puts the side pane away: only one that is `shown` (open, and sidePaneShown), else the key is the page's. */
+export function closesSidePane(e: { key: string; isComposing?: boolean; keyCode?: number }, shown: boolean) {
+  return e.key === 'Escape' && !imeComposing(e) && shown;
+}
+
 /**
  * Esc on a Settings page is its Back to app while focus is on the page, its sidebar or nowhere; a field keeps Esc (clear,
  * cancel), and so does anything else on screen, such as a side pane's chat.
@@ -47,7 +52,18 @@ function composerForChat(chatId: string): HTMLElement | null {
  * another chat), else the composer holding focus, else the main composer. Returns whether a matching composer received it.
  */
 export function dispatchComposerCommand(
-  name: 'open-model-picker' | 'open-project-menu' | 'start-voice' | 'open-sketch' | 'open-permission-picker',
+  name:
+    | 'open-model-picker'
+    | 'open-project-menu'
+    | 'start-voice'
+    | 'open-sketch'
+    | 'open-permission-picker'
+    | 'stash-prompt'
+    | 'open-stash'
+    | 'send-and-go'
+    | 'open-effort-picker'
+    | 'step-effort'
+    | 'paste-plain',
   options?: { chatId?: string | null; detail?: unknown },
 ): boolean {
   const owner = options?.chatId

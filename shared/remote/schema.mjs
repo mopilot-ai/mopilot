@@ -204,6 +204,16 @@ const harnessOf = (/** @type {any} */ p, /** @type {string} */ message) => {
 };
 const deadlineOf = (/** @type {any} */ p) => (Number.isSafeInteger(p.deadline) ? { deadline: p.deadline } : {});
 const tabOf = (/** @type {any} */ p) => (p.tab ? { tab: p.tab } : {});
+/** The tabs a side-panel message mentions, as its extension granted them (at most five; the grant decides, never this): id, grant and the chat that held the tab. */
+const mentionsOf = (/** @type {any} */ p) => {
+  const list = Array.isArray(p.mentions)
+    ? p.mentions
+        .slice(0, 5)
+        .filter((m) => Number.isSafeInteger(m?.id) && m.id >= 0 && typeof m.grant === 'string' && /^[\da-f-]{36}$/.test(m.grant))
+        .map((m) => ({ id: m.id, grant: m.grant, owner: typeof m.owner === 'string' ? m.owner.slice(0, 200) : null }))
+    : [];
+  return list.length ? { mentions: list } : {};
+};
 
 /** One of the user's machines (electron/host/registry.cjs ids, 'local' for this Mac). */
 const MACHINE = /^[\w.:@-]{1,200}$/;
@@ -267,6 +277,8 @@ export const PARSERS = {
     limit: Number.isInteger(p.limit) ? Math.max(1, Math.min(MAX_RECENT, p.limit)) : 20,
     archived: p.archived === true,
     offset: Number.isInteger(p.offset) ? Math.max(0, Math.min(MAX_RECENT_OFFSET, p.offset)) : 0,
+    // a search over all chats, by title or project name; the answer repeats it, which an older Mac does not
+    ...(queryOf(p) && { query: queryOf(p) }),
   }),
   'chats.pin': (p) => ({ chatId: chatOf(p), pinned: p.pinned === true }),
   // the sidebar's Rename: one line of plain visible text, as set_session_title takes it (capabilities/tools/sessionControl.cjs)
@@ -302,6 +314,8 @@ export const PARSERS = {
   'chat.follow': (p) => ({
     chatId: chatOf(p),
     items: Number.isInteger(p.items) ? Math.max(0, Math.min(MAX_FOLLOW_ITEMS, p.items)) : DEFAULT_FOLLOW_ITEMS,
+    // the mark of the snapshot a phone still shows as it got it (additive): the answer is short when nothing changed
+    ...(typeof p.have === 'string' && p.have.length <= 64 ? { have: p.have } : {}),
   }),
   'chat.unfollow': (p) => ({ chatId: chatOf(p) }),
   // the @ menu of a followed chat's composer: its chats and the files of its folder that match what is typed
@@ -335,6 +349,7 @@ export const PARSERS = {
       text: composed(p),
       ...pickOf(p),
       ...tabOf(p),
+      ...mentionsOf(p),
       ...deadlineOf(p),
       ...(p.sendId == null ? {} : { sendId: streamOf(p.sendId, 'That send id is not valid.') }),
     };
@@ -357,6 +372,7 @@ export const PARSERS = {
       ...(p.startId == null ? {} : { startId: streamOf(p.startId, 'That start id is not valid.') }),
       ...startHostOf(p),
       ...tabOf(p),
+      ...mentionsOf(p),
       ...deadlineOf(p),
     };
   },

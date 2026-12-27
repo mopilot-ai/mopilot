@@ -50,6 +50,27 @@ fn the_executable_reports_a_missing_socket_and_serves_a_harness_over_loopback() 
     serve(&mut child, stream.try_clone().expect("a clone"), stream);
 }
 
+/// As Chrome starts it for MoPilot's extension on Windows: the extension's origin first, then a message on stdin and one on
+/// stdout, each after its length. No MoPilot is set up on a machine that runs this.
+#[test]
+fn the_executable_answers_chrome_as_a_native_messaging_host() {
+    let mut chrome = Command::new(env!("CARGO_BIN_EXE_sage-mcp"))
+        .args(["chrome-extension://abcdefghijklmnopabcdefghijklmnop/", "--parent-window=0"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("it starts");
+    let body = "{\"type\":\"claim\"}";
+    let message = [&(body.len() as u32).to_ne_bytes(), body.as_bytes()].concat();
+    chrome.stdin.take().expect("its stdin").write_all(&message).expect("a message");
+    let said = chrome.wait_with_output().expect("it ends");
+    assert_eq!(said.status.code(), Some(0));
+    let (length, answer) = said.stdout.split_at(4);
+    assert_eq!(u32::from_ne_bytes(length.try_into().expect("a length")) as usize, answer.len());
+    let answer: serde_json::Value = serde_json::from_slice(answer).expect("JSON");
+    assert_eq!(answer, serde_json::json!({ "type": "none", "reason": "MoPilot isn't running" }));
+}
+
 /// The Linux package's case: MoPilot's tool socket there is a Unix socket's path, and the parent named in hello is the
 /// process that started the bridge.
 #[cfg(unix)]

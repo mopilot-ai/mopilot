@@ -26,8 +26,9 @@ const Header = (props: any) => {
   return createElement(Bare, { ...props, controls: s.controls, reload: s.reload, unsupported: s.unsupported });
 };
 
-async function mount(props: object, refuse: boolean) {
+async function mount(props: object, refuse: boolean, away = false) {
   const rig = scripted((m) => {
+    if (away) throw new Error('Your computer is offline or asleep.');
     if (m === 'machine.hello') return { capabilities: { methods: ['machines.list', 'options.get'], machines: true } };
     if (m === 'machines.list') return { machines: MACHINES };
     if (m === 'options.get' && refuse) throw Object.assign(new Error(WORDS), { code: 'unsupported' });
@@ -40,7 +41,7 @@ async function mount(props: object, refuse: boolean) {
     root.render(
       createElement(
         MacLinkProvider,
-        { state, runtime: rig.runtime },
+        { state: away ? { ...state, phase: 'offline' } : state, runtime: rig.runtime },
         createElement(Header, { request: ownedRequest(rig.runtime), chatId: 'c', title: 'T', back: () => {}, ...props }),
       ),
     ),
@@ -50,15 +51,15 @@ async function mount(props: object, refuse: boolean) {
   return { host, done: () => act(async () => root.unmount()) };
 }
 
-test('the laptop names the machine a chat runs on; for a machine not listed it keeps naming the Mac’s link', async () => {
+test('the line names the machine a chat runs on; for a machine not listed it keeps naming the Mac’s link', async () => {
   const on = await mount({ hostId: 'h1' }, true);
-  assert.ok(on.host.querySelector('button[aria-label="Runs on mopilot-bench"]'));
+  assert.ok(on.host.querySelector('button[aria-label$=". Runs on mopilot-bench"]'));
   await on.done();
   const unknown = await mount({ hostId: 'h9' }, true);
-  assert.ok(unknown.host.querySelector('button[aria-label="Studio Mac, Connected"]'));
+  assert.ok(unknown.host.querySelector('button[aria-label$=". Studio Mac, Connected"]'));
   await unknown.done();
   const mac = await mount({}, true);
-  assert.ok(mac.host.querySelector('button[aria-label="Runs on Studio Mac, Connected"]'));
+  assert.ok(mac.host.querySelector('button[aria-label$=". Runs on Studio Mac, Connected"]'));
   await mac.done();
 });
 
@@ -73,4 +74,11 @@ test('the greyed entries of a machine’s chat say why in the machine’s name, 
   await act(async () => (old.host.querySelector('button[aria-label="Chat menu"]') as HTMLElement).click());
   assert.ok(old.host.querySelector('[data-section="Update MoPilot on your Mac"]'));
   await old.done();
+  // a Mac that is away and was not heard since the app started is not called old: its entries are grey without a reason of their own
+  const away = await mount({}, false, true);
+  await act(async () => (away.host.querySelector('button[aria-label="Chat menu"]') as HTMLElement).click());
+  assert.equal(away.host.querySelector('[data-section="Update MoPilot on your Mac"]'), null);
+  const grey = [...away.host.querySelectorAll('[data-section=""]')].map((group) => group.textContent);
+  assert.ok(grey.includes('RenameArchive'), grey.join(' | '));
+  await away.done();
 });

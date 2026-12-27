@@ -1,7 +1,8 @@
-// A bot's webhooks in its Settings: make one with a name and what the bot does when it is called; its secret URL is shown this once (anyone with it can call the bot, so treat it like a password); each existing one can be removed, which turns its URL off.
-import { useState } from 'react';
+// A bot's webhooks in its Settings (signed out of MoPilot, a Sign in button stands where Make would): make one with a name and what the bot does when it is called; its secret URL is shown this once (anyone with it can call the bot, so treat it like a password); each existing one can be removed, which turns its URL off.
+import { useRef, useState } from 'react';
 import { native } from '../../lib/native';
 import { ignoring } from '../../lib/ignored';
+import { isMoPilotKnown, useMoPilot } from '../../lib/mopilot';
 import type { MollyBot } from '../../../shared/model/molly';
 import { mollyCall } from './useMolly';
 import { Card } from './parts';
@@ -13,6 +14,22 @@ export function BotHooks({ bot }: { bot: MollyBot }) {
   const [prompt, setPrompt] = useState('');
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const account = useMoPilot();
+  // the account service holds the URL, so nothing can be made signed out
+  const signedOut = isMoPilotKnown() && account?.signedIn === false && !account.unavailable;
+  // a sign-in the owner cancelled is no failure to report
+  const cancelled = useRef(false);
+  const signIn = () => {
+    cancelled.current = false;
+    void mollyCall(async () => {
+      const out = await native.mopilot.signIn();
+      if (!out.ok && out.error && !cancelled.current) throw new Error(out.error);
+    }, 'Could not sign in').catch(ignoring('sign in to MoPilot'));
+  };
+  const cancel = () => {
+    cancelled.current = true;
+    void native.mopilot.cancelSignIn();
+  };
   const make = async () => {
     setBusy(true);
     try {
@@ -28,10 +45,7 @@ export function BotHooks({ bot }: { bot: MollyBot }) {
     }
   };
   return (
-    <Card
-      title="Webhooks"
-      meta={`A URL that wakes ${bot.name} when something calls it. Calls wait on MoPilot's service up to 7 days while this Mac is asleep.`}
-    >
+    <Card title="Webhooks" meta={`A URL that wakes ${bot.name} when called. Treat it like a password.`}>
       {url ? (
         <p className={styles.meta}>
           Copy it now; it is not shown again: <code>{url}</code>
@@ -68,9 +82,18 @@ export function BotHooks({ bot }: { bot: MollyBot }) {
         />
       </div>
       <div className={styles.actions}>
-        <button type="button" className={styles.button} disabled={busy || !prompt.trim()} onClick={() => void make()}>
-          Make a webhook
-        </button>
+        {signedOut ? (
+          <>
+            <span className={styles.meta}>{account.signingIn ? 'Finish in your browser…' : 'Sign in to MoPilot to use webhooks.'}</span>
+            <button type="button" className={styles.button} onClick={account.signingIn ? cancel : signIn}>
+              {account.signingIn ? 'Cancel' : 'Sign in'}
+            </button>
+          </>
+        ) : (
+          <button type="button" className={styles.button} disabled={busy || !prompt.trim()} onClick={() => void make()}>
+            Make a webhook
+          </button>
+        )}
       </div>
     </Card>
   );

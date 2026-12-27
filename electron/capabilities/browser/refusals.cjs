@@ -62,6 +62,7 @@ const RULES = ownTable({
     ],
   ],
   password_field: [
+    [/on this Chrome tab/, 'password_field', false, 'Call browser_request_signin so the user signs in themselves.'],
     [/in their Chrome/, 'password_field', false, 'Ask the user in chat to sign in themselves in their Chrome, then continue.'],
     [
       /./,

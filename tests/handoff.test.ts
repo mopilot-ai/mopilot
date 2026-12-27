@@ -441,8 +441,10 @@ test('every budget gets the same text as whole renders of the budget loop', () =
     ]),
   );
   for (const budget of [-1, 0, 1, 50, 200, 500, 1000, 2000, 4000, 8000, 1_000_000])
-    for (const list of [turns, turns.slice(0, 1), []])
-      assert.deepEqual(renderConversation(list, budget, 3), expectedConversation(list, budget, 3));
+    for (const list of [turns, turns.slice(0, 1), []]) {
+      const { text, condensed } = renderConversation(list, budget, 3);
+      assert.deepEqual({ text, condensed }, expectedConversation(list, budget, 3));
+    }
 });
 
 test("a long chat's cost does not grow with its verbatim size: each turn is read once each way, the oldest never verbatim", () => {

@@ -4,6 +4,7 @@
 import { useState, type DragEvent, type RefObject } from 'react';
 import { applySplitOp, openInSplit } from '../../store/splitView';
 import { navigate } from '../../store/panes';
+import { chatRoute } from '../../lib/botChatRoute';
 import { CHAT_DRAG, PANE_DRAG, dropZone, type DropAction, type DropZone, type PaneBox } from '../../lib/splitDrop';
 
 /** The split pane whose header is being dragged: a drag's data can't be read until the drop. */
@@ -18,7 +19,7 @@ export function applyDrop(action: DropAction, chatId: string) {
     case 'split':
       return void openInSplit(chatId, action.at);
     case 'here':
-      if (action.target === 'primary') return navigate({ name: 'thread', id: chatId });
+      if (action.target === 'primary') return navigate(chatRoute(chatId));
       return void applySplitOp({ op: 'replace', chatId: action.target, next: chatId });
     case 'swap':
       return void applySplitOp({ op: 'swap', a: chatId, b: action.target });

@@ -18,6 +18,8 @@ const { codePairHostFor } = require('../host/codePairHost.cjs');
 const { openHostAccess, updateHostAccess } = require('../host/access.cjs');
 const { openPhoneAccess, updatePhoneAccess, onPhoneAccess } = require('../remote/phoneAccess.cjs');
 const { wireCodexAutoPlan } = require('./codexAutoPlan.cjs');
+const { accountMetaFor } = require('../identity/accountMeta.cjs');
+const { usageHistoryFor } = require('../identity/usageHistory.cjs');
 const path = require('node:path');
 
 /**
@@ -95,6 +97,10 @@ function createIdentity({
           status: 'usageLimited',
         }),
     });
+    accounts.meta = accountMetaFor(app.getPath('userData'));
+    accounts.history = usageHistoryFor(app.getPath('userData'));
+    // who the CLI's own login is, against whom its notes were for
+    accounts.syncDefault();
     // Auto chats prefer a ChatGPT login to an added key (electron/app/codexAutoPlan.cjs)
     wireCodexAutoPlan({ accounts, providers: codexProviders, readState, live });
     // the next thread/start goes without a provider until the next sync

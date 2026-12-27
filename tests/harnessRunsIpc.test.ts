@@ -118,6 +118,7 @@ test('registered as main does it, foreground package commands share the owned Ch
     'harnessRuns:stop',
     'harnessRuns:tools',
     'harnessRuns:write',
+    'harnessUpdates:auto',
     'harnessUpdates:cancelAll',
     'harnessUpdates:cancelWait',
     'harnessUpdates:check',

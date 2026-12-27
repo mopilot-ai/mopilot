@@ -1,7 +1,7 @@
 // The composer ring on a basic harness: the same ring and usage row as a login's, from the plan main reads; windows only some models use never call it out, nothing to meter reads "Usage not available", and the open panel stays when a plan goes away.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import './support/dom.ts';
+import { window } from './support/dom.ts';
 import { act, createElement as h } from 'react';
 import { type Account } from '../src/harness/accounts.ts';
 import type { HarnessKind } from '../src/harness/adapter.ts';
@@ -40,6 +40,7 @@ mock.module('../src/session/harness/planUsage.ts', {
 mock.module('../src/store/outputs/pane.ts', { namedExports: { openSessionPane: (...args: unknown[]) => opened.push(args) } });
 
 const { ContextRing } = await import('../src/components/composer/ContextRing.tsx');
+const { forgetSpend } = await import('../src/components/composer/SpendToday.tsx');
 const { resetContextSnapshots } = await import('../src/session/useContextSnapshot.ts');
 const usageRing = (selection: HarnessKind | null, threadId: string | null = 'chat') => h(ContextRing, { selection, threadId });
 const limit = (label: string, usedPercent: number, resetsAt: number | null = null): UsageWindow => ({ label, usedPercent, resetsAt });
@@ -196,4 +197,98 @@ test('a plan that goes away leaves the open panel open', async () => {
   assert.equal(panel().querySelector('.ctx-limits'), null);
   assert.equal(one(r.host, '.context-ring').getAttribute('aria-expanded'), 'true');
   await r.unmount();
+});
+
+test("a key's panel and a plan-less agent's say what was spent today, an estimate from the ledger", async (t) => {
+  const today = new Date();
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const row = (harness: string, usd: number) => ({
+    day,
+    harness,
+    model: 'm',
+    pay: 'key',
+    requests: 1,
+    in: 1,
+    out: 1,
+    cacheRead: 0,
+    cacheWrite: 0,
+    usd,
+  });
+  forgetSpend();
+  const hover = async (el: Element) => {
+    await act(async () => {
+      el.dispatchEvent(new window.Event('pointerover', { bubbles: true }) as never);
+    });
+    await settle(act);
+  };
+  const native = useFakeNative(t, {
+    ...basicBridge,
+    ledger: { summary: async () => ({ rows: [row('claude', 1.5), row('opencode', 0.25)], rollup: 'ok' }) },
+  });
+  reset([login('claude', 'k', [], { kind: 'apiKey', plan: 'API key' })]);
+  session('claude');
+  const key = await render(usageRing('claude'));
+  await hover(one(key.host, '.context-ring'));
+  await act(() => one(key.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(one(panel(), '[data-testid="spend-today"]').textContent, '$1.50');
+  assert.equal(panel().querySelector('.limit-row-bar'), null, 'a key has no plan windows');
+  assert.deepEqual(native.callsTo('ledger.summary'), [[{ from: day, to: day }]]);
+  await key.unmount();
+  // a plan login shows its limits and no spend, and nothing is asked of the ledger for it
+  reset([login('claude', 'p', [limit('5h', 10)])]);
+  session('claude');
+  native.calls.length = 0;
+  const plan = await render(usageRing('claude'));
+  await hover(one(plan.host, '.context-ring'));
+  await act(async () => {
+    one(plan.host, '.context-ring').dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }) as never);
+  });
+  assert.deepEqual(native.callsTo('ledger.summary'), []);
+  await act(() => one(plan.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(panel().querySelector('[data-testid="spend-today"]'), null);
+  await plan.unmount();
+  // an agent with nothing to meter shows its spend beside the reason
+  reset([]);
+  store.set({
+    basicUsage: { readable: ['opencode'], usage: { opencode: basic([], { fetchState: 'unavailable', fetchError: 'No plan' }) } },
+  });
+  session('acp:kimi', { nativeId: 'acp:opencode:s' });
+  const agent = await render(usageRing('acp:opencode'));
+  await hover(one(agent.host, '.context-ring'));
+  await act(() => one(agent.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(one(panel(), '[data-testid="spend-today"]').textContent, '$0.25');
+  await agent.unmount();
+  // a panel opened before the line was read stays as it was: it never grows; the next one has it
+  forgetSpend();
+  reset([login('claude', 'k', [], { kind: 'apiKey', plan: 'API key' })]);
+  session('claude');
+  const early = await render(usageRing('claude'));
+  await act(() => one(early.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(panel().querySelector('[data-testid="spend-today"]'), null);
+  await early.unmount();
+  const later = await render(usageRing('claude'));
+  await act(() => one(later.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(one(panel(), '[data-testid="spend-today"]').textContent, '$1.50');
+  await later.unmount();
+  // only requests of this agent today: a harness with none shows no line, never $0.00
+  forgetSpend();
+  reset([login('claude', 'k', [], { kind: 'apiKey', plan: 'API key' })]);
+  store.set({ segments: {}, runtime: {} });
+  session('acp:kimi', { nativeId: 'acp:kimi:s' });
+  const quiet = await render(usageRing('acp:kimi'));
+  // focusing the ring reads the line too
+  await act(async () => {
+    one(quiet.host, '.context-ring').dispatchEvent(new window.FocusEvent('focusin', { bubbles: true }) as never);
+  });
+  await settle(act);
+  assert.equal(native.callsTo('ledger.summary').length > 0, true);
+  await act(() => one(quiet.host, '.context-ring').click());
+  await settle(act);
+  assert.equal(panel().querySelector('[data-testid="spend-today"]'), null);
+  await quiet.unmount();
 });

@@ -6,6 +6,10 @@ const os = require('node:os');
 const { Scheduler, nextRun, rules } = require('../platform/scheduler.cjs');
 const { AutomationRunner } = require('../platform/automationRun.cjs');
 const { AutomationStore } = require('../platform/automationStore.cjs');
+const { createGateTrust } = require('../platform/scheduleGateTrust.cjs');
+const { createNoticeOnce } = require('../platform/noticeOnce.cjs');
+const { taskHistory } = require('../platform/runHistory.cjs');
+const { machineGateOf } = require('./machineGate.cjs');
 const { RunLedger } = require('../platform/runLedger.cjs');
 const { codexApp, claudeDesktop } = require('../platform/nativeSchedulers.cjs');
 const { registerPluginSkillTools } = require('../capabilities/tools/pluginSkills.cjs');
@@ -26,7 +30,7 @@ const { busy } = require('../session/controllerEvents.cjs');
 const { queueItem } = require('../session/queueItem.cjs');
 const { createOrchestration } = require('./orchestration.cjs');
 const { registerHostTools } = require('./hostToolsWiring.cjs');
-const { desktop: editionDesktop } = require('../../shared/edition.json');
+const { scheduleToolAsks } = require('./scheduleToolAsks.cjs');
 const { wireChatPictures } = require('./chatPicturesWiring.cjs');
 const { createChromePanel, projectsFileOf } = require('./chromePanel.cjs');
 const { attachReviewEvents } = require('../remote/reviewEvents.cjs');
@@ -84,6 +88,8 @@ function createAutomations({
   let store; // assigned at startup, before any window or IPC handler uses it
   /** @type {ReturnType<typeof wireHostSchedules>} the tasks machines fire themselves (phase 2): assigned at startup, before the scheduler or any IPC handler uses it */
   let hostScheds;
+  /** what was told of each task's failures: the same one in a row is told once */
+  const failures = createNoticeOnce();
   /** @type {ReturnType<typeof wireTriggers>} */ let triggers; // the trigger watcher, assigned at startup
   /** Whether each harness family can run a task now: installed, signed in (the kill switch is checked first). */
   const USABLE = {
@@ -208,7 +214,7 @@ function createAutomations({
    */
   function registerOrchestration(userData) {
     // a sent picture outlives the temp folder's prune, and goes with its chat (app/chatPicturesWiring.cjs)
-    wireChatPictures({ live, userData });
+    wireChatPictures({ live, userData, claude });
     // live.orchestrator: a new cap in Settings starts what waits (ipc/chats.cjs onPrefs)
     live.orchestrator = createOrchestration({
       file: path.join(userData, 'orchestration.json'),
@@ -270,6 +276,8 @@ function createAutomations({
       mopilotDir: () => path.join(mopilotHome(), 'automations'),
       codexApp: codex,
       desktop,
+      // an "Only run if" command runs only when MoPilot signed it (scheduleGateTrust.cjs): the key is shared by every build that reads these tasks
+      gateTrust: createGateTrust({ file: path.join(mopilotHome(), '.schedule-gate-key') }),
       log: (m) => console.warn(m),
     });
     const ledger = new RunLedger({ dir: path.join(mopilotHome(), 'automation-runs'), by: { pid: process.pid, version } });
@@ -278,6 +286,8 @@ function createAutomations({
       usable: harnessUsableForRun,
       // a task on a remote machine starts its chat there (electron/app/ipc/host.cjs), unset while Host is not wired
       machine: () => live.machineChats,
+      // and its "Only run if" command is run there first, in the task's folder there
+      machineGate: machineGateOf(() => live.machineChats),
       label: (kind) => {
         const basic = parseKind(kind)?.basic;
         return acpQuirks.describe(basic)?.label ?? basic;
@@ -298,6 +308,9 @@ function createAutomations({
     const enabled = () => readState().prefs?.schedulerOff !== true;
     /** A scheduled task's run started or failed to: the user is told. */
     const notifyRun = (chatId, task, o) => {
+      // the same failure in a row is told once (a check that times out every five minutes); a start or a skip ends the streak
+      if (o?.skipped) return failures.skipped(task.id);
+      if (!failures.shouldTell(task.id, o?.error)) return;
       const title = (chatId && live.codex?.chatName(chatId)) || undefined;
       // a run that failed before it had a chat is named by its task (clicking it opens no chat)
       live.notifier?.notify('scheduled', chatId ?? `automation:${task.id}`, {
@@ -308,7 +321,7 @@ function createAutomations({
       });
     };
     hostScheds = wireHostSchedules({ live, store, ledger, dir: mopilotHome(), announce: announceRunChat, notify: notifyRun, changed });
-    triggers = wireTriggers({ live, store, ledger, runner: automationRunner, run, enabled, changed, ipcMain });
+    triggers = wireTriggers({ live, store, ledger, runner: automationRunner, run, enabled, changed, ipcMain, failures });
     // MoMo's routines (live.momoRoutines, electron/momo/routines.cjs) run in this one scheduler, beside the user's
     // tasks and apart from them: their runs, notices and skipped times go to MoMo's service
     const tasks = withMomoTasks(
@@ -322,7 +335,7 @@ function createAutomations({
           return current;
         },
         // main runs it itself: with every window closed a due task still starts
-        run: (task) => automationRunner.run(task, { unattended: true }),
+        run: (task) => automationRunner.run(task, { unattended: true, gate: true }),
         notify: (chatId, task, o) => notifyRun(chatId, task, o),
       },
       () => live.momoRoutines,
@@ -335,7 +348,7 @@ function createAutomations({
       before: () => store.sync(),
       validate: tasks.validate,
       run: tasks.run,
-      skipped: tasks.skipped,
+      skipped: (task, due, reason) => (failures.skipped(task.id), tasks.skipped(task, due, reason)),
       // MoMo's routines have their own setting: "run schedules" off doesn't stop them
       independent: tasks.independent,
       ledger,
@@ -394,7 +407,7 @@ function createAutomations({
       claudeDesktop: await appState(desktop),
     }));
     const runsOf = async (id, limit = 20) =>
-      [...(await ledger.list(String(id), limit)), ...codex.runs(String(id), limit)]
+      [...(await taskHistory(ledger, String(id), limit)), ...codex.runs(String(id), limit)]
         .sort((a, b) => b.scheduledFor - a.scheduledFor)
         .slice(0, limit);
     ipcMain.handle('automation:runs', (_e, id) => runsOf(id));
@@ -414,21 +427,8 @@ function createAutomations({
         changed,
         runs: runsOf,
         forget: (id) => ledger.forget(id),
-        // delete_scheduled_task: the card every time, as for any action that can't be undone
-        confirmDelete: async (chatId, signal, task) => {
-          const broker = live.computerUse?.broker;
-          if (!broker) return 'unavailable';
-          const card = {
-            harness: live.controller.ref(chatId).kind,
-            app: { bundleId: editionDesktop.appId, name: editionDesktop.name },
-            verb: `delete the scheduled task "${String(task.name).slice(0, 60)}"`,
-            summary: 'It stops running and its run history is removed.',
-            allowAlways: false,
-            tool: 'delete_scheduled_task',
-          };
-          const answer = await broker.ask(chatId, 'computerConfirm', card, { signal });
-          return answer ? (answer.decision === 'allow' ? 'allow' : 'deny') : 'unanswered';
-        },
+        // delete_scheduled_task asks every time; a command that runs by itself asks with the whole command (scheduleToolAsks.cjs)
+        ...scheduleToolAsks(live),
       });
     // plugin skills for harnesses that don't load them (electron/capabilities/tools/pluginSkills.cjs): they too
     // answer the chat that owns the call, on the harness it is on now

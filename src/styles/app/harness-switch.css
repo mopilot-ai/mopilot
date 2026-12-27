@@ -1,0 +1,141 @@
+/* A mid-chat switch of agents: the divider it leaves in the transcript and the chip above the message box while it waits. */
+
+/* mid-chat switch */
+.switch-divider {
+  margin: 14px 0;
+}
+/* a switch that happens while the chat is open lands as a notice: from 10px below over .3s on --ease-overshoot, in
+   place of the plain arrival the other rows get */
+.item-enter:has(> .switch-divider) {
+  animation: none;
+}
+.item-enter > .switch-divider {
+  animation: chip-in var(--dur-sheet) var(--ease-overshoot) backwards;
+}
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .item-enter > .switch-divider {
+    animation: none;
+  }
+}
+.switch-divider-row,
+.switch-divider-lowered {
+  display: flex;
+  justify-content: center;
+  gap: 2px 8px;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.switch-divider-row {
+  align-items: center;
+}
+.switch-divider-row::before,
+.switch-divider-row::after {
+  content: '';
+  flex: 1 1 0;
+  min-width: 16px;
+  height: 1px;
+  background: var(--hairline-strong);
+}
+/* the icon and the actions keep their size; only the words wrap */
+.switch-divider-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.switch-divider-head svg {
+  flex: none;
+}
+.switch-divider-words {
+  min-width: 0;
+  text-align: center;
+  text-wrap: balance;
+}
+/* what a switch lowered, and the way back: beside the words, under them in a window too narrow for both */
+.switch-divider-lowered {
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: 4px;
+  text-align: center;
+}
+.switch-divider-toggle,
+.switch-divider-allow {
+  color: var(--accent);
+  font-size: var(--fs-small);
+  /* the words give way in a narrow window, the actions never break */
+  white-space: nowrap;
+  flex: none;
+}
+.switch-receipt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: var(--fs-small);
+  color: var(--text-3);
+}
+.switch-handoff {
+  margin: 8px 0 0;
+  padding: 12px 14px;
+  max-height: 360px;
+  overflow: auto;
+  white-space: pre-wrap;
+  font: var(--fs-code)/var(--lh-code) var(--font-mono);
+  background: var(--surface);
+  border-radius: 10px;
+  color: var(--text-2);
+}
+.switch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  font-size: var(--fs-small);
+  color: var(--text-2);
+}
+.switch-chip .harness-icon {
+  flex: none;
+}
+.switch-chip-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  /* with the chip's gap, 10px between the words and the actions: a long name ends in an ellipsis before them */
+  margin-right: 4px;
+}
+.switch-chip .btn-pill {
+  flex: none;
+}
+.switch-chip-main,
+.switch-chip-notes {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.switch-chip-notes {
+  font-size: var(--fs-micro);
+}
+.switch-chip-note {
+  color: var(--text-2);
+}
+.switch-chip-note + .switch-chip-note::before {
+  content: '·';
+  margin: 0 5px;
+}
+.switch-chip-x {
+  padding: 0 6px;
+  color: var(--text-3);
+  font-size: var(--fs-chat);
+  line-height: 1;
+}

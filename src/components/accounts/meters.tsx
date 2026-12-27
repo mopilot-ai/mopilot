@@ -4,6 +4,7 @@ import { LOW_LEFT } from '../../harness/accountMenuUsage';
 import type { UsageWindow } from '../../harness/types';
 import { percentLeft, RESET_SINCE_READ, resetWhen, usedNow } from '../../harness/usageWindows';
 import { withKeys } from '../../lib/listKeys';
+import { PaceTick, PaceWord, windowPace } from './pace';
 
 const fillTone = (left: number) => (left <= 0 ? 'out' : left < LOW_LEFT ? 'low' : '');
 /** What is left of a window, or null once its reset passed since the reading (not known, never full). */
@@ -49,13 +50,18 @@ export function LimitMeters({
         {keyed.map(({ key, item: w }) => {
           const left = leftNow(w);
           const reset = left == null ? RESET_SINCE_READ : resetWhen(w);
+          const pace = windowPace(w);
           return (
             <div key={key} className="limit-row">
               <div className="limit-row-name">
                 <span>{w.label}</span>
                 {reset && <span className="limit-row-reset">{reset}</span>}
+                <PaceWord pace={pace} />
               </div>
-              <div className="limit-row-bar">{left != null && <i className={fillTone(left)} style={{ width: `${left}%` }} />}</div>
+              <div className="limit-row-bar">
+                {left != null && <i className={fillTone(left)} style={{ width: `${left}%` }} />}
+                <PaceTick pace={pace} side="left" />
+              </div>
               <span className="limit-row-left">{left == null ? '—' : `${left}% left`}</span>
             </div>
           );
@@ -68,14 +74,17 @@ export function LimitMeters({
         {keyed.map(({ key, item: w }) => {
           const left = leftNow(w);
           const reset = left == null ? RESET_SINCE_READ : resetWhen(w);
+          const pace = windowPace(w);
           return (
             <div key={key} className="acct-limit">
               <div className="limit-meta">
                 <MeterName label={w.label} />
+                <PaceWord pace={pace} />
                 <span className="limit-left">{left == null ? '—' : `${left}% left`}</span>
               </div>
               <div className="limit-bar">
                 {left != null && <div className={`limit-fill ${fillTone(left)}`} style={{ width: `${left}%` }} />}
+                <PaceTick pace={pace} side="left" />
               </div>
               {reset && <div className="limit-reset">{reset}</div>}
             </div>

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
-import { mount, has, button, chip, tap, typeIn, row, attach } from './support/phone/newchat-kit';
+import { mount, has, button, chip, offers, tap, typeIn, row, attach } from './support/phone/newchat-kit';
 
 const foldersPath = '../mobile/src/remote/folders';
 const pickPath = '../mobile/src/remote/useMachinePick';
@@ -38,7 +38,7 @@ const MACHINES = {
 const FOLDERS = (p: any) =>
   p.path
     ? { path: p.path, roots: [], entries: [{ name: 'app', path: `${p.path}/app`, git: true }], more: false }
-    : { path: null, roots: ['/home/du/code'], entries: [], more: true };
+    : { path: null, roots: ['/home/jo/code'], entries: [], more: true };
 function host(extra: (m: string, p: any) => unknown = () => undefined, machines = true) {
   const made = scripted((m, p) => {
     const given = extra(m, p);
@@ -57,7 +57,7 @@ function host(extra: (m: string, p: any) => unknown = () => undefined, machines 
 
 test('the folder list and the agents of a Host are read with care', async () => {
   assert.equal(folderChip(null), 'Choose a folder');
-  assert.equal(folderChip('/home/du/code/app/'), 'app');
+  assert.equal(folderChip('/home/jo/code/app/'), 'app');
   assert.equal(folderChip('/'), '/');
   assert.deepEqual(
     hostAgents(MACHINES.machines[1] as any).map((a: any) => [a.id, a.detail, !!a.unavailable]),
@@ -105,7 +105,7 @@ test('a chat on a Host: pick the machine, its ready agent, a folder there; the s
   await click('Close');
   // Explicit images are available; the Host uses its own folder instead of a local project.
   assert.ok(button(page, 'Add to session'));
-  assert.equal(chip(page, 'Project'), undefined);
+  assert.equal(await offers('Project'), false);
   assert.ok(chip(page, 'Folder').textContent!.includes('Choose a folder'));
   await typeIn('Fix the build');
   assert.equal(button(page, 'Start chat')!.disabled, false, 'Start is never dead: with no folder it asks for one (phoneNewChatHostFolder)');
@@ -113,7 +113,7 @@ test('a chat on a Host: pick the machine, its ready agent, a folder there; the s
   has(page, /code/);
   has(page, /More folders are on the machine/);
   await row('code');
-  has(page, /Use this folder\/home\/du\/code/);
+  has(page, /Use this folder\/home\/jo\/code/);
   await act(async () => [...document.querySelectorAll<HTMLElement>('button[aria-label="Back"]')].at(-1)!.click());
   await flush();
   await row('code');
@@ -127,7 +127,7 @@ test('a chat on a Host: pick the machine, its ready agent, a folder there; the s
   await click('Start chat');
   const start = calls.find((c) => c[0] === 'chat.start')![1];
   assert.equal(start.hostId, 'h1');
-  assert.equal(start.folder, '/home/du/code/app');
+  assert.equal(start.folder, '/home/jo/code/app');
   assert.equal(start.harness, 'codex');
   assert.deepEqual([start.projectId, start.account, start.worktree], [undefined, undefined, undefined]);
   assert.deepEqual(start.attachments, []);
@@ -136,10 +136,10 @@ test('a chat on a Host: pick the machine, its ready agent, a folder there; the s
     calls.filter((c) => c[0] === 'machines.folders').map((c) => c[1]),
     [
       { id: 'h1' },
-      { id: 'h1', path: '/home/du/code' },
+      { id: 'h1', path: '/home/jo/code' },
       { id: 'h1' },
-      { id: 'h1', path: '/home/du/code' },
-      { id: 'h1', path: '/home/du/code/app' },
+      { id: 'h1', path: '/home/jo/code' },
+      { id: 'h1', path: '/home/jo/code/app' },
     ],
   );
 });
@@ -165,9 +165,11 @@ test('a start the Mac makes with a warning (its permission could not be set ther
   // the page opens on the tap; the warning goes with the chat, never holding the person on New chat
   assert.deepEqual(sendings, ['Later']);
   assert.deepEqual(opened, ['codex:held']);
+  // the message goes with its own id, by which the chat's page knows it once the computer has it
   assert.deepEqual(sents, [
     {
       text: 'Later',
+      id: '02020202-0202-4202-8202-020202020202',
       warning: 'Started, but the permission could not be set on Old box.',
     },
   ]);
@@ -206,7 +208,7 @@ test('back on this Mac its project and files return; a Host that leaves the list
   await row('Studio Mac');
   assert.ok(chip(page, 'Project'));
   assert.ok(button(page, 'Add to session'));
-  assert.equal(chip(page, 'Folder'), undefined);
+  assert.equal(await offers('Folder'), false);
   // the Mac drops the Host: the pick follows
   await tap(chip(page, 'Computer'));
   await row('Build box');
@@ -214,7 +216,7 @@ test('back on this Mac its project and files return; a Host that leaves the list
   await act(async () => emit({ ev: 'machines.changed', machines: [MACHINES.machines[0], MACHINES.machines[2]] }));
   await flush();
   assert.ok(chip(page, 'Computer').textContent!.includes('Studio Mac'));
-  assert.equal(chip(page, 'Folder'), undefined);
+  assert.equal(await offers('Folder'), false);
   assert.ok(chip(page, 'Project'));
 });
 
@@ -246,7 +248,7 @@ test('a machine that is away refuses the start: its message shows, the text stay
   has(page, /Old box isn't reachable/);
   assert.deepEqual(sendings, ['Later', null], 'the chat page opened on the tap and the refusal handed the person back to New chat');
   assert.equal(button(page, 'Open chat'), undefined);
-  assert.equal(document.querySelector<HTMLInputElement>('input[placeholder="Describe a task or ask a question"]')!.value, 'Later');
+  assert.equal(document.querySelector<HTMLInputElement>('input[placeholder="Describe a task"]')!.value, 'Later');
   assert.deepEqual(opened, []);
   assert.equal(button(page, 'Start chat')!.disabled, false, 'it can be tried again');
 });
@@ -268,7 +270,7 @@ for (const [code, message] of [
     await click('Start chat');
     has(page, new RegExp(message.replace(/[.']/g, '.')));
     assert.equal(button(page, 'Open chat'), undefined);
-    assert.equal(document.querySelector<HTMLInputElement>('input[placeholder="Describe a task or ask a question"]')!.value, 'Keep me');
+    assert.equal(document.querySelector<HTMLInputElement>('input[placeholder="Describe a task"]')!.value, 'Keep me');
     assert.deepEqual(opened, []);
   });
 }
@@ -286,7 +288,7 @@ test('a Host with no agent ready says so instead of hiding the agent', async () 
   await tap(chip(page, 'Computer'));
   await row('Build box');
   has(page, /No agent is ready on Build box\./);
-  assert.equal(chip(page, 'Agent'), undefined);
+  assert.equal(await offers('Agent'), false);
 });
 
 test('an offline machine with no agent listed says it is offline, not that no agent is ready', async () => {
@@ -302,20 +304,22 @@ test('an offline machine with no agent listed says it is offline, not that no ag
   assert.doesNotMatch(page.textContent!, /No agent is ready on Old box/);
 });
 
-test('the state dot is green, amber or grey by the tone the Mac gives', async () => {
+test('a healthy machine draws no dot; a warning and an away machine get two greys', async () => {
   const sheetsPath = '../mobile/src/components/MachineSheets';
   const { ToneDot } = await import(sheetsPath);
-  const colors: string[] = [];
+  const colors: (string | null)[] = [];
   for (const tone of ['ok', 'warn', 'off']) {
     const el = document.createElement('div');
     document.body.append(el);
     const root = createRoot(el);
     await act(async () => root.render(createElement(ToneDot, { tone })));
-    colors.push(JSON.parse(el.querySelector<HTMLElement>('[data-style]')!.dataset.style!).backgroundColor);
+    const dot = el.querySelector<HTMLElement>('[data-style]');
+    colors.push(dot && JSON.parse(dot.dataset.style!).backgroundColor);
     await act(async () => root.unmount());
     el.remove();
   }
-  assert.equal(new Set(colors).size, 3);
+  assert.equal(colors[0], null);
+  assert.ok(colors[1] && colors[2] && colors[1] !== colors[2]);
 });
 
 test('a phone starts an image-only Remote Run with its explicitly uploaded image and local optimistic preview', async () => {

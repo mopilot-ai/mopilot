@@ -113,8 +113,15 @@ test('blocked by MoPilot, no Keychain, or settings that cannot be read: the page
   };
   v = await page();
   assert.match(text(row(v.host, 'Computer access settings can')), /Reset removes every paired device/);
+  const asked: string[] = [];
+  let answer = false;
+  (window as any).confirm = (message: string) => (asked.push(message), answer);
+  await click(button(v.host, 'Reset'));
+  assert.equal(of('reset').length, 0);
+  answer = true;
   await click(button(v.host, 'Reset'));
   assert.equal(of('reset').length, 1);
+  assert.deepEqual(asked, Array(2).fill('Remove every paired device and start over?'));
 });
 
 test('pairing: the offer with its countdown and Copy, a device waiting with its code and scopes, Allow and Deny', async () => {

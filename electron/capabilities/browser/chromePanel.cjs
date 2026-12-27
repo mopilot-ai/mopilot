@@ -45,6 +45,7 @@ class ChromePanel {
    * @param {(limit: number, archived: boolean) => Promise<{ id: string, title: string | null, harness: string, at: number,
    *   project: string | null, projectId?: string | null, pinned: boolean }[]>} o.recent the newest chats, as the sidebar lists them (archived: those)
    * @param {() => void} [o.invalidateRecent] retires native-list snapshots after a chat mutation
+   * @param {(chatId: string) => boolean} [o.adopt] gives a chat the list showed its record, when MoPilot has none yet
    * @param {(p: object) => object} o.browserSettings the Chrome name, site grants and exact-origin revocation
    * @param {() => { id: string, name: string }[]} o.projects the saved projects
    * @param {() => Promise<{ id: string, name: string, next: number | null }[]>} o.scheduled the scheduled tasks, soonest first
@@ -76,13 +77,13 @@ class ChromePanel {
    *   message (a screenshot of the tab, a file the user picked)
    * @param {(ids: string[]) => any[]} [o.attachmentsForHost] resolve explicitly uploaded images for remote delivery
    * @param {(ids: string[]) => void} [o.attachmentsSent] release uploaded images after durable enqueue
-   * @param {(o: { harness: string, text: string, projectId: string | null, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, deadline?: number, retainOnError?: boolean, permission?: string, account?: string, worktree?: boolean, nativeMessageId?: string, folder?: string }) => Promise<string | { chatId: string, warning?: string | null }>} o.start
+   * @param {(o: { harness: string, text: string, projectId: string | null, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, mentions?: any[], deadline?: number, retainOnError?: boolean, permission?: string, cap?: { permission: string, created?: (chatId: string) => void, got?: (row: string) => void }, account?: string, worktree?: boolean, nativeMessageId?: string, folder?: string }) => Promise<string | { chatId: string, warning?: string | null }>} o.start
    *   a new chat with its first message, in a saved project when one is named, on the model and effort picked; its id
    * @param {(chatId: string | null, page?: string) => unknown} o.open shows MoPilot, at the chat or the page named
    * @param {(chatId: string) => Promise<object>} o.read the chat's rows and what it runs on (it is watched from now)
    * @param {(chatId: string, before: string, limit: number) => Promise<{ rows: object[], more: boolean } | null>} [o.older] a page of rows before the row named, for a phone paging back; null when that row is gone
    * @param {(chatId: string) => (() => void) | undefined} [o.sendCheck] captures main’s Stop epoch when a panel message is accepted
-   * @param {(o: { chatId: string, text: string, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, deadline?: number }, assertCurrent?: () => void, admit?: () => void) => Promise<unknown>} o.send a
+   * @param {(o: { chatId: string, text: string, model: string | null, effort: string | null, attachments: string[], skills: string[], tab?: any, mentions?: any[], deadline?: number }, assertCurrent?: () => void, admit?: () => void) => Promise<unknown>} o.send a
    *   follow-up in the chat (queued while it runs), on the model and effort picked
    * @param {(o: { chatId: string, approvalId: string | number, choice: string, values?: any, version?: string }) => Promise<boolean>} o.answer one of a
    *   waiting card's choices; false when the card is gone (answered elsewhere, withdrawn)

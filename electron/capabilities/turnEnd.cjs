@@ -70,6 +70,8 @@ function patchTurnEndedChat(p) {
  * charged to (a sub-agent's: its parent's; default chatOf); `rootOf`: the thread at the top of its spawn chain;
  * `threadOf`: the Codex thread whose turn is the chat's own, or null (Claude Code, ACP: the chat has one turn).
  * `ridden`: whether a Codex thread's current turn has a call that did not name its thread (threadTurns; default: yes).
+ * `lettingGo`: hears each let-go as its turn ends, with the promise it is done by (never rejects): the chat's next turn may
+ * begin meanwhile, and its calls wait for it (./contract/turnTokens.cjs afterLetGo).
  * @param {{ steps: Array<(chatId: string) => unknown>,
  *           abortChat: (chatId: string, why: 'quit' | 'stopped', segmentId?: string) => unknown,
  *           retire?: (chatId: string, thread: string | null) => unknown,
@@ -78,6 +80,7 @@ function patchTurnEndedChat(p) {
  *           rootOf?: (threadId: string) => string,
  *           threadOf?: (chatId: string) => string | null,
  *           ridden?: (chatId: string, thread: string) => boolean,
+ *           lettingGo?: (chatId: string, done: Promise<void>) => unknown,
  *           chatOf: (threadId: string) => string,
  *           running: (chatId: string) => boolean,
  *           tracked: (chatId: string) => boolean }} o
@@ -92,6 +95,7 @@ function turnLedger({
   rootOf = (id) => id,
   threadOf = () => null,
   ridden = () => true,
+  lettingGo = () => undefined,
   running,
   tracked,
 }) {
@@ -123,6 +127,7 @@ function turnLedger({
         c.pending--;
       });
     c.last = last;
+    lettingGo(chatId, last);
     return last;
   };
   /**

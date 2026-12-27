@@ -91,6 +91,8 @@ export function registerHarnessAdapters() {
     assert.equal(o.api, h.claude.turnApi);
     delegates(o.probeInfo, h.claude.probeInfo, ['acct']);
     delegates(o.send, ctl.claudeSend, ['c', 'k', {}, 'in', 1, { m: 1 }]);
+    // main watches each send for the secrets it names (app/secretsWiring.cjs)
+    ctl.send = mock.fn();
     delegates(o.enqueue, ctl.send, ['c', { i: 1 }], ['c', { i: 1 }, null]);
     delegates(o.interrupted, ctl.onClaudeControl, ['k'], ['k', 'interrupt']);
     delegates(o.chatOf, ctl.chatOf, ['k']);
@@ -158,6 +160,7 @@ export function registerHarnessAdapters() {
     const ctl = h.one('ChatController');
     assert.equal(o.state, h.one('SessionStore'));
     delegates(o.ref, ctl.ref, ['c']);
+    ctl.send = mock.fn();
     delegates(o.enqueue, ctl.send, ['c', { i: 1 }], ['c', { i: 1 }, null]);
     ctl.ref = () => ({ kind: 'acp:opencode', key: 'acp:opencode:k1' });
     delegates(o.cancel, ctl.acpCancel, ['c'], ['acp:opencode:k1']);

@@ -178,18 +178,29 @@ test("a stale tap for the Full-access choice an earlier ask offered never re-gra
 // lower row of an "ask" decision, never the risky one it would otherwise ask about, and never silently widens
 test('an auto switch (nobody to tap) carries the lower row of an ask decision on its own, and holds rather than widen', async (t) => {
   const lowered = setup(t, { modes: modes(['mopilot-ask', 'mopilot-full']), livePermission: 'full-access', flags: FLAGS });
-  const out = await lowered.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: true });
+  const out = await lowered.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: 'step' });
   assert.equal(out.ready, true, 'never asks: the lower row is picked on its own');
   assert.equal(modeOf(lowered), 'mopilot-ask');
 
   const held = setup(t, { modes: modes(['mopilot-ask', 'mopilot-full']), livePermission: 'read-only', flags: FLAGS });
-  const refused = await held.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: true });
+  const refused = await held.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: 'step' });
   assert.equal(refused.ready, false);
   assert.match(
     refused.error,
     /^Couldn't move to opencode: it has no Read-only mode or safer\./,
     'the "it has no…" wording, not "This chat is… now"',
   );
+});
+
+// the flag is a server kill: turned off, a switch the user taps goes back to the old rule, and one with nobody to tap must not
+test('an auto switch holds with the flag killed too: Plan and Read-only never land on a mode that may write', async (t) => {
+  for (const live of ['plan', 'read-only']) {
+    const s = setup(t, { modes: modes(['mopilot-ask', 'mopilot-full']), livePermission: live });
+    await s.chats.patchMeta('chat', { config: { permission: 'full-access' } });
+    const out = await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: 'step' });
+    assert.equal(out.ready, false, live);
+    assert.match(out.error, /^Couldn't move to opencode: it has no /, live);
+  }
 });
 
 // #6336 A1 review: an isolated (MoMo) chat's mode is pinned at session creation (electron/harness/acp/isolation.cjs
@@ -248,7 +259,7 @@ test("an opencode session whose mode is a config option, not an ACP mode, still 
 // already covers (the existing "holds rather than widen" test above), which does start with the target's label.
 test('an auto switch held on Full access, with no lower row to carry to, keeps its "This chat has Full access" wording whole', async (t) => {
   const s = setup(t, { modes: modes(['mopilot-full']), livePermission: 'full-access', flags: FLAGS });
-  const out = await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: true });
+  const out = await s.runner.perform('chat', { harness: 'acp:opencode', model: '', mode: 'auto', auto: 'step' });
   assert.equal(out.ready, false);
   assert.match(out.error, /^Couldn't move to opencode: This chat has Full access\. opencode gets it only if you say so\./);
 });
@@ -261,6 +272,57 @@ test('plan keeps a base permission other than Full access unchanged when the cha
   await toClaude(s);
   assert.equal(s.chats.record('chat').meta.config.permission, 'plan');
   assert.equal(s.chats.record('chat').meta.config.planBasePermission, 'auto-review');
+});
+
+// Codex, Claude Code, opencode and back with Plan on: each stop knows what Plan goes back to, or the chat would come out Read-only
+test("Plan carried onto a basic agent remembers the chat's own row, which leaving Plan and the next switch land on", async (t) => {
+  const ids = ['mopilot-ask', 'plan', 'mopilot-full'];
+  const options = ids.map((value) => ({ value, name: value }));
+  const option = (currentValue: string) => [{ id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue, options }];
+  const planBefore = (s: any) => s.host.chats.get(s.controller.ref('chat').key).planBefore;
+  // as opencode has it, its modes a config option
+  const s = setup(t, {
+    newSession: async () => ({ sessionId: 'native-option', configOptions: option('mopilot-ask') }),
+    setConfig: (p: any) => ({ configOptions: option(p.value) }),
+    livePermission: 'plan',
+    flags: FLAGS,
+  });
+  await s.chats.patchMeta('chat', { config: { permission: 'default' } });
+  await toClaude(s);
+  // the saved row is the base even when no base was saved beside it
+  assert.equal(s.chats.record('chat').meta.config.permission, 'plan');
+  assert.equal(s.chats.record('chat').meta.config.planBasePermission, 'default');
+  await toBasic(s);
+  assert.deepEqual(planBefore(s), { via: 'config', configId: 'mode', value: 'mopilot-ask' });
+  await toClaude(s);
+  assert.equal(s.chats.record('chat').meta.config.permission, 'default');
+
+  // an agent with a list of modes; a chat with nothing saved goes back to asking, as everywhere else
+  const m = setup(t, { modes: modes(ids), livePermission: 'plan', flags: FLAGS });
+  await m.chats.patchMeta('chat', { config: { permission: 'plan' } });
+  await toClaude(m);
+  await toBasic(m);
+  assert.equal(modeOf(m), 'plan');
+  assert.deepEqual(planBefore(m), { via: 'mode', value: 'mopilot-ask' });
+
+  // held to the machine's ceiling, where the plan mode is itself the Read-only row: nothing else to go back to
+  const low = setup(t, { modes: modes(ids), livePermission: 'plan', flags: FLAGS, ceiling: () => 'read-only' });
+  await low.chats.patchMeta('chat', { config: { permission: 'auto-review' } });
+  await toClaude(low);
+  assert.equal(low.chats.record('chat').meta.config.planBasePermission, 'read-only');
+  await toBasic(low);
+  assert.equal(planBefore(low), undefined);
+});
+
+test('Plan switched off since the last turn is not carried: the switch starts from the chat own row again', async (t) => {
+  const s = setup(t, { modes: modes(['mopilot-ask', 'plan', 'mopilot-full']), flags: FLAGS });
+  await s.chats.patchMeta('chat', { config: { permission: 'default' } });
+  // the harness goes on reporting plan until the next message
+  s.runner.sessions = { get: () => ({ permission: 'plan', plan: false }) };
+  await toClaude(s);
+  assert.equal(s.chats.record('chat').meta.config.permission, 'default');
+  await toBasic(s);
+  assert.equal(modeOf(s), 'mopilot-ask');
 });
 
 // #6336 A1 review: carried().config() is called only after refuse() has already confirmed the tapped choice resolves

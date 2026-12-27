@@ -1,14 +1,14 @@
-// Paces a streaming reply the way Claude does: the desktop's pacer (src/lib/textPacer.ts) and Markdown-safe cuts (src/lib/streamCut.ts).
+// Paces a streaming reply as a flow: one reveal a frame at a speed that eases toward what the backlog asks (presentation/frameReveal.ts), cut where the Markdown is safe (src/lib/streamCut.ts).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PACE, TextPacer, revealedPrefix } from '../../src/lib/textPacer';
-import { revealCeiling, stepEnd } from '../../src/lib/streamCut';
+import { FLOW, FrameReveal, flowCut } from './presentation/frameReveal';
 import { catchingUp } from './catchUp';
 import { liveSteps, type Step } from './presentation/wordFade';
 
 /**
- * The part of `text` to show now. Text already there when the row mounts shows whole; what arrives after is shown in
- * even steps, each ending where its Markdown is complete, so bursts of deltas read as a steady flow and nothing shown
- * changes form when the rest arrives. A reply that stopped streaming drains what is left within PACE.finishMs.
+ * The part of `text` to show now. Text already there when the row mounts shows whole; what arrives after shows a few characters
+ * a frame, each cut where its Markdown is complete, so bursts of deltas read as a steady flow and nothing shown changes form when the
+ * rest arrives. A reply that stopped streaming drains what is left within FLOW.finishMs. Text that changes without streaming was
+ * replaced, not written: it shows whole, in the same frame.
  */
 export function useStreamReveal(id: string, text: string, streaming: boolean): string {
   return useStreamRevealSteps(id, text, streaming).shown;
@@ -16,72 +16,85 @@ export function useStreamReveal(id: string, text: string, streaming: boolean): s
 
 /** As useStreamReveal, and the steps that revealed the text (where each began, when it showed) for per-word fades. */
 export function useStreamRevealSteps(id: string, text: string, streaming: boolean): { shown: string; steps: Step[] } {
-  const pacer = useRef<TextPacer | null>(null);
-  pacer.current ??= new TextPacer(text.length);
+  const flow = useRef<FrameReveal | null>(null);
+  flow.current ??= new FrameReveal(text.length);
   const [shown, setShown] = useState(text.length);
   const target = useRef(text);
   target.current = text;
   const live = useRef(streaming);
   live.current = streaming;
-  /** When text last arrived: a reply quiet for PACE.quietMs shows what it held back (its last word, an open link). */
+  /** The reply streams, or what it left is still draining. */
+  const flowing = useRef(streaming);
+  /** When text last arrived: a reply quiet for FLOW.quietMs shows what it held back (its last word, an open link). */
   const arrivedAt = useRef(0);
   const wake = useRef<(() => void) | null>(null);
   const steps = useRef<Step[]>([]);
 
-  const shownAt = useRef(text.length);
-  const record = useCallback((to: number) => {
-    const now = Date.now();
-    steps.current = [...liveSteps(steps.current, now), { at: shownAt.current, time: now }];
-    shownAt.current = to;
-  }, []);
-
   useEffect(() => {
-    const p = pacer.current!;
+    const f = flow.current!;
     // Corrections invalidate old reveal offsets; the retained prefix is already visible.
-    if (text.length < p.target) steps.current = [];
-    if (text.length > p.target) arrivedAt.current = Date.now();
-    p.push(text.length);
+    if (text.length < f.target) steps.current = [];
+    if (text.length > f.target) arrivedAt.current = Date.now();
+    f.push(text.length);
+    flowing.current ||= streaming;
     // back in front after being away: what arrived meanwhile shows now, unpaced and without the word fade
-    if (catchingUp()) {
+    if (catchingUp() || !flowing.current) {
       steps.current = [];
-      shownAt.current = p.flush();
+      f.flush();
     }
-    // a reply that shrank puts the next step's start back with it
-    shownAt.current = Math.min(shownAt.current, p.shown);
-    setShown(p.shown);
-    if (!streaming) p.finish();
+    setShown(f.shown);
+    if (!streaming) f.finish();
+    if (!streaming && f.done) flowing.current = false;
     wake.current?.();
   }, [text, streaming]);
 
+  const record = useCallback((from: number) => {
+    const now = Date.now();
+    steps.current = [...liveSteps(steps.current, now), { at: from, time: now }];
+  }, []);
+
   useEffect(() => {
-    const p = pacer.current!;
+    const f = flow.current!;
+    let frame: number | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const cut = (from: number, want: number) => {
-      const t = target.current;
-      const quiet = Date.now() - arrivedAt.current >= PACE.quietMs;
-      return revealedPrefix(t, stepEnd(t, from, want, revealCeiling(t, !live.current || quiet)), id).length;
+    let lastNow = -1;
+    const stop = () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      if (timer !== null) clearTimeout(timer);
+      frame = timer = null;
     };
     const run = () => {
-      timer = null;
-      const before = p.shown;
-      const wait = p.step(Date.now(), cut);
-      if (p.shown > before) {
-        record(p.shown);
-        setShown(p.shown);
+      frame = timer = null;
+      const now = Date.now();
+      const again = now === lastNow;
+      lastNow = now;
+      const from = f.shown;
+      const quiet = now - arrivedAt.current >= FLOW.quietMs;
+      const showed = f.tick(now, flowCut(id, target.current, !live.current || quiet));
+      if (showed > 0) {
+        record(from);
+        setShown(f.shown);
       }
-      if (wait !== null) timer = setTimeout(run, wait);
-      // held back while the reply pauses: shown once the pause has lasted quietMs
-      else if (p.shown < p.target) timer = setTimeout(run, Math.max(1, Math.ceil(arrivedAt.current + PACE.quietMs - Date.now())));
+      if (f.done) {
+        flowing.current = live.current;
+        return;
+      }
+      // held back while the reply pauses: shown once the pause has lasted quietMs; otherwise the next frame
+      if (f.held) timer = setTimeout(run, Math.max(1, Math.ceil(arrivedAt.current + FLOW.quietMs - now)));
+      // a frame that finds the clock where it was (a clock that stands still) waits a few ms instead of asking for the next frame at once
+      else if (again) timer = setTimeout(run, 8);
+      else frame = requestAnimationFrame(run);
     };
     wake.current = () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(run, 0);
+      stop();
+      if (!f.done) frame = requestAnimationFrame(run);
     };
     return () => {
       wake.current = null;
-      if (timer !== null) clearTimeout(timer);
+      stop();
     };
   }, [id, record]);
 
-  return { shown: shown >= text.length ? text : revealedPrefix(text, shown, id), steps: steps.current };
+  const whole = shown >= text.length || !(streaming || flowing.current);
+  return { shown: whole ? text : text.slice(0, shown), steps: steps.current };
 }

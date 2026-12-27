@@ -62,6 +62,8 @@ mock.module('../src/components/ui/Modal.tsx', {
   },
 });
 mock.module('../src/components/dialogs/ChromeAllowDialog.tsx', { namedExports: { ChromeAllowDialog: () => null } });
+mock.module('../src/components/dialogs/MoveChatDialog.tsx', { namedExports: { MoveChatDialog: () => null } });
+mock.module('../src/components/dialogs/CloneDialog.tsx', { namedExports: { CloneDialog: () => null } });
 mock.module('../src/components/dialogs/DesignLoginDialog.tsx', {
   namedExports: { DesignLoginDialog: () => null, OPEN_DESIGN_LOGIN: 'open-design-login' },
 });

@@ -207,6 +207,8 @@ test('the hand-offs only the Mac finishes: a login sheet, a sign-in, a check; ne
             ]
           : [],
     },
+    // the agent of c1 asked for a tab in the user's Chrome: they pick it on the Mac
+    chromeRelay: { tabs: { list: () => [], shares: { waiting: (id: string) => (id === 'c1' ? ['share-1'] : []) } } },
   };
   const cards = createPhoneSteps({ live }).waitingCards('c1');
   const card = (id: string, what: string) => ({
@@ -223,6 +225,7 @@ test('the hand-offs only the Mac finishes: a login sheet, a sign-in, a check; ne
     card('mac-signin:t2', 'complete the check on shop.test'),
     card('mac-signin:t3', 'sign in to bank.test'),
     card('mac-signin:t5', 'sign in to robotics.test'),
+    card('mac-share:share-1', 'share a tab in Chrome'),
   ]);
   assert.deepEqual(createPhoneSteps({ live: {} }).waitingCards('c1'), [], 'no browser yet');
   assert.deepEqual(

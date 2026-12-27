@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
-import { test, expect } from './fixtures/app';
+import { test, expect, type Harness } from './fixtures/app';
+import { captureExternal } from './fixtures/externalUrls';
 import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { withPath } from './fixtures/nodeCommand';
 import { FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
@@ -103,13 +104,15 @@ async function openHarnessList(page: Page) {
 function describeMachine(
   name: keyof typeof AGENTS,
   seed: { userData: object },
-  check: (page: Page, shoot: (shot: string) => Promise<void>) => Promise<void>,
+  check: (page: Page, shoot: (shot: string) => Promise<void>, harness: Harness) => Promise<void>,
   build?: string,
 ) {
   test.describe(`machine: ${name}`, () => {
     test.use({
       harnesses: 'claude',
       shellPath: [FAKE_SSH_BIN],
+      // counts main's calls, so a button's press can be seen to arrive
+      mainRequire: [path.resolve('tests/e2e/fixtures/sweep-work-faults.cjs')],
       env: {
         MOPILOT_HOST_DEV: '1',
         FAKE_HOST_ROOT: ROOT,
@@ -125,7 +128,7 @@ function describeMachine(
       const page = harness.page;
       await expect(chip(page)).toHaveAttribute('aria-label', 'Run on: This Mac, online', { timeout: 45_000 });
       await pickMachineFolder(page);
-      await check(page, (shot) => shootBoth(page, harness.app, `host-harness-menu-${name}-${shot}`));
+      await check(page, (shot) => shootBoth(page, harness.app, `host-harness-menu-${name}-${shot}`), harness);
     });
   });
 }
@@ -168,53 +171,66 @@ describeMachine(
     await expect(codex.getByRole('menuitem', { name: 'Install on box' })).toHaveCount(0);
     await expect(codex.locator('.install-by-hand')).toHaveCount(0);
     await shoot('list');
+    // the Update beside the sentence starts it: the row's words change from the button
+    await codex.getByRole('button', { name: 'Update the Host on box' }).click();
+    await expect(codex.getByRole('button', { name: 'Update the Host on box' })).toHaveCount(0, { timeout: 60_000 });
   },
   'an-older-build',
 );
 
-describeMachine('byhand', { userData: { 'host-registry.json': { version: 1, hosts: [record(AGENTS.byhand)] } } }, async (page, shoot) => {
-  await openHarnessList(page);
-  const codexRow = row(page, 'Codex');
-  await expect(codexRow.locator('.hp-badge')).toHaveText('Not installed');
-  await expect(codexRow.locator('.menu-desc').first()).toHaveText('Install Codex on box.');
-  // the Host cannot install it and is current: the vendor's own command, Copy and Check again, and a terminal on the machine
-  await expect(codexRow.locator('code.install-cmd')).toHaveText('curl -fsSL https://chatgpt.com/codex/install.sh | sh');
-  await expect(codexRow.getByRole('button', { name: 'Copy the Codex command' })).toBeVisible();
-  await expect(codexRow.getByRole('button', { name: 'Check again' })).toBeEnabled();
-  await expect(codexRow.getByRole('menuitem', { name: 'Open terminal' })).toBeVisible();
-  await expect(codexRow.getByRole('menuitem', { name: /^Install on/ })).toHaveCount(0);
-  await expect(page.getByText('Not installed on box')).toHaveCount(0);
-  await shoot('list');
-  // the command wraps inside the row: the menu does not scroll sideways and the command stays inside it
-  const fit = await page.locator('.hp-harnesses').evaluate((menu) => {
-    const box = menu.getBoundingClientRect();
-    const cmd = menu.querySelector('code.install-cmd')!.getBoundingClientRect();
-    const scrolls = [menu, ...menu.querySelectorAll('*')].filter(
-      (el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible',
-    );
-    return {
-      wide: menu.scrollWidth > menu.clientWidth + 1,
-      inside: cmd.right <= box.right + 0.5 && cmd.left >= box.left - 0.5,
-      clipped: scrolls.length,
-    };
-  });
-  expect(fit).toEqual({ wide: false, inside: true, clipped: 0 });
-  // the actions work from inside the row (its choice is disabled, they are not): Copy says it copied, Check again asks the Host and comes back,
-  // Open terminal closes the menu and opens the bottom terminal panel with a shell tab titled with the machine's name (an ssh shell in the chat's folder there)
-  await codexRow.getByRole('button', { name: 'Copy the Codex command' }).click();
-  await expect(codexRow.getByRole('button', { name: 'Copied' })).toBeVisible();
-  await codexRow.getByRole('button', { name: 'Check again' }).click();
-  await expect(codexRow.getByRole('button', { name: 'Check again' })).toBeEnabled({ timeout: 30_000 });
-  await codexRow.getByRole('menuitem', { name: 'Open terminal' }).click();
-  await expect(page.locator('.hp-harnesses')).toHaveCount(0);
-  // from the new-chat screen the machine is the draft's pick (the context bar's Run on chip), so the shell is ssh to it, not a local one titled with a folder
-  const tab = page.locator('.bottom-panel .bottom-tab');
-  await expect(tab).toHaveCount(1, { timeout: 30_000 });
-  await expect(tab.first()).toHaveAttribute('aria-label', /^box( \(exited\))?$/);
-  await expect(tab.first()).not.toContainText('home');
-  // an ssh to the machine's own target, never a local shell (the fake-ssh fixture cannot resolve the host, so the shell exits; a live one is covered by host-machine-terminal.spec.ts)
-  await expect(page.locator('.bottom-panel .xterm-rows')).toContainText('hostname box', { timeout: 30_000 });
-});
+describeMachine(
+  'byhand',
+  { userData: { 'host-registry.json': { version: 1, hosts: [record(AGENTS.byhand)] } } },
+  async (page, shoot, harness) => {
+    await openHarnessList(page);
+    const codexRow = row(page, 'Codex');
+    await expect(codexRow.locator('.hp-badge')).toHaveText('Not installed');
+    await expect(codexRow.locator('.menu-desc').first()).toHaveText('Install Codex on box.');
+    // the Host cannot install it and is current: the vendor's own command, Copy and Check again, and a terminal on the machine
+    await expect(codexRow.locator('code.install-cmd')).toHaveText('curl -fsSL https://chatgpt.com/codex/install.sh | sh');
+    await expect(codexRow.getByRole('button', { name: 'Copy the Codex command' })).toBeVisible();
+    await expect(codexRow.getByRole('button', { name: 'Check again' })).toBeEnabled();
+    await expect(codexRow.getByRole('menuitem', { name: 'Open terminal' })).toBeVisible();
+    await expect(codexRow.getByRole('menuitem', { name: /^Install on/ })).toHaveCount(0);
+    await expect(page.getByText('Not installed on box')).toHaveCount(0);
+    await shoot('list');
+    // the command wraps inside the row: the menu does not scroll sideways and the command stays inside it
+    const fit = await page.locator('.hp-harnesses').evaluate((menu) => {
+      const box = menu.getBoundingClientRect();
+      const cmd = menu.querySelector('code.install-cmd')!.getBoundingClientRect();
+      const scrolls = [menu, ...menu.querySelectorAll('*')].filter(
+        (el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== 'visible',
+      );
+      return {
+        wide: menu.scrollWidth > menu.clientWidth + 1,
+        inside: cmd.right <= box.right + 0.5 && cmd.left >= box.left - 0.5,
+        clipped: scrolls.length,
+      };
+    });
+    expect(fit).toEqual({ wide: false, inside: true, clipped: 0 });
+    // the actions work from inside the row (its choice is disabled, they are not): Copy says it copied, Check again asks the Host and comes back,
+    // Open terminal closes the menu and opens the bottom terminal panel with a shell tab titled with the machine's name (an ssh shell in the chat's folder there)
+    await codexRow.getByRole('button', { name: 'Copy the Codex command' }).click();
+    await expect(codexRow.getByRole('button', { name: 'Copied' })).toBeVisible();
+    const opened = await captureExternal(harness);
+    await codexRow.getByRole('button', { name: 'Docs ↗' }).click();
+    await expect.poll(async () => (await opened()).join()).toMatch(/^https:\/\//);
+    const checks = () => harness.app.evaluate(() => ((globalThis as any).__calls?.['host:check'] ?? 0) as number);
+    const before = await checks();
+    await codexRow.getByRole('button', { name: 'Check again' }).click();
+    await expect.poll(checks).toBeGreaterThan(before);
+    await expect(codexRow.getByRole('button', { name: 'Check again' })).toBeEnabled({ timeout: 30_000 });
+    await codexRow.getByRole('menuitem', { name: 'Open terminal' }).click();
+    await expect(page.locator('.hp-harnesses')).toHaveCount(0);
+    // from the new-chat screen the machine is the draft's pick (the context bar's Run on chip), so the shell is ssh to it, not a local one titled with a folder
+    const tab = page.locator('.bottom-panel .bottom-tab');
+    await expect(tab).toHaveCount(1, { timeout: 30_000 });
+    await expect(tab.first()).toHaveAttribute('aria-label', /^box( \(exited\))?$/);
+    await expect(tab.first()).not.toContainText('home');
+    // an ssh to the machine's own target, never a local shell (the fake-ssh fixture cannot resolve the host, so the shell exits; a live one is covered by host-machine-terminal.spec.ts)
+    await expect(page.locator('.bottom-panel .xterm-rows')).toContainText('hostname box', { timeout: 30_000 });
+  },
+);
 
 describeMachine(
   'signedout',

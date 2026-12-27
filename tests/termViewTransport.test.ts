@@ -107,3 +107,25 @@ test('a shared package log is read-only, and changing that view option never res
   assert.deepEqual(seen, [['open'], ['write', 'accepted']]);
   await r.unmount();
 });
+
+test('whether an ended command leaves its lines goes with its exit: a failure of some, any end of others, never a plain shell', async () => {
+  const heard: [string, number, boolean][] = [];
+  for (const keep of [undefined, 'failed', 'any'] as const) {
+    let on: any = null;
+    const transport = (_tab: any, _size: any, events: any) => ((on = events), { write() {}, resize() {}, close() {} });
+    const tab = { id: `keep-${keep}`, cwd: '', title: 'x', keep };
+    const onExit = (code: number, kept: boolean) => heard.push([String(keep), code, kept]);
+    const r = await render(createElement(TermView, { tab, visible: false, transport, onExit }));
+    await settle(act);
+    await act(async () => (on.exit(0), on.exit(2)));
+    await r.unmount();
+  }
+  assert.deepEqual(heard, [
+    ['undefined', 0, false],
+    ['undefined', 2, false],
+    ['failed', 0, false],
+    ['failed', 2, true],
+    ['any', 0, true],
+    ['any', 2, true],
+  ]);
+});

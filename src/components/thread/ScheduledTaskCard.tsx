@@ -1,5 +1,6 @@
 // The card a chat shows when it set up, changed or ran a scheduled task through MoPilot's tools, on any harness: what the task is, where it runs, and Open, Pause and Run now.
 import { useState } from 'react';
+import { runTask, useRunStarting } from '../pages/scheduled/runTask';
 import { canonicalTask } from '../../../shared/scheduleTask.mjs';
 import { CalendarClock } from '../ui/icons';
 import { useStore, toast } from '../../store/core';
@@ -27,6 +28,7 @@ const fail = (e: unknown) => toast(errorText(e), 'error');
 export function ScheduledTaskCard({ call }: { call: ScheduledTaskCall }) {
   const actionView = useActionView(call.action === 'ran' ? call.taskId : call.task.id);
   const statusView = useActionView(call.action === 'ran' ? call.taskId : call.task.id);
+  const starting = useRunStarting(call.action === 'ran' ? call.taskId : call.task.id);
   const basics = useStore((s) => s.basicHarnesses);
   const [savedStatus, setStatus] = useState<{ owner: typeof statusView; status: string } | null>(null);
   const status = savedStatus?.owner === statusView ? savedStatus.status : call.action === 'ran' ? 'ACTIVE' : call.task.status;
@@ -63,10 +65,12 @@ export function ScheduledTaskCard({ call }: { call: ScheduledTaskCall }) {
     }
   };
   const runNow = async () => {
-    const ownsView = actionView.begin();
     try {
-      const id = await native.automation.run(await current(t.id));
-      if (ownsView()) navigate({ name: 'thread', id });
+      const started = await runTask(t.id, async () => {
+        const ownsView = actionView.begin();
+        return { id: await native.automation.run(await current(t.id)), ownsView };
+      });
+      if (started?.ownsView()) navigate({ name: 'thread', id: started.id });
     } catch (e) {
       fail(e);
     }
@@ -112,8 +116,8 @@ export function ScheduledTaskCard({ call }: { call: ScheduledTaskCall }) {
         <button className="btn-pill soft" onClick={toggle}>
           {status === 'ACTIVE' ? 'Pause' : 'Resume'}
         </button>
-        <button className="btn-pill soft" onClick={runNow}>
-          Run now
+        <button className="btn-pill soft" onClick={runNow} disabled={starting} aria-busy={starting}>
+          {starting ? 'Starting…' : 'Run now'}
         </button>
       </div>
     </section>

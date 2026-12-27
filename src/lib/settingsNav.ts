@@ -42,6 +42,7 @@ export const NAV: NavItem[] = [
   { id: 'connectors', label: 'Connectors', group: 'Workspace' },
   { id: 'git', label: 'Git', group: 'Workspace' },
   { id: 'archived', label: 'Archived chats', group: 'Workspace' },
+  { id: 'labs', label: 'Labs', group: 'System' },
   { id: 'about', label: 'About', group: 'System' },
 ];
 
@@ -56,6 +57,11 @@ export const ROWS_MAX_GROWTH = 10;
  * not move: a change that adds rows either merges existing ones or adds a line here, reviewed in its PR.
  */
 export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[] = [
+  {
+    pr: 6489,
+    rows: 1,
+    why: 'Settings › General › Keep Full access when switching by itself: whether a usage-limit, fallback-order or Global Auto switch carries Full access to an agent that has it, for people who leave chats running (docs/acp-chat-switching.md); only the user can set it',
+  },
   {
     pr: 6270,
     rows: 1,
@@ -79,7 +85,7 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   {
     pr: 5856,
     rows: 1,
-    why: 'Settings › General › Command line tool: Install or Remove the `mopilot` command, as editors offer, shown only while cli.enabled is on (docs/command-line.md)',
+    why: 'Settings › General › Command line tool: Install or Remove the `mopilot` command, as editors offer, shown only while cli.enabled is on and not on Windows (docs/command-line.md)',
   },
   {
     pr: 5880,
@@ -219,13 +225,13 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
   {
     pr: 2735,
     rows: 5,
-    why: 'Connections › the Remote Control group: its switch, Add, and a row per paired device with its states (empty, failed read)',
+    why: 'Codex › Control from ChatGPT: its switch, Add, and a row per paired device with its states (empty, failed read)',
   },
   { pr: 2610, rows: 2, why: 'General: iOS Simulator and Android Emulator, one switch per platform for the simulator tools (audit #2610)' },
   {
     pr: 2617,
     rows: 2,
-    why: 'Connections: one switch per optional built-in connector (GitHub) and the macOS Quick Actions switch, both off until turned on (#2610)',
+    why: 'Connectors: one switch per optional built-in connector (GitHub); General: the macOS Quick Actions switch; both off until turned on (#2610)',
   },
   {
     pr: 341,
@@ -242,6 +248,11 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
     pr: 3221,
     rows: 1,
     why: 'General › Chats: Continue at a usage limit, the switch for a chat going on by itself when it runs out of quota',
+  },
+  {
+    pr: 6485,
+    rows: 1,
+    why: 'Harness Advanced: Compact long idle chats before their cache expires, the switch for main compacting a long chat while it sits idle; it spends usage while the user is away, so it is a choice no existing row covers',
   },
   { pr: 2623, rows: 1, why: 'Harness Advanced: Connect new sessions to Remote Control, a switch' },
   { pr: 2386, rows: 1, why: 'Harness Advanced: Artifacts and designs, the switch for publishing pages, slides and designs to claude.ai' },
@@ -313,6 +324,21 @@ export const ROWS_ACCEPTED: readonly { pr: number; rows: number; why: string }[]
     pr: 6159,
     rows: 1,
     why: 'Connections › each phone: its Lock Screen switches (notification details, Allow from Lock Screen), behind phone.lockScreenTriage',
+  },
+  {
+    pr: 6471,
+    rows: 6,
+    why: 'Connectors › MCP servers: a row for each server, opening to its problem, sign-in, token, the three agents and Remove',
+  },
+  {
+    pr: 6508,
+    rows: 21,
+    why: 'Settings › Labs (its two rows) and the rows of a bot’s own Settings tab: agent, model, permission, look around, memory tidy-up, tools, folder, the folders its owner named, requests from outside and webhooks; a bot’s settings live on its page and no existing row covers them; and a group’s four (name, each member, who answers, delete), in the same rows instead of the browser’s own form controls',
+  },
+  {
+    pr: 6449,
+    rows: 30,
+    why: 'Settings › General: the sound of “Needs you”, “Finished” and “Failed” notifications, “Also mute approvals and questions” (with what is muted listed under it), and “Prevent sleep” (with a paired phone, while agents work, or always); nothing sounded, muted or kept the Mac awake for running work before. Also Appearance › Line height and Chat width, and General › Open chats where you left off: how a chat reads and where it opens. Also Settings › Voice & dictation: Stop after silence, Clean up dictation, and the Vocabulary list (an entry, its editor and Add words): words and names dictation writes as given, which no existing row holds. Also Appearance › Hide private details: gray bars over private values while others see the screen. Also each agent’s “New versions” row (update by itself, remind, off) and General › Chats “Suggest a next message”. Settings › About › Resources with its running and leftover rows, and General › Where new chats start; nothing showed what agents, terminals and tabs cost or chose a machine for new chats. Also Settings › Git: the four rules that clean up worktrees by themselves and their list of removals. Also Privacy › Secrets: what an agent can do with a secret, and a row for each saved one with Delete; and Browser › Open web links in (the app or the default browser; links always opened in the app, and only a local site’s had a setting). Also Browser › Profiles (Default, a row for each named profile with Rename, Clear data and Delete, New profile, and Start over when the list can’t be read): the built-in browser had one set of sign-ins',
   },
 ];
 /** The `<Row` total the Settings source may reach. */

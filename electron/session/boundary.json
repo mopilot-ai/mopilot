@@ -1,6 +1,7 @@
 {
   "layer": "L4",
   "public": [
+    "goalStatus.cjs",
     "orchestration/family.cjs",
     "orchestration/childSetup.cjs",
     "orchestration/userRemoval.cjs",
@@ -9,6 +10,7 @@
     "harnessCaps.cjs",
     "viewing.cjs",
     "attentionFeed.cjs",
+    "needsYou.cjs",
     "queueItem.cjs",
     "quickChat.cjs",
     "authoredInput.cjs",

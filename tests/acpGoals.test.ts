@@ -48,7 +48,7 @@ test('composerGoalReason and composerGoalMessage accept MoPilot ACP goal polyfil
   assert.deepEqual(composerGoalMessage(cap, '  make tests pass\n$&  ', [file]), {
     text: 'make tests pass\n$&',
     attachments: [file],
-    options: { goal: 'make tests pass\n$&', human: true },
+    options: { goal: 'make tests pass\n$&', human: true, typed: true },
   });
   assert.equal(composerGoalReason({ state: 'sage', via: 'polyfill' } as any, null), 'Goals are unavailable in this chat');
 });
@@ -173,7 +173,7 @@ test('AcpGoals: native /goal ACP harness passes through verbatim; opencode runs 
   await h.g.startGoal(
     'c1',
     { kind: 'acp:kimi', key: 'acp:kimi:c1' },
-    { text: 'ship', opts: { goal: 'ship', human: true } },
+    { text: 'ship', opts: { goal: 'ship', human: true, typed: true } },
     null,
     startTurn,
   );
@@ -186,7 +186,7 @@ test('AcpGoals: native /goal ACP harness passes through verbatim; opencode runs 
   const res = await h.g.startGoal(
     'c1',
     { kind: 'acp:opencode', key: 'acp:opencode:c1' },
-    { text: 'fix build', attachments: [file], opts: { goal: 'fix build', prefix: 'handoff', human: true } },
+    { text: 'fix build', attachments: [file], opts: { goal: 'fix build', prefix: 'handoff', human: true, typed: true } },
     null,
     startTurn,
   );

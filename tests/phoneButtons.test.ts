@@ -5,11 +5,9 @@ import { act, createElement, createRoot } from './support/phone/component-kit';
 
 const uiPath = '../mobile/src/components/ui';
 const segPath = '../mobile/src/components/Segmented';
-const composerPath = '../mobile/src/components/Composer';
 const themePath = '../mobile/src/theme';
 const { Button } = await import(uiPath);
 const { Segmented } = await import(segPath);
-const { Composer } = await import(composerPath);
 const { themes } = await import(themePath);
 
 async function render(node: any, dark: boolean) {
@@ -57,17 +55,18 @@ for (const scheme of ['light', 'dark'] as const) {
       }),
       scheme === 'dark',
     );
-    // Claude's control: both labels in ink, the selected one a raised pill (white on light) with a soft shadow on the sunken track
+    // Claude's control: both labels in ink, the selected one a lighter pill (white on light) on the sunken track, with no shadow
     assert.equal(colourOf(segments.host, 'One'), t.ink);
     assert.equal(colourOf(segments.host, 'Two'), t.ink);
-    // the raised pill is one view that slides under the options (drawn once the track is measured)
+    // the pill is one view that slides under the options (drawn once the track is measured)
     await act(async () => (globalThis as any).__phoneOnLayout({ nativeEvent: { layout: { width: 200 } } }));
     const pill = JSON.parse(
       [...segments.host.querySelectorAll('[data-style]')]
         .find((n) => JSON.parse(n.getAttribute('data-style')!).backgroundColor === t.segment)!
         .getAttribute('data-style')!,
     );
-    assert.ok(pill.shadowOpacity > 0, 'raised');
+    assert.equal(pill.shadowOpacity, undefined, 'the track is what sets it off');
+    assert.notEqual(t.segment, t.fill2);
     assert.equal(
       JSON.parse(segments.host.querySelector('button[aria-label="Two"]')!.getAttribute('data-style')!).backgroundColor,
       undefined,
@@ -76,42 +75,35 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the round button sends in ink, dims when it cannot send, stops a running turn, and has the microphone beside it', async () => {
-  const base = {
-    draft: '',
-    setDraft: () => {},
-    placeholder: 'x',
-    focusKey: 'k',
-    autoFocus: false,
-    running: false,
-    stopDisabled: false,
-    send: () => {},
-    stop: () => {},
-  };
-  const button = (host: HTMLElement, label: string) => host.querySelector(`button[aria-label="${label}"]`) as HTMLElement;
-  const style = (el: HTMLElement) => JSON.parse(el.getAttribute('data-style')!);
-  const off = await render(createElement(Composer, { ...base, disabled: true }), false);
-  assert.equal(button(off.host, 'Send message').getAttribute('aria-disabled'), 'true');
-  assert.equal(style(button(off.host, 'Send message')).opacity, 0.45, 'a send that cannot go is dimmed');
-  await off.done();
-  const on = await render(createElement(Composer, { ...base, disabled: false, draft: 'hi' }), false);
-  assert.equal(colourOf(on.host, '↑'), themes.light.btnInk);
-  assert.equal(style(button(on.host, 'Send message')).backgroundColor, themes.light.btn);
-  await on.done();
-  const stop = await render(createElement(Composer, { ...base, disabled: false, running: true, stopDisabled: true }), false);
-  assert.equal(button(stop.host, 'Stop this chat’s turn').getAttribute('aria-disabled'), 'true');
-  const square = [...stop.host.querySelectorAll('div[data-style]')].find(
-    (n) => JSON.parse((n as HTMLElement).dataset.style!).width === 13,
-  ) as HTMLElement;
-  assert.equal(JSON.parse(square.dataset.style!).backgroundColor, themes.light.btnInk);
-  await stop.done();
-  const mic = await render(createElement(Composer, { ...base, disabled: true, menu: createElement('span') }), false);
-  assert.ok(button(mic.host, 'Dictate'), 'the microphone is always beside send');
-  assert.ok(button(mic.host, 'Send message'));
-  // the microphone opens the menu that holds the voice note
-  await act(async () => button(mic.host, 'Dictate').click());
-  assert.ok(button(mic.host, 'Close dictation'));
-  await mic.done();
+test('the composer’s discs: the one primary action is in ink, one that cannot be used is a quiet fill, the others stand back', async () => {
+  const partsPath = '../mobile/src/components/ComposerParts';
+  const { ComposerDisc, stopIcon } = await import(partsPath);
+  for (const scheme of ['light', 'dark'] as const) {
+    const t = themes[scheme];
+    const looks: [string, object, string, string][] = [
+      ['primary', { tone: 'ink' }, t.btn, t.btnInk],
+      ['primary, not now', { tone: 'ink', disabled: true }, t.fill2, t.ink3],
+      ['beside it', {}, t.fill, t.ink],
+      ['a glyph alone', { tone: 'plain' }, 'transparent', t.ink],
+      ['a glyph, not now', { tone: 'plain', disabled: true }, 'transparent', t.ink3],
+    ];
+    for (const [name, props, ground, ink] of looks) {
+      let drawn = '';
+      const icon = (colour: string) => ((drawn = colour), null);
+      const r = await render(createElement(ComposerDisc, { label: 'Do it', onPress: () => {}, icon, ...props }), scheme === 'dark');
+      const disc = r.host.querySelector('button[aria-label="Do it"]') as HTMLButtonElement;
+      const style = JSON.parse(disc.dataset.style!);
+      assert.deepEqual([style.backgroundColor, drawn, style.width, style.height], [ground, ink, 36, 36], `${name} (${scheme})`);
+      assert.equal(disc.disabled, 'disabled' in props, name);
+      await r.done();
+    }
+  }
+  const square = await render(stopIcon(false)('#123456'), false);
+  assert.equal(JSON.parse((square.host.firstElementChild as HTMLElement).dataset.style!).backgroundColor, '#123456');
+  await square.done();
+  const spinner = await render(stopIcon(true)('#123456'), false);
+  assert.ok(spinner.host.querySelector('[role="progressbar"]'), 'from the tap until the turn has ended');
+  await spinner.done();
 });
 
 test('a quiet danger button is red text on the secondary fill, and a section label is a quiet small-caps heading', async () => {

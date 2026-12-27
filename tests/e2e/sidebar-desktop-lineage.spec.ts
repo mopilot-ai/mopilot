@@ -69,9 +69,9 @@ test('Claude desktop side sessions nest under their parent; a detached one stays
   // the link is Claude desktop's: MoPilot offers no detach for it
   await row(CHILD).click();
   await page.getByRole('button', { name: 'Chat actions', exact: true }).click();
-  await expect(page.getByRole('menuitem').first()).toBeVisible();
-  // Utilities holds Detach only for a link MoPilot's journal owns; with no session file to reveal it is not offered at all
-  await expect(page.getByRole('menuitem', { name: 'Utilities', exact: true })).toHaveCount(0);
+  // Utilities is there for the title (the chat has a message to name it by), and holds Detach only for a link MoPilot's journal owns
+  await page.getByRole('menuitem', { name: 'Utilities', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Regenerate title', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Detach to top level', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
 });

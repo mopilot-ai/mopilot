@@ -285,15 +285,17 @@ test('a code from a newer or an older Mac says which, not that it expired', asyn
   await assert.rejects(s.phone.begin({ ...payload, exp: 1 }, 'Phone'), /expired QR/);
 });
 
-test('a join the relay refuses owes no cleanup; a join that failed some other way keeps the record', async () => {
-  for (const [code, left] of [
-    ['relay: forbidden', null],
-    ['relay: taken', null],
-    ['relay connection closed', 'joining'],
+test('a join the relay refuses, or was never asked for, owes no cleanup; one that failed some other way keeps the record', async () => {
+  for (const [code, asks, left] of [
+    ['relay: forbidden', true, null],
+    ['relay: taken', true, null],
+    ['relay connection closed', true, 'joining'],
+    ['relay connection failed', false, null],
   ] as const) {
     const s = setup();
     const { qr } = await s.desktop.begin();
-    s.transport.join = async () => {
+    s.transport.join = async (_relay: string, _pair: string, asking: () => Promise<void>) => {
+      if (asks) await asking();
       throw new Error(code);
     };
     await assert.rejects(s.phone.begin(qr, 'Phone'), new RegExp(code));

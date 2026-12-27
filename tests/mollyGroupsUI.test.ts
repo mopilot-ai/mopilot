@@ -3,15 +3,19 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { createElement as h, act } from 'react';
-import { render, click, byText, type, flush } from './support/shell-chrome-kit.ts';
+import { render, click, byText, type, flush, pick, press } from './support/shell-chrome-kit.ts';
 import { useFakeNative } from './support/ports/native.ts';
 import type { MollyBot, MollyGroup, MollyState } from '../shared/model/molly';
+import { stubBotLeaves } from './support/botLeaves.ts';
 
 const navigations: any[] = [];
 const toasts: any[] = [];
 let route: any = { name: 'bots', groupId: 'all' };
+stubBotLeaves(mock);
 mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => true, useEnabledHarnesses: () => ['codex'] } });
-mock.module('../src/session/open.ts', { namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined } });
+mock.module('../src/session/open.ts', {
+  namedExports: { openFile: () => {}, openMessagePath: () => {}, openLink: () => undefined, openPath: () => {}, openMessageLink: () => {} },
+});
 mock.module('../src/store/panes.ts', { namedExports: { navigate: (r: any) => navigations.push(r) } });
 mock.module('../src/store/send.ts', { namedExports: { sendOrDraft: async () => true, giveBackToComposer: () => {} } });
 mock.module('../src/store/threads.ts', { namedExports: { openThread: async () => undefined } });
@@ -74,14 +78,6 @@ const room = (patch: Partial<MollyGroup> = {}): MollyGroup => ({
   ...patch,
 });
 
-async function choose(el: Element | null, value: string) {
-  const w = (globalThis as any).window;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(w.HTMLSelectElement.prototype, 'value')!.set!.call(el, value);
-    el!.dispatchEvent(new w.Event('change', { bubbles: true }));
-  });
-  await flush();
-}
 async function typeArea(el: Element | null, value: string) {
   const w = (globalThis as any).window;
   await act(async () => {
@@ -119,12 +115,12 @@ test('the Groups list makes a group of two or more bots and opens it', async (t)
   assert.deepEqual(navigations.at(-1), { name: 'bots', groupId: 'g1' });
   assert.equal((byText(root, 'Make the group') as HTMLButtonElement).disabled, true);
   await type(root.querySelector('#group-name'), 'Launch');
-  const boxes = root.querySelectorAll('fieldset input[type=checkbox]');
+  const boxes = root.querySelectorAll('button[role=switch]');
   await click(boxes[0]);
   await click(boxes[1]);
   await click(boxes[1]);
   await click(boxes[1]);
-  await choose(root.querySelector('#group-replies'), 'mentioned');
+  await pick(root, 'Who answers you', 'Only bots you mention');
   await click(byText(root, 'Make the group'));
   assert.deepEqual(calls, [{ name: 'Launch', botIds: ['a', 'b'], replies: 'mentioned' }]);
   assert.deepEqual(navigations.at(-1), { name: 'bots', groupId: 'g2' });
@@ -149,7 +145,7 @@ test('a room shows what was said, takes a message, lists items, and changes its 
   });
   const view = await page(
     t,
-    { ok: true, dir: '/', bots: [bot('a', 'Molly'), bot('b', 'Scout'), bot('c', 'Tester')], groups: [g] },
+    { ok: true, dir: '/', bots: [bot('a', 'Molly'), bot('b', 'Scout'), { ...bot('c', 'Tester'), purpose: 'Runs the tests' }], groups: [g] },
     {
       groupPost: async (...a: any[]) => (calls.push(['post', ...a]), { id: 4, to: [] }),
       groupUpdate: async (...a: any[]) => (calls.push(['update', ...a]), g),
@@ -165,15 +161,24 @@ test('a room shows what was said, takes a message, lists items, and changes its 
   assert.match(text, /You · .*Plan it/);
   assert.match(text, /Molly · .*hand-offs paused: reply to continue/);
   assert.match(text, /A bot · /);
-  assert.match(text, /Molly #2 Notes · working/);
+  assert.match(text, /Tester\s*Runs the tests/, 'a bot that is not in it yet says what it is for');
+  assert.match(text, /Molly #2 Notes\s*Working/);
   await typeArea(root.querySelector('textarea'), '@scout ship it');
   await click(byText(root, 'Send'));
-  const boxes = root.querySelectorAll('fieldset input[type=checkbox]');
+  const boxes = root.querySelectorAll('button[role=switch]');
   await click(boxes[2]);
   await click(boxes[1]);
-  await choose(root.querySelector('#room-replies'), 'mentioned');
-  await click(byText(root, 'Delete the group'));
-  await click(byText(root, 'Delete Ship'));
+  await pick(root, 'Who answers you', 'Only bots you mention');
+  assert.match(text, /Delete Ship\s*Its messages go\. The bots stay\./);
+  await click(byText(root, 'Delete…'));
+  await click(byText(root, 'Keep it'));
+  assert.equal(
+    calls.some(([what]) => what === 'remove'),
+    false,
+    'kept',
+  );
+  await click(byText(root, 'Delete…'));
+  await click(byText(root, 'Delete'));
   await click(byText(root, 'All groups'));
   assert.deepEqual(calls, [
     ['post', 'g1', '@scout ship it'],
@@ -195,9 +200,9 @@ test('a deleted room leaves for the list; an empty room says how to start', asyn
     { name: 'bots', groupId: 'g1' },
   );
   assert.match(view.host.textContent ?? '', /Nothing said yet/);
-  assert.match(view.host.textContent ?? '', /No open items/);
-  await click(byText(view.host, 'Delete the group'));
-  await click(byText(view.host, 'Delete Ship'));
+  assert.match(view.host.textContent ?? '', /Nothing open\. Ask a member to take something on\./);
+  await click(byText(view.host, 'Delete…'));
+  await click(byText(view.host, 'Delete'));
   assert.deepEqual(navigations.at(-1), { name: 'bots', groupId: 'all' });
 });
 
@@ -282,4 +287,48 @@ test("a bot's Activity lists what waits for the owner, and a peer message change
   const quiet = await render(h(BotActivity, { bot: bot('b', 'Scout') }));
   assert.doesNotMatch(quiet.host.textContent!, /Waiting for your approval/);
   await quiet.unmount();
+});
+
+test('the room tells the truth under its last message, and its box works like the chat composer', async (t) => {
+  const calls: any[] = [];
+  const many = (state: string) =>
+    room({
+      messages: [{ id: 1, groupId: 'g1', author: 'owner', text: 'Plan it', depth: 0, paused: false, at: 1 }],
+      listening: [{ botId: 'b', name: 'Scout', chatId: state === 'answering' ? null : 'c2', state: state as any }],
+    });
+  for (const [state, line] of [
+    ['answering', /Scout is answering…/],
+    ['approval', /Scout needs your approval/],
+    ['silent', /Scout finished without posting/],
+    ['failed', /Scout could not finish its turn/],
+    // no cause known: the line ends at what happened
+    ['missed', /Scout was not reached\./],
+  ] as const) {
+    const view = await page(
+      t,
+      { ok: true, dir: '/', bots: [bot('a', 'Molly'), bot('b', 'Scout')], groups: [many(state)] },
+      { groupPost: async (...a: any[]) => (calls.push(a), { id: 2, to: [] }) },
+      { name: 'bots', groupId: 'g1' },
+    );
+    assert.match(view.host.textContent ?? '', line);
+    assert.equal(
+      [...view.host.querySelectorAll('button')].some((b) => b.textContent === 'Open'),
+      state !== 'answering',
+      'Open where there is a chat to open',
+    );
+    assert.match(view.host.textContent ?? '', /1 message(?!s)/, 'one message, not "1 messages"');
+    if (state === 'silent') {
+      await click(byText(view.host, 'Open'));
+      assert.deepEqual(navigations.at(-1), { name: 'bots', botId: 'b', tab: 'chats', chatId: 'c2' });
+      const box = view.host.querySelector('textarea')!;
+      await typeArea(box, 'Go');
+      await press(box, 'Enter', { shiftKey: true });
+      assert.equal(calls.length, 0, 'Shift+Enter is a new line');
+      await press(box, 'Enter', { isComposing: true });
+      assert.equal(calls.length, 0, 'a word being composed is not sent');
+      await press(box, 'Enter');
+      assert.deepEqual(calls, [['g1', 'Go']], 'Enter sends');
+    }
+    await view.unmount();
+  }
 });

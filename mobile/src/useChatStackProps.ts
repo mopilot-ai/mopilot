@@ -3,6 +3,7 @@ import { useCallback, useRef } from 'react';
 import type { MobileRuntime } from './contracts';
 import type { ChatListItem } from './components/ChatRow';
 import { chatHeader } from './useChatTrail';
+import type { SettingsStart } from './remote/useSettingsRoute';
 import { useLatest } from './useLatest';
 
 export function useChatStackProps(o: {
@@ -18,7 +19,7 @@ export function useChatStackProps(o: {
   forget: (id: string) => void;
   close: () => void;
   refresh: () => void;
-  openSettings: () => void;
+  openPage: (page: SettingsStart) => void;
 }) {
   const { runtime, chats, chat, trail, online, setReviewing, setMirror } = o;
   const goReview = useCallback(() => {
@@ -58,5 +59,5 @@ export function useChatStackProps(o: {
     if (!fn) archivedFns.current.set(id, (fn = () => archivedLatest(id)));
     return fn;
   };
-  return { navFor, archivedOf, back: close, changed, where: useLatest(o.openSettings) };
+  return { navFor, archivedOf, back: close, changed, where: useLatest(o.openPage) };
 }

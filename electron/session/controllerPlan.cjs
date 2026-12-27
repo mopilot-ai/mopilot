@@ -108,6 +108,17 @@ class ControllerPlans {
     }
   }
 
+  /** What a chat not started yet would get on `harness` now, as snapshot tells it for one that has; null when that can't be read. */
+  fresh(harness) {
+    try {
+      const input = this.inputs({ kind: harness, id: null, key: null }, '');
+      return { ...input, plan: { key: null, ...decidePlan(input) } };
+    } catch (error) {
+      noteIgnored('read what a new chat could use', error);
+      return null;
+    }
+  }
+
   /**
    * Decide the plan for the chat's current segment, and keep it in its meta (in memory for a chat without a file,
    * such as a temporary chat, which must not get one) and its session state.

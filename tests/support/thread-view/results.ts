@@ -150,7 +150,9 @@ export function registerResults() {
     await settle(() => card().querySelector<HTMLElement>('.expand')!.click());
     assert.equal(card().dataset.expanded, 'true');
     await settle(() => card().querySelector<HTMLElement>('.undo')!.click());
-    const [cwd, patch, reverse] = applied[0];
+    const [cwd, patch, reverse, forChat] = applied[0];
+    // main writes a chat's own saved secrets back into its files (app/secretPatch.cjs)
+    assert.equal(forChat, T);
     assert.equal(cwd, '/repo');
     assert.equal(reverse, true);
     assert.equal(

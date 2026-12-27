@@ -35,7 +35,9 @@
   position: relative;
   min-height: 0;
   padding: 14px 0;
-  gap: 24px;
+  /* controls that do not fit beside the text (settings.css) go under it */
+  flex-wrap: wrap;
+  gap: 8px 24px;
   border-bottom: 0;
 }
 .settings-row::after {
@@ -50,6 +52,10 @@
 .settings-row:last-child::after,
 .settings-card > :last-child .settings-row:last-child::after {
   display: none;
+}
+/* rows in a box of their own, with more of the card below them: the last one keeps its hairline */
+.settings-rows > .settings-row:last-child::after {
+  display: block;
 }
 .settings-row-title {
   font-size: var(--fs-ui);
@@ -278,6 +284,10 @@ section.settings-group > .settings-group-desc + .settings-textarea {
   justify-content: space-between;
   margin: -10px 0 24px;
 }
+.env-head-actions {
+  display: flex;
+  gap: 8px;
+}
 .env-action {
   display: flex;
   align-items: center;
@@ -291,4 +301,13 @@ section.settings-group > .settings-group-desc + .settings-textarea {
 .mono,
 .settings-textarea.mono {
   font-family: var(--font-mono);
+}
+
+/* the dialog a service is connected in (ConnectDialog.tsx) */
+.connect-field {
+  margin: 0;
+}
+.connect-link {
+  align-self: flex-start;
+  font-size: var(--fs-small);
 }

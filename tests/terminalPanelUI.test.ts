@@ -281,6 +281,17 @@ test('the bottom panel opens a tab, adds and switches tabs, marks exits and clos
   assert.equal(store.calls.length, 2);
 });
 
+test('⇧⌘W in a tab that was never split closes the tab', async () => {
+  const r = await render(createElement(TerminalPanel, { cwd: '/work/app' }));
+  await settle(act);
+  assert.equal(r.host.querySelectorAll('.bottom-tab').length, 1);
+  const press = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', metaKey: true, shiftKey: true, cancelable: true });
+  await act(async () => terms.at(-1)!.keyHandler!(press));
+  await settle(act);
+  assert.equal(r.host.querySelectorAll('.bottom-tab').length, 0);
+  await r.unmount();
+});
+
 test('terminals opened in one clock tick keep separate sessions and output', async (t) => {
   t.mock.method(Date, 'now', () => 1700000000000);
   const r = await render(createElement(TerminalPanel, { cwd: '/repo' }));

@@ -2,8 +2,11 @@
 import { filePreviewKind } from '../../shared/filePreview.mjs';
 import { boundedSheet, PREVIEW_ROWS, PREVIEW_COLUMNS, type PreviewSheet } from './previewTables';
 
-export type DocumentRead = { kind: 'binary'; data: Uint8Array } | { kind: 'text'; text: string };
-export type OfficePreview = { kind: 'html'; html: string } | { kind: 'sheets'; sheets: PreviewSheet[] } | { kind: 'text'; text: string };
+export type DocumentRead = { kind: 'binary'; data: Uint8Array } | { kind: 'text'; text: string } | { kind: 'html'; html: string };
+export type OfficePreview =
+  | { kind: 'html' | 'rich'; html: string }
+  | { kind: 'sheets'; sheets: PreviewSheet[] }
+  | { kind: 'text'; text: string };
 
 export function checkPreviewActive(signal: AbortSignal) {
   signal.throwIfAborted();
@@ -12,6 +15,7 @@ export function checkPreviewActive(signal: AbortSignal) {
 export async function decodeOffice(path: string, input: DocumentRead, signal: AbortSignal): Promise<OfficePreview> {
   checkPreviewActive(signal);
   if (input.kind === 'text') return { kind: 'text', text: input.text };
+  if (input.kind === 'html') return { kind: 'rich', html: unlinked(input.html) };
   const kind = filePreviewKind(path);
   if (kind === 'workbook') {
     const xlsx = await import('xlsx');
@@ -57,6 +61,17 @@ export async function decodeOffice(path: string, input: DocumentRead, signal: Ab
       .map((slide, index) => `<section aria-label="Slide ${index + 1}">${renderer.renderSlideToSvg(presentation, slide)}</section>`)
       .join('\n'),
   };
+}
+
+/** A converted document's own styles and text, with every link and redirect taken out. */
+function unlinked(html: string) {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  for (const element of page.querySelectorAll('meta, base, link')) element.remove();
+  for (const element of page.querySelectorAll('*')) {
+    element.removeAttribute('href');
+    element.removeAttribute('xlink:href');
+  }
+  return page.head.innerHTML + page.body.innerHTML;
 }
 
 /** No document scripts, forms, remote assets or parent access, including output emitted by Office libraries. */

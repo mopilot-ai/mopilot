@@ -1,10 +1,9 @@
 // Who is at the far end of an accepted loopback TCP connection on Windows, by the kernel's word: netstat's TCP table names the process that owns each end. Windows has no lsof, and Node gives no named pipe's client pid, so sage-mcp reaches main over 127.0.0.1 there (socket.cjs) and the http channel already does (../httpMcp.cjs).
-const path = require('node:path');
 const { proc } = require('../../platform/ports/proc.cjs');
-const { getEnv } = require('../../platform/winbin.cjs');
+const { system32 } = require('../../platform/windowsTools.cjs');
 
-/** netstat in System32, by its full path, so no PATH entry can stand in for it. */
-const netstatPath = (env = process.env) => path.win32.join(getEnv(env, 'SystemRoot') || 'C:\\Windows', 'System32', 'netstat.exe');
+/** @param {Record<string, string | undefined>} [env] */
+const netstatPath = (env) => system32(['netstat.exe'], env);
 
 /**
  * `netstat -ano -p TCP` rows as `local foreign -> pid`. A row is `TCP <local> <foreign> <state> <pid>`; the state is

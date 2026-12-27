@@ -15,7 +15,8 @@ export function registerGoalsCases() {
     assert.deepEqual(r, {});
     assert.deepEqual(
       server.methods().filter((m: string) => m.startsWith('thread/')),
-      ['thread/goal/set', 'thread/resume', 'thread/goal/set'],
+      // its folder is read before it is resumed: the folder decides the thread's worktree variables
+      ['thread/goal/set', 'thread/read', 'thread/resume', 'thread/goal/set'],
     );
     assert.equal(a.goals.get('t1'), 'paused');
   });

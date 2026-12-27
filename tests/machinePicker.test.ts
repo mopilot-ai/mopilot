@@ -162,16 +162,16 @@ test('a ready agent says who it runs as and what is left, else how the machine h
 });
 
 test("#4908: the CLI's own record of the account (name and plan) names the login where it has no email, and never replaces one", () => {
-  const loginAccount = { name: 'Meggie', plan: 'Ultra' };
-  assert.equal(agentLine(agent({ loginAccount }), 'box'), 'Meggie · Ultra');
-  assert.equal(agentLine(agent({ loginAccount: { name: 'Meggie' } }), 'box'), 'Meggie');
+  const loginAccount = { name: 'Morgan', plan: 'Ultra' };
+  assert.equal(agentLine(agent({ loginAccount }), 'box'), 'Morgan · Ultra');
+  assert.equal(agentLine(agent({ loginAccount: { name: 'Morgan' } }), 'box'), 'Morgan');
   assert.equal(
     agentLine(agent({ loginAccount, logins: [login({ label: 'This machine', state: 'signedOut' })] }), 'box'),
-    'Meggie · Ultra · Signed out',
+    'Morgan · Ultra · Signed out',
   );
   assert.equal(agentLine(agent({ loginAccount, logins: [login()] }), 'box'), 'me@work.com');
   assert.equal(agentLine(agent({ loginAccount, using: 'key' }), 'box'), 'Using the key this Mac lends');
-  assert.equal(agentRow(agent({ loginAccount }), 'box').usage, 'Meggie · Ultra');
+  assert.equal(agentRow(agent({ loginAccount }), 'box').usage, 'Morgan · Ultra');
 });
 
 test("a login with something wrong says so on the agent's row, in the warning tone, and the account list agrees", () => {

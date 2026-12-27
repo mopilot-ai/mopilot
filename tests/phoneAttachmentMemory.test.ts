@@ -233,9 +233,22 @@ test('what counts as a lost connection: a request lost in flight or made on a co
   assert.equal(connectionLost(said('relay disconnected')), true);
   assert.equal(connectionLost(said('The connected computer changed. Try again.')), true);
   assert.equal(connectionLost(said('Couldn’t reach it', said('wrapped', said('Request timed out')))), true);
-  assert.equal(connectionLost(said('Your computer is offline or asleep. Wake it and try again.', said('Computer is offline'))), false);
-  assert.equal(computerAway(said('Your computer is offline or asleep. Wake it and try again.', said('Computer is offline'))), true);
+  assert.equal(
+    connectionLost(
+      said('Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.', said('Computer is offline')),
+    ),
+    false,
+  );
+  assert.equal(
+    computerAway(
+      said('Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.', said('Computer is offline')),
+    ),
+    true,
+  );
   assert.equal(computerAway(said('relay disconnected')), false);
+  // the runtime's own words while the person is told that the computer is away: the part was never asked
+  assert.equal(computerAway(said('Connect to a computer first')), true);
+  assert.equal(connectionLost(said('Connect to a computer first')), false);
   assert.equal(connectionLost(said('That file type is not allowed.')), false);
   assert.equal(connectionLost('relay disconnected'), false, 'not an error at all');
 });
@@ -256,7 +269,7 @@ test('a fresh pick while the computer is away fails at once and says so; an uplo
     await flush();
     assert.deepEqual(
       fresh.api().items.map((i: any) => [i.state, i.error]),
-      [['failed', 'Your computer is offline or asleep. Wake it and try again.']],
+      [['failed', 'Your computer is offline or asleep. Wake it, check MoPilot is signed in there, and try again.']],
       'at once, with no waits',
     );
     await fresh.done();

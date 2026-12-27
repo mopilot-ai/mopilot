@@ -8,6 +8,7 @@ import { basename } from '../lib/paths';
 import { promptUuidOf } from '../harness/claudeTranslate';
 
 import { splitTurn } from '../lib/asyncQuestions';
+import { quoteLines } from '../../shared/fileQuotes.mjs';
 
 /** IDs, rather than positions, survive pagination and streaming updates. Scoped to a chat. */
 export function navigationId(turnId: string, itemId: string, userIndex = 0) {
@@ -101,6 +102,7 @@ function turnNavigation(turn: TurnState): NavigationItem[] {
       ...content.filter((c) => c.type === 'image' || c.type === 'localImage').map(() => 'Image'),
       ...content.filter((c) => c.type === 'mention' || c.type === 'skill').map((c) => c.name || basename(c.path ?? '') || 'Attachment'),
       ...parsed.files.map((f) => f.name),
+      ...(parsed.quotes ?? []).map((q) => `${basename(q.path)} ${quoteLines(q)}`),
     ];
     const prompt =
       text || parsed.annotations.map((a) => a.annotation || a.text).join(' ') || parsed.selections.join(' ') || attachments.join(', ');

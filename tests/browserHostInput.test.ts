@@ -2,10 +2,12 @@
 // file choosers and viewport resizing, all through CDP on the top frame.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { PAGE_AGENT_SOURCE, drive, setup, tabOf, framedTab } from './support/browser-host-kit.ts';
 
 const { recentIgnored, clearIgnored } = createRequire(import.meta.url)('../electron/ignored.cjs');
+const { doing } = createRequire(import.meta.url)('../electron/capabilities/browser/pageProblems.cjs');
 
 test('mouse input: click (buttons, counts, modifiers), hover, drag and wheel go through CDP on the top frame', async (t) => {
   const h = setup(t);
@@ -120,6 +122,18 @@ test('typing and keys: text is inserted; keys are pressed as chords, repeated wi
   assert.equal(tab.wc.debugger.sent('Input.dispatchKeyEvent').length, 2);
   await assert.rejects(h.tabs.keys(tab, '   '), { code: 'bad_args', message: 'Give the key(s) to press.' });
   await assert.rejects(h.tabs.keys(tab, 'ctrl+nope'), { code: 'bad_args' });
+});
+
+test('handleDialog: a dialog of the pane’s own is answered here, and the page does what it does next for the agent', async (t) => {
+  const heard: string[] = [];
+  const dialogs = Object.assign(new EventEmitter(), { answer: () => (heard.push(doing(tab)), true) });
+  const h = setup(t, { dialogs });
+  const tab: any = tabOf(h);
+  tab.openedAt = -1; // before the action: the clock stands still at 0 here
+  tab.dialog = { own: 1, type: 'confirm', message: 'Sure?' };
+  assert.equal(doing(tab), 'page');
+  assert.equal(await drive(t, h.tabs.handleDialog(tab, true)), 'Accepted the confirm dialog "Sure?".');
+  assert.deepEqual(heard, ['action'], 'noted before the page hears of it');
 });
 
 test('handleDialog: accept or dismiss (with prompt text); an already-closed dialog; cancel a file chooser; nothing open', async (t) => {
@@ -338,6 +352,7 @@ test('resize: presets emulate a device (size, DPR, touch, user agent); sizes a v
     ['Emulation.clearDeviceMetricsOverride', {}],
     ['Emulation.setTouchEmulationEnabled', { enabled: false }],
     ['Emulation.setUserAgentOverride', { userAgent: 'Real UA' }],
+    ['Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: '' }] }],
   ]);
   assert.deepEqual(h.log.changes, ['c']);
   // desktop again: nothing was emulated, nothing to announce

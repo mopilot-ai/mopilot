@@ -30,7 +30,11 @@ export function SummaryOutputs({ threadId, checkout }: { threadId: string; check
   const away = !!machine?.away;
   // the folder the chat works in counts as the checkout too: git names a symlinked one by its real path
   const inRepo = (path: string) => !!checkout && (isUnder(path, checkout) || isUnder(path, cwd));
-  const written = useMemo(() => (away || checkout === undefined ? [] : sessionOutputs(turns, cwd)), [turns, cwd, away, checkout]);
+  const moved = useStore((s) => s.chatMoved[threadId]);
+  const written = useMemo(
+    () => (away || checkout === undefined ? [] : sessionOutputs(turns, cwd, moved)),
+    [turns, cwd, away, checkout, moved],
+  );
   // the effect below asks git only when this list (as a key) changes
   const repoPaths = written.filter((f) => inRepo(f.path)).map((f) => f.path);
   // a file git ignores is in no branch diff, so it is an output (coverage/, out/): asked of this Mac's git, a chat here only

@@ -1,4 +1,4 @@
-// Status-first chat rows: a glyph, a title and one grey line (project · status · +N −M), the agent as a letter, a pinned chat placed by its state, pull to refresh, and the list kept as the last one read.
+// Chat rows: a title with its time and one mark at the line's end, one grey fact under it, a pinned chat placed by its state, pull to refresh, and the list kept as the last one read.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withLayout } from './support/phone/home-layout';
@@ -54,9 +54,10 @@ test('the changes line is two whole numbers with something changed; anything els
 
 test("a page of chats reads each chat's time on this phone's clock when the Mac says what time it is", () => {
   const rows = (result: object, receivedAt: number) =>
-    chatPage({ chats: [{ id: 'a', at: 1_000_000 }, { id: 'b' }], ...result }, receivedAt).chats;
+    chatPage({ chats: [{ id: 'a', at: 1_000_000, since: 900_000 }, { id: 'b' }], ...result }, receivedAt).chats;
   // this phone is ten minutes ahead of the Mac: the chat is as old as it was on the Mac
   assert.equal(rows({ now: 1_100_000 }, 1_700_000)[0].at, 1_600_000);
+  assert.equal(rows({ now: 1_100_000 }, 1_700_000)[0].since, 1_500_000, 'so is the time its turn began');
   assert.equal('at' in rows({ now: 1_100_000 }, 1_700_000)[1], false, 'a chat with no time stays without one');
   // an older Mac says nothing of its clock, and a nonsense clock is no clock
   assert.equal(rows({}, 1_700_000)[0].at, 1_000_000);
@@ -94,7 +95,15 @@ async function mount(node: any) {
 const NOW = 1_800_000_000_000;
 const row = (chat: any, props: any = {}) => createElement(ChatRow, { chat, now: NOW, open: () => {}, ...props });
 
-test('a row reads status · age · login, then +N −M and where it runs, as Claude’s list does', async () => {
+/** The dot in the mark column at the end of a row's title line: its size, or null. */
+const mark = (host: HTMLElement) => {
+  const dots = [...host.querySelectorAll('[data-style]')]
+    .map((n) => JSON.parse(n.getAttribute('data-style')!))
+    .filter((s) => s.width === s.height && (s.width === 10 || s.width === 6) && s.backgroundColor);
+  return dots.length ? dots.map((s) => s.width).join() : null;
+};
+
+test('a row is its title with its time and one mark at the line’s end, and one grey fact under it; the rest is read out', async () => {
   const chat = {
     id: 'a',
     title: 'Release notes',
@@ -103,37 +112,43 @@ test('a row reads status · age · login, then +N −M and where it runs, as Cla
     harness: 'claude',
     at: NOW - 3_600_000,
     changes: { added: 4, removed: 2 },
+    last: 'Rounded once, after the sum.',
   };
   const { host } = await mount(row(chat, { subtitle: 'shop' }));
-  assert.match(host.textContent!, /Release notesshop · Done · 1h\+4 −2/);
-  assert.ok(host.querySelector('[data-symbol="circle.fill"]'), 'a finished turn nobody has opened is a blue dot');
-  assert.equal(host.querySelector('[data-symbol="circle"]'), null, 'and no longer the idle ring');
-  assert.ok(host.querySelector('[data-symbol="laptopcomputer"]'), 'the row ends with where it runs: the Mac');
+  assert.equal(host.textContent, 'Release notes1hshop · Rounded once, after the sum.');
+  assert.equal(mark(host), '6', 'a finished turn nobody has opened is the small dot');
+  assert.equal(host.querySelector('[data-symbol]'), null, 'no glyphs: neither a state sign nor the laptop');
   assert.equal(host.querySelector('button')!.getAttribute('aria-valuetext'), 'Done, Claude Code, 4 added, 2 removed');
-  // the numbers are green and red, and the line has no middle dot before them when it has nothing else
+  // the lines a chat changed are said to a screen reader and shown in the chat, not on its row
   const bare = await mount(row({ id: 'b', title: 'Plain', state: 'idle', changes: { added: 1, removed: 0 } }));
-  assert.match(bare.host.textContent!, /Plain\+1 −0/);
-  // an idle chat with nothing changed has no second line at all, and no age or letter when the computer sent none
+  assert.equal(bare.host.textContent, 'Plain');
+  assert.equal(bare.host.querySelector('button')!.getAttribute('aria-valuetext'), 'Idle, 1 added, 0 removed');
+  // an idle chat a computer says nothing more about has no second line at all, and no mark
   const idle = await mount(row({ id: 'c', title: 'Quiet', state: 'idle' }));
-  assert.equal(idle.host.textContent, '○Quiet▭');
+  assert.equal(idle.host.textContent, 'Quiet');
+  assert.equal(mark(idle.host), null);
   assert.equal(idle.host.querySelector('button')!.getAttribute('aria-valuetext'), 'Idle');
-  // a chat the computer cannot read an age for still shows its state in words
-  const waits = await mount(row({ id: 'd', title: 'Asks', state: 'waiting', account: 'dana@example.com' }));
-  assert.match(waits.host.textContent!, /AsksWaiting for you · dana@example\.com/);
-  assert.ok(waits.host.querySelector('[data-symbol="hand.raised"]'), 'the amber hand');
-  // a chat on a host shows the host's mark instead of the laptop
+  // a chat that asks: the accent dot in place of the time, its question under the title, else that it waits, and a login that is not the default
+  const asks = await mount(row({ id: 'd', title: 'Asks', state: 'waiting', at: NOW - 3_600_000, ask: 'Run git status --short?' }));
+  assert.equal(asks.host.textContent, 'AsksRun git status --short?');
+  assert.equal(mark(asks.host), '10');
+  const waits = await mount(row({ id: 'e', title: 'Asks', state: 'waiting', account: 'dana@example.com' }));
+  assert.equal(waits.host.textContent, 'AsksWaiting for you · dana@example.com');
+  // a chat on a host reads as any other, and says where it runs to a screen reader
   const hosted = await mount(row({ id: 'h', title: 'Hosted', state: 'idle', hostId: 'h1' }));
-  assert.ok(hosted.host.querySelector('[data-symbol="server.rack"]'));
+  assert.equal(hosted.host.textContent, 'Hosted');
   assert.equal(hosted.host.querySelector('button')!.getAttribute('aria-valuetext'), 'Idle, Runs on a host');
 });
 
-test('a running chat spins its ring and says Working, one that has gone quiet a still ring, and a pinned one says so to a screen reader', async () => {
-  const running = await mount(row({ id: 'r', title: 'Busy', state: 'running', at: NOW - 60_000 }));
-  assert.match(running.host.textContent!, /BusyWorking · 1m/);
-  assert.ok(running.host.querySelector('[data-symbol="circle.dotted"]'));
+test('a running chat says Working and for how long, one that has gone quiet when it was last heard, and a pinned one says so to a screen reader', async () => {
+  const running = await mount(row({ id: 'r', title: 'Busy', state: 'running', at: NOW, since: NOW - 2 * 60_000 }));
+  assert.equal(running.host.textContent, 'BusynowWorking · 2 min');
+  assert.equal(mark(running.host), null, 'work under way is no mark: nothing is asked of you');
   const quiet = await mount(row({ id: 'q', title: 'Silent', state: 'running', at: NOW - 6 * 60_000 }));
-  assert.match(quiet.host.textContent!, /SilentNo recent update/);
-  assert.ok(quiet.host.querySelector('[data-symbol="circle"]'), 'a quiet chat no longer spins');
+  assert.equal(quiet.host.textContent, 'Silent6mWorking · updated 6 min ago');
+  assert.equal(quiet.host.querySelector('button')!.getAttribute('aria-valuetext'), 'No recent update');
+  const failed = await mount(row({ id: 'f', title: 'Broke', state: 'idle', ended: 'failed', harness: 'codex' }));
+  assert.equal(failed.host.textContent, 'BrokeCodex stopped. Retry');
   const pinned = await mount(row({ id: 'p', title: 'Kept', state: 'idle', pinned: true }));
   assert.equal(pinned.host.querySelector('button')!.getAttribute('aria-valuetext'), 'Idle, Pinned');
 });
@@ -158,7 +173,7 @@ test('a pinned or waiting chat is listed once, by its state, in the computer’s
     { id: 'n', title: 'Normal', state: 'idle', project: 'App' },
   ];
   const { host } = await mount(list(chats));
-  assert.match(host.textContent!, /Needs input.*WaitsApp · Waiting for you.*KeptApp.*NormalApp.*Computer/);
+  assert.equal(host.textContent, 'Needs inputWaitsApp · Waiting for youDoneKeptAppNormalApp');
   assert.deepEqual(labels(host), ['Open chat Waits', 'Open chat Kept', 'Open chat Normal'], 'the idle ones are in the list, none folded');
   assert.doesNotMatch(host.textContent!, /Pinned|Needs you|Quiet/);
 });
@@ -187,6 +202,7 @@ async function app(answer: (pair: string | null) => any) {
     snapshot: () => state.snap,
     subscribe: (f: () => void) => (listeners.add(f), () => listeners.delete(f)),
     start: async () => {},
+    connect: async () => {},
     onEvent: () => () => {},
     request: async (method: string) => (method === 'chats.recent' ? answer(state.snap.selectedPair) : {}),
   };
@@ -201,7 +217,7 @@ async function app(answer: (pair: string | null) => any) {
 }
 const mac = (id: string) => ({ chats: [{ id, title: `Chat of ${id}`, state: 'waiting', changes: { added: 2, removed: 1 } }], more: false });
 
-test('pull to refresh reads the list again and shows it is refreshing; it is offered only online', async () => {
+test('pull to refresh reads the list again and shows it is refreshing; away it is offered while the computer is waited for', async () => {
   let reads = 0;
   let release: (v: unknown) => void = () => {};
   const a = await app(() => (reads++ ? new Promise((resolve) => (release = resolve)) : mac('p')));
@@ -213,23 +229,19 @@ test('pull to refresh reads the list again and shows it is refreshing; it is off
   release(mac('p'));
   await flush();
   assert.ok(a.host.querySelector('button[aria-label="Pull to refresh"]'));
-  await a.change({
-    phase: 'offline',
-    generation: 2,
-    selectedPair: null,
-    reconnect: { pairId: 'p', attempt: 1, nextAt: Date.now() + 5000 },
-  });
-  assert.equal(a.host.querySelector('button[aria-label="Pull to refresh"]'), null, 'offline: nothing to pull');
+  await a.change({ phase: 'offline', reconnect: { pairId: 'p', attempt: 1, nextAt: null } });
+  await click('Pull to refresh');
+  assert.equal(reads, 2, 'it asks for the computer, not for a list nobody can send');
+  await a.change({ selectedPair: null, reconnect: null });
+  assert.equal(a.host.querySelector('button[aria-label="Pull to refresh"]'), null, 'nobody is waited for: nothing to pull');
 });
 
 test('the list is kept as the last one read while the computer is away: no state claimed, no new chat, no more pages, a chat opens only when it is waited for', async () => {
   const a = await app(() => mac('p'));
   assert.match(a.host.textContent!, /Chat of pWaiting for you/);
   // away and not being waited for: the rows show, claim no state, grey their laptop, and open nothing
-  await a.change({ phase: 'offline', generation: 2, selectedPair: null, reconnect: null });
-  assert.match(a.host.textContent!, /Chat of p\+2 −1/);
-  assert.ok(a.host.querySelector('[data-symbol="laptopcomputer.slash"]'), 'the laptop says the Mac is away');
-  assert.match(a.host.textContent!, /MacOffline/, 'the Mac’s card says Offline');
+  await a.change({ phase: 'offline', generation: 2, selectedPair: null, reconnect: null, presence: { p: { state: 'gone' } } });
+  assert.match(a.host.textContent!, /Chat of p/);
   assert.doesNotMatch(a.host.textContent!, /Needs input|Running|Quiet|need input/, 'no state is claimed: no headers, no fold, no count');
   assert.doesNotMatch(a.host.textContent!, /Waiting for you/);
   const rowButton = () => a.host.querySelector('button[aria-label="Open chat Chat of p"]') as HTMLButtonElement;
@@ -237,12 +249,12 @@ test('the list is kept as the last one read while the computer is away: no state
   assert.equal(rowButton().getAttribute('aria-disabled'), 'true');
   await act(async () => rowButton().click());
   assert.equal(a.host.querySelector('button[aria-label="Send message"]'), null);
-  assert.match(a.host.textContent!, /Chat of p\+2 −1/, 'still the list');
+  assert.match(a.host.textContent!, /Chat of p/, 'still the list');
   // waited for: the chat opens as itself, its laptop saying the Mac is away and its composer ready to queue
   await a.change({ reconnect: { pairId: 'p', attempt: 1, nextAt: Date.now() + 5000 } });
   assert.equal(rowButton().disabled, false);
   await click('Open chat Chat of p');
-  assert.ok(a.host.querySelector('button[aria-label^="Runs on"][aria-label$=", Offline"]'));
+  assert.ok(a.host.querySelector('button[aria-label*=". Runs on "][aria-label$=", Offline"]'));
   assert.ok(a.host.querySelector('[aria-label="Message this chat"]'));
   await a.change({ reconnect: null });
 });
@@ -255,7 +267,7 @@ test('back online the same computer shows its list at once while it is read agai
   second = true;
   await a.change({ phase: 'online', generation: 3, selectedPair: 'p' });
   // the list is there while the read is on its way, as the last one read: no state is claimed until it lands
-  assert.match(a.host.textContent!, /Chat of p\+2 −1/);
+  assert.match(a.host.textContent!, /Chat of p/);
   assert.doesNotMatch(a.host.textContent!, /Waiting for you/);
   release({ chats: [{ id: 'fresh', title: 'Fresh chat', state: 'idle' }], more: false });
   await flush();
@@ -278,21 +290,15 @@ test('back online the same computer shows its list at once while it is read agai
 const computer = (id: string, name: string) => ({ id, name, status: 'online', line: 'Ready', tone: 'ok', keepRunning: null, agents: [] });
 const both = [computer('local', 'Studio Mac'), computer('h1', 'build-box')];
 
-test('with more than one computer a row says which one its chat is on, after its state and age; with one it says nothing', async () => {
-  const onMac = await mount(row({ id: 'm', title: 'Local', state: 'waiting', at: NOW - 3 * 3_600_000 }, { machines: both }));
-  assert.match(onMac.host.textContent!, /LocalWaiting for you · 3h · Studio Mac/, 'a chat of the Mac names the Mac');
-  const onHost = await mount(row({ id: 'h', title: 'Hosted', state: 'running', at: NOW - 60_000, hostId: 'h1' }, { machines: both }));
-  assert.match(onHost.host.textContent!, /HostedWorking · 1m · build-box/, 'a chat of a Host names the Host');
-  const withProject = await mount(
-    row({ id: 'p', title: 'Shop', state: 'idle', at: NOW - 3_600_000 }, { machines: both, subtitle: 'checkout' }),
-  );
-  assert.match(withProject.host.textContent!, /Shopcheckout · 1h · Studio Mac/, 'after the project and the age');
-  for (const alone of [null, [computer('local', 'Studio Mac')]]) {
-    const one = await mount(row({ id: 'o', title: 'Solo', state: 'waiting', at: NOW - 3_600_000 }, { machines: alone }));
-    assert.doesNotMatch(one.host.textContent!, /Studio Mac/, 'one computer is not named on every row');
+test('a row names no computer: a project’s header does, and only a card of the machine’s Host says which machine asks', async () => {
+  for (const chat of [
+    { id: 'm', title: 'Local', state: 'waiting', at: NOW - 3 * 3_600_000 },
+    { id: 'h', title: 'Hosted', state: 'running', at: NOW, hostId: 'h1' },
+    { id: 'u', title: 'Gone', state: 'idle', at: NOW - 3_600_000, hostId: 'h9' },
+  ]) {
+    const one = await mount(row(chat, { machines: both }));
+    assert.doesNotMatch(one.host.textContent!, /build-box|Studio Mac/, chat.title);
   }
-  const unknown = await mount(row({ id: 'u', title: 'Gone', state: 'idle', at: NOW - 3_600_000, hostId: 'h9' }, { machines: both }));
-  assert.doesNotMatch(unknown.host.textContent!, /build-box|Studio Mac/, 'a chat whose machine is not in the list names none');
-  const card = await mount(row({ id: 'k', title: 'Asks', state: 'running', hostId: 'h1', hostCard: true }, { machines: both }));
-  assert.equal(card.host.textContent!.split('build-box').length - 1, 1, 'a line that already names the Host does not name it twice');
+  const card = await mount(row({ id: 'k', title: 'Asks', state: 'waiting', hostId: 'h1', hostCard: true }, { machines: both }));
+  assert.equal(card.host.textContent!.split('build-box').length - 1, 1, 'named once, in the line that says what the Host waits on');
 });

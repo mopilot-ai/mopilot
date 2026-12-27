@@ -34,7 +34,7 @@ export function registerScheduler() {
     assert.equal(so.tickMs, undefined);
     const runA = h.one('AutomationRunner');
     so.run({ t: 1 });
-    assert.deepEqual(calls(runA.run)[0], [{ t: 1 }, { unattended: true }]);
+    assert.deepEqual(calls(runA.run)[0], [{ t: 1 }, { unattended: true, gate: true }]);
     sessions.all = () => ['x'];
     assert.deepEqual(so.sessions.all(), ['x']);
     sessions.has = () => true;
@@ -164,8 +164,12 @@ export function registerScheduler() {
     });
     assert.equal(store.opts.desktop.running.mock.callCount(), 0, 'an app that is not installed is not looked for');
     // runs: MoPilot's and the Codex app's, newest first
-    assert.deepEqual(await h.invokeFrom(w, 'automation:runs', 't'), [{ scheduledFor: 3 }, { scheduledFor: 2 }, { scheduledFor: 1 }]);
-    assert.deepEqual(calls(ledger.list).at(-1), ['t', 20]);
+    assert.deepEqual(await h.invokeFrom(w, 'automation:runs', 't'), [
+      { scheduledFor: 3 },
+      { scheduledFor: 2, count: 1 },
+      { scheduledFor: 1 },
+    ]);
+    assert.deepEqual(calls(ledger.each).at(-1), ['t']);
     // on unless turned off; the older runSchedules (off by default) is not read
     h.writeState({ prefs: { runSchedules: false } });
     assert.equal(so.enabled(), true);

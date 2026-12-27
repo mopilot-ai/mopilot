@@ -31,7 +31,7 @@ function createAutoArchive({ live, readState, broadcastAll, claude }) {
         for (let page = 0; page < CODEX_PAGES; page++) {
           const r = await live.codex.threadList({ limit: 100, cursor, sortKey: 'updated_at', archived: false });
           // a page that isn't a list fails the listing, so its chats are not taken for inactive
-          for (const t of r.data) out.push({ key: t.id, at: t.updatedAt * 1000 });
+          for (const t of r.data) out.push({ key: t.id, at: t.updatedAt * 1000, cwd: t.cwd });
           cursor = r.nextCursor;
           if (!cursor) break;
         }
@@ -43,12 +43,12 @@ function createAutoArchive({ live, readState, broadcastAll, claude }) {
         let offset = 0;
         do {
           list = await claude.listSessions(CLAUDE_PAGE, offset);
-          for (const s of list) out.push({ key: `claude:${s.sessionId}`, at: s.lastModified });
+          for (const s of list) out.push({ key: `claude:${s.sessionId}`, at: s.lastModified, cwd: s.cwd });
           offset += CLAUDE_PAGE;
         } while (list.length === CLAUDE_PAGE);
         return out;
       },
-      acp: async () => (await live.acpHost.list()).map((c) => ({ key: c.id, at: c.updatedAt })),
+      acp: async () => (await live.acpHost.list()).map((c) => ({ key: c.id, at: c.updatedAt, cwd: c.cwd })),
     },
     scheduled: async () =>
       (live.scheduler ? await live.scheduler.list() : []).map((t) => t.target_thread_id).filter((id) => typeof id === 'string'),

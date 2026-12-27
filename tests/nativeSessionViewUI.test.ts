@@ -51,7 +51,11 @@ test('the transcript draws as a chat, read only: the machine in the header, the 
   assert.match(v.$('.thread-column')?.textContent ?? '', /What is the capital of France\?/);
   assert.ok(v.$('[data-stub="Markdown"][data-text="Paris"]'), 'the reply, drawn by the chat view’s own markdown');
   const labels = v.$$('button').map((b: any) => b.getAttribute('aria-label'));
-  assert.deepEqual(labels.filter(Boolean), ['Copy'], 'the reply can be copied; nothing edits, rates or forks the session');
+  assert.deepEqual(
+    labels.filter(Boolean),
+    ['Copy', 'Copy'],
+    'the message and the reply can be copied; nothing edits, rates or forks the session',
+  );
   assert.equal(v.$('.read-only-note')?.textContent?.trim(), READ_ONLY_STRIP);
   assert.equal(READ_ONLY_STRIP, 'Started outside MoPilot · read-only');
   assert.equal(v.$('textarea'), null, 'no composer');

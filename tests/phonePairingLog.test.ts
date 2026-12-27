@@ -51,6 +51,11 @@ test('the log is pure: steps by outcome, a closed set of names, a report of step
     ['ok', 'bad'],
   );
   assert.equal(pairingSteps('noAnswer')[1].hint, 'Is it awake and signed in?');
+  assert.deepEqual(
+    pairingSteps('offline')[1],
+    { name: 'Reaching MoPilot', state: 'bad' },
+    'a phone with no network does not send its person to the computer',
+  );
   assert.deepEqual(pairingSteps('badCode'), [{ name: 'Code read', state: 'bad', hint: 'Show a new code on your computer.' }]);
   assert.deepEqual(pairingSteps('timeout').map(pairMark), ['✓', '✗']);
   assert.equal(pairMark(pairingSteps('running')[1]), '…');
@@ -60,7 +65,11 @@ test('the log is pure: steps by outcome, a closed set of names, a report of step
   assert.equal(failureOutcome(new Error('untrusted relay')), 'badCode');
   assert.equal(failureOutcome(new Error('invalid pairing data')), 'noAnswer', 'the computer’s reply was bad, not the code');
   assert.equal(failureOutcome(new Error('invalid relay')), 'badCode');
-  assert.equal(failureOutcome(new Error('relay connection closed')), 'noAnswer', 'a relay that dropped the connection is not a bad code');
+  assert.equal(
+    failureOutcome(new Error('relay connection closed')),
+    'offline',
+    'a relay that dropped the connection is not a bad code, nor a computer that is asleep',
+  );
   assert.equal(failureOutcome(new Error('pairing rejected')), 'declined');
   assert.equal(pairingSteps('declined')[1].hint, 'It was declined on the computer.');
   assert.equal(failureOutcome('boom'), 'noAnswer');
@@ -76,9 +85,9 @@ test('a failure says what happened and what to do, never a protocol word', () =>
   );
   assert.equal(line('relay: forbidden'), 'This computer uses a different MoPilot account.');
   for (const code of ['taken', 'already_joined', 'pair_exists'])
-    assert.equal(line(`relay: ${code}`), 'That code was already used. Scan the new one.');
+    assert.equal(line(`relay: ${code}`), 'That code was already used. Use the new one.');
   for (const text of ['relay: expired', 'relay: pair_expired', 'relay: unknown_pair', 'expired QR', 'invalid or expired QR'])
-    assert.equal(line(text), 'That code expired. Scan the new one.');
+    assert.equal(line(text), 'That code expired. Use the new one.', 'true for a pasted code, too');
   assert.equal(line('newer QR'), "This phone's MoPilot is too old for this computer. Update it, then scan again.");
   assert.equal(line('older QR'), "This computer's MoPilot is too old. Update MoPilot on this computer, then scan its new code.");
   assert.equal(line('untrusted relay'), 'That code is for a different MoPilot server.');
@@ -90,9 +99,10 @@ test('a failure says what happened and what to do, never a protocol word', () =>
   assert.equal(line('relay: mailbox_full'), "Couldn't pair. Try again.");
   assert.equal(pairFailure('boom'), "Couldn't pair. Try again.");
   assert.equal(line('pairing rejected'), "Your computer didn't accept this phone.");
+  assert.equal(line('pair code was retired'), line('relay: taken'), 'a code this phone gave up is a used one');
   assert.equal(plainError('relay: forbidden'), 'This computer uses a different MoPilot account.');
   assert.equal(plainError('pairing rejected'), "Your computer didn't accept this phone.");
-  assert.equal(plainError('Pairing timed out. Clean up before trying again.'), 'Pairing timed out. Clean up before trying again.');
+  assert.equal(plainError('Pairing timed out. Scan a new code.'), 'Pairing timed out. Scan a new code.');
   assert.equal(plainError(null), null);
   assert.equal(plainError(undefined), null);
   assert.equal(failureOutcome(new Error('relay: forbidden')), 'otherAccount');
@@ -148,7 +158,7 @@ test('a failed attempt is logged at the step it failed: a bad code needs no log 
   let t = 0;
   const host = await mount(runtime, { now: () => (t += 1000) });
   await begin();
-  assert.match(host.textContent!, /That code expired\. Scan the new one\./, 'the error line says it in plain words');
+  assert.match(host.textContent!, /That code expired\. Use the new one\./, 'the error line says it in plain words');
   assert.doesNotMatch(
     host.textContent!,
     /Code read|Share report|Waiting for the computer/,

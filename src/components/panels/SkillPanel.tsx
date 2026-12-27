@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { native } from '../../lib/native';
 import { copyText } from '../../session/clipboard';
+import { CopyFace, HIDDEN_COPY_LABEL, useHiddenCopy } from '../../session/hiddenCopy';
 import { revealPath } from '../../session/open';
 import { dirname, splitPath } from '../../lib/paths';
 import { skillDocument } from '../../lib/skills';
@@ -16,6 +17,7 @@ export function SkillPanel({ path }: { path: string }) {
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(false);
+  const hidden = useHiddenCopy();
   useEffect(() => {
     let alive = true;
     setSource(null);
@@ -50,8 +52,15 @@ export function SkillPanel({ path }: { path: string }) {
           <button className="btn-pill" disabled={source == null} aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>
             {showSource ? 'View rendered' : 'View source'}
           </button>
-          <button className="icon-btn" title="Copy path" aria-label="Copy skill path" onClick={() => copyText(path, 'Copied path')}>
-            <Copy size={16} />
+          <button
+            className="icon-btn"
+            title="Copy path"
+            aria-label={hidden.armed === null ? 'Copy skill path' : HIDDEN_COPY_LABEL}
+            onClick={() => hidden.pass(path) && copyText(path, 'Copied path')}
+          >
+            <CopyFace asking={hidden.armed !== null}>
+              <Copy size={16} />
+            </CopyFace>
           </button>
           <button className="icon-btn" title="Open folder" aria-label="Reveal skill in folder" onClick={() => revealPath(path)}>
             <FolderOpen size={16} />

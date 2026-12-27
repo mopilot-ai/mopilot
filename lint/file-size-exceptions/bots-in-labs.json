@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "tests/mollyRhythmUI.test.ts": {
+      "maxLines": 502,
+      "reason": "Already at the file-growth target before this change (494 lines). Bots in Labs adds a handful of assertions for the New bot screen's agent-and-permission defaults and the Settings tools switches; splitting by harness or by tab would scatter one page's own test cases across files."
+    }
+  }
+}

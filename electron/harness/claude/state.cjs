@@ -16,7 +16,7 @@ const { electron } = require('../../platform/ports/electronApi.cjs');
  *             listReminder?: (chatId: string) => string | null }} SageTools
  */
 
-/** @typedef {{ handedOff?: (chatId: string | undefined, url: string) => boolean, preferHighestCli?: () => boolean, markOwn?: boolean, sdk?: () => Promise<any>, spawn?: (o: import('@anthropic-ai/claude-agent-sdk').SpawnOptions, stderr: (data: string) => void, key: string) => import('@anthropic-ai/claude-agent-sdk').SpawnedProcess }} HarnessOptions */
+/** @typedef {{ accountNotes?: (userData: string) => { meta: any, history: any }, handedOff?: (chatId: string | undefined, url: string) => boolean, preferHighestCli?: () => boolean, markOwn?: boolean, sdk?: () => Promise<any>, spawn?: (o: import('@anthropic-ai/claude-agent-sdk').SpawnOptions, stderr: (data: string) => void, key: string) => import('@anthropic-ai/claude-agent-sdk').SpawnedProcess }} HarnessOptions */
 
 /** @typedef {Record<string, { wires?: string[], efforts?: string[] } | null | undefined>} GatewayCaps */
 /** A model config as routed mode reads it (electron/routing/configs.cjs). @typedef {{ id: string, name: string, provider: string, model: string, tierModels: Record<string, string | undefined> }} RoutedConfig */
@@ -59,6 +59,8 @@ function createState({ sdk, spawn, markOwn = false } = {}) {
     chatOf: /** @type {(key: string) => string} */ ((key) => key),
     /** The chat is kept apart from the coding side (MoMo's): its sessions read no CLAUDE.md and keep no auto memory; set by main. */
     isolated: /** @type {(chatId: string) => boolean} */ ((_chatId) => false),
+    /** Whether a file is one this chat's own sent message kept (a pasted text, a picture): its Read needs no card; set by main (platform/chatPictures.cjs), so a Host asks as before. */
+    ownAttachment: /** @type {(chatId: string, ids: string[], file: string) => Promise<boolean>} */ (async () => false),
     /** The tool server name an isolated chat keeps across app runs, or null for the run's own; set by main (momo/toolServerName.cjs). */
     keptName: /** @type {(chatId: string) => string | null} */ ((_chatId) => null),
     /** The chat is a task MoMo's home on another machine started here (a Host's home gate): its sessions read none of this machine's settings or MCP servers (isolation.cjs withoutMachineRules). */

@@ -10,7 +10,17 @@ import { MachineSpendingSection } from './MachineSpendingSection';
 import { MachineActivitySection } from './MachineActivitySection';
 import { MachineManagedSection } from './MachineManagedSection';
 
-export function MachinePage({ machine, now, onClose }: { machine: HostMachineRow; now: number; onClose: () => void }) {
+export function MachinePage({
+  machine,
+  now,
+  onClose,
+  onRemove,
+}: {
+  machine: HostMachineRow;
+  now: number;
+  onClose: () => void;
+  onRemove?: () => void;
+}) {
   const [data, setData] = useState<MachinePageData>({});
   useEffect(() => {
     let live = true;
@@ -30,7 +40,7 @@ export function MachinePage({ machine, now, onClose }: { machine: HostMachineRow
   return (
     <Modal title={machine.name} onClose={onClose}>
       <div className="machine-page">
-        <MachineStatusSection machine={machine} now={now} />
+        <MachineStatusSection machine={machine} now={now} onRemove={onRemove} />
         {data.devices && <MachineDevicesSection machineId={machine.id} machineName={machine.name} devices={data.devices} />}
         {data.rules && data.ownerDoc && (
           <MachineRulesSection doc={data.ownerDoc} rules={data.rules} managed={data.managed} onSaved={saved} />

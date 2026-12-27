@@ -64,10 +64,10 @@ export class PanelWelcome {
         return null;
       })) ?? {};
     this.step = !seen[SEEN.consent] ? 'consent' : !seen[SEEN.intro] ? 'intro' : null;
-    this.pinTipDone = !!seen[SEEN.pinTip];
     this.ready = true;
     this.render();
     this.o.onChange();
+    if (!seen[SEEN.pinTip]) await this.#pinTip();
   }
 
   /** Whether a step stands before the chat, or may (not read yet): the composer waits. */
@@ -117,9 +117,8 @@ export class PanelWelcome {
     }
   }
 
-  /** The pin tip, while the extension isn't on the toolbar and the tip wasn't dismissed. */
-  async pinTip() {
-    if (this.pinTipDone) return;
+  /** The pin tip, while the extension isn't on the toolbar: only once it is known that the tip wasn't dismissed. */
+  async #pinTip() {
     const s = await Promise.resolve(this.o.chrome.action?.getUserSettings?.()).catch((/** @type {unknown} */ error) => {
       console.warn("MoPilot: couldn't read whether it is on the toolbar:", error);
       return null;

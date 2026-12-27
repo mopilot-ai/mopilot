@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { register, view } = createRequire(import.meta.url)('../electron/app/ipc/previews.cjs');
+const { register, view, scannedView } = createRequire(import.meta.url)('../electron/app/ipc/previews.cjs');
 
 function setup(devPreviews: any) {
   const handlers = new Map<string, (...a: any[]) => any>();
@@ -79,4 +79,38 @@ test('the registry says when a chat’s servers are added or stopped, and a list
   };
   previews.stop('c', s.id);
   assert.deepEqual(previews.list('c'), [], 'the stop stands');
+});
+
+test('servers found by looking join the list, never twice for one port, and their Stop goes to the finder', async () => {
+  const handlers = new Map<string, (...a: any[]) => any>();
+  const stops: unknown[][] = [];
+  const found = (id: string, port: number, more: object = {}) => ({ id, name: 'vite', port, terminal: false, stopping: false, ...more });
+  const tracker = {
+    list: () => [found('scan:1', 5173), found('scan:2', 3000, { terminal: true, stopping: true })],
+    stop: async (...a: unknown[]) => (stops.push(a), true),
+  };
+  const previews = { list: () => [{ id: 's1', port: 5173, status: 'ready', live: true }], stop: () => undefined };
+  register(
+    { handle: (n: string, fn: any) => handlers.set(n, fn) },
+    { live: { devPreviews: previews }, broadcastAll: () => {} },
+    () => tracker,
+  );
+  const rows = await handlers.get('previews:list')!({}, 'c');
+  assert.deepEqual(
+    rows.map((r: any) => r.id),
+    ['s1', 'scan:2'],
+  );
+  assert.deepEqual(rows[1], {
+    id: 'scan:2',
+    name: 'vite',
+    url: 'http://localhost:3000',
+    port: 3000,
+    status: 'ready',
+    live: true,
+    ask: true,
+    stopping: true,
+  });
+  assert.deepEqual(scannedView(found('x', 1)), { id: 'x', name: 'vite', url: 'http://localhost:1', port: 1, status: 'ready', live: true });
+  assert.equal(await handlers.get('previews:stop')!({}, 'c', 'scan:2'), true);
+  assert.deepEqual(stops, [['c', 'scan:2']]);
 });

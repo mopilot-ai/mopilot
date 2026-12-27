@@ -200,10 +200,11 @@ test('an unknown tier is never enough, and the refusal gives no hint', async () 
   );
 });
 
-test('perform: with no frontmost app known the activity bar says "your Mac"', async () => {
+test('acquire: with no frontmost app known the activity bar says "your Mac", and the action runs there', async () => {
   const r = rig();
   await r.ready([NOTES]);
   const s = r.d.session('c1');
+  await r.d.acquire('c1', null);
   await r.d.perform(
     'c1',
     s,
@@ -279,7 +280,12 @@ test('turnEnded: lets go of held keys and buttons and of the desktop, once; then
   r.cu.release = () => undefined;
   await r.d.turnEnded('c1');
   // the default onTurnEnded
-  const bare = new DesktopControl({ helper: fakeHelper(), cu: { release: async () => {} }, grants: null, broker: null });
+  const bare = new DesktopControl({
+    helper: fakeHelper(),
+    cu: { release: async () => {}, queue: { wake: () => {} } },
+    grants: null,
+    broker: null,
+  });
   await bare.turnEnded('c1');
 });
 

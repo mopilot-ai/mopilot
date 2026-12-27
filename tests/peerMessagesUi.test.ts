@@ -63,7 +63,8 @@ const fixture: any = {
 installNativeStub(fixture.native);
 stubStore({
   navigate: (route: any) => fixture.navigate(route),
-  openInSplit: () => {}, // a chat link's ⌥-click (session/openChat.ts)
+  openInSplit: () => {},
+  getState: () => fixture.state, // a chat link's ⌥-click and where it opens (session/openChat.ts)
   toast: (message: string) => fixture.toast(message),
   useStore: (f: any) => f(fixture.state),
   threadTitle: (t: any) => t.title,
@@ -115,7 +116,6 @@ async function input(el: HTMLTextAreaElement | HTMLSelectElement, value: string)
     el.dispatchEvent(new window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }) as any);
   });
 }
-
 test('empty entry sends a targeted request, while failure preserves typed message for recovery', async () => {
   fixture.messages = [];
   const m = await mount();

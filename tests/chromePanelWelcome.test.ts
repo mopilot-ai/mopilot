@@ -99,7 +99,6 @@ test('storage that can’t be read shows the consent again; a step that can’t 
 test('the pin tip: shown while the extension isn’t on the toolbar, until dismissed; kept dismissed', async () => {
   const t = welcome({ seen: { [SEEN.consent]: true, [SEEN.intro]: true } });
   await t.w.start();
-  await t.w.pinTip();
   assert.equal(t.els['pin-tip'].hidden, false);
   t.els['pin-off'].listeners.click();
   await tick();
@@ -111,7 +110,6 @@ test('the pin tip: shown while the extension isn’t on the toolbar, until dismi
     toolbar: { getUserSettings: async () => ({ isOnToolbar: false }), onUserSettingsChanged: { addListener: (f: any) => (changed = f) } },
   });
   await pinned.w.start();
-  await pinned.w.pinTip();
   assert.equal(pinned.els['pin-tip'].hidden, false);
   changed({ isOnToolbar: false });
   assert.equal(pinned.els['pin-tip'].hidden, false);
@@ -120,7 +118,6 @@ test('the pin tip: shown while the extension isn’t on the toolbar, until dismi
   // dismissed before: never asked
   const dismissed = welcome({ seen: { [SEEN.pinTip]: true }, toolbar: { getUserSettings: async () => assert.fail('asked') } });
   await dismissed.w.start();
-  await dismissed.w.pinTip();
   for (const toolbar of [
     { getUserSettings: async () => ({ isOnToolbar: true }) },
     { getUserSettings: async () => Promise.reject(new Error('no action')) },
@@ -129,9 +126,22 @@ test('the pin tip: shown while the extension isn’t on the toolbar, until dismi
   ]) {
     const x = welcome({ toolbar });
     await x.w.start();
-    await x.w.pinTip();
     assert.equal(x.els['pin-tip'].hidden, true);
   }
+});
+
+test('the pin tip in the panel: gone for good once dismissed, however quickly the panel opens', async () => {
+  const open = async (dismissed: boolean) => {
+    const p = panelPage();
+    // hidden until shown, as in sidepanel.html
+    p.g.document.getElementById('pin-tip').hidden = true;
+    p.chrome.action.userSettings = { isOnToolbar: false };
+    if (dismissed) await p.chrome.storage.local.set({ [SEEN.pinTip]: true });
+    await startSidePanel(p.g).ready;
+    for (let i = 0; i < 6; i++) await tick();
+    return p.els['pin-tip'].hidden;
+  };
+  assert.deepEqual([await open(false), await open(true)], [false, true]);
 });
 
 test('a chat’s first read: a spinner, then its rows; Try again after 15 s or a failure, and Try again reads again', async () => {

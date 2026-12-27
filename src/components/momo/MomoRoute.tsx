@@ -2,9 +2,9 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { useMomoAccess } from '../../lib/momo';
 import { modKey } from '../../lib/platform';
-import { get as getState, set as setState } from '../../store/core';
 import { navigate } from '../../store/panes';
 import type { Route } from '../../store/route';
+import { useSwitchedOffPage } from '../../store/switchedOffPage';
 
 const MomoPage = lazy(() => import('./MomoPage'));
 
@@ -12,8 +12,6 @@ const MomoPage = lazy(() => import('./MomoPage'));
 export function isMomoKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'defaultPrevented'>) {
   return e.key === '.' && modKey(e) && !e.shiftKey && !e.altKey && !e.defaultPrevented;
 }
-
-const notMomo = (r: Route) => r.name !== 'momo';
 
 export function MomoRoute({ route }: { route: Route }) {
   const { allowed, known } = useMomoAccess();
@@ -28,14 +26,7 @@ export function MomoRoute({ route }: { route: Route }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [allowed]);
-  useEffect(() => {
-    if (!known || allowed) return;
-    if (here) navigate({ name: 'home' });
-    // Back and Forward never lead into MoMo again (each would only bounce off this redirect)
-    const s = getState();
-    if (s.back.some((r) => !notMomo(r)) || s.forward.some((r) => !notMomo(r)))
-      setState({ back: s.back.filter(notMomo), forward: s.forward.filter(notMomo) });
-  }, [here, known, allowed]);
+  useSwitchedOffPage('momo', here, known && !allowed);
   if (!here || !allowed) return null;
   return (
     <Suspense fallback={null}>

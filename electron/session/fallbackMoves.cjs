@@ -29,6 +29,7 @@ class FallbackMoves {
    * @param {{ record: (id: string) => any, patchMeta: (id: string, patch: object) => boolean }} o.chats
    * @param {InstanceType<typeof import('./harnessRests.cjs').HarnessRests>} o.rests
    * @param {() => FallbackStep[]} o.steps the user's order; none while it is off
+   * @param {(key: string) => boolean} [o.paused] whether the user paused the login (its loginKey) from automatic switching
    * @param {(chatId: string) => boolean} o.eligible false for a chat another owner moves (MoMo's, a machine's)
    * @param {(chatId: string) => string | null} o.loginOf the account the chat runs on now, null for a harness with one login
    * @param {(chatId: string) => string | null} o.pinnedOf the account the chat itself is pinned to, null when it follows its harness
@@ -111,7 +112,7 @@ class FallbackMoves {
       steps: this.o.steps().map((s) => this.resolve(s)),
       current: loginKey(current),
       tried,
-      resting: (k) => this.resting(k),
+      resting: (k) => this.resting(k) || !!this.o.paused?.(k),
     });
   }
 
@@ -213,7 +214,8 @@ class FallbackMoves {
         model,
         modelLabel: model ? modelLabel(model) : '',
         mode: 'auto',
-        auto: true,
+        // a refusal by the chat's access skips this step (isAccessHeld, 'step'), never drops the move
+        auto: 'step',
         fallback: kind,
         ...(cause ? { cause } : {}),
         ...(step.account && step.pinned !== false ? { account: step.account } : {}),

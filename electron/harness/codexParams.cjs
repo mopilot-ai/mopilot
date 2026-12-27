@@ -1,5 +1,6 @@
 // What a Codex turn runs with: permission and sandbox params, the message as app-server input, and a chat's own prefs.
 const { userInput } = require('../../shared/userInput.mjs');
+const { handoffImageAttachments } = require('../../shared/handoffImages.mjs');
 const { withAttachedFiles } = require('../../shared/attachedFiles.mjs');
 const { historyContext, HISTORY_CONTEXT_KEY } = require('../../shared/computerHistory.mjs');
 const { isMomoBlock, MOMO_CONTEXT_KEY } = require('../../shared/momoContext.mjs');
@@ -161,7 +162,8 @@ function turnParams(threadId, clientId, item, prefs, cwd, defaults = {}) {
   return {
     threadId,
     clientUserMessageId: clientId,
-    input: buildInput(text, item.attachments || []),
+    // the earlier pictures a switch sends again go to the model beside the user's own, and are never shown as theirs
+    input: buildInput(text, [...(item.attachments || []), ...handoffImageAttachments(opts)]),
     ...(history.additionalContext || files.additionalContext
       ? { additionalContext: { ...history.additionalContext, ...files.additionalContext } }
       : {}),

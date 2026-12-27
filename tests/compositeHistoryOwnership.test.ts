@@ -256,3 +256,29 @@ test('an ACP segment no stream reaches, or of one page, is read once', async () 
   await openCompositeThread('c');
   assert.deepEqual(asked, [null]);
 });
+
+const switched = () => [segment('codex', 'c', 1), { ...segment('codex', 'd'), start: 1, handoff: { mode: 'auto', tokens: 1, held: 4 } }];
+const oneTurn = () => Promise.resolve({ data: [turn('t')], nextCursor: null });
+
+test("a chat's dividers are drawn with the texts main holds, asked for by their numbers", async () => {
+  fx.state.segments.c = switched();
+  const asked: number[][] = [];
+  fx.native.chats = { handoffTexts: async (held: number[]) => (asked.push(held), { 4: 'what was handed over' }) };
+  fx.native.codex = { api: oneTurn };
+  await openCompositeThread('c');
+  assert.deepEqual(asked, [[4]]);
+  const note = fx.state.runtime.c.turns[1].items[0];
+  assert.equal(note.handoff, 'what was handed over');
+});
+
+test('a text that cannot be read fails the open, which can be tried again', async () => {
+  fx.state.segments.c = switched();
+  fx.native.chats = { handoffTexts: async () => Promise.reject(new Error('gone')) };
+  fx.native.codex = { api: oneTurn };
+  await openCompositeThread('c');
+  assert.equal(fx.state.runtime.c.turns?.length ?? 0, 0);
+  assert.equal(fx.state.runtime.c.loading, false);
+  fx.native.chats = { handoffTexts: async () => ({}) };
+  await openCompositeThread('c');
+  assert.equal(fx.state.runtime.c.turns[1].items[0].handoff, '');
+});

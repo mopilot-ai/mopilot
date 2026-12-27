@@ -2,12 +2,13 @@
 // computerConfirm (an action that can't be undone), browserOrigin (a site) and visionConsent
 // (screenshots go to a vision model of another vendor); for the desktop_* tools, computerAccessSet
 // (a set of apps at their tiers) and computerTakeover (take over the screen); devServer (run a command
-// to start a dev server, browser_preview_start); terminalTab (open a shell in a folder, open_terminal_tab); browserPermission (a page the user drives in the built-in
+// to start a dev server, browser_preview_start); terminalTab (open a shell in a folder, open_terminal_tab); scheduleGate (a chat sets, changes or removes a scheduled task's "Only run if" command, which runs by itself); browserPermission (a page the user drives in the built-in
 // browser asks for the camera, microphone, location or notifications); momoAction (MoMo's trust layer asks before
 // one of MoMo's actions, electron/momo/actionAsk.cjs); momoConnect (a MoMo chat's tool needs Calendar or Reminders connected, electron/momo/sources/connectAsk.cjs); consent (a setting, connector or sidebar section an agent's tool asks
 // to change, once); hostAsk (one question with its details and a button per choice, for the folder, editor, keep-awake and
 // worktree tools, electron/app/hostToolsWiring.cjs); gatewayTool (a tool of an MCP server the gateway runs, with Allow once / Always allow,
-// electron/gateway/offer.cjs); remotePair (the user confirms the safety number of a phone being paired,
+// electron/gateway/offer.cjs); secretRequest (a masked field for request_secret; only secrets:answer can give a value,
+// electron/session/secretRequests.cjs); remotePair (the user confirms the safety number of a phone being paired,
 // electron/remote/pairApproval.cjs). They join the chat's
 // SessionState approvals, so every window shows the same card, and the first answer wins.
 
@@ -21,12 +22,14 @@ const KINDS = new Set([
   'computerTakeover',
   'devServer',
   'terminalTab',
+  'scheduleGate',
   'momoAction',
   'momoConnect',
   'sessionStart',
   'consent',
   'hostAsk',
   'gatewayTool',
+  'secretRequest',
   'remotePair',
 ]);
 const METHOD_PREFIX = 'sage/';

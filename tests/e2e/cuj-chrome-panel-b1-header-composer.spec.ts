@@ -6,9 +6,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 let server: http.Server;
 let site = '';
 test.beforeAll(async () => {

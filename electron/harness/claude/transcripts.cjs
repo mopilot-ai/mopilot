@@ -1,4 +1,5 @@
 // Claude Code transcripts on disk and the sessions other apps run: finding, listing, searching and following them, and their edit checkpoints.
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { clock } = require('../../platform/ports/clock.cjs');
 const path = require('node:path');
 const { fs } = require('../../platform/ports/fs.cjs');
@@ -16,6 +17,7 @@ const { createTranscriptReader } = require('../../platform/claudeTranscriptRead.
 const { agentItems } = require('../../platform/claudeHistory.cjs');
 const { createTurnReads } = require('./turnReads.cjs');
 const { createSessionList } = require('./sessionList.cjs');
+const { createSessionRows } = require('./sessionRows.cjs');
 
 const { labeled } = require('../../perf/stalls.cjs');
 
@@ -67,17 +69,27 @@ async function findTranscript(sessionId) {
   const known = located.get(key);
   if (known && (await present(known))) return known;
   located.delete(key);
-  let dirs;
-  try {
-    dirs = await fs.promises.readdir(root);
-  } catch (error) {
-    noteIgnored('look for a Claude Code transcript', error, ['ENOENT']);
-    return null;
-  }
-  // every folder at once, the first in listing order winning as in transcriptPath
-  const files = dirs.map((d) => path.join(root, d, `${sessionId}.jsonl`));
-  const at = (await Promise.all(files.map(present))).indexOf(true);
-  return at < 0 ? null : remember(key, files[at]);
+  const file = (await freshIndex()).get(sessionId);
+  return file ? remember(key, file) : null;
+}
+
+/** The listing being read now, and the one that starts once it is done. */
+let listing = /** @type {Promise<unknown> | null} */ (null);
+let nextListing = /** @type {Promise<Map<string, string>> | null} */ (null);
+/**
+ * transcriptIndex as it is after this call, so a transcript written before it is always in there. Look-ups that wait at
+ * the same time share one listing: asking every project folder for each of many chats made one failing call per chat and
+ * folder, seconds of main-process time when their transcripts are gone (#6575).
+ */
+function freshIndex() {
+  const start = () => {
+    nextListing = null;
+    const read = transcriptIndex().finally(() => (listing = null));
+    listing = read;
+    return read;
+  };
+  nextListing ??= Promise.resolve(listing).then(start, start);
+  return nextListing;
 }
 
 /**
@@ -131,10 +143,14 @@ function cwdScan() {
  * further for the first cwd field, without blocking the main process.
  * @param {string} sessionId
  * @param {string | null} [known] where its transcript is (null: none), when the caller listed them already
+ * @param {() => void} [failed] told when the transcript was not found or could not be read
  */
-async function findSessionCwd(sessionId, known) {
+async function findSessionCwd(sessionId, known, failed) {
   const file = known === undefined ? await findTranscript(sessionId) : known;
-  if (!file) return undefined;
+  if (!file) {
+    failed?.();
+    return undefined;
+  }
   try {
     const handle = await fs.promises.open(file, 'r');
     try {
@@ -153,6 +169,7 @@ async function findSessionCwd(sessionId, known) {
   } catch (error) {
     // a transcript gone meanwhile (ENOENT), unreadable, or with a malformed cwd: no cwd known
     noteIgnored("read a Claude Code session's folder", error, ['ENOENT']);
+    if (/** @type {NodeJS.ErrnoException} */ (error).code) failed?.();
   }
   return undefined;
 }
@@ -251,10 +268,10 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
   /** Sessions whose transcript is being looked up to follow it: an unwatch meanwhile cancels the follow. */
   const following = new Set();
 
-  /** A session's transcript as the SDK reads it, with what it drops put back (claudeTranscriptRead.cjs). */
-  async function messages(sessionId) {
+  /** A session's transcript as the SDK reads it, with what it drops put back (claudeTranscriptRead.cjs). `every`: a huge one's too, from its start. */
+  async function messages(sessionId, every = false) {
     const file = await findTranscript(sessionId);
-    return readMessages(await state.sdk(), file, sessionId, () => state.resumeAt.get(`claude:${sessionId}`));
+    return readMessages(await state.sdk(), file, sessionId, () => state.resumeAt.get(`claude:${sessionId}`), every);
   }
 
   const { turns, windowPage, allTurns, recentTurns, replies } = createTurnReads({ state, turnsWorker, findTranscript, readTurnPage });
@@ -287,7 +304,8 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
     const selected = found.length ? found : await getSubagentMessages(sessionId, agentId);
     const parent = await findTranscript(sessionId);
     const file = parent && path.join(path.dirname(parent), sessionId, 'subagents', `agent-${agentId}.jsonl`);
-    return withHookNotices(selected, await readHookRecords(file && (await present(file)) ? file : null));
+    // its first message is what the agent asked of it
+    return redactor.value(withHookNotices(selected, await readHookRecords(file && (await present(file)) ? file : null)), 'agent');
   }
 
   /**
@@ -302,7 +320,7 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
 
   /** Native session metadata, shared by the desktop IPC and windowless readers such as Chrome's side panel. */
   async function info(sessionId) {
-    return (await state.sdk()).getSessionInfo(sessionId);
+    return redactor.value(await (await state.sdk()).getSessionInfo(sessionId));
   }
 
   /**
@@ -314,15 +332,18 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
     return typeof t === 'string' && t.trim() ? t.trim() : null;
   }
 
+  const rows = createSessionRows();
   /** A page of the sessions, newest first, cut from one listing that every page and caller shares (sessionList.cjs). */
   const listSessions = createSessionList(
     () => state.sdk(),
     async (list) => {
-      const missing = list.filter((s) => !s.cwd);
-      // every project folder listed once for all of them, not once per session
-      const index = missing.length ? await transcriptIndex() : null;
-      await Promise.all(missing.map(async (s) => (s.cwd = await findSessionCwd(s.sessionId, index?.get(s.sessionId) ?? null))));
+      /** @type {Promise<Map<string, string>> | undefined} every project folder listed once for all, when one is looked for */
+      let index;
+      const look = async (/** @type {string} */ id, /** @type {() => void} */ failed) =>
+        findSessionCwd(id, (await (index ??= transcriptIndex())).get(id) ?? null, failed);
+      await Promise.all(list.filter((s) => !s.cwd).map(async (s) => (s.cwd = await rows.folder(s, (failed) => look(s.sessionId, failed)))));
     },
+    rows.all,
   );
 
   /** Each caller's newest search (a window's palette): a newer one replaces the scan still running for it. */
@@ -342,7 +363,7 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
         .toLowerCase();
       if (!q) return [];
       const needle = JSON.stringify(q).slice(1, -1);
-      const all = await (await state.sdk()).listSessions({});
+      const all = await listSessions.all();
       // listed only once some session needs its transcript read
       /** @type {Map<string, string> | null} */
       let index = null;
@@ -360,8 +381,8 @@ function createTranscripts(state, turnsWorker = appTurnsWorker()) {
           hit = !!file && (await transcriptHas(file, needle));
         }
         if (!hit) continue;
-        if (!s.cwd) s.cwd = await findSessionCwd(s.sessionId, index?.get(s.sessionId));
-        out.push(s);
+        if (!s.cwd) s.cwd = await rows.folder(s, (failed) => findSessionCwd(s.sessionId, index?.get(s.sessionId), failed));
+        out.push(redactor.value(s));
       }
       return out;
     });

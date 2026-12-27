@@ -70,6 +70,16 @@ test('tieredList: the core and the loaded groups, then each surface that defers 
   );
 });
 
+test("a bot chat's own tools are listed from its first turn, as a MoMo chat's are, never behind the more tool", () => {
+  const own = ['bot_item_add', 'bot_wait_create', 'bot_worker_start', 'group_post', 'momo_search'].map((name) => ({ name }));
+  assert.deepEqual(
+    tiers.tieredList([...own, { name: 'group_poster' }], new Set()).map((t: any) => t.name),
+    [...own.map((t) => t.name), 'app_more_tools'],
+  );
+  // a bot tool called on the first turn runs: nothing asks to load it first
+  assert.equal(tiers.groupOf('bot_wait_create'), null);
+});
+
 test('moreCall: listing, loading and running, and every malformed input answered as an error that runs nothing', () => {
   const visible = new Set(['browser_tabs_mark', 'browser_tabs_create', 'browser_get_page_text']);
   const describe = (n: string) => ({

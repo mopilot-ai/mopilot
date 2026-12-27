@@ -146,7 +146,7 @@ export function registerWorker() {
     const refused = ask(chrome, { type: 'pair', code: claim });
     await until(() => FakeWs.all.length > n);
     FakeWs.all.at(-1)?.onclose();
-    assert.equal(((await refused) as any).error, 'That code expired. Press Connect.');
+    assert.equal(((await refused) as any).error, 'That code expired. Press Connect in MoPilot again.');
     assert.equal(chrome.store.local.pairing, claimed);
     assert.deepEqual(await ask(chrome, { type: 'pair' }), { status: 'connecting', error: "That isn't a MoPilot pairing code." });
     await ask(chrome, { type: 'unpair' });
@@ -158,6 +158,34 @@ export function registerWorker() {
     };
     assert.deepEqual(await ask(chrome, null), { status: 'unpaired', error: 'plain' });
     warn.mock.restore();
+  });
+
+  test('CM-Z60: the service worker opens the page of a request, answers that page and no other, and tells MoPilot what the user did', async () => {
+    const { chrome } = await background({ pairing: protocol.pairingCode(47615, SECRET) });
+    const ws = FakeWs.all[0];
+    await handshake(ws, { requests: true });
+    await ws.from({ chat: 'a', method: 'session.open', params: [{ title: 'Fix the login' }] });
+    await ws.from({ chat: 'a', id: 9, method: 'share.ask', params: [{ request: 'r1', reason: 'the draft', title: 'Fix the login' }] });
+    assert.deepEqual(ws.sent.find((m) => m.id === 9)?.result, { shown: true });
+    const page: any = [...chrome.tabsById.values()].find((x: any) => String(x.url).includes('/share.html'));
+    const sender = { id: chrome.runtime.id, url: page.url, tab: { id: page.id }, frameId: 0 };
+    const state: any = await ask(chrome, { type: 'shareState' }, sender);
+    assert.deepEqual([state.title, state.reason], ['Fix the login', 'the draft']);
+    assert.match(((await ask(chrome, { type: 'shareState' })) as any).error, /This request is over/);
+    await ask(chrome, { type: 'shareDecline' }, sender);
+    assert.deepEqual(ws.sent.at(-1), { chat: 'a', method: 'share.closed', params: [{ request: 'r1', how: 'declined' }] });
+    // another address typed into the next one's page: the request is over, and the tab stays
+    await ws.from({ chat: 'a', id: 10, method: 'share.ask', params: [{ request: 'r2', reason: 'the draft', title: 'Fix the login' }] });
+    await until(() => ws.sent.some((m: any) => m.id === 10));
+    const moved: any = [...chrome.tabsById.values()].find((x: any) => String(x.url).includes('/share.html'));
+    chrome.tabs.onUpdated.fire(moved.id, { status: 'loading', url: moved.url }, moved);
+    chrome.tabs.onUpdated.fire(moved.id, { status: 'complete' }, moved);
+    assert.equal(ws.sent.at(-1).id, 10, 'its own page loading ends nothing');
+    moved.url = 'https://mail.example/inbox';
+    chrome.tabs.onUpdated.fire(moved.id, { status: 'loading', url: moved.url }, moved);
+    assert.deepEqual(ws.sent.at(-1), { chat: 'a', method: 'share.closed', params: [{ request: 'r2', how: 'closed' }] });
+    assert.equal(chrome.tabsById.get(moved.id), moved);
+    assert.equal(chrome.tabsById.has(page.id), false);
   });
 
   test('the service worker entry starts the background on its global scope', async () => {

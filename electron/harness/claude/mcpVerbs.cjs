@@ -77,13 +77,38 @@ const queued = (s) => ({ waiting: [...(s.mcpQueued ?? [])], reconnecting: [...(s
 
 /**
  * After each message of the process: a turn's last result, or the CLI saying it is idle (not a subagent's), ends the wait.
- * @param {{ q: any, busy?: boolean, mcpQueued?: Set<string>, mcpReconnecting?: Set<string> }} s
+ * @param {{ q: any, busy?: boolean, mcpQueued?: Set<string>, mcpReconnecting?: Set<string>, mcpCaps?: string[] }} s
  * @param {any} msg
  * @param {{ ignored: (what: string, error: unknown) => void, changed: () => void }} o
  */
 function onMessage(s, msg, o) {
+  // what this CLI says it can do for a host that draws MCP Apps
+  if (msg.type === 'system' && msg.subtype === 'init') s.mcpCaps = msg.capabilities;
   const idle = msg.type === 'system' && msg.subtype === 'session_state_changed' && msg.state === 'idle' && !msg.parent_tool_use_id;
   if (idle || msg.type === 'result') afterTurn(s, { ...o, idle });
+}
+
+/**
+ * MCP Apps through the running CLI: its servers with each tool's `_meta`, one ui:// resource, one tool call without a model
+ * turn, and the live permission rules. A CLI that does not say it can list `_meta` and read a page gives no card.
+ * @param {any} s
+ * @param {any} arg
+ * @param {(value: any) => any} current
+ */
+async function apps(s, arg, current) {
+  if (!['mcp_tool_ui_meta_v1', 'mcp_read_resource_v1'].every((c) => s.mcpCaps?.includes(c))) return null;
+  switch (arg.op) {
+    case 'status':
+      return current(await s.q.mcpServerStatus());
+    case 'read':
+      return current(await s.q.readMcpResource(arg.server, arg.uri));
+    case 'call':
+      return current((await s.q.request({ subtype: 'mcp_call', tool: arg.tool, arguments: arg.arguments }))?.response);
+    case 'rules':
+      return current((await s.q.request({ subtype: 'list_permission_rules' }))?.response);
+    default:
+      throw new Error(`Unknown MCP Apps request ${arg.op}`);
+  }
 }
 
 /**
@@ -106,6 +131,8 @@ function control(s, method, arg, current) {
       return authenticate(s, name).then(current);
     case 'mcpQueued':
       return queued(s);
+    case 'mcpApps':
+      return apps(s, arg, current);
     default:
       throw new Error(`Unknown control ${method}`);
   }

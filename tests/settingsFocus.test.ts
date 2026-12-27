@@ -22,7 +22,9 @@ function rig(rowsAt: number[]) {
     classList: { add: (c: string) => log.push(`add:${c}`), remove: (c: string) => log.push(`remove:${c}`) },
   };
   const scope = {
-    querySelectorAll: () => {
+    querySelectorAll: (selector: string) => {
+      // one look a frame: the group titles asked for after the rows are the same look
+      if (selector === '.settings-group-title') return [];
       draws++;
       return rowsAt.includes(draws)
         ? [{ textContent: 'Follow-up behavior', closest: () => row }]

@@ -25,7 +25,8 @@ function OutputsContent({ threadId }: { threadId: string }) {
   // a chat on a machine opens its files through the machine's Host, so they are listed while it is reachable and not while it is away
   const { machine } = useChatMachine(threadId);
   const away = !!machine?.away;
-  const files = useMemo(() => (away ? [] : sessionOutputs(turns, cwd)), [turns, cwd, away]);
+  const moved = useStore((s) => s.chatMoved[threadId]);
+  const files = useMemo(() => (away ? [] : sessionOutputs(turns, cwd, moved)), [turns, cwd, away, moved]);
   const pages = useMemo(() => sessionOutputPages(turns), [turns]);
   const older = useStore((s) => !!s.runtime[threadId]?.olderCursor);
   const [more, setMore] = useState(false);

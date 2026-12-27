@@ -43,7 +43,13 @@ function rig(from = 'claude', to: { harness: string; billing?: string } | string
       history: async () => [],
       ensure: async (key: string, o: any) => {
         opened.push({ key, ...o });
-        return { key, sessionId: key.split(':').at(-1), agent: { caps: {} }, state: {} };
+        // its modes are Kimi Code's own (the quirks anchor Default to Ask): the chat's access stands on one of them
+        return {
+          key,
+          sessionId: key.split(':').at(-1),
+          agent: { caps: {} },
+          state: { modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }] } },
+        };
       },
       emitEvent: (e: any) => events.push({ acp: e }),
     },

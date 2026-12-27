@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { withLayout } from './support/phone/home-layout';
-import { act, createElement, createRoot, flush, click, inputText } from './support/phone/component-kit';
+import { act, createElement, createRoot, flush, click } from './support/phone/component-kit';
 import { chatFamilies } from '../shared/chatFamilies.mjs';
 const require = createRequire(import.meta.url);
 const { recentRow } = require('../electron/app/chromePanelRecent.cjs');
@@ -202,16 +202,15 @@ const labels = (host: HTMLElement) =>
 test('the Chats list folds a family behind its count by default, unfolds it under a guide line on a tap, and a child opens like any chat', async () => {
   const opened: string[] = [];
   const host = await mount(list(family, { open: (id: string) => opened.push(id) }));
-  // the family is placed by its failed child under Needs input, whole; Solo is in the list after it
-  assert.match(host.textContent!, /Needs input.*mopilot Remote Run.*Solo/);
-  assert.doesNotMatch(host.textContent!, /Quiet/);
+  // a failed child waits for nothing: the family stays in Done, whole, and the child's row says what happened
+  assert.match(host.textContent!, /^Donemopilot Remote Run.*Solo/);
   assert.deepEqual(labels(host), ['Open chat mopilot Remote Run', 'Open chat Solo']);
-  const toggle = host.querySelector('button[aria-label^="2 sub-sessions"]') as HTMLElement;
-  assert.equal(toggle.getAttribute('aria-label'), '2 sub-sessions, Failed', 'the family’s most urgent state is read out');
+  const toggle = host.querySelector('button[aria-label^="2 sub-chats"]') as HTMLElement;
+  assert.equal(toggle.getAttribute('aria-label'), '2 sub-chats, Failed', 'the family’s most urgent state is read out');
   assert.equal(toggle.textContent, '2⌄', 'on screen: the count and a chevron');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   (globalThis as any).__haptics = [];
-  await click('2 sub-sessions, Failed');
+  await click('2 sub-chats, Failed');
   assert.deepEqual((globalThis as any).__haptics, ['selection'], 'the fold ticks');
   assert.equal(host.querySelectorAll('[data-entering="FadeIn"]').length, 2, 'each shown sub-session fades in');
   assert.deepEqual(labels(host), [
@@ -220,25 +219,28 @@ test('the Chats list folds a family behind its count by default, unfolds it unde
     'Open chat Design v2',
     'Open chat Solo',
   ]);
-  assert.match(host.textContent!, /Design v2Failed/, 'a failed child says so on its row');
+  assert.match(host.textContent!, /Design v2[^›]*stopped\. Retry/, 'a failed child says so on its row');
   const guide = [...host.querySelectorAll('[data-style]')]
     .map((n) => JSON.parse(n.getAttribute('data-style')!))
-    .find((st) => st.left === 35);
+    .find((st) => st.left === 34);
   assert.ok(guide, 'the shown sub-sessions hang off a guide line');
   await click('Open chat Design v2');
   assert.deepEqual(opened, [ACP]);
-  await click('2 sub-sessions, Failed');
+  await click('2 sub-chats, Failed');
   assert.deepEqual(labels(host), ['Open chat mopilot Remote Run', 'Open chat Solo']);
 });
 
-test('a parent turns amber with "A sub-session needs you" when a child waits, and says so to a screen reader', async () => {
+test('a parent takes the accent dot and says "A sub-chat needs you" when a child waits, on screen and to a screen reader', async () => {
   const waits = family.map((c) => (c.id === ACP ? { ...c, state: 'waiting', ended: undefined } : c));
   const host = await mount(list(waits));
   const parent = host.querySelector('button[aria-label="Open chat mopilot Remote Run"]')!;
-  assert.match(parent.textContent!, /A sub-session needs you/);
-  assert.ok(parent.querySelector('[data-symbol="hand.raised"]'), 'the amber hand');
-  assert.match(parent.getAttribute('aria-valuetext')!, /^A sub-session needs you/);
-  assert.ok(host.querySelector('button[aria-label="2 sub-sessions, Needs you"]'));
+  assert.match(parent.textContent!, /A sub-chat needs you/);
+  const dot = [...parent.querySelectorAll('[data-style]')]
+    .map((n) => JSON.parse(n.getAttribute('data-style')!))
+    .find((st) => st.width === 10 && st.backgroundColor);
+  assert.ok(dot, 'the accent dot');
+  assert.match(parent.getAttribute('aria-valuetext')!, /A sub-chat needs you/);
+  assert.ok(host.querySelector('button[aria-label="2 sub-chats, Needs you"]'));
 });
 
 test('a parent that waits only through a sub-session takes a tap to that sub-session: its quick review, else the sub-session itself', async () => {
@@ -263,16 +265,19 @@ test('a parent that waits only through a sub-session takes a tap to that sub-ses
 test('a search shows every matching family member, and the fold it overrides cannot be changed unseen', async () => {
   const searchPath = '../mobile/src/components/ChatSearch';
   const search = await import(searchPath);
+  let words: any;
   const host = await mount(
     createElement(search.ChatSearchProvider, {
-      children: (s: any) =>
-        createElement('div', null, createElement('button', { 'aria-label': 'Search chats', onClick: s.show }), list(family)),
+      children: (s: any) => (
+        (words = s.words), createElement('div', null, createElement('button', { 'aria-label': 'Search', onClick: s.show }), list(family))
+      ),
     }),
   );
-  await click('Search chats');
-  await inputText('Search chats', 'a');
+  await click('Search');
+  await act(async () => words.set('a'));
+  await flush();
   assert.ok(labels(host).includes('Open chat Host relay transport'), 'a search unfolds the families it matches');
-  const toggle = host.querySelector('button[aria-label*="sub-session"]') as HTMLButtonElement;
+  const toggle = host.querySelector('button[aria-label*="sub-chat"]') as HTMLButtonElement;
   assert.equal(toggle.disabled, true);
 });
 
@@ -280,9 +285,9 @@ test('a nested row is inset beside the guide line with a smaller title, and a ch
   const chat = { id: 'n', title: 'Nested' };
   const host = await mount(createElement(ChatRow, { chat, open: () => {}, nested: true }));
   const pad = () => JSON.parse(host.querySelector('button')!.getAttribute('data-style')!).paddingLeft;
-  assert.equal(pad(), 60);
+  assert.equal(pad(), 52);
   await act(async () => mounted[0].root.render(createElement(ChatRow, { chat, open: () => {} })));
-  assert.equal(pad(), 24);
+  assert.equal(pad(), 16);
 });
 
 test('a family with nothing to say reads only its count', async () => {
@@ -291,5 +296,5 @@ test('a family with nothing to say reads only its count', async () => {
     { id: 'k', title: 'Kid', state: 'idle', parentId: 'p' },
   ];
   const host = await mount(list(quiet));
-  assert.ok(host.querySelector('button[aria-label="1 sub-session"]'));
+  assert.ok(host.querySelector('button[aria-label="1 sub-chat"]'));
 });

@@ -81,7 +81,7 @@ test('a message typed offline can be edited and the Mac gets the new words, once
   assert.equal(phone.runtime.editSend(id, 'too late'), false, 'delivered: gone');
 });
 
-test('a reply lost to a dropped connection does not send the message twice', async () => {
+test('a message in flight stays in flight through an outage of the phone, and its answer still comes: the Mac takes it once', async () => {
   const relay = await startRelay();
   const reachedTexts: string[] = [];
   let release: () => void = () => undefined;
@@ -99,13 +99,14 @@ test('a reply lost to a dropped connection does not send the message twice', asy
   await until(() => reachedTexts.length === 1, 'the Mac to start the send');
   // the phone loses its connection before the Mac answers
   phone.goOffline();
-  await until(() => phone.snap().outbox[0]?.status === 'queued', 'the message to go back to waiting');
+  await until(() => phone.snap().phase === 'offline', 'the outage to be told');
+  assert.equal(phone.snap().outbox[0].status, 'sending', 'nothing says that the message was lost');
   release();
   phone.comeBack();
   phone.foreground();
   await until(() => phone.snap().phase === 'online', 'the phone to come back');
-  await until(() => phone.snap().outbox.length === 0, 'the sent-again message to be answered');
-  assert.deepEqual(reachedTexts, ['exactly once'], 'the Mac took the message once; the resend got the first outcome');
+  await until(() => phone.snap().outbox.length === 0, 'the answer that waited at the relay');
+  assert.deepEqual(reachedTexts, ['exactly once'], 'the Mac took the message once');
   assert.equal(id.length > 8, true);
 });
 
@@ -261,8 +262,9 @@ test('a reply lost with the connection and a Mac that restarted afterwards: the 
   });
   phone.runtime.send('c1', 'only once');
   await until(() => first.length === 1, 'the Mac to take the message');
-  phone.goOffline();
-  await until(() => phone.snap().outbox[0]?.status === 'queued', 'the message to wait');
+  // the Mac loses the relay before it answers, and is closed before it is back: its answer never leaves it
+  mac.holdOff(60_000);
+  await until(() => phone.snap().outbox[0]?.status === 'queued', 'the message to wait for a Mac that is told gone');
   release();
   await until(async () => (await ledgerText(mac.userData, safe)).includes('"done"'), 'the Mac to finish and keep the receipt');
   mac.stop();
@@ -279,8 +281,6 @@ test('a reply lost with the connection and a Mac that restarted afterwards: the 
     },
   });
   again.known.add('c1');
-  phone.comeBack();
-  phone.foreground();
   await until(
     () => phone.snap().phase === 'online' && phone.snap().selectedPair === pairId && phone.snap().outbox.length === 0,
     'the message to be answered',
@@ -307,10 +307,10 @@ test('reconnecting twice while a message waits still delivers it once', async ()
   assert.deepEqual(reached(mac), ['c1:twice over']);
 });
 
-test('an older Mac that cannot recognise a repeated send: nothing is queued for later and a lost connection is left to the person', async () => {
+test('an older Mac that cannot recognise a repeated send: nothing is queued for later and a Mac that went away mid-send is left to the person', async () => {
   const relay = await startRelay();
   let release: () => void = () => undefined;
-  const { phone } = await connected(relay, {
+  const { mac, phone } = await connected(relay, {
     ops: {
       send: async () => {
         await new Promise<void>((r) => (release = r));
@@ -328,8 +328,8 @@ test('an older Mac that cannot recognise a repeated send: nothing is queued for 
   };
   phone.runtime.send('c1', 'maybe arrived');
   await until(() => phone.snap().outbox[0]?.status === 'sending', 'the message to go out');
-  phone.goOffline();
-  await until(() => phone.snap().outbox[0]?.status === 'failed', 'the lost connection to be reported');
+  mac.stop();
+  await until(() => phone.snap().outbox[0]?.status === 'failed', 'the lost Mac to be reported');
   assert.match(phone.snap().outbox[0].error!, /Check the chat/);
   release();
   // and with the Mac known to be old, a message is not taken for later

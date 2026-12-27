@@ -18,7 +18,10 @@ const nav = (page: Page) => page.locator('.settings-nav .side-row:not(.muted)');
 test('sidebar: grouped, no more than 21 items, accounts in one place', async ({ page }) => {
   await openSettings(page);
   const labels = await nav(page).locator('.side-row-label').allTextContents();
-  expect(labels.length).toBeLessThanOrEqual(21);
+  // the way back stands in the same list and is no page (docs/multi-harness/DESIGN.md, decision 18, limits the pages)
+  const pages = labels.filter((l) => l !== 'Back to app');
+  expect(pages.length).toBeLessThan(labels.length);
+  expect(pages.length).toBeLessThanOrEqual(21);
   expect(labels.filter((l) => /account|billing|usage/i.test(l))).toEqual(['Accounts & billing']);
   expect(labels).toEqual(
     // Computer use is the macOS helper's: a Windows build has it off, its page too (shared/flagDefs.mjs NOT_ON_WINDOWS)

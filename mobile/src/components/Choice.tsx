@@ -1,6 +1,8 @@
 // A labelled single-choice list as rows with a check on the chosen one; it draws nothing when the Mac offered no choices.
 import { Icon } from './Icon';
+import { radii } from '../ui/ds/tokens';
 import { Text, View } from 'react-native';
+import { Hairline } from '../ui/ds/Hairline';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo, typoEyebrow, typoWeight } from '../typography';
@@ -29,47 +31,47 @@ export function Choice({
       <Text accessibilityRole="header" style={{ ...typoEyebrow, textTransform: 'uppercase', color: theme.ink3 }}>
         {title}
       </Text>
-      <View style={{ backgroundColor: theme.surface, borderRadius: 14, borderWidth: 1, borderColor: theme.line, overflow: 'hidden' }}>
+      <View style={{ backgroundColor: theme.group, borderRadius: radii.surface, overflow: 'hidden' }}>
         {options.map((o, i) => {
           const held = locked || !!o.disabled;
           const on = o.id === value;
           return (
-            <Tap
-              key={o.id}
-              accessibilityRole="button"
-              accessibilityLabel={o.label}
-              // why it cannot be chosen is read with it
-              accessibilityHint={o.disabled}
-              accessibilityState={{ selected: on, disabled: held }}
-              disabled={held}
-              onPress={() => pick(o.id)}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 10,
-                minHeight: 48,
-                paddingHorizontal: 14,
-                paddingVertical: 8,
-                borderTopWidth: i === 0 ? 0 : 1,
-                borderTopColor: theme.line,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Text
-                  style={{
-                    ...typo.subhead,
-                    fontWeight: on ? typoWeight.semibold : typoWeight.medium,
-                    color: theme.ink,
-                    opacity: held && !locked ? 0.5 : locked ? 0.6 : 1,
-                  }}
-                >
-                  {o.label}
-                </Text>
-                {!!o.disabled && <Text style={{ ...typo.caption, color: theme.ink3 }}>{o.disabled}</Text>}
-              </View>
-              {/* the mark and the selected state say which is chosen; the weight is a third cue */}
-              {on && <Icon name="checkmark" glyph="✓" size={16} color={theme.accent} />}
-            </Tap>
+            <View key={o.id}>
+              {i > 0 && <Hairline left={16} />}
+              <Tap
+                accessibilityRole="button"
+                accessibilityLabel={o.label}
+                // why it cannot be chosen is read with it
+                accessibilityHint={o.disabled}
+                accessibilityState={{ selected: on, disabled: held }}
+                disabled={held}
+                onPress={() => pick(o.id)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  minHeight: 48,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={{
+                      ...typo.subhead,
+                      fontWeight: on ? typoWeight.semibold : typoWeight.medium,
+                      color: theme.ink,
+                      opacity: held && !locked ? 0.5 : locked ? 0.6 : 1,
+                    }}
+                  >
+                    {o.label}
+                  </Text>
+                  {!!o.disabled && <Text style={{ ...typo.caption, color: theme.ink3 }}>{o.disabled}</Text>}
+                </View>
+                {/* the mark and the selected state say which is chosen; the weight is a third cue */}
+                {on && <Icon name="checkmark" glyph="✓" size={16} color={theme.accent} />}
+              </Tap>
+            </View>
           );
         })}
       </View>

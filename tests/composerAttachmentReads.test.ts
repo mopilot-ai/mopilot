@@ -31,7 +31,9 @@ installNativeStub({
   fs: { readImageDataUrl: (p: string) => fs.image(p), pathForFile: (f: any) => f.path ?? '', saveTempImage: (s: any) => fs.save(s) },
   dialog: { openFiles: () => files() },
 });
-mockSource('src/lib/ignored.ts', { noteIgnored: () => undefined });
+mockSource('src/lib/ignored.ts', { noteIgnored: () => undefined, errorText: String });
+// the box's own insertion is its test's; these tests never paste words
+mockSource('src/components/composer/composerReferenceChips.ts', { insertComposerText: () => undefined });
 const { useComposerAttachments } = await import('../src/components/composer/useComposerAttachments.ts');
 function Probe() {
   api = useComposerAttachments({ draftKey: 'home', currentDraftKey: current, taRef: input, setAttachments, attachments, threadId: null });

@@ -1,7 +1,7 @@
 // What a long press on a Chats-home row opens: a sheet with the chat's own actions, Pin or Unpin, Rename and Archive, the ones the chat's ⋯ menu has, and only the ones this Mac can do (Claude for iOS's row menu has the same three and no swipe).
 import { updateLine } from '../../../shared/compat.mjs';
 import { useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { MobileRuntime } from '../contracts';
 import { archiveChat, pinChat, renameChat } from '../remote/controls';
 import { capabilities, explain } from '../remote/client';
@@ -9,10 +9,12 @@ import { useOwnedRequest } from '../remote/useOwnedRequest';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
 import { BottomSheet } from './BottomSheet';
-import { ComposerButton } from './ComposerBox';
+import { BESIDE_FIELD, ComposerDisc } from './ComposerParts';
 import { Group, GroupItem } from './Grouped';
 import { Icon } from './Icon';
 import type { ChatListItem } from './ChatRow';
+import { rowTitle } from '../presentation/homeRows';
+import { TextInput } from '../ui/ds/TextInput';
 
 /** What the home gives the rows' menu: the app's runtime (the Mac the list is of) and a way to read the list again after a change. */
 export type RowMenuOwner = { runtime: MobileRuntime; changed: () => void; archived?: (id: string) => void };
@@ -61,7 +63,7 @@ export function ChatRowMenu({ owner, chat, open, close }: { owner: RowMenuOwner;
   return (
     <BottomSheet
       open={open}
-      title={renaming ? 'Rename chat' : (chat.title ?? 'Untitled chat')}
+      title={renaming ? 'Rename chat' : rowTitle(chat)}
       onClose={close}
       onBack={renaming ? () => setRenaming(false) : undefined}
     >
@@ -90,11 +92,12 @@ export function ChatRowMenu({ owner, chat, open, close }: { owner: RowMenuOwner;
               backgroundColor: theme.surface,
             }}
           />
-          <ComposerButton
+          <ComposerDisc
             label="Save name"
-            strong
+            tone="ink"
+            box={BESIDE_FIELD}
             disabled={busy || !name.trim()}
-            icon={<Icon name="checkmark" glyph="✓" size={18} color={theme.btnInk} />}
+            icon={(colour) => <Icon name="checkmark" glyph="✓" size={18} color={colour} />}
             onPress={() => void act(() => renameChat(request, chat.id, name.trim()))}
           />
         </View>

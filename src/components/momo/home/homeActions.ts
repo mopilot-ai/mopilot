@@ -16,7 +16,6 @@ export type MomoHomeAction =
   | { type: 'move.dismiss' }
   | { type: 'home.reclaim'; moveId: string; toId: string }
   | { type: 'home.wake' }
-  | { type: 'home.useOtherAgent' }
   | { type: 'machine.setUp'; machineId: string }
   | { type: 'machine.update'; machineId: string }
   // MoMo's home may start and follow tasks on another machine (#5474)

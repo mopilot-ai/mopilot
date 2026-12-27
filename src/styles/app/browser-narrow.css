@@ -1,0 +1,25 @@
+/* The browser toolbar in a narrow pane (the pane itself is browser-pane.css's). */
+/* A narrow pane keeps an address a person can read: Continue in Chrome is its icon below 720px, and below 520px the
+   address takes a row of its own above the buttons. */
+.browser-chrome-btn > svg {
+  display: none;
+}
+@container browser-pane (max-width: 720px) {
+  .browser-chrome-btn > svg {
+    display: block;
+  }
+  .browser-chrome-btn > span {
+    display: none;
+  }
+}
+@container browser-pane (max-width: 520px) {
+  .browser-pane .browser-bar {
+    flex-wrap: wrap;
+    height: auto;
+  }
+  .browser-pane .browser-addr {
+    order: -1;
+    flex-basis: 100%;
+    margin: 0;
+  }
+}

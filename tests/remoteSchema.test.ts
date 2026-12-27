@@ -113,6 +113,8 @@ test('list, pin, follow, read, stop and switch normalize their params', () => {
   assert.deepEqual(parseParams('chats.recent', {}), { limit: 20, archived: false, offset: 0 });
   assert.deepEqual(parseParams('chats.recent', { limit: 9999, archived: true }), { limit: 200, archived: true, offset: 0 });
   assert.deepEqual(parseParams('chats.recent', { limit: 0 }), { limit: 1, archived: false, offset: 0 });
+  assert.deepEqual(parseParams('chats.recent', { query: '  login ' }), { limit: 20, archived: false, offset: 0, query: 'login' });
+  for (const query of ['   ', 7, null]) assert.equal('query' in (parseParams('chats.recent', { query }) as object), false);
   assert.deepEqual(parseParams('chats.recent', { limit: 50, offset: 150 }), { limit: 50, archived: false, offset: 150 });
   for (const offset of [-5, 1.5, '3', null, NaN])
     assert.equal((parseParams('chats.recent', { offset }) as { offset: number }).offset, 0, `offset ${String(offset)}`);

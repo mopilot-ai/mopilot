@@ -1,5 +1,5 @@
 // What a step row says beyond its line: how far it got (running, failed), what it read or ran, the screenshot it took and where it worked; and which of the agent's own bookkeeping steps the transcript leaves out or folds.
-import { stateOfCall, toolLine } from '../../../electron/capabilities/browser/chromePanelToolLines.cjs';
+import { stateOfCall, stepOf } from '../../../electron/capabilities/browser/chromePanelToolLines.cjs';
 import type { Data, Row } from './thread';
 
 /** How far a step got; a step that says neither ran to the end. */
@@ -35,18 +35,16 @@ export function savedExtras(item: Data): StepExtras {
   };
 }
 
-const TOOL_CALLS = new Set(['mcpToolCall', 'dynamicToolCall']);
-
 /**
- * A live item's line and state, worded as the computer's saved rows word the same call once the turn is saved: a tool
- * call reads "Clicked", "Opened example.com", never the item's type.
+ * A live item's line and state, in the words the computer saves the same step with ("Running npm test", "Edited a.ts", "Clicked"), so
+ * nothing changes when the saved rows take its place. Null for an item that is no step: the agent's thinking, a compaction.
  */
-export function liveStep(item: Data, fallback: string): { text: string; state?: StepState } {
+export function liveStep(item: Data): { text: string; state?: StepState } | null {
   const state = stateOfCall(item);
   const extras = state === 'done' ? {} : { state };
-  if (!TOOL_CALLS.has(String(item.type))) return { text: fallback, ...extras };
   try {
-    return { text: toolLine(item, state), ...extras };
+    const text = stepOf(item);
+    return text === null ? null : { text, ...extras };
   } catch {
     // a line the phone cannot word (a runtime missing what the computer's wording uses: only a named tool's) reads as the tool's name
     return { text: String(item.tool), ...extras };

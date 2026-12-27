@@ -112,7 +112,7 @@ test('import rules: what is allowed and what is not', () => {
     'mobile/src/a.ts imports ../../../src/shared/y',
   ]);
   assert.deepEqual(at('mobile/src/a.ts', '../../shared/remote/crypto.mjs', 'react', './src-shared', '../vendor/orca/src/shared/x'), []);
-  assert.deepEqual(at(`${VENDOR}/ds/a.ts`, './b', '../i18n/c', 'react', '../../../src/ui/items/types', '@orca/x'), []);
+  assert.deepEqual(at(`${VENDOR}/ds/a.ts`, './b', '../i18n/c', 'react', '../../../src/ui/ds/tokens', '@orca/x'), []);
   assert.deepEqual(at(`${VENDOR}/ds/a.ts`, '../../../src/remote/client', '../../../../shared/host/schema.mjs'), [
     `${VENDOR}/ds/a.ts reaches outside the vendor folder: ../../../src/remote/client`,
     `${VENDOR}/ds/a.ts reaches outside the vendor folder: ../../../../shared/host/schema.mjs`,

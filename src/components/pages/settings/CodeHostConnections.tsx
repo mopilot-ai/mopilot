@@ -1,111 +1,89 @@
-// Settings → Connectors → Code hosts: the user's own tokens for the code hosts MoPilot reaches without a CLI (Bitbucket, and any other host kind main offers), kept encrypted in main (electron/platform/codeHost/connections.cjs) and shown only as their last four characters.
+// Settings → Connectors → Apps: the code hosts MoPilot reaches with the user's own token instead of a CLI (Bitbucket, and any other host kind main offers), kept encrypted in main (electron/platform/codeHost/connections.cjs).
 
 import { useEffect, useState } from 'react';
-import { Group, Row } from './Controls';
+import { Row } from './Controls';
+import { ConnectButton, DisconnectButton, UnreadRow, type ConnectSpec } from './ConnectDialog';
 import { native } from '../../../lib/native';
 import type { CodeHostAccount, CodeHostKind } from '../../../lib/native/codeHosts';
 import { errorText } from '../../../lib/ignored';
-import { isEnter } from '../../../lib/focus';
 import { toast } from '../../../store/core';
+import { typedHost } from '../../../../shared/typedAddress.mjs';
 
-function Connect({ kind, onConnected }: { kind: CodeHostKind; onConnected: () => void }) {
-  const [host, setHost] = useState('');
-  const [user, setUser] = useState('');
-  const [token, setToken] = useState('');
-  const [busy, setBusy] = useState(false);
-  const ready = !!token.trim() && (!kind.host || !!host.trim()) && (!kind.user || kind.user.optional || !!user.trim());
-  const connect = async () => {
-    if (busy || !ready) return;
-    setBusy(true);
-    try {
-      const r = await native.codeHosts.connect({ provider: kind.provider, host: host.trim(), user: user.trim(), token: token.trim() });
-      if (!r.ok) return void toast(r.error, 'error');
-      setToken('');
-      onConnected();
-      toast(r.name ? `Connected to ${kind.name} as ${r.name}` : `Connected to ${kind.name}`, 'success');
-    } catch (e) {
-      toast(`Couldn't connect ${kind.name}: ${errorText(e)}`, 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const field = (
-    f: { label: string; placeholder?: string; optional?: boolean },
-    value: string,
-    set: (v: string) => void,
-    secret = false,
-  ) => (
-    <input
-      className="text-input slim"
-      type={secret ? 'password' : 'text'}
-      placeholder={f.placeholder ?? (f.optional ? `${f.label} (optional)` : f.label)}
-      aria-label={f.label}
-      autoComplete="off"
-      value={value}
-      onChange={(e) => set(e.target.value)}
-      onKeyDown={(e) => isEnter(e) && connect()}
-    />
-  );
-  return (
-    <Row title={kind.name} desc={`${kind.help} It is kept encrypted on this computer.`}>
-      {kind.host && field(kind.host, host, setHost)}
-      {kind.user && field(kind.user, user, setUser)}
-      {field(kind.token, token, setToken, true)}
-      <button className="btn primary sm" disabled={busy || !ready} onClick={connect}>
-        Connect
-      </button>
-    </Row>
-  );
-}
+const specOf = (kind: CodeHostKind): ConnectSpec => ({
+  name: kind.name,
+  fields: () => [
+    ...(kind.host ? [{ key: 'host', ...kind.host }] : []),
+    ...(kind.user ? [{ key: 'user', ...kind.user }] : []),
+    { key: 'token', secret: true, ...kind.token },
+  ],
+  help: kind.help,
+  link: (v) => {
+    if (!kind.link.includes('{host}')) return kind.link;
+    const host = typedHost(v.host ?? '');
+    return host ? kind.link.replace('{host}', host) : null;
+  },
+  connect: (value) =>
+    native.codeHosts.connect({
+      provider: kind.provider,
+      host: value('host'),
+      user: value('user'),
+      token: value('token'),
+    }),
+});
+
+const failed = (e: unknown) => toast(`Couldn't read the code-host connections: ${errorText(e)}`, 'error');
 
 export function CodeHostConnections() {
   const [kinds, setKinds] = useState<CodeHostKind[] | null>(null);
   const [accounts, setAccounts] = useState<CodeHostAccount[]>([]);
-  const refresh = () =>
-    native.codeHosts.list().then(setAccounts, (e) => toast(`Couldn't read the code-host connections: ${errorText(e)}`, 'error'));
+  // why the first read failed: a row stays, with the read offered again
+  const [unread, setUnread] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const refresh = () => void native.codeHosts.list().then(setAccounts, failed);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again reads once more
   useEffect(() => {
     let live = true;
+    setUnread('');
     Promise.all([native.codeHosts.kinds(), native.codeHosts.list()]).then(
       ([k, a]) => {
         if (!live) return;
         setKinds(k);
         setAccounts(a);
       },
-      (e) => live && toast(`Couldn't read the code-host connections: ${errorText(e)}`, 'error'),
+      (e) => live && setUnread(errorText(e)),
     );
     return () => {
       live = false;
     };
-  }, []);
-  if (!kinds?.length) return null;
+  }, [attempt]);
+  if (unread) return <UnreadRow title="Code hosts" error={unread} onRetry={() => setAttempt((n) => n + 1)} />;
+  if (!kinds) return null;
   const disconnect = async (a: CodeHostAccount) => {
     try {
       await native.codeHosts.disconnect(a.key);
-      await refresh();
+      refresh();
     } catch (e) {
       toast(`Couldn't disconnect ${a.key}: ${errorText(e)}`, 'error');
     }
   };
-  const nameOf = (provider: string) => kinds.find((k) => k.provider === provider)?.name ?? provider;
   return (
-    <Group title="Code hosts">
-      {accounts.map((a) => (
-        <Row
-          key={a.key}
-          title={`${nameOf(a.provider)} · ${a.key}`}
-          desc={`Connected${a.name ? ` as ${a.name}` : ''} with the token ending in ${a.last4}. Pull requests and issues there work like GitHub's.`}
-        >
-          <button className="btn sm" onClick={() => disconnect(a)}>
-            Disconnect
-          </button>
-        </Row>
-      ))}
-      {kinds
-        // a host kind with one fixed host is connected once; one with many hosts can add another
-        .filter((k) => k.host || !accounts.some((a) => a.provider === k.provider))
-        .map((k) => (
-          <Connect key={k.provider} kind={k} onConnected={() => void refresh()} />
-        ))}
-    </Group>
+    <>
+      {kinds.map((kind) => {
+        const mine = accounts.filter((a) => a.provider === kind.provider);
+        return [
+          ...mine.map((a) => (
+            <Row key={a.key} title={kind.name} desc={[a.name, a.key].filter(Boolean).join(' · ')}>
+              <DisconnectButton name={kind.host ? `${kind.name} (${a.key})` : kind.name} onDisconnect={() => void disconnect(a)} />
+            </Row>
+          )),
+          // a host kind with one fixed host is connected once; one with many hosts can add another
+          (kind.host || !mine.length) && (
+            <Row key={kind.provider} title={kind.name} desc="Pull requests and issues.">
+              <ConnectButton spec={specOf(kind)} onConnected={refresh} />
+            </Row>
+          ),
+        ];
+      })}
+    </>
   );
 }

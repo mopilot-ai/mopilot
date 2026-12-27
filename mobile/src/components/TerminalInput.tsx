@@ -6,6 +6,7 @@ import { Field } from './ui';
 import { monoFamily } from '../fonts';
 import { typoWeight } from '../typography';
 import { useTheme } from '../theme';
+import { radii } from '../ui/ds/tokens';
 
 /** The keys sent as the bytes a terminal expects; `repeat` keys go on being sent while they are held. */
 export const KEYS = [
@@ -26,11 +27,13 @@ function KeyButton({
   write,
   idle,
   chip,
+  away,
 }: {
   spec: (typeof KEYS)[number];
   write: (data: string) => void;
   idle: () => boolean;
   chip: object;
+  away: boolean;
 }) {
   const theme = useTheme();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -38,8 +41,11 @@ function KeyButton({
     clearInterval(timer.current as never);
     timer.current = null;
   }, []);
-  // leaving the screen while a key is held must not leave it sending
-  useEffect(() => stop, [stop]);
+  // neither leaving the screen nor losing the computer while a key is held may leave it sending
+  useEffect(() => {
+    if (away) stop();
+    return stop;
+  }, [away, stop]);
   const hold = () => {
     stop();
     let sent = 0;
@@ -52,6 +58,8 @@ function KeyButton({
       accessibilityRole="button"
       accessibilityLabel={spec.label}
       accessibilityHint={spec.repeat ? 'Hold to repeat' : undefined}
+      accessibilityState={{ disabled: away }}
+      disabled={away}
       onPress={() => write(spec.data)}
       // without onLongPress a long hold is one ordinary press when it ends
       {...(spec.repeat && { onLongPress: hold, delayLongPress: HOLD_MS })}
@@ -63,19 +71,29 @@ function KeyButton({
   );
 }
 
-export function TerminalInput({ write, idle = () => true }: { write: (data: string) => void; idle?: () => boolean }) {
+/** `away`: the computer cannot be reached; the line being typed stays, and nothing is sent. */
+export function TerminalInput({
+  write,
+  idle = () => true,
+  away = false,
+}: {
+  write: (data: string) => void;
+  idle?: () => boolean;
+  away?: boolean;
+}) {
   const theme = useTheme();
   const [line, setLine] = useState('');
+  const ready = !!line && !away;
   // Enter in a terminal is a carriage return
   const run = () => {
-    if (!line) return;
+    if (!ready) return;
     write(`${line}\r`);
     setLine('');
   };
   const chip = {
     minHeight: 44,
     minWidth: 44,
-    borderRadius: 10,
+    borderRadius: radii.tile,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
@@ -97,17 +115,17 @@ export function TerminalInput({ write, idle = () => true }: { write: (data: stri
         <Tap
           accessibilityRole="button"
           accessibilityLabel="Run"
-          accessibilityState={{ disabled: !line }}
-          disabled={!line}
+          accessibilityState={{ disabled: !ready }}
+          disabled={!ready}
           onPress={run}
-          style={{ ...chip, backgroundColor: line ? theme.termInk : theme.termKey }}
+          style={{ ...chip, backgroundColor: ready ? theme.termInk : theme.termKey }}
         >
-          <Text style={{ fontWeight: typoWeight.semibold, color: line ? theme.termBg : theme.termMuted }}>Run</Text>
+          <Text style={{ fontWeight: typoWeight.semibold, color: ready ? theme.termBg : theme.termMuted }}>Run</Text>
         </Tap>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {KEYS.map((key) => (
-          <KeyButton key={key.label} spec={key} write={write} idle={idle} chip={chip} />
+          <KeyButton key={key.label} spec={key} write={write} idle={idle} chip={{ ...chip, flexGrow: 1 }} away={away} />
         ))}
       </View>
     </View>

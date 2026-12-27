@@ -10,6 +10,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { userError } = require('../../shared/userError.mjs');
 const { stripAnsi } = require('../../shared/ansiText.mjs');
 const { packageExecutionBlock } = require('../../shared/harnessInstall.mjs');
+const { AutoUpdates } = require('./autoUpdates.cjs');
 
 /** How often a harness with chats mid-turn is looked at again while an update waits for them. */
 const IDLE_POLL_MS = 2_000;
@@ -31,7 +32,7 @@ function lastLines(text, n = 3) {
  * @typedef {{ result: 'updated' | 'unchanged' | 'failed' | 'broken', from: string | null, to: string | null,
  *   message: string, runId?: string | null }} Outcome
  * @typedef {{ harness: string, bin: string, installed: string | null, latest: string | null,
- *   via: string, from: string, command: string | null, updatable: boolean, blockedReason: string | null,
+ *   via: string, from: string, command: string | null, updatable: boolean, newer: boolean, blockedReason: string | null,
  *   latestStatus: string | null, selfUpdates: boolean, checkedAt: number | null, state: 'idle' | 'waiting' | 'updating',
  *   waitingFor: number, runId: string | null, retrying: boolean, outcome: Outcome | null }} Info
  * @typedef {{ running: boolean, queue: string[], total: number, index: number, current: string | null,
@@ -49,6 +50,7 @@ class HarnessUpdates {
    *   readVersion: (m: Method, bin: string) => Promise<string | null>,
    *   health: (bin: string, env: Record<string, string> | null) => Promise<{ version: string | null, broken: string | null }>,
    *   busyChats: (kind: string) => { id: string, title: string }[],
+   *   off?: (kind: string) => boolean,
    *   restart: (kind: string) => unknown,
    *   broadcast: (channel: string, payload: unknown) => void,
    *   now?: () => number,
@@ -82,6 +84,7 @@ class HarnessUpdates {
     /** harnesses whose long-lived process waits to restart on the new binary */
     /** @type {Set<string>} */
     this.restarting = new Set();
+    this.auto = new AutoUpdates(this);
     this.o.runs.onEnd((run) => void this.ended(run));
   }
 
@@ -120,6 +123,7 @@ class HarnessUpdates {
         this.checking = null;
         this.publish();
       }
+      this.auto.step();
       return this.state();
     });
     return this.checking;
@@ -153,6 +157,8 @@ class HarnessUpdates {
       via: m.via,
       from: m.from,
       command: m.shown,
+      // a newer version that works with MoPilot, whether or not it can be run from here
+      newer: newer && works,
       updatable: newer && works && !!m.argv && !blockedReason,
       blockedReason,
       latestStatus,
@@ -192,12 +198,6 @@ class HarnessUpdates {
 
   /** Run the update now through the harness runs, remembering what it started from. */
   launch(kind, m, info, quiet) {
-    // an update that waited for idle chats and is now started another way waits no more
-    const waiting = this.waits.get(kind);
-    if (waiting) {
-      this.o.timers.clearTimeout(waiting);
-      this.waits.delete(kind);
-    }
     const r = this.o.runs.launch({
       kind,
       purpose: 'update',
@@ -208,9 +208,23 @@ class HarnessUpdates {
       quiet,
     });
     if (!r.ok) return r;
+    // a sign-in or install already open for this harness was joined: it is not this update
+    if (r.joined) return { ok: /** @type {const} */ (false), error: /** @type {const} */ ('busy'), by: kind };
+    // an update that waited for idle chats and is now started another way waits no more
+    this.o.timers.clearTimeout(this.waits.get(kind));
+    this.waits.delete(kind);
+    this.auto.held.delete(kind);
     this.pending.set(kind, { runId: r.run.id, before: info.installed, retried: false });
     this.set(kind, { state: 'updating', runId: r.run.id, outcome: null, waitingFor: 0, retrying: false });
     return { ok: /** @type {const} */ (true), runId: r.run.id };
+  }
+
+  /** An update nobody is there to hear about didn't start: its row says so, and why. */
+  failedStart(kind, r) {
+    const why =
+      r.error === 'busy' ? 'Another install or sign-in was running.' : r.message ? userError(r.message) : "Couldn't start its updater.";
+    const from = this.infos.get(kind)?.installed ?? null;
+    this.set(kind, { state: 'idle', waitingFor: 0, outcome: { result: 'failed', from, to: null, message: `Didn't update. ${why}` } });
   }
 
   /** Wait for the harness's chats to finish their turns, then update it; Cancel stops waiting. */
@@ -222,7 +236,8 @@ class HarnessUpdates {
         this.waits.delete(kind);
         const m = this.methods.get(kind);
         const info = this.infos.get(kind);
-        if (m && info) void this.launch(kind, m, info, quiet);
+        const r = m && info ? this.launch(kind, m, info, quiet) : null;
+        if (r && !r.ok) this.failedStart(kind, r);
         return;
       }
       this.set(kind, { state: 'waiting', waitingFor: left });
@@ -233,7 +248,7 @@ class HarnessUpdates {
 
   cancelWait(kind) {
     const t = this.waits.get(kind);
-    if (!t) return false;
+    if (!t) return this.auto.cancel(kind);
     this.o.timers.clearTimeout(t);
     this.waits.delete(kind);
     this.set(kind, { state: 'idle', waitingFor: 0 });
@@ -273,7 +288,7 @@ class HarnessUpdates {
       const argv = [...m.argv.slice(0, -1), `${m.pkg}@${info.latest}`, '--include=optional'];
       const command = /** @type {string} */ (m.shown);
       const r = this.o.runs.launch({ kind: run.kind, purpose: 'update', via: 'npm', command, argv, env: m.env, quiet: run.quiet });
-      if (r.ok) {
+      if (r.ok && !r.joined) {
         this.pending.set(run.kind, { ...p, runId: r.run.id, retried: true });
         this.set(run.kind, { runId: r.run.id, retrying: true });
         return;
@@ -337,6 +352,7 @@ class HarnessUpdates {
     this.pending.delete(kind);
     this.set(kind, { state: 'idle', runId: null, outcome, retrying: false });
     if (this.all?.current === kind) this.next(outcome);
+    this.auto.step();
   }
 
   /**
@@ -347,7 +363,7 @@ class HarnessUpdates {
     if (this.all?.running) return { ok: true };
     // one already under way, or waiting for its chats, goes on as it is
     const kinds = [...this.infos.values()]
-      .filter((i) => i.updatable && !this.pending.has(i.harness) && !this.waits.has(i.harness))
+      .filter((i) => i.updatable && !this.pending.has(i.harness) && !this.waits.has(i.harness) && !this.o.off?.(i.harness))
       .map((i) => i.harness);
     if (!kinds.length) return { ok: false, error: 'nothing' };
     this.all = { running: true, queue: kinds, total: kinds.length, index: 0, current: null, results: [], cancelled: false };

@@ -26,7 +26,7 @@ function quietWindow(/** @type {any} */ v) {
  * @param {() => unknown} o.quietHours the setting, as saved ({ start: "22:00", end: "07:00" } or null)
  * @param {(held: { chatId: string, at: number, count: number }) => Promise<boolean> | boolean} o.deliver says the newest held chat (held at `at`) needs the person; true once it is said to everyone (or there is no one to say it to), false to try again
  * @param {string} o.file where what is held is kept
- * @param {(kind: string) => boolean} [o.still] whether a held kind may still be said (the Notifications mode and switches as they are now, not as they were when it was held)
+ * @param {(kind: string, chatId: string) => boolean} [o.still] whether a held kind may still be said (the Notifications mode and switches as they are now, not as they were when it was held)
  * @param {() => number} [o.now]
  * @param {(fn: () => void, ms: number) => unknown} [o.schedule]
  * @param {(timer: any) => void} [o.cancel]
@@ -68,7 +68,7 @@ function createQuietHold({
     let changed = false;
     for (const [chatId, e] of held) {
       // too old, or its kind no longer notifies (the mode or a switch changed while it waited)
-      if (now() - e.at > STALE_MS || !still(e.kind)) {
+      if (now() - e.at > STALE_MS || !still(e.kind, chatId)) {
         held.delete(chatId);
         changed = true;
       }

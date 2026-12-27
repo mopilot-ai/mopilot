@@ -191,3 +191,11 @@ test('a question answer, once delivered, is kept as the card; one that failed to
   await flush();
   assert.equal(st().chatNotes.c.length, 2);
 });
+
+test('a chosen option is kept without its marks; what the person typed is kept as typed', () => {
+  const q = [{ id: 'a', question: 'Which?', options: [{ label: 'Use `pnpm`' }] }];
+  const answered = (a: string) => answeredQuestions(q, { answers: { a: { answers: [a] } } })[0].answer;
+  assert.equal(answered('Use `pnpm`'), 'Use pnpm');
+  assert.equal(answered('__init__.py'), '__init__.py');
+  assert.equal(answered('C:\\Users\\me\\.config'), 'C:\\Users\\me\\.config');
+});

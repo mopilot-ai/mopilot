@@ -61,6 +61,8 @@
     "modelGroups.ts",
     "modelHeader.ts",
     "modelLabel.ts",
+    "modelSearch.ts",
+    "nativeFamily.ts",
     "newChatEffort.ts",
     "onlyChatStreams.ts",
     "opencodeTasks.ts",
@@ -79,7 +81,9 @@
     "tiers.ts",
     "types.ts",
     "usageWindows.ts",
-    "useCreditsView.ts"
+    "useCreditsView.ts",
+    "effortStep.ts",
+    "accountMeta.ts"
   ],
   "mayImport": [
     "L0",

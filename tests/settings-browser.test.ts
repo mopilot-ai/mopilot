@@ -101,8 +101,8 @@ test('voice: choosing the on-device engine reports why it cannot work', async ()
 test('voice: an unknown saved voice shows the default, and choosing one saves it', async () => {
   prefs({ voice: 'alloy' });
   const { host, unmount } = await section('voice');
-  assert.equal(text(row(host, 'Voice').querySelector('.select-btn')), 'Cove');
-  await pick(row(host, 'Voice'), 'Maple');
+  assert.equal(text(row(host, 'VoiceCodex').querySelector('.select-btn')), 'Cove');
+  await pick(row(host, 'VoiceCodex'), 'Maple');
   assert.deepEqual(lastPrefs(), { voice: 'maple' });
   await unmount();
 });

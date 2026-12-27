@@ -57,6 +57,14 @@ function offsetMap(value: string, source: string, span: number) {
   };
 }
 
+/** The start of the word that holds `at` (or the one before it when `at` sits in the spaces after a word), so words before it can be skipped. */
+function wordStart(value: string, at: number): number {
+  let i = Math.max(0, Math.min(at, value.length));
+  while (i > 0 && /\s/.test(value[i - 1])) i--;
+  while (i > 0 && !/\s/.test(value[i - 1])) i--;
+  return i;
+}
+
 /**
  * The pieces of a text node whose source spans [start, end): each word of a step fades from its step's moment, a few ms
  * after the word before it. Adjacent opaque words join, so settled text is one piece. Text before the first live step
@@ -80,7 +88,12 @@ export function splitFades(
   if (!steps.length || now >= fadeEnd(steps) || end <= steps[0].at) return [{ text: value, alpha: 1 }];
   // where each step starts in the value: the same for every word, so found once per call
   const stepCuts = steps.map((s) => toValue(s.at - start));
-  for (const m of value.matchAll(WORD)) {
+  // words wholly before the first live step are opaque: they are not walked (a long paragraph costs only its live end)
+  const skip = wordStart(value, stepCuts[0]);
+  if (skip > 0) push(value.slice(0, skip), 1);
+  const words = new RegExp(WORD);
+  words.lastIndex = skip;
+  for (let m = words.exec(value); m; m = words.exec(value)) {
     const limit = m.index + m[0].length;
     let from = m.index;
     // CJK and long words can cross reveal steps without whitespace. Split at those

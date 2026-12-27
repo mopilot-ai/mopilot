@@ -52,6 +52,10 @@ export function el(tag = 'div'): any {
     focus() {
       this.focused++;
     },
+    scrolls: [] as any[],
+    scrollIntoView(how: any) {
+      this.scrolls.push(how);
+    },
     removed: false,
     remove() {
       this.removed = true;

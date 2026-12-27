@@ -3,6 +3,7 @@ import { archiveSidebarChat, pickSidebarMenuItem } from './fixtures/sidebar';
 // Codex renders and works against the fake Claude CLI, and what does need Codex says so inline with the
 // one action that fixes it. Terminal, file search, worktrees and projects have their own
 // Claude-only specs (terminal, file-search, worktrees, projects).
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
@@ -110,6 +111,24 @@ test('Plugins: the Claude Code tab lists what Claude Code has; the Codex tab say
 
 test('Code Review page: pull requests list needs no Codex, and the review runs as a Claude Code chat', async ({ page, harness }) => {
   await expect(composer(page)).toBeVisible();
+  // a review starts only in a Git repository, and the home folder is none
+  const folder = await pickFolder(harness, 'work/review');
+  execFileSync('git', ['init', '-q', '-b', 'main', folder]);
+  execFileSync('git', [
+    '-C',
+    folder,
+    '-c',
+    'user.name=e2e',
+    '-c',
+    'user.email=e2e@example.test',
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'init',
+  ]);
+  await sidebar(page).getByRole('button', { name: 'Add a project folder' }).click();
+  await sidebar(page).locator('.project-row', { hasText: 'review' }).click();
   await pickSidebarMenuItem(page, 'Code Review');
   await expect(page.getByText('This page needs Codex')).toHaveCount(0);
   await expect(page.getByText(/or review local changes in /)).toBeVisible();

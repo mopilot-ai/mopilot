@@ -283,8 +283,10 @@ test('the empty state explains checking and missing harnesses', async () => {
   await act(async () => resolveRead({ threadId: null, text: '' }));
   assert.equal(m.empty(), 'Checking harnesses…');
   await act(() => update({ checking: false }));
-  assert.equal(m.empty(), 'Sign in to a harness to start chatting.');
+  assert.match(m.empty()!, /^No agent is ready\./);
   assert.equal(m.input().readOnly, true);
+  await act(async () => (m.q('.quick-chat-empty button') as HTMLButtonElement).click()); // the fix is offered
+  assert.equal(state.route.section, 'harnesses');
   await m.unmount();
 });
 

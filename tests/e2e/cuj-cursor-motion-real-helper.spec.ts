@@ -15,7 +15,7 @@ import { planApproach } from '../../shared/cursorApproach.mjs';
 import { formatReport, measureClick, seesCursor } from '../../scripts/cursor-timeline-report.mjs';
 import { insideVirtualMachine } from '../../scripts/release-suites.cjs';
 
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
+test.skip(process.platform !== 'darwin', 'computer use goes through the macOS helper');
 // the gate: a person asks for this run (the env) and the machine is a virtual machine (the hypervisor flag); a CI runner passes neither
 const REAL = process.env.MOPILOT_REAL_HELPER === '1' && insideVirtualMachine();
 test.skip(!REAL, 'drives the real helper on a real window: it runs only with MOPILOT_REAL_HELPER=1 inside a virtual machine');

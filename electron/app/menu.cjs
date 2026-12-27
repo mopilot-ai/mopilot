@@ -12,6 +12,8 @@ const { appComputerHistory } = require('../computerHistory/service.cjs');
 const { createProfileAction } = require('../perf/cpuProfileAction.cjs');
 const { createMenuStatus } = require('./menuStatus.cjs');
 const { englishText } = require('./language.cjs');
+const { api } = require('../platform/ports/electronApi.cjs');
+const { isHidden, masked } = require('../platform/hidePrivate.cjs');
 
 /**
  * @param {import('../main.cjs').MenusDeps & { notice: Parameters<typeof createProfileAction>[0]['notice'], native?: Parameters<typeof createProfileAction>[0]['native'], t?: typeof englishText }} deps what main.cjs passes in (`notice`: an OS notification through electron/platform/notify.cjs; `native`: the Electron modules the profile item uses, replaced in tests; `t`: a label in the interface's language, electron/app/language.cjs); `live` reads main's late-bound updater, Codex adapter and computer use
@@ -43,10 +45,51 @@ function createMenus({
         id,
         ...(!directAction ? { combo: effectiveBindings(action, menuKeybindings, process.platform)[0] } : {}),
       });
+    sendToAppWindow(id === 'shortcut' ? args[0].id : id, cmd, args);
+  }
+
+  /** Commands that need no window in front of the person: they change every window at once, or only clear marks. */
+  const WINDOWLESS = /^(font-(increase|decrease|reset)|toggle-private-details|clear-unreads)$/;
+  /** Commands that open on the first press and close on the next. */
+  const REVEALS = /^(settings|open-terminal)$/;
+
+  /**
+   * Delivers a menu command to an app window the person can see. Quick Chat answers no commands, so with it in front its own
+   * two (close, toggle) act on it and every other one goes to the app window, which is brought up; a window that is minimized
+   * or hidden is brought up too, instead of changing unseen.
+   */
+  function sendToAppWindow(id, cmd, args) {
     const focused = BrowserWindow.getFocusedWindow();
-    const w = focused && windows.has(focused) ? focused : mainWindow();
-    if (w) return w.webContents.send('app:command', cmd, ...args);
-    commandMainWindow(cmd, ...args).catch((error) => noteIgnored(`open the app for ${cmd}`, error));
+    const mini = win.mini;
+    const inMini = !!mini && focused === mini;
+    if (inMini && id === 'close-tab') return mini.hide();
+    // Quick Chat toggles from anywhere, and a minimized app window stays minimized
+    if (id === 'quick-chat') return toggleMini();
+    if (!inMini && focused && windows.has(focused)) return focused.webContents.send('app:command', cmd, ...args);
+    // a window the person can see before the first one made, which may be minimized
+    const seen = [...windows].find((w) => w !== mini && w.isVisible() && !w.isMinimized());
+    if (WINDOWLESS.test(id)) {
+      const any = seen ?? mainWindow();
+      if (any) return any.webContents.send('app:command', cmd, ...args);
+    } else if (seen && !inMini) return seen.webContents.send('app:command', cmd, ...args);
+    // nothing on screen to close: opening a window only to close it again would be worse than doing nothing
+    if (id === 'close-tab') return;
+    // a window brought up for a command shows what was asked for: these two would close it again if it is already there
+    const shown = REVEALS.test(id) ? [id, 'reveal'] : [cmd, ...args];
+    if (seen) return seen.focus(), seen.webContents.send('app:command', ...shown);
+    commandMainWindow(...shown).catch((error) => noteIgnored(`open the app for ${cmd}`, error));
+  }
+
+  /**
+   * Edit > Paste and Match Style acts on the page that has the focus, as the role item did: an app window's own page gets the
+   * command (its composer pastes plain, any other field pastes itself); a web page in the browser pane, a sign-in popup or Quick
+   * Chat is its own page, which pastes directly.
+   */
+  function pasteAndMatchStyle() {
+    const focused = api.webContents.getFocusedWebContents();
+    const own = [...windows].some((w) => w !== win.mini && w.webContents === focused);
+    if (focused && !own) return focused.pasteAndMatchStyle();
+    return sendCmd('paste-plain');
   }
 
   /** Help > Capture Performance Profile: 10 s of the focused window's renderer (electron/perf/cpuProfileAction.cjs). */
@@ -108,6 +151,7 @@ function createMenus({
           { label: t('New Window'), click: () => createWindow() },
           { label: t('Open Folder…'), accelerator: acc('open-folder'), click: () => sendCmd('open-folder') },
           { label: t('Open Browser Tab'), accelerator: acc('open-browser-tab'), click: () => sendCmd('open-browser-tab') },
+          { label: t('Reopen Closed Tab'), accelerator: acc('reopen-tab'), click: () => sendCmd('reopen-tab') },
           { type: 'separator' },
           { label: t('Copy Working Directory'), accelerator: acc('copy-cwd'), click: () => sendCmd('copy-cwd') },
           { type: 'separator' },
@@ -123,7 +167,8 @@ function createMenus({
           { role: 'cut', label: t('Cut') },
           { role: 'copy', label: t('Copy') },
           { role: 'paste', label: t('Paste') },
-          { role: 'pasteAndMatchStyle', label: t('Paste and Match Style') },
+          // the composer pastes this as plain text, whatever its size, and any other field as its own match-style paste (the renderer, src/session/appShortcuts.ts)
+          { label: t('Paste and Match Style'), accelerator: 'Alt+Shift+Command+V', click: pasteAndMatchStyle },
           { role: 'delete', label: t('Delete') },
           { role: 'selectAll', label: t('Select All') },
           { type: 'separator' },
@@ -167,6 +212,12 @@ function createMenus({
           { label: t('Close Split View'), accelerator: acc('close-split'), click: () => sendCmd('close-split') },
           { label: t('Back'), accelerator: acc('back'), click: () => sendCmd('back') },
           { label: t('Forward'), accelerator: acc('forward'), click: () => sendCmd('forward') },
+          {
+            label: t('Hide Private Details'),
+            type: 'checkbox',
+            checked: isHidden(),
+            click: () => sendCmd('toggle-private-details'),
+          },
           { type: 'separator' },
           // the whole window's zoom, as Claude Desktop's View menu (shared/zoom.mjs)
           { label: t('Actual Size'), accelerator: acc('font-reset'), click: () => sendCmd('font-reset') },
@@ -248,9 +299,9 @@ function createMenus({
         { label: t('Check for Updates…'), click: () => (live.updater?.check({ manual: true }), sendCmd('about')) },
         { label: t('About {0}', [APP_NAME]), click: () => sendCmd('about') },
       );
-      // pasteAndMatchStyle (Ctrl+Shift+V) is a macOS idea
+      // Paste and Match Style (Alt+Shift+Command+V) is a macOS idea; Chromium itself pastes on Ctrl+Shift+V
       const edit = /** @type {Electron.MenuItemConstructorOptions} */ (template.find((m) => m.label === t('Edit')));
-      edit.submenu = submenuOf((m) => m.label === t('Edit')).filter((i) => i.role !== 'pasteAndMatchStyle');
+      edit.submenu = submenuOf((m) => m.label === t('Edit')).filter((i) => i.label !== t('Paste and Match Style'));
     }
     // A legacy customization owns the app key; native editing keeps DOM/Chromium ownership.
     const customized = Object.values(menuKeybindings);
@@ -325,8 +376,14 @@ function createMenus({
       // Windows opens the menu on right-click; a left click brings the window back
       if (isWin) item.on('click', () => void showMainWindow());
     }
-    item.setToolTip(controllingChat ? trayTooltip(live.codex?.chatName(controllingChat)) : (historyTray.LABEL[history] ?? APP_NAME));
+    item.setToolTip(
+      controllingChat ? masked(trayTooltip(live.codex?.chatName(controllingChat))) : (historyTray.LABEL[history] ?? APP_NAME),
+    );
     const show = () => void showMainWindow();
+    // the chat in control when it is pressed: another may have taken the Mac while the menu was open
+    const stopControl = () => {
+      if (controllingChat) void live.computerUse?.stopByPerson(controllingChat);
+    };
     menuStatus.watch(true);
     // Keep app actions first, with inspectable phone details in their own group.
     const alwaysOn = live.alwaysOn?.active ? live.alwaysOn : null;
@@ -334,7 +391,7 @@ function createMenus({
       Menu.buildFromTemplate([
         ...(controllingChat
           ? /** @type {Electron.MenuItemConstructorOptions[]} */ ([
-              { label: t('Stop computer use'), click: () => live.computerUse?.cu.stop() },
+              { label: t('Stop computer use'), click: stopControl },
               { type: 'separator' },
             ])
           : []),
@@ -362,6 +419,7 @@ function createMenus({
                 ),
             )
           : []),
+        ...(live.alwaysOn ? [live.alwaysOn.awakeMenu(t)] : []),
         { role: 'quit', label: t('Quit {0}', [APP_NAME]) },
       ]),
     );

@@ -18,13 +18,40 @@ panel's tabs come back after a window reload or an app restart.
 - Shortcuts are listed in [keyboard-shortcuts.md](keyboard-shortcuts.md). Clicking or focusing a pane makes it the
   focused one. Dragging a divider resizes its split, one placement per frame, and the ratio is committed on release
   (`src/lib/edgeDrag.ts`).
+- A pane moves by its handle, a small grip on the strip at its top (shown on hover and focus, over no line of the
+  shell). Over another pane the tinted half shows where it would go; over another terminal tab's name that tab opens
+  after half a second and takes the drop; past the last tab it becomes a tab of its own. Its terminal, shell, running
+  command, scrollback and open find bar go with it (`src/lib/terminalHandover.ts`), and the shell is told its new size
+  after the drop. Escape, or a drop anywhere else, changes nothing. A tab whose last pane left closes without asking. A
+  place that would leave a pane under a tenth of the tab, or nest splits deeper than a layout is kept, is no target.
+  Panes move within one surface (the side pane's tabs, or the bottom panel's). The same by key: "Move terminal pane
+  left / right / up / down", without default keys.
 - Closing a pane (⇧⌘W) ends its shell and gives its space to its sibling. Focus moves to the pane before it.
   Closing the last pane closes the tab. A pane whose shell exits leaves the split; when the last pane's shell
   exits, the tab behaves as a one-pane tab did before (the bottom panel marks it exited, the side pane closes it).
+- In the side pane a command that failed stays with the lines that say why, and a project's action stays with what it printed, until its
+  pane is closed: beside other panes and in another tab too (`Tab.keep`). "Open terminal" passes over a tab with nothing else in it.
+- A chat that takes the screen docks the window with the chat alone (`src/lib/docked.ts`). The panels beside it are hidden, never
+  unmounted: their shells, commands and browser pages go on, and both panels come back at their size. Meanwhile the title bar has no
+  button for them, and a command that would hide, close or resize one does nothing (`besideWhileDocked`); one that opens a panel has it there
+  afterwards.
 - `stop_terminal_tab` with `close: true` on a tab the user split ends only the agent's own pane and leaves the
   user's panes and the tab open (`src/store/windowPanes.ts`).
 - The phone's terminals (`electron/remote/mirrorPty.cjs`) are their own shells under `remote:<pair>:<stream>` keys,
   so they cannot collide with any panel pane.
+
+## Find
+
+⌘F (Ctrl+Shift+F on Windows and Linux) with a terminal focused opens a find bar at the top right of that pane; it
+also works in a terminal chat and in the other embedded terminals. ⌘F anywhere else keeps its meaning.
+
+- It searches the pane's whole scrollback over xterm's buffer (`src/lib/terminalSearch.ts`): wrapped rows are read as
+  one line, and wide letters are counted in cells. The current match is scrolled to and selected. The newest 5000
+  matches are counted ("5000+" past that).
+- Return and Shift-Return, and the browser pane's find-next and find-previous keys, step through the matches. While
+  the bar is closed those keys belong to the program in the terminal.
+- New output updates the count and keeps the current match without moving the view. Clearing or resetting the terminal
+  drops the mark. Escape closes the bar and returns the focus to the terminal.
 
 ## Restore after a reload or restart
 
@@ -52,6 +79,10 @@ dimmed, followed by a `restored after restart` line. Nothing is typed or run aga
   is handed out once, so two windows never restore the same tabs. A panel that unmounts before its read finishes
   gives the record back as it was kept. Closing the last tab keeps nothing. At most 8 records are kept, the oldest going first, each for at most 7 days.
 - **Idle:** a window sends its record only when it changed, so an idle panel writes nothing.
+- **Closing:** closing a terminal that is running a command asks first, and so does hiding the bottom panel, which ends
+  its shells; idle shells end without asking. A terminal started for a command counts while that command lives. Windows
+  cannot tell, and does not ask. Closing the window and quitting ask the same line once, unless Confirm before quitting
+  is set to never; a restart to update asks its own question instead. A shell on a machine over ssh is not asked about.
 - **Deleted folder:** if a tab's folder no longer exists, its shells start in the home folder and the restored line
   says which folder is gone.
 - **Remote chats:** a chat on a machine has no kept tabs of its own. Its panel can still show this Mac's restored

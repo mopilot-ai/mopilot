@@ -6,6 +6,7 @@ const { assertTaken } = require('../../shared/host/startRefusal.mjs');
 const { remoteAttachmentKind } = require('../../shared/host/attachmentKinds.mjs');
 const { SIDE_CHAT_PARENT_CHANGED, SIDE_CHAT_PARENT_CHANGED_WORDS } = require('../../shared/host/sideChats.mjs');
 const { withSelections } = require('../../shared/selections.mjs');
+const { withHeldTabs } = require('../../shared/tabMentions.mjs');
 const MOVED = 'The chat now belongs to another machine.';
 const NO_PLAN = "Plan mode isn't available on a machine yet. Turn it off and send again.";
 const NO_ATTACHMENTS = 'Only images, files, folders and selected text can be attached to a remote machine. Remove the rest and send again.';
@@ -85,8 +86,9 @@ async function deliverRemote(
     if (attached.some((a) => !remoteAttachmentKind(a.kind)))
       throw Object.assign(new Error(NO_ATTACHMENTS), { code: 'unsupported', app: true });
     // Use the same quote and annotation format the composer draws. Older Hosts already take it as text.
+    // A tab of this Mac's Chrome does not go along: its chip keeps the title and address alone.
     const text = withSelections(
-      item.text,
+      withHeldTabs(item.text, () => null),
       attached.filter((a) => a.kind === 'selection'),
     );
     const pictures = attached.filter((a) => a.kind === 'image');

@@ -1,5 +1,5 @@
 // A bot made without a harness named (the first one, New bot) runs where harness "auto" would put a session: a
-// subscription before pay per use, the default harness first among equals, and that default when nothing can be picked.
+// subscription before pay per use, the default harness first among equals, and else where a new chat would start.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -67,16 +67,19 @@ test('the default harness on a plan with usage left keeps the first bot, with it
   assert.equal(state.bots[0].model, 'gpt-6.2-sol');
 });
 
-test('New bot without a harness gets the pick; one named keeps it; nothing to pick, or a failed check, falls back to the default', async () => {
+test('New bot without a harness gets the pick; one named keeps it; with no usage left it is where a new chat starts, and the default after a failed check', async () => {
   const w = world();
   w.live.orchestrator = orchestrator();
   const picked: any = (await w.handlers.get('molly:create')!({ name: 'Scout' })).value;
   assert.equal(picked.harness, 'claude');
   const named: any = (await w.handlers.get('molly:create')!({ name: 'Tester', harness: 'codex' })).value;
   assert.equal(named.harness, 'codex');
-  // under "subscriptions only" no other harness is a subscription with usage left: the default harness stays
-  w.live.orchestrator = orchestrator({ caps: { claude: { ...PLAN, limited: true } }, usable: (k: string) => k === 'claude' });
-  assert.equal(((await w.handlers.get('molly:create')!({ name: 'Third' })).value as any).harness, 'codex');
+  // no harness has usage left: the one that can run at all takes it until its reset, as a new chat would, and the default does when it can
+  const spent = { caps: { claude: { ...PLAN, limited: true }, codex: { ...PLAN, limited: true } } };
+  w.live.orchestrator = orchestrator({ ...spent, usable: (k: string) => k === 'claude' });
+  assert.equal(((await w.handlers.get('molly:create')!({ name: 'Third' })).value as any).harness, 'claude');
+  w.live.orchestrator = orchestrator(spent);
+  assert.equal(((await w.handlers.get('molly:create')!({ name: 'Other' })).value as any).harness, 'codex');
   w.live.orchestrator = orchestrator({ usableThrows: true });
   assert.equal(((await w.handlers.get('molly:create')!({ name: 'Fourth' })).value as any).harness, 'codex');
   // no input at all is still a bot without a name, refused as before
@@ -123,13 +126,14 @@ test('ensureFirstBot makes nothing when a bot exists, and reports a bot it canâ€
     prefs: () => ({ defaultHarness: 'claude', model: 'claude-opus-5-5', permission: 'auto-review' }),
     onError: (e: Error) => errors.push(e),
   };
-  assert.deepEqual(ensureFirstBot({ bots: { list: () => [{ id: 'x' }] } }, deps), [{ id: 'x' }]);
-  ensureFirstBot({ bots: { list: () => [] } }, deps);
-  ensureFirstBot({ bots: { list: () => [] } }, deps, 'acp:kimi');
+  const setting = { get: () => null, set: () => undefined };
+  assert.deepEqual(ensureFirstBot({ bots: { list: () => [{ id: 'x' }] }, setting }, deps), [{ id: 'x' }]);
+  ensureFirstBot({ bots: { list: () => [] }, setting }, deps);
+  ensureFirstBot({ bots: { list: () => [] }, setting }, deps, 'acp:kimi');
   assert.deepEqual(made, [
     { ...FIRST, harness: 'claude', model: 'claude-opus-5-5', permission: 'auto-review' },
     { ...FIRST, harness: 'acp:kimi', model: null, permission: 'auto-review' },
   ]);
-  ensureFirstBot({ bots: { list: () => [] } }, { ...deps, createBot: () => assert.fail('bad harness') });
+  ensureFirstBot({ bots: { list: () => [] }, setting }, { ...deps, createBot: () => assert.fail('bad harness') });
   assert.equal(errors.length, 1);
 });

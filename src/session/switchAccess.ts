@@ -4,8 +4,8 @@ import { useStore } from '../store/core';
 import { chatBasicHarness, chatHarnessLabel } from '../store/chats';
 import { useSessionField } from '../store/session/useSession';
 import { useFlag } from '../lib/flags';
-import { effectivePermission, reportedPermission } from '../../shared/effectivePermission.mjs';
-import { acpCurrentMode, acpModeControl, anchoredRows, isAgentMode, rowOfMode } from '../../shared/acpMode.mjs';
+import { effectivePermission, reportedPermission, standingMode } from '../../shared/effectivePermission.mjs';
+import { acpCurrentMode, acpModeControl, acpPlanOn, anchoredRows, isAgentMode, rowOfMode } from '../../shared/acpMode.mjs';
 import { switchAccess, type AccessDecision } from '../../shared/switchAccess.mjs';
 import { HARNESS_LABEL } from '../../shared/handoff.mjs';
 import { basicLabel } from './harness/acp';
@@ -20,10 +20,24 @@ export function useChatAccessRow(threadId: string): string | null {
   const fallback = useStore((s) => s.prefs.permission);
   const source = useStore((s) => chatBasicHarness(threadId, s));
   const entry = useStore((s) => s.basicHarnesses.find((h) => h.id === source));
-  const session = useSessionField(threadId, (s) => ({ permission: s.permission, acp: s.acp }));
+  const session = useSessionField(threadId, (s) => ({ permission: standingMode(s), acp: s.acp, plan: s.plan }));
+  // Plan is on, which its agent hears only with the next message: what the chat goes back to is not what it may do now
+  if (session.plan === true) return 'plan';
   if (!source) return effectivePermission(config, fallback, { permission: session.permission });
+  // in its plan mode, which some agents also have as their Read-only one
+  if (session.plan !== false && acpPlanOn(session.acp)) return 'plan';
   const mode = acpCurrentMode(session.acp);
   return mode === 'plan' && isAgentMode(entry?.agentModes, 'plan') ? 'plan' : reportedPermission(session, true);
+}
+
+/**
+ * The row the chat stands on for the divider's "Allow Full access": where the composer's permission slot says it is. A chat on Codex or Claude Code is on its saved
+ * choice (a raise made now reaches the session at its next message), a basic agent on its current mode.
+ */
+export function useChatStandingRow(threadId: string): string | null {
+  const row = useChatAccessRow(threadId);
+  const saved = useStore((s) => (chatBasicHarness(threadId, s) ? null : effectivePermission(s.chatConfig[threadId], s.prefs.permission)));
+  return saved ?? row;
 }
 
 /** What the switch of `threadId` to `target` does with its access, or null with the flag off. */
@@ -41,7 +55,8 @@ export function useSwitchAccess(threadId: string, target: HarnessKind): AccessDe
   // the same derivation as main's targetModes() (electron/session/switchPermission.cjs): anchors are static per
   // harness, from its quirks, so this reads the same rows main would even before any live session of it exists
   const rows = tier ? ROWS : anchoredRows(options, entry?.anchors, entry?.agentModes);
-  const planId = tier || options.some((m) => m.id === 'plan') ? 'plan' : null;
+  const plan = entry?.planMode ?? 'plan';
+  const planId = tier || options.some((m) => m.id === plan) ? plan : null;
   const landing = !tier && control?.current ? { permission: rowOfMode(entry?.anchors, control.current) } : null;
   return switchAccess({
     from,

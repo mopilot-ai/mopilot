@@ -192,6 +192,42 @@ test('MoPilot’s site and app cards: once, always (or this chat), decline; the 
     cardOf({ id: 's5', method: 'sage/computerAccess', params: { kind: 'computerAccess' } }, 'Codex').title,
     'Allow Codex to use this app?',
   );
+  // a command that will run by itself: the whole command comes first in the detail, for a set, a change and a removal
+  const gate = (extra: any) => ({
+    id: 'g1',
+    method: 'sage/scheduleGate',
+    params: { kind: 'scheduleGate', taskName: 'Nightly', cwd: '/p', ...extra },
+  });
+  const setCard = cardOf(gate({ change: 'set', command: 'git diff --quiet' }), 'Codex');
+  assert.equal(setCard.title, 'Allow Codex to run this before each run of “Nightly”?');
+  assert.equal(setCard.detail, 'In /p\n\ngit diff --quiet');
+  assert.deepEqual(
+    setCard.choices.map((c: any) => c.label),
+    ['Allow', 'Deny'],
+    'the command runs many times: Allow, not Allow once',
+  );
+  assert.deepEqual(answerOf(gate({ change: 'set', command: 'x' }), 'once', 'Codex'), { decision: 'allow', scope: 'once' });
+  const changeCard = cardOf(gate({ change: 'change', command: 'new', previous: 'old' }), 'Codex');
+  assert.equal(changeCard.title, 'Allow Codex to change the check of “Nightly”?');
+  assert.equal(changeCard.detail, 'In /p\n\nnew\n\nNow: old');
+  // a command as long as the field allows: the folder comes first, so a surface that cuts the detail at 2,000 characters cuts the end of the command, never the folder
+  const longCommand = 'x'.repeat(2000);
+  const longCard = cardOf(gate({ change: 'set', command: longCommand, cwd: '/p/work' }), 'Codex');
+  assert.equal(longCard.detail.slice(0, 2000).startsWith('In /p/work\n\n'), true);
+  assert.equal(longCard.detail.slice(0, 2000).includes('In /p/work'), true);
+  // a task moved to another folder: old and new, in the same first line
+  const folderCard = cardOf(
+    gate({ change: 'folder', command: './check.sh', previous: './check.sh', cwd: '/p/new', previousCwd: '/p/old' }),
+    'Codex',
+  );
+  assert.equal(folderCard.title, 'Allow Codex to run the check of “Nightly” elsewhere?');
+  assert.equal(folderCard.detail, 'In /p/new, was in /p/old\n\n./check.sh');
+  const fromHome = cardOf(gate({ change: 'folder', command: 'c', previous: 'c', cwd: '/p/new', previousCwd: '' }), 'Codex');
+  assert.equal(fromHome.detail, 'In /p/new, was in your home folder\n\nc');
+  const goneCard = cardOf(gate({ change: 'remove', command: '', previous: 'old', cwd: '' }), 'Codex');
+  assert.equal(goneCard.title, 'Allow Codex to remove the check from “Nightly”?');
+  assert.equal(goneCard.detail, 'old');
+  assert.equal(cardOf(gate({ change: 'set', command: 'x', cwd: '' }), 'Codex').detail, 'In your home folder\n\nx');
   for (const kind of ['computerConfirm', 'visionConsent', 'devServer'])
     assert.equal(cardOf({ id: 's6', method: `sage/${kind}`, params: { kind } }, 'Codex').inApp, undefined, kind);
   // a question, a form or a card this panel doesn't know: answered in MoPilot

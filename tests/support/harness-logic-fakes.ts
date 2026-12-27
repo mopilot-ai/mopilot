@@ -72,6 +72,7 @@ export function baseState(extra: Record<string, any> = {}): any {
     accounts: { active: null, accounts: [], chatAccounts: {}, relay: false },
     models: [],
     chatConfig: {},
+    chatMoved: {},
     config: null,
     newChatTemporary: false,
     ...extra,
@@ -168,6 +169,13 @@ for (const rel of Object.keys(SLICES)) stubSlice(`src/${rel}`, SLICES[rel]);
 /** Areas every window's bridge has, for a test that sets only the calls it uses: flags as the build ships them (off). */
 const defaults: Record<string, any> = {
   flags: { isEnabled: () => false, onChanged: () => () => {} },
+  // no names or pauses kept
+  accountMeta: {
+    list: async () => ({}),
+    onChanged: () => () => {},
+    history: async () => ({}),
+    onHistoryChanged: () => () => {},
+  },
 };
 /**
  * `native.<area>.<method>`: whatever the test put in fx.native, looked up at call time, over `defaults`; an ACP or

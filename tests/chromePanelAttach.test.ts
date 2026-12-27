@@ -185,6 +185,28 @@ test('the page: Send waits for a file being added; the ids go with the first mes
       .at(-1).params.attachments,
     undefined,
   );
+  // New chat starts empty: a file added for the chat before doesn't go along
+  p.els.shot.listeners.click();
+  await tick();
+  await tick();
+  release();
+  await tick();
+  await tick();
+  assert.equal(p.els.attached.hidden, false);
+  p.els.new.listeners.click();
+  assert.equal(p.els.attached.hidden, true);
+  // nor does one still on its way for it
+  p.els.shot.listeners.click();
+  await tick();
+  p.els.new.listeners.click();
+  assert.equal(p.els.attached.hidden, true, 'no "Adding…" for the chat left');
+  p.els.text.value = 'Something else';
+  p.els.text.listeners.input();
+  assert.equal(p.els.send.disabled, false, 'and nothing to wait for');
+  release();
+  await tick();
+  await tick();
+  assert.equal(p.els.attached.hidden, true);
 });
 
 test('the page: a picked file is read as a data: URL in the panel', async () => {

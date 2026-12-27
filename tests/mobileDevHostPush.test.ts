@@ -97,7 +97,7 @@ function pushRig(
 ) {
   const sent: any[] = [];
   const log: string[] = [];
-  const phones = o.phones ?? [{ id: 'd1', name: 'Du’s iPhone', pairId: 'p1' }];
+  const phones = o.phones ?? [{ id: 'd1', name: 'Jo’s iPhone', pairId: 'p1' }];
   const bench = { momo: false, brain: false, tasks: true, pushBody: false };
   const controls = createControls({
     bench,
@@ -127,7 +127,7 @@ function pushRig(
 test('push sends the Mac’s needs-you request for the waiting chat to each paired phone, with its sealed title when titles are on', async () => {
   const r = pushRig({
     phones: [
-      { id: 'd1', name: 'Du’s iPhone', pairId: 'p1' },
+      { id: 'd1', name: 'Jo’s iPhone', pairId: 'p1' },
       { id: 'd2', name: 'iPad', pairId: 'p2' },
     ],
     statuses: { p2: 'no_token' },
@@ -137,8 +137,8 @@ test('push sends the Mac’s needs-you request for the waiting chat to each pair
     { pair: 'p1', kind: 'needsYou', ref: chatRef('p1', 'dev-seed-waiting') },
     { pair: 'p2', kind: 'needsYou', ref: chatRef('p2', 'dev-seed-waiting') },
   ]);
-  assert.equal(text, 'needsYou for “Clean up the generated files”: Du’s iPhone sent, iPad no_token');
-  assert.ok(r.log.includes('bench: push needsYou for dev-seed-waiting: Du’s iPhone sent, iPad no_token'));
+  assert.equal(text, 'needsYou for “Clean up the generated files”: Jo’s iPhone sent, iPad no_token');
+  assert.ok(r.log.includes('bench: push needsYou for dev-seed-waiting: Jo’s iPhone sent, iPad no_token'));
   const sealed = pushRig({ titles: true });
   await sealed.controls.push('done', 'dev-seed-waiting');
   assert.equal(sealed.sent[0].sealed, `sealed(p1,${chatRef('p1', 'dev-seed-waiting')},Clean up the generated files)`);
@@ -171,7 +171,7 @@ test('push says why it cannot: an unknown kind or chat, no phone, a relay that i
     statuses: { p1: 'throws' },
   });
   const text = pushRig({ statuses: { p1: 'throws-text' } });
-  assert.match(await text.controls.push('needsYou', 'dev-seed-waiting'), /Du’s iPhone failed \(socket closed\)/);
+  assert.match(await text.controls.push('needsYou', 'dev-seed-waiting'), /Jo’s iPhone failed \(socket closed\)/);
   assert.equal(
     await mixed.controls.push('needsYou', 'dev-seed-waiting'),
     'needsYou for “Clean up the generated files”: One failed (The relay is not connected), Two sent',
@@ -337,7 +337,7 @@ test('`run titles on` makes the Mac seal each push’s title for the phone, and 
 test('push-payload prints the APNs body the relay would send the first paired phone, with MoMo’s card when one is named', () => {
   const r = pushRig({
     phones: [
-      { id: 'd1', name: 'Du’s iPhone', pairId: 'p1' },
+      { id: 'd1', name: 'Jo’s iPhone', pairId: 'p1' },
       { id: 'd2', name: 'iPad', pairId: 'p2' },
     ],
   });
@@ -393,7 +393,7 @@ test('push momoNeedsYou with a routine name sends MoMo’s sealed body to every 
   const r = pushRig({
     body: true,
     phones: [
-      { id: 'd1', name: 'Du’s iPhone', pairId: 'p1' },
+      { id: 'd1', name: 'Jo’s iPhone', pairId: 'p1' },
       { id: 'd2', name: 'iPad', pairId: 'p2' },
     ],
   });
@@ -402,7 +402,7 @@ test('push momoNeedsYou with a routine name sends MoMo’s sealed body to every 
   assert.equal(r.sent.length, 0);
   r.controls.pushBody(true);
   const said = await r.controls.push('momoNeedsYou', 'dev-seed-waiting', ' Morning\u0007brief ');
-  assert.match(said, /Du’s iPhone sent, iPad sent/);
+  assert.match(said, /Jo’s iPhone sent, iPad sent/);
   assert.deepEqual(
     r.sent.map((q: any) => [q.pair, q.kind, q.sealedBody]),
     [

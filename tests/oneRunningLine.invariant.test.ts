@@ -6,6 +6,8 @@ import { autoMock, mockStore, render, settle, stubComponent } from './support/th
 
 mockStore();
 autoMock('src/store/session/useSession.ts', 'session', { useSessionField: () => [] });
+let compacting = false;
+autoMock('src/components/context/useCompacting.ts', 'compacting', { useCompacting: () => compacting });
 autoMock('src/components/tasks/TasksPill.tsx', 'pill', { InlineTasksCount: stubComponent('InlineTasksCount') });
 autoMock('src/components/markdown/Markdown.tsx', 'md', { Markdown: stubComponent('Markdown'), CodeBlock: stubComponent('CodeBlock') });
 autoMock('src/components/ui/Presence.tsx', 'presence', {
@@ -35,6 +37,23 @@ function taskSlot(t: any) {
   t.after(() => target.remove());
   return target;
 }
+
+test('while the chat compacts, "Compacting context" is its one running line: no thinking line beside it', async (t) => {
+  const slot = taskSlot(t);
+  t.after(() => (compacting = false));
+  for (const ux of [activityUx('claude'), 'shimmer' as const]) {
+    const line = () =>
+      h(StatusSlot.Provider, { value: slot }, h(ThinkingLine, { ux, elapsedMs: 5000, activity: 'think', chatId: 'chat', reveal: false }));
+    compacting = true;
+    const v = await render(line());
+    assert.equal(slot.textContent, '');
+    assert.equal(v.$('.step-row, .claude-activity'), null);
+    compacting = false;
+    await v.rerender(line());
+    assert.match(`${slot.textContent}${v.$('.step-row')?.textContent ?? ''}`, /Thinking/);
+    await v.unmount();
+  }
+});
 
 for (const family of ['codex', 'claude', 'acp'] as const) {
   test(`${family}: waiting, executing, thinking and agents keep one collapsed row below the task list`, async (t) => {

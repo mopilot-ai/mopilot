@@ -28,11 +28,41 @@
   object-fit: cover;
   border-radius: 10px;
 }
+.attachment-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.attachment-icon svg {
+  display: block;
+}
 .attachment-name {
   max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.attachment-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.attachment-open:hover {
+  text-decoration: underline;
+}
+.attachment-open:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.attachment.missing {
+  border-color: var(--red-text);
+}
+.attachment.missing .attachment-name {
+  color: var(--red-text);
 }
 .attachment-remove {
   position: absolute;
@@ -253,10 +283,19 @@
 .queue-paused > span {
   flex: 1;
 }
+/* Send all: one action row above the rows, at the right where each row's Steer sits */
+.queue-all {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px 0 12px;
+}
 /* a row that moves shows a grip in place of the queue glyph while pointed at or focused */
 .queue-grip {
   display: none;
   flex: none;
+  /* the size of the glyph it replaces, so the message's text stays where it is */
+  width: 1em;
+  height: 1em;
   color: var(--text-3);
   cursor: grab;
 }
@@ -440,7 +479,8 @@
 
 /* Saved audio is replayable in both attachment chips and user-message history. */
 .attachment.audio { max-width: 100%; }
-.audio-message { width: min(280px, 100%); max-width: 100%; height: 40px; }
+/* a definite width: a percentage in it collapses the player in the composer's chip, which is only as wide as its content */
+.audio-message { width: 280px; max-width: 100%; height: 40px; }
 
 /* "History n/N" over a recalled prompt */
 .composer-history {

@@ -24,8 +24,8 @@ export function chatAccountLabel(a: ChatAccount | null, accounts: Account[]): st
   if (!a) return null;
   const name = (id: string) => {
     const acct = accounts.find((x) => x.id === id);
-    // its email, else its plan ("Max"), as Status always named it; an unverified login's email may be another account's
-    return acct ? ((acct.unverified ? null : acct.email) ?? acct.plan ?? accountName(acct)) : id;
+    // the name the user gave it, else its email, else its plan ("Max"), as Status always named it; an unverified login's email may be another account's
+    return acct ? (acct.name ?? (acct.unverified ? null : acct.email) ?? acct.plan ?? accountName(acct)) : id;
   };
   return pinnedElsewhere(a) ? `Pinned to ${name(a.id)} · now on ${name(a.serving)}` : name(a.serving);
 }

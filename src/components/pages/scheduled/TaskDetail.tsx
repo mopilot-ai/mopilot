@@ -1,10 +1,11 @@
 // Scheduled-task details, recent run ledger and run/pause/edit/delete actions.
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef } from 'react';
 import { useStore, toast, setPrefs, threadTitle } from '../../../store/core';
 import { navigate } from '../../../store/panes';
+import { chatRoute } from '../../../lib/botChatRoute';
 import { useSessions } from '../../../store/session/useSession';
 import { COPY } from '../../../harness/copy';
-import { runRow, runSource, runWithLabel, runWithOf, whereItRuns } from '../../../lib/scheduleTask';
+import { runRow, skippedNote, runSource, runWithLabel, runWithOf, whereItRuns } from '../../../lib/scheduleTask';
 import { useAutomationApps } from '../automationApps';
 import { useHostMachines } from '../../../lib/hostMachines';
 import {
@@ -19,10 +20,11 @@ import {
 import { modelLabel, relativeTime } from '../../../lib/format';
 import { basename } from '../../../lib/paths';
 import { Menu, MenuItem, MenuSeparator, useAnchor } from '../../ui/Popover';
-import { Play, Pause, Ellipsis, Trash2, Pencil, Folder, MessageSquare } from '../../ui/icons';
+import { Play, Pause, Ellipsis, Trash2, Pencil, Folder, MessageSquare, Spinner } from '../../ui/icons';
 import { native } from '../../../lib/native';
 import { errorText } from '../../../lib/ignored';
 import { useSched, reload } from './state';
+import { runTask, useRunStarting } from './runTask';
 import { createLatestLoader } from '../../../lib/latestLoader';
 import { describeTrigger, triggerOf } from '../../../../shared/trigger.mjs';
 import { watchLine } from '../../../lib/triggerDraft';
@@ -32,6 +34,7 @@ import { useActionView } from '../../../session/useActionView';
 
 export function TaskDetail({ a }: { a: Automation }) {
   const actionView = useActionView(a.id);
+  const starting = useRunStarting(a.id);
   useLayoutEffect(() => {
     let previous = useSched.getState();
     return useSched.subscribe(() => {
@@ -48,6 +51,9 @@ export function TaskDetail({ a }: { a: Automation }) {
   const active = state.kind !== 'paused';
   const { machines } = useHostMachines();
   const [runs, setRuns] = useState<AutomationRun[] | null>(null);
+  const [runsError, setRunsError] = useState<string | null>(null);
+  // set by the effect below before anything can ask for it
+  const rereadRuns = useRef(null as unknown as () => void);
   const trigger = triggerOf(a);
   const watched = !!a.trigger;
   const [watch, setWatch] = useState<TriggerStatus | null>(null);
@@ -55,16 +61,16 @@ export function TaskDetail({ a }: { a: Automation }) {
   useEffect(() => {
     // the runs, and what the trigger watcher last saw (a task with no trigger has nothing to ask)
     const loader = createLatestLoader(
-      async () => ({
-        runs: await native.automation.runs(a.id),
-        watch: watched ? await native.automation.triggerStatus(a.id) : null,
-      }),
+      async () => ({ runs: await native.automation.runs(a.id), watch: watched ? await native.automation.triggerStatus(a.id) : null }),
       (r) => {
+        setRunsError(null);
         setRuns(r.runs);
         setWatch(r.watch);
       },
-      () => setRuns([]),
+      // a history that couldn't be read is not an empty one
+      (error) => setRunsError(errorText(error)),
     );
+    rereadRuns.current = () => void loader.load();
     void loader.load();
     const off = native.automation.onChanged(() => void loader.load());
     return () => {
@@ -73,6 +79,8 @@ export function TaskDetail({ a }: { a: Automation }) {
     };
   }, [a.id, watched]);
   const shownRuns = (runs ?? []).slice(0, 10);
+  // "Only run if" skipped the newest run, and no row shows one that started
+  const skipNote = a.precheck ? skippedNote(shownRuns, (ms) => relativeTime(ms / 1000)) : '';
   const apps = useAutomationApps();
   // the switch here is the user's, so it shows before main next answers
   const schedulerOff = useStore((s) => s.prefs.schedulerOff);
@@ -92,10 +100,13 @@ export function TaskDetail({ a }: { a: Automation }) {
   );
   const attention = new Set(attentionKey ? attentionKey.split(',') : []);
   const runNow = async () => {
-    const current = actionView.begin();
     try {
-      const id = await native.automation.run(a);
-      if (current()) navigate({ name: 'thread', id });
+      // only an accepted press takes the view: a refused one must not retire the first one's navigation
+      const started = await runTask(a.id, async () => {
+        const current = actionView.begin();
+        return { id: await native.automation.run(a), current };
+      });
+      if (started?.current()) navigate({ name: 'thread', id: started.id });
     } catch (e) {
       toast(errorText(e), 'error');
     }
@@ -136,8 +147,8 @@ export function TaskDetail({ a }: { a: Automation }) {
           </div>
         </div>
         <div className="task-actions">
-          <button className="btn-pill" onClick={runNow}>
-            <Play size={13} /> Run now
+          <button className="btn-pill" onClick={runNow} disabled={starting} aria-busy={starting}>
+            {starting ? <Spinner size={13} /> : <Play size={13} />} {starting ? 'Starting…' : 'Run now'}
           </button>
           <button
             className="btn-pill"
@@ -186,7 +197,7 @@ export function TaskDetail({ a }: { a: Automation }) {
         </section>
       )}
       {a.created_by_chat && threads[a.created_by_chat] && (
-        <button className="task-run sched-made-in" onClick={() => navigate({ name: 'thread', id: a.created_by_chat! })}>
+        <button className="task-run sched-made-in" onClick={() => navigate(chatRoute(a.created_by_chat!))}>
           <MessageSquare size={14} />
           <span className="task-run-title">Set up in the chat “{threadTitle(threads[a.created_by_chat], initialTitles)}”</span>
         </button>
@@ -194,7 +205,20 @@ export function TaskDetail({ a }: { a: Automation }) {
       <div className="task-section-label">Prompt</div>
       <div className="task-prompt">{a.prompt}</div>
       <div className="task-section-label">Recent runs</div>
-      {runs && shownRuns.length === 0 && <div className="settings-row-desc">No runs yet</div>}
+      {runsError && (
+        <div className="settings-row-desc" role="alert">
+          Couldn’t read the runs: {runsError}{' '}
+          <button type="button" className="btn-pill" onClick={() => rereadRuns.current()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!runsError && runs && shownRuns.length === 0 && <div className="settings-row-desc">No runs yet</div>}
+      {skipNote && (
+        <div className="settings-row-desc sched-skipped-note" data-testid="sched-skipped-note">
+          {skipNote}
+        </div>
+      )}
       {shownRuns.length > 0 && (
         <div className="sched-runs">
           {shownRuns.map((r) => {

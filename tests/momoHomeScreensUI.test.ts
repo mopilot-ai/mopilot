@@ -169,9 +169,9 @@ test('Notes: list, search, a note with sources and why, edit, history with Undo 
 test('Notes when empty offer Connect and Write your own; a disconnected source says so with Reconnect and Remove', async () => {
   const e = await mount('empty', 'notes');
   assert.ok(e.text().includes('Nothing here yet.'));
-  assert.ok(
-    e.text().includes('After you connect Gmail and Calendar, MoMo writes down what it learns. You can read and change every line.'),
-  );
+  // this home already reads Gmail and Calendar, so there is nothing to connect (momoHomeButtons.test.ts has the other side)
+  assert.ok(e.text().includes('MoMo writes down what it learns. You can read and change every line.'));
+  assert.equal(e.btn('Connect Gmail and Calendar'), undefined);
   await e.click('Write your own note');
   assert.equal(e.btn('Save').disabled, true);
   await e.click('Cancel');
@@ -181,10 +181,6 @@ test('Notes when empty offer Connect and Write your own; a disconnected source s
   await e.submit('form');
   assert.ok(e.text().includes('Move in March.'));
   await e.close();
-  const c = await mount('empty', 'notes');
-  await c.click('Connect Gmail and Calendar');
-  assert.ok(c.text().includes('Connect Gmail and Calendar'));
-  await c.close();
   const g = await mount('source-gone', 'notes');
   assert.ok(g.text().includes('Gmail needs you to sign in again'));
   assert.ok(g.text().includes('Google ended the sign-in. MoMo is not reading new mail. Your notes are kept.'));

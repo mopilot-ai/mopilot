@@ -185,7 +185,7 @@ test('memory is one: the block a channel’s turn carries holds the same facts a
   await channels.setInstructions(a.id, 'Plan in euros.');
   const store = {
     available: () => true,
-    summary: () => ({ persona: 'Calm.', aboutYou: 'Du lives in Berlin.', facts: ['likes tea'] }),
+    summary: () => ({ persona: 'Calm.', aboutYou: 'Jo lives in Berlin.', facts: ['likes tea'] }),
   };
   const asked: string[] = [];
   const provider = memoryContextProvider({
@@ -199,7 +199,7 @@ test('memory is one: the block a channel’s turn carries holds the same facts a
   assert.equal(block(main), plain);
   assert.equal(block(cb), plain);
   const own = block(ca)!;
-  assert.ok(own.includes('likes tea') && own.includes('Du lives in Berlin.'));
+  assert.ok(own.includes('likes tea') && own.includes('Jo lives in Berlin.'));
   assert.ok(own.includes('Plan in euros.') && own.includes('"Trip"'));
   assert.ok(!block(main)!.includes('Plan in euros.') && !block(cb)!.includes('Plan in euros.'));
   // a coding chat gets nothing, and a provider that throws costs the turn only the instructions

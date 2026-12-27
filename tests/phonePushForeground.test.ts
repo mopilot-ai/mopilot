@@ -339,3 +339,30 @@ test('production: a MoMo push from an old home is neither drawn in the foregroun
   assert.ok(momoCopy.marks >= 1);
   g.__phonePlatform = undefined;
 });
+
+test('production: a tapped chat of a list this phone keeps opens with every computer away', async () => {
+  const runtime: any = {
+    snapshot: () => ({
+      user: { id: 'u' },
+      pairs: [{ pairId: 'p_a' }, { pairId: 'p_b' }],
+      phase: 'offline',
+      selectedPair: null,
+      outbox: [],
+    }),
+    subscribe: () => () => {},
+    onEvent: () => () => {},
+    connect: () => assert.fail('no computer is needed to name the chat'),
+    request: () => assert.fail('no computer is asked for its chats'),
+    pushRegister: async () => {},
+    pushUnregister: async () => {},
+  };
+  const read: string[] = [];
+  const lists = { load: async (key: string) => (read.push(key), key.includes('p_b') ? [{ id: 'kept' }] : null) };
+  const push = production.createProductionPush(runtime, { lists: Promise.resolve(lists as any) });
+  await push.start();
+  rec.responseListeners.at(-1)({ notification: note({ ref: chatRef('p_b', 'kept') }) });
+  await waitFor(() => push.ui().target, 'the tapped chat');
+  assert.deepEqual([push.ui().target.pairId, push.ui().target.chatId], ['p_b', 'kept']);
+  assert.deepEqual(read, ['["u","p_a"]', '["u","p_b"]']);
+  push.stop();
+});

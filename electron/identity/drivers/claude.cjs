@@ -13,7 +13,7 @@ const DEFAULT_ID = 'default';
 
 /**
  * Instances from the account view and the harness's key state.
- * @param {{ active: string, same?: Record<string, string>, accounts: { id: string, email: string|null, loggedIn: boolean, authMethod?: string|null, subscriptionType?: string|null, organizationType?: string|null, rateLimitTier?: string|null }[] }} view
+ * @param {{ active: string, same?: Record<string, string>, accounts: { id: string, email: string|null, loggedIn: boolean, authMethod?: string|null, subscriptionType?: string|null, organizationType?: string|null, rateLimitTier?: string|null, name?: string, paused?: boolean }[] }} view
  *   same: logins left out as the same account as a listed one (identity/contract/sameAccount.cjs)
  * @param {{ set: boolean, mode: 'subscription'|'apiKey'|'mopilot'|'routed', baseUrl: string|null, routed?: { name: string | null } }} key
  * @param {boolean} gatewaySet
@@ -39,7 +39,7 @@ function claudeInstances(view, key, gatewaySet, marks = null, now = Date.now()) 
       provider: PROVIDERS.anthropic,
       kind: a.id === DEFAULT_ID ? 'cliLogin' : 'harnessAuth',
       billing: loginBilling(a.authMethod),
-      label: a.email ?? null,
+      label: a.name ?? a.email ?? null,
       status: statusOf(a),
       limited: (held?.get(a.id)?.limitedUntil ?? 0) > now,
       limitedUntil: held?.get(a.id)?.limitedUntil,
@@ -47,6 +47,7 @@ function claudeInstances(view, key, gatewaySet, marks = null, now = Date.now()) 
       // the plan as the CLI names it ("max") and its rate-limit tier ("default_claude_max_20x"), as claudePlanLabel reads them
       units: planUnits('claude', [a.subscriptionType || a.organizationType, a.rateLimitTier].filter(Boolean).join(' ')),
       active: mode === 'subscription' && a.id === view.active,
+      paused: !!a.paused,
     }),
   );
   if (key?.set)

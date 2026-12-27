@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from './fixtures/app';
+import { goToChat } from './fixtures/sidebar';
 
 const ids = Array.from({ length: 35 }, (_, i) => `019c0000-0000-7000-8000-${String(i).padStart(12, '0')}`);
 
@@ -62,7 +63,7 @@ for (const mode of ['project', 'list', 'recents'] as const) {
         }
         await expect(foot).toHaveText('Show less');
         for (const at of [first + 1, first + 5]) {
-          await row(at).click();
+          await goToChat(page, row(at));
           await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`SLOW session ${at}`);
           await page.getByRole('button', { name: 'Send', exact: true }).click();
           await expect(page.locator('.send-btn.stop')).toBeVisible();

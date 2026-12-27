@@ -44,7 +44,7 @@ test('the limit note is the same object on the next commit, and a new one only w
   assert.equal(later?.resetsAt, at + 60_000);
 });
 
-test('the limit notice names when it resets while that is ahead, then the way on', async () => {
+test('the limit card names when it resets while that is ahead, else the way on, at one height', async () => {
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
@@ -53,7 +53,7 @@ test('the limit notice names when it resets while that is ahead, then the way on
       await act(async () =>
         root.render(
           createElement(RowBlock, {
-            row: { role: 'note', text: 'x', usageLimit: true, key: 'l', ...(resetsAt ? { resetsAt } : {}) },
+            row: { role: 'limit', text: 'x', key: 'l', ...(resetsAt ? { resetsAt } : {}) },
             fade: false,
             hold: false,
             still: true,
@@ -64,9 +64,15 @@ test('the limit notice names when it resets while that is ahead, then the way on
       );
       return host.querySelector('[role="alert"]')?.textContent ?? '';
     };
-    assert.match(await draw(Date.now() + 2 * 3_600_000 + 30_000), /^Usage limit reached\.\s*Resets in 2 h\. Switch agents/);
-    assert.match(await draw(Date.now() - 1000), /^Usage limit reached\.\s*Switch agents/, 'a reset that has passed is not shown');
-    assert.match(await draw(), /^Usage limit reached\.\s*Switch agents/);
+    assert.match(await draw(Date.now() + 2 * 3_600_000 + 30_000), /^Usage limit reachedResets at \d{1,2}:\d\d\s*(AM|PM)?\.$/);
+    assert.match(
+      await draw(Date.now() + 50 * 3_600_000),
+      /^Usage limit reachedResets at \w{3},? \d{1,2}:\d\d/,
+      'with the day beyond a day',
+    );
+    const on = 'Usage limit reachedAnother agent can continue this chat.';
+    assert.equal(await draw(Date.now() - 1000), on, 'a reset that has passed is not shown');
+    assert.equal(await draw(), on);
   } finally {
     await act(async () => root.unmount());
     host.remove();

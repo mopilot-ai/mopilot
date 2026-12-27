@@ -1,12 +1,4 @@
 // Signing in to a managed server with OAuth 2.1 (#2999 C2b), on the SDK's own client pieces (@modelcontextprotocol/sdk client/auth.js): discovery of the server's protected-resource metadata (RFC 9728) and its authorization server's metadata (RFC 8414), dynamic client registration (RFC 7591) for this sign-in's loopback redirect, PKCE (S256) and the resource indicator (RFC 8707) on both the authorization and the token request, the system browser for the user's consent, and C1's one-shot loopback listener (oauth.cjs) for the code. Nothing here opens a browser except a sign-in the user started; an endpoint that isn't https (http only on this Mac) is refused. Failures say which step failed, never the server's own words.
-const {
-  discoverOAuthServerInfo,
-  registerClient,
-  startAuthorization,
-  exchangeAuthorization,
-  selectResourceURL,
-} = require('@modelcontextprotocol/sdk/client/auth.js');
-const { resourceUrlFromServerUrl } = require('@modelcontextprotocol/sdk/shared/auth-utils.js');
 const { listenForCode, newState } = require('./oauth.cjs');
 const { oauthCredentialOf, metadataOf, clientOf, endpoint, expiresAtOf } = require('./oauthCredential.cjs');
 
@@ -53,6 +45,15 @@ async function signIn({
   clientName = 'MoPilot',
   now = Date.now,
 }) {
+  // the SDK loads at the first sign-in, not at launch
+  const {
+    discoverOAuthServerInfo,
+    registerClient,
+    startAuthorization,
+    exchangeAuthorization,
+    selectResourceURL,
+  } = require('@modelcontextprotocol/sdk/client/auth.js');
+  const { resourceUrlFromServerUrl } = require('@modelcontextprotocol/sdk/shared/auth-utils.js');
   const info = await at('discovery', () => discoverOAuthServerInfo(url, { fetchFn }));
   const metadata = metadataOf(info.authorizationServerMetadata);
   const authServer = endpoint(info.authorizationServerUrl);

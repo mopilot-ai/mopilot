@@ -6,6 +6,9 @@ type Intent = { kind: string; [key: string]: unknown };
 /** The intent for one action. */
 export function toIntent(a: MomoHomeAction): Intent {
   switch (a.type) {
+    // the home has no setup step to open: connecting is this device's own Google sign-in (the browser is here)
+    case 'setup.open':
+      return { kind: 'google', intent: 'connect', client: 'desktop' };
     case 'setup.choose':
       return { kind: 'choose-home', machineId: a.machineId };
     case 'move.start':

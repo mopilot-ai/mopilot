@@ -31,7 +31,7 @@ test('direct ratings are enabled on Codex and Claude Code, sharing off too; Feed
   await transcript(page).getByText('fake-codex: hello codex', { exact: true }).hover();
   await expect(page.getByRole('button', { name: 'Good response', exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Bad response', exact: true })).toBeEnabled();
-  // Copy, Reply (chat.replyToMessage, on here with every flag in development), the two ratings and Fork
+  // Copy, Reply (chat.replyToMessage), the two ratings and Fork
   await expect(page.locator('.message-actions').getByRole('button', { name: 'Reply', exact: true })).toBeVisible();
   await expect(page.locator('.message-actions button')).toHaveCount(5);
   await composer(page).fill('/');

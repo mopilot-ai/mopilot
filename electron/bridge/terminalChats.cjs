@@ -11,6 +11,8 @@ module.exports = {
   resize: send('terminalChats:resize', 3),
   stop: invoke('terminalChats:stop', 1),
   rename: invoke('terminalChats:rename', 2),
+  oldAccount: invoke('terminalChats:oldAccount', 1),
+  restartOnAccount: invoke('terminalChats:restartOnAccount', 1),
   onState: on('terminalChats:state'),
   onData: on('terminalChats:data'),
 };

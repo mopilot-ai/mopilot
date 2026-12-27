@@ -1,0 +1,43 @@
+/* Snooze and usage limits in the sidebar: the Limited and Back marks on a chat row, a collapsed project's most urgent state, and the Snoozed section (components/sidebar/TriageMarks.tsx, SnoozedSection.tsx). */
+.side-row-limited,
+.side-row-back {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.side-row-back {
+  color: var(--status-unread);
+  font-weight: 500;
+}
+.project-urgency {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.project-urgency.error {
+  color: var(--red);
+}
+.snoozed-count {
+  margin-left: 6px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.snoozed-until {
+  flex: none;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.snooze-field {
+  display: block;
+  padding: 4px 0 12px;
+}
+.snooze-field input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 0.5px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text-ui);
+  font: inherit;
+  outline: none;
+}

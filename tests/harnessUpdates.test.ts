@@ -433,3 +433,38 @@ test('an update started another way stops waiting for idle; restarts wait once p
   s.updates.restartWhenIdle('acp:kimi');
   assert.deepEqual(s.restarts, ['acp:kimi', 'acp:kimi']);
 });
+
+test('"Update by itself" waits for the running chat, then reports the version before and after', async () => {
+  const s = setup();
+  s.setBusy({ 'acp:kimi': [{ id: 'c1', title: 'x' }] });
+  s.updates.auto.choose(['acp:kimi']);
+  await s.updates.check();
+  assert.equal(s.info('acp:kimi').state, 'waiting');
+  assert.equal(s.ptys.length + s.quiet.length, 0);
+  s.setBusy({});
+  await s.tick();
+  assert.equal(s.info('acp:kimi').state, 'updating');
+  s.versions['acp:kimi'] = '2.2.0';
+  s.setHealth(() => ({ version: '2.2.0', broken: null }));
+  await s.end(0);
+  assert.equal(s.info('acp:kimi').outcome.result, 'updated');
+  assert.equal(s.info('acp:kimi').outcome.from, '1.0.0');
+  assert.equal(s.info('acp:kimi').installed, '2.2.0');
+});
+
+test('a wait "Update by itself" started can be cancelled, and pressing Update takes it over', async () => {
+  const s = setup();
+  s.setBusy({ 'acp:kimi': [{ id: 'c1', title: 'x' }] });
+  s.updates.auto.choose(['acp:kimi']);
+  await s.updates.check();
+  await s.updates.update('acp:kimi', { when: 'now' });
+  assert.equal(s.info('acp:kimi').state, 'updating');
+  assert.equal(s.updates.auto.held.size, 0);
+
+  const c = setup();
+  c.setBusy({ 'acp:kimi': [{ id: 'c1', title: 'x' }] });
+  c.updates.auto.choose(['acp:kimi']);
+  await c.updates.check();
+  assert.equal(c.updates.cancelWait('acp:kimi'), true);
+  assert.equal(c.info('acp:kimi').state, 'idle');
+});

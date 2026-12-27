@@ -7,7 +7,7 @@ import { native } from '../../../lib/native';
 import { setPrefs, toastFailure, useStore } from '../../../store/core';
 import { Row, Select, Toggle } from './Controls';
 
-type Option = FallbackStep & { label: string };
+type Option = FallbackStep & { label: string; paused?: true };
 const PLACES = ['First fallback', 'Second fallback', 'Third fallback'];
 
 function useOptions(shown: boolean) {
@@ -32,7 +32,7 @@ export function FallbackOrder() {
   const options = useOptions(flag && on);
   if (!flag) return null;
   const steps = savedFallbackSteps({ fallbackChain: prefs });
-  const choices = options.map((o) => ({ value: loginKey(o), label: o.label }));
+  const choices = options.map((o) => ({ value: loginKey(o), label: o.label, ...(o.paused ? { description: 'Paused' } : {}) }));
   /** The order with place `i` set to the picked step, or removed. */
   const pick = (i: number, value: string) => {
     const found = options.find((o) => loginKey(o) === value);

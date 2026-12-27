@@ -58,7 +58,7 @@
 .composer-left > .tooltip-anchor:has(.perm-btn) {
   min-width: 0;
 }
-/* A machine's name ("LAPTOP-629FPQ3K") is longer than "This Mac": it is cut first, down to the chip's dot and laptop
+/* A machine's name ("LAPTOP-4K7QWX2Z") is longer than "This Mac": it is cut first, down to the chip's dot and laptop
    (8px padding, 8px dot, 5px gap, 15px icon, 8px padding), before a permission or model label loses a letter. A chat
    on a machine then keeps the same permission and model labels as a chat on this Mac at every pane width. The factor
    is that large because shrinking is shared in proportion: at 1000 the other labels still lost a fraction of a pixel,
@@ -90,6 +90,40 @@
 .composer-icon-btn:hover,
 .composer-icon-btn.active {
   background: var(--row-hover);
+}
+/* the stash's counter: the stack glyph and how many prompts are parked */
+.composer-icon-btn.stash-badge {
+  width: auto;
+  min-width: 28px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+.stash-count {
+  font-variant-numeric: tabular-nums;
+}
+.stash-list .stash-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+}
+.stash-list .stash-item > .menu-item {
+  flex: 1;
+  min-width: 0;
+}
+.stash-list .menu-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stash-empty {
+  padding: 6px 12px 10px;
+  color: var(--text-3);
+  font-size: var(--fs-small);
 }
 .composer-icon-btn.mic {
   margin-right: 6px;

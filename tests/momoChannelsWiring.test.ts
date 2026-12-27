@@ -21,6 +21,7 @@ async function rig(o: { chatDeletion?: any } = {}) {
   const stopped: string[] = [];
   const deleted: string[] = [];
   const forgotten: string[] = [];
+  const own: string[] = [];
   const prefs = { channels: true };
   const index = new HistoryIndex({ dir: path.join(dir, 'history'), safeStorage: fakeSafe(), saveMs: 1e9 });
   const live: any = {
@@ -29,6 +30,7 @@ async function rig(o: { chatDeletion?: any } = {}) {
       get: (id: string) => ({ id, meta: w.chats.records.get(id)?.meta }),
     }),
     controller: { ...w.controller, stopChat: (id: string) => stopped.push(id) },
+    ledger: { store: { keepOwnChat: (id: string) => own.push(id) } },
     chatDeletion:
       o.chatDeletion === undefined
         ? { isDeleted: (id: string) => deleted.includes(`done:${id}`), delete: async (id: string) => void deleted.push(id) }
@@ -47,7 +49,7 @@ async function rig(o: { chatDeletion?: any } = {}) {
     },
   );
   const call = (ch: string, ...args: any[]) => handlers.get(ch)!(null, ...args);
-  return { w, channels, chats, enabled, call, told, stopped, deleted, forgotten, prefs, index, live };
+  return { w, channels, chats, enabled, call, told, stopped, deleted, forgotten, own, prefs, index, live };
 }
 
 test('the flag is read at every call; with it off nothing is made and the list says so', async () => {
@@ -89,6 +91,7 @@ test('archive stops the channel’s turn and keeps the chat; delete stops it and
   assert.equal(((await r.call('momoChannels:archive', a.id)) as any).ok, true);
   assert.equal(((await r.call('momoChannels:delete', b.id)) as any).ok, true);
   assert.deepEqual([r.stopped, r.deleted, r.forgotten], [[ca, ca, cb], [cb], [cb]]);
+  assert.deepEqual(r.own, [cb], 'its usage is still known as MoMo’s once its record is gone');
   // a chat the app's deletion already took is not deleted twice
   const c: any = (await r.call('momoChannels:create', 'C')).channel;
   const cc = (await r.call('momoChannels:chat', c.id)).chatId;

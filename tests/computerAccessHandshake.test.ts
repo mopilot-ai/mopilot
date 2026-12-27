@@ -140,14 +140,14 @@ test('pairing: only a client with the offer finishes, both sides show the same c
   const offers = new PairingOffers();
   const offer = parseOffer(offers.start({ address: '127.0.0.1', port: 47616, fingerprint: hs.fingerprint(host.x) }).text);
   const device = hs.newKeyPair();
-  const c1 = hs.clientHello({ identity: device, pair: { name: 'Pixel\n  of Du', secret: offer.secret } });
+  const c1 = hs.clientHello({ identity: device, pair: { name: 'Pixel\n  of Jo', secret: offer.secret } });
   assert.equal(c1.message.pair, true);
-  assert.equal(c1.message.name, 'Pixel   of Du');
+  assert.equal(c1.message.name, 'Pixel   of Jo');
   const h1 = hs.hostRespond({ identity: host, hello: c1.message, known: () => false, pairSecret: () => offers.take() });
   const c2 = hs.clientFinish({ state: c1.state, welcome: h1.message, fingerprint: offer.fingerprint });
   const h2 = hs.hostFinish({ state: h1.state, confirm: c2.message });
   assert.equal(h2.pair, true);
-  assert.equal(h2.name, 'Pixel   of Du');
+  assert.equal(h2.name, 'Pixel   of Jo');
   assert.equal(h2.client, device.x);
   assert.equal(c2.host, host.x);
   assert.match(h2.code, /^\d{3} \d{3}$/);
@@ -180,7 +180,7 @@ test('pairing: a device name rewritten on the way does not finish (the name is p
   const host = hs.newKeyPair();
   const offers = new PairingOffers();
   const offer = parseOffer(offers.start({ address: '127.0.0.1', port: 47616, fingerprint: hs.fingerprint(host.x) }).text);
-  const c1 = hs.clientHello({ identity: hs.newKeyPair(), pair: { name: 'Du’s MacBook', secret: offer.secret } });
+  const c1 = hs.clientHello({ identity: hs.newKeyPair(), pair: { name: 'Jo’s MacBook', secret: offer.secret } });
   const forged = { ...c1.message, name: 'Studio iMac (office)' };
   const h1 = hs.hostRespond({ identity: host, hello: forged, known: () => false, pairSecret: () => offers.take() });
   assert.equal(h1.state.name, 'Studio iMac (office)');

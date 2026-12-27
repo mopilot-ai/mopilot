@@ -8,7 +8,7 @@ import { installNativeStub } from '../ports/native.ts';
 import { stubStore } from '../stubs.ts';
 
 const { commitFiles: commitInMain } = createRequire(import.meta.url)('../../../electron/platform/commitFiles.cjs');
-const store = fakeStore({ diffPanel: {}, runtime: {}, prefs: {}, drafts: {} });
+const store = fakeStore({ threads: {}, savedProjects: [], diffPanel: {}, runtime: {}, prefs: {}, drafts: {} });
 const calls: unknown[][] = [];
 const freshReads: boolean[] = [];
 const gitRoots: string[] = [];
@@ -54,6 +54,19 @@ const native = {
         git: async (args: string[], cwd: string) =>
           args[0] === 'rev-parse' && /^(MERGE|CHERRY_PICK|REVERT)_HEAD$/.test(args.at(-1) ?? '') ? fail('') : native.git.run(cwd, args),
       }),
+  },
+  // the finish button's reads: a feature branch with no remote, so the button is a plain Commit
+  prMonitor: {
+    snapshot: async () => null,
+    onChanged: () => () => {},
+    finishState: async (): Promise<any> => ({
+      branch: 'feat',
+      defaultBranch: 'main',
+      upstream: null,
+      ahead: 0,
+      behind: 0,
+      hasRemote: false,
+    }),
   },
   clipboard: {
     write: async (t: string) => {
@@ -131,6 +144,7 @@ mock.module('../../../src/components/diff/DiffView.tsx', {
   },
 });
 const { DiffPanel, LangIcon } = await import('../../../src/components/panels/DiffPanel.tsx');
+const { resetCommitDrafts } = await import('../../../src/components/panels/commitDrafts.ts');
 
 (globalThis as any).CSS = (window as any).CSS;
 let confirmAnswer = true;
@@ -142,6 +156,7 @@ const scrolled: string[] = [];
 };
 
 beforeEach(() => {
+  resetCommitDrafts();
   calls.length = 0;
   freshReads.length = 0;
   gitRoots.length = 0;

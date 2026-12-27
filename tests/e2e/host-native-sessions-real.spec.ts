@@ -12,7 +12,6 @@ import { test, expect } from './fixtures/app';
 import { REMOTE_DIR, REMOTE_ID, type RemoteHost, connectRemote, machineName, sshToSelf, startRemoteHost } from './fixtures/remoteHost';
 import { waitFor } from '../support/waitFor';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(
   !process.env.MOPILOT_ACCEPT_VM,
   'the isolated VM only: it uses the real agents of the machine it runs on and a second Host there',

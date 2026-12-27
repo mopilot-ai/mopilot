@@ -5,6 +5,7 @@ const { readSecret, writeSecret } = require('./secretFile.cjs');
 const { mkdirPrivate } = require('./privateFiles.cjs');
 const { quotedTask, shown } = require('../../shared/quotedTask.mjs');
 const { prefixUnits } = require('../../shared/textPrefix.mjs');
+const { siteOf } = require('../../shared/typedAddress.mjs');
 const { noteIgnored } = require('../ignored.cjs');
 
 const TIMEOUT_MS = 20_000;
@@ -16,28 +17,8 @@ const KEY = /^[A-Z][A-Z0-9_]{0,49}-[1-9]\d{0,8}$/;
 /**
  * @typedef {(url: string, init: { method: string, headers: Record<string, string>, body?: string, redirect: 'error', signal: AbortSignal }) =>
  *   Promise<{ ok: boolean, status: number, json(): Promise<any> }>} Fetch
- * @typedef {{ site: string, email: string, token: string }} Connection
+ * @typedef {{ site: string, email: string, token: string, name?: string }} Connection
  */
-
-/** Jira's own pages a user may paste for their site: everything from them on is the page, not the site. */
-const PAGE = /\/(?:browse|projects|secure|plugins|issues)(?:\/.*)?$/;
-
-/**
- * A Jira site as the user typed it, as its https base: the origin, plus the path a Server or Data Center install is
- * under (https://corp.example/jira). A Cloud page pasted for its site leaves its own path off. Null if not https.
- */
-function siteOf(/** @type {unknown} */ text) {
-  if (typeof text !== 'string') return null;
-  try {
-    const u = new URL(text.trim());
-    if (u.protocol !== 'https:' || u.username || u.password) return null;
-    // Jira Cloud is always at its origin; a Server or Data Center install may be under a path, before its own pages
-    const base = u.hostname.endsWith('.atlassian.net') ? '' : u.pathname.replace(PAGE, '').replace(/\/+$/, '');
-    return `${u.origin}${base}`;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The issue key `text` names on `site`: a key like ENG-12 (only where `bare` allows it: a bare key is Linear's too in
@@ -81,7 +62,7 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
   /**
    * One REST call: its JSON (null for an empty answer), or why not in words for the window (Jira's own go to the log).
    * @param {Connection} c @param {string} method @param {string} route @param {unknown} [body]
-   * @returns {Promise<{ ok: true, data: any } | { ok: false, error: string, notFound?: true }>}
+   * @returns {Promise<{ ok: true, data: any } | { ok: false, error: string, notFound?: true, reason?: 'sign-in' | 'rate-limited' }>}
    */
   async function call(c, method, route, body) {
     let r;
@@ -99,7 +80,11 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
       return { ok: false, error: 'Jira didn’t answer. Check the site address and the connection, then try again.' };
     }
     if (r.status === 401)
-      return { ok: false, error: 'Jira refused the token: it was revoked or is wrong. Connect Jira again in Settings → Connectors.' };
+      return {
+        ok: false,
+        error: 'Jira refused the token: it was revoked or is wrong. Connect Jira again in Settings → Connectors.',
+        reason: 'sign-in',
+      };
     if (r.status === 403)
       return method === 'GET'
         ? { ok: false, error: 'Jira says this account can’t see that. Check its permissions in Jira.' }
@@ -115,7 +100,8 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
           'Jira refused this change: it may need fields set in Jira first, or the issue changed since. Make it in Jira, or read the issue again.',
       };
     if (r.status === 404) return { ok: false, error: 'Jira has no such issue you can see.', notFound: true };
-    if (r.status === 429) return { ok: false, error: 'Jira is limiting requests right now. Try again in a minute.' };
+    if (r.status === 429)
+      return { ok: false, error: 'Jira is limiting requests right now. Try again in a minute.', reason: 'rate-limited' };
     if (!r.ok) {
       console.warn(`[jira] request failed (${r.status})`);
       return { ok: false, error: 'Jira couldn’t answer that. Try again.' };
@@ -149,10 +135,15 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
   };
 
   return {
-    /** Whether a connection is saved: its site, and its token's last four characters, which is all of it the window sees. */
+    /** Whether a connection is saved: its site, whose it is, and its token's last four characters, which is all of it the window sees. */
     status() {
       const c = saved();
-      return { connected: !!c, site: c?.site ?? null, last4: c ? c.token.slice(-4) : null };
+      return {
+        connected: !!c,
+        site: c?.site ?? null,
+        last4: c ? c.token.slice(-4) : null,
+        name: c?.name || null,
+      };
     },
     /**
      * Check the site and token with Jira, then keep them (encrypted): `{ ok, name }` (the account's), or why not.
@@ -169,9 +160,10 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
       const c = { site: origin, email: mail, token: token.trim() };
       const r = await call(c, 'GET', 'myself');
       if (!r.ok) return 'notFound' in r ? { ok: false, error: 'That address isn’t a Jira site.' } : r;
+      const name = typeof r.data?.displayName === 'string' ? r.data.displayName : '';
       try {
         mkdirPrivate(dir);
-        writeSecret(file, JSON.stringify(c), safe, 'the Jira token');
+        writeSecret(file, JSON.stringify({ ...c, name }), safe, 'the Jira token');
       } catch (error) {
         console.warn(`[jira] the connection couldn't be saved: ${String(error)}`);
         return {
@@ -179,7 +171,7 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
           error: 'MoPilot couldn’t keep the Jira token on this computer (the system keychain is unavailable). Try again.',
         };
       }
-      return { ok: true, name: typeof r.data?.displayName === 'string' ? r.data.displayName : '' };
+      return { ok: true, name };
     },
     /** Forget the saved connection. */
     disconnect() {
@@ -189,6 +181,16 @@ function createJira({ dir, safe, fetch: send = /** @type {Fetch} */ (/** @type {
         noteIgnored('remove the saved Jira connection', error);
       }
       return { ok: true };
+    },
+    /**
+     * One read on the connected site with the saved token, for the Issues page: its `data` and the site, or why not.
+     * @param {(site: string) => string} route the REST route, which may depend on the kind of site
+     */
+    async read(route) {
+      const c = saved();
+      if (!c) return { ok: /** @type {const} */ (false), error: NOT_CONNECTED };
+      const r = await call(c, 'GET', route(c.site));
+      return r.ok ? { ...r, site: c.site } : r;
     },
     /** Whether `text` is a link to an issue on the connected site: a new chat's search starts from it. */
     names(/** @type {unknown} */ text) {

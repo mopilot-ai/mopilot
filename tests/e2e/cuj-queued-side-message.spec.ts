@@ -10,7 +10,7 @@ test('a queued message from a session the chat started shows who sent it, and it
   // the parent runs a long turn and its harness switch is pending (it cannot take a steer), then its child messages it
   await claudeProject(page, harness, 'queue-project');
   await startStandbyChild(page, harness, 'Queue worker');
-  await holdOnSwitch(page);
+  await holdOnSwitch(page, harness);
   await childMessagesParent(page, 'Blocked on the schema');
   await expect.poll(() => messages(harness).length, { timeout: 60_000 }).toBe(1);
   await backToParent(page);
@@ -27,6 +27,7 @@ test('a queued message from a session the chat started shows who sent it, and it
   await expect(page.locator('.queue-preview-body')).toHaveText('Blocked on the schema');
   await page.screenshot({ path: testInfo.outputPath('queued-side-message-preview.png') });
   await page.getByRole('button', { name: 'Close preview' }).click();
+  await expect(page.locator('.queue-preview')).toHaveCount(0);
   await row.getByRole('button', { name: 'Queued message actions' }).click();
   // another session's message has no Edit; pausing is the whole queue's (the one row has nowhere to move)
   await expect(page.getByRole('menuitem')).toHaveText(['Copy', 'Pause queue']);

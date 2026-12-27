@@ -1,5 +1,6 @@
 // Worktree branch selection keeps fresh sessions on their recorded base while preserving remote-ref and agent-configuration policy; a pull request's worktree checks out its branch.
 const fs = require('node:fs');
+const path = require('node:path');
 const { bringBackDeleted } = require('./deletedBranch.cjs');
 /** Where a fork's pull request head is fetched: a ref of MoPilot's own, so no branch or remote-tracking ref of origin's is ever overwritten. */
 const forkRef = (/** @type {number} */ n) => `refs/mopilot/pull/${n}`;
@@ -83,17 +84,34 @@ async function existingBranch(repo, { branch, base, from }, { hasCommit, git }) 
 const WORKTREE_KEY = 'mopilotworktree';
 
 /**
- * The kept branch of deleted worktree `id` in `repo`: the one its holder's marker names, else the one checked out for it
+ * Where a removal notes the branch its worktree had checked out, which a switch or a rename may have made another than
+ * the one it was made with: the holder's marker, which names a branch, goes with the worktree. Read only without one.
+ */
+const removedKey = (/** @type {string} */ id) => `mopilotremoved.${id}.branch`;
+
+/** Note it before worktree `wt` is removed, and answer it; null when it is on none, or is no checkout any more. */
+async function noteCheckedOut(wt, git) {
+  // without its .git file, git would answer for a repository above the folder
+  if (!fs.existsSync(path.join(wt.path, '.git'))) return null;
+  const head = await git(['symbolic-ref', '--quiet', '--short', 'HEAD'], wt.path);
+  if (!head.ok) return null;
+  const branch = head.stdout.trim();
+  await git(['config', removedKey(path.basename(path.dirname(wt.path))), branch], wt.repo);
+  return branch;
+}
+
+/**
+ * The kept branch of deleted worktree `id` in `repo`: the one its holder's marker names, or the one noted when MoPilot
+ * removed both, else the one checked out for it
  * (a pull request's: its name has no id in it), else <prefix><id> or one ending in /<id>. `{ ok: false, error }` when
  * none is left or more than one could be it.
  */
 async function restoreBranch(repo, id, prefix, owner, git) {
   const refs = await git(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], repo);
   const branches = refs.stdout.split('\n').filter(Boolean);
-  if (owner?.branch) {
-    const kept = branches.find((b) => b === owner.branch);
-    return kept ? { ok: true, branch: kept } : { ok: false, error: `The branch for this worktree (…/${id}) is gone` };
-  }
+  const gone = { ok: false, error: `The branch for this worktree (…/${id}) is gone` };
+  const named = owner?.branch || (await git(['config', '--get', removedKey(id)], repo)).stdout.trim();
+  if (named) return branches.includes(named) ? { ok: true, branch: named } : ((await bringBackDeleted(repo, id, git)) ?? gone);
   const keyed = await git(['config', '--get-regexp', `^branch\\..*\\.${WORKTREE_KEY}$`], repo);
   const marked = keyed.stdout
     .split('\n')
@@ -103,7 +121,7 @@ async function restoreBranch(repo, id, prefix, owner, git) {
   if (candidates.length > 1) return { ok: false, error: `Multiple branches match this worktree (…/${id})` };
   if (candidates.length) return { ok: true, branch: candidates[0] };
   // one "Delete branch on archive" deleted: made again from its record
-  return (await bringBackDeleted(repo, id, git)) ?? { ok: false, error: `The branch for this worktree (…/${id}) is gone` };
+  return (await bringBackDeleted(repo, id, git)) ?? gone;
 }
 
 /**
@@ -183,4 +201,7 @@ const addArgs = (start, branch, dir) =>
       ? [start.checkout.track ? '--track' : '--no-track', '-b', branch, dir, start.ref]
       : [dir, branch];
 
-module.exports = { worktreeBase, pinnedMain, existingBranch, worktreeStart, addArgs, forkRef, restoreBranch, WORKTREE_KEY };
+module.exports = {
+  ...{ worktreeBase, pinnedMain, existingBranch, worktreeStart, addArgs, forkRef },
+  ...{ restoreBranch, noteCheckedOut, WORKTREE_KEY },
+};

@@ -61,7 +61,7 @@ noteOwner('claude-checks', 'claude');
 
 for (const id of ['codex-chat', 'claude-chat', 'acp:gemini:chat']) {
   test(`${id}: a PR without attachments updates its actual icon and accessible label after merge`, async () => {
-    mock.timers.enable({ apis: ['setInterval'] });
+    mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
     state = 'OPEN';
     head = id === 'codex-chat' ? '123' : 'topic';
     calls.length = 0;
@@ -79,7 +79,9 @@ for (const id of ['codex-chat', 'claude-chat', 'acp:gemini:chat']) {
       assert.equal(merged.className, 'thread-pr-badge merged');
       assert.notEqual(merged.querySelector('svg')!.innerHTML, openIcon);
       state = 'CLOSED';
+      // a merged one rests for the poll; coming back to the window a minute later reads it
       await act(async () => mock.timers.tick(60_000));
+      await act(async () => window.dispatchEvent(new window.Event('focus')));
       assert.equal(host.querySelector('button')!.getAttribute('aria-label'), 'PR #42 · closed');
       // one PR read per change; the signed-in login (for review requests) is asked once for the whole app
       assert.deepEqual(
@@ -113,7 +115,9 @@ for (const id of ['codex-checks', 'claude-checks', 'acp:gemini:checks']) {
       assert.equal(badge().getAttribute('aria-label'), `PR #42 · ${label}`);
       assert.equal(badge().querySelector('.thread-pr-dot')?.className ?? null, dot ? `thread-pr-dot ${dot}` : null);
     };
-    const refresh = () => act(async () => window.dispatchEvent(new window.Event('focus')));
+    // coming back to the window a minute later: a resting one is read once a minute at most
+    mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const refresh = () => act(async () => (mock.timers.tick(60_000), void window.dispatchEvent(new window.Event('focus'))));
     try {
       await act(async () => root.render(createElement(ThreadPullRequestBadge, { threadId: id, cwd: `/repo/${id}`, updatedAt: 1 })));
       assertStatus('in_progress', 'pending', 'open · checks pending');
@@ -162,6 +166,7 @@ for (const id of ['codex-checks', 'claude-checks', 'acp:gemini:checks']) {
       assertStatus('ready', 'ready', 'open · ready to merge');
     } finally {
       await act(async () => root.unmount());
+      mock.timers.reset();
       metadata = {};
       state = 'OPEN';
       available = true;

@@ -10,6 +10,7 @@ const { assertInputReady, assertInputCurrent, carryInputGuard, hasInputReadiness
 const { outgoingRequest, THREAD_OPENS } = require('./codexOutgoing.cjs');
 const { stopTurnCommands } = require('./codexTurnCommands.cjs');
 const { samplePromptSuggestion } = require('./codexPromptSuggestion.cjs');
+const { declaredCapability } = require('../platform/mcpApps.cjs');
 
 class RpcError extends Error {
   constructor(code, message, data) {
@@ -21,8 +22,7 @@ class RpcError extends Error {
 
 /**
  * Requests on a native thread that give the plugin's cleanup of the previous turn a moment first (unload,
- * compaction, archive, delete). They go ahead after NATIVE_CLEANUP_WAIT_MS, or once it failed: a stuck
- * release must not keep a thread loaded, undeletable or uncompactable until Codex restarts.
+ * compaction, archive, delete). They go ahead after NATIVE_CLEANUP_WAIT_MS or once it failed: a stuck release can't keep a thread.
  */
 const NATIVE_CLEANUP_GATED = new Set(['thread/compact/start', 'thread/unsubscribe', 'thread/archive', 'thread/delete']);
 const NATIVE_CLEANUP_WAIT_MS = 5_000;
@@ -91,10 +91,7 @@ class CodexConnection {
     });
   }
 
-  /**
-   * Start the app-server (if needed) and initialize it once; resolves the initialize result.
-   * @this {CodexAdapter}
-   */
+  /** Start the app-server (if needed) and initialize it once; resolves the initialize result. @this {CodexAdapter} */
   initialize() {
     if (this.init) return this.init;
     this.server.start();
@@ -103,7 +100,10 @@ class CodexConnection {
     const pending = proc ? null : this.server.pending;
     const p = this.call(
       'initialize',
-      { clientInfo: this.clientInfo, capabilities: { experimentalApi: true, mcpServerOpenaiFormElicitation: true } },
+      {
+        clientInfo: this.clientInfo,
+        capabilities: { experimentalApi: true, mcpServerOpenaiFormElicitation: true, ...declaredCapability() },
+      },
       CONNECT_TIMEOUT_MS,
     ).then((r) => {
       this.server.send({ method: 'initialized' });
@@ -150,10 +150,7 @@ class CodexConnection {
     this.emit({ kind: 'negotiated', negotiated: n });
     return n;
   }
-  /**
-   * The current app-server's negotiation, once it is known.
-   * @this {CodexAdapter}
-   */
+  /** The current app-server's negotiation, once it is known. @this {CodexAdapter} */
   negotiation() {
     return this.negotiatedP ?? this.initialize().then(() => this.negotiatedP);
   }
@@ -307,6 +304,7 @@ class CodexConnection {
         // a thread whose key was removed since is refused by Codex in its own words: say what happened (#2213)
         reject: (e) => (clock.clearTimeout(timer), reject(THREAD_OPENS.has(method) ? providerError(e) : e)),
         onAnswer,
+        method,
       });
       const fail = (error) => {
         this.pending.delete(id);
@@ -323,7 +321,7 @@ class CodexConnection {
 
   /** @this {CodexAdapter} */
   respond(id, result) {
-    if (this.server.proc) this.server.send({ id, result });
+    if (this.server.proc) this.server.send({ id, result: this.inbound.codexReply(id, result) });
   }
 
   /**
@@ -356,7 +354,7 @@ class CodexConnection {
       this.answerHook(evt.msg);
       // thread responses and thread/closed decide each thread's tool session; it never consumes one
       this.tools?.observe(evt.msg);
-      return this.onMessage(evt.msg);
+      return this.inbound.codexInto(evt.msg, (m) => this.onMessage(m), this.pending.get(evt.msg?.id)?.method);
     }
     // the process is gone: nothing it held is held any more, its threads' sage-mcp and sub-agent links included
     this.tools?.exited();

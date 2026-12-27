@@ -119,29 +119,3 @@ test('a row that arrives fades in on Claude’s timing while the rows around it 
   await act(async () => root.unmount());
   host.remove();
 });
-
-test('a run of steps turns its chevron and fades its steps in when opened', async () => {
-  const bubblePath = '../mobile/src/components/MessageBubble';
-  const { ToolRun } = await import(bubblePath);
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const steps = [
-    { key: 'a', role: 'step', text: 'Read a.ts' },
-    { key: 'b', role: 'step', text: 'Read b.ts' },
-  ];
-  await act(async () => root.render(createElement(ToolRun, { steps, summary: 'Read 2 files', running: false })));
-  // the view that turns, around the chevron symbol
-  const chevron = () => JSON.parse(host.querySelector('[data-style*="rotate"]')!.getAttribute('data-style')!);
-  assert.ok(host.querySelector('[data-style*="rotate"] [data-symbol="chevron.right"]'));
-  assert.deepEqual(chevron().transform, [{ rotate: '0deg' }]);
-  assert.equal(chevron().transitionDuration, 120);
-  await act(async () => (host.querySelector('button') as HTMLElement).click());
-  assert.deepEqual(chevron().transform, [{ rotate: '90deg' }]);
-  assert.ok(host.querySelector('[data-entering="FadeIn"]')?.textContent?.includes('Read a.ts'));
-  await act(async () => root.render(createElement(ToolRun, { steps, summary: 'Read 2 files', running: true })));
-  // a running run is as quiet as a finished one (the working line below carries the spark), and gives no time yet
-  assert.equal(host.querySelector('button')!.getAttribute('aria-label'), 'Read 2 files');
-  await act(async () => root.unmount());
-  host.remove();
-});

@@ -10,6 +10,8 @@ const notesPath = '../mobile/src/remote/review';
 const { Review } = await import(reviewPath);
 const notes = await import(notesPath);
 
+/** What the phone says when its keyboard comes or goes. */
+const keyboard = (name: string) => act(async () => (globalThis as any).__keyboardListeners[name]());
 const row = (k: string, t: string, id = 0) => ({ id, k, t }) as any;
 test('a note names its line, side and quoted line, and is trimmed and cut', () => {
   assert.deepEqual(notes.lineNote('a.ts', row('add', 'let x'), 3, '  Why?  '), {
@@ -228,7 +230,7 @@ test('a refused send keeps the notes and says why; Discard drops them', async ()
   await write(host, 'Note');
   await press(host, /^Save note$/);
   await press(host, /^Send 1 note to this chat$/);
-  assert.match(host.textContent!, /Connect to a computer first/);
+  assert.match(host.textContent!, /Couldn't reach your computer/);
   assert.equal(backs(), 0);
   assert.ok(button(host, /^Note: Note$/), 'the note is kept');
   assert.equal(button(host, /^Discard notes$/)!.textContent, 'Discard notes');
@@ -236,7 +238,7 @@ test('a refused send keeps the notes and says why; Discard drops them', async ()
   assert.ok(button(host, /^Note: Note$/), 'one tap only asks');
   await press(host, /^Tap again to discard$/);
   assert.equal(button(host, /^Send/), undefined);
-  assert.doesNotMatch(host.textContent!, /Connect to a computer first/);
+  assert.doesNotMatch(host.textContent!, /Couldn't reach your computer/);
   refuse = false;
   // a failure that is not an Error is shown too
   const odd = await open(
@@ -356,6 +358,10 @@ test('one note is written at a time, Send waits for it, and Start over closes it
   await press(host, /^Save note$/);
   assert.equal(button(host, /^Send 1 note to this chat$/)!.getAttribute('aria-disabled'), 'false');
   await press(host, /^Added, line 2:/);
+  // the keyboard is up while it is written: on a small phone the bar above it would lie over Save note and Cancel
+  await keyboard('keyboardWillShow');
+  assert.equal(button(host, /^Send 1 note to this chat$|^Discard notes$/), undefined, 'the bar steps aside for the field');
+  await keyboard('keyboardWillHide');
   assert.equal(button(host, /^Send 1 note to this chat$/)!.getAttribute('aria-disabled'), 'true', 'a half-written note holds Send back');
   assert.match(host.textContent!, /Save or cancel the open note first/);
   await write(host, 'Draft that must not be lost');

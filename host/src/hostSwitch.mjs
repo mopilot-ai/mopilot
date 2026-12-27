@@ -31,8 +31,10 @@ const gitRun = async (_cmd, args, { cwd }) => {
  * @param {() => string | undefined} [o.claudeBin] the Claude Code CLI this Host runs
  * @param {(event: object) => void} o.emit the Host's stream
  * @param {(chatId: string, harness: string) => void} o.settled told when a switch settled: the choice is spent, and what follows the chat's agent moves
- * @param {(chatId: string, note: { from: string, to: string, text: string, at: number }) => void} o.told told when a switch settled, with the divider the chat shows there: the Host journals it as an item every client mirrors
+ * @param {(chatId: string) => void} o.dropped told when the chat's access stopped a move at the send: the chat stays on its agent and the choice is spent, held nowhere
+ * @param {(chatId: string, note: { from: string, to: string, text: string, at: number, receipt?: object }) => void} o.told told when a switch settled, with the divider the chat shows there: the Host journals it as an item every client mirrors
  * @param {(line: string) => void} o.log
+ * @param {{ pathOf: (chatId: string) => string, write: (chatId: string, text: string) => Promise<true> } | null} [o.historyFile] where a chat's history is written for its agent to read (MoPilot's tools are the Mac app's: an agent on a Host reads cut turns from this file)
  * @param {() => string | undefined} [o.ceiling] the owner's permission ceiling now: a switch never puts the new session above it
  */
 export function createHostSwitcher({
@@ -45,9 +47,11 @@ export function createHostSwitcher({
   claudeBin = () => undefined,
   emit,
   settled,
+  dropped,
   told,
   log,
   ceiling = () => undefined,
+  historyFile = null,
 }) {
   const { gitInfo, gitStatus } = createGitQueries({ run: gitRun });
   const runner = new SwitchRunner({
@@ -93,14 +97,27 @@ export function createHostSwitcher({
     },
     permissionParams,
     acpHost,
+    // MoPilot's tools are the Mac app's: an agent on a machine reads cut turns from the history file
+    hasTools: () => false,
+    historyFile,
   });
   const perform = runner.perform.bind(runner);
-  // a settled switch is told with the divider the chat shows (a chat continued from another Host is not a switch of agent)
+  // A settled switch is told with the divider the chat shows (a chat continued from another Host is not a switch of agent, and keeps its access).
+  // Every change of agent here is one nobody confirmed (the person tapped it on a client, never on this machine): the rule of the app's own automatic switches
+  // (docs/acp-chat-switching.md) holds, so it never leaves the chat with more access than it had. Full access goes down to the next row, and a move the chat's access
+  // stops (a Plan chat whose target has no plan mode) is dropped at the send: the message goes out on the agent the chat is on, and nothing is asked of any client.
   runner.perform = async (/** @type {string} */ chatId, /** @type {any} */ ps, /** @type {unknown} */ origin) => {
     const from = controller().ref(chatId).kind;
-    const done = await perform(chatId, ps, origin);
+    const done = await perform(chatId, ps.continue ? ps : { ...ps, auto: ps.auto ?? true }, origin);
+    if (done?.dropped) dropped(chatId);
     if (done?.ready && done.note?.text && !ps.continue)
-      told(chatId, { from, to: ps.harness, text: String(done.note.text).slice(0, 300), at: Date.now() });
+      told(chatId, {
+        from,
+        to: ps.harness,
+        text: String(done.note.text).slice(0, 300),
+        at: Date.now(),
+        ...(done.note.receipt ? { receipt: done.note.receipt } : {}),
+      });
     return done;
   };
   return runner;
@@ -121,6 +138,25 @@ export const settledSwitch =
       report(`A chat's credential choice could not be moved to its new agent: ${/** @type {Error} */ (error).message}`);
     }
   };
+
+/**
+ * What follows a move the chat's access stopped at the send: the choice is spent, clients are told it is gone, and the Claude family drops what it held for it.
+ * @param {{ holds: Map<string, unknown>, persist: (chatId: string) => void, emit: (event: object) => void, claudeFamily?: { dropped?: (chatId: string) => void } | null }} o
+ */
+export const droppedSwitch =
+  ({ holds, persist, emit, claudeFamily }) =>
+  (/** @type {string} */ chatId) => {
+    holds.delete(chatId);
+    persist(chatId);
+    emit({ kind: 'state', chatId, patch: { pendingSwitch: null } });
+    claudeFamily?.dropped?.(chatId);
+  };
+
+/**
+ * What follows each end of a switch that did not move the chat on: `settled` for one that went through, `dropped` for a move the chat's access stopped at the send.
+ * @param {Parameters<typeof settledSwitch>[0] & Parameters<typeof droppedSwitch>[0]} o
+ */
+export const switchEnds = (o) => ({ settled: settledSwitch(o), dropped: droppedSwitch(o) });
 
 /**
  * A held choice read back from disk, or null when it is not one: only the fields the runner reads, each checked, so a damaged or foreign file can never make a switch the person did not choose.

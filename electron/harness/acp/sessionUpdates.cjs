@@ -5,12 +5,37 @@ const { FOREIGN_REFUSAL, STALE_REFUSAL, isStaleOwnCall } = require('./staleServe
 const { acpPromptSuggestion } = require('./promptSuggestions.cjs');
 const hooks = require('./quirkHooks.cjs');
 const { providerRecovered } = require('./providerErrors.cjs');
-const { lateTurnOf } = require('./lateWork.cjs');
+const { clock } = require('../../platform/ports/clock.cjs');
+const { lateTurnOf, closeLate, QUIET_MS } = require('./lateWork.cjs');
+const { inbound } = require('../../../shared/secretInbound.cjs');
 
 /** Updates that say a prompt is getting somewhere: its reply, its thinking or its tools, not its settings. */
 const PROGRESS = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call', 'tool_call_update', 'plan']);
-function recordSessionUpdate(host, chat, update, meta) {
-  if (!update || typeof update !== 'object') return;
+function recordSessionUpdate(host, chat, raw, meta) {
+  if (!raw || typeof raw !== 'object') return;
+  // the history an agent replays when it reopens a session is dropped (record): nothing of it is held for the next reply
+  for (const update of chat.loading ? [inbound.value(raw)] : inbound.acp(chat.key, raw)) record(host, chat, update, meta);
+  // a reply that joined the turn before it (quirks lateReplies) has no end of its own: what it holds comes once it is quiet
+  clock.clearTimeout(chat.quiet);
+  if (chat.prompting || chat.late) return;
+  chat.quiet = clock.setTimeout(() => endLate(host, chat), QUIET_MS);
+  chat.quiet.unref?.();
+}
+/** A turn ends: text held back as the possible start of a secret was none, and is recorded now. */
+function flushHeldText(host, chat) {
+  for (const update of inbound.acpEnd(chat.key)) record(host, chat, update);
+}
+/**
+ * What the agent did since its last prompt is over (it went quiet, the next prompt begins, a Stop, the chat closes): the text
+ * still held, then the late turn's end, if one is open. A running prompt's text stays held: its value may still come whole.
+ * @param {any} host @param {any} chat @param {string} [stopReason] @param {string | null} [error]
+ */
+function endLate(host, chat, stopReason = 'end_turn', error = null) {
+  if (!chat.prompting) flushHeldText(host, chat);
+  clock.clearTimeout(chat.quiet);
+  closeLate(host, chat, stopReason, error);
+}
+function record(host, chat, update, meta) {
   // what a turn changed in the chat's folder, from an agent that knows (opencode's own server): kept as the turn's diff
   if (update.sessionUpdate === 'turn_diff') return recordDiff(host, chat, update);
   if (update.sessionUpdate === 'turn_input') return recordInput(host, chat, update);
@@ -51,7 +76,7 @@ function recordSessionUpdate(host, chat, update, meta) {
   hooks.noteReply(quirks, chat, update, host.now());
   // work a harness does after its prompt answered is a turn of its own (acp/lateWork.cjs); a reply that comes after its
   // turn ended (a harness's schedule or subagent) joins the turn it belongs to
-  const turnId = lateTurnOf(host, chat, update, quirks) ?? hooks.turnOf(quirks, chat, update);
+  const turnId = lateTurnOf(host, chat, update, quirks, () => endLate(host, chat)) ?? hooks.turnOf(quirks, chat, update);
   if (PROGRESS.has(kind)) providerRecovered(chat.prompting);
   if (!turnId && (kind === 'tool_call' || kind === 'tool_call_update')) host.unattended(chat, 'tool call');
   host.items.appendUpdate(chat.key, { t: 'update', turnId, update, at: host.now() });
@@ -72,4 +97,4 @@ function recordInput(host, chat, update) {
     host.items.append(chat.key, { t: 'input', turnId, messageId: update.messageId, at: host.now() });
 }
 
-module.exports = { recordSessionUpdate };
+module.exports = { recordSessionUpdate, flushHeldText, endLate };

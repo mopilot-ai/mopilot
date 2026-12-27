@@ -5,7 +5,7 @@ import { native } from '../../../lib/native';
 import { isEnter } from '../../../lib/focus';
 import type { HostMachineRow, MachineAgent } from '../../../lib/hostMachines';
 import { signinAgents } from '../../../lib/machineAgents';
-import type { MachineAction } from '../../../lib/machineStatus';
+import { startable, type MachineAction } from '../../../lib/machineStatus';
 import { RUNNING, cancelSignin, sendSigninCode, signinKey, startSignin, wantsCode, type HostSigninView } from '../../../lib/hostSignin';
 import { userError } from '../../../../shared/userError.mjs';
 import { SigninAddress } from '../../host/SigninAddress';
@@ -129,13 +129,15 @@ export function ActionButton({
   );
 }
 
-/** The row's Check again for a machine that does not answer: asks every machine now; the line then says what it finds. */
+/** The row's Check again for a machine that does not answer (asks every machine now), or Start Host when ssh answers and the Host does not; the line then says what it finds. */
 export function CheckButton({ machine, label }: { machine: HostMachineRow; label: string }) {
+  const stopped = startable(machine);
+  const said = stopped ? 'Start Host' : label;
   const [busy, setBusy] = useState(false);
   const run = async () => {
     setBusy(true);
     try {
-      await native.host.check();
+      await (stopped ? native.host.startHost(machine.id) : native.host.check());
     } catch (e) {
       fail(e);
     } finally {
@@ -143,8 +145,8 @@ export function CheckButton({ machine, label }: { machine: HostMachineRow; label
     }
   };
   return (
-    <button className="btn-pill soft small" disabled={busy} onClick={() => void run()} aria-label={`${label} ${machine.name}`}>
-      {busy ? 'Checking…' : label}
+    <button className="btn-pill soft small" disabled={busy} onClick={() => void run()} aria-label={`${said} ${machine.name}`}>
+      {busy ? (stopped ? 'Starting…' : 'Checking…') : said}
     </button>
   );
 }

@@ -16,12 +16,15 @@
 // - TargetLeases at the chat's end: the chat's tabs (and its tab group) are its own while it works in them. Once it
 //   ran no turn for CHAT_IDLE_MS after its last turn end (as long as a Your Chrome instance waits), or when it is
 //   archived or cleared, it lets go of them as a deleted chat does: the debuggers go, the tabs its agent opened close
-//   unless kept (#closeLeftovers), and the rest leave the group and are the user's (the group disappears). A cleared chat whose turn still runs lets go at that turn's end. The
+//   unless kept (#closeLeftovers), and the rest leave the group and are the user's (the group disappears). A cleared chat whose turn still runs lets go at that turn's end.
+//   A tab held for the user (chrome_request_signin, userTurn.cjs) is the chat's until its hold ends: the idle wait starts again while one is held
+//   and a let-go never closes it. The hold itself ends with the user's Done or reply, Stop, a harness switch, the tab closing, or the chat's archive or deletion. The
 //   next browser call opens a new group. Within a turn and across turn ends the chat keeps its tabs (and a switch
 //   hands them to the next harness).
 // - When MoPilot's extension drops its connection (its service worker restarted) the chat's tabs stay the host's,
 //   their debuggers let go: the next action on one reconnects, and the tab is the chat's again when the extension
-//   reports it (it keeps the chat's session), or gone when it doesn't. A connection MoPilot closed, or the
+//   reports it (it keeps the chat's session), or gone when it doesn't (a held tab's hold ends with it); while the extension is away the hold stays, and
+//   the user's Done, reply or Stop still end it with no tab to reach. A connection MoPilot closed, or the
 //   Playwright Extension's (whose next connection reports none of them), takes its tabs with it.
 // - Each turn end (the host's own) starts a new relay turn for the chat after the host let go, so a call
 //   still running from that turn cannot reach Chrome; a chat that is forgotten drops its connection.
@@ -33,6 +36,7 @@ const { addTab, tabOf } = require('./hostTabState.cjs');
 const { reportChromeDownload } = require('./agentDownloads.cjs');
 const { abandonSaves } = require('./chromeDownloadSave.cjs');
 const crypto = require('node:crypto');
+const { TabRequests } = require('./chromeTabRequest.cjs');
 
 /** Whether the agent's reply names the tab: its address (without scheme, query or a trailing slash) or its title. */
 function namedIn(/** @type {string} */ reply, /** @type {any} */ wc) {
@@ -57,6 +61,10 @@ class ChromeTabs extends BrowserTabs {
    */
   constructor(o, relay, { idleMs = CHAT_IDLE_MS, busy = () => false } = {}) {
     super(o);
+    /** these tabs are the user's Chrome's (the chat's hand-off line says so) */
+    this.where = 'chrome';
+    /** they are not in MoPilot's pane: its tab list shows only the tabs held for the user (agentTabs.cjs) */
+    this.inPane = false;
     this.relay = relay;
     this.idleMs = idleMs;
     this.busy = busy;
@@ -72,31 +80,44 @@ class ChromeTabs extends BrowserTabs {
     this.kept = new WeakSet();
     /** stops following the relay */
     this.unhook = () => undefined;
+    /** the agent's requests for a tab (chrome_request_tab): one per chat, shown to the user as a hold (chromeTabRequest.cjs) */
+    this.shares = /** @type {InstanceType<typeof TabRequests> | null} */ (null);
+  }
+
+  /** Ends the chat's holds, and its open request for a tab with them (Stop, a harness switch, a deleted chat). @param {string} chatId @param {import('./userTurn.cjs').HandoffEnd} how */
+  endHandoffs(chatId, how) {
+    return super.endHandoffs(chatId, how) + (this.shares?.end(chatId, how) ? 1 : 0);
   }
 
   /** The chat's turn ended: its tabs stay its own for idleMs (or go at once when it was let go meanwhile). */
   async turnEnded(chatId) {
     const out = await super.turnEnded(chatId);
-    if (this.chats.has(chatId) || this.relay.link(chatId)) this.#idleFor(chatId, this.releasing.has(chatId) ? 0 : this.idleMs);
+    if (this.chats.has(chatId) || this.relay.link(chatId)) this.idleFor(chatId, this.releasing.has(chatId) ? 0 : this.idleMs);
     // nothing of it to let go of: a release asked during this turn is done (it must not cut a later group short)
     else this.releasing.delete(chatId);
     return out;
   }
 
   /** Lets go of the chat's tabs after `ms`, unless a turn of it runs then (its end starts the wait again). */
-  #idleFor(chatId, ms) {
+  idleFor(chatId, ms) {
     clearTimeout(this.idle.get(chatId));
     const timer = setTimeout(() => {
       this.idle.delete(chatId);
       if (this.busy(chatId)) return;
+      // a tab held for the user stays: look again after another wait
+      if (this.list(chatId).some((t) => t.signin)) return this.idleFor(chatId, this.idleMs);
+      // so do all while the user picks one, and one they picked for a message they have not sent yet (chromeTabRequest.cjs)
+      const kept = this.shares?.waits(chatId);
+      if (kept) return this.idleFor(chatId, kept);
       this.forget(chatId);
     }, ms);
     timer.unref?.();
     this.idle.set(chatId, timer);
   }
 
-  /** The chat ended (cleared): it lets go of its tabs now, or at the end of the turn it runs. */
+  /** The chat ended (cleared or archived): it lets go of its tabs now, or at the end of the turn it runs. A turn that waits for the user to share a tab stops waiting. */
   release(chatId) {
+    this.shares?.end(chatId, 'gone');
     if (this.busy(chatId)) this.releasing.add(chatId);
     else this.forget(chatId);
   }
@@ -133,6 +154,7 @@ class ChromeTabs extends BrowserTabs {
    * them, the user's again.
    */
   forget(chatId) {
+    this.shares?.end(chatId, 'gone');
     clearTimeout(this.idle.get(chatId));
     this.idle.delete(chatId);
     this.releasing.delete(chatId);
@@ -151,13 +173,34 @@ class ChromeTabs extends BrowserTabs {
     const reply = this.replies.get(chatId) ?? '';
     this.replies.delete(chatId);
     for (const t of this.list(chatId)) {
-      if (!t.openedByAgent || t.userTook || this.kept.has(t) || this.kept.has(t.backend) || namedIn(reply, t.backend)) continue;
+      if (!t.openedByAgent || t.signin || t.userTook || this.kept.has(t) || this.kept.has(t.backend) || namedIn(reply, t.backend)) continue;
       try {
         this.o.close(t);
       } catch (error) {
         // the tab may already be closing; the extension ungroups what is left
         noteIgnored("close a let-go chat's tab in Chrome", error);
       }
+    }
+  }
+
+  /**
+   * "Open tab" on a held tab (browser:signinOpen): Chrome brings it to the front. The extension's relay has no command for that
+   * (chrome.tabs.update is not one), so it attaches the debugger for this one Page.bringToFront and lets go again, as a turn's
+   * end does; Chrome shows its debugging bar for that moment. False when the chat holds no such tab.
+   * @param {string} chatId @param {string | null} tabId the host's tab id (null: whichever is held)
+   */
+  async showHeld(chatId, tabId) {
+    if (this.shares?.owns(tabId)) return this.shares.show(chatId);
+    const tab = this.list(chatId).find((t) => t.signin && (!tabId || t.id === tabId));
+    if (!tab) return false;
+    const dbg = /** @type {InstanceType<typeof ChromeTabContents>} */ (tab.backend).debugger;
+    const had = dbg.isAttached();
+    dbg.attach();
+    try {
+      await dbg.sendCommand('Page.bringToFront');
+      return true;
+    } finally {
+      if (!had) dbg.detach();
     }
   }
 
@@ -189,12 +232,13 @@ class ChromeTabs extends BrowserTabs {
  *           modelOf?: (chatId: string) => string | null | Promise<string | null>,
  *           onChange?: (chatId: string) => void, idleMs?: number, busy?: (chatId: string) => boolean,
  *           cursor?: InstanceType<typeof import('./agentCursor.cjs').AgentCursor>,
- *           downloadsDir?: (chatId: string) => string | null }} o
+ *           downloadsDir?: (chatId: string) => string | null, titleOf?: (chatId: string) => string | null }} o
+ *   titleOf: a chat's title, which the page where the user shares a tab names;
  *   idleMs, busy: when a chat that ran no turn for a while lets go of its tabs (ChromeTabs); cursor: the agent cursor
  *   with its control frame, drawn on the chat's tabs; downloadsDir: the chat's folder MoPilot writes the agent's
  *   downloads into, from what the extension reads in its tab (chromeDownloadSave.cjs)
  */
-function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cursor, downloadsDir }) {
+function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cursor, downloadsDir, titleOf }) {
   /** Chrome tab id -> its contents, per chat */
   const byChat = new Map();
   /** @type {Map<string, Map<number, string | null>>} Chrome tab ids per chat, closed while its connection was down: they close once it is back */
@@ -435,7 +479,12 @@ function chromeBrowserTabs({ relay, images, modelOf, onChange, idleMs, busy, cur
   };
   relay.on('connected', onConnected);
 
-  const offTurn = tabs.onTurnEnd((chatId) => relay.advance(chatId));
+  tabs.shares = new TabRequests({ host: tabs, relay, titleOf });
+  const offTurn = tabs.onTurnEnd((chatId) => {
+    // a request for a tab ends with the turn it was made in
+    tabs.shares?.end(chatId, 'ended');
+    relay.advance(chatId);
+  });
   tabs.unhook = () => {
     disposed = true;
     links.clear();

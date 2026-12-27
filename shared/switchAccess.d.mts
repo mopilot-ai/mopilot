@@ -16,6 +16,10 @@ export function resolveAccess(
   decision: AccessDecision,
   tapped: string | null | undefined,
 ): { go: boolean; id: string | null; permission: string | null };
-export function autoAccess(decision: AccessDecision): { go: boolean; id: string | null; permission: string | null; held: boolean };
+export function autoAccess(
+  decision: AccessDecision,
+  o?: { keepFull?: boolean },
+): { go: boolean; id: string | null; permission: string | null; held: boolean };
 export function accessHeldSay(label: string, say: string): string;
 export function isAccessHeld(error: unknown): boolean;
+export function loweredFullSay(from: string | null | undefined, to: string | null | undefined): string | null;

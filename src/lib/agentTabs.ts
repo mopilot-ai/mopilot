@@ -2,6 +2,7 @@
 // Pure helpers: the store keeps the map, BrowserPanel and the tab strip read it. Nothing here depends
 // on which harness drives the tab.
 import type { AgentTabView, PaneLayer } from './native';
+import { pinnedFirst } from './paneTabOrder';
 import type { AgentTabsMap } from '../../shared/model/window';
 export type { AgentTabsMap } from '../../shared/model/window';
 
@@ -47,7 +48,15 @@ export function agentChatsUsing(
   return [...out];
 }
 
-type PaneTabLike = { id: string; kind: string; agentChat?: string; agentTab?: string; threadId?: string; ownerChat?: string };
+type PaneTabLike = {
+  id: string;
+  kind: string;
+  agentChat?: string;
+  agentTab?: string;
+  threadId?: string;
+  ownerChat?: string;
+  pinned?: boolean;
+};
 
 /** The chats whose agent browser tabs a window's pane shows: the chat on screen and the side chats open in its pane. */
 export function viewChats(routeChat: string | null, paneTabs: PaneTabLike[]): Set<string> {
@@ -73,7 +82,10 @@ export function inView(
 
 /** The tabs a view's tab strip lists, in order: what its menu's Close other tabs and Close tabs to the right count. */
 export function shownTabs<T extends PaneTabLike>(tabs: T[], chats: Set<string>, chatOf: (id: string) => string): T[] {
-  return tabs.filter((t) => inView(t, chats, chatOf));
+  return pinnedFirst(
+    tabs.filter((t) => inView(t, chats, chatOf)),
+    (t) => t.pinned,
+  );
 }
 
 /** The tab the pane shows in front: the active tab when it is in view, else the last tab in view ('' for none). */

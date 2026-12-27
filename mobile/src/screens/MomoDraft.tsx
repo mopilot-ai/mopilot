@@ -1,6 +1,6 @@
 // A draft MoMo wrote for the user, as a card in MoMo's chat on the classic phone (A3): who it is for, its subject and its words, with Edit, Copy and one button that opens the draft where the phone can: the mail app (the share sheet when it cannot); with Gmail installed the person picks Gmail's compose, the mail app or the share sheet once, and the pick is the button's one tap next time, the chooser staying behind a chevron (momo/draftOpener.ts says why). Edit changes the words on this card only; Copy uses the phone's clipboard. Nothing is saved, sent or asked of the Mac, and there is no send control: a draft the user sent on the Mac shows read only, from where it went and how far it got (asked, chosen, sent), with no buttons left.
 import { useEffect, useState } from 'react';
-import { Linking, Share, Text, TextInput, View } from 'react-native';
+import { Linking, Share, Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { ButtonRow } from './ButtonRow';
 import { Tap } from '../ui/ds/Tap';
@@ -14,6 +14,8 @@ import { GMAIL_PROBE, runPlan, stepsFor, viewOf, wordOf, type Pick } from '../mo
 import { useTheme } from '../theme';
 import { useTranslation } from '../ui/i18n';
 import { typo } from '../typography';
+import { radii } from '../ui/ds/tokens';
+import { TextInput } from '../ui/ds/TextInput';
 
 function Pill({
   title,
@@ -38,7 +40,7 @@ function Pill({
         {
           ...(narrow ? { width: 44 } : { flex: 1 }),
           minHeight: 44,
-          borderRadius: 22,
+          borderRadius: radii.pill,
           alignItems: 'center',
           justifyContent: 'center',
           backgroundColor: strong ? theme.btn : theme.sunken,
@@ -126,7 +128,7 @@ export function DraftCard({ draft, send = null }: { draft: Draft; send?: Send | 
     ...typo.body,
     color: theme.ink,
     backgroundColor: theme.sunken,
-    borderRadius: 12,
+    borderRadius: radii.control,
     paddingHorizontal: 12,
     paddingVertical: 8,
   };
@@ -138,7 +140,7 @@ export function DraftCard({ draft, send = null }: { draft: Draft; send?: Send | 
         backgroundColor: theme.surface,
         borderWidth: 1,
         borderColor: theme.line,
-        borderRadius: 20,
+        borderRadius: radii.surface,
         padding: 14,
         marginBottom: 14,
         gap: 8,

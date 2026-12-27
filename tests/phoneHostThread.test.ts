@@ -28,6 +28,8 @@ async function mount(o: {
   up?: () => boolean;
   start?: (p: any) => unknown;
   before?: (kit: any) => string;
+  /** The message the chat was started with, as the machine's New chat hands it over. */
+  first?: () => object;
   /** The Mac is away (the default) or up. */
   macAway?: boolean;
 }) {
@@ -66,7 +68,7 @@ async function mount(o: {
     session: async () => session,
     hostKeyOf: () => 'k',
     enrolled: (m: string) => m === 'h1',
-    reachable: () => o.up?.() ?? true,
+    link: () => ((o.up?.() ?? true) ? 'up' : 'down'),
     records: () => [{ machineId: 'h1', name: 'Studio' }],
   };
   const listeners = new Set<() => void>();
@@ -102,6 +104,7 @@ async function mount(o: {
       runtime,
       chatId,
       hostId: 'h1',
+      first: o.first?.(),
       offline: away,
       back: () => {},
       drafts,
@@ -148,7 +151,7 @@ const typeAndSend = async (text: string) => {
   await flush();
 };
 
-test('a message the machine refuses stays on the page as Not sent, with Retry and Delete, and Retry sends it once', async () => {
+test('a message the machine refuses stays on the page as Not sent, with Send again and Delete, and is sent once', async () => {
   let refuse = true;
   const s = await mount({
     on: true,
@@ -158,9 +161,9 @@ test('a message the machine refuses stays on the page as Not sent, with Retry an
   });
   await typeAndSend('run the tests');
   assert.match(s.host.textContent!, /run the tests/, 'the bubble is there');
-  assert.match(s.host.textContent!, /Not sent: The Host could not take that\./, 'with the reason');
+  assert.match(s.host.textContent!, /Not sent. The Host could not take that\./, 'with the reason');
   refuse = false;
-  await click('Retry');
+  await click('Send again');
   await flush();
   assert.equal(s.sent.filter((p) => p.text === 'run the tests').length, 1, 'sent once');
   assert.doesNotMatch(s.host.textContent!, /Not sent/);
@@ -179,7 +182,7 @@ test('a message for a machine that does not answer waits in view, and goes when 
   s.host.remove();
 });
 
-test('a chat just started on the machine opens at once with its first message sending, called what it was asked, and a refusal is Not sent with Retry', async () => {
+test('a chat just started on the machine opens at once with its first message sending, called what it was asked, and a refusal is Not sent with Send again', async () => {
   let refuse = true;
   const s = await mount({
     on: true,
@@ -190,14 +193,44 @@ test('a chat just started on the machine opens at once with its first message se
   });
   assert.match(s.host.textContent!, /build it/, 'the prompt is there at once');
   await flush();
-  assert.match(s.host.textContent!, /Not sent: Sign in to Codex on Studio\./);
+  assert.match(s.host.textContent!, /Not sent. Sign in to Codex on Studio\./);
   refuse = false;
-  await click('Retry');
+  await click('Send again');
   await flush();
   assert.doesNotMatch(s.host.textContent!, /Not sent/);
   assert.equal(s.sent.filter((p) => p.text === 'build it').length, 1);
   await act(async () => s.root.unmount());
   s.host.remove();
+});
+
+test('the first message of a chat started on a machine is one bubble while it waits, once the machine has it, and none after it was taken back', async () => {
+  let up = false;
+  let first: any;
+  const launch = (kit: any) => {
+    const begun = kit.begin('codex');
+    first = { text: 'build it', id: begun.startId };
+    return kit.launch('h1', begun, { text: 'build it' });
+  };
+  const times = (host: HTMLElement) => host.textContent!.split('build it').length - 1;
+  const s = await mount({ on: true, up: () => up, before: launch, first: () => first });
+  assert.equal(times(s.host), 1);
+  assert.match(s.host.textContent!, /Will send when Studio is back/);
+  up = true;
+  await act(async () => s.kit.flush('h1'));
+  await flush();
+  assert.equal(s.sent.filter((p) => p.text === 'build it').length, 1);
+  assert.doesNotMatch(s.host.textContent!, /Will send when/);
+  assert.equal(times(s.host), 1, 'the machine has it, its record is still to come');
+  await act(async () => s.root.unmount());
+  up = false;
+  const other = await mount({ on: true, up: () => up, before: launch, first: () => first });
+  await click('Cancel');
+  await flush();
+  assert.equal(times(other.host), 0);
+  await act(async () => other.root.unmount());
+  const again = await mount({ on: true, first: () => first });
+  assert.equal(times(again.host), 0, 'nor when the chat is opened again');
+  await act(async () => again.root.unmount());
 });
 
 test('a chat this phone started on the machine follows the machine even with the Mac up; one it did not start follows the Mac', async () => {
@@ -233,10 +266,10 @@ test('a message still waiting for the machine, or refused by it, keeps its chat 
     },
   });
   await typeAndSend('run the tests');
-  assert.match(s.host.textContent!, /Not sent: The Host could not take that\./);
+  assert.match(s.host.textContent!, /Not sent. The Host could not take that\./);
   // the Mac is back: the same chat, drawn again with the Mac up, still holds the message and can still retry it
   await s.setMacAway(false);
-  assert.match(s.host.textContent!, /Not sent: The Host could not take that\./, 'the refused message does not vanish');
+  assert.match(s.host.textContent!, /Not sent. The Host could not take that\./, 'the refused message does not vanish');
   assert.match(s.host.textContent!, /The build is fixed\./, 'and the chat is still read from the machine');
   await act(async () => s.root.unmount());
   s.host.remove();

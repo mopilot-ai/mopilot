@@ -10,7 +10,9 @@ const DRAFT = 'fix the login bug';
 
 test.use({ harnesses: 'codex' });
 
-test('/plan picked in front of a draft, or typed with text, turns plan mode on and keeps the text', async ({ page }) => {
+test('/plan picked in front of a draft turns plan mode on and keeps the text; typed with text, it sends that text as a plan turn', async ({
+  page,
+}) => {
   await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
   await composer(page).fill(DRAFT);
   // the caret back to the start, then the command typed before the draft and picked with Enter
@@ -21,14 +23,13 @@ test('/plan picked in front of a draft, or typed with text, turns plan mode on a
   await expect(page.locator('.plan-chip')).toBeVisible();
   await expect(composer(page)).toHaveText(DRAFT);
 
-  // off again, then typed with its text and sent: the mode switches and the text stays, unsent
+  // off again, then typed with its text and sent: the text goes now, as a plan turn
   await page.locator('.plan-chip').click();
   await expect(page.locator('.plan-chip')).toHaveCount(0);
   await composer(page).fill(`/plan ${DRAFT}`);
   await page.keyboard.press('Enter');
-  await expect(page.locator('.plan-chip')).toBeVisible();
-  await expect(composer(page)).toHaveText(DRAFT);
-  await expect(page.getByRole('heading', { name: 'What should we build?' })).toBeVisible();
+  await expect(page.locator('.user-message').filter({ hasText: DRAFT })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What should we build?' })).toHaveCount(0);
 });
 
 test.describe('inline skills at a larger chat font size', () => {

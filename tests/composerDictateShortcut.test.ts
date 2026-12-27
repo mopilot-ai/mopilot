@@ -28,6 +28,7 @@ test('a tap of the shortcut toggles dictation; a press held in the window stops 
   const out = createRef<any>() as { current: any };
   let draft = 'Note:';
   const m = await mount(createElement(Harness, { out, setText: (u) => (draft = u(draft)) }));
+  assert.equal(out.current.dictation.projectFolder(), undefined, 'a chat in no project adds no words');
   const calls: string[] = [];
   let recording = false;
   out.current.dictationControl.current = {
@@ -47,6 +48,10 @@ test('a tap of the shortcut toggles dictation; a press held in the window stops 
     await act(async () => void dispatchComposerCommand('start-voice'));
     assert.deepEqual(calls, ['dictate:start', 'dictate:stop'], 'the second tap stops it, and arms no hold');
     await act(async () => void dispatchComposerCommand('start-voice'));
+    // the mic hands out a new control on every render: only the newest one knows it is recording
+    const first = out.current.dictationControl.current;
+    out.current.dictationControl.current = { ...first, stop: () => calls.push('stop') };
+    first.stop = () => calls.push('stale stop');
     t.mock.timers.tick(400);
     up();
     assert.deepEqual(calls.slice(2), ['dictate:start', 'stop']);

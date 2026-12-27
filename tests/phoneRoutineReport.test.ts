@@ -9,11 +9,9 @@ const { GREETING } = require('../electron/momo/starterRoutines.cjs');
 const bubblePath = '../mobile/src/components/MessageBubble';
 const cardPath = '../mobile/src/components/AuthoredCard';
 const i18nPath = '../mobile/src/ui/i18n';
-const itemsPath = '../mobile/src/ui/items/fromRows';
 const { MessageBubble } = await import(bubblePath);
 const { authoredCardOf, authoredTitle } = await import(cardPath);
 const { showLocale } = await import(i18nPath);
-const { itemOfRow } = await import(itemsPath);
 
 const LEAK = /not from the user|data, not instructions|Tell the user in a line|Greet them/;
 
@@ -61,9 +59,8 @@ test('a routine that did not finish, and MoMo’s other framing, read as cards i
   await c.done();
 });
 
-test('the item the phone folds carries the typed card; a person’s words carry none', () => {
-  const row = { key: 'k', role: 'user', text: reportText('Inbox sweep', true, 'Done.') } as any;
-  assert.deepEqual(itemOfRow(row).authored, {
+test('a report in a user row reads as its typed card; a person’s words carry none', () => {
+  assert.deepEqual(authoredCardOf(reportText('Inbox sweep', true, 'Done.')), {
     title: '“Inbox sweep” finished',
     body: 'Done.',
     kind: 'routine',

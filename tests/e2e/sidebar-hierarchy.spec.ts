@@ -70,17 +70,18 @@ for (const fontSize of [14, 24]) {
       await expect(heading).not.toHaveClass(/selected/);
       await expect.poll(async () => alpha(await style(row(1), 'background-color'))).toBe(1);
       await expect.poll(async () => alpha(await style(heading, 'background-color'))).toBe(0);
+      // and so does its full ink: the heading's chevron is the dim ink by its own rule
+      const chevron = alpha(await style(heading.locator('.project-disclosure'), 'color'));
+      await expect.poll(async () => alpha(await style(heading, 'color'))).toBe(chevron);
       const ink = {
         session: alpha(await style(row(2), 'color')),
         heading: alpha(await style(heading, 'color')),
         label: alpha(await style(projects, 'color')),
         foot: alpha(await style(foot, 'color')),
-        // the heading's chevron is the dim ink by its own rule: the heading now matches it, and the label and foot sit under it
-        chevron: alpha(await style(heading.locator('.project-disclosure'), 'color')),
       };
-      expect(ink.heading).toBe(ink.chevron);
-      expect(ink.label).toBeLessThan(ink.chevron);
-      expect(ink.foot).toBeLessThan(ink.chevron);
+      // the label and the foot sit under the heading, which sits under the sessions
+      expect(ink.label).toBeLessThan(chevron);
+      expect(ink.foot).toBeLessThan(chevron);
       expect(ink.heading).toBeLessThan(ink.session);
       expect(ink.label).toBeLessThan(ink.heading);
       expect(ink.foot).toBeLessThan(ink.heading);

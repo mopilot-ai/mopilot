@@ -68,7 +68,7 @@ const spans = (host: HTMLElement) => [...host.querySelectorAll('span')].map((s) 
 // the chat's own card, and the card in the Needs-you sheet (RequestCard, drawn bare): both are where someone answers
 const RENDERERS: [string, any, any][] = [
   ['the chat card', ApprovalCard, {}],
-  ['the Needs-you sheet card', RequestCard, { bare: true }],
+  ['the Needs-you sheet card', RequestCard, { sticky: true }],
 ];
 
 for (const [where, Card] of RENDERERS) {

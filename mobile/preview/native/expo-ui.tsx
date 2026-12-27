@@ -5,5 +5,7 @@ const Plain = ({ children }: { children?: ReactNode }) => <>{children}</>;
 export const Host = Plain;
 export const Menu = Plain;
 export const Section = Plain;
+export const Text = Plain;
 export const Button = Plain;
+export const Toggle = Plain;
 export const Image = () => null;

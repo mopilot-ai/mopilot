@@ -1,6 +1,7 @@
 // Work a harness does after its prompt answered (quirks lateWork: opencode 2.x's finished background shell wakes the session): each burst is a turn of its own, ended when it goes quiet, before the next prompt, on Stop and when the chat closes.
 const crypto = require('node:crypto');
 const { clock } = require('../../platform/ports/clock.cjs');
+const { subAgentOf } = require('../../../shared/acpSpeaker.cjs');
 
 /** How long late work may go quiet, with no call of its own still running, before its turn ends. */
 const QUIET_MS = 15_000;
@@ -9,22 +10,17 @@ const WORK = new Set(['agent_message_chunk', 'agent_thought_chunk', 'tool_call',
 const DONE = new Set(['completed', 'failed']);
 const OPEN = new Set(['pending', 'in_progress']);
 
-/** A background child's own update (opencode names its child session, a sub-agent its parent call): it belongs to the turn that launched it. */
-function childWork(/** @type {any} */ update) {
-  const meta = update._meta;
-  if (!meta || typeof meta !== 'object') return false;
-  return meta['opencode/child-session'] != null || meta.parentToolCallId != null || meta.parentToolUseId != null;
-}
-
 /**
  * The turn a late update belongs to, opening one for work that begins with no prompt running; null when the update is not
  * late work (a prompt runs, the harness has no lateWork, no turn ended yet, or it is a child's or a setting's with no late turn open).
  * @param {any} host the AcpHost @param {any} chat @param {any} update @param {any} q the harness's quirks
+ * @param {() => void} quiet ends it when it went quiet
  * @returns {string | null}
  */
-function lateTurnOf(host, chat, update, q) {
+function lateTurnOf(host, chat, update, q, quiet) {
   if (!q?.lateWork || chat.prompting || !chat.lastTurnId) return null;
-  const own = !childWork(update);
+  // a background child's own update belongs to the turn that launched it
+  const own = !subAgentOf(update);
   let run = chat.late;
   if (!run) {
     if (!own || !WORK.has(update.sessionUpdate)) return null;
@@ -42,7 +38,7 @@ function lateTurnOf(host, chat, update, q) {
   clock.clearTimeout(run.timer);
   const timer = clock.setTimeout(() => {
     // a call of its own still running is work, not quiet: its next update arms the timer again
-    if (!run.calls.size) endLate(host, chat);
+    if (!run.calls.size) quiet();
   }, QUIET_MS);
   timer.unref?.();
   run.timer = timer;
@@ -50,11 +46,11 @@ function lateTurnOf(host, chat, update, q) {
 }
 
 /**
- * End the chat's late turn, if one is open: its end record, and a `turnEnd` marked `late` (no prompt's turn: the session
- * controller and a Host's MoMo ledger leave it alone).
- * @param {any} host @param {any} chat @param {string} [stopReason] @param {string | null} [error]
+ * Close the chat's late turn, if one is open: its end record, and a `turnEnd` marked `late` (no prompt's turn: the session
+ * controller and a Host's MoMo ledger leave it alone). Its text comes first: endLate (acp/sessionUpdates.cjs) calls this.
+ * @param {any} host @param {any} chat @param {string} stopReason @param {string | null} error
  */
-function endLate(host, chat, stopReason = 'end_turn', error = null) {
+function closeLate(host, chat, stopReason, error) {
   const run = chat.late;
   if (!run) return;
   chat.late = null;
@@ -64,4 +60,4 @@ function endLate(host, chat, stopReason = 'end_turn', error = null) {
   host.emitEvent({ key: chat.key, kind: 'turnEnd', turnId: run.turnId, stopReason, error, late: true });
 }
 
-module.exports = { lateTurnOf, endLate, QUIET_MS };
+module.exports = { lateTurnOf, closeLate, QUIET_MS };

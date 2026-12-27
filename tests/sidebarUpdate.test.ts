@@ -6,7 +6,8 @@ import { installNativeStub } from './support/ports/native.ts';
 
 let st: any = { status: 'idle' };
 const installs: unknown[] = [];
-installNativeStub({ updates: { install: (o?: unknown) => installs.push(o ?? 'manual') } });
+let asked = 0;
+installNativeStub({ updates: { download: () => asked++, install: (o?: unknown) => installs.push(o ?? 'manual') } });
 mock.module('../src/session/updates.ts', { namedExports: { useUpdateState: () => st } });
 const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
@@ -159,4 +160,21 @@ test('one mounted strip follows the current updater state without retaining a st
   await m.refresh();
   assert.equal(m.host.innerHTML, '');
   await m.unmount();
+});
+
+test('a waiting download says what it waits for and offers Download now', async () => {
+  for (const [waiting, label] of [
+    ['wifi', 'Waiting for Wi-Fi'],
+    ['power', 'Waiting for power'],
+  ]) {
+    st = { status: 'waiting', waiting, available: { version: '2.0.0', notes: '' } };
+    asked = 0;
+    const m = await mount();
+    const b = m.host.querySelector('button.sidebar-update') as HTMLButtonElement;
+    assert.equal(b.getAttribute('aria-label'), `${label}. Download now`);
+    assert.equal(b.textContent, `${label}Download now`);
+    await act(() => b.click());
+    assert.equal(asked, 1);
+    await m.unmount();
+  }
 });

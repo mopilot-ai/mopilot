@@ -36,9 +36,17 @@ mock.module('../src/store/session/useSession.ts', {
 mock.module('../src/store/session/useCaps.ts', {
   namedExports: { useCap: (_id: any, sem: string, hint: any) => ({ state: sem === 'cloud' && hint.kind === 'codex' ? cloudCap : 'none' }) },
 });
+mock.module('../src/components/composer/dictationFolder.ts', { namedExports: { dictationFolder: () => undefined } });
 mock.module('../src/harness/accounts.ts', { namedExports: { accountName: (a: any) => a.email } });
 mock.module('../src/session/harness/select.ts', {
-  namedExports: { useHarnessAccounts: () => accounts, useHarnessStatus: (h: string) => statuses[h] ?? {} },
+  namedExports: {
+    // Claude Code's active login is the pool's, as the real hook reads it; the other harnesses' is the test's
+    useHarnessAccounts: (h: string) => {
+      const active = store.useStore((s: any) => s.claudeAccounts?.accounts.find((a: any) => a.id === s.claudeAccounts.active) ?? null);
+      return h === 'claude' ? { active } : accounts;
+    },
+    useHarnessStatus: (h: string) => statuses[h] ?? {},
+  },
 });
 mock.module('../src/session/useHostAgentChoice.ts', { namedExports: { useHostAgentChoice: () => hostView } });
 mock.module('../src/components/composer/HostAgentNote.tsx', {
@@ -209,6 +217,12 @@ test('routing chip: Codex Cloud with the account, else a temporary chat on Claud
   statuses = {};
   await m.render(createElement(RoutingChip));
   assert.match(m.host.textContent!, /ChatGPT · signed in/);
+  // a login the user named is called by that name
+  accounts = { active: { email: 'c@x.test', name: 'Work' } };
+  await m.render(createElement(RoutingChip));
+  assert.match(m.host.textContent!, /ChatGPT · Work/);
+  accounts = { active: null };
+  await m.render(createElement(RoutingChip));
   await click($('.btn-pill', m.host));
   assert.deepEqual(sets.at(-1), { newChatCloudEnv: null });
   // a cloud env left over for another harness is not shown
@@ -234,6 +248,20 @@ test('routing chip: Codex Cloud with the account, else a temporary chat on Claud
     }),
   );
   assert.match(m.host.textContent!, /Claude Code \(w@x\.test\)/);
+  await act(async () => store.set({ claudeAccounts: { active: 'work', accounts: [{ id: 'work', email: 'w@x.test', name: 'Work' }] } }));
+  assert.match(m.host.textContent!, /Claude Code \(Work\)/);
+  // a login billed per use says what pays (a key says "API key" when nothing says more), not whose email it is
+  await act(async () => store.set({ claudeAccounts: { active: 'work', accounts: [{ id: 'work', email: 'w@x.test', kind: 'apiKey' }] } }));
+  assert.match(m.host.textContent!, /Claude Code \(API key\)/);
+  await act(async () =>
+    store.set({
+      claudeAccounts: {
+        active: 'work',
+        accounts: [{ id: 'work', email: 'w@x.test', name: 'Work', kind: 'apiKey', plan: 'API key · your cloud account' }],
+      },
+    }),
+  );
+  assert.match(m.host.textContent!, /Claude Code \(API key · your cloud account\)/);
   await act(async () => store.set({ claudeAccounts: { active: 'gone', accounts: [] } }));
   statuses = { claude: { email: 'cl@x.test' } };
   await m.render(createElement(RoutingChip));

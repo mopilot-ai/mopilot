@@ -45,6 +45,8 @@ function shortageOf(orch, kind, held) {
   if (o.headroomHold?.() !== true) return null;
   const cap = o.quota?.(kind) ?? null;
   if (cap?.payPerUse) return null;
+  // paused logins stay paused until the user resumes them: waiting for usage would only hold the session for nothing
+  if (cap?.paused) return null;
   const now = o.now();
   const over = (/** @type {number | null} */ until) => until != null && until <= now;
   const readAt = o.quotaReadAt?.(kind) ?? held?.readAt ?? now;

@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '../../../store/core';
 import { comboFromEvent } from '../../../lib/format';
 import { Tooltip } from '../../ui/Popover';
-import { imeComposing } from '../../../lib/focus';
+import { cancelOnEscape, imeComposing } from '../../../lib/focus';
 
 /* ------------------------------------------------------------------ */
 /* Keyboard shortcuts (editable)                                       */
@@ -68,9 +68,16 @@ export function Shortcuts() {
     <>
       <div className="pill-search wide shortcuts-search">
         <Search size={14} strokeWidth={1.7} />
-        <input placeholder="Search shortcuts" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input
+          placeholder="Search shortcuts"
+          aria-label="Search shortcuts"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => cancelOnEscape(e, () => setQ(''))}
+        />
       </div>
       {error && <p role="alert">{error}</p>}
+      {!list.length && <div className="empty-state">No shortcuts match</div>}
       <Group>
         {list.map((a) => {
           const keys = effectiveBindings(a, prefs.keybindings, platform);

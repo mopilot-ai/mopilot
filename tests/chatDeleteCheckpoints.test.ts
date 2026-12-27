@@ -40,6 +40,7 @@ test('a deleted Codex chat’s file checkpoints go with it; an unknown folder or
       {
         live: {
           chats: f.store,
+          chatProjects: { chatProject: async (at: string) => (calls.push(['folder', at]), null) },
           codex: {
             threadDelete: (nid: any) => calls.push(['delete', nid]),
             cwdOf: () => (cwd === '/disk' ? undefined : cwd),
@@ -66,10 +67,14 @@ test('a deleted Codex chat’s file checkpoints go with it; an unknown folder or
       calls,
       cwd
         ? [
+            ['folder', id],
             ['delete', 'root'],
             ['forget', 'root', cwd],
           ]
-        : [['delete', 'root']],
+        : [
+            ['folder', id],
+            ['delete', 'root'],
+          ],
     );
   }
 });

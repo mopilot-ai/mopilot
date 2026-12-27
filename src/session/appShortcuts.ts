@@ -1,13 +1,14 @@
 // Window shortcut dispatch, native commands and focus ownership for chat and workspace actions.
 import { selectLocalProject } from '../store/localProjectDraft';
-import { agentTabRequest } from '../lib/agentTabRequest';
+import { startWithoutProject } from '../store/newChatDraft';
 import { moveToBackground } from '../store/agentWiring';
 import { useEffect, useRef } from 'react';
-import { SHORTCUT_ACTIONS, resolveShortcut, effectiveBindings, type Keybindings } from '../../shared/shortcuts.mjs';
+import { SHORTCUT_ACTIONS, resolveShortcut, effectiveBindings } from '../../shared/shortcuts.mjs';
 import { nativeShortcutAccelerator } from '../../shared/shortcutKeys.mjs';
-import { zoomStep } from '../../shared/zoom.mjs';
+import { activePageZooms, paneKeyOwner, zoomWindow } from './shortcutTargets';
 import { comboFromEvent } from '../lib/format';
 import { terminalTitle, platform } from '../lib/platform';
+import { runEnvironmentAction } from './environmentAction';
 import { native } from '../lib/native';
 import { copyText } from './clipboard';
 import { lastCodeBlock } from '../lib/lastCodeBlock';
@@ -15,62 +16,51 @@ import { threadHash } from '../lib/deepLink';
 import { logoutRoute } from './harness/select';
 import { openBugReport } from '../lib/bugReportEvent';
 import { openNeededChat } from './openNeededChat';
-import {
-  navigate,
-  goBack,
-  goForward,
-  leaveSettings,
-  togglePaneTab,
-  openPaneTab,
-  openAgentBrowserTab,
-  openBrowserViewTab,
-  closeAgentBrowserTab,
-  selectAgentBrowserTab,
-  closePaneTab,
-  openChanges,
-} from '../store/panes';
-import { cycleSplitFocus, closeFocusedSplit } from '../store/splitView';
+import { navigate, goBack, goForward, leaveSettings, togglePaneTab, openPaneTab, closeOtherPaneTabs, openChanges } from '../store/panes';
+import { cycleSplitFocus } from '../store/splitView';
 import { togglePanel } from '../store/shellPanels';
-import { set as setState, get as getState, toast } from '../store/core';
+import { panelShown } from '../lib/shellFit';
+import { set as setState, get as getState, setPrefs, toast, toastFailure } from '../store/core';
 import { createProject, currentCwdForNewChat, newChatHostPick, projectForThread } from '../store/projects';
 import { resetNewChatDefaults, clearNewChatProject, temporaryChatBlocked, chatOf } from '../store/chats';
 import { applyNewChatDefault } from './newChatStart';
 import { archiveThread, openSideChat } from '../store/actions';
 import { giveBackToComposer } from '../store/send';
-import { viewChats, inView } from '../lib/agentTabs';
+import { viewChats, shownTabs } from '../lib/agentTabs';
+import { askClosePaneTab } from '../store/paneTabPins';
+import { hideTerminalPanel, isLiveTerminal } from '../lib/terminalClose';
 import { resolveEnvironment } from '../lib/environments';
-import { shellScript } from '../lib/platform';
-import { toastFailure } from '../store/core';
 import {
   dispatchComposerCommand,
+  closesSidePane,
   leavesSettings,
   shortcutsBlocked as shortcutBlocked,
   shortcutScope,
   textOwnsShortcut,
 } from '../lib/shortcutFocus';
+import { pasteMatchStyle } from '../lib/plainPaste';
+import { takePickerNumber } from '../lib/pickerNumberKeys';
 import { numberedSidebarChat } from '../lib/sidebarShortcutTargets';
-import { setDocked } from '../lib/docked';
+import { besideWhileDocked, isDocked, windowDocked } from '../lib/docked';
 import { momoAllowedNow } from '../lib/momo';
 import { momoRouteOf } from '../lib/momoRoute';
-import { focusedChat, focusedThread, sameView, viewToken } from '../store/split';
-import { isEnabled } from '../lib/flags';
+import { focusedChat, focusedThread, sameView, sidePaneOpen, viewToken } from '../store/split';
 import { openNewChatLink } from './newChatLink';
 import { offerConnectionLink } from '../lib/connectionLink';
+import { COMPOSER_KEYS } from './composerKeys';
+import { nextAttention, sentGoFor } from './sentGo';
+import { AGENT_TAB_COMMANDS } from './agentTabCommands';
+import { markChatUnread, pinChat } from './chatMenuActions';
+import { openChatLink } from './chatLink';
+import { shortcutRunner } from './shortcutRunner';
+import { pressRecent } from '../lib/recentSwitcher';
+import { mouseHistoryButtons, swipeHistory } from './movingAround';
+import { stepPrompt } from '../lib/promptStep';
+import { PLAIN_ACTIONS } from './plainActions';
 
-/** A terminal tab's split, close and focus actions (src/components/panels/TerminalSplit.tsx). */
-const PANE_KEYS = /^(split-terminal-|close-terminal-pane$|(next|prev)-terminal-pane$)/;
-/** A split key in a terminal no split tab holds (a sign-in, an install log) is the key's app action (⇧⌘D's environment action). */
-function paneKeyOwner<A extends { id: string }>(action: A | null | undefined, combo: string, keys: Keybindings, target: Element | null) {
-  return action && PANE_KEYS.test(action.id) && !target?.closest('.term-split') ? resolveShortcut(combo, keys, 'app', platform) : action;
-}
-/** The window's zoom one step in (1), out (-1) or back to actual size (0); main applies it (electron/app/zoom.cjs). */
-const zoomWindow = (direction: number) => setState((s) => ({ prefs: { ...s.prefs, zoomLevel: zoomStep(s.prefs.zoomLevel, direction) } }));
+/** Hides the bottom terminal panel, asking first while a command runs in it. */
+const hideBottomPanel = () => void hideTerminalPanel(() => setState({ bottomPanelOpen: false }));
 
-/** Whether the front pane tab's page zooms on its own: a main-owned view, as BrowserPanel decides. */
-function activePageZooms() {
-  const s = getState();
-  return !!s.paneTabs.find((t) => t.id === s.paneActive)?.browserView || isEnabled('shared.browser.viewTabs');
-}
 export function useShortcuts(groups: { threads: { id: string }[] }[]) {
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
@@ -84,28 +74,24 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
     };
     const flatIds = () => [...new Set(groupsRef.current.flatMap((g) => g.threads.map((t) => t.id)))];
     const step = (dir: 1 | -1) => {
-      const s = getState();
       const ids = flatIds();
       if (!ids.length) return;
-      const focused = focusedChat(s);
-      const cur = focused ? ids.indexOf(focused) : -1;
+      const cur = ids.indexOf(focusedChat(getState()) ?? '');
       const next = ids[(cur + dir + ids.length) % ids.length];
       navigate({ name: 'thread', id: next });
     };
     const openFolder = async () => {
       const view = viewToken(getState());
       const p = await native.dialog.openFolder();
+      if (!p || disposed || !sameView(viewToken(getState()), view)) return;
+      const id = await createProject(p);
       if (disposed || !sameView(viewToken(getState()), view)) return;
-      if (p) {
-        const id = await createProject(p);
-        if (disposed || !sameView(viewToken(getState()), view)) return;
-        if (id) selectLocalProject(id);
-        navigate({ name: 'home', cwd: p });
-      }
+      if (id) selectLocalProject(id);
+      navigate({ name: 'home', cwd: p });
     };
     const openNewChat = (temporary: boolean, reuseRunOn: boolean) => {
       if (!temporary) clearNewChatProject(reuseRunOn);
-      else if (newChatHostPick()?.remembered) clearNewChatProject();
+      else if (newChatHostPick()) clearNewChatProject();
       setState({ newChatTemporary: temporary });
       navigate({ name: 'home' });
       focusComposer();
@@ -125,10 +111,13 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
     };
     const visibleTabs = () => {
       const s = getState();
-      return s.paneTabs.filter((t) => inView(t, viewChats(focusedChat(s), s.paneTabs), chatOf));
+      return shownTabs(s.paneTabs, viewChats(focusedChat(s), s.paneTabs), chatOf);
     };
     let browserFocus = false;
+    // the modifier held with the key being run, for the recent-chats switcher
+    let held: string | null = null;
     const runAction = (id: string, tid: string | null): unknown => {
+      if (besideWhileDocked(id)) return;
       switch (id) {
         case 'archive':
           return tid && archiveThread(tid);
@@ -137,11 +126,11 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'side-chat':
           return tid && openSideChat(tid);
         case 'mark-unread':
-          return tid && setState((s) => ({ unread: { ...s.unread, [tid]: true } }));
+          return tid && markChatUnread(tid);
         case 'new-window':
           return tid && native.win.open(threadHash(tid));
         case 'new-standalone':
-          selectLocalProject('none');
+          startWithoutProject(false);
           navigate({ name: 'home' });
           return focusComposer();
         case 'copy-code': {
@@ -163,15 +152,14 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'command-menu':
           return setState({ searchOpen: true, searchMode: 'all' });
         case 'pin':
-          return tid && setState((s) => ({ pinned: { ...s.pinned, [tid]: !s.pinned[tid] } }));
+          return tid && pinChat(tid);
         case 'rename':
           return tid && window.dispatchEvent(new CustomEvent('rename-chat', { detail: { threadId: tid } }));
         case 'model-picker':
         case 'project-picker':
           return dispatchComposerCommand(id === 'model-picker' ? 'open-model-picker' : 'open-project-menu');
         case 'environment-action': {
-          const s = getState();
-          const t = tid ? s.threads[tid] : null;
+          const t = tid ? getState().threads[tid] : null;
           if (!t) return;
           const rootOf = () => projectForThread(t, getState().savedProjects)?.roots[0]?.path ?? t.cwd;
           const root = rootOf();
@@ -181,7 +169,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
             .then((env) => {
               if (!current()) return;
               const action = env.actions.find((a) => a.command);
-              if (action) openPaneTab('terminal', { cwd: t.cwd, title: action.name, command: shellScript(action.command) });
+              if (action) runEnvironmentAction(action, t.cwd);
             })
             .catch((error) => {
               if (current()) toastFailure('Could not run the environment action')(error);
@@ -208,42 +196,50 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
               : setState({ paneFull: true })
             : s.paneTabs.length && setState({ diffPanel: { ...s.diffPanel, open: true }, paneFull: false });
         }
-        case 'toggle-workspace': {
-          const s = getState();
-          return setState({ diffPanel: { ...s.diffPanel, open: !s.diffPanel.open } });
-        }
+        case 'toggle-workspace':
+          return setState((s) => ({ diffPanel: { ...s.diffPanel, open: !s.diffPanel.open } }));
         case 'close-tab':
         case 'close-other-tabs': {
           const tabs = visibleTabs();
           const s = getState();
-          const inWorkspace = s.diffPanel.open && (browserFocus || s.paneFull || !!document.activeElement?.closest('.side-pane, .tb-tabs'));
+          const inWorkspace = sidePaneOpen(s) && (browserFocus || s.paneFull || !!document.activeElement?.closest('.side-pane, .tb-tabs'));
           const active = tabs.find((t) => t.id === s.paneActive) ?? tabs[0];
           if (inWorkspace && active) {
-            for (const tab of tabs) if (id === 'close-tab' ? tab.id === active.id : tab.id !== active.id) closePaneTab(tab.id);
+            if (id === 'close-tab') askClosePaneTab(active.id);
+            else closeOtherPaneTabs(active.id, 'others');
           } else if (id === 'close-tab') window.close();
           return;
         }
         case 'next-pane':
         case 'prev-pane':
           return cycleSplitFocus(id === 'next-pane' ? 1 : -1);
-        case 'close-split':
-          return closeFocusedSplit();
+        case 'prev-prompt':
+        case 'next-prompt':
+          return stepPrompt(tid, id === 'next-prompt');
+        case 'recent-chat-prev':
+        case 'recent-chat-next':
         case 'prev-chat':
         case 'next-chat': {
+          const dir = id.includes('next') ? 1 : -1;
           const s = getState();
           const tabs = visibleTabs();
-          if (s.diffPanel.open && tabs.length && (browserFocus || s.paneFull || document.activeElement?.closest('.side-pane, .tb-tabs'))) {
+          if (sidePaneOpen(s) && tabs.length && (browserFocus || s.paneFull || document.activeElement?.closest('.side-pane, .tb-tabs'))) {
             const i = tabs.findIndex((t) => t.id === s.paneActive);
-            return setState({ paneActive: tabs[(i + (id === 'next-chat' ? 1 : -1) + tabs.length) % tabs.length].id });
+            return setState({ paneActive: tabs[(i + dir + tabs.length) % tabs.length].id });
           }
-          return step(id === 'next-chat' ? 1 : -1);
+          return id.startsWith('recent-') ? pressRecent(dir, held) : step(dir);
         }
         case 'clear-terminal':
+        case 'terminal-find':
         case 'split-terminal-right':
         case 'split-terminal-down':
         case 'close-terminal-pane':
         case 'next-terminal-pane':
         case 'prev-terminal-pane':
+        case 'move-terminal-pane-left':
+        case 'move-terminal-pane-right':
+        case 'move-terminal-pane-up':
+        case 'move-terminal-pane-down':
         case 'browser-address':
         case 'browser-back':
         case 'browser-forward':
@@ -258,6 +254,8 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'temporary-chat':
           return handle('new-temp-chat');
         default:
+          if (Object.hasOwn(COMPOSER_KEYS, id))
+            return dispatchComposerCommand(COMPOSER_KEYS[id].name, { detail: COMPOSER_KEYS[id].detail });
           if (/^(chat|recent)-[1-9]$/.test(id)) {
             const chat = numberedSidebarChat(id, () =>
               id.startsWith('recent-') ? groupsRef.current.at(-1)!.threads.map((t) => t.id) : flatIds(),
@@ -276,11 +274,15 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
       }
     };
     const handle = (cmd: string, arg?: unknown, fromShortcut = false): unknown => {
+      if (besideWhileDocked(cmd)) return;
       const s = getState();
       switch (cmd) {
         case 'shortcut': {
           const d = typeof arg === 'string' ? { id: arg } : (arg as { id?: string; combo?: string } | null);
           if (!d || typeof d.id !== 'string') return;
+          // the open model picker's list takes ⌘1 to ⌘9 for its rows before the window's "Go to chat"
+          const digit = /^chat-([1-9])$/.exec(d.id);
+          if (digit && takePickerNumber(Number(digit[1]))) return;
           if (shortcutBlocked()) return;
           const scope = shortcutScope(document.activeElement);
           const action = d.combo
@@ -293,10 +295,12 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
             : SHORTCUT_ACTIONS.find((a) => a.id === d.id);
           return action && execute(action.id, targetChat());
         }
-        case 'settings':
-          // ⌘, again (no section asked for) closes Settings, as the menu's open toggles it
-          if (typeof arg !== 'string' && s.route.name === 'settings') return leaveSettings();
-          return navigate({ name: 'settings', section: typeof arg === 'string' ? arg : undefined });
+        case 'settings': {
+          // ⌘, again (no section asked for) closes Settings, but not in a window the menu had to bring up (`reveal`)
+          const section = typeof arg === 'string' && arg !== 'reveal' ? arg : undefined;
+          if (!section && s.route.name === 'settings') return arg === 'reveal' ? undefined : leaveSettings();
+          return navigate({ name: 'settings', section });
+        }
         // Chrome's side panel opening the app's Scheduled page (electron/app/chromePanel.cjs)
         case 'scheduled':
           return navigate({ name: 'scheduled' });
@@ -309,6 +313,9 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         // a mopilot://settings/connections… link: ConnectionLinks.tsx fills in what it asks for
         case 'connections-link':
           return offerConnectionLink(arg);
+        // a mopilot://chat/<id> link: shows that chat, or says none matches (never sends or runs anything)
+        case 'open-chat-link':
+          return openChatLink(arg);
         // a mopilot:// link (the macOS Quick Actions): a new chat in a folder and/or with text drafted, never sent
         case 'new-chat-link': {
           const view = viewToken(s);
@@ -316,6 +323,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           return openNewChatLink(arg, {
             createProject,
             clearProject: clearNewChatProject,
+            noProject: () => startWithoutProject(false),
             setProject: selectLocalProject,
             home: (cwd) => {
               navigate({ name: 'home', ...(cwd ? { cwd } : {}) });
@@ -340,27 +348,36 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           return openFolder();
         case 'toggle-sidebar':
           return togglePanel('sidebar');
-        case 'open-terminal':
-          if (s.prefs.defaultTerminal === 'right' && s.diffPanel.open && s.paneTabs.find((t) => t.id === s.paneActive)?.kind === 'terminal')
-            return setState({ diffPanel: { ...s.diffPanel, open: false } });
-          if (s.prefs.defaultTerminal !== 'right' && s.bottomPanelOpen) return setState({ bottomPanelOpen: false });
-          if (s.prefs.defaultTerminal === 'right') {
-            const existing = visibleTabs().findLast((t) => t.kind === 'terminal');
-            if (existing) return setState({ paneActive: existing.id, diffPanel: { ...s.diffPanel, open: true } });
-            const cwd = focusedThread(s)?.cwd ?? currentCwdForNewChat();
-            return openPaneTab('terminal', { cwd, title: terminalTitle(cwd) });
-          }
-        // falls through
+        case 'open-terminal': {
+          const right = s.prefs.defaultTerminal === 'right';
+          const hides = arg !== 'reveal' && !isDocked();
+          const onTerminal = s.diffPanel.open && s.paneTabs.some((t) => t.id === s.paneActive && isLiveTerminal(t));
+          if (hides && right && onTerminal) return setState({ diffPanel: { ...s.diffPanel, open: false } });
+          if (hides && !right && s.bottomPanelOpen) return hideBottomPanel();
+          if (!right) return setState({ bottomPanelOpen: true });
+          const existing = visibleTabs().findLast(isLiveTerminal);
+          if (existing) return setState({ paneActive: existing.id, diffPanel: { ...s.diffPanel, open: true } });
+          const cwd = focusedThread(s)?.cwd ?? currentCwdForNewChat();
+          return openPaneTab('terminal', { cwd, title: terminalTitle(cwd) });
+        }
         case 'toggle-bottom-panel':
-          return setState({ bottomPanelOpen: cmd === 'open-terminal' ? true : !s.bottomPanelOpen });
+          return s.bottomPanelOpen ? hideBottomPanel() : setState({ bottomPanelOpen: true });
+        case 'toggle-private-details':
+          return setPrefs({ hidePrivateDetails: !s.prefs.hidePrivateDetails });
         case 'toggle-summary':
           return togglePanel('summary');
         case 'search':
           return setState({ searchOpen: true, searchMode: 'all' });
         case 'search-files':
           return setState({ searchOpen: true, searchMode: 'files' });
-        case 'toggle-activity':
-          return setState({ activityView: !s.activityView });
+        // the activity view is the sidebar's: with the sidebar closed, the key opens both
+        case 'toggle-activity': {
+          const covered = /^(settings|scheduled|plugins|review|bots|issues|momo)$/.test(s.route.name); // their own side column
+          if (covered) navigate({ name: 'home' });
+          else if (panelShown(s, 'sidebar')) return setState({ activityView: !s.activityView });
+          if (!panelShown(getState(), 'sidebar')) togglePanel('sidebar');
+          return setState({ activityView: true });
+        }
         case 'prev-chat':
         case 'next-chat':
           return runAction(cmd, targetChat());
@@ -368,6 +385,8 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           return goBack();
         case 'forward':
           return goForward();
+        case 'swipe':
+          return swipeHistory(arg);
         case 'shortcuts':
           return navigate({ name: 'settings', section: 'shortcuts' });
         case 'logout':
@@ -385,30 +404,9 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
           // an account MoMo is not allowed for (or not yet known) gets nothing: the command is a no-op
           return momoAllowedNow() ? navigate(momoRouteOf(arg)) : undefined;
         case 'docked':
-          return setDocked(arg === true);
+          return windowDocked(arg === true);
         case 'open-browser-tab':
           return openPaneTab('browser', typeof arg === 'string' ? { url: arg, title: arg } : {});
-        case 'open-agent-browser-tab': {
-          if (typeof arg === 'string') return openAgentBrowserTab(arg);
-          const req = agentTabRequest(arg);
-          if (!req) return undefined;
-          return openAgentBrowserTab(req.chatId, {
-            tabKey: req.tabKey,
-            focus: req.focus,
-            ...('after' in req ? { after: req.after } : {}),
-            ...(req.auto ? { auto: true } : {}),
-          });
-        }
-        case 'open-browser-view':
-          return openBrowserViewTab(arg);
-        case 'close-agent-browser-tab': {
-          const req = agentTabRequest(arg);
-          return req ? closeAgentBrowserTab(req.chatId, req.tabKey) : undefined;
-        }
-        case 'select-agent-browser-tab': {
-          const req = agentTabRequest(arg);
-          return req ? selectAgentBrowserTab(req.chatId, req.tabKey, req.auto === true) : undefined;
-        }
         case 'new-standalone':
           return runAction('new-standalone', null);
         case 'copy-cwd': {
@@ -418,20 +416,26 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
         case 'clear-unreads':
           return setState({ unread: {} });
         case 'next-attention': {
-          const id = flatIds().find((x) => s.unread[x] || s.pending.some((p) => p.threadId === x));
+          const id = nextAttention(flatIds(), s);
           return id && navigate({ name: 'thread', id });
         }
         case 'start-voice':
           return dispatchComposerCommand('start-voice');
+        case 'paste-plain':
+          return pasteMatchStyle();
         case 'about':
           return navigate({ name: 'settings', section: 'about' });
         case 'report-bug':
           return openBugReport(focusedChat(s));
         default:
+          if (Object.hasOwn(PLAIN_ACTIONS, cmd)) return PLAIN_ACTIONS[cmd]!();
           if (fromShortcut) throw new Error(`Unknown shortcut action: ${cmd}`);
+          return AGENT_TAB_COMMANDS[cmd]?.(arg);
       }
     };
-    const off = native.app.onCommand(handle);
+    const offApp = native.app.onCommand(handle);
+    const offSent = sentGoFor(flatIds, getState, navigate, () => handle('new-chat'), toast);
+    shortcutRunner.current = (id) => execute(id, focusedChat(getState()));
     const workspace = (e: Event) => {
       const d = (e as CustomEvent<{ combo: string; paneId: string }>).detail;
       const s = getState();
@@ -451,7 +455,7 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
       const target = e.target instanceof Element ? e.target : null;
       if (shortcutBlocked()) return;
       if (document.querySelector('.approval-card') && !e.metaKey && !e.ctrlKey && !e.altKey && /^(Enter|Escape|[1-9])$/.test(e.key)) return;
-      if (e.key === 'Escape' && st.diffPanel.open) {
+      if (closesSidePane(e, sidePaneOpen(st))) {
         e.preventDefault();
         setState({ diffPanel: { ...st.diffPanel, open: false } });
         return;
@@ -474,12 +478,18 @@ export function useShortcuts(groups: { threads: { id: string }[] }[]) {
       )
         return;
       e.preventDefault();
+      held = e.ctrlKey ? 'Control' : e.metaKey ? 'Meta' : e.altKey ? 'Alt' : null;
       if (!e.repeat || action.repeat) void execute(action.id, targetChat(target));
+      held = null;
     };
     window.addEventListener('keydown', onKey);
+    const offMouse = mouseHistoryButtons();
     return () => {
       disposed = true;
-      off();
+      shortcutRunner.current = null;
+      offApp();
+      offSent();
+      offMouse();
       window.removeEventListener('browser-shortcut', workspace);
       window.removeEventListener('keydown', onKey);
     };

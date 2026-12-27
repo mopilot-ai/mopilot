@@ -12,14 +12,14 @@ import { limitsOf } from './limits.mjs';
 import { Metrics } from './metrics.mjs';
 import { PairCache } from './pairCache.mjs';
 import { deliverDrops, deliverDurableDrops } from './drops.mjs';
-import { closeHub, refusalFor, setPresence, shutdownHub, sweepHub, tickHub } from './liveness.mjs';
+import { closeHub, newOfflineHold, presenceTold, refusalFor, setPresence, shutdownHub, sweepHub, tickHub } from './liveness.mjs';
 import { Buckets } from './rateLimit.mjs';
 import { HostStore } from './hostStore.mjs';
 import { bootData, bucketId, hostGone, isHostKind, linkFrame, linkPair, liveFrame, peerChanged, refreshed, revocableId } from './hosts.mjs';
 import { revokeDevice } from './revoke.mjs';
 import { createBoots } from './boot.mjs';
 import { createRendezvous } from './rendezvous.mjs';
-import { closeOf, countRefusal, refusedDisabled } from './access.mjs';
+import { closeOf, countRefusal, fixedAuth, refusedDisabled } from './access.mjs';
 
 /** @typedef {import('./connection.mjs').Socket} Socket */
 /** @typedef {import('./connection.mjs').Identity} Identity */
@@ -39,7 +39,7 @@ export class Hub {
    * @param {import('./store.mjs').Store} o.store
    * @param {import('./push.mjs').PushService} o.push
    * @param {{ verify(token: string): Promise<Identity | null> }} o.verifier
-   * @param {{ mailbox: { ttlMs: number, maxFrames: number, maxBytes: number }, pairJoinMs: number, limits?: Partial<import('./limits.mjs').Limits>, trustProxy?: boolean, bootOrigin?: string | null, rendezvous?: boolean }} o.config
+   * @param {{ offlinePushMs?: number, mailbox: { ttlMs: number, maxFrames: number, maxBytes: number }, pairJoinMs: number, limits?: Partial<import('./limits.mjs').Limits>, trustProxy?: boolean, bootOrigin?: string | null, rendezvous?: boolean }} o.config
    * @param {() => number} [o.now]
    * @param {(event: string, data: object) => void} [o.log] ids and sizes only, never a frame
    * @param {import('./durableStore.mjs').DurableStore} [o.durable] keeps a frame until its receiver acknowledges it (counter 0, the pairing hello, still uses the plain mailbox)
@@ -93,6 +93,7 @@ export class Hub {
     this.all = new Set();
     /** @type {Map<string, { state: 'online' | 'sleeping', at: number }>} what each Mac last said; absent means gone */
     this.presence = new Map();
+    this.hold = newOfflineHold(config.offlinePushMs);
   }
 
   /**
@@ -164,7 +165,8 @@ export class Hub {
     }
     // the same for an account switched off meanwhile (the upgrade asked before this socket existed)
     if (await refusedDisabled(this, conn)) return;
-    if (kind === 'desktop') setPresence(this, deviceId, 'online');
+    // a Mac that said it sleeps connects again in every dark wake: it is asleep until it says otherwise, which it does right after this hello
+    const news = kind === 'desktop' && this.presenceOf(deviceId) !== 'sleeping' && setPresence(this, deviceId, 'online');
     this.cache.drop('-', [deviceId]);
     const pairs = await this.pairsOf(deviceId);
     await this.send(conn, {
@@ -175,7 +177,7 @@ export class Hub {
       ...(this.mailbox ? { acks: true } : {}),
       ...(kind === 'desktop' ? { peerEvents: true } : {}),
     });
-    if (kind === 'desktop') await this.broadcastPresence(deviceId);
+    if (news) await this.broadcastPresence(deviceId);
     if (isHostKind(kind) || kind === 'phone') await peerChanged(this, conn, pairs, true);
     for (const p of pairs) await this.deliverDrops(conn, p.pairId, p.macDeviceId === deviceId ? 'm2p' : 'p2m');
     // a returning device is sent everything waiting for it, the plain mailbox included, before it is trusted to be caught up
@@ -195,7 +197,7 @@ export class Hub {
       role,
       joined: p.phoneDeviceId !== null,
       peerOnline: this.conns.has((role === 'mac' ? p.phoneDeviceId : p.macDeviceId) ?? ''),
-      presence: role === 'phone' ? this.presenceOf(p.macDeviceId) : undefined,
+      ...(role === 'phone' ? presenceTold(this, p.macDeviceId) : {}),
     };
   }
 
@@ -245,6 +247,7 @@ export class Hub {
       case 'auth': {
         const wait = this.controlBuckets.get(deviceId).tryTake();
         if (wait > 0) return void (await fail('rate_limited', { retryAfterMs: wait }));
+        if (await fixedAuth(this, conn, rid)) return;
         const next = refreshed(conn.identity, typeof m.token === 'string' ? await this.verifier.verify(m.token) : null);
         if (!next) return this.drop(conn, 4401, 'auth');
         conn.identity = next;
@@ -459,7 +462,7 @@ export class Hub {
     return closeHub(this, conn, code, CLEAN);
   }
 
-  /** Every `pingMs`: ping each socket, end the ones that missed three, and end the ones whose token ran out without a refresh. */
+  /** Every `pingMs`: ping each socket (a phone every third time), end the ones that missed three, and end the ones whose token ran out without a refresh. */
   tick() {
     tickHub(this, MISSED_PINGS, TOKEN_GRACE_MS);
     // the pairing offers and limits that ran out go on the relay's own timer, never on a request

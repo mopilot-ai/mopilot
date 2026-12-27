@@ -105,7 +105,11 @@ test('a device build drops every plugin that adds an entitlement a free Apple ac
     process.env.MOPILOT_DEVICE_BUILD = '1';
     process.env.MOPILOT_APPLE_TEAM_ID = 'TEAM123456';
     const out = appConfig({ config: { plugins: ['expo-sqlite'] } });
-    assert.deepEqual(out.plugins.slice(1), ['expo-sqlite', 'expo-task-manager', './plugins/withoutPushEntitlement']);
+    // the loader of a pushed JavaScript bundle is a development device build's own, and adds no entitlement
+    assert.deepEqual(
+      out.plugins.slice(1).map((p: unknown) => (Array.isArray(p) ? p[0] : p)),
+      ['expo-sqlite', 'expo-task-manager', './plugins/withoutPushEntitlement', './plugins/withDevBundle'],
+    );
     assert.equal(out.extra.push.keychainAccessGroup, undefined);
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];

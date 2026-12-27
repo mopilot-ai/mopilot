@@ -5,6 +5,7 @@ const { sshTarget } = require('../../shared/host/sshDestination.mjs');
 const net = require('node:net');
 const { proc } = require('../platform/ports/proc.cjs');
 const { clock } = require('../platform/ports/clock.cjs');
+const started = require('./started.cjs');
 
 /** How much of ssh's stderr is kept to say why it ended. */
 const STDERR_KEEP = 2000;
@@ -118,6 +119,7 @@ function createPortForwards({
         { stdio: ['ignore', 'ignore', 'pipe'], env: env() },
       );
       running = child;
+      started.track(child); // killed at once if the process ends without a quit (electron/host/started.cjs)
       child.stderr?.on('data', (chunk) => {
         stderr = (stderr + chunk).slice(-STDERR_KEEP);
       });

@@ -129,7 +129,8 @@ test('a fresh read of a known local terminal tail cannot infer another app; late
   const own = following.refreshFollowed('chat');
   reads.requests[0].resolve([prompt()]);
   await own;
-  assert.equal(fx.state.runtime.chat.turns[0].status, 'completed');
+  // the tail holds only its message and nothing runs it: it was cut off, not completed (#6462)
+  assert.equal(fx.state.runtime.chat.turns[0].status, 'interrupted');
   assert.equal(fx.state.elsewhere.chat, undefined);
   fx.native.session.snapshot = async () => ({ turn: 'idle', runningElsewhere: true });
   const external = following.refreshFollowed('chat');

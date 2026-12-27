@@ -17,7 +17,7 @@ export function linkCode(text) {
 }
 /** An ssh config name: no user, no port. */
 const ALIAS = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/;
-const TABS = { '': 'this-mac', 'this-mac': 'this-mac', computer: 'this-mac', other: 'other', devices: 'other', ssh: 'ssh' };
+const TABS = { '': 'this-mac', 'this-mac': 'this-mac', computer: 'this-mac', other: 'other', devices: 'other', ssh: 'other' };
 
 const INVALID = Object.freeze({ kind: 'invalid' });
 
@@ -87,5 +87,5 @@ export function parseConnectionLink(url) {
     return p ? codeLink(p) : INVALID;
   }
   const tab = Object.hasOwn(TABS, path) ? TABS[/** @type {keyof typeof TABS} */ (path)] : null;
-  return tab && !u.search ? { kind: 'tab', tab: /** @type {'this-mac' | 'other' | 'ssh'} */ (tab) } : INVALID;
+  return tab && !u.search ? { kind: 'tab', tab: /** @type {'this-mac' | 'other'} */ (tab) } : INVALID;
 }

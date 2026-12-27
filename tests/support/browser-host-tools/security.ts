@@ -265,6 +265,7 @@ export function registerSecurityCases() {
     const w = world();
     const host = new URL(w.tabs.tab.url).host;
     // a page that can't be read (no CDP here) counts as not asking: "Your turn on"
+    w.tabs.tab.attach = async () => Promise.reject(new Error('no CDP here'));
     const out = await w.call('browser_request_signin', { reason: 'GitHub' });
     assert.equal(
       first(out),
@@ -276,6 +277,7 @@ export function registerSecurityCases() {
     await w.call('browser_request_signin', {});
     assert.equal(w.tabs.called('requestSignin')[1][1].reason, '');
     // a password or one-time-code field: "Sign in to"
+    w.tabs.tab.attach = async () => undefined;
     w.tabs.tab.send = async (method: string, params: any) => {
       assert.deepEqual([method, params.expression], ['Runtime.evaluate', CREDENTIAL_FIELD]);
       return { result: { value: true } };

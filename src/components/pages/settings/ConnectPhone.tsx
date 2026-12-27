@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { native } from '../../../lib/native';
 import { ignoring, userError } from '../../../lib/ignored';
 import { closeConnectPhone, usePairingDialog } from '../../../lib/phoneEntry';
+import { useMoPilot } from '../../../lib/mopilot';
 import type { RemoteSettingsState } from '../../../lib/native/remoteSettings';
 import { groupSafety } from '../../../../shared/remote/safetyNumber.mjs';
 import { REFUSAL_TEXT } from '../../../../shared/remote/relayRefusal.mjs';
@@ -54,6 +55,10 @@ function Panel({ held }: { held: { current: boolean } }) {
   const mounted = useRef(true);
   const starting = useRef(false);
   const acting = useRef(false);
+  const { signingIn } = useMoPilot();
+  // a sign-in started here and still in the browser: closing the dialog ends it, and a cancelled one is no error
+  const waiting = useRef(false);
+  const cancelled = useRef(false);
   // the account this dialog switched phone access on for: another account signing in is switched on too
   const consent = useRef<string | null>(null);
   const device = useRef('');
@@ -84,6 +89,7 @@ function Panel({ held }: { held: { current: boolean } }) {
       mounted.current = false;
       revision.current++;
       clearTimeout(timer);
+      if (waiting.current) void native.mopilot.cancelSignIn();
       void native.remoteSettings.cancel().catch(ignoring('cancel Mobile Remote pairing'));
     };
   }, []);
@@ -174,24 +180,42 @@ function Panel({ held }: { held: { current: boolean } }) {
   };
   // choosing Connect is the consent: phone access turns on by itself, once per account, as soon as someone is signed in
   useEffect(() => {
-    if (!visible?.signedIn || visible.enabled || error || consent.current === account) return;
-    enable();
+    if (!visible?.signedIn) return;
+    // found already on: whoever turns it off while this dialog is open meant it
+    if (visible.enabled) consent.current = account;
+    else if (!error && consent.current !== account) enable();
   });
+  const signIn = () => {
+    cancelled.current = false;
+    waiting.current = true;
+    void action(async () => {
+      try {
+        const r = await native.mopilot.signIn();
+        if (!r.ok && r.error) throw new Error(r.error);
+      } catch (e) {
+        if (!cancelled.current) throw e;
+      } finally {
+        waiting.current = false;
+      }
+    });
+  };
+  const cancelSignIn = () => {
+    cancelled.current = true;
+    void native.mopilot.cancelSignIn();
+  };
   if (!visible) return error ? <Body text={<span role="alert">{error}</span>} /> : null;
   const close = closeConnectPhone;
   const answer = (allow: boolean) => () => action(() => native.remoteSettings.answer(allow));
   if (!visible.signedIn)
-    return (
+    return signingIn ? (
+      <Body text="Finish in your browser…">
+        <button className="btn sm" onClick={cancelSignIn}>
+          Cancel
+        </button>
+      </Body>
+    ) : (
       <Body text="Sign in to MoPilot on this Mac first. Use the same account on your phone." error={error}>
-        <button
-          className="btn primary sm"
-          onClick={() =>
-            action(async () => {
-              const r = await native.mopilot.signIn();
-              if (!r.ok && r.error) throw new Error(r.error);
-            })
-          }
-        >
+        <button className="btn primary sm" onClick={signIn}>
           Sign in to MoPilot
         </button>
       </Body>

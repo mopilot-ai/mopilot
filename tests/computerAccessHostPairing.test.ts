@@ -43,8 +43,8 @@ test('off by default: nothing listens until the person turns access on, and the 
 test('pairing: the code matches on both sides, nothing is trusted before the person allows it, and scopes are theirs', async () => {
   const w = await world();
   try {
-    const { c, device, code } = await w.pair({ browser: true, apps: true }, 'Du’s Laptop');
-    assert.equal(device.name, 'Du’s Laptop');
+    const { c, device, code } = await w.pair({ browser: true, apps: true }, 'Jo’s Laptop');
+    assert.equal(device.name, 'Jo’s Laptop');
     assert.deepEqual(device.scopes, { browser: true, chrome: false, apps: true, files: false });
     assert.match(code, /^\d{3} \d{3}$/);
     assert.equal(c.open, true);

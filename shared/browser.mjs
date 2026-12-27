@@ -8,6 +8,9 @@ export { isSecretParam, mayNameSecret } from './urlSecrets.mjs';
 export const CHROME_APPROVAL =
   'Approve it in Chrome: click "Allow & select" on the Playwright Extension page. A connection token in Browser settings skips this step.';
 
+/** The host id of the user's Chrome over MoPilot's relay among a chat's browser hosts (its tabs in the pane view are the ones held for the user). */
+export const CHROME_HOST = '@chrome';
+
 export function browserUrl(raw) {
   const value = String(raw || '').trim();
   if (!value) return null;

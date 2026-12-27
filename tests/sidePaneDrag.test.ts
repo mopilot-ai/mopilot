@@ -22,6 +22,7 @@ stubPanels(stub);
 mock.module('../src/components/panels/TerminalPanel.tsx', { namedExports: { TermView: stub('term') } });
 mock.module('../src/session/harness/claude.ts', { namedExports: { recheckClaude: async () => undefined } });
 const { SidePane } = await import('../src/components/panels/SidePane.tsx');
+const { setDocked, useDocked } = await import('../src/lib/docked.ts');
 // usePaneSpring's element.animate: an inert stand-in (see sidePaneUI.test.ts)
 (globalThis as any).HTMLElement.prototype.animate = () => ({ cancel: () => undefined });
 const observers: (() => void)[] = [];
@@ -385,6 +386,94 @@ test('a release over embedded content ends the drag: the lost capture commits, a
   await act(async () => window.dispatchEvent(new (window as any).MouseEvent('mousemove', { clientX: 300 })));
   await frame();
   assert.equal(pane.style.width, '700px', 'no button held: the width stays');
+  await act(async () => root.unmount());
+  await settle(act);
+});
+
+/** The pane open in a 1200 lane, as SidePaneSlot shows it: hidden while docked, in the same pass as the pane hears of it. */
+async function inDockableWindow() {
+  store.set({ paneActive: 'c', paneTabs: [{ id: 'c', kind: 'changes' }], paneFull: false });
+  const host = document.createElement('div');
+  let lane = 1200;
+  Object.defineProperty(host, 'clientWidth', { get: () => lane });
+  document.body.append(host);
+  const root = (await import('react-dom/client')).createRoot(host);
+  const from = observers.length;
+  const Slot = ({ closed }: { closed: boolean }) => h(SidePane, { cwd: '/repo', threadId: 't1', hidden: useDocked() || closed });
+  const show = (open: boolean) => act(async () => root.render(h(Slot, { closed: !open })));
+  const resized = async (to: number) => ((lane = to), await act(async () => observers.slice(from).forEach((cb) => cb())));
+  await show(true);
+  const width = () => one(host, '.side-pane').style.width;
+  assert.equal(width(), '600px');
+  return { host, root, show, resized, width };
+}
+
+test('the window docked as the small computer-use panel, and its lane while the sidebar slides back in, leave the pane its width', async () => {
+  const { root, show, resized, width } = await inDockableWindow();
+  await act(async () => setDocked(true));
+  await resized(520);
+  // back at its size, the sidebar not in yet: half of that lane would be 740
+  await resized(1480);
+  await act(async () => setDocked(false));
+  assert.equal(width(), '600px');
+  await resized(1200);
+  assert.equal(width(), '600px');
+  // a pane the user closed opens as always: measured in its lane as it is then
+  await show(false);
+  await resized(1480);
+  await show(true);
+  assert.equal(width(), '740px');
+  await act(async () => root.unmount());
+  await settle(act);
+});
+
+test('a lane too narrow for the pane narrows it only for as long as that lasts', async () => {
+  const { root, resized, width } = await inDockableWindow();
+  await resized(900);
+  assert.equal(width(), '460px', 'the chat keeps its 440');
+  await resized(1200);
+  assert.equal(width(), '600px');
+  // told that the window is back before its size is: fitted to the small window for a moment, not for good (#6678)
+  await act(async () => setDocked(true));
+  await resized(520);
+  await act(async () => setDocked(false));
+  await resized(520);
+  assert.notEqual(width(), '600px');
+  await resized(1200);
+  assert.equal(width(), '600px');
+  await act(async () => root.unmount());
+  await settle(act);
+});
+
+test('full view that a tab opened while docked ends: the pane comes back at the width from before it', async () => {
+  const { root, resized, width } = await inDockableWindow();
+  await act(async () => store.set({ paneFull: true }));
+  await act(async () => setDocked(true));
+  await resized(520);
+  await act(async () => store.set({ paneFull: false }));
+  await resized(1200);
+  await act(async () => setDocked(false));
+  await resized(1200);
+  assert.equal(width(), '600px');
+  await act(async () => root.unmount());
+  await settle(act);
+});
+
+test('an edge still held as the window docks is let go there: the pane keeps that width, and so does the next one', async () => {
+  const { host, root, resized, width } = await inDockableWindow();
+  const edge = one(host, '.pane-resize');
+  await act(async () => void edge.dispatchEvent(pointerEvent('pointerdown', { clientX: 800 })));
+  await act(async () => void edge.dispatchEvent(pointerEvent('pointermove', { clientX: 700 })));
+  await act(async () => setDocked(true));
+  await resized(520);
+  await act(async () => void edge.dispatchEvent(pointerEvent('pointerup', { clientX: 0 })));
+  await resized(1200);
+  await act(async () => setDocked(false));
+  assert.equal(width(), '700px');
+  assert.deepEqual(
+    store.calls.filter((c: any) => c[0] === 'setPrefs'),
+    [['setPrefs', { paneWidths: { wide: 0.583 } }]],
+  );
   await act(async () => root.unmount());
   await settle(act);
 });

@@ -5,7 +5,7 @@ export const TYPED_DESTINATION: RegExp;
 export function linkCode(text: unknown): string;
 /** `folder`: a folder on the machine to open once it is added ('' for none); `activate`: whether the next new chat moves there. */
 export type ConnectionLink =
-  | { kind: 'tab'; tab: 'this-mac' | 'other' | 'ssh' }
+  | { kind: 'tab'; tab: 'this-mac' | 'other' }
   | { kind: 'ssh'; destination: string; folder: string; activate: boolean }
   | { kind: 'code'; code: string; folder: string; activate: boolean }
   | { kind: 'invalid' };

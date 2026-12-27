@@ -33,11 +33,14 @@ export function rig(reads: any[] | (() => any), extra: { watch?: object } = {}) 
   let now = 1000;
   let asked = 0;
   const shown: any[] = [];
+  /** The mark each read named, undefined for one that wants every row. */
+  const have: (string | undefined)[] = [];
   let handle: (e: any) => void = () => {};
   let foreground: () => void = () => {};
   let off = 0;
   const feed = createFollowFeed({
-    read: () => {
+    read: (mark) => {
+      have.push(mark);
       const next = typeof reads === 'function' ? (asked++, reads()) : reads[Math.min(asked++, reads.length - 1)];
       if (next instanceof Error) return Promise.reject(next);
       return Promise.resolve(next);
@@ -81,6 +84,7 @@ export function rig(reads: any[] | (() => any), extra: { watch?: object } = {}) 
   return {
     feed,
     shown,
+    have,
     settle,
     tick,
     event: (e: any) => handle(e),

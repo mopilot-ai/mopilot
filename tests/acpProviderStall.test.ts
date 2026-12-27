@@ -19,6 +19,8 @@ const pty = require('../electron/platform/pty.cjs');
 const { lineReader, opencodeStreamError, watchProviderErrors, promptingChat } = require('../electron/harness/acp/providerErrors.cjs');
 const opencode = require('../electron/harness/quirks/opencode.cjs');
 
+const { redactor, DOTS } = require('../shared/secretRedact.cjs');
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AGENT = path.join(ROOT, 'tests/fixtures/fake-acp-agent.mjs');
 const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sage-acp-stall-')));
@@ -85,6 +87,23 @@ test('a provider that fails in silence: the running prompt shows its error, once
   // the transcript's end carries it, so a replay shows why the turn stopped
   const rec = (await items.readAsync(key)).find((r: any) => r.t === 'end');
   assert.equal(rec.providerError, 'Rate limit exceeded');
+});
+
+test('a saved secret that a provider names in its refusal shows as its name and dots, while it is retried and at the end', async () => {
+  const value = 'sk-proj-Refused1Key2Value3';
+  redactor.add('REFUSED', value);
+  const { host, events, items } = setup();
+  const key = 'acp:fake:refused';
+  await host.send(key, text(`PROVIDERFAIL "Incorrect API key provided: ${value}"`), { uuid: 'p4' });
+  const shown = await until(() => events.find((e) => e.kind === 'providerError'));
+  const covered = `Incorrect API key provided: REFUSED ${DOTS}`;
+  assert.equal(shown.error, covered);
+  // the prompt then fails with the provider's words
+  host.finish(host.chats.get(key), null, `Request failed: ${value}`);
+  const end = events.find((e) => e.kind === 'turnEnd');
+  assert.deepEqual([end.error, end.providerError], [`Request failed: REFUSED ${DOTS}`, covered]);
+  const rec = (await items.readAsync(key)).find((r: any) => r.t === 'end');
+  assert.deepEqual([rec.error, rec.providerError], [end.error, covered]);
 });
 
 test('a harness without a providerError quirk shows nothing from its stderr', async () => {

@@ -91,24 +91,19 @@ async function openMachinePage(el: Element) {
   await flush();
 }
 
-test('Home shows the machine as Direct and the chat that runs on it, and the machine page lists that chat, with the Mac up and with it asleep', async () => {
+test('the chat that runs on a machine is on Home, and the machine page says Direct and lists it, with the Mac up and with it asleep', async () => {
   const w = await world();
   await ownedChat(w);
   const { el } = await w.mount();
   await until(() => /Clean up the generated files/.test(text(el)), 'the chat on Home');
-  assert.match(text(el), /mopilot-bench[^▭]*Direct/);
   await openMachinePage(el);
   assert.match(text(screen()!), /Reach.*Direct.*ChatsClean up the generated files/s, 'the page lists the chat the Mac says runs there');
   await click('Back');
-  await click('Close');
+  await click('Back');
   void w.host.scenarios.run('sleep', ['600']);
   await until(() => w.phone.snap().phase !== 'online', 'the Mac away', 15000);
   await flush();
-  await until(
-    () => /Asleep/.test(text(el)) && /Running on mopilot-bench · Your Mac is offline/.test(text(el)),
-    'the Mac asleep on Home',
-    15000,
-  );
+  await until(() => /Running on mopilot-bench · Your Mac is asleep/.test(text(el)), 'the Mac asleep on Home', 15000);
   await openMachinePage(el);
   assert.match(text(screen()!), /ChatsClean up the generated files/, 'and it still does with the Mac asleep');
 });
@@ -116,7 +111,7 @@ test('Home shows the machine as Direct and the chat that runs on it, and the mac
 test('Settings › About says whether chats on machines are on, and why', async () => {
   const w = await world();
   const { el } = await w.mount();
-  await until(() => /Connected/.test(text(el)), 'the Mac connected');
+  await until(() => w.phone.snap().phase === 'online' && /Clean up the generated files/.test(text(el)), 'the Mac connected');
   await click('Settings');
   const about = [...screen()!.querySelectorAll('button')].find((b) =>
     /About/.test(b.getAttribute('aria-label') ?? b.textContent ?? ''),

@@ -17,7 +17,7 @@ import { HostRefusal } from './hostFs.mjs';
 import { userInput } from '../../shared/userInput.mjs';
 import { convertImage } from './imageDecoder.mjs';
 import { createMomoIsolation } from './momoIsolation.mjs';
-import { createHostSwitcher, folderReader, landsOn, readHold, settledSwitch, settlingPick, switchRuntime } from './hostSwitch.mjs';
+import { createHostSwitcher, folderReader, landsOn, readHold, switchEnds, settlingPick, switchRuntime } from './hostSwitch.mjs';
 import { sessionLaneEvent } from './chatState.mjs';
 import { createContinueRuntime } from './continueRuntime.mjs';
 import { goalRuntime } from './goalRuntime.mjs';
@@ -36,6 +36,7 @@ const { AcpTurns } = require('../../electron/harness/acpTurns.cjs');
 const { localHostFor } = require('../../electron/host/wiring.cjs');
 const { familyOf } = require('../../electron/session/contract/route.cjs');
 const { noteIgnored } = require('../../electron/ignored.cjs');
+const { createHandoffHistory } = require('../../electron/session/handoffHistory.cjs');
 const { imageDataUrl, readImage } = require('../../electron/harness/claude/message.cjs');
 
 /** How the person knows a family the Host may not run. */
@@ -60,7 +61,7 @@ const FAMILY_LABEL = { claude: 'Claude Code', codex: 'Codex' };
  * @param {{ dataDir: string }} o.paths
  * @param {NodeJS.ProcessEnv} [o.env]
  * @param {ReturnType<typeof import('./acp.mjs').createAcpRuntime>} o.runtime the ACP runtime (its AcpHost runs ACP chats)
- * @param {{ claude?: (ctx: FamilyContext) => { claudeTurns: any, claude: any, loginRefused?: () => boolean, settling?: () => boolean, prepare?: (key: string, cwd?: string, check?: () => void) => Promise<void>, noteUser?: (turnId: string, text: string, user?: any) => void, models?: () => object[], logins?: () => object[], setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => unknown }, codex?: (ctx: FamilyContext) => { codex: any, check?: (chatId?: string) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./codexChatStart.mjs').createCodexChatStart>>[0]) => Promise<void | boolean>, setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => void, keepApart?: (fn: (chatId: string) => boolean) => void } }} [o.families]
+ * @param {{ claude?: (ctx: FamilyContext) => { claudeTurns: any, claude: any, loginRefused?: () => boolean, settling?: () => boolean, prepare?: (key: string, cwd?: string, check?: () => void) => Promise<void>, noteUser?: (turnId: string, text: string, user?: any) => void, dropped?: (chatId: string) => void, models?: () => object[], logins?: () => object[], setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => unknown }, codex?: (ctx: FamilyContext) => { codex: any, check?: (chatId?: string) => Promise<void>, prepare?: (p: Parameters<ReturnType<typeof import('./codexChatStart.mjs').createCodexChatStart>>[0]) => Promise<void | boolean>, setPermission?: (chatId: string, value: string) => Promise<void>, goal?: (p: any) => Promise<unknown>, permit?: (p: { requestId: string, optionId?: string, form?: { action: string, content?: object } }) => boolean, close?: () => void, keepApart?: (fn: (chatId: string) => boolean) => void } }} [o.families]
  * @param {{ chatCredentials: { moved: (chatId: string, harness: string) => void } } | null} [o.ownRuns] the chats' credential choices (./ownCredentials.mjs): told when a switch moves a chat to another agent
  * @param {(message: string) => void} [o.report] told when a chat's waiting messages cannot be saved, read or sent after a restart
  * @param {(line: string) => void} [o.log] the Host's log, for content-free lines (the Codex stop path writes its steps here)
@@ -220,6 +221,8 @@ export function createHostSessions({
   // a chat's move to another agent settles with its next message, on this Host's own families (./hostSwitch.mjs)
   /** Who hears of a settled switch: the protocol journals it (./chatEffects.mjs). @type {Set<(chatId: string, note: object) => void>} */
   const switchedListeners = new Set();
+  // a switch's history file for an agent here, in this Host's data folder; deleted with the chat (./chatRetire.mjs)
+  const handoffHistory = createHandoffHistory({ root: () => path.join(paths.dataDir, 'handoff-history') });
   const switcher = createHostSwitcher({
     chats,
     controller: () => controller,
@@ -229,10 +232,11 @@ export function createHostSessions({
     home: os.homedir(),
     claudeBin: /** @type {{ bin?: () => string | undefined } | undefined} */ (claudeFamily)?.bin,
     emit,
-    settled: settledSwitch({ holds, persist, ownRuns, report }),
+    ...switchEnds({ holds, persist, ownRuns, report, emit, claudeFamily }),
     told: (/** @type {string} */ chatId, /** @type {object} */ note) => switchedListeners.forEach((fn) => fn(chatId, note)),
     log,
     ceiling,
+    historyFile: handoffHistory,
   });
   controller = new ChatController({
     state: sessions,
@@ -374,7 +378,7 @@ export function createHostSessions({
       }),
       // the person's name for a chat (./chatRename.mjs); a deleted chat's record, transcript and agent session (./chatRetire.mjs)
       rename: createChatRename({ chats, controller: () => controller, claude: claudeFamily, codex: codexFamily, emit, report }),
-      retire: createChatRetire({ chats, acpHost, claude: claudeFamily, codex: codexFamily, env, report, log }),
+      retire: createChatRetire({ chats, acpHost, claude: claudeFamily, codex: codexFamily, history: handoffHistory, env, report, log }),
       discardQueued(chatId) {
         // the message being started goes too, and a choice nobody settled: a chat that is retired keeps nothing on disk
         starting.delete(chatId);
@@ -413,7 +417,8 @@ export function createHostSessions({
         const owner = family === 'claude' ? claudeFamily : family === 'codex' ? codexFamily : undefined;
         if (!owner?.setPermission) throw new UnsupportedError('This host cannot change the permission mode.');
         await owner.setPermission(chatId, value);
-        // the chat's lane says the mode it is in now, to every client that reads it (and to the next one that subscribes)
+        // the session enters or leaves Plan with it, as by the app's own switch: a later message runs in the Plan the session says, and its agent reports leaving only with that message; the lane tells every client the mode (and the next one that subscribes)
+        if (sessions.has(chatId)) sessions.patch(chatId, { plan: value === 'plan' });
         emit({ kind: 'state', chatId, patch: { permission: value, plan: value === 'plan' } });
       },
       ...acpControls.chat,
@@ -436,7 +441,7 @@ export function createHostSessions({
           throw new HostRefusal('unsupported', 'Too many messages are waiting on this Host. Try again when a turn ends.');
         const user = { id: `u-${id}`, clientId: id, messageKey: id, content: userInput(text, attachments) };
         if (clientId || attachments.length) inputs.set(inputKey(key, id), user);
-        if (landsOn(sessions.get(key).pendingSwitch, family) === 'claude')
+        if (family === 'claude' || landsOn(sessions.get(key).pendingSwitch, family) === 'claude')
           claudeFamily?.noteUser?.(id, text, clientId || attachments.length ? user : undefined);
         const item = {
           id,

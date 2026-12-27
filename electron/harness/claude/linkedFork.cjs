@@ -3,8 +3,10 @@ const { fs } = require('../../platform/ports/fs.cjs');
 const path = require('node:path');
 const { noteIgnored } = require('../../ignored.cjs');
 const { markOwnSession } = require('./ownSessions.cjs');
+const { sameTitle } = require('./userTitle.cjs');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ANY_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /** Claude's project keys use real paths, macOS NFC and a signed 31-based hash after the first 200 slug characters. */
 async function projectFolder(cwd, io = fs.promises, platform = process.platform) {
@@ -45,9 +47,15 @@ function referencedAgents(text) {
   return [...ids];
 }
 
-/** Repoint only transcript routing fields; user text and the SDK's remapped message identities stay intact. */
-function inFolder(text, cwd, sessionId) {
-  return (
+/**
+ * Repoint only transcript routing fields; user text stays intact, and so do the SDK's remapped message identities unless
+ * `keepIds`: a moved chat goes on as the same conversation, so each message keeps the id its saved diffs, bookmarks and
+ * open windows know it by, and the chat its name.
+ */
+function inFolder(text, cwd, sessionId, keepIds = false) {
+  /** @type {Map<string, string>} a copied message's new id -> the one it was copied from */
+  const was = new Map();
+  const copy =
     text
       .split('\n')
       .filter(Boolean)
@@ -56,24 +64,43 @@ function inFolder(text, cwd, sessionId) {
         if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid copied Claude transcript');
         if ('cwd' in record) record.cwd = cwd;
         if ('sessionId' in record) record.sessionId = sessionId;
-        return JSON.stringify(record);
+        if (keepIds && record.forkedFrom) was.set(record.uuid, record.forkedFrom.messageUuid);
+        return JSON.stringify(keepIds ? sameTitle(record) : record);
       })
-      .join('\n') + '\n'
-  );
+      .join('\n') + '\n';
+  return was.size ? copy.replace(ANY_UUID, (id) => was.get(id) ?? id) : copy;
+}
+
+/**
+ * The largest transcript a session is copied from: the SDK copies it in the memory of this process, which a larger one would end, and its
+ * folder is written into it as one string, which can be no longer.
+ */
+const COPY_MAX = 512 * 1024 * 1024;
+
+/** @param {string} file */
+async function assertCopyable(file, io = fs.promises) {
+  if ((await io.stat(file)).size > COPY_MAX) throw new Error('This chat is too large to copy');
 }
 
 /**
  * The source's located project root owns the copy, including when the active login changed. The SDK does the
  * supported UUID/chain remapping; its mutation API copies within the source project, which is moved before resume.
  * With `mark` (the app's and the Host's harness), the new session gets MoPilot's mark (ownSessions.cjs) as soon as the SDK names it.
+ * `upTo`: the message the copy ends with; without it the whole conversation is copied.
  */
 function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises, mark = false }) {
-  return async (sessionId, cwd, /** @type {{ check?: () => void, validate?: (id: string) => void }} */ { check, validate } = {}) => {
+  return async (
+    sessionId,
+    cwd,
+    /** @type {{ check?: () => void, validate?: (id: string) => void, keepIds?: boolean, upTo?: string }} */ options = {},
+  ) => {
+    const { check, validate, keepIds, upTo } = options;
     const source = await findTranscript(sessionId);
     if (!source) throw new Error('Cannot fork: the parent transcript was not found');
+    await assertCopyable(source, io);
     const { forkSession } = await sdk();
     check?.();
-    const result = await forkSession(sessionId);
+    const result = await forkSession(sessionId, upTo ? { upToMessageId: upTo } : undefined);
     const id = result?.sessionId;
     if (typeof id !== 'string' || !UUID.test(id) || id === sessionId)
       throw new Error('Cannot fork: the SDK returned an invalid new session id');
@@ -88,7 +115,7 @@ function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises, mark = 
     let written = false;
     let agentsOwned = false;
     try {
-      const text = inFolder(await io.readFile(originalCopy, 'utf8'), cwd, id);
+      const text = inFolder(await io.readFile(originalCopy, 'utf8'), cwd, id, keepIds);
       const legacyAgents = referencedAgents(text);
       await io.mkdir(targetDir, { recursive: true, mode: 0o700 });
       // A copied UUID is unique; an unexpected existing destination is never overwritten.
@@ -138,4 +165,4 @@ function createLinkedClaudeFork({ sdk, findTranscript, io = fs.promises, mark = 
   };
 }
 
-module.exports = { createLinkedClaudeFork, inFolder, projectFolder, referencedAgents };
+module.exports = { createLinkedClaudeFork, assertCopyable, COPY_MAX, inFolder, projectFolder, referencedAgents };

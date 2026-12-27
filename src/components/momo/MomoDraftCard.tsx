@@ -8,6 +8,7 @@ import { WHY, fromName, sendLines } from '../../../shared/momoDraftSend.mjs';
 import { native } from '../../lib/native';
 import { errorText } from '../../lib/ignored';
 import { copyText } from '../../session/clipboard';
+import { CopyFace, HIDDEN_COPY_LABEL, useHiddenCopy } from '../../session/hiddenCopy';
 import { leadWords, sendWords, whyWords } from './draftSendCopy';
 import { ChipRow } from './ChipRow';
 import { rememberFrom } from './draftLastFrom';
@@ -25,6 +26,7 @@ export function MomoDraftCard({ draft, chatId, noteId }: { draft: DraftNote; cha
   const [line, setLine] = useState<{ text: string; bad: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const hidden = useHiddenCopy();
   const link = mailtoOf(shown);
 
   const done = () => {
@@ -107,9 +109,10 @@ export function MomoDraftCard({ draft, chatId, noteId }: { draft: DraftNote; cha
           <button
             type="button"
             className={styles.iconBtn}
-            aria-label="Copy"
+            aria-label={hidden.armed === null ? 'Copy' : HIDDEN_COPY_LABEL}
             title="Copy"
             onClick={() =>
+              hidden.pass(shown.body) &&
               copyText(
                 shown.body,
                 () => setLine({ text: 'Copied', bad: false }),
@@ -117,7 +120,9 @@ export function MomoDraftCard({ draft, chatId, noteId }: { draft: DraftNote; cha
               )
             }
           >
-            <Copy size={16} strokeWidth={1.7} />
+            <CopyFace asking={hidden.armed !== null}>
+              <Copy size={16} strokeWidth={1.7} />
+            </CopyFace>
           </button>
           {sent ? null : (
             <button type="button" className={styles.iconBtn} aria-label="Dismiss" title="Dismiss" onClick={() => setDismissed(true)}>

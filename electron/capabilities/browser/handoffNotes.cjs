@@ -7,11 +7,25 @@ const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
 /** Listeners for each item as it changes: (chatId, item) => void (the paired phones' feed). */
 const listeners = new Set();
 
-/** @typedef {{ site: string, reason: string, credential?: boolean, since: number }} Hold */
+/** @typedef {{ site: string, reason: string, credential?: boolean, since: number, where?: 'chrome', share?: boolean, shared?: string }} Hold */
+// share: the agent asked the user for a tab (chromeTabRequest.cjs); shared: the title of the one the user shared
 
-/** What the line says: open, then how it ended. */
-function textOf(/** @type {string} */ site, /** @type {boolean} */ credential, /** @type {string | null} */ how) {
-  if (!how) return credential ? `Finish signing in to ${site} on your Mac` : `Your turn on ${site} on your Mac`;
+/** What a request for a tab says: asked, then the tab the user shared, that they said no (or closed the page), or that it ended otherwise. */
+function shareText(/** @type {string | null} */ how, /** @type {string | undefined} */ shared) {
+  if (!how) return 'Asked you to share a tab';
+  if (how === 'shared') return `You shared ${shared}`;
+  return how === 'declined' || how === 'closed' ? "You didn't share a tab" : 'Tab request ended';
+}
+
+/** What the line says: open (where the user finishes: their Chrome, or this Mac's browser), then how it ended. */
+function textOf(
+  /** @type {string} */ site,
+  /** @type {boolean} */ credential,
+  /** @type {string | null} */ how,
+  /** @type {'chrome' | undefined} */ where = undefined,
+) {
+  const at = where === 'chrome' ? 'in Chrome' : 'on your Mac';
+  if (!how) return credential ? `Finish signing in to ${site} ${at}` : `Your turn on ${site} ${at}`;
   return how === 'done' ? `Done on ${site}` : `Hand-off on ${site} ended`;
 }
 
@@ -43,7 +57,8 @@ function noteHandoff(chats, chatId, id, hold, how = null, now = Date.now()) {
   const note = {
     id,
     kind: 'handoff',
-    text: textOf(hold.site, !!hold.credential, how),
+    text: hold.share ? shareText(how, hold.shared) : textOf(hold.site, !!hold.credential, how, hold.where),
+    ...(hold.share ? { share: true } : {}),
     site: hold.site,
     reason: hold.reason,
     done: !!how,
@@ -71,7 +86,8 @@ function settleStale(
     if (isOwnChatMeta(record?.meta)) continue;
     for (const note of record?.meta?.notes ?? []) {
       if (note.kind !== 'handoff' || note.done) continue;
-      if (noteHandoff(chats, chatId, note.id, { site: note.site, reason: note.reason, since: note.at }, 'gone')) n++;
+      if (noteHandoff(chats, chatId, note.id, { site: note.site, reason: note.reason, since: note.at, share: note.share === true }, 'gone'))
+        n++;
     }
   }
   return n;

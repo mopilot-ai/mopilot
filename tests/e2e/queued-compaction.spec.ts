@@ -41,7 +41,6 @@ async function openContext(page: Page) {
 
 for (const family of families) {
   test.describe(`Queued compaction on ${family.label}`, () => {
-    test.skip(process.platform !== 'darwin', 'ACP admission and native chat controls require macOS');
     test.use({
       harnesses: family.harnesses,
       acp: family.acp,

@@ -9,6 +9,8 @@ function scheduleCalls(control) {
     scheduleSync: (p) => control('host.scheduleSync', p),
     /** The runs the machine fired after cursor `after`, oldest first, and the cursor to ask from next: `{ runs, next }`. @param {{ after: number }} p */
     scheduleRuns: (p) => control('host.scheduleRuns', p),
+    /** One run of an "Only run if" command in a folder on the machine, for a run this Mac starts there and for the Test button (`task`: the task's id): `{ kind, exitCode, output, message? }`. A Host without the feature refuses as `feature_missing`. @param {{ command: string, cwd: string, task?: string }} p */
+    scheduleGateCheck: (p) => control('host.scheduleGateCheck', p),
   };
 }
 

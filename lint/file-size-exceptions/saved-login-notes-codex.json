@@ -1,0 +1,8 @@
+{
+  "exceptions": {
+    "electron/identity/codexAccounts.cjs": {
+      "maxLines": 664,
+      "reason": "The Codex pool records each login's usage readings in the history, forgets a removed login's notes and readings (never the CLI's own), and words its notices with the login's given name. Each is a few lines at the call that already does the work."
+    }
+  }
+}

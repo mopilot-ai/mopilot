@@ -12,6 +12,7 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "noEmit": true,
+    "incremental": true,
     "types": ["vite/client"]
   },
   "include": ["src"]

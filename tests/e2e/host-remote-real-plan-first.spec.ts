@@ -9,7 +9,6 @@ import { cheapModel } from './fixtures/realAgents';
 import { connectRemote, startRemoteChat, REMOTE_FOLDER } from './fixtures/remoteHost';
 import { AGENTS, REAL_USE, main, nonce, remote, untilIdle, declareRealHost, type Agent } from './fixtures/realJourney';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only: it uses the real agents of the machine it runs on');
 
 declareRealHost();

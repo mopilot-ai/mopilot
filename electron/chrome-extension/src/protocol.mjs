@@ -4,7 +4,7 @@
 // one secret from pairing (the code MoPilot hands the extension: `mopilot-chrome:1:<port>:<secret>`), and
 // each proves it before the other trusts a single message:
 //   app -> extension  { type: 'hello', protocol, nonce: A }
-//   extension -> app  { type: 'auth', protocol, nonce: B, proof: HMAC(secret, `mopilot-chrome|extension|A|B`), version }
+//   extension -> app  { type: 'auth', protocol, nonce: B, proof: HMAC(secret, `mopilot-chrome|extension|A|B`), version, capabilities }
 //   app -> extension  { type: 'welcome', proof: HMAC(secret, `mopilot-chrome|app|B|A`) }
 // so another process listening on the port cannot drive Chrome, and another client cannot pose as the extension.
 // MoPilot opens the options page with a one-time claim code (`mopilot-claim:1:<port>:<token>`), never the
@@ -21,23 +21,47 @@ export const PROTOCOL_VERSION = 1;
 export const MEMBERSHIP_CAPABILITY = 'tab-membership-v1';
 /** Main can admit an exact panel tab before dispatch, instead of treating its URL as context only. */
 export const PANEL_TAB_CAPABILITY = 'panel-tab-admission-v1';
-export const hasPanelTabCapability = (value) =>
-  Array.isArray(value) &&
-  value.every((entry) => typeof entry === 'string') &&
-  value.filter((entry) => entry === PANEL_TAB_CAPABILITY).length === 1;
 /** Main writes an agent's download the extension reads from its tab into the chat's folder (downloads.mjs). */
 export const DOWNLOAD_SAVE_CAPABILITY = 'agent-download-save-v1';
+/** A side-panel message may hand over the tabs it mentions as well as its own (panelMentionTabs.mjs; chromePanelTab.cjs adopts each). */
+export const PANEL_MENTION_CAPABILITY = 'panel-tab-mentions-v1';
+/** The agent may ask the user to share one tab (share.html, shareRequests.mjs): the user's pick in the extension's own page grants it. */
+export const TAB_REQUEST_CAPABILITY = 'tab-request-v1';
+/** A tab picked for a message that is not sent yet: it can go back alone (session.release), and one held for a chat that has not started goes to it as it starts (session.adopt `from`). */
+export const TAB_DRAFT_CAPABILITY = 'tab-drafts-v1';
+/** What stands, in a chat's place, for a chat that has not started: the tabs picked for it are held under such an id. */
+export const DRAFT_CHAT = /^new:\d+$/;
 /** MoPilot's word that it wrote a download the extension sent in full, or couldn't: [{ id, ok }] (downloads.mjs). */
 export const DOWNLOAD_SAVED = 'chrome.downloads.saved';
-export const hasDownloadSaveCapability = (value) =>
-  Array.isArray(value) &&
-  value.every((entry) => typeof entry === 'string') &&
-  value.filter((entry) => entry === DOWNLOAD_SAVE_CAPABILITY).length === 1;
+/** The close code of a connection another profile's extension replaced (chromeExtension.cjs #adoptPeer). */
+export const REPLACED_CODE = 4409;
+/** The close code of a connection whose proof MoPilot refused: it has another secret by now (chromeExtensionTransport.cjs). */
+export const REFUSED_CODE = 4401;
+/** MoPilot's offer in `hello`: an `auth` with `standby: true` is turned away while another extension is connected, instead of replacing it. */
+export const STANDBY_CAPABILITY = 'standby-v1';
+/** The close code of a standby connection turned away because another extension is connected (chromeExtensionTransport.cjs). */
+export const IN_USE_CODE = 4410;
+
+/**
+ * What the extension has besides tab membership, all of it: auth reports the list, and MoPilot offers a feature only
+ * when both sides have it. Membership is reported only when MoPilot offered it, as before.
+ */
+export const EXTENSION_CAPABILITIES = [
+  PANEL_TAB_CAPABILITY,
+  DOWNLOAD_SAVE_CAPABILITY,
+  PANEL_MENTION_CAPABILITY,
+  TAB_REQUEST_CAPABILITY,
+  TAB_DRAFT_CAPABILITY,
+];
+
+/** A malformed or repeated entry enables nothing: the capability is in the list exactly once and every entry is a string. */
+export const hasCapability = (value, name) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === 'string') && value.filter((entry) => entry === name).length === 1;
+export const hasPanelTabCapability = (value) => hasCapability(value, PANEL_TAB_CAPABILITY);
+export const hasDownloadSaveCapability = (value) => hasCapability(value, DOWNLOAD_SAVE_CAPABILITY);
+export const hasPanelMentionCapability = (value) => hasCapability(value, PANEL_MENTION_CAPABILITY);
 /** Malformed or repeated acknowledgements cannot enable exact-membership authority. */
-export const hasMembershipCapability = (value) =>
-  Array.isArray(value) &&
-  value.every((entry) => typeof entry === 'string') &&
-  value.filter((entry) => entry === MEMBERSHIP_CAPABILITY).length === 1;
+export const hasMembershipCapability = (value) => hasCapability(value, MEMBERSHIP_CAPABILITY);
 /** The native messaging host MoPilot installs (electron/capabilities/browser/chromeNativeHost.cjs HOST_NAME). */
 export const NATIVE_HOST = 'ai.mopilot.code.chrome';
 /** The path MoPilot serves the extension on. */

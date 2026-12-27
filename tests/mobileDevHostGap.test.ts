@@ -121,10 +121,11 @@ test('run gap through the real host moves the Mac’s counter, and a phone that 
   assert.match(said, new RegExp(`gap: advanced the Mac's counter for ${pairId} by 5000 to ${before + 5000}`));
   assert.equal(session.tx.state().ctr, before + 5000);
   assert.equal(host.remote.devices.list()[0].tx.ctr, before + 5000);
-  // the next reply is 5000 frames on: the phone walks the chain, reads it, and reconnects to read everything again (the request in flight ends with the connection)
-  await assert.rejects(phone.ask('machine.hello'), /Connection closed/);
+  // the next reply is 5000 frames on: the phone walks the chain and reads it, on the socket it has, and its screens read again what they show
+  const { relinks = 0 } = phone.snap();
+  const sockets = phone.opened();
+  assert.equal((await phone.ask('machine.hello')).app, 'dev-host');
   assert.ok(session.tx.state().ctr > before + 5000);
-  let again: any;
-  await until(async () => (again = await phone.ask('machine.hello').catch(() => null)), 'the phone to be reading the Mac again');
-  assert.equal(again.app, 'dev-host');
+  assert.equal(phone.snap().relinks, relinks + 1);
+  assert.equal(phone.opened(), sockets);
 });

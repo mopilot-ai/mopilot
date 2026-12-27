@@ -36,12 +36,12 @@ test('on Android the back button closes the waiting New chat, whether the comput
       ['no media', {}, online],
     ] as const) {
       const v = await mount(props, snap);
-      await click('New session');
+      await click('Start a new chat');
       assert.ok(v.host.querySelector('[data-screen="newChat"]'), `${why}: the waiting sheet is open`);
       await act(async () => void listeners().at(-1)?.());
       await flush();
       assert.equal(v.host.querySelector('[data-screen="newChat"]'), null, `${why}: back closes it`);
-      assert.ok(v.host.querySelector('button[aria-label="New session"]'), `${why}: and the Chats home is under it`);
+      assert.ok(v.host.querySelector('button[aria-label="Start a new chat"]'), `${why}: and the Chats home is under it`);
       await act(async () => v.root.unmount());
       v.host.remove();
     }

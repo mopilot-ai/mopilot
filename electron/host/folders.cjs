@@ -6,6 +6,7 @@ const { readCommands } = require('../../shared/host/hostCommandsWire.mjs');
 const { GIT_BRANCH_FEATURE } = require('../../shared/host/gitBranch.mjs');
 const { isWinPath } = require('../../shared/paths.mjs');
 const { macSignIn: readMacSignIn } = require('./macSignIn.cjs');
+const { historyCalls } = require('./folderHistory.cjs');
 const { createFolderSearch } = require('./folderSearch.cjs');
 const { legacyCheckout } = require('./legacyCheckout.cjs');
 const { sayHello } = require('./helloFirst.cjs');
@@ -371,12 +372,11 @@ function createHostFolders({
       });
     },
 
-    /** The files in a folder on the machine whose names match a query, for the @ popup (folderSearch.cjs). */
     search,
+    ...historyCalls({ withSession, callRead, parseParams, unreadable }),
 
     /**
-     * The patch of what changed in a folder on the machine (`uncommitted`: against HEAD; `branch`: against the base branch), read-only (the Host's `git.diff`).
-     * @param {string} hostId @param {{ path: string, scope: 'uncommitted' | 'branch' }} q
+     * The patch of what changed in a folder on the machine (`uncommitted`: against HEAD; `branch`: against the base branch), read-only (the Host's `git.diff`). @param {string} hostId @param {{ path: string, scope: 'uncommitted' | 'branch' }} q
      */
     async diff(hostId, q) {
       const params = parseParams('git.diff', q);

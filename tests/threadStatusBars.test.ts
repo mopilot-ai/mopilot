@@ -91,10 +91,21 @@ test('after a takeover Done, continue hands control back; a waiting chat can jum
   assert.equal(text(v.$('.elsewhere-title')), 'Notes · in use by another chat');
   await settle(() => button(v.host, 'View').click());
   assert.deepEqual(callsTo('panes:navigate'), [[{ name: 'thread', id: 'other' }]]);
-  await settle(() => session({ computer: { app: 'Notes', state: 'waiting', holder: T } }));
-  assert.ok(!v.$('.elsewhere-actions'));
-  await settle(() => session({ computer: { app: 'Notes', state: 'waiting', holder: null } }));
-  assert.ok(!v.$('.elsewhere-actions'));
+  // Stop sits beside View and ends the wait and the turn; with no other holder to view, Stop is all there is
+  assert.deepEqual(
+    [...v.$$('.elsewhere-actions button')].map((b) => b.textContent),
+    ['View', 'Stop'],
+  );
+  computerCalls.length = 0;
+  await trustedClick(button(v.host, 'Stop'));
+  assert.deepEqual(computerCalls, [['stop', T]]);
+  for (const holder of [T, null]) {
+    await settle(() => session({ computer: { app: 'Notes', state: 'waiting', holder } }));
+    assert.deepEqual(
+      [...v.$$('.elsewhere-actions button')].map((b) => b.textContent),
+      ['Stop'],
+    );
+  }
   await v.unmount();
 });
 

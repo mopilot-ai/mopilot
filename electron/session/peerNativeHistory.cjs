@@ -5,6 +5,7 @@ const { codexRefusalNote } = require('../../shared/chatSignals.mjs');
 const { parseKind } = require('../../shared/harnessKind.mjs');
 const { codexRollouts } = require('../harness/codexRollout.cjs');
 const { readChatTurns } = require('../harness/items/acpTranslator.cjs');
+const { startsLate } = require('../platform/claudeTranscriptRead.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 
 /**
@@ -61,7 +62,7 @@ function codexTurn(/** @type {any} */ t) {
 
 /**
  * Shared read-only native boundary for both @ references and messaging tools.
- * @param {{ claudeTurns: (id: string, cwd: string, o: { open: boolean }) => Promise<any[]>, claudeRecent?: (id: string, cwd: string, o: { open: boolean, bytes: number }) => Promise<{ turns: any[], whole: boolean, dangling?: boolean, compacted?: boolean }>, claudeStamp?: (id: string) => Promise<string | null>, claudeReplies?: (id: string, cwd: string) => Promise<any[]>, acpTurns: (key: string, threadId: string, o: object) => Promise<any>, codexTurns: (id: string, options: object) => Promise<any>, projectOf?: (seg: any) => Promise<string | null>, codexRollout?: (id: string) => Promise<{ turns: any[] } | null>, codexStamp?: (id: string) => Promise<string | null> }} o
+ * @param {{ claudeTurns: (id: string, cwd: string, o: { open: boolean }) => Promise<any[]>, claudeRecent?: (id: string, cwd: string, o: { open: boolean, bytes: number }) => Promise<{ turns: any[], whole: boolean, dangling?: boolean }>, claudeStamp?: (id: string) => Promise<string | null>, claudeReplies?: (id: string, cwd: string) => Promise<any[]>, acpTurns: (key: string, threadId: string, o: object) => Promise<any>, codexTurns: (id: string, options: object) => Promise<any>, projectOf?: (seg: any) => Promise<string | null>, codexRollout?: (id: string) => Promise<{ turns: any[] } | null>, codexStamp?: (id: string) => Promise<string | null> }} o
  *   projectOf: the segment's project folder, read without blocking the main process; codexRollout: a Codex thread's
  *   turns from its rollout file, for while the app-server is down (electron/harness/codexRollout.cjs by default)
  */
@@ -83,8 +84,10 @@ function createPeerNativeReader({
   const READ = {
     claude: async (seg, _signal, { assistantOnly = false, open = false } = {}) => {
       // prose only: read in the worker, so a huge transcript is never parsed into the main process
-      if (assistantOnly && claudeReplies)
-        return { turns: await claudeReplies(seg.nativeId, (await projectOf(seg)) ?? ''), truncated: false };
+      if (assistantOnly && claudeReplies) {
+        const turns = await claudeReplies(seg.nativeId, (await projectOf(seg)) ?? '');
+        return { turns, truncated: startsLate(turns) };
+      }
       // a turn main runs now is open: the transcript alone replays a call with no result as finished
       return { turns: withOwnTextIds(await claudeTurns(seg.nativeId, (await projectOf(seg)) ?? '', { open })), truncated: false };
     },
@@ -122,12 +125,13 @@ function createPeerNativeReader({
   };
   /**
    * Each family's reader of the recent end of a segment's history, for a reader that wants only the last rows (a phone opening a
-   * chat): `enough(turns)` says whether the turns in hand hold them, and the read goes no further back than that. A reader with no
+   * chat): `enough(turns)` says whether the turns in hand hold them, and the read goes no further back than that. `within` is for a
+   * reader to whom fewer will do: once a whole turn is in hand, no more of the history's end than that many bytes is read. A reader with no
    * way to read only the end (ACP, a Claude source without one) reads the whole history, as READ does.
-   * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (seg: any, signal: AbortSignal | undefined, options: { open?: boolean, enough: (turns: any[]) => boolean }) => Promise<{ turns: any[], truncated: boolean }>>}
+   * @type {Record<import('../../shared/harnessKind.mjs').HarnessFamily, (seg: any, signal: AbortSignal | undefined, options: { open?: boolean, enough: (turns: any[]) => boolean, within?: number }) => Promise<{ turns: any[], truncated: boolean }>>}
    */
   const READ_RECENT = {
-    claude: async (seg, signal, { open = false, enough }) => {
+    claude: async (seg, signal, { open = false, enough, within = Infinity }) => {
       if (!claudeRecent) return READ.claude(seg, signal, { open });
       const project = (await projectOf(seg)) ?? '';
       /** @type {{ turns: any[], truncated: boolean } | null} the first window that held enough rows but a notification without its launch */
@@ -141,18 +145,17 @@ function createPeerNativeReader({
         if (read.turns.length === 1 && bytes >= HUGE_TURN_WINDOW) return { turns: withOwnTextIds(read.turns), truncated: true };
         // a window that starts inside a turn has lost that turn's start: the turn is left out
         const complete = withOwnTextIds(read.turns.slice(1));
+        if (complete.length && bytes >= within) return { turns: complete, truncated: true };
         const held = complete.length > 0 && enough(complete);
         // one that holds a background task's notification without the launch of that task reads it by guess: a larger window is read
         // instead, as far as larger is cheap; a launch further back than that is not worth reading the history for
         if (held && !read.dangling) return { turns: complete, truncated: true };
         if (held) dangled ??= { turns: complete, truncated: true };
         if (dangled && bytes >= DANGLING_LIMIT) return dangled;
-        // rows that are not there, in a window that holds a compaction, are in what the compaction folded away: only the whole read has them
-        if (!held && read.compacted) break;
       }
-      // no window held enough (a chat of a few huge turns): the whole history, numbered as a window's is
-      const all = await READ.claude(seg, signal, { open });
-      return { ...all, turns: withOwnTextIds(all.turns) };
+      // no window held enough (a chat of a few huge turns): the whole history, or as much of its end as is read of one too large for that
+      const all = await claudeRecent(seg.nativeId, project, { open, bytes: Infinity });
+      return { turns: withOwnTextIds(all.turns), truncated: !all.whole };
     },
     acp: (seg, signal, { open = false }) => READ.acp(seg, signal, { open }),
     codex: async (seg, signal, { enough }) => {
@@ -206,7 +209,7 @@ function createPeerNativeReader({
       const family = parseKind(seg.kind)?.family;
       return family ? STAMP[family](seg) : null;
     },
-    /** The reader of the recent end: `reader.recent(seg, signal, { open, enough })`. */
+    /** The reader of the recent end: `reader.recent(seg, signal, { open, enough, within })`. */
     recent: async (/** @type {any} */ seg, /** @type {AbortSignal | undefined} */ signal, /** @type {any} */ options) => {
       if (signal?.aborted) throw new Error('aborted');
       const family = parseKind(seg.kind)?.family;
@@ -219,7 +222,7 @@ function createPeerNativeReader({
 /**
  * The Claude reads a peer native reader takes, over the harness's transcripts: every turn, and the finished replies alone,
  * both of which the harness reads on its worker.
- * @param {{ stamp?: (id: string) => Promise<string | null>, allTurns: (id: string, o: { chatId: string, cwd: string, open: boolean }) => Promise<any[]>, recentTurns?: (id: string, o: { chatId: string, cwd: string, open: boolean, bytes: number }) => Promise<{ turns: any[], whole: boolean, dangling?: boolean, compacted?: boolean }>, replies: (id: string, opts: { cwd: string }) => Promise<any[]> }} claude
+ * @param {{ stamp?: (id: string) => Promise<string | null>, allTurns: (id: string, o: { chatId: string, cwd: string, open: boolean }) => Promise<any[]>, recentTurns?: (id: string, o: { chatId: string, cwd: string, open: boolean, bytes: number }) => Promise<{ turns: any[], whole: boolean, dangling?: boolean }>, replies: (id: string, opts: { cwd: string }) => Promise<any[]> }} claude
  */
 const claudePeerSource = (claude) => ({
   claudeTurns: (id, cwd, { open }) => claude.allTurns(id, { chatId: id, cwd, open }),

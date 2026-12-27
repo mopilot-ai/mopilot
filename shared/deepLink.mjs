@@ -33,3 +33,39 @@ export function parseNewChatLink(url) {
   if (!text.trim() && !folders.length && !files.length) return null;
   return { text, folder: folders[0] ?? null, files };
 }
+
+/** The longest chat id a link may carry (ids are short; this only bounds what a web page can hand the app). */
+export const CHAT_ID_MAX = 512;
+
+/**
+ * The link that opens one chat: `mopilot://chat/<id>`, the id URI-encoded (ids hold ':' and other reserved characters).
+ * @param {string} id
+ */
+export function chatLink(id) {
+  return `${APP_SCHEME}://chat/${encodeURIComponent(id)}`;
+}
+
+/**
+ * The chat id a `mopilot://chat/<id>` link names, or null for any other link. A link only ever names a chat to show: no
+ * parameter is read, and `new` stays the new-chat link's word (parseNewChatLink).
+ * @param {unknown} url
+ * @returns {string | null}
+ */
+export function parseChatLink(url) {
+  let u;
+  try {
+    u = new URL(String(url));
+  } catch {
+    return null;
+  }
+  if (u.protocol !== `${APP_SCHEME}:` || u.hostname !== 'chat') return null;
+  const raw = u.pathname.replace(/^\//, '');
+  if (!raw || raw.includes('/')) return null;
+  let id;
+  try {
+    id = decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+  return id && id !== 'new' && id.length <= CHAT_ID_MAX && !/[\u0000-\u001f]/.test(id) ? id : null;
+}

@@ -1,4 +1,4 @@
-/* Harnesses: the harness list, sign-in rows and the mid-chat switch. */
+/* Harnesses: the harness list and the sign-in rows. */
 /* ---------- harnesses (Codex / Claude Code) ---------- */
 .harness-icon {
   flex: none;
@@ -223,58 +223,6 @@ button.hp-back.kbd-active {
   mask-position: center;
 }
 
-/* mid-chat switch */
-.switch-divider {
-  margin: 14px 0 10px;
-}
-/* a switch that happens while the chat is open lands as a notice: from 10px below over .3s on --ease-overshoot, in
-   place of the plain arrival the other rows get */
-.item-enter:has(> .switch-divider) {
-  animation: none;
-}
-.item-enter > .switch-divider {
-  animation: chip-in var(--dur-sheet) var(--ease-overshoot) backwards;
-}
-@keyframes chip-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .item-enter > .switch-divider {
-    animation: none;
-  }
-}
-.switch-divider-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-small);
-  color: var(--text-3);
-}
-.switch-divider-row::before,
-.switch-divider-row::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--hairline-strong);
-}
-.switch-divider-toggle {
-  color: var(--accent);
-  font-size: var(--fs-small);
-}
-.switch-handoff {
-  margin: 8px 0 0;
-  padding: 12px 14px;
-  max-height: 360px;
-  overflow: auto;
-  white-space: pre-wrap;
-  font: var(--fs-code)/var(--lh-code) var(--font-mono);
-  background: var(--surface);
-  border-radius: 10px;
-  color: var(--text-2);
-}
 .status-note.limit {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -316,29 +264,6 @@ button.hp-back.kbd-active {
 .status-note.routine .momo-routine-sources {
   justify-self: start;
   color: var(--accent);
-}
-.switch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 6px;
-  padding: 2px 4px 2px 10px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  font-size: var(--fs-small);
-  color: var(--text-2);
-}
-.switch-chip .harness-icon {
-  flex: none;
-}
-.switch-chip-note {
-  color: var(--text-3);
-}
-.switch-chip-x {
-  padding: 0 6px;
-  color: var(--text-3);
-  font-size: var(--fs-chat);
-  line-height: 1;
 }
 .switch-sheet {
   width: min(420px, calc(100vw - 24px));

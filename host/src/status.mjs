@@ -71,6 +71,8 @@ export function hostStatus({
     ...(computerNameOf(computerName) ? { computerName: computerNameOf(computerName) } : {}),
     harnesses,
     capabilities: hostCapabilities({ browser, desktop }),
+    // this Host runs a scheduled task's "Only run if" command itself and tests one on request (feature `scheduleGate`): the app offers the field for a task on this machine only when it says so
+    scheduleGate: true,
     localNetwork,
     startup,
     core: rustCore,

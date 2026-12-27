@@ -270,6 +270,31 @@ test('initial plan settings retain the underlying permission for both native and
   assert.equal((await setup('p', 'codex', {})).planBasePermission, 'default');
 });
 
+test('a child started after Plan was switched off does not plan, though the parent has not sent a message since', async () => {
+  let state = { plan: false, permission: 'plan' };
+  const live: any = {
+    controller: { ref: () => ({ kind: 'codex' }), state: { get: () => state } },
+    chats: { records: new Map([['p', { meta: { config: { permission: 'default' } } }]]) },
+  };
+  const setup = createChildOptions({ live, prefs: () => ({ permission: 'read-only' }) });
+  assert.equal((await setup('p', 'codex', {})).permission, 'default');
+  state = { plan: true, permission: 'plan' };
+  assert.equal((await setup('p', 'codex', {})).permission, 'plan');
+});
+
+test('a turn that still runs in Plan starts its children in Plan, though the switch was turned off meanwhile', async () => {
+  let state: any = { plan: false, permission: 'plan', activeTurn: { id: 't' } };
+  const live: any = {
+    controller: { ref: () => ({ kind: 'codex' }), state: { get: () => state } },
+    chats: { records: new Map([['p', { meta: { config: { permission: 'full-access' } } }]]) },
+  };
+  const setup = createChildOptions({ live, prefs: () => ({}) });
+  assert.equal((await setup('p', 'codex', {})).permission, 'plan');
+  // the message after it runs on the chat's own access, and so do the sessions it starts
+  state = { plan: false, permission: 'full-access', activeTurn: { id: 'u' } };
+  assert.equal((await setup('p', 'codex', {})).permission, 'full-access');
+});
+
 test('a copied plan without a stored base uses the safe default and native adapter bases remain authoritative', async () => {
   const live: any = {
     controller: { ref: () => ({ kind: 'claude' }) },

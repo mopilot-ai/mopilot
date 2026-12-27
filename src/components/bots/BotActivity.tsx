@@ -1,7 +1,11 @@
 // One bot's Activity: the waits it has promised (reminders, schedules, pull requests), requests from outside, its background runs (look around, tidy-up), and what happened on its items lately.
 import type { MollyBot, MollyRun, MollyWait } from '../../../shared/model/molly';
 import { whenText } from '../../../shared/molly/waits.mjs';
-import { Card, eventText, when } from './parts';
+import { useEffect, useState } from 'react';
+import { Card, Words, authorOf, eventText, focusWait, when } from './parts';
+import { native } from '../../lib/native';
+import { ignoring } from '../../lib/ignored';
+import { mollyCall } from './useMolly';
 import s from './bots.module.css';
 import { AskList } from './BotAsks';
 import { HeldRequests } from './BotHeld';
@@ -17,13 +21,31 @@ function waitLabel(wait: MollyWait) {
 }
 
 export function BotActivity({ bot }: { bot: MollyBot }) {
+  // an automation link on an item lands here: its row is scrolled to and marked
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    const id = focusWait.id;
+    focusWait.id = null;
+    if (!id) return;
+    setFlash(id);
+    document.getElementById(`wait-${id}`)?.scrollIntoView?.({ block: 'center' });
+  }, []);
   return (
     <div className={s.column}>
       {bot.waits.length ? (
-        <Card title="Upcoming" meta="What the bot promised to bring back">
+        <Card title="Upcoming" meta={bot.paused ? 'These wait until you resume it' : 'What the bot promised to bring back'}>
           {bot.waits.map((wait) => (
-            <p key={wait.id} className={s.meta}>
-              <strong>{waitLabel(wait)}</strong> · {wait.prompt}
+            <p key={wait.id} id={`wait-${wait.id}`} className={`${s.meta} ${flash === wait.id ? s.flash : ''}`}>
+              <strong>{waitLabel(wait)}</strong> · {wait.prompt}{' '}
+              <button
+                type="button"
+                className={s.button}
+                onClick={() =>
+                  void mollyCall(() => native.molly.waitCancel(bot.id, wait.id), 'Could not cancel it').catch(ignoring('cancel the wait'))
+                }
+              >
+                Cancel
+              </button>
             </p>
           ))}
         </Card>
@@ -50,8 +72,11 @@ export function BotActivity({ bot }: { bot: MollyBot }) {
                 <span className={`${s.cardTitle} ${s.eventTitle}`}>
                   #{event.number} {event.title}
                 </span>
-                <span className={s.when}>{when(event.at)}</span>
-                <p className={s.meta}>{eventText(event)}</p>
+                <span className={s.when}>
+                  {event.kind === 'comment' ? `${authorOf(bot, event.actor)} · ` : ''}
+                  {when(event.at)}
+                </span>
+                {event.kind === 'comment' ? <Words text={eventText(event)} cwd={bot.home} /> : <p className={s.meta}>{eventText(event)}</p>}
               </li>
             ))}
           </ul>

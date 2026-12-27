@@ -14,6 +14,8 @@ const { CONSENT_SOURCE } = require('../electron/capabilities/browser/consent.cjs
 const { labelText } = require('../shared/labelText.mjs');
 const { shadowKit } = require('../electron/capabilities/browser/pageAgentShadow.cjs');
 const { anchorKit } = require('../electron/capabilities/browser/pageAgentAnchor.cjs');
+const { textKit } = require('../electron/capabilities/browser/pageAgentText.cjs');
+const { landingKit } = require('../electron/capabilities/browser/pageAgentLanding.cjs');
 const { needsIntent } = require('../electron/capabilities/browser/siteRisk.cjs');
 const { explainRefusal } = require('../electron/capabilities/browser/refusals.cjs');
 const { ToolError } = require('../electron/capabilities/contract/registry.cjs');
@@ -44,7 +46,8 @@ const PAGE =
 
 /** A happy-dom page at `url` with `html`, as the document the page agent reads, for the duration of `run`. */
 function onPage(url: string, html: string, run: (win: Window) => void) {
-  const win = new Window({ url });
+  // the providers' frames are only looked at: nothing here loads them from the network
+  const win = new Window({ url, settings: { navigation: { disableChildFrameNavigation: true } } });
   const G: any = globalThis;
   const saved = { document: G.document, getComputedStyle: G.getComputedStyle };
   win.document.body.innerHTML = html;
@@ -153,7 +156,7 @@ test("Your Chrome's focus reader marks a provider's cross-origin frame as a bot 
 test('the serialized page agent carries the bot-check test beside it, so a page without the module still has it', () => {
   assert.ok(
     PAGE_AGENT_SOURCE.endsWith(
-      `(${botCheckIn.toString()}, ${CONSENT_SOURCE}, ${labelText.toString()}, ${shadowKit.toString()}, ${anchorKit.toString()})`,
+      `(${botCheckIn.toString()}, ${CONSENT_SOURCE}, ${labelText.toString()}, ${shadowKit.toString()}, ${anchorKit.toString()}, ${textKit.toString()}, ${landingKit.toString()})`,
     ),
   );
 });

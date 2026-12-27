@@ -19,8 +19,9 @@ export function registerAppEventsCases() {
     const up = h.one('Updater');
     assert.deepEqual(await h.invoke('updates:state'), { s: 1 });
     await h.invoke('updates:check');
+    await h.invoke('updates:download');
     await h.invoke('updates:install', { now: true });
-    assert.deepEqual([calls(up.check), calls(up.install)], [[[{ manual: true }]], [[{ now: true }]]]);
+    assert.deepEqual([calls(up.check), calls(up.install)], [[[{ manual: true }], [{ manual: true, now: true }]], [[{ now: true }]]]);
     // the update channel: dogfood only for an internal account
     await h.invoke('updates:configure', { auto: false, channel: 'dogfood' });
     assert.deepEqual(calls(up.configure).at(-1), [{ auto: false, channel: 'beta' }]);
@@ -38,7 +39,6 @@ export function registerAppEventsCases() {
       platform: process.platform,
       home: h.home,
       codexHome: path.join(h.home, '.codex'),
-      codexBin: 'codex',
       dark: true,
     });
     h.mod('platform/env.cjs').childEnv.mock.mockImplementation(() => ({ CODEX_HOME: '/ch' }));

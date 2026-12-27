@@ -55,12 +55,27 @@ export function registerMainOwnedViewsCases() {
     (stageOf() as any).getBoundingClientRect = () => ({ left: r.x, top: r.y, width: r.width, height: r.height });
   }
 
+  test('view: a tab back from before asks for the storage it was in, not for what its chat picked since', async () => {
+    await viewSetup({ tab: { agentChat: undefined, ownerChat: 'c', fromBefore: true } });
+    assert.equal((viewCalls('bind')[0] as any[])[1].partition, 'persist:browser');
+  });
+
   test('view: a placeholder binds the pane tab to its view in main, and the panel follows the page from main', async () => {
     await viewSetup();
     assert.equal(container.querySelector('webview'), null);
     assert.equal(stageOf().dataset.view, '10');
     assert.deepEqual(viewCalls('bind'), [
-      ['tab', { chatId: 'agent-chat', chat: 'agent-chat', tabKey: null, url: 'https://task.test/start', partition: 'persist:browser' }],
+      [
+        'tab',
+        {
+          chatId: 'agent-chat',
+          chat: 'agent-chat',
+          storageChat: 'agent-chat',
+          tabKey: null,
+          url: 'https://task.test/start',
+          partition: undefined,
+        },
+      ],
     ]);
     // bound: the panel knows its page as it knew a guest (page state, the agent's tab), but reports no layer
     assert.deepEqual(
@@ -306,14 +321,14 @@ export function registerMainOwnedViewsCases() {
     await change('input', 'https://task.test/first');
     await submit();
     assert.deepEqual(viewCalls('bind'), [
-      ['tab', { chatId: null, chat: null, tabKey: null, url: 'https://task.test/first', partition: 'persist:browser' }],
+      ['tab', { chatId: null, chat: null, storageChat: 'chat-9', tabKey: null, url: 'https://task.test/first', partition: undefined }],
     ]);
   });
 
   test('view: a pane of no chat binds its tab to no chat', async () => {
     await viewSetup({ tab: { agentChat: undefined }, props: { threadId: null } });
     assert.deepEqual(viewCalls('bind'), [
-      ['tab', { chatId: null, chat: null, tabKey: null, url: 'https://task.test/start', partition: 'persist:browser' }],
+      ['tab', { chatId: null, chat: null, storageChat: null, tabKey: null, url: 'https://task.test/start', partition: undefined }],
     ]);
   });
 }

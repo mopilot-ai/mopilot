@@ -1,4 +1,4 @@
-// A sent message's pin scroll and its echo (#5686): until the scroll lands, the list still reports offsets on the way from where the view stood to the pinned place, and those say nothing about the reader.
+// A sent message's pin scroll and its echo (#5686): until the scroll lands, the list still reports offsets on the way from where the view stood to the pinned place, and those say nothing about the reader. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type MutableRefObject, useCallback, useMemo, useRef } from 'react';
 
 /** For this long (ms) after the pin's own scroll, a report that is not at the pinned place but on the way to it is from before the scroll landed. */

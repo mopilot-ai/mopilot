@@ -72,13 +72,23 @@ test('a waiting plan opens as a sheet; closing it leaves a reminder that reopens
   assert.equal(has(v.host, 'Review plan'), false);
   await click('Close plan');
   assert.equal(sheetShown(v.host), false);
-  assert.match(v.host.textContent!, /This plan is waiting for your answer\./);
+  assert.equal(has(v.host, 'Review plan'), true, 'the closed plan stays as a card that reopens it');
+  assert.match(v.host.textContent!, /Round once/, 'its first lines stay in view');
   await click('Review plan');
   assert.equal(sheetShown(v.host), true);
   assert.equal(has(v.host, 'Review plan'), false);
   await click('Approve plan');
   assert.deepEqual(v.calls.at(-1)?.[1].key, 'once');
   await v.done();
+});
+
+test('the reminder reads as words: the marks of the plan are for the sheet that draws them', async () => {
+  const text = '# Rounding\n\n1. Read [the other chat](mopilot:chat/a1)\n2. Change **one** place, `round()`';
+  const t = await mount([{ ...PLAN, plan: { text } }]);
+  await click('Close plan');
+  const words = t.host.querySelector('button[aria-label="Review plan"]')!.parentElement!.parentElement!.textContent!;
+  assert.match(words, /Rounding\n\n1\. Read the other chat\n2\. Change one place, round\(\)/);
+  await t.done();
 });
 
 test('an approved plan leaves the sheet for a receipt: no second answer is possible, from the sheet or the card', async () => {
@@ -106,7 +116,7 @@ test('Ask for changes closes the sheet and leaves the field asking what should c
 test('a plan answered elsewhere is a plain card, not a sheet', async () => {
   const v = await mount([PLAN], () => new Error('That request was already answered.'));
   await click('Approve plan');
-  assert.match(v.host.textContent!, /Answered on your Mac/);
+  assert.match(v.host.textContent!, /Answered on your computer/);
   assert.equal(has(v.host, 'Close plan'), false);
   assert.equal(has(v.host, 'Review plan'), false);
   await v.done();
@@ -199,7 +209,7 @@ test('a plan that no longer waits is not refused: what the person typed is just 
 test('a chat opened as usual still asks nothing and sends its words alone', async () => {
   const v = await mount([PLAN], undefined, { draft: 'hello' });
   assert.equal(sheetShown(v.host), true);
-  assert.equal(field(v.host).placeholder, 'Message this chat');
+  assert.equal(field(v.host).placeholder, 'Message');
   await click('Send message');
   await flush();
   await flush();
@@ -232,7 +242,7 @@ test('a plan the Mac revised meanwhile is another card: it opens its own sheet, 
   const revised = { ...PLAN, rev: 2, plan: { text: '1. Use sqlite' } };
   const v = await mount([revised], undefined, { askChanges: PLAN_KEY, draft: 'use sqlite' });
   assert.equal(sheetShown(v.host), true, 'the revised plan is read in its own sheet');
-  assert.equal(field(v.host).placeholder, 'Message this chat', 'nothing is asked of a plan that is gone');
+  assert.equal(field(v.host).placeholder, 'Message', 'nothing is asked of a plan that is gone');
   await click('Send message');
   await flush();
   await flush();

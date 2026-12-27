@@ -21,10 +21,7 @@ import { openHarnessList } from './fixtures/harnessPicker';
 const ADDRESS = process.env.MINI_ADDRESS ?? '';
 const REAL = !!ADDRESS;
 const AGENT = process.env.MINI_AGENT ?? 'Big Pickle';
-test.skip(
-  process.platform !== 'darwin',
-  'the app and its basic harness (the fake machine, a fake opencode) are admitted only on macOS: this spec is routed to a Mac and, with MINI_ADDRESS, runs in the lane VM',
-);
+test.skip(process.platform !== 'darwin', 'a benchmark read on a Mac; with MINI_ADDRESS it runs in the lane VM');
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'switch4951-')));
 const FOLDER = path.join(ROOT, 'projects/app');

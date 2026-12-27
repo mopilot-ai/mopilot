@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement as h } from 'react';
 import { STANDALONE_NEW_CHAT_SELECTOR } from './e2e/fixtures/sidebar.ts';
+import { useCloneDialog } from '../src/store/cloneDialog.ts';
 import {
   Sidebar,
   calls,
@@ -121,6 +122,9 @@ test('adding a project creates it and starts a chat there', async () => {
   await flush();
   assert.deepEqual(named('setState'), []);
   assert.deepEqual(named('navigate'), [[{ name: 'home', cwd: '/new/folder' }]]);
+  // or a repository that is not on this Mac yet
+  await click(byText(view.host, 'button', 'Clone a repository'));
+  assert.deepEqual(useCloneDialog.getState().request, {});
   await view.unmount();
 });
 
@@ -399,24 +403,21 @@ test('the projects list collapses, switches to one list, and shows sections', as
     },
   });
   const view = await mountSidebar();
-  // Unsectioned first (including a project mapped to a removed section), then each section, empty ones too.
-  const blocks = [...view.$('.side-collapse, .collapse').children] as HTMLElement[];
+  // Sections stand above Projects, empty ones too; the list holds the unsectioned (one mapped to a removed section among them).
+  const rows = (root: Element) => [...root.querySelectorAll('.project-row .side-row-label')].map((e) => e.textContent);
+  const projects = () => byText(view.host, 'button', 'Projects').closest('.sidebar-section')!;
   assert.deepEqual(
-    blocks
-      .slice(0, 3)
-      .map((b) => [
-        b.querySelector('.side-section-label span')?.textContent ?? null,
-        [...b.querySelectorAll('.project-row .side-row-label')].map((e) => e.textContent),
-      ]),
+    view.$$('[data-sidebar-section]').map((block) => [block.querySelector('.side-section-title')!.textContent, rows(block)]),
     [
-      [null, ['p3', 'p1']],
       ['Work', ['p2']],
       ['Empty', []],
     ],
   );
+  assert.deepEqual(rows(projects()), ['p3', 'p1']);
   const chevron = byText(view.host, 'button', 'Projects');
   await click(chevron);
-  assert.equal(view.$$('.project-row').length, 0);
+  // collapsing Projects does not hide the sections
+  assert.equal(view.$$('.project-row').length, 1);
   assert.match(chevron.querySelector('svg')!.getAttribute('class')!, /rot-90/);
   await click(chevron);
   assert.equal(view.$$('.project-row').length, 3);
@@ -424,7 +425,6 @@ test('the projects list collapses, switches to one list, and shows sections', as
   await update({ ...getState(), prefs: { ...getState().prefs, sidebarOrganize: 'list' } });
   await flush();
   assert.equal(view.$$('.project-row').length, 0);
-  const projects = () => byText(view.host, 'button', 'Projects').closest('.sidebar-section')!;
   const listRows = () => [...projects().querySelectorAll('.collapse > .sidebar-chat-drag .side-row-label')].map((e) => e.textContent);
   assert.equal(listRows().length, 20);
   assert.equal(listRows()[0], 'Chat t3');

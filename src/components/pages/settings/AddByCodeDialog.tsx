@@ -9,6 +9,7 @@ import type { AddByCodeResult } from '../../../lib/hostCodePairTypes';
 import { toast } from '../../../store/core';
 import { openLinkedFolder } from './linkFolder';
 import { LinkNotice } from './LinkNotice';
+import { useFocusBack } from './useFocusBack';
 
 /** The characters a code is made of (shared/host/codePair.mjs ALPHABET: no I, L, O, 0 or 1); kept here so the renderer does not load the pairing protocol. */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -36,6 +37,7 @@ export function AddByCodeDialog({ onClose, link }: { onClose: () => void; link?:
   const [phase, setPhase] = useState<Phase>({ kind: 'enter' });
   const [hint, setHint] = useState('');
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
+  useFocusBack();
   // what the effect cleanup and a late answer read: whether this dialog is still open, and whether a run is under way
   const open = useRef(true);
   const pairing = useRef(false);

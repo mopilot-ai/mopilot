@@ -1,4 +1,4 @@
-// The app goes to the background: no touch is held any more, whatever the events said before it. The list's timers end with the list.
+// The app goes to the background: no touch is held any more, whatever the events said before it. The list's timers end with the list. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type MutableRefObject, useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 

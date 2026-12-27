@@ -2,6 +2,7 @@
 // arguments without refs or tab ids, the semantic anchor of what it acted on and the page it ran on), the values it typed
 // as the routine's parameters, and a step's arguments filled in again for a run. Pure: no tabs, no store.
 
+const { redactor } = require('../../../shared/secretRedact.cjs');
 const { desktopStepOf } = require('./routineDesktop.cjs');
 
 /** browser_computer actions that act on an element (a ref or a point). */
@@ -31,7 +32,7 @@ const VERBATIM = new Set([
   'browser_javascript_exec',
   'browser_script',
 ]);
-/** Longest wait a replayed step keeps: pages settle after each action anyway. */
+/** Longest pause a replayed step keeps: pages settle after each action anyway. */
 const MAX_WAIT_S = 5;
 const MAX_PARAMS = 20;
 
@@ -44,6 +45,7 @@ const CHROME_VIA = Object.freeze({
   upload_image: 'browser_file_upload',
   // chrome_browser_batch runs its actions itself (via null): it is a batch
   browser_batch: 'browser_batch',
+  browser_script: 'browser_script',
 });
 
 /** The family a tool records and replays in: the in-app browser's browser_* or the user's Chrome's chrome_*. */
@@ -136,8 +138,8 @@ function stepsOfCall(tool, args, anchors, url) {
 /** A step that opens its own page (its page is not checked, and the steps after it are on the page it opened). */
 const opens = (tool) => baseOf(tool) === 'browser_navigate' || baseOf(tool) === 'browser_tabs_create';
 
-/** Tools a replay can't run for the user: uploads, tab switches by id, sign-in hand-offs. */
-const UNSUPPORTED = new Set(['browser_file_upload', 'browser_tabs_select', 'browser_request_signin']);
+/** Tools a replay can't run for the user: uploads, tab switches by id, sign-in hand-offs, requests for one of their tabs (chrome_request_tab). */
+const UNSUPPORTED = new Set(['browser_file_upload', 'browser_tabs_select', 'browser_request_signin', 'browser_request_tab']);
 /** Reads a task's answer may rest on: replayed, with what they return given back to the model. */
 const DATA_READS = new Set(['browser_get_page_text', 'browser_read_page']);
 /** Acting tools that also return what they found. */
@@ -171,7 +173,12 @@ function stepOf(tool, args, anchors, page) {
   if (base !== 'browser_computer') return { tool, args: {}, unsupported: true };
   const action = args?.action;
   if (LOOKS.has(action)) return null;
-  if (action === 'wait') return { tool, args: { action, duration: Math.min(Number(args.duration) || 1, MAX_WAIT_S) } };
+  if (action === 'wait') {
+    // a wait that ends on the page keeps its condition and its limit (none given: the tool's own); a pause is cut short
+    const until = ['until_text', 'until_text_gone', 'until_url'].find((k) => typeof args[k] === 'string' && args[k]);
+    if (until) return { tool, args: { action, [until]: args[until], ...(args.duration == null ? {} : { duration: args.duration }) } };
+    return { tool, args: { action, duration: Math.min(Number(args.duration) || 1, MAX_WAIT_S) } };
+  }
   if (action === 'left_click_drag') return { tool, args: bare(args), unsupported: true };
   if (POINTER.has(action) || (action === 'scroll' && targetKey(args))) return withTarget({ tool, args: bare(args) }, args, anchors, page);
   // typing and keys go to the focus, which the step before set (the browser tools never type into a password field)
@@ -277,20 +284,26 @@ function parameterize(recorded, params = []) {
 
 /**
  * A step's arguments for a run: each `{{name}}` filled from `values`, else the parameter's recorded example (URL-encoded
- * inside a URL). Returns the names it had no value for.
+ * inside a URL). Returns the names it had no value for. A saved secret stands in the routine as its name and dots, and is one of
+ * those: its value is the model's to give, since a routine may be another chat's.
  * @param {any} step
  * @param {{ name: string, example: string }[]} params
  * @param {Record<string, unknown>} values
  */
 function fillArgs(step, params, values) {
   const missing = [];
+  const noteSecrets = (text) => missing.push(...redactor.reveal(text, () => false).lost);
   const valueOf = (name) => {
     if (Object.hasOwn(values, name) && values[name] != null) return String(values[name]);
     const p = params.find((x) => x.name === name);
-    if (p) return p.example;
+    if (p) {
+      noteSecrets(p.example);
+      return p.example;
+    }
     missing.push(name);
     return '';
   };
+  noteSecrets(JSON.stringify(step.args));
   const args = { ...step.args };
   for (const [k, v] of Object.entries(args)) {
     if (typeof v !== 'string' || !v.includes('{{')) continue;
@@ -302,7 +315,7 @@ function fillArgs(step, params, values) {
 
 /** One line for a step, as a person would say it: `left_click button "Search"`, `type {{query}}`, `navigate <url>`. */
 function describeStep(step) {
-  const short = step.tool.replace(/^(?:browser|chrome|desktop_app|desktop)_/, '');
+  const short = step.tool.replace(/^(?:chrome_browser|browser|chrome|desktop_app|desktop)_/, '');
   const base = baseOf(step.tool);
   const what = targetName(step);
   const on = what ? ` "${what.slice(0, 60)}"` : '';

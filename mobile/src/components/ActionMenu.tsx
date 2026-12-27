@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Tap } from '../ui/ds/Tap';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
+import { MENU_SCRIM, radii } from '../ui/ds/tokens';
 import { Group, GroupItem } from './Grouped';
 import { useReducedMotionEnabled } from '../ui/ds/useReducedMotion';
 
@@ -53,7 +54,7 @@ export function ActionMenuHost() {
   const close = closeActionMenu;
   return (
     <Modal visible transparent statusBarTranslucent animationType={reduce ? 'none' : 'fade'} onRequestClose={close}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: dark ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.28)' }}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: MENU_SCRIM[dark ? 'dark' : 'light'] }}>
         <Tap
           feel="none"
           accessibilityRole="button"
@@ -66,7 +67,7 @@ export function ActionMenuHost() {
           style={{
             marginHorizontal: 8,
             marginBottom: 8 + bottom,
-            borderRadius: 32,
+            borderRadius: radii.popover,
             backgroundColor: theme.bg,
             paddingHorizontal: 16,
             paddingTop: 16,

@@ -159,7 +159,7 @@ test('the plan sheet answers back only while it is open', async () => {
 
 const idle = { pairs: [], presence: {}, outbox: [], safetyNumber: '123599', pendingPair: false, pairCleanup: false, pairingCommit: false };
 
-test('on the safety-number screen back is Cancel pairing, and a finishing or unfinished pairing has no such control', async () => {
+test('on the safety-number screen back is Cancel pairing, on the page of one that failed it is Done, and a finishing one has no such control', async () => {
   await withPlatform('android', async () => {
     const calls: string[] = [];
     const cards = (state: object) =>
@@ -168,7 +168,11 @@ test('on the safety-number screen back is Cancel pairing, and a finishing or unf
     assert.equal(pressBack(), true);
     assert.deepEqual(calls, ['cancel']);
     await confirming.unmount();
-    for (const state of [{}, { pendingPair: true, pairingCommit: true }, { pendingPair: true, pairCleanup: true }]) {
+    const failed = await mount(cards({ pendingPair: true, pairCleanup: true }));
+    assert.equal(pressBack(), true);
+    assert.deepEqual(calls, ['cancel', 'cancel'], 'the attempt is let go, as its Done does');
+    await failed.unmount();
+    for (const state of [{}, { pendingPair: true, pairingCommit: true }]) {
       const other = await mount(cards(state));
       assert.equal(listeners().length, 0, JSON.stringify(state));
       await other.unmount();

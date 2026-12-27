@@ -1,16 +1,21 @@
-// The strip above the composer while a chat has sub-agents or background commands running ("2 running · Review · 1:12"), and the sheet it opens: the tasks, one task's page with its time, steps and output, and Stop.
+// The line above the composer while a chat has sub-agents or background commands running ("2 running"), and the sheet it opens: each with its time and a stop, and a page with its steps and latest output.
 import { useState } from 'react';
-import { Text, View } from 'react-native';
-import { type RunningTask, useRunningTasks } from '../remote/useRunningTasks';
+import { ActivityIndicator, Text, View } from 'react-native';
 import type { Owned } from '../remote/client';
+import type { TaskMemory } from '../remote/lastKnown';
 import { useNow } from '../remote/useNow';
-import { monoFamily } from '../fonts';
+import { type RunningTask, useRunningTasks } from '../remote/useRunningTasks';
+import { useTaskMemory } from '../remote/useTaskMemory';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
 import { Tap } from '../ui/ds/Tap';
+import { radii, size, spacing } from '../ui/ds/tokens';
+import { useTranslation } from '../ui/i18n';
 import { BottomSheet } from './BottomSheet';
-import { Group, GroupItem, GroupLabel } from './Grouped';
-import { Button, ErrorLine } from './ui';
+import { CodeBlock } from './CodeBlock';
+import { Group } from './Grouped';
+import { Icon } from './Icon';
+import { ErrorLine } from './ui';
 
 /** "0:07", "1:12", "1:02:09". */
 export function elapsed(ms: number): string {
@@ -21,131 +26,203 @@ export function elapsed(ms: number): string {
   return hours ? `${hours}:${rest}` : rest;
 }
 
-const KIND = { agent: 'Sub-agent', command: 'Background command' };
+const KIND = { agent: 'transcript.subAgent', command: 'transcript.command' } as const;
 
-export function RunningTasks({ request, chatId, on }: { request: Owned; chatId: string; on: boolean }) {
+export function RunningTasks({
+  request,
+  chatId,
+  on,
+  last,
+  learned,
+}: {
+  request: Owned;
+  chatId: string;
+  on: boolean;
+  /** The line as the chat last had it: drawn until the computer answers, so it does not appear a moment after the screen. */
+  last?: TaskMemory | null;
+  /** What the computer said, for the next visit (null: no tasks). */
+  learned?: (now: TaskMemory | null) => void;
+}) {
   const theme = useTheme();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<RunningTask | null>(null);
-  const { tasks, ahead, error, stopping, stop } = useRunningTasks(request, chatId, on, open ? (picked?.id ?? null) : null);
-  const now = useNow(tasks.length ? 1000 : 60_000);
-  const time = (task: RunningTask) => (task.startedAt === undefined ? null : elapsed(now + ahead - task.startedAt));
+  const { tasks, ahead, answered, error, stopping, stop } = useRunningTasks(request, chatId, on, open ? (picked?.id ?? null) : null);
+  const before = useTaskMemory(tasks, ahead, answered, last, learned);
   // the task's page keeps what it last knew once the task is gone from the list
-  const listed = tasks.find((t) => t.id === picked?.id);
+  const listed = tasks.find((task) => task.id === picked?.id);
   const shown = listed ?? picked;
-  const first = tasks[0];
-  const line = first && [`${tasks.length} running`, first.title, time(first)].filter(Boolean).join(' · ');
+  const count = tasks.length || before?.count || 0;
+  const line = t('transcript.running', { count });
   const close = () => {
     setOpen(false);
     setPicked(null);
   };
-  if (!first && !open) return null;
+  if (!count && !open) return null;
   return (
     <>
-      {!!first && (
-        <Tap
-          accessibilityRole="button"
-          accessibilityLabel={`Running tasks: ${line}`}
-          onPress={() => {
-            setPicked(tasks.length === 1 ? first : null);
-            setOpen(true);
-          }}
-          style={{
-            minHeight: 36,
-            marginHorizontal: 16,
-            paddingHorizontal: 14,
-            borderRadius: 18,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 8,
-            backgroundColor: theme.sunken,
-          }}
-        >
-          <Text numberOfLines={1} style={{ ...typo.footnote, color: theme.ink, flex: 1 }}>
-            {line}
-          </Text>
-          <Text style={{ ...typo.footnote, color: theme.ink2 }}>›</Text>
-        </Tap>
+      {count > 0 && (
+        <View style={{ flexDirection: 'row', paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel={line}
+            // what is remembered opens nothing: its tasks are not read yet
+            onPress={tasks.length ? () => setOpen(true) : undefined}
+            hitSlop={12}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+          >
+            <Text style={{ ...typo.subhead, color: theme.ink2 }}>{line}</Text>
+            <Icon name="chevron.right" glyph="›" size={11} color={theme.ink2} />
+          </Tap>
+        </View>
       )}
       <BottomSheet
         open={open}
-        title={shown ? shown.title : 'Running tasks'}
+        title={shown ? shown.title : line}
         onClose={close}
-        onBack={shown && tasks.length > 1 ? () => setPicked(null) : undefined}
+        onBack={shown && tasks.length ? () => setPicked(null) : undefined}
       >
         {shown ? (
           <TaskPage
             task={shown}
             running={!!listed}
-            time={listed ? time(listed) : null}
+            ahead={ahead}
             error={error}
             stopping={stopping === shown.id}
             stop={() => void stop(shown.id)}
           />
-        ) : tasks.length ? (
-          <Group>
-            {tasks.map((task) => (
-              <GroupItem
-                key={task.id}
-                title={task.title}
-                detail={[KIND[task.kind], time(task)].filter(Boolean).join(' · ')}
-                end="chevron"
-                onPress={() => setPicked(task)}
-              />
-            ))}
-          </Group>
         ) : (
-          <GroupLabel>Nothing is running now.</GroupLabel>
+          <>
+            {tasks.length > 0 && (
+              <Group>
+                {tasks.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    ahead={ahead}
+                    stopping={stopping === task.id}
+                    stop={() => void stop(task.id)}
+                    open={() => setPicked(task)}
+                  />
+                ))}
+              </Group>
+            )}
+            <ErrorLine text={error} />
+            <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg }}>
+              {tasks.length ? t('transcript.stopsOnly') : t('transcript.noneRunning')}
+            </Text>
+          </>
         )}
       </BottomSheet>
     </>
   );
 }
 
+/** What is known of a task in one line: "Command · 1:12 · 4 steps". Its seconds run here, so that only this line is drawn again. */
+function useFacts(task: RunningTask, ahead: number, state?: string): string {
+  const { t } = useTranslation();
+  const now = useNow(1000);
+  return [
+    t(KIND[task.kind]),
+    state,
+    task.startedAt === undefined || state ? null : elapsed(now + ahead - task.startedAt),
+    task.toolUses ? t('transcript.steps', { count: task.toolUses }) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function StopDisc({ title, stopping, stop }: { title: string; stopping: boolean; stop: () => void }) {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={t('transcript.stopTask', { name: title })}
+      accessibilityState={{ disabled: stopping, busy: stopping }}
+      disabled={stopping}
+      onPress={stop}
+      style={{
+        width: size.disc,
+        height: size.disc,
+        borderRadius: radii.pill,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: theme.fill,
+      }}
+    >
+      {stopping ? <ActivityIndicator size="small" color={theme.ink2} /> : <Icon name="stop.fill" glyph="■" size={14} color={theme.ink} />}
+    </Tap>
+  );
+}
+
+function TaskRow({
+  task,
+  ahead,
+  stopping,
+  stop,
+  open,
+}: {
+  task: RunningTask;
+  ahead: number;
+  stopping: boolean;
+  stop: () => void;
+  open: () => void;
+}) {
+  const theme = useTheme();
+  const facts = useFacts(task, ahead);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 64, paddingRight: spacing.md }}>
+      <Tap
+        feel="row"
+        accessibilityRole="button"
+        accessibilityLabel={`${task.title}, ${facts}`}
+        onPress={open}
+        style={{ flex: 1, minHeight: 64, justifyContent: 'center', paddingLeft: spacing.lg, paddingVertical: spacing.sm }}
+      >
+        <Text numberOfLines={1} style={{ ...typo.body, color: theme.ink }}>
+          {task.title}
+        </Text>
+        <Text numberOfLines={1} style={{ ...typo.footnote, color: theme.ink2, fontVariant: ['tabular-nums'] }}>
+          {facts}
+        </Text>
+      </Tap>
+      {task.stoppable && <StopDisc title={task.title} stopping={stopping} stop={stop} />}
+    </View>
+  );
+}
+
 function TaskPage({
   task,
   running,
-  time,
+  ahead,
   error,
   stopping,
   stop,
 }: {
   task: RunningTask;
   running: boolean;
-  time: string | null;
+  ahead: number;
   error: string | null;
   stopping: boolean;
   stop: () => void;
 }) {
   const theme = useTheme();
+  const { t } = useTranslation();
+  const facts = useFacts(task, ahead, running ? undefined : t('transcript.ended'));
   const quiet = { ...typo.subhead, color: theme.ink2 };
   return (
-    <View style={{ gap: 8, paddingHorizontal: 16, paddingBottom: 16 }}>
-      <Text style={quiet}>{[KIND[task.kind], running ? 'Running' : 'Ended', time].filter(Boolean).join(' · ')}</Text>
-      {!!task.toolUses && <Text style={quiet}>{task.toolUses === 1 ? '1 step' : `${task.toolUses} steps`}</Text>}
-      {!!task.latestTool && <Text style={quiet}>{`Latest: ${task.latestTool}`}</Text>}
-      {!!task.output && (
-        <Text
-          selectable
-          style={{
-            fontFamily: monoFamily(),
-            ...typo.caption,
-            color: theme.ink,
-            backgroundColor: theme.sunken,
-            borderRadius: 12,
-            padding: 12,
-          }}
-        >
-          {task.output}
-        </Text>
-      )}
+    <View style={{ gap: spacing.md, paddingHorizontal: spacing.lg, paddingBottom: spacing.lg }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={{ ...quiet, fontVariant: ['tabular-nums'] }}>{facts}</Text>
+          {!!task.latestTool && <Text style={quiet}>{t('transcript.latest', { name: task.latestTool })}</Text>}
+          {running && !task.stoppable && <Text style={quiet}>{t('transcript.stopThere')}</Text>}
+        </View>
+        {running && task.stoppable && <StopDisc title={task.title} stopping={stopping} stop={stop} />}
+      </View>
       <ErrorLine text={error} />
-      {running &&
-        (task.stoppable ? (
-          <Button danger title="Stop" disabled={stopping} onPress={stop} />
-        ) : (
-          <Text style={quiet}>Stop it on your computer.</Text>
-        ))}
+      {!!task.output && <CodeBlock code={task.output} selectable />}
     </View>
   );
 }

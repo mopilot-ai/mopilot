@@ -2,6 +2,8 @@
 export {};
 
 /** How a managed server is signed in to: nothing, a bearer token, a user name and password, a URL parameter, or OAuth. */
+export type GatewayAgent = 'claude' | 'codex' | 'acp';
+
 export type GatewayAuth = 'none' | 'bearer' | 'basic' | 'urlParam' | 'oauth';
 
 /** A server's connection: not started, starting, ready, failed, needing its credential, or locked (its saved data can't be opened). */
@@ -42,6 +44,10 @@ export interface GatewayServer {
   /** Its command or URL. */
   target: string;
   auth: GatewayAuth;
+  /** False while the user has it switched off: nothing runs and no agent is offered its tools. */
+  enabled: boolean;
+  /** The agent families (claude, codex, acp) it is withheld from. */
+  off: GatewayAgent[];
   /** Whether a credential is saved; locked when the vault can't be opened (never read as none). */
   credential: 'saved' | 'none' | 'locked';
   /** An OAuth sign-in is waiting on the browser. */
@@ -70,13 +76,34 @@ export interface GatewayRules {
   invalid: number;
 }
 
+/** A server found in Claude Code's or Codex's config: what to decide on, never a secret's value (only the names of its env and headers). */
+export interface GatewayImportable {
+  id: string;
+  name: string;
+  /** Where it is configured, as Settings says it. */
+  from: string;
+  transport: 'stdio' | 'http';
+  /** The exact command line it would run, or its address. */
+  command: string;
+  secrets: string[];
+  /** The gateway already runs it. */
+  already: boolean;
+  /** Why it can't be copied, or null. */
+  problem: string | null;
+}
+
 export type GatewayResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
 declare module '../native' {
   interface NativeApi {
     gateway: {
       list(): Promise<GatewayResult<GatewayView>>;
-      add(spec: GatewayServerSpec): Promise<GatewayResult<{ key: string }>>;
+      /** A command is added only with the exact line the window showed (`shown`); an address needs none. */
+      add(spec: GatewayServerSpec, shown?: string): Promise<GatewayResult<{ key: string }>>;
+      setEnabled(key: string, on: boolean): Promise<GatewayResult>;
+      setAgent(key: string, agent: GatewayAgent, offered: boolean): Promise<GatewayResult>;
+      importList(): Promise<GatewayResult<{ found: GatewayImportable[] }>>;
+      import(picks: { id: string; command: string }[]): Promise<GatewayResult<{ added: number; failed: { id: string; error: string }[] }>>;
       remove(key: string): Promise<GatewayResult>;
       connect(key: string, credential: GatewayCredential): Promise<GatewayResult>;
       disconnect(key: string): Promise<GatewayResult>;

@@ -2,7 +2,7 @@
 
 import { dirname, fileName, relPath } from '../../../lib/paths';
 import { isWin } from '../../../lib/platform';
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { native } from '../../../lib/native';
 import { langFromPath } from '../../../lib/highlight';
 import { confirmDiscard, hasDraft, saveFileDraft, setFileDraft, useFileDraft } from '../../../lib/fileDrafts';
@@ -18,24 +18,32 @@ import { useEffectOn } from '../../../lib/effects';
 import { setPrefs, toast, useStore } from '../../../store/core';
 import { FileImagePreview } from '../FileImagePreview';
 import { filePreviewKind, isBinaryPreviewPath, previewExtension } from '../../../../shared/filePreview.mjs';
+import { NO_FOCUS } from '../../../../shared/framePage.mjs';
 import { FileMediaPreview } from '../FileMediaPreview';
 import { FileDocumentPreview } from '../FileDocumentPreview';
-import { PreviewError } from '../PreviewStatus';
+import { PreviewError, PreviewLoading } from '../PreviewStatus';
 import { PreviewTable } from '../PreviewTable';
 import { delimitedSheet } from '../../../lib/previewTables';
 import { previewDocument } from '../../../lib/visualization';
 import { useLocalAssets } from '../../../lib/previewAssets';
 import { FileCode, type FileCodeHandle } from './FileCode';
 import { useBlame } from './FileBlame';
+import { useFileNav } from './useFileNav';
+import { useFolderNav } from '../../../lib/fileNav';
 import type { BlameLine } from '../../../lib/gitBlame';
 import { PreviewSwap } from '../PreviewSwap';
 import { FileCanvasPreview } from '../FileCanvasPreview';
+import { usePaneClosed } from '../../../lib/paneClosed';
+import { previewViews } from '../previewViews';
+import { isLargeNotebook, LARGE_WATCH_MS, textLimit } from './previewLimits';
 
 /** The blame gutter's rows while an edit is unsaved: one list, so typing doesn't draw the gutter again. */
 const NO_LINES: BlameLine[] = [];
 
 /** How often a shown file is read again while the window shows. */
 export const FILE_WATCH_MS = 2000;
+/** How often a file behind a closed pane is read, where its text must stay noted and no turn runs. */
+export const CLOSED_FILE_WATCH_MS = 30_000;
 
 export type FilePreviewProps = {
   path: string;
@@ -46,6 +54,8 @@ export type FilePreviewProps = {
   seq?: number;
   /** Completed writes refresh this exact path while preserving its last valid preview. */
   revision?: string;
+  /** shows another file, for a jump into it; without it the file opens as a tab of the side pane */
+  onNavigate?: (path: string) => void;
   /** shows the file in the Files pane's tree ("Reveal in file tree") */
   onReveal?: () => void;
   /**
@@ -55,6 +65,13 @@ export type FilePreviewProps = {
   onGone?: () => void;
   /** Each read that shows the file's text, with that text. */
   onShown?: (text: string) => void;
+  /**
+   * Set for a tab whose `onShown` must keep up while the pane is closed: it is read then too, every FILE_WATCH_MS while
+   * its chat's turn runs ('often'), else every CLOSED_FILE_WATCH_MS ('seldom'). Without it a closed pane reads nothing.
+   */
+  whileClosed?: 'often' | 'seldom';
+  /** the chat the pane belongs to (null: the new-chat composer), for "Add to chat" */
+  chatId?: string | null;
 };
 
 /** Reads in a row that find a once-shown file missing before it counts as deleted: a delete-then-write save passes. */
@@ -69,12 +86,26 @@ export function FilePreview(props: FilePreviewProps) {
   return <FilePreviewContent key={props.path} {...props} />;
 }
 
-function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal, onGone, onShown }: FilePreviewProps) {
+function FilePreviewContent({
+  path,
+  cwd,
+  line,
+  endLine,
+  seq,
+  revision,
+  onReveal,
+  onGone,
+  onShown,
+  whileClosed,
+  chatId,
+  onNavigate,
+}: FilePreviewProps) {
   const dark = useResolvedDark();
   const lang = langFromPath(path);
   const kind = filePreviewKind(path);
   const isMarkdown = lang === 'markdown';
-  const isRendered = isMarkdown || kind === 'html' || kind === 'table' || kind === 'canvas';
+  const isRendered = isMarkdown || kind === 'html' || kind === 'table' || kind === 'canvas' || kind === 'notebook';
+  const View = previewViews[kind];
   const externalContent = kind === 'image' || kind === 'audio' || kind === 'video' || isBinaryPreviewPath(path);
   const wrap = useStore((s) => !!s.prefs.filesWrap);
   // blame and word wrap take turns: the gutter's commit runs read best one row per line
@@ -93,6 +124,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
     setModeFor({ path, line, endLine, seq });
     if (cited) setShowSource(true);
   }
+  // a large notebook is shown as cells only: its source is too long for the code view
+  const [large, setLarge] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   // each read of an HTML file reads the stylesheets and images it inlines again too, so edits to them show
   const [reads, setReads] = useState(0);
@@ -126,7 +159,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
       missing.current = 0;
       seenFiles.add(path);
       if (text.includes('\0')) return setErr('This file can’t be previewed');
-      if (text.length > 400_000) return setErr('File is too large to preview');
+      if (text.length > textLimit(kind)) return setErr('File is too large to preview');
+      setLarge(isLargeNotebook(kind, text));
       onShown?.(text);
       setSource(text);
       setSourceRevision(previewRevision);
@@ -140,19 +174,26 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
   };
   const readLatest = useRef(reread);
   readLatest.current = reread;
-  useEffectOn([externalContent, revision, attempt], () => {
-    if (externalContent) return;
+  // a closed pane reads nothing; opening it reads once, and the text, an unsaved edit and the editor stay as they were
+  const closed = usePaneClosed();
+  useEffectOn([externalContent, revision, attempt, closed], () => {
+    if (externalContent || closed) return;
     void reread();
     return () => {
       ++readEpoch.current;
     };
   });
   // Polling never supersedes an in-flight explicit read; a new published revision does.
-  useEffectOn([externalContent], () => {
-    if (externalContent) return;
-    return visiblePoll('file-view-watch', FILE_WATCH_MS, () => {
+  const seldom = whileClosed === 'seldom' ? CLOSED_FILE_WATCH_MS : 0;
+  const every = !closed || whileClosed === 'often' ? (large ? LARGE_WATCH_MS : FILE_WATCH_MS) : seldom;
+  useEffectOn([externalContent, every], () => {
+    if (externalContent || !every) return;
+    const read = () => {
       if (!pendingRead.current) void readLatest.current();
-    });
+    };
+    // behind a closed pane a new wait reads first: a turn's last writes are noted as it ends
+    if (closed) read();
+    return visiblePoll(`file-view-watch:${every}`, every, read);
   });
   // ⌘F with focus in this file (src/session/appShortcuts.ts sends it here instead of the chat's find)
   useEffect(() => {
@@ -163,8 +204,9 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
   }, []);
 
   const text = draft?.text ?? source;
-  const html = useLocalAssets(kind === 'html' && !showSource ? text : null, path, { refresh: reads, tag: sourceRevision });
-  const codeShown = source != null && !externalContent && (!isRendered || showSource);
+  const sourceShown = showSource && !large;
+  const html = useLocalAssets(kind === 'html' && !sourceShown ? text : null, path, { refresh: reads, tag: sourceRevision });
+  const codeShown = source != null && !externalContent && (!isRendered || sourceShown);
   // read for the file as saved; an unsaved edit moves lines, so the gutter waits for the save
   const blame = useBlame(path, blameOn && codeShown, source);
   // a draft begun from other text than the file now holds: an agent or another app wrote it meanwhile
@@ -176,16 +218,35 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
       },
       (e) => toast(`Couldn't save ${fileName(path, isWin)}: ${errorText(e)}`, 'error'),
     );
+  // the pane store is read only for a jump: the view itself needs none of it
+  const openTab = (p: string) =>
+    void import('../../../store/panes').then((m) => m.openPaneTab('file', { path: p, cwd, title: fileName(p, isWin) }));
+  const nav = useFileNav({
+    path,
+    cwd,
+    text,
+    code,
+    codeShown,
+    external: externalContent,
+    chatId,
+    showSource: () => setShowSource(true),
+    onNavigate: onNavigate ?? openTab,
+  });
+  // a jump to a line of a file shown rendered reads its source
+  const jumpingHere = useFolderNav(cwd).pending?.path === path;
+  if (jumpingHere && isRendered && !showSource) setShowSource(true);
   const menu = useFileMenu(path, {
     extra: (
       <>
+        {nav.lookupItems}
         {codeShown && <MenuItem onSelect={() => code.current?.goToLine()}>Go to line…</MenuItem>}
+        {nav.historyItem}
         {onReveal && <MenuItem onSelect={onReveal}>Reveal in file tree</MenuItem>}
       </>
     ),
   });
   return (
-    <div ref={root} className="files-pane file-view">
+    <div ref={root} className="files-pane file-view" onKeyDownCapture={nav.onKeyDown}>
       <div className="file-preview-head">
         <LangIcon path={path} />
         <span className="file-node-name" title={path}>
@@ -207,13 +268,14 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
         {isRendered && (
           <button
             className="btn-pill file-preview-toggle"
-            disabled={source == null}
-            aria-pressed={showSource}
+            disabled={source == null || large}
+            aria-pressed={sourceShown}
             onClick={() => setShowSource((v) => !v)}
           >
-            {showSource ? 'View rendered' : 'View source'}
+            {sourceShown ? 'View rendered' : 'View source'}
           </button>
         )}
+        {nav.buttons}
         {codeShown && (
           <>
             <button className="cp-tool" onClick={() => code.current?.find()} aria-label="Find in file" title="Find in file">
@@ -256,6 +318,7 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
         </button>
         {menu.menu}
       </div>
+      {nav.panel}
       {stale && (
         <div className="file-stale" role="alert">
           <span>This file changed since you started editing it.</span>
@@ -274,21 +337,26 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
         <PreviewSwap revision={previewRevision}>{(ready) => <FileImagePreview path={path} {...ready} />}</PreviewSwap>
       ) : kind === 'audio' || kind === 'video' ? (
         <PreviewSwap revision={previewRevision}>{(ready) => <FileMediaPreview path={path} kind={kind} {...ready} />}</PreviewSwap>
+      ) : View && externalContent ? (
+        <Suspense fallback={<PreviewLoading />}>
+          <View path={path} revision={previewRevision} text={null} onRetry={() => setAttempt((n) => n + 1)} />
+        </Suspense>
       ) : isBinaryPreviewPath(path) ? (
         <PreviewSwap revision={previewRevision}>{(ready) => <FileDocumentPreview path={path} {...ready} />}</PreviewSwap>
       ) : err && source == null ? (
         <PreviewError message={err} onRetry={() => setAttempt((n) => n + 1)} />
-      ) : source == null || text == null || (kind === 'html' && !showSource && html == null) ? (
+      ) : source == null || text == null || (kind === 'html' && !sourceShown && html == null) ? (
         <div className="center-pad">
           <Spinner size={16} />
         </div>
-      ) : kind === 'html' && !showSource ? (
+      ) : kind === 'html' && !sourceShown ? (
         <PreviewSwap value={html!.html} revision={html!.tag}>
           {({ value, onReady, onFailure }) => (
             <iframe
               className="file-document-frame"
               title="HTML preview"
               sandbox="allow-scripts"
+              allow={NO_FOCUS}
               referrerPolicy="no-referrer"
               srcDoc={previewDocument(value!, dark)}
               onLoad={onReady}
@@ -296,18 +364,23 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
             />
           )}
         </PreviewSwap>
-      ) : kind === 'canvas' && !showSource ? (
+      ) : kind === 'canvas' && !sourceShown ? (
         <PreviewSwap value={text} revision={previewRevision}>
           {({ value, ...ready }) => <FileCanvasPreview source={value!} path={path} cwd={cwd} dark={dark} {...ready} />}
         </PreviewSwap>
-      ) : kind === 'table' && !showSource ? (
+      ) : kind === 'table' && !sourceShown ? (
         <DelimitedPreview key={`${path}:${attempt}`} source={text} path={path} onRetry={() => setAttempt((n) => n + 1)} />
-      ) : isMarkdown && !showSource ? (
+      ) : View && !sourceShown ? (
+        <Suspense fallback={<PreviewLoading />}>
+          <View path={path} text={text} onRetry={() => setAttempt((n) => n + 1)} />
+        </Suspense>
+      ) : isMarkdown && !sourceShown ? (
         <div className="file-markdown-preview">
           <Markdown text={text} cwd={dirname(path)} />
         </div>
       ) : (
         <FileCode
+          chatId={chatId}
           key={seq}
           ref={code}
           path={path}
@@ -322,11 +395,8 @@ function FilePreviewContent({ path, cwd, line, endLine, seq, revision, onReveal,
           // while an edit is unsaved its lines have moved: the column stays, blank, so the code doesn't jump
           blame={blame && 'lines' in blame ? (draft ? NO_LINES : blame.lines) : null}
           root={cwd}
-          // go to definition into another file opens it beside the chat, as a cited file does (the pane store is read
-          // only then: the view itself needs none of it)
-          onOpenFile={(p) =>
-            void import('../../../store/panes').then((m) => m.openPaneTab('file', { path: p, cwd, title: fileName(p, isWin) }))
-          }
+          onLookup={nav.lookup}
+          onJump={nav.jumped}
         />
       )}
     </div>

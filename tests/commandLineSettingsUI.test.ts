@@ -54,7 +54,20 @@ beforeEach(() => {
 test('cliStatusText says what the command needs, wherever it is', () => {
   assert.equal(cliStatusText(null), 'Loading…');
   assert.match(cliStatusText(status({ conflict: true })), /Another program's mopilot is at \/home\/a\/\.local\/bin\/mopilot/);
-  assert.match(cliStatusText(status()), /mopilot chat list.*Needs Node\.js 22/);
+  assert.equal(
+    cliStatusText(status({ conflict: true, link: true })),
+    "/home/a/.local/bin/mopilot is a link. Remove it to install MoPilot's.",
+  );
+  assert.equal(cliStatusText(status({ needsKeychain: true })), 'The command line tool needs the system keychain, which is not available.');
+  assert.equal(cliStatusText(status()), 'Control chats from a terminal. Each terminal needs your OK first.');
+  assert.equal(
+    cliStatusText(status({ node: null })),
+    'Control chats from a terminal. Each terminal needs your OK first. Needs Node.js 22.',
+  );
+  assert.equal(
+    cliStatusText(status({ other: 'MoPilot Dogfood' })),
+    'The mopilot command belongs to MoPilot Dogfood. Remove it there first.',
+  );
   assert.equal(cliStatusText(status({ installed: true })), 'Installed at /home/a/.local/bin/mopilot.');
   assert.equal(
     cliStatusText(status({ installed: true, onPath: false, node: null, listening: false })),
@@ -67,18 +80,20 @@ test('cliStatusText says what the command needs, wherever it is', () => {
 });
 
 test('Install, then Remove: main is called, the row shows the new state, and a toast says so', async () => {
-  responses['cli.status'] = status();
+  responses['cli.status'] = status({ listening: false });
   responses['cli.install'] = status({ installed: true });
-  responses['cli.uninstall'] = status();
+  responses['cli.uninstall'] = status({ listening: false });
   const { host, unmount } = await page();
   try {
-    assert.match(text(row(host, 'mopilot command')), /Needs Node\.js 22/);
+    assert.match(text(row(host, 'mopilot command')), /Each terminal needs your OK first/);
     await click(button(host, 'Install command line tool'));
     await flush();
     assert.ok(calls.some((c) => c[0] === 'cli.install'));
     assert.match(text(row(host, 'mopilot command')), /Installed at/);
     assert.deepEqual(toasts(), ['Installed the mopilot command']);
-    assert.equal(buttons(host, 'Reinstall').length, 1);
+    // the command is as this build writes it: one action, Remove
+    assert.equal(buttons(host, 'Reinstall').length, 0);
+    assert.equal(buttons(host, 'Install command line tool').length, 0);
     await click(button(host, 'Remove'));
     await flush();
     assert.ok(calls.some((c) => c[0] === 'cli.uninstall'));
@@ -90,7 +105,7 @@ test('Install, then Remove: main is called, the row shows the new state, and a t
 });
 
 test('another program’s mopilot keeps Install off; a failed install or read is a toast', async () => {
-  responses['cli.status'] = status({ conflict: true });
+  responses['cli.status'] = status({ conflict: true, listening: false });
   let v = await page();
   assert.equal(button(v.host, 'Install command line tool').disabled, true);
   await v.unmount();
@@ -117,6 +132,60 @@ test('another program’s mopilot keeps Install off; a failed install or read is
   assert.match(t[2], /Couldn't read the command line tool: gone/);
 });
 
+test('Reinstall is offered beside Remove only when the installed command is out of date', async () => {
+  responses['cli.status'] = status({ installed: true, outdated: true });
+  const { host, unmount } = await page();
+  try {
+    assert.equal(buttons(host, 'Remove').length, 1);
+    assert.equal(buttons(host, 'Reinstall').length, 1);
+    responses['cli.install'] = status({ installed: true, outdated: false });
+    await click(button(host, 'Reinstall'));
+    await flush();
+    assert.equal(buttons(host, 'Reinstall').length, 0);
+    assert.equal(buttons(host, 'Remove').length, 1);
+  } finally {
+    await unmount();
+  }
+});
+
+test('another edition’s command keeps Install off and says whose it is', async () => {
+  responses['cli.status'] = status({ other: 'MoPilot Dogfood' });
+  const { host, unmount } = await page();
+  try {
+    assert.match(text(row(host, 'mopilot command')), /belongs to MoPilot Dogfood/);
+    assert.equal(button(host, 'Install command line tool').disabled, true);
+  } finally {
+    await unmount();
+  }
+});
+
+test('the command’s file gone or replaced by hand: Remove is still offered while the choice is kept or the app listens', async () => {
+  responses['cli.uninstall'] = status({ listening: false });
+  for (const left of [{ kept: true, listening: false }, { listening: true }, { kept: true, conflict: true }]) {
+    responses['cli.status'] = status(left);
+    const { host, unmount } = await page();
+    try {
+      await click(button(host, 'Remove'));
+      await flush();
+      assert.equal(buttons(host, 'Remove').length, 0);
+    } finally {
+      await unmount();
+    }
+  }
+  assert.equal(calls.filter((c) => c[0] === 'cli.uninstall').length, 3);
+});
+
+test('hidden where main says it is not available (Windows), and while it is still unread', async () => {
+  responses['cli.status'] = status({ enabled: false });
+  const { host, unmount } = await page();
+  try {
+    assert.equal(buttons(host, 'Install command line tool').length, 0);
+    assert.doesNotMatch(text(host), /Command line tool/);
+  } finally {
+    await unmount();
+  }
+});
+
 test('hidden while cli.enabled is off', async () => {
   ctl.flags['cli.enabled'] = false;
   responses['cli.status'] = status();
@@ -136,4 +205,24 @@ test('a page closed before the status arrives sets nothing', async () => {
   await unmount();
   answer(status());
   await flush();
+});
+
+test('the Labs page is a section of Settings and lists what Labs has', async () => {
+  responses['labs.list'] = [
+    {
+      key: 'molly',
+      name: 'Bots',
+      line: 'Named agents that keep a to-do list.',
+      needs: null,
+      restart: false,
+      on: false,
+      choice: null,
+      locked: null,
+    },
+  ];
+  useStore.setState({ route: { name: 'settings' } });
+  const v = await render(h(Settings, { section: 'labs' }));
+  await flush();
+  assert.match(text(v.host), /Bots/);
+  delete responses['labs.list'];
 });

@@ -31,7 +31,16 @@ export const MAIN_QUERY = `query($owner: String!, $name: String!) {
 export type MainStatus = { context: string; state: string; target_url?: string; description?: string; updated_at?: string };
 export type MainCommit = { sha: string; date: string; message: string; statuses: MainStatus[] };
 export type MainFreshness = { head: string; tested: string | null; behind: number | null; lagMinutes: number; overdue: boolean };
-export type ValidationRun = { id: number; status: string; conclusion: string | null; createdAt: string; url: string };
+/** `startedAt` is the newest attempt's start: a re-run keeps its run's `createdAt`. */
+export type ValidationRun = {
+  id: number;
+  status: string;
+  conclusion: string | null;
+  createdAt: string;
+  startedAt: string;
+  attempt: number;
+  url: string;
+};
 export type ValidationJob = { name: string; status: string; startedAt: string };
 export type ValidationView = {
   state: 'queued' | 'running' | 'stalled' | 'passed' | 'cancelled' | 'failed';
@@ -155,7 +164,7 @@ export function parseSnapshot(raw: unknown): MainCommit[] {
 export function runView(run: ValidationRun, jobs: ValidationJob[], now = Date.now(), outcomes: MainStatus[] = []): ValidationView {
   const live = jobs.filter((j) => j.status === 'in_progress');
   const running = run.status !== 'completed' && live.length > 0;
-  const start = running ? Math.min(...live.map((j) => Date.parse(j.startedAt))) : Date.parse(run.createdAt);
+  const start = running ? Math.min(...live.map((j) => Date.parse(j.startedAt))) : Date.parse(run.startedAt);
   const minutes = Math.max(0, Math.floor((now - start) / 60_000));
   let state: ValidationView['state'];
   const recovered = outcomes.some((s) => s.context === 'main-validation' && s.target_url === run.url && s.state === 'success');
@@ -189,7 +198,15 @@ export function parseRuns(raw: unknown): ValidationRun[] {
     )
   )
     throw new Error('Invalid GitHub validation runs');
-  return runs.map((r) => ({ id: r.id, status: r.status, conclusion: r.conclusion, createdAt: r.created_at, url: r.html_url }));
+  return runs.map((r) => ({
+    id: r.id,
+    status: r.status,
+    conclusion: r.conclusion,
+    createdAt: r.created_at,
+    startedAt: Number.isFinite(Date.parse(r.run_started_at)) ? r.run_started_at : r.created_at,
+    attempt: Number.isSafeInteger(r.run_attempt) ? r.run_attempt : 1,
+    url: r.html_url,
+  }));
 }
 
 export function parseJobs(raw: unknown): ValidationJob[] {

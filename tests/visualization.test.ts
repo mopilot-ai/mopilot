@@ -71,6 +71,8 @@ test('the document preserves interactive markup and places restrictive CSP befor
   const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(document)?.[1];
   assert.ok(policy);
   assert.ok(document.indexOf('Content-Security-Policy') < document.indexOf(fragment));
+  // the page's scrolling is kept inside it before its own scripts run (shared/framePage.mjs)
+  assert.ok(document.indexOf('scrollIntoView') > 0 && document.indexOf('scrollIntoView') < document.indexOf(fragment));
   for (const directive of [
     "default-src 'none'",
     "connect-src 'none'",
@@ -97,6 +99,7 @@ test('loaded content renders in a named script-only sandbox with no referrer', (
   assert.equal(frame.type, 'iframe');
   assert.equal(frame.props.srcDoc, srcDoc);
   assert.equal(frame.props.sandbox, 'allow-scripts');
+  assert.equal(frame.props.allow, "focus-without-user-activation 'none'");
   assert.equal(frame.props.referrerPolicy, 'no-referrer');
   const html = renderToStaticMarkup(frame);
   assert.match(html, /<iframe title="Control preview"/);

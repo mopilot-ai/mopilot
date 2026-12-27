@@ -48,7 +48,7 @@ test('diffs and counts are set in the platform’s monospace face', async () => 
   const g = globalThis as any;
   try {
     g.__phonePlatform = 'ios';
-    assert.equal(monoFamily(), 'Menlo');
+    assert.equal(monoFamily(), 'ui-monospace');
     g.__phonePlatform = 'android';
     assert.equal(monoFamily(), 'monospace');
   } finally {

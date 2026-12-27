@@ -14,8 +14,10 @@ const state: any = { route: { name: 'home' }, threads: {}, momoChats: { momo: 'm
 installNativeStub({
   session: { snapshot: async () => (calls.push('follow'), null) },
   peer: {
+    directory: async () => ({ chats: [{ id: 'other', title: 'Other chat' }], nextCursor: null }),
     snapshot: async (id: string) => {
       calls.push(`snapshot ${id}`);
+      if (id === 'quick') return [];
       throw new Error("Error invoking remote method 'peer:snapshot': Error: invalid_source_window");
     },
     capabilities: async () => ({ peerTools: { available: true, reason: null } }),
@@ -52,4 +54,20 @@ test('a coding chat the window may not message for still says so', async () => {
   calls.length = 0;
   assert.match((await shown('code')) ?? '', /^Chat messaging unavailable/);
   assert.ok(calls.includes('snapshot code'));
+});
+
+test('Quick Chat shows its chat as a pane: Message another chat still opens the dialog there', async () => {
+  state.route = { name: 'thread', id: 'quick' };
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host as any);
+  const settle = () => act(async () => new Promise((r) => setTimeout(r, 0)));
+  await act(async () => root.render(createElement(PeerMessages, { chatId: 'quick', inPane: true, entry: true })));
+  await settle();
+  const button = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Message another chat')!;
+  await act(async () => button.click());
+  await settle();
+  assert.ok(document.querySelector('[role="dialog"]'));
+  await act(() => root.unmount());
+  host.remove();
 });

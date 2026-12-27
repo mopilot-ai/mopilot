@@ -10,32 +10,32 @@ const { t, showLocale, useTranslation, resolveLocale, parseLanguage, createLangu
 const g = globalThis as { __DEV__?: boolean };
 
 test('English is on at first, with the words the catalog holds', () => {
-  assert.equal(t('chat.cantLoad'), "Can't load this chat right now.");
-  assert.equal(t('chats.title'), 'Chats');
+  assert.equal(t('chat.usageLimitTitle'), 'Usage limit reached.');
+  assert.equal(t('settings.usage'), 'Usage');
   assert.equal(i18n.currentLocale(), 'en');
 });
 
 test('plural forms: English picks one or other, Chinese has one form for every count', async () => {
-  assert.equal(t('chats.needInput_one', { count: 1 }), '1 needs input');
-  assert.equal(t('chats.needInput_other', { count: 2 }), '2 need input');
-  assert.equal(t('chats.needInput_one', { count: 0 }), '0 need input');
+  assert.equal(t('momoHome.messageCount_one', { count: 1 }), '1 message');
+  assert.equal(t('momoHome.messageCount_other', { count: 2 }), '2 messages');
+  assert.equal(t('momoHome.messageCount_one', { count: 0 }), '0 messages');
   await showLocale('zh-Hans');
-  assert.equal(t('chats.needInput_one', { count: 1 }), '1 个需要回复');
-  assert.equal(t('chats.needInput_other', { count: 5 }), '5 个需要回复');
+  assert.equal(t('momoHome.messageCount_one', { count: 1 }), '1 封邮件');
+  assert.equal(t('momoHome.messageCount_other', { count: 5 }), '5 封邮件');
   await showLocale('en');
 });
 
 test('interpolation puts a name in as it is: braces, markup and keys in it stay text', () => {
-  assert.equal(t('chat.onMachine', { name: '{{chat.stop}}' }), 'On {{chat.stop}}');
-  assert.equal(t('chat.onMachine', { name: '$t(chat.stop) <b>x</b> {name}' }), 'On $t(chat.stop) <b>x</b> {name}');
-  assert.equal(t('composer.filesIn', { project: 'a&b' }), 'Files in a&b');
+  assert.equal(t('chat.notSwitched', { name: '{{chat.stop}}' }), 'Not switched to {{chat.stop}}.');
+  assert.equal(t('chat.notSwitched', { name: '$t(chat.stop) <b>x</b> {name}' }), 'Not switched to $t(chat.stop) <b>x</b> {name}.');
+  assert.equal(t('chat.notSwitched', { name: 'a&b' }), 'Not switched to a&b.');
 });
 
 test('a very long name in Chinese is kept whole, in both languages', async () => {
   const name = '一个非常长的项目名称'.repeat(30);
-  assert.equal(t('composer.filesIn', { project: name }), `Files in ${name}`);
+  assert.equal(t('chat.notSwitched', { name }), `Not switched to ${name}.`);
   await showLocale('zh-Hans');
-  assert.equal(t('composer.filesIn', { project: name }), `${name} 中的文件`);
+  assert.equal(t('chat.notSwitched', { name }), `未切换到 ${name}。`);
   await showLocale('en');
 });
 
@@ -45,15 +45,15 @@ test('the language changes at once, in components that are already drawn, withou
   const root = createRoot(host);
   const Row = () => {
     const { t: say, locale } = useTranslation();
-    return createElement('span', { 'data-locale': locale }, say('chats.newChat'));
+    return createElement('span', { 'data-locale': locale }, say('settings.usage'));
   };
   await act(async () => root.render(createElement(Row)));
-  assert.equal(host.textContent, 'New chat');
+  assert.equal(host.textContent, 'Usage');
   await act(async () => showLocale('zh-Hans'));
-  assert.equal(host.textContent, '新聊天');
+  assert.equal(host.textContent, '用量');
   assert.equal(host.querySelector('span')!.getAttribute('data-locale'), 'zh-Hans');
   await act(async () => showLocale('en'));
-  assert.equal(host.textContent, 'New chat');
+  assert.equal(host.textContent, 'Usage');
   await act(async () => root.unmount());
   host.remove();
 });
@@ -181,9 +181,9 @@ test('pseudo-localization accents and pads each string, brackets one with a plur
   assert.equal(core.translate('k'), 'Send');
   // the phone UI's own switch
   setPseudoLocalization(true);
-  assert.equal(t('chats.title'), '[Cháts··]');
+  assert.equal(t('settings.usage'), '[Úságé··]');
   setPseudoLocalization(false);
-  assert.equal(t('chats.title'), 'Chats');
+  assert.equal(t('settings.usage'), 'Usage');
   const unsubscribe = core.subscribe(() => undefined);
   unsubscribe();
 });

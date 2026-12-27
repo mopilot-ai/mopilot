@@ -36,6 +36,8 @@ export type MachineGroupData = {
   truncated: boolean;
   /** the group says "No chats": nothing to list, and nothing wrong with the list that the note would say */
   empty: boolean;
+  /** empty only because its chats are in sections (set by the sidebar, which knows the sections) */
+  allFiled?: boolean;
   /** what the machine's Host said it could not list of the sessions started outside MoPilot, in its words, each once */
   nativeNotes: string[];
   /** the last read of those sessions failed: the group offers Try again */

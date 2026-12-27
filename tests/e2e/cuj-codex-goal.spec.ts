@@ -58,6 +58,16 @@ test('codex-goal: set on a new chat, pause, then clear', async ({ page, harness 
   expect(goalSets.some((e) => ['resume', 'pause'].includes(e.params.objective) || /^edit /.test(e.params.objective ?? ''))).toBe(false);
   expect(goalSets.some((e) => e.params.objective === 'finish it SLOW' && !('status' in e.params))).toBe(true);
 
+  // the summary's Edit goal and Clear goal write the command into the composer
+  const summary = page.locator('.summary-panel');
+  const box = page.getByRole('textbox', { name: 'Message', exact: true });
+  await summary.getByRole('button', { name: 'Edit goal', exact: true }).click();
+  await expect(box).toContainText('/goal edit finish it SLOW');
+  await box.fill('');
+  await summary.getByRole('button', { name: 'Clear goal', exact: true }).click();
+  await expect(box).toContainText('/goal clear');
+  await box.fill('');
+
   // "/goal clear" clears instead of setting an objective named "clear"
   await send(page, '/goal clear');
   await expect(goalPill(page)).toHaveCount(0);

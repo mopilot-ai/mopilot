@@ -4,7 +4,8 @@ import { Share } from 'react-native';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
 import { liveNetCounts, onLiveNetCounts } from '../presentation/liveWatch';
 import { perf, type PerfReport } from '../perfLog';
-import { setRecycledList, useRecycledList } from '../presentation/recycledList';
+import { SURFACE_AVAILABLE, setOlderChatScroll, useOlderChatScroll } from '../chat/scrollPath';
+import { setNativeReply, useNativeReply } from '../presentation/nativeReply';
 import { pickLine, uploadLine, videoLine } from '../presentation/perfLines';
 import { t } from '../ui/i18n';
 
@@ -20,7 +21,8 @@ export function AboutPerf({ developer = false }: { developer?: boolean }) {
   const on = useSyncExternalStore(perf.subscribe, () => perf.enabled);
   const tracing = useSyncExternalStore(perf.subscribe, () => perf.tracing);
   const net = useSyncExternalStore(onLiveNetCounts, liveNetCounts);
-  const recycled = useRecycledList();
+  const older = useOlderChatScroll();
+  const native = useNativeReply();
   const [report, setReport] = useState<PerfReport | null>(null);
   useEffect(() => {
     if (!on) return setReport(null);
@@ -39,14 +41,23 @@ export function AboutPerf({ developer = false }: { developer?: boolean }) {
           detail={t('perf.note')}
           onPress={() => (on ? perf.end() : perf.start())}
         />
-        {/* the only way to turn the recycled list on: without this row it stays off */}
+        {/* the way to compare the native chat scroll with the older follower on a phone; read when a chat opens */}
+        {developer && SURFACE_AVAILABLE && (
+          <GroupItem
+            key="scroll"
+            title={t('perf.scroll')}
+            value={older ? t('perf.off') : t('perf.on')}
+            detail={t('perf.scrollNote')}
+            onPress={() => setOlderChatScroll(!older)}
+          />
+        )}
         {developer && (
           <GroupItem
-            key="recycled"
-            title={t('perf.recycled')}
-            value={recycled ? t('perf.on') : t('perf.off')}
-            detail={t('perf.recycledNote')}
-            onPress={() => setRecycledList(!recycled)}
+            key="nativeReply"
+            title={t('perf.nativeReply')}
+            value={native ? t('perf.on') : t('perf.off')}
+            detail={t('perf.nativeReplyNote')}
+            onPress={() => setNativeReply(!native)}
           />
         )}
         {report && (

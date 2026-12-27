@@ -1,8 +1,8 @@
 // Add a computer: the camera opens at once with corner brackets for the computer's code, one tap of the system Paste button pairs a copied code, a pasted field is the way when neither works, and the steps (AddComputerSteps, with the Host tab) are a link away; a scan pairs at once.
 import { useEffect, useRef, useState } from 'react';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useCameraPermissions } from 'expo-camera';
 import { Linking, Share, Text, View } from 'react-native';
-import { Tap } from '../ui/ds/Tap';
+import { useTranslation } from '../ui/i18n';
 import type { MobileRuntime } from '../contracts';
 import { SheetFrame } from '../components/SheetFrame';
 import { AddComputerSteps } from '../components/AddComputerSteps';
@@ -11,7 +11,8 @@ import { otherAccount, type CodeHint } from '../accountHint';
 import { APP_STORE_URL, isPairingCode } from '../pairingCode';
 import { Swap } from '../components/Swap';
 import { Button, Card, ErrorLine, Field, useStyles } from '../components/ui';
-import { monoFamily } from '../fonts';
+import { PageButton } from '../components/FirstRunParts';
+import { CameraOff, PairLink, PairPage, PastedCode, Viewfinder, codeFieldStyle } from '../components/PairingViews';
 import { useTheme } from '../theme';
 import { useHardwareBack } from '../useHardwareBack';
 import {
@@ -29,41 +30,6 @@ import {
 import { onForeground } from '../platform/lifecycle';
 import { connectedPairFor } from '../alreadyConnected';
 import { typo } from '../typography';
-
-/** The four corner brackets over the viewfinder, as the baseline draws them. */
-function Brackets() {
-  // white on the camera in both themes, as the baseline draws them
-  const arm = { position: 'absolute', width: 28, aspectRatio: 1, borderColor: '#ffffff' } as const;
-  return (
-    <View
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no"
-      style={{ position: 'absolute', top: 60, bottom: 60, left: 80, right: 80 }}
-    >
-      <View style={{ ...arm, left: 0, top: 0, borderLeftWidth: 3, borderTopWidth: 3, borderTopLeftRadius: 10 }} />
-      <View style={{ ...arm, right: 0, top: 0, borderRightWidth: 3, borderTopWidth: 3, borderTopRightRadius: 10 }} />
-      <View style={{ ...arm, left: 0, bottom: 0, borderLeftWidth: 3, borderBottomWidth: 3, borderBottomLeftRadius: 10 }} />
-      <View style={{ ...arm, right: 0, bottom: 0, borderRightWidth: 3, borderBottomWidth: 3, borderBottomRightRadius: 10 }} />
-    </View>
-  );
-}
-
-/** A blue text button, as the sheets' links ("Enter code instead"). */
-function Link({ title, onPress }: { title: string; onPress: () => void }) {
-  const theme = useTheme();
-  return (
-    <Tap
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      onPress={onPress}
-      hitSlop={8}
-      style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center' }}
-    >
-      <Text style={{ ...typo.body, color: theme.accent }}>{title}</Text>
-    </Tap>
-  );
-}
 
 export function Pairing({
   runtime,
@@ -98,7 +64,11 @@ export function Pairing({
 }) {
   const styles = useStyles();
   const theme = useTheme();
-  useHardwareBack(back);
+  const { t } = useTranslation();
+  // 'how' is the same steps, asked for on the camera's page: Back leads to the camera again, not out of the sheet
+  const [stage, setStage] = useState<'steps' | 'scan' | 'how'>(start);
+  const leave = stage === 'how' ? () => setStage('scan') : back;
+  useHardwareBack(leave);
   const [qr, setQr] = useState('');
   const [name, setName] = useState(defaultName);
   const [scanning, setScanning] = useState(false);
@@ -117,7 +87,6 @@ export function Pairing({
   const [other, setOther] = useState<CodeHint | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [stage, setStage] = useState(start);
   // the code is for the Mac this phone is connected to now: its name, said instead of pairing again
   const [already, setAlready] = useState<string | null>(null);
   // why the camera is not running: the system can still ask, only Settings can turn it on, or it would not start
@@ -147,10 +116,11 @@ export function Pairing({
       } else if (!permission.granted) {
         const onlySettings = !permission.canAskAgain;
         setBlocked(onlySettings ? 'settings' : 'ask');
-        setError(onlySettings ? 'Camera access is off. Turn it on in Settings, or paste a copied code.' : null);
+        // Settings is told on the camera-off page itself, not in a line
+        setError(null);
       }
     } catch {
-      setError('The camera could not start. Paste a copied code instead.');
+      setError(t('firstRun.pair.cameraFailed'));
     }
   }
   const scanNow = useRef(scan);
@@ -195,7 +165,7 @@ export function Pairing({
   /** The system Paste button handed over the copied text: a pairing code pairs at once, anything else says what to copy. */
   function pasteCode(text: string) {
     const code = text.trim();
-    if (!isPairingCode(code)) return setError("That isn't a MoPilot pairing code. Copy the code on your computer, then tap Paste.");
+    if (!isPairingCode(code)) return setError(t('firstRun.pair.notCode'));
     read.current = true;
     setScanning(false);
     setScanned(true);
@@ -217,77 +187,105 @@ export function Pairing({
   // the attempt once it has ended (answered late, refused or timed out): what the report is made from
   const ended = log && log.endedAt !== null ? { outcome: log.outcome, elapsedMs: log.endedAt - log.startedAt } : null;
   const entering = typing;
-  const action =
-    blocked === 'settings'
-      ? { title: 'Open Settings', run: () => void Linking.openSettings() }
-      : { title: scanned ? 'Scan again' : 'Turn on the camera', run: () => void scan() };
+  const action = { title: scanned ? t('firstRun.pair.scanAgain') : t('firstRun.pair.turnOn'), run: () => void scan() };
   if (already)
     return (
-      <SheetFrame title="Add a computer" onClose={back}>
-        <View style={{ gap: 16, paddingTop: 24 }}>
-          <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', ...typo.bodySemibold, color: theme.ink }}>
-            {already} is already connected.
+      <PairPage onBack={back} footer={<PageButton title={t('firstRun.pair.done')} onPress={back} />}>
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', ...typo.title2Semibold, color: theme.ink }}>
+            {t('firstRun.pair.already', { name: already })}
           </Text>
-          <Button title="Done" onPress={back} />
         </View>
-      </SheetFrame>
+      </PairPage>
     );
   if (other)
     return (
-      <SheetFrame title="Add a computer" onClose={back}>
-        <View style={{ gap: 16, paddingTop: 24 }}>
-          <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', ...typo.bodySemibold, color: theme.ink }}>
+      <PairPage
+        onBack={back}
+        footer={
+          <>
+            {signOut && (
+              <PageButton
+                title={other.who ? t('firstRun.pair.signOutAs', { name: other.who }) : t('firstRun.pair.signOutAnother')}
+                onPress={signOut}
+              />
+            )}
+            <PageButton
+              quiet
+              title={t('firstRun.pair.scanAnother')}
+              onPress={() => {
+                setOther(null);
+                openEntry(false);
+                setQr('');
+                void scan();
+              }}
+            />
+          </>
+        }
+      >
+        <View style={{ flex: 1, justifyContent: 'center' }}>
+          <Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', ...typo.title2Semibold, color: theme.ink }}>
             {`This computer uses ${other.who ?? 'a different MoPilot account'}.${account ? ` You're signed in as ${account}.` : ''}`}
           </Text>
-          {signOut && <Button title={other.who ? `Sign out and use ${other.who}` : 'Sign out and use another account'} onPress={signOut} />}
-          <Button
-            secondary
-            title="Scan another code"
-            onPress={() => {
-              setOther(null);
-              openEntry(false);
-              setQr('');
-              void scan();
-            }}
-          />
         </View>
+      </PairPage>
+    );
+  if (stage !== 'scan')
+    return (
+      <SheetFrame title="" onClose={leave} back>
+        <AddComputerSteps account={account} host={host} direct={runtime.direct} lookForMac={() => setStage('scan')} done={back} />
       </SheetFrame>
     );
-  return stage === 'steps' ? (
-    <SheetFrame title="" onClose={back} back>
-      <AddComputerSteps account={account} host={host} direct={runtime.direct} lookForMac={() => setStage('scan')} done={back} />
-    </SheetFrame>
-  ) : (
-    <SheetFrame title="Add a computer" onClose={back}>
+  // the camera is off and only Settings can turn it on: its own page, with the paste way beside it
+  if (blocked === 'settings' && !entering && !busy)
+    return (
+      <CameraOff
+        onBack={back}
+        settings={() => void Linking.openSettings()}
+        paste={() => (setScanning(false), openEntry(true), setError(null))}
+      />
+    );
+  const pasted = isPairingCode(qr);
+  return (
+    <PairPage onBack={back}>
       <ErrorLine text={error} />
-      {log?.outcome === 'otherAccount' && signOut && <Button title="Sign out and use another account" onPress={signOut} />}
+      {log?.outcome === 'otherAccount' && signOut && <Button title={t('firstRun.pair.signOutAnother')} onPress={signOut} />}
       {outdated && <Button title="Update MoPilot" onPress={() => void Linking.openURL(APP_STORE_URL).catch(() => undefined)} />}
-      <Swap id={entering ? 'paste' : 'scan'}>
+      <Swap id={entering ? 'paste' : 'scan'} style={{ flexGrow: 1 }}>
         {entering ? (
-          <View style={{ gap: 12 }}>
-            <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 4 }}>
-              Paste the code you copied from MoPilot on your computer.
-            </Text>
-            <Field
-              placeholder="Paste pairing code"
-              value={qr}
-              onChangeText={setQr}
-              multiline
-              autoCapitalize="none"
-              // a typed code is not words: Android keyboards turn "ws" into "WS"
-              autoCorrect={false}
-              spellCheck={false}
-              // the code is long: at the largest text sizes the field would fill the screen and push Connect out of reach, so it scrolls inside
-              style={{ fontFamily: monoFamily(), ...typo.subhead, maxHeight: 160 }}
-            />
-            {advanced ? (
-              <Field placeholder="Phone name" value={name} onChangeText={setName} />
+          // the buttons end at the bottom like every page's, right above the keyboard while it is up; the field and its hint stay above, and the whole step scrolls where it does not fit
+          <View style={{ flexGrow: 1, gap: 12 }}>
+            <Text style={{ ...typo.subhead, color: theme.ink2, paddingTop: 16 }}>{t('firstRun.pair.pasteHint')}</Text>
+            {pasted ? (
+              <PastedCode clear={() => setQr('')} />
             ) : (
-              <Link title="Advanced" onPress={() => setAdvanced(true)} />
+              <Field
+                placeholder={t('firstRun.pair.pasteField')}
+                value={qr}
+                onChangeText={setQr}
+                multiline
+                autoCapitalize="none"
+                // a typed code is not words: Android keyboards turn "ws" into "WS"
+                autoCorrect={false}
+                spellCheck={false}
+                // the code is long: at the largest text sizes the field would fill the screen and push Connect out of reach, so it scrolls inside
+                style={codeFieldStyle}
+              />
             )}
-            <Button title={busy ? 'Connecting…' : 'Connect'} disabled={busy || !qr.trim()} onPress={() => void pair()} />
-            <Link
-              title="Scan instead"
+            {advanced ? (
+              <Field placeholder={t('firstRun.pair.phoneName')} value={name} onChangeText={setName} />
+            ) : (
+              <PairLink title={t('firstRun.pair.advanced')} onPress={() => setAdvanced(true)} />
+            )}
+            <View style={{ flex: 1 }} />
+            <PageButton
+              title={busy ? t('firstRun.pair.connecting') : t('firstRun.pair.connect')}
+              disabled={busy || !qr.trim()}
+              onPress={() => void pair()}
+            />
+            <PageButton
+              quiet
+              title={t('firstRun.pair.scanInstead')}
               onPress={() => {
                 openEntry(false);
                 setQr('');
@@ -297,99 +295,70 @@ export function Pairing({
             />
           </View>
         ) : (
-          <View style={{ gap: 4 }}>
-            {/* the viewfinder: the live camera once allowed, else the one tap that asks for it */}
-            <View
-              style={{
-                // the baseline's viewfinder: 330 pt tall on a 390 pt phone, radius 28
-                aspectRatio: 1.08,
-                borderRadius: 28,
-                overflow: 'hidden',
-                backgroundColor: '#111110',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 14,
+          <View style={{ gap: 4, paddingTop: error ? 12 : 0 }}>
+            <Viewfinder
+              scanning={scanning}
+              busy={busy}
+              action={action}
+              onMountError={() => {
+                unavailable.current = true;
+                setScanning(false);
+                openEntry(true);
+                setError(t('firstRun.pair.cameraFailed'));
               }}
-            >
-              {scanning ? (
-                <CameraView
-                  style={{ position: 'absolute', inset: 0 }}
-                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-                  onMountError={() => {
-                    unavailable.current = true;
-                    setScanning(false);
-                    openEntry(true);
-                    setError('The camera could not start. Paste a copied code instead.');
-                  }}
-                  onBarcodeScanned={({ data }) => {
-                    // every frame reports the code while it is in view: the first one pairs, the scanner closes
-                    if (read.current) return;
-                    read.current = true;
-                    setScanning(false);
-                    setScanned(true);
-                    void pair(data);
-                  }}
-                />
-              ) : busy ? (
-                <Text style={{ ...typo.calloutSemibold, color: '#ffffff' }}>Connecting…</Text>
-              ) : (
-                <Tap
-                  accessibilityRole="button"
-                  accessibilityLabel={action.title}
-                  onPress={action.run}
-                  style={{
-                    minHeight: 44,
-                    paddingHorizontal: 18,
-                    borderRadius: 22,
-                    justifyContent: 'center',
-                    backgroundColor: 'rgba(255,255,255,0.14)',
-                  }}
-                >
-                  <Text style={{ ...typo.calloutSemibold, color: '#ffffff' }}>{action.title}</Text>
-                </Tap>
-              )}
-              <Brackets />
-            </View>
-            <Text style={{ textAlign: 'center', ...typo.bodySemibold, color: theme.ink }}>Scan the code on your computer</Text>
-            <Text style={{ textAlign: 'center', ...typo.subhead, color: theme.ink2 }}>In MoPilot there: Connect your phone</Text>
+              onScanned={(data) => {
+                // every frame reports the code while it is in view: the first one pairs, the scanner closes
+                if (read.current) return;
+                read.current = true;
+                setScanning(false);
+                setScanned(true);
+                void pair(data);
+              }}
+            />
+            <Text style={{ textAlign: 'center', ...typo.title2Semibold, color: theme.ink, paddingTop: 20 }}>{t('firstRun.pair.scan')}</Text>
+            <Text style={{ textAlign: 'center', ...typo.subhead, color: theme.ink2, paddingBottom: 16 }}>
+              {t('firstRun.pair.scanHint')}
+            </Text>
             {/* one tap pairs a copied code; the link below is the way where the system has no Paste button */}
             <PasteCodeButton onText={pasteCode} />
-            <Link
-              title="Paste code instead"
+            <PairLink
+              title={t('firstRun.pair.paste')}
               onPress={() => {
                 setScanning(false);
                 openEntry(true);
                 setError(null);
               }}
             />
-            <Link title="How to connect" onPress={() => setStage('steps')} />
+            <PairLink title={t('firstRun.pair.how')} onPress={() => setStage('how')} />
           </View>
         )}
       </Swap>
       {log && !explained(log.outcome) && (
-        <Card>
-          <ErrorLine text={log.outcome === 'timeout' ? timeoutSentence(timeoutMs) : null} />
-          {pairingSteps(log.outcome).map((step) => (
-            <Text key={step.name} style={styles.text}>
-              {pairMark(step)} {step.name}
-              {step.hint ? ` — ${step.hint}` : ''}
-            </Text>
-          ))}
-          {ended && (
-            <>
-              <Text style={styles.muted}>The report lists these steps and the time, never the code.</Text>
-              {log.outcome === 'timeout' && <Button title="Stop and try again" onPress={() => void stop()} />}
-              <Button
-                secondary
-                title="Share report"
-                onPress={() => {
-                  share(pairingReport(ended.outcome, ended.elapsedMs)).catch(() => undefined);
-                }}
-              />
-            </>
-          )}
-        </Card>
+        <View style={{ paddingTop: 16 }}>
+          <Card>
+            <ErrorLine text={log.outcome === 'timeout' ? timeoutSentence(timeoutMs) : null} />
+            {pairingSteps(log.outcome).map((step) => (
+              <Text key={step.name} style={styles.text}>
+                {pairMark(step)} {step.name}
+                {step.hint ? ` — ${step.hint}` : ''}
+              </Text>
+            ))}
+            {ended && (
+              <>
+                <Text style={styles.muted}>The report lists these steps and the time, never the code.</Text>
+                {log.outcome === 'timeout' && <Button title="Stop and try again" onPress={() => void stop()} />}
+                <Button
+                  secondary
+                  title="Share report"
+                  onPress={() => {
+                    share(pairingReport(ended.outcome, ended.elapsedMs)).catch(() => undefined);
+                  }}
+                />
+              </>
+            )}
+          </Card>
+        </View>
       )}
-    </SheetFrame>
+    </PairPage>
   );
 }

@@ -2,7 +2,7 @@
   "exceptions": {
     "electron/capabilities/computerUse.cjs": {
       "maxLines": 692,
-      "reason": "Coordinates computer-use permissions, helper lifecycle and agent control. Platform actions, permission rules and refusal parsing remain delegated to their owners. G3 (#3571): the desktop tools' broker is wrapped once (quotingBroker.cjs) so a tainted turn's card quotes the flagged text."
+      "reason": "Coordinates computer-use permissions, helper lifecycle and agent control. Platform actions, permission rules and refusal parsing remain delegated to their owners. G3 (#3571): the desktop tools' broker is wrapped once (quotingBroker.cjs) so a tainted turn's card quotes the flagged text, and one line tells the tools whether a chat's turn is tainted (taintedAsk.cjs), from the same ledger. The \"working in\" picture learns which window a chat works in from appVisibility.cjs, here where both are made."
     }
   }
 }

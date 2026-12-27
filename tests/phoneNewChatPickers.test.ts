@@ -3,16 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, flush, click } from './support/phone/component-kit';
 import { scripted, fakeMedia, menus } from './support/phone/m3';
-import { mount, has, button, chip, tap, typeIn, row } from './support/phone/newchat-kit';
-const newChatPath = '../mobile/src/screens/NewChat';
-const { greeting } = await import(newChatPath);
+import { mount, has, button, chip, offers, tap, typeIn, row } from './support/phone/newchat-kit';
 const macProjectPath = '../mobile/src/components/MacProjectSheets';
 const { projectChip } = await import(macProjectPath);
 
-test('the greeting uses the first word of the account name, and the project chip names its branch or the new worktree', () => {
-  assert.equal(greeting('Dax Hill'), 'Back at it, Dax');
-  assert.equal(greeting('  '), 'Back at it');
-  assert.equal(greeting(undefined), 'Back at it');
+test('the project chip names its branch or the new worktree', () => {
   assert.equal(projectChip(undefined, false), 'No project');
   assert.equal(projectChip({ id: 'a', label: 'mopilot', branch: 'main' }, false), 'mopilot · main');
   assert.equal(projectChip({ id: 'a', label: 'mopilot', branch: null }, false), 'mopilot');
@@ -76,11 +71,19 @@ test('the computer chip shows the paired Mac with its live dot and opens a sheet
   const computer = chip(host, 'Computer');
   assert.ok(computer.textContent!.includes('Studio Mac'));
   await tap(computer);
-  assert.ok(button(host, 'Studio Mac, Connected'));
+  assert.ok(button(host, 'Studio Mac'), 'a computer that answers is named alone');
   has(host, /Change computers in Settings/);
-  await click('Studio Mac, Connected');
+  await click('Studio Mac');
   assert.doesNotMatch(host.textContent!, /Change computers/);
-  const away = await mount(runtime, fakeMedia().media, {}, { ...snap, presence: { p: { state: 'sleeping', lastSeen: 1 } } });
+  const untold = await mount(runtime, fakeMedia().media, {}, { ...snap, presence: { p: { state: 'sleeping', lastSeen: 1 } } });
+  await tap(chip(untold.host, 'Computer'));
+  assert.ok(button(untold.host, 'Studio Mac'), 'a sleep the connection has not told of changes nothing on screen');
+  const away = await mount(
+    runtime,
+    fakeMedia().media,
+    {},
+    { ...snap, phase: 'offline', presence: { p: { state: 'sleeping', lastSeen: 1 } } },
+  );
   await tap(chip(away.host, 'Computer'));
   assert.ok(button(away.host, 'Studio Mac, Offline'));
 });
@@ -89,14 +92,18 @@ test('menus the Mac does not return are hidden, and no agent is an honest empty 
   const none = scripted((m) => (m === 'harnesses.list' ? { harnesses: [] } : m === 'projects.list' ? { projects: [] } : undefined));
   const a = await mount(none.runtime, fakeMedia().media);
   has(a.host, /No agent is ready on your computer/);
-  assert.equal(chip(a.host, 'Agent'), undefined);
-  assert.equal(chip(a.host, 'Project'), undefined);
+  assert.equal(await offers('Agent'), false);
+  assert.equal(await offers('Project'), false);
   const bare = scripted((m) =>
     m === 'projects.list' ? { projects: [] } : m === 'options.get' ? { models: [], permission: null } : undefined,
   );
-  const b = await mount(bare.runtime, fakeMedia().media);
-  assert.equal(chip(b.host, 'Model'), undefined, 'no models: no pill');
-  assert.ok(chip(b.host, 'Agent'));
+  await mount(bare.runtime, fakeMedia().media);
+  assert.equal(
+    [...document.querySelectorAll('button')].some((el) => (el.getAttribute('aria-label') ?? '').startsWith('Model, ')),
+    false,
+    'no models: no pill',
+  );
+  assert.equal(await offers('Agent'), true);
 });
 
 test('a model sheet with no models still opens its rows; a picked model whose efforts lack the current one takes its default', async () => {
@@ -217,7 +224,7 @@ test('clearing the project also clears the worktree choice', async () => {
   await click('No project');
   await tap(chip(host, 'Project'));
   await click('App');
-  assert.ok(chip(host, 'Project').textContent!.endsWith('App'));
+  assert.ok(chip(host, 'Project').textContent!.includes('App'));
   await typeIn('x');
   await click('Start chat');
   assert.equal('worktree' in calls.find((c) => c[0] === 'chat.start')![1], false);
@@ -243,11 +250,64 @@ test('when every permission is closed to the phone none is picked: the row says 
   assert.equal(button(host, 'Start chat')!.disabled, true);
 });
 
-test('the + sheet closes on ✕ without adding anything', async () => {
+test('a permission that is not the usual one stands beside the model, and a tap on it opens the same sheet', async () => {
+  const { runtime } = scripted((m) =>
+    m === 'options.get'
+      ? {
+          ...menus.options('claude'),
+          permission: {
+            value: 'read-only',
+            rows: [
+              { id: 'default', label: 'Ask first' },
+              { id: 'read-only', label: 'Read only' },
+            ],
+          },
+        }
+      : undefined,
+  );
+  const { host } = await mount(runtime, fakeMedia().media);
+  await click('Permission, Read only');
+  assert.ok(button(host, 'Permissions, Read only'), 'the sheet with the model and the permission');
+});
+
+test('a tap beside the + menu closes it, and nothing is added', async () => {
   const { runtime } = scripted(() => undefined);
   const { host } = await mount(runtime, fakeMedia().media);
   await click('Add to session');
-  has(host, /Add to session/);
+  assert.ok(host.querySelector('[role="menuitem"]'));
+  await click('Dismiss');
+  assert.equal(host.querySelector('[role="menuitem"]'), null);
+  assert.equal(host.querySelector('[aria-label^="photo.jpg"]'), null);
+});
+
+test('the Model row of the + menu opens Select model, with its own Account row', async () => {
+  const { runtime } = scripted(() => undefined);
+  const { host } = await mount(runtime, fakeMedia().media);
+  const open = () => /Select model/.test(document.body.textContent!) && !!button(host, 'Account, Automatic');
+  assert.equal(open(), false);
+  await click('Add to session');
+  const row = [...host.querySelectorAll('[role="menuitem"]')].find((e) => /^Model/.test(e.getAttribute('aria-label') ?? e.textContent!));
+  await act(async () => (row as HTMLElement).click());
+  await flush();
+  assert.equal(open(), true);
+});
+
+test("the setup's Account row opens the logins, not Select model, and a pick returns to the setup", async () => {
+  const { runtime, calls } = scripted((m) => (m === 'chat.start' ? { chatId: 'c' } : undefined));
+  const { host } = await mount(runtime, fakeMedia().media);
+  await tap(chip(host, 'Account'));
+  assert.doesNotMatch(host.textContent!, /Select model/);
+  has(host, /Work/);
+  has(host, /Old.*Sign in on your Mac/);
+  await row('Work');
+  assert.equal(chip(host, 'Account').getAttribute('aria-label'), 'Account, Work', 'back on the setup, which names it');
+  await tap(chip(host, 'Account'));
+  await row('Automatic');
+  assert.equal(chip(host, 'Account').getAttribute('aria-label'), 'Account, Automatic');
+  await tap(chip(host, 'Account'));
+  await row('Work');
   await click('Close');
-  assert.doesNotMatch(host.textContent!, /Add to session|photo\.jpg/);
+  await typeIn('x');
+  await click('Start chat');
+  assert.equal(calls.find((c) => c[0] === 'chat.start')![1].account, 'work');
 });

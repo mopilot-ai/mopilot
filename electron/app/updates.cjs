@@ -2,11 +2,14 @@
 const { Updater } = require('../updates/updater.cjs');
 const { failureWatcher, recordActivation, reportInstalledVersion, takeActivationFailure } = require('../updates/outcome.cjs');
 const { updateChannel } = require('../updates/channel.cjs');
+const { machineWaits } = require('../updates/waits.cjs');
 const { confirmStarted } = require('../updates/desktopStage.cjs');
 const { installId } = require('../platform/install.cjs');
 const { doNotTrack } = require('../platform/doNotTrack.cjs');
 const { refreshFlags, isEnabled } = require('../platform/flags.cjs');
 const { createExitGate, isEmpty, quietBlocked } = require('../platform/exitGate.cjs');
+const { installerPending } = require('./installerQuit.cjs');
+const { noteIgnored } = require('../ignored.cjs');
 const { anyUnsent } = require('./unsent.cjs');
 const pty = require('../platform/pty.cjs');
 const { saveRestartView, clearRestartView, takeRestartView } = require('./restartView.cjs');
@@ -79,6 +82,17 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       acpTurns: () => live.acpTurns,
       prefs: () => readState().prefs,
       keepsRunning: () => live.keepsRunning ?? null,
+      // A quit's windows go while its goals pause. A restart to update keeps its window (the install can still fail),
+      // and so does a quit that waits for an install, whose controls are in it (installerQuit.cjs).
+      committed: (reason) => {
+        if (reason !== 'quit') return;
+        try {
+          if (!installerPending(require('./ipc/harnessRuns.cjs').runsFor(app), live.acpAdmission?.registry)) win.hideAll();
+        } catch (error) {
+          // the windows go with the quit anyway
+          noteIgnored('hide the windows of a confirmed quit', error);
+        }
+      },
     });
     const watchFailures = failureWatcher((failure) => live.telemetry?.track('update_failed', { ...failure, channel: updater.channel }));
     // under DO_NOT_TRACK a beta or dogfood check names no install and sends no token, as stable never does
@@ -95,6 +109,7 @@ function createUpdates({ app, ipcMain, dialog, claude, readState, win, broadcast
       token: untracked ? undefined : () => live.mopilot.accessToken(),
       activationAttempt: (version, channel) => recordActivation(app.getPath('userData'), version, channel),
       rolledBack: () => rolledBack,
+      waits: machineWaits,
     });
     {
       const p = readState().prefs || {};

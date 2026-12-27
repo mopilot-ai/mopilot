@@ -2,6 +2,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
+import { animationFrames } from './support/animationFrames';
 // through variables, so the desktop typecheck does not follow into React Native's global types
 const markdownPath = '../mobile/src/components/Markdown';
 const revealPath = '../mobile/src/useStreamReveal';
@@ -11,6 +12,8 @@ const { useStreamReveal, useStreamRevealSteps } = await import(revealPath);
 const { MessageBubble } = await import(bubblePath);
 const catchUpPath = '../mobile/src/catchUp';
 const { startCatchUp, catchingUp, CATCH_UP_MS, useCatchUpWhenBack } = await import(catchUpPath);
+const growingParsePath = '../mobile/src/presentation/growingParse';
+const { parseWhole } = await import(growingParsePath);
 
 async function mount(node: any) {
   const host = document.createElement('div');
@@ -25,6 +28,13 @@ async function mount(node: any) {
       host.remove();
     },
   };
+}
+/** `n` frames of 17 ms: the clock moves, then the frame's callbacks run (the reveal moves once a frame, so a test steps frames, not timers). */
+async function frame(frames: ReturnType<typeof animationFrames>, n = 1) {
+  for (let i = 0; i < n; i++) {
+    mock.timers.tick(17);
+    await act(async () => frames.frame(0));
+  }
 }
 const styleOf = (el: Element | null | undefined) => JSON.parse(el?.getAttribute('data-style') ?? '{}');
 /** The innermost text of that content (a paragraph holding only `bold` has the same text as its bold run). */
@@ -56,12 +66,12 @@ test('headings, emphasis, code, lists, quotes, rules and links render as native 
   const v = await mount(createElement(Markdown, { text: md }));
   const text = v.host.textContent!;
   assert.match(text, /Title/);
-  assert.equal(styleOf(span(v.host, 'Title')).fontSize, 22);
+  assert.equal(styleOf(span(v.host, 'Title')).fontSize, 20);
   assert.equal(styleOf(span(v.host, 'Small')).fontSize, 17);
   assert.equal(span(v.host, 'Title')!.getAttribute('role'), 'header');
   assert.equal(styleOf(span(v.host, 'bold')).fontWeight, '600');
   assert.equal(styleOf(span(v.host, 'it')).fontStyle, 'italic');
-  assert.equal(styleOf(span(v.host, 'code')).fontFamily, 'Menlo');
+  assert.equal(styleOf(span(v.host, 'code')).fontFamily, 'ui-monospace');
   assert.match(text, /pic/, 'an image reads as its text');
   assert.match(text, /\nnext line/, 'a hard break is a new line');
   assert.match(text, /•one/);
@@ -114,6 +124,7 @@ test('later reference definitions invalidate the parsed meaning of an unchanged 
 });
 
 test('a correction clears obsolete reveal offsets before the same reply grows again', async () => {
+  const frames = animationFrames();
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   let current: { shown: string; steps: { at: number; time: number }[] };
   const Probe = ({ text }: { text: string }) => {
@@ -123,20 +134,22 @@ test('a correction clears obsolete reveal offsets before the same reply grows ag
   try {
     const v = await mount(createElement(Probe, { text: 'Intro ' }));
     await act(async () => v.root.render(createElement(Probe, { text: 'Intro and more words '.repeat(10) })));
-    for (let i = 0; i < 10; i++) await act(async () => mock.timers.tick(25));
+    await frame(frames, 10);
     assert.ok(current!.steps.length > 0);
     await act(async () => v.root.render(createElement(Probe, { text: 'Hi ' })));
     assert.equal(current!.steps.length, 0);
     await act(async () => v.root.render(createElement(Probe, { text: 'Hi and a fresh continuation '.repeat(10) })));
-    for (let i = 0; i < 10; i++) await act(async () => mock.timers.tick(25));
+    await frame(frames, 10);
     assert.equal(current!.steps[0].at, 3);
     await v.done();
   } finally {
+    frames.restore();
     mock.timers.reset();
   }
 });
 
-test('text there at mount shows whole; text that arrives is shown in even steps, and a finished reply drains', async () => {
+test('text there at mount shows whole; text that arrives is shown a few characters a frame, and a finished reply drains', async () => {
+  const frames = animationFrames();
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   try {
     let shown = '';
@@ -151,7 +164,7 @@ test('text there at mount shows whole; text that arrives is shown in even steps,
     await act(async () => v.root.render(createElement(Probe, { text: more, streaming: true })));
     const lengths: number[] = [];
     for (let i = 0; i < 12; i++) {
-      await act(async () => mock.timers.tick(25));
+      await frame(frames);
       lengths.push(shown.length);
     }
     assert.ok(lengths[lengths.length - 1] > first.length, 'it moves forward');
@@ -159,25 +172,28 @@ test('text there at mount shows whole; text that arrives is shown in even steps,
     assert.ok(more.startsWith(shown));
     // the reply finished: the rest shows within about PACE.finishMs
     await act(async () => v.root.render(createElement(Probe, { text: more, streaming: false })));
-    for (let i = 0; i < 40; i++) await act(async () => mock.timers.tick(25));
+    await frame(frames, 60);
     assert.equal(shown, more);
     // an open construct waits for its close, and shows once the reply has been quiet for a while
     const open = `${more}see [the docs](https://exa`;
     await act(async () => v.root.render(createElement(Probe, { text: open, streaming: true })));
-    for (let i = 0; i < 8; i++) await act(async () => mock.timers.tick(25));
+    await frame(frames, 8);
     assert.ok(shown.length < open.length, 'a half-written link is held back');
-    for (let i = 0; i < 12; i++) await act(async () => mock.timers.tick(100));
+    for (let i = 0; i < 12; i++) mock.timers.tick(100);
+    await frame(frames, 30);
     assert.equal(shown, open, 'and shown after the pause');
     // a reply that shrinks (corrected) shows the shorter text
     await act(async () => v.root.render(createElement(Probe, { text: first, streaming: false })));
     assert.equal(shown, first);
     await v.done();
   } finally {
+    frames.restore();
     mock.timers.reset();
   }
 });
 
 test('back in front after being away, what arrived shows at once with no fade, and the pacing is back after the window', async () => {
+  const frames = animationFrames();
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 2_000_000 });
   try {
     let current: { shown: string; steps: unknown[] } = { shown: '', steps: [] };
@@ -201,6 +217,7 @@ test('back in front after being away, what arrived shows at once with no fade, a
     assert.ok(current.shown.length < evenMore.length, 'new text is paced again');
     await v.done();
   } finally {
+    frames.restore();
     mock.timers.reset();
   }
 });
@@ -219,4 +236,25 @@ test('the catch-up starts when the computer is back after it was away, not on th
   assert.equal(catchingUp(), true, 'back');
   startCatchUp(0);
   await v.done();
+});
+
+test('code in a line fades in with the words around it, and says the same', async () => {
+  const v = await mount(createElement(Markdown, { text: 'Run `npm test` now', fade: true, steps: [{ at: 0, time: Date.now() }] }));
+  assert.equal(v.host.textContent, 'Run npm test now');
+  const fading = [...v.host.querySelectorAll<HTMLElement>('[data-style]')].filter((e) =>
+    /^rgba/.test(JSON.parse(e.dataset.style!).color ?? ''),
+  );
+  assert.ok(
+    fading.some((e) => e.textContent!.startsWith('npm')),
+    'the code is among the words still fading',
+  );
+  await v.done();
+});
+
+test('a reply that was read before is drawn from what was parsed then', async () => {
+  // what is kept for these words is given other blocks, so that the page shows where it took them from
+  parseWhole('words read before').blocks = parseWhole('the kept blocks').blocks;
+  const t = await mount(createElement(Markdown, { text: 'words read before' }));
+  assert.equal(t.host.textContent, 'the kept blocks');
+  await t.done();
 });

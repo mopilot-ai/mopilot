@@ -1,33 +1,25 @@
-// The chat's working line words, the "Worked" line, the last turn's copy and retry text.
+// What the line under a turn says: what the agent thinks about, how long, what ends the transcript, and the last turn's copy and retry text.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-const lineMod = '../mobile/src/presentation/workingLine';
-const { workingWords, shortDuration, workedWords, tailOf, lastTurn } = await import(lineMod);
+import { lastTurn, shortDuration, tailOf, thinkingWords } from '../mobile/src/presentation/workingLine';
 
-test('the working line names the running step, says nothing while the reply is written, and thinks longer and longer', () => {
-  assert.equal(workingWords({ type: 'step', kind: 'read' }, 0), 'Reading files');
-  assert.equal(workingWords({ type: 'step', kind: 'search' }, 0), 'Searching');
-  assert.equal(workingWords({ type: 'step', kind: 'edit' }, 0), 'Editing');
-  assert.equal(workingWords({ type: 'step', kind: 'run' }, 0), 'Running');
-  assert.equal(workingWords({ type: 'step', kind: 'web' }, 0), 'Searching the web');
-  assert.equal(workingWords({ type: 'step', kind: 'other' }, 99_000), 'Working');
-  assert.equal(workingWords({ type: 'reply' }, 0), '');
-  assert.equal(workingWords({ type: 'you' }, 0), 'Thinking…');
-  assert.equal(workingWords({ type: 'none' }, 5_999), 'Thinking…');
-  assert.equal(workingWords({ type: 'you' }, 6_000), 'Thinking more…');
-  assert.equal(workingWords({ type: 'you' }, 15_000), 'Thinking some more…');
-  assert.equal(workingWords({ type: 'you' }, 40_000), 'Still thinking…');
+test('the agent thinks about the last heading of its reasoning, when there is a short one', () => {
+  assert.equal(thinkingWords(undefined), 'Thinking');
+  assert.equal(thinkingWords([{ type: 'agentMessage', text: 'Hi' }]), 'Thinking');
+  assert.equal(
+    thinkingWords([{ type: 'reasoning', summary: ['**Reading the tests**\n\nI look at…', '**Fixing the seam**\n'] }]),
+    'Fixing the seam',
+  );
+  assert.equal(thinkingWords([{ type: 'reasoning', summary: [`**${'long '.repeat(20)}**`] }]), 'Thinking');
+  assert.equal(thinkingWords([{ type: 'reasoning', summary: 'plain' }]), 'Thinking');
+  assert.equal(thinkingWords([{ type: 'contextCompaction' }]), 'Compacting the chat');
 });
 
-test('the Worked line gives a compact time only when the phone measured one', () => {
+test('a time is compact, and nothing under a second', () => {
   assert.equal(shortDuration(999), null);
   assert.equal(shortDuration(6_400), '6s');
   assert.equal(shortDuration(80_000), '1m 20s');
   assert.equal(shortDuration(3_720_000), '1h 2m');
-  assert.equal(workedWords(80_000), 'Worked 1m 20s');
-  assert.equal(workedWords(500), 'Worked');
-  assert.equal(workedWords(null), 'Worked');
-  assert.equal(workedWords(undefined), 'Worked');
 });
 
 test('the tail is what ends the transcript', () => {
@@ -36,8 +28,8 @@ test('the tail is what ends the transcript', () => {
   assert.deepEqual(tailOf([{ role: 'liveUser', text: 'a' }]), { type: 'you' });
   assert.deepEqual(tailOf([{ role: 'assistant', text: 'a' }]), { type: 'reply' });
   assert.deepEqual(tailOf([{ role: 'preview', text: 'a' }]), { type: 'reply' });
-  assert.deepEqual(tailOf([{ role: 'live', text: 'a', kind: 'run' }]), { type: 'step', kind: 'run' });
-  assert.deepEqual(tailOf([{ role: 'step', text: 'a' }]), { type: 'step', kind: 'other' });
+  assert.deepEqual(tailOf([{ role: 'live', text: 'a', kind: 'run', state: 'running' }]), { type: 'step', running: true });
+  assert.deepEqual(tailOf([{ role: 'step', text: 'a' }]), { type: 'step', running: false });
   assert.deepEqual(tailOf([{ role: 'something', text: 'a' }]), { type: 'none' });
 });
 

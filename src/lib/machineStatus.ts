@@ -196,6 +196,9 @@ export const MACHINE_STATES: readonly MachineState[] = [
   ...(TAIL_STATES as readonly MachineState[]),
 ];
 
+/** Whether this Mac can start the machine's stopped Host over ssh: a Mac's Keep-running Host is a system service only its administrator starts (electron/host/startHost.cjs refuses it). */
+export const startable = (m: HostMachineRow) => m.hostStopped === true && !(m.platform === 'darwin' && m.startsAtBoot === 'yes');
+
 export function machineStatus(m: HostMachineRow, c: MachineStatusContext): MachineStatusLine {
   // the last state matches every machine
   return (MACHINE_STATES.find((s) => s.match(m, c)) as MachineState).line(m, c);

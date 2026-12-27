@@ -58,6 +58,7 @@ async function mount(count: number) {
   await act(() =>
     root.render(
       h(TurnNavigation, {
+        heading: () => null,
         threadId: 'chat',
         items,
         scrollRef: { current: scroll },

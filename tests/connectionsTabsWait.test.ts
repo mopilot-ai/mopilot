@@ -28,7 +28,7 @@ test('a read that never answers does not hold the strip for ever: after the wait
   const { view } = await openSettings();
   t.after(() => view.unmount());
   assert.equal(view.host.querySelectorAll('[role=tab]').length, 0);
-  await waitFor(() => view.host.querySelectorAll('[role=tab]').length === 2, 'Control this Mac and SSH after the wait', {
+  await waitFor(() => view.host.querySelectorAll('[role=tab]').length === 2, 'both tabs after the wait', {
     timeoutMs: 8000,
   });
 });

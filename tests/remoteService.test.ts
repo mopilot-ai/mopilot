@@ -60,7 +60,7 @@ test('a phone reads and acts through the panel’s operations; results are the p
   assert.deepEqual(ok(await p.ask('chats.recent', { limit: 5 })).chats, [
     { id: 'c1', title: 'One', harness: 'codex', at: 1, project: null, pinned: false, state: 'running' },
   ]);
-  assert.deepEqual(r.calls[0], ['recent', 6, false, 0], 'one more than asked for, to learn whether there is another page');
+  assert.deepEqual(r.calls[0], ['recent', 6, false, 0, undefined], 'one more than asked for, to learn whether there is another page');
   assert.deepEqual(ok(await p.ask('chats.pin', { chatId: 'c1', pinned: true })), { pinned: true });
   fail(await p.ask('chats.pin', { chatId: 'zzz' }), 'gone', /isn't in MoPilot/);
   assert.deepEqual(ok(await p.ask('projects.list')), { projects: [{ id: 'p1', name: 'P' }] });

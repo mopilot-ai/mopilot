@@ -43,7 +43,7 @@ func speechStatus(language: String?) -> [String: Any] {
 }
 
 /// Transcribes one WAV (or any file AVFoundation reads). Throws a HelperError the client can show.
-func transcribeSpeech(audio: Data, language: String?) async throws -> [String: Any] {
+func transcribeSpeech(audio: Data, language: String?, hints: [String] = []) async throws -> [String: Any] {
     guard await requestSpeechAuthorization() == "authorized" else { throw HelperError(1, "permission_denied", "speech recognition permission not granted") }
     let id = recognizerLocale(language)
     guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: id)), recognizer.isAvailable else {
@@ -59,6 +59,7 @@ func transcribeSpeech(audio: Data, language: String?) async throws -> [String: A
     let request = SFSpeechURLRecognitionRequest(url: url)
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = false
+    request.contextualStrings = hints
     let text: String = try await withCheckedThrowingContinuation { c in
         var done = false
         let lock = NSLock()
@@ -109,7 +110,7 @@ func dispatchSpeech(
     default:
         guard let audio = decodeSpeechAudio(params["audio"] as? String) else { return reply(.failure(.invalidParams("audio must be non-empty base64"))) }
         Task.detached {
-            do { reply(.success(try await transcribeSpeech(audio: audio, language: language))) } catch let e as HelperError { reply(.failure(e)) } catch {
+            do { reply(.success(try await transcribeSpeech(audio: audio, language: language, hints: params["hints"] as? [String] ?? []))) } catch let e as HelperError { reply(.failure(e)) } catch {
                 reply(.failure(HelperError(-32603, "internal", error.localizedDescription)))
             }
         }

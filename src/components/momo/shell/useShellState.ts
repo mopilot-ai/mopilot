@@ -31,6 +31,8 @@ export function usePanel(available: Record<ShellPanelId, boolean>): [ShellPanelI
     const onKey = (e: KeyboardEvent) => {
       // an input method's Escape cancels its candidate, never the panel
       if (e.key !== 'Escape' || e.defaultPrevented || imeComposing(e)) return;
+      // a dialog over the page takes Escape for itself: closing the panel behind it would leave the dialog open
+      if (document.querySelector('.sketch-backdrop, [aria-modal="true"]')) return;
       e.preventDefault();
       setPrefs({ momoPane: null });
     };

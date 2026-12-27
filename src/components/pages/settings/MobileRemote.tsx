@@ -5,7 +5,6 @@ import { imeComposing } from '../../../lib/focus';
 import { noteIgnored, userError } from '../../../lib/ignored';
 import { connectIntroSeen, openAddDevice, openConnectPhone, putConnectIntroAway } from '../../../lib/phoneEntry';
 import type { RemoteSettingsState } from '../../../lib/native/remoteSettings';
-import type { ReactNode } from 'react';
 import { RefreshCw } from '../../ui/icons';
 import { Tooltip } from '../../ui/Popover';
 import { ConsequenceConfirm } from './ConsequenceConfirm';
@@ -19,29 +18,22 @@ import { phoneSummary } from '../../../../shared/phoneConnections.mjs';
 
 /** The two Lock Screen switches under a phone's row (behind phone.lockScreenTriage), both off until turned on. Their titles leave the name to that row, so a phone is named once; each switch's label names it. */
 const LOCK_ROWS = [
-  { key: 'pushDetails', title: 'Notification details on this phone', desc: 'Sealed on this Mac. Apple sees only “A chat needs you”.' },
-  { key: 'lockAllow', title: 'Allow from Lock Screen', desc: 'Safe commands and ordinary edits only. Anything else opens MoPilot.' },
+  {
+    key: 'pushDetails',
+    title: 'Notification details on this phone',
+    desc: 'Sealed on this Mac. Apple sees only “A chat needs you”.',
+  },
+  {
+    key: 'lockAllow',
+    title: 'Allow from Lock Screen',
+    desc: 'Safe commands and ordinary edits only. Anything else opens MoPilot.',
+  },
 ] as const;
 
-/**
- * Control this Mac: the one switch and the one list of devices that may control it. The phones are here; `extra` is more rows of the same list (the ChatGPT devices of Codex's Remote Control)
- * and `extraVisible` says there are some to show even where phones are not offered.
- */
+/** Control this Mac: the one switch and the one list of MoPilot's own connections to this Mac. They work with every agent. */
 export function MobileRemote({
-  extra = null,
-  extraVisible = false,
-  linkOn = false,
-  alsoOff,
-  otherSwitch = false,
   weakKey = false,
 }: {
-  extra?: ReactNode;
-  extraVisible?: boolean;
-  /** another kind of control (Codex's Remote Control) is on: the switch reads on, and turning it off turns that off too */
-  linkOn?: boolean;
-  alsoOff?: () => unknown;
-  /** the other kind of control has its own switch under Other settings, so a signed-out user is told it still works */
-  otherSwitch?: boolean;
   /** this Mac's own approval key for pairing by code is in software (no Secure Enclave): said once, under the switch */
   weakKey?: boolean;
 } = {}) {
@@ -53,7 +45,12 @@ export function MobileRemote({
   const [draft, setDraft] = useState('');
   const codePair = useFlag('host.codePair');
   const lockTriage = useFlag('phone.lockScreenTriage');
-  const [asking, setAsking] = useState<{ title: string; lines: string[]; action: string; run: () => void } | null>(null);
+  const [asking, setAsking] = useState<{
+    title: string;
+    lines: string[];
+    action: string;
+    run: () => void;
+  } | null>(null);
   const revision = useRef(0);
   const mounted = useRef(false);
   // listed now, or saved from before while connections are off
@@ -87,8 +84,8 @@ export function MobileRemote({
     };
   }, []);
   const phones = state?.visible === true;
-  // the ChatGPT rows stay while the phones' state cannot be read: the read's error shows with them, not instead of them
-  if (!phones && !extraVisible && !(readFailure && !state)) return null;
+  // a read that fails says so: it never takes the way in away without a word
+  if (!phones && !(readFailure && !state)) return null;
   /** Runs a change and reads the state again; true when the change worked. */
   const action = async (work: () => Promise<unknown>) => {
     ++revision.current;
@@ -101,7 +98,7 @@ export function MobileRemote({
       return true;
     } catch (e) {
       if (mounted.current) setError(userError(e));
-      // a change that got halfway (phones off, the ChatGPT link still on) shows as it is, so the switch can be tried again
+      // a change that got halfway shows as it is, so the switch can be tried again
       try {
         const next = await native.remoteSettings.state();
         if (mounted.current) setState(next);
@@ -113,7 +110,7 @@ export function MobileRemote({
   };
   // with pairing by code a computer can be added too, so the one dialog offers both kinds
   const openPairing = codePair ? openAddDevice : openConnectPhone;
-  /** Add a device: with only the other kind of control on, the phones are turned on first and nothing else is torn down. */
+  /** Add a device: with connections not allowed yet, they are turned on first. */
   const addDevice = () => {
     // the first run is over once the dialog opens; a change that fails leaves the card
     const open = () => {
@@ -143,10 +140,21 @@ export function MobileRemote({
       if (!(await native.remoteSettings.rename(device.id, device.pairId, draft))) throw new Error(stale);
       setEditing(null);
     });
+  // signed out: one row whose button signs in, then shows the code; no switch that cannot be used
+  if (state?.visible && !state.signedIn)
+    return (
+      <Group title="Devices that can control this Mac">
+        <Row title="Connect your phone" desc="Sign in to MoPilot and scan a code. Works with every agent.">
+          <button type="button" className="btn-pill primary" onClick={openConnectPhone}>
+            Connect
+          </button>
+        </Row>
+      </Group>
+    );
   return (
     <>
       {/* not while phone access is starting: its saved phones are not read yet */}
-      {!paired && state?.visible && state.signedIn && !state.locked && !(state.enabled && !state.running) && !linkOn && (
+      {!paired && state?.visible && !state.locked && !(state.enabled && !state.running) && (
         <ConnectIntro computers={codePair} onStart={addDevice} />
       )}
       <Group
@@ -166,7 +174,7 @@ export function MobileRemote({
                   <RefreshCw size={14} />
                 </button>
               </Tooltip>
-              {(state.enabled || linkOn) && !state.locked && state.signedIn && (
+              {!state.locked && (
                 <button type="button" className="btn-pill primary" onClick={addDevice}>
                   Add
                 </button>
@@ -181,12 +189,6 @@ export function MobileRemote({
             desc={
               state.consentWarning ? (
                 <span role="alert">Couldn't save this setting. It may come back after a restart.</span>
-              ) : !state.signedIn ? (
-                otherSwitch ? (
-                  'Sign in to MoPilot to connect a phone. Other devices have their own switch under Other settings.'
-                ) : (
-                  'Sign in to MoPilot to connect a phone.'
-                )
               ) : state.enabled && state.refusal ? (
                 // why the relay is turning this Mac away, on the switch's own row (no row of its own)
                 <span role="alert">Phones can't reach this Mac right now. {REFUSAL_TEXT[state.refusal]}</span>
@@ -200,8 +202,7 @@ export function MobileRemote({
           >
             <Toggle
               label="Allow connections"
-              on={state.enabled || linkOn}
-              disabled={!state.signedIn}
+              on={state.enabled}
               onChange={(on) =>
                 on
                   ? allow()
@@ -212,10 +213,7 @@ export function MobileRemote({
                         'Paired devices stay saved.',
                       ],
                       action: 'Turn off',
-                      run: () =>
-                        void action(async () => (await native.remoteSettings.setEnabled(false), await alsoOff?.())).then(
-                          (ok) => ok && putConnectIntroAway(),
-                        ),
+                      run: () => void action(() => native.remoteSettings.setEnabled(false)).then((ok) => ok && putConnectIntroAway()),
                     })
               }
             />
@@ -334,7 +332,6 @@ export function MobileRemote({
               )}
             </Fragment>
           ))}
-        {extra}
         {asking && (
           <ConsequenceConfirm
             {...asking}

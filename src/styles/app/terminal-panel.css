@@ -10,6 +10,9 @@
   position: relative;
   background: var(--main);
 }
+.bottom-panel[hidden] {
+  display: none;
+}
 .bottom-resize {
   position: absolute;
   top: -3px;
@@ -61,6 +64,27 @@
 .term-view {
   height: 100%;
 }
+/* find in the terminal (TerminalFindBar.tsx): the browser pane's bar, floating at the view's top right */
+.term-find {
+  position: relative;
+  z-index: 8;
+  height: 0;
+}
+.term-find .browser-find {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  border: 0.5px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px rgba(var(--ink), 0.12);
+}
+.term-find .chat-find-input {
+  flex: 0 1 180px;
+}
+.term-find-case {
+  font-size: var(--fs-ui);
+}
 /* a chat on a machine this Mac has no ssh to: the line that stands where its shell would be */
 .bottom-note {
   padding: 12px 12px 0 0;
@@ -83,7 +107,50 @@
 .term-pane {
   position: absolute;
   box-sizing: border-box;
+  /* the top strip is the handle's own, so it never hides a line the shell writes on */
   padding: 0 4px;
+}
+.term-split[data-surface] > .term-pane {
+  padding-top: 8px;
+}
+.term-grip {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 40px;
+  height: 8px;
+  margin-left: -20px;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+}
+.term-grip::after {
+  content: '';
+  width: 24px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-3);
+}
+.term-pane:hover > .term-grip,
+.term-pane:focus-within > .term-grip,
+.term-grip:focus-visible {
+  opacity: 1;
+}
+.dragging-by-hand,
+.dragging-by-hand * {
+  user-select: none;
+  cursor: grabbing !important;
+}
+.term-drop-hint {
+  position: fixed;
+  z-index: 1000;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  pointer-events: none;
+  box-sizing: border-box;
 }
 /* the pane that takes typing, once there are two or more */
 .term-pane[data-focused='true']::before {

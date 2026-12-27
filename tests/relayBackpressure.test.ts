@@ -93,6 +93,25 @@ test('a connection whose queued bytes pass the byte cap is cut off', async () =>
   await settle(r.hub);
 });
 
+test('a large message to a phone is announced with its size right before it; a small one, and any to a Mac, is not', async () => {
+  const mac = new FlowSocket();
+  const phone = new FlowSocket();
+  const r = await pairedWith(mac, phone);
+  const big = { box: Buffer.alloc(20_000, 1).toString('base64') };
+  await r.mac.say(frame('m2p', 1));
+  await r.mac.say({ ...frame('m2p', 2), ...big });
+  await r.phone.say({ ...frame('p2m', 1), ...big });
+  await settle(r.hub);
+  const told = phone.sent.filter((m) => m.t === 'frame' || m.t === 'incoming');
+  assert.deepEqual(
+    told.map((m) => m.t),
+    ['frame', 'incoming', 'frame'],
+  );
+  assert.equal(told[1].bytes, JSON.stringify(told[2]).length);
+  assert.equal(mac.of('frame').length, 1);
+  assert.deepEqual(mac.of('incoming'), []);
+});
+
 test('a receiver that never finishes reading does not hold up its sender: acks keep coming and the frames stay stored for it', async () => {
   const phone = new FlowSocket();
   const r = await pairedWith(new FlowSocket(), phone);

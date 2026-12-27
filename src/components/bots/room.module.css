@@ -1,0 +1,52 @@
+/* the group room's message box works like the chat composer: one line that grows, a gap above it */
+.roomLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+.roomBox {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+/* one line of the box and its button are one height */
+.roomBox > button {
+  min-height: 34px;
+}
+.roomInput {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  field-sizing: content;
+  min-height: 34px;
+  max-height: 160px;
+  border: 1px solid var(--card-border);
+  border-radius: 7px;
+  background: var(--main);
+  color: var(--text);
+  padding: 7px 9px;
+  font: inherit;
+  font-size: var(--fs-ui);
+  line-height: 1.4;
+}
+.roomInput:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 1px;
+}
+.itemLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 0;
+}
+/* the settings rows under the cards start a part of their own */
+.rows {
+  margin-top: 20px;
+}
+/* the form's button belongs to the rows above it, not to a part of its own */
+.make {
+  min-height: 30px;
+  margin-top: -34px;
+}

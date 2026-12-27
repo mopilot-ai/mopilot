@@ -251,4 +251,5 @@ module.exports = {
   notesPathFor,
   familyList,
   MAX_DEPTH,
+  attachedParent,
 };

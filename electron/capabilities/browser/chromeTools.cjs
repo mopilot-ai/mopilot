@@ -23,10 +23,18 @@
 //   pickers (switch_browser, list_connected_browsers, select_browser): the relay has one Chrome, the one
 //   whose extension connected.
 const { ToolError, checkArgs } = require('../contract/registry.cjs');
+const { runStep } = require('../contract/stepRules.cjs');
 const { messageOf } = require('../../ignored.cjs');
 const { changesPage, staleImages } = require('./batchImages.cjs');
 const { pageAnswer } = require('./chromePageAnswer.cjs');
 const { createBrowserTools } = require('./hostTools.cjs');
+const { shownIn } = require('./pageNotes.cjs');
+const { createTurnState } = require('./turnState.cjs');
+const { createChromeIds, SHARE_TAB } = require('./chromeIds.cjs');
+const { tabRequestTool, TAB_REQUEST } = require('./chromeTabRequest.cjs');
+const { CHROME_DESCRIPTION } = require('./scriptDoc.cjs');
+const { CHROME_SESSION_INIT, ScriptSessions } = require('./script.cjs');
+const { HANDOFF_CONTINUES } = require('../../../shared/doneContinue.mjs');
 
 /** How much of the page tree navigate and a click append with the page-tree switch on. */
 /** The Registry prefix of these tools; hostServers.cjs strips it for Claude's mopilot_chrome server. */
@@ -40,7 +48,7 @@ const TAB_ID = {
 /**
  * Each tool: the browser_* implementation it runs, its description, the arguments it adds or replaces, and
  * which are required (Claude in Chrome's own required lists). `alias`: tool text keeps naming its browser_* tool by another of these.
- * @type {Record<string, { via: string | null, description: string, properties?: Record<string, any>, required: string[], drop?: string[], alias?: boolean }>}
+ * @type {Record<string, { via: string | null, description: string, properties?: Record<string, any>, required: string[], drop?: string[], alias?: boolean, own?: boolean }>}
  */
 const TOOLS = {
   tabs_context_mcp: {
@@ -125,8 +133,9 @@ const TOOLS = {
   },
   resize_window: {
     via: 'browser_resize_window',
-    description: "Lay a tab's page out at a size (or a device preset) for responsive checks; the user's Chrome window keeps its size.",
-    required: ['width', 'height', 'tabId'],
+    description:
+      "Lay a tab's page out at a size (or a device preset) for responsive checks; the user's Chrome window keeps its size. color_scheme sets light or dark.",
+    required: ['tabId'],
   },
   file_upload: {
     via: 'browser_file_upload',
@@ -207,6 +216,18 @@ const TOOLS = {
       'Answer the confirm or prompt dialog open in a tab (alerts are accepted on their own). Tools on that tab wait until it is answered.',
     required: ['accept', 'tabId'],
   },
+  browser_script: {
+    via: 'browser_script',
+    description: CHROME_DESCRIPTION,
+    required: ['code'],
+  },
+  request_signin: {
+    via: 'browser_request_signin',
+    description: `Hand a tab to the user in their Chrome: a sign-in, a one-time code, a CAPTCHA or details only they have. You can't act in it until they are done; never type a password. The call returns at once. ${HANDOFF_CONTINUES}`,
+    properties: { reason: { type: 'string', description: 'What the user needs to do, in a few words.' } },
+    required: ['tabId'],
+  },
+  request_tab: TAB_REQUEST,
   browser_batch: {
     via: null,
     description:
@@ -250,34 +271,25 @@ function schemaOf(name, specs) {
  * @param {Parameters<typeof createBrowserTools>[0] & { pageTree?: () => boolean, pageText?: () => boolean }} o the same dependencies the browser_*
  *   tools take, with `tabs` the browser host for Chrome (chromeHost.cjs) and `grants` Chrome's own site permissions;
  *   pageTree: navigate and a click also return the page's interactive elements (withTree)
+ *   pageDiff: with `snapshots`, every action answers with what it changed on the page (a page diff, or a tree for a page not seen yet), as the
+ *   in-app browser's tools do, and never also with pageTree's tree; false: only pageTree's answer, as before
  *   pageText: with pageTree or alone, they also return the start of the page's visible text (withTree)
  */
 function createChromeTools(o) {
   const tabs = o.tabs;
   const enabled = o.enabled ?? (() => true);
-  const inner = new Map(createBrowserTools(o).map((t) => [t.name, t]));
+  const { known, hostTab, scriptIds } = createChromeIds(tabs);
+  // scripts in Chrome use Chrome's tab ids, and start with a reference that names Chrome
+  const browser = createBrowserTools({ ...o, scriptIds, sessions: o.sessions ?? new ScriptSessions({ init: CHROME_SESSION_INIT }) });
+  const inner = new Map(browser.map((t) => [t.name, t]));
+  /** Whether this call's actions answer with a page diff (the tree after navigate and a click then stays out). Read on each call. */
+  const diffOn = () => !!o.snapshots && (o.pageDiff?.() ?? true);
   /** Every call first: the switch may have gone off since the tools were registered. */
   const live = () => {
     const on = enabled();
     if (on !== true) throw new ToolError(typeof on === 'string' ? on : 'Chrome control is turned off.', 'disabled');
   };
   const specs = new Map([...inner.values()].map((t) => [t.name, { inputSchema: t.schema }]));
-  /** chat id -> host tab id -> Chrome tab id, for every tab of the chat seen so far */
-  const ids = new Map();
-
-  const known = (chatId) => {
-    let m = ids.get(chatId);
-    if (!m) ids.set(chatId, (m = new Map()));
-    for (const t of tabs.list(chatId)) if (Number.isInteger(t.backend.tabId)) m.set(t.id, t.backend.tabId);
-    return m;
-  };
-  /** The host tab id for a Chrome tab id of this chat's group. */
-  const hostTab = (chatId, tabId) => {
-    if (tabId === undefined || tabId === null) return undefined;
-    const t = tabs.list(chatId).find((x) => x.backend.tabId === tabId);
-    if (!t) throw new ToolError(`No tab ${String(tabId)} in this chat's tab group. Call tabs_context_mcp to list them.`, 'bad_args');
-    return t.id;
-  };
   /** Tool text as Claude in Chrome names things: Chrome tab ids and these tools' names. */
   const rewrite = (chatId, text) => {
     const m = known(chatId);
@@ -286,16 +298,16 @@ function createChromeTools(o) {
   const content = (chatId, items) =>
     items.map((c) => (c && c.type === 'text' && typeof c.text === 'string' ? { ...c, text: rewrite(chatId, c.text) } : c));
 
-  const withTree = (name, args, a, out, ctx) => pageAnswer({ name, args, a, out, ctx, o, inner, content });
+  const withTree = (name, args, a, out, ctx) =>
+    pageAnswer({ name, args, a, out, ctx, o: diffOn() ? { ...o, pageTree: () => false } : o, inner, content });
 
   /** One tool call, as the tool `name` would answer it. */
   const call = async (name, args, ctx) => {
     const t = TOOLS[name];
-    if (!t || !t.via)
-      throw new ToolError(
-        `${name} is not one of these tools${name === 'browser_batch' ? ' (browser_batch cannot be nested)' : ''}.`,
-        'bad_args',
-      );
+    const why = t?.own
+      ? 'runs on its own, not in a batch'
+      : `is not one of these tools${name === 'browser_batch' ? ' (browser_batch cannot be nested)' : ''}`;
+    if (!t?.via) throw new ToolError(`${name} ${why}.`, 'bad_args');
     const a = { ...(args || {}) };
     if (name === 'javascript_tool' && a.action !== undefined && a.action !== 'javascript_exec')
       throw new ToolError("javascript_tool's action must be 'javascript_exec'.", 'bad_args');
@@ -304,7 +316,7 @@ function createChromeTools(o) {
       return [
         {
           type: 'text',
-          text: 'This chat has no tab group in Chrome yet. Call tabs_context_mcp again without createIfEmpty: false to open one.',
+          text: `This chat has no tab group in Chrome yet. Call tabs_context_mcp again without createIfEmpty: false to open one. ${SHARE_TAB}`,
         },
       ];
     // Claude in Chrome's own switches, which the browser_* tools don't take
@@ -336,32 +348,44 @@ function createChromeTools(o) {
    * The actions in order, as browser_batch does for the browser_* tools: Stop and the switch are checked
    * before each, each input against its tool's schema, and the first failure fails the batch with what ran.
    */
-  const batch = async (args, ctx) => {
+  const batch = browser.pageCall(async (args, ctx) => {
     const out = [];
+    // the steps leave the page to one view after the last, as browser_batch does; on the call's own context, whose `screen` the registry reads
+    if (diffOn()) Object.assign(ctx, { deferView: true, touched: null, began: Date.now() });
+    /** What the steps changed on the page, and what broke since the batch began, once. */
+    const view = async () => {
+      const text = ctx.touched ? await browser.pageView(ctx.touched, ctx) : null;
+      return content(ctx.chatId, [...(text ? [{ type: 'text', text }] : []), ...browser.pageNotes(ctx)]);
+    };
     const steps = Array.isArray(args.actions) ? args.actions : [];
     for (const [i, step] of steps.entries()) {
       const name = String(step?.name);
       const input = step?.input ?? {};
-      const fail = (why) => {
+      const fail = async (why) => {
+        out.push(...(await view()));
         const left = steps.length - i - 1;
         const lines = out.filter((c) => c.type === 'text').map((c) => c.text);
         lines.push(`Action ${i + 1} (${name}) failed: ${why}${left ? ` Not run: the ${left} later action${left === 1 ? '' : 's'}.` : ''}`);
         return new ToolError(lines.join('\n'), 'batch_failed');
       };
-      if (ctx.signal?.aborted) throw fail('the turn was stopped.');
+      if (ctx.signal?.aborted) throw await fail('the turn was stopped.');
+      if (name === 'browser_script') throw await fail('a script runs on its own, not in a batch.');
       const bad = TOOLS[name]?.via ? checkArgs(schemaOf(name, specs), input) : null;
-      if (bad) throw fail(bad);
+      if (bad) throw await fail(bad);
       try {
         live();
-        const got = await call(name, input, ctx);
+        const run = () => call(name, input, ctx);
+        // `call` says which names are no tools here, or no step of a batch
+        const got = await (TOOLS[name]?.via || TOOLS[name]?.own ? runStep(ctx, `${PREFIX}${name}`, input, run) : run());
         if (changesPage(name, input)) staleImages(out);
         out.push(...got);
       } catch (e) {
-        throw fail(messageOf(e));
+        throw await fail(messageOf(e));
       }
     }
+    out.push(...(await view()));
     return out;
-  };
+  });
 
   return Object.keys(TOOLS).map((name) => {
     const t = TOOLS[name];
@@ -373,10 +397,15 @@ function createChromeTools(o) {
       policy: via ? via.policy : 'act',
       // site permission and confirmations are asked inside, as the browser_* tools do
       authorizesItself: true,
-      handler: async (args, ctx) => {
-        live();
-        return via ? call(name, args, ctx) : batch(args, ctx);
-      },
+      // the request for a tab: offered only while the connected extension can ask the user (chromeTabRequest.cjs)
+      ...(t.own
+        ? tabRequestTool(tabs, live)
+        : {
+            handler: async (args, ctx) => {
+              live();
+              return via ? call(name, args, ctx) : batch(args, ctx);
+            },
+          }),
     };
   });
 }
@@ -443,11 +472,15 @@ function guessedTool(/** @type {string} */ name) {
 
 /** Registers the tools in a capability Registry; returns a function that unregisters them. */
 function registerChromeTools(registry, deps) {
-  const offs = createChromeTools(deps).map((t) => registry.register(t));
+  const state = createTurnState(deps.tabs, { init: CHROME_SESSION_INIT });
+  const { sessions, snapshots, scriptApprovals } = state;
+  const signinTool = shownIn(registry, `${PREFIX}request_signin`);
+  const offs = createChromeTools({ signinTool, ...deps, sessions, snapshots, scriptApprovals }).map((t) => registry.register(t));
   // a Registry tells a guessed chrome_* name the tool to use (a bare registry has no hints)
   registry.unknownHints?.add(guessedTool);
   return () => {
     offs.forEach((off) => off());
+    state.stop();
     registry.unknownHints?.delete(guessedTool);
   };
 }

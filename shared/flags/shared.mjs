@@ -7,32 +7,32 @@ export const PREFIXES = ['shared'];
 export const DEFS = [
   kill(
     'shared.codeHost.pages',
-    'the pull request page read through the code-host providers (docs/code-hosts.md "Pages"); off, Code Review shows its older view and chats offer no "View PR page"',
+    'the pull request page and the Issues page read through the code-host providers (docs/code-hosts.md "Pages"); off, Code Review shows its older view and chats offer no "View PR page" and the sidebar no Issues',
   ),
   {
     key: 'shared.fallback.chain',
-    default: false,
+    default: true,
     owner: 'harness',
     remove: '2027-04-30',
-    mode: 'toggle',
+    mode: 'kill',
     description:
       'the fallback order (#6151, Settings → General): a chat whose agent is out of usage, overloaded, signed out, will not start or lost its model goes on along the order the user saved, and goes back once the first choice recovers. Off, only the usage-limit switches run',
   },
   {
     key: 'shared.compat.updateCard',
-    default: false,
+    default: true,
     owner: 'host',
     remove: '2027-06-30',
-    mode: 'toggle',
+    mode: 'kill',
     description:
       'the compatibility card (#6151, docs/compatibility.md): a machine chat says which side must update when this Mac or the machine’s Host is below a floor the other asks for. Off, only the machine row’s own update lines show',
   },
   {
     key: 'shared.worktrees.flow',
-    default: false,
+    default: true,
     owner: 'workspaces',
     remove: '2027-03-31',
-    mode: 'toggle',
+    mode: 'kill',
     description:
       "the worktree flow ported from Orca (#6219): the worktree's variables in each harness's own commands, orca.yaml scripts with approval, sparse checkout, cleanup, sidebar filters and worktree jump",
   },

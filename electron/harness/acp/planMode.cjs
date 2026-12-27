@@ -1,5 +1,6 @@
 // Applies per-turn Plan toggle (opts.plan) to a local ACP session via its quirks' plan mode or config option.
 const { acpPlanExit, acpPlanOn, selectValues } = require('../../../shared/acpMode.mjs');
+const { noteIgnored } = require('../../ignored.cjs');
 
 /**
  * Aligns an ACP chat's native plan mode with the message's `plan` toggle before prompting.
@@ -11,7 +12,21 @@ const { acpPlanExit, acpPlanOn, selectValues } = require('../../../shared/acpMod
  * @param {() => void} [current]
  */
 async function applyPlanMode(host, chat, plan, current = () => undefined) {
-  if (typeof plan !== 'boolean' || chat.isolated) return;
+  if (typeof plan !== 'boolean') return;
+  // the message's own toggle settles it; a leave still under way from the last turn's end finishes first
+  chat.planOffDue = false;
+  if (chat.planLeaving) await chat.planLeaving;
+  await alignPlan(host, chat, plan, current);
+}
+
+/**
+ * @param {any} host
+ * @param {any} chat
+ * @param {boolean} plan
+ * @param {() => void} [current]
+ */
+async function alignPlan(host, chat, plan, current = () => undefined) {
+  if (chat.isolated) return;
   const quirks = host.quirksOf?.(chat.harness);
   const marker = quirks?.plan;
   if (!marker) return;
@@ -76,4 +91,55 @@ async function applyPlanMode(host, chat, plan, current = () => undefined) {
   current();
 }
 
-module.exports = { applyPlanMode };
+/**
+ * A mode or option picked for the chat, by whatever surface: said as a pick (session/planTurn.cjs), so picking the plan
+ * mode turns Plan on even when the agent is in it already.
+ */
+function sayPicked(host, key, what) {
+  const chat = host.chats?.get(key);
+  const marker = chat && host.quirksOf?.(chat.harness)?.plan;
+  // picking the plan mode itself makes it the chat's access, not a stop on the way back to the one before Plan; and the
+  // turn that runs no longer leaves it when it ends, for a Plan switched off before the pick
+  if (marker && what === (marker.mode ?? marker.configOption) && acpPlanOn(chat.state, marker)) {
+    chat.planBefore = null;
+    chat.planOffDue = false;
+  }
+  host.emitEvent({ key, kind: 'state', state: { planPicked: what } });
+}
+
+/**
+ * Set a session mode, or a config option and its value, and say it as a pick.
+ * @param {any} host
+ * @param {string} key
+ * @param {{ modeId?: string, configId?: string, value?: unknown }} pick
+ */
+async function pickSetting(host, key, { modeId, configId, value }) {
+  if (configId === undefined) await host.setMode(key, modeId);
+  else await host.setConfigOption(key, configId, value);
+  sayPicked(host, key, configId ?? modeId);
+}
+
+/**
+ * The Plan switch turned on or off. Off between turns, the agent leaves its plan mode now, so the picker says what the next
+ * message runs with; off during a turn, which keeps its mode, it leaves when the turn ends (leaveDuePlan).
+ */
+async function planSwitched(host, key, on) {
+  const chat = host?.chats?.get(key);
+  if (!chat) return;
+  chat.planOffDue = !on && !!chat.prompting;
+  if (on || chat.prompting) return;
+  chat.openedInPlan = false;
+  await applyPlanMode(host, chat, false);
+}
+
+/** A turn ended: leave the plan mode the switch turned off while it ran. */
+function leaveDuePlan(host, chat) {
+  if (!chat.planOffDue) return;
+  chat.planOffDue = false;
+  chat.openedInPlan = false;
+  chat.planLeaving = alignPlan(host, chat, false)
+    .catch((error) => noteIgnored("leave the agent's plan mode", error))
+    .finally(() => (chat.planLeaving = null));
+}
+
+module.exports = { applyPlanMode, pickSetting, sayPicked, planSwitched, leaveDuePlan };

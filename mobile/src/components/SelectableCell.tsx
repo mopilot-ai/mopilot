@@ -28,7 +28,7 @@ export function SelectableCell({
   const reply = useContext(ReplyContext);
   const { fontScale: scale } = useWindowDimensions();
   const runs = useMemo(
-    () => cellRuns(cell, header, align, { ink: theme.ink, link: theme.info, codeBg: theme.sunken }, scale),
+    () => cellRuns(cell, header, align, { ink: theme.ink, link: theme.accent }, scale),
     [cell, header, align, theme, scale],
   );
   const entries = [

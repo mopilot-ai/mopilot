@@ -12,6 +12,7 @@ import { errorText } from '../../lib/ignored';
 import { openLink } from '../../session/open';
 import { parseUnifiedDiff, InlineDiff } from '../diff/DiffView';
 import { Cloud, ExternalLink, Download, RefreshCw, Spinner } from '../ui/icons';
+import { basename } from '../../lib/paths';
 
 /** A Codex Cloud task: live status, its diff, and applying it to a local checkout. */
 export function CloudTask({ id }: { id: string }) {
@@ -72,7 +73,7 @@ export function CloudTask({ id }: { id: string }) {
     setApplying(true);
     try {
       const r = await native.cloud.apply(id, cwd);
-      toast(r.ok ? 'Applied changes locally' : r.output.split('\n').pop() || 'Apply failed', r.ok ? 'success' : 'error');
+      toast(r.ok ? `Applied the changes to ${basename(cwd)}` : r.output.split('\n').pop() || 'Apply failed', r.ok ? 'success' : 'error');
     } catch (e) {
       toastFailure("Couldn't apply the changes")(e);
     } finally {

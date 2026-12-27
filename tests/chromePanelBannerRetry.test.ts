@@ -155,3 +155,40 @@ test('the link marks what it lost, and only what main has not answered, as a tra
   link.drop();
   assert.equal(await code(sent), 'delivery_unconfirmed');
 });
+
+test('what a failed read said goes once a read works, by Try again or by itself; another error stays', async () => {
+  let refused = true;
+  const f = await setup({
+    read: () =>
+      refused ? { status: 'connected', error: "Couldn't read that chat." } : { status: 'connected', result: { rows: [], state: 'idle' } },
+    stop: () => ({ status: 'connected', error: "Couldn't stop it." }),
+  });
+  const changed = async () => {
+    f.p.chrome.runtime.onMessage.fire({ type: 'panelEvent', event: { kind: 'changed', chatId: 'chat-9' } });
+    await tick();
+  };
+  const said = () => (f.p.els.error.hidden ? '' : f.p.els.error.children[0].children[0].textContent);
+  f.type('Open it');
+  await f.submit();
+  await tick();
+  assert.equal(said(), "Couldn't read that chat.");
+  refused = false;
+  f.p.els['load-again'].listeners.click();
+  await tick();
+  assert.equal(said(), '');
+  // a later read, refused and then not: nobody presses anything
+  refused = true;
+  await changed();
+  assert.equal(said(), "Couldn't read that chat.");
+  refused = false;
+  await changed();
+  assert.equal(said(), '');
+  // an error of something else came after it: that one isn't over
+  refused = true;
+  await changed();
+  f.p.els.stop.listeners.click();
+  await tick();
+  refused = false;
+  await changed();
+  assert.equal(said(), "Couldn't stop it.");
+});

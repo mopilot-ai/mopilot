@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useRoutines } from '../../../lib/routines';
 import { pluralize } from '../../../lib/format';
+import { cancelOnEscape, isEnter } from '../../../lib/focus';
 import type { RoutineView } from '../../../lib/native/routines';
 import styles from '../../thread/routines.module.css';
 
@@ -25,24 +26,25 @@ function RoutineItem({
   const [confirming, setConfirming] = useState(false);
   const [name, setName] = useState(r.name);
   const [description, setDescription] = useState(r.description);
+  const save = () => void (name.trim() && onRename(name.trim(), description.trim()).then((ok) => ok && setEditing(false)));
+  const keys = (e: React.KeyboardEvent) => {
+    if (isEnter(e)) save();
+    else cancelOnEscape(e, () => setEditing(false));
+  };
   if (editing)
     return (
       <li className={styles.item}>
-        <input className="input" aria-label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+        <input className="input" aria-label="Name" autoFocus value={name} onKeyDown={keys} onChange={(e) => setName(e.target.value)} />
         <input
           className="input"
           aria-label="What it does"
           value={description}
           placeholder="What it does"
+          onKeyDown={keys}
           onChange={(e) => setDescription(e.target.value)}
         />
         <div className={styles.actions}>
-          <button
-            type="button"
-            className="btn-pill primary"
-            disabled={!name.trim()}
-            onClick={() => void onRename(name.trim(), description.trim()).then((ok) => ok && setEditing(false))}
-          >
+          <button type="button" className="btn-pill primary" disabled={!name.trim()} onClick={save}>
             Save
           </button>
           <button type="button" className="btn-pill ghost" onClick={() => setEditing(false)}>

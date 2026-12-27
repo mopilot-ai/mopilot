@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import './support/dom.ts';
 import { loadStore, resetAll, resetDeletionLifetime, deleteReceipt } from './support/store-harness.ts';
 import { deletionVisibility } from '../src/store/deletionVisibility.ts';
-import { leavesSettings } from '../src/lib/shortcutFocus.ts';
+import { closesSidePane, leavesSettings } from '../src/lib/shortcutFocus.ts';
+import { sidePaneShown } from '../src/store/split.ts';
 import { noteOwner } from '../src/harness/ownership.ts';
 
 const { store: S, resetState } = await loadStore();
@@ -105,4 +106,21 @@ test('Esc leaves Settings only unmodified, from the page, its sidebar or nowhere
   assert.equal(leavesSettings({ ...esc, isComposing: true }, settings, null), false);
   assert.equal(leavesSettings({ ...esc, keyCode: 229 }, settings, null), false);
   assert.equal(leavesSettings(esc, { name: 'home' }, null), false);
+});
+
+test('Esc puts the side pane away only where it is drawn, so on Settings the first press leaves Settings', () => {
+  assert.equal(closesSidePane({ key: 'Escape' }, true), true);
+  assert.equal(closesSidePane({ key: 'Escape' }, false), false);
+  assert.equal(closesSidePane({ key: 'Enter' }, true), false);
+  // an input method's Escape ends its composition
+  assert.equal(closesSidePane({ key: 'Escape', isComposing: true }, true), false);
+  const split = (focus: string) => ({ panes: [{ chatId: 'b', weight: 1 }], focus, primaryWeight: 1 });
+  const at = (name: string, focus?: string) => sidePaneShown({ route: { name }, ...(focus ? { split: split(focus) } : {}) } as any);
+  assert.deepEqual(
+    ['thread', 'home', 'settings', 'projects'].map((name) => at(name)),
+    [true, true, false, false],
+  );
+  assert.equal(at('projects', 'b'), true, 'a chat with the focus beside a page has its pane');
+  assert.equal(at('projects', 'primary'), false);
+  assert.equal(at('settings', 'b'), false, 'Settings shows its page alone');
 });

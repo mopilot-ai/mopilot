@@ -3,7 +3,7 @@
 //   node scripts/smoke-launch.mjs "out/MoPilot-darwin-arm64/MoPilot.app"    macOS
 //   node scripts/smoke-launch.mjs "out/MoPilot-win32-x64"                         Windows (the app folder)
 // The app runs with scratch user data and in background mode, writes how its startup ended to MOPILOT_SMOKE_RESULT
-// (electron/app/smokeLaunch.cjs) and quits: the browser memory guard's worker must have reached the core too. It must report the release's version (RELEASE_VERSION, else package.json's):
+// (electron/app/smokeLaunch.cjs) and quits: the browser memory guard's worker must have reached the core, and one MCP connection worked, too. It must report the release's version (RELEASE_VERSION, else package.json's):
 // the updater, install pings and telemetry all send app.getVersion(). Release-only: it starts a real app (AGENTS.md).
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

@@ -10,7 +10,12 @@ declare module '../native' {
   interface NativeApi {
     jira: {
       /** Whether a connection is saved: its site and its token's last four characters. */
-      status(): Promise<{ connected: boolean; site: string | null; last4: string | null }>;
+      status(): Promise<{
+        connected: boolean;
+        site: string | null;
+        last4: string | null;
+        name?: string | null;
+      }>;
       /** Check the site and token with Jira, then keep them encrypted; `email` only for a Jira Cloud API token. */
       connect(site: string, email: string, token: string): Promise<{ ok: true; name: string } | { ok: false; error: string }>;
       disconnect(): Promise<{ ok: true }>;

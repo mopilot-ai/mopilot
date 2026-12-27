@@ -27,12 +27,27 @@ const fresh = () => {
 };
 
 test('an entry is for an invited account, and only a live phone counts as paired', () => {
-  assert.deepEqual(entry.entryOf(null), { available: false, paired: 0 });
-  assert.deepEqual(entry.entryOf({ visible: false } as any), { available: false, paired: 0 });
+  const none = { available: false, signedIn: false, paired: 0 };
+  assert.deepEqual(entry.entryOf(null), none);
+  assert.deepEqual(entry.entryOf({ visible: false } as any), none);
+  assert.deepEqual(entry.entryOf({ ...invited, signedIn: false } as any), { available: true, signedIn: false, paired: 0 });
   assert.deepEqual(entry.entryOf({ ...invited, devices: [phone, { ...phone, id: 'b', retired: true }] } as any), {
     available: true,
+    signedIn: true,
     paired: 1,
   });
+});
+
+test('signed out, the chat panel still offers Connect; the banner stays for signed-in accounts', async () => {
+  fresh();
+  responses['remoteSettings.state'] = { ...invited, signedIn: false };
+  const banner = await render(h(PhoneBanner));
+  const row = await render(h(SummaryPhone));
+  await flush(50);
+  assert.equal(text(banner.host), '');
+  assert.match(text(row.host), /Connect your phone/);
+  await banner.unmount();
+  await row.unmount();
 });
 
 test('the banner offers Connect to an invited account with no phone; Connect opens the dialog', async () => {

@@ -203,3 +203,68 @@ test('the account row of a plan-only agent shows its mark, and opens the harness
     await m.unmount();
   }
 });
+
+test('the effort keys open a machine chat’s effort view and step its model through the levels', async () => {
+  reset({ id: 'opencode', models: [model(['none', 'high'])] });
+  const tree = () =>
+    h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  const m = await mount(tree());
+  const key = async (name: string, detail?: unknown) => {
+    await fire(window as any, new (window as any).CustomEvent(name, { detail }));
+    await m.render(tree());
+  };
+  try {
+    // the model starts at its first level
+    await key('step-effort', { delta: 1 });
+    assert.equal(state.newChatHost.selection.effort, 'high');
+    await key('step-effort', { delta: 1 });
+    assert.equal(state.newChatHost.selection.effort, 'high', 'nothing above the top level');
+    await key('step-effort', { delta: -1 });
+    assert.equal(state.newChatHost.selection.effort, 'none');
+    await key('open-effort-picker');
+    assert.ok($('.effort-pop'));
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('the effort keys do nothing while the saved effort is one the model lost, and step down from beyond the top', async () => {
+  reset({ id: 'opencode', models: [model(['none', 'high'])] });
+  const tree = () =>
+    h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  const m = await mount(tree());
+  const key = async (name: string, detail?: unknown) => {
+    await fire(window as any, new (window as any).CustomEvent(name, { detail }));
+    await m.render(tree());
+  };
+  try {
+    state.newChatHost = { ...state.newChatHost, selection: { hostId: 'box', harness: 'opencode', model: 'm', effort: 'gone-level' } };
+    await m.render(tree());
+    assert.match($('.model-btn')!.textContent!, /unavailable/);
+    await key('step-effort', { delta: -1 });
+    assert.equal(state.newChatHost.selection.effort, 'gone-level', 'no levels to step');
+    // a model that offers Ultra: from there, one step down is the level below
+    reset({ id: 'opencode', models: [model(['low', 'high', 'ultra'])] });
+    state.newChatHost = { ...state.newChatHost, selection: { hostId: 'box', harness: 'opencode', model: 'm', effort: 'ultra' } };
+    await m.render(tree());
+    await key('step-effort', { delta: -1 });
+    assert.equal(state.newChatHost.selection.effort, 'high');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('the effort keys do nothing for a machine whose agent lists no models', async () => {
+  reset({ id: 'opencode', models: [] });
+  const tree = () =>
+    h('div', { 'data-composer-chat': 'a', 'data-composer-main': 'true' }, h(HostModelPicker, { threadId: null, hostId: 'box' }));
+  const m = await mount(tree());
+  try {
+    await fire(window as any, new (window as any).CustomEvent('step-effort', { detail: { delta: 1 } }));
+    await fire(window as any, new (window as any).CustomEvent('open-effort-picker'));
+    await m.render(tree());
+    assert.equal(state.newChatHost.selection, undefined);
+  } finally {
+    await m.unmount();
+  }
+});

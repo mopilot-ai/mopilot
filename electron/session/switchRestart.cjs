@@ -2,11 +2,13 @@
 // message itself (opencode on its own server) the chat goes on in the fork, files put back; else a new session of the same
 // harness starts from the earlier turns, the way a harness switch seeds its target (switch.cjs). The turns after the cut
 // leave the chat either way.
-const { estimateTokens } = require('../../shared/handoff.mjs');
+const { estimateTokens, HandoffTooLarge } = require('../../shared/handoff.mjs');
+const { tooLargeSaid } = require('./switchHandoff.cjs');
 const { messageOf } = require('../ignored.cjs');
 const { segmentKey } = require('../platform/segmentOwner.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { userError } = require('../../shared/userError.mjs');
+const { owed } = require('./chatMove.cjs');
 const { switchAdapter } = require('./switchAdapters.cjs');
 
 /** The divider where a chat was rewound by its session itself, and what a restart that couldn't says about the files. */
@@ -43,7 +45,10 @@ async function performRestart(r, chatId, ps, origin, claimed, check) {
   const from = segs.slice(0, -1).reduce((n, s) => (s.kind === cur.kind && s.nativeId === cur.nativeId ? n + s.count : n), 0);
   let forked;
   try {
-    forked = await switchAdapter(before.kind)?.fork?.(r, before, { from, keep: from + keep - cur.start, restore });
+    // a fork of a session still waiting for the conversation would not have it either
+    forked = owed(r.chats.record(chatId), cur)
+      ? null
+      : await switchAdapter(before.kind)?.fork?.(r, before, { from, keep: from + keep - cur.start, restore });
   } catch (e) {
     check();
     const why = `Couldn't rewind ${r.label(before.kind)}: ${userError(e)}`;
@@ -69,7 +74,17 @@ async function performRestart(r, chatId, ps, origin, claimed, check) {
     return { ready: false, error: why };
   }
   check();
-  const text = await handoffFor(r, chatId, { before, cwd, turns, cur, keep });
+  let text;
+  try {
+    text = await handoffFor(r, chatId, { before, cwd, turns, cur, keep });
+  } catch (e) {
+    check();
+    // the earlier turns do not fit the model's window: the same words the sheet's switch gives
+    if (!(e instanceof HandoffTooLarge)) throw e;
+    const why = tooLargeSaid(r.label(before.kind));
+    r.toast('error', why, origin);
+    return { ready: false, error: why };
+  }
   check();
   segs.push({
     kind: before.kind,

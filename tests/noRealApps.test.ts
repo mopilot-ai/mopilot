@@ -163,3 +163,22 @@ test('the computer-use helper is never launched from a unit test, even where it 
   await assert.rejects(helper.start(), /never launch real apps/);
   assert.equal(helper.socket, null);
 });
+
+test('loading the electron package downloads no Electron', (t) => {
+  // the package's own entry where no binary is installed, with an installer that only leaves a mark
+  const require = createRequire(import.meta.url);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electron-package-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const entry = path.join(dir, 'index.js');
+  fs.copyFileSync(require.resolve('electron'), entry);
+  fs.writeFileSync(path.join(dir, 'install.js'), "require('node:fs').writeFileSync(`${__dirname}/ran`, ''); process.exit(1);\n");
+  const installerRan = () => fs.existsSync(path.join(dir, 'ran'));
+  assert.equal(typeof require(entry), 'string');
+  assert.equal(installerRan(), false);
+  // what the unit run's setting is for (tests/support/register.ts): without it the same load runs the installer
+  const env = { ...process.env };
+  delete env.ELECTRON_OVERRIDE_DIST_PATH;
+  const bare = childProcess.spawnSync(process.execPath, [entry], { encoding: 'utf8', env });
+  assert.match(bare.stderr, /Electron failed to install correctly/);
+  assert.equal(installerRan(), true);
+});

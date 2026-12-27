@@ -20,7 +20,6 @@ const keptFiles = new URL('./entry-kept-files.ts', import.meta.url).href;
 const appearance = new URL('./entry-appearance.ts', import.meta.url).href;
 const haptics = new URL('./entry-haptics.ts', import.meta.url).href;
 const homeLayout = new URL('./entry-home-layout.ts', import.meta.url).href;
-const phoneUi = new URL('./entry-phone-ui.ts', import.meta.url).href;
 const media = new URL('./entry-media.ts', import.meta.url).href;
 const constants = new URL('./entry-constants.ts', import.meta.url).href;
 const device = new URL('./entry-device-model.ts', import.meta.url).href;
@@ -30,6 +29,7 @@ const endpoints = new URL('./entry-endpoints.ts', import.meta.url).href;
 const devPairLink = new URL('./entry-dev-pair-link.ts', import.meta.url).href;
 const hostChat = new URL('./entry-host-chat-flag.ts', import.meta.url).href;
 const gesture = new URL('./entry-gesture-handler.tsx', import.meta.url).href;
+const edge = new URL('./entry-edge.ts', import.meta.url).href;
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === 'react-native-gesture-handler')
@@ -53,6 +53,8 @@ registerHooks({
       return { url: momoHomeStore, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/chatStore')
       return { url: chatStore, shortCircuit: true };
+    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/draftStore')
+      return { url: chatStore, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/traceStore')
       return { url: traceStore, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/appearance')
@@ -61,8 +63,6 @@ registerHooks({
       return { url: haptics, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/homeLayout')
       return { url: homeLayout, shortCircuit: true };
-    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/phoneUi')
-      return { url: phoneUi, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/media') return { url: media, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === 'expo-constants') return { url: constants, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/deviceModel')
@@ -75,9 +75,11 @@ registerHooks({
       return { url: hostChat, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/src/platform/selectableTextNative.ts') && specifier === 'expo')
       return { url: expoView, shortCircuit: true };
-    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/screens/SelectableTextProbe')
+    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier.endsWith('/SelectableTextProbe'))
       return { url: probe, shortCircuit: true };
     if (context.parentURL?.endsWith('/mobile/index.js') && specifier === 'expo') return { url: expo, shortCircuit: true };
+    if (context.parentURL?.endsWith('/mobile/App.tsx') && specifier === './src/platform/edgeNative')
+      return { url: edge, shortCircuit: true };
     return next(specifier, context);
   },
 });

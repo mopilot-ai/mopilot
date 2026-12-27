@@ -14,10 +14,11 @@ import type {
   CodexQuit,
   MigrationStatus,
 } from './native';
+import type { NewChatRunOn } from './newChatHost';
 import type { AnsweredQuestion } from './requests';
 import type { RepositoryDraft } from './repositorySidebar';
 import type { BackgroundTask } from './session';
-import type { Attachment, Elsewhere, PendingRequest, Prefs, Project, RefusedApp, ThreadRuntime, Toast } from './store';
+import type { Attachment, Elsewhere, PendingRequest, Prefs, Project, ReadingPlaces, RefusedApp, ThreadRuntime, Toast } from './store';
 import type { FindingStatus } from '../reviewFindings.mjs';
 import type { PlanType } from '../../src/protocol/PlanType';
 import type { Account } from '../../src/protocol/v2/Account';
@@ -70,7 +71,7 @@ export interface CodexConfigView
   [key: string]: unknown;
 }
 
-export interface AppState {
+export interface AppState extends ReadingPlaces, NewChatRunOn {
   /* connection */
   /** 'idle': Codex isn't started yet; it starts on first use */
   conn: 'idle' | 'connecting' | 'ready' | 'error';
@@ -145,7 +146,7 @@ export interface AppState {
   /** tabs in the right-hand pane; the pane is open while diffPanel.open */
   paneTabs: PaneTab[];
   paneActive: string;
-  /** Each chat's right-pane layout and parked panel/side-chat tabs; window-local, never persisted. */
+  /** Each chat's right-pane layout and parked panel/side-chat tabs; window-local, never persisted (`order`: the strip's, as left). */
   chatPanes: Record<
     string,
     {
@@ -155,6 +156,7 @@ export interface AppState {
       full: boolean;
       panel?: AppState['diffPanel'];
       summaryOpen?: boolean;
+      order?: string[];
     }
   >;
   /** pane covers the chat ("Enter full view") */
@@ -167,22 +169,6 @@ export interface AppState {
   fullscreen: boolean;
   drafts: Record<string, { text: string; attachments: Attachment[]; goal?: boolean }>;
   newChatCwd: string | null;
-  /** a folder on a remote machine picked for the next new chat (not saved); newChatHostPick says when it still applies */
-  newChatHost: {
-    id: string;
-    name: string;
-    path: string;
-    /** Registration that owns the checkout picked from a project row. */
-    scope?: string;
-    /** Restored from preferences, so the first resolved registry list can confirm the device is still registered. */
-    remembered?: true;
-    /** the agent picked for this folder; unset: the saved default */
-    agent?: string;
-    permission?: import('../host/permissions.mjs').HostPermissionPick;
-    selection?: import('../host/models.mjs').HostModelPick;
-    /** what the next new chat targeted before a machine was picked (newChatProjectId, newChatCwd): picking This Mac goes back to it */
-    before?: { projectId: string | null; cwd: string | null };
-  } | null;
   /** this new-chat draft's own Worktree choice (the suggestion turned it on); null: prefs.worktreeDefault (see newChatWorktreeOn) */
   newChatWorktree: boolean | null;
   /** the folder this draft's "Turn on Worktree" suggestion was dismissed for */
@@ -222,6 +208,8 @@ export interface AppState {
   worktreeOf: Record<string, string>;
   /** chatId -> the saved project the chat was started in, kept in the chat's meta */
   chatProject: Record<string, string>;
+  /** chatId -> the sidebar section it is filed in, kept in the chat's meta */
+  chatSection: Record<string, string>;
 
   /* Claude Code harness (Codex's equivalents are conn/account/rateLimits/models above) */
   claude: { status: HarnessStatus; models: HarnessModel[] };
@@ -243,6 +231,10 @@ export interface AppState {
   chatInitialTitles: Record<string, string>;
   /** Chat id to the last successful rewind in Unix seconds, supplied by main. */
   chatRewoundAt: Record<string, number>;
+  /** Chat id to its snooze (chat meta snooze, main-owned; shared/snooze.mjs): snoozed until a time, or back until opened. */
+  chatSnooze: Record<string, import('../snooze.mjs').Snooze>;
+  /** Chat id to the usage limit its last turn ended on (chat meta limited, main-owned). */
+  chatLimited: Record<string, import('../snooze.mjs').UsageLimit>;
   /** MoMo's and the bots' chats (lib/momoChats.ts, lib/botChats.ts): in no ordinary list of chats */
   momoChats: Record<string, string>;
   botChats: Record<string, string>;
@@ -289,8 +281,7 @@ export interface PaneTab {
   kind: 'changes' | 'files' | 'file' | 'browser' | 'terminal' | 'chat' | 'skill' | 'tasks' | 'artifact' | 'plan' | 'outputs' | 'usage';
   /** file and skill tabs: exact local path referenced by a message */
   path?: string;
-  /** file tabs: requested source line */
-  line?: number;
+  line?: number; // file tabs: requested source line
   /** file tabs: the last line of a cited range (`#L5-L20`), after `line` */
   endLine?: number;
   cwd?: string;
@@ -306,6 +297,7 @@ export interface PaneTab {
   readOnly?: boolean;
   /** terminal tabs: program to run instead of a login shell (e.g. ssh) */
   command?: string[];
+  keepOutput?: boolean; // terminal tabs: the tab stays when its command ends, however it ended (a project's action)
   /** terminal tabs: text typed at the prompt but not run, so the user presses Enter */
   input?: string;
   /** terminal tabs: a sign-in command, whose URLs open in the user's own browser */
@@ -319,8 +311,9 @@ export interface PaneTab {
   title?: string;
   /** browser tabs: the name the user gave the tab (Rename), shown instead of the page's title */
   customTitle?: string;
-  /** browser tabs: the page's audio is muted (Mute tab); kept on a page that replaces it */
-  muted?: boolean;
+  muted?: boolean; // browser tabs: the page's audio is off (Mute tab); kept on a page that replaces it
+  pinned?: boolean; // compact and first
+  arranged?: boolean; // put in place by a drag
   /** browser tabs: the chat whose agent drives this tab (electron/capabilities/browser/cdp.cjs) */
   agentChat?: string;
   /** browser tabs: the browser_* tab id (electron/capabilities/browser/host.cjs); unset for a chat's original tab */
@@ -333,6 +326,7 @@ export interface PaneTab {
   duplicating?: boolean;
   duplicateError?: string;
   browserPartition?: string;
+  fromBefore?: boolean; // brought back after a reload or restart: its page is made again (keptPaneTabs.ts)
   /** artifact tabs: a claude.ai artifact or a Claude Design project (src/store/artifactPanes.ts) */
   artifactKind?: 'artifact' | 'design';
   /** artifact and generated file tabs: the last published version; a newer one refreshes the preview */
@@ -357,7 +351,7 @@ export type Route =
   | { name: 'plugins'; tab?: string; plugin?: string }
   | { name: 'scheduled' }
   | { name: 'review' }
-  | { name: 'projects' }
+  | { name: 'projects' | 'issues' }
   | { name: 'cloud'; id: string }
   | { name: 'native'; machineId: string; chatId: string; title?: string } // a session started outside MoPilot (hosts.nativeSessions)
   | { name: 'momo'; tab?: 'chat' | 'tasks' | 'memory' | 'notes' | 'rules'; chatId?: string }
@@ -397,7 +391,7 @@ export interface ChatNote {
    * run that failed, was blocked or cancelled (main writes the last two), or the divider of a chat on a machine that moved to another agent
    * (the Host journals it; this is its copy, `text` the divider's words, `lead` puts it first in its turn)
    */
-  kind: 'account' | 'answers' | 'control' | 'hook' | 'handoff' | 'switch';
+  kind: 'account' | 'answers' | 'control' | 'hook' | 'handoff' | 'switch' | 'move';
   text: string;
   /** kind 'answers': each question and what was answered */
   answers?: AnsweredQuestion[];
@@ -502,4 +496,10 @@ export interface AgentRun {
 }
 
 /** How one such input is shown: its author, a short title, and what may be read of it (never the model's instructions). */
-export type AuthoredInput = { by: 'momo' | 'mopilot'; title: string; body?: string; at: number };
+export type AuthoredInput = {
+  by: 'momo' | 'mopilot';
+  title: string;
+  body?: string /** drawn as nothing: a command main sent that the person never wrote */;
+  hidden?: boolean;
+  at: number;
+};

@@ -95,7 +95,7 @@ function SourcesFor({ threadId }: { threadId: string }) {
         className="summary-row summary-source-add"
         title="Add source"
         aria-expanded={entering}
-        onClick={() => setEntering(true)}
+        onClick={() => (entering ? cancel() : setEntering(true))}
       >
         <Plus size={15} aria-hidden="true" />
         <span className="summary-label">Add source</span>

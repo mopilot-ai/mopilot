@@ -32,8 +32,10 @@ printf '%s\\n' "$r" | base64 -d
  * @param {string} [o.nc] the netcat that speaks unix sockets
  */
 function createAskpass({ dir, ask, verifyPeer, nc = '/usr/bin/nc' }) {
-  const file = path.join(dir, 'askpass.sh');
-  const sock = path.join(dir, 'askpass.sock');
+  // this app's own: a second MoPilot of this user (another channel's build, say) shares the folder, and one name for both let
+  // the last to start take the questions of the other's ssh, and the first to quit end them (#6619)
+  const own = path.join(dir, `askpass-${crypto.randomBytes(4).toString('hex')}`);
+  const [file, sock] = [`${own}.sh`, `${own}.sock`];
   /** The runs that may ask, by their token. @type {Map<string, AskContext>} */
   const runs = new Map();
   /** @type {net.Server | null} */
@@ -73,7 +75,6 @@ function createAskpass({ dir, ask, verifyPeer, nc = '/usr/bin/nc' }) {
       fs.chmodSync(dir, 0o700);
       fs.writeFileSync(file, script(nc), { mode: 0o700 });
       fs.chmodSync(file, 0o700);
-      fs.rmSync(sock, { force: true });
       const s = net.createServer(serve);
       s.once('error', (e) => {
         ready = null;
@@ -102,7 +103,7 @@ function createAskpass({ dir, ask, verifyPeer, nc = '/usr/bin/nc' }) {
       server?.close();
       server = null;
       ready = null;
-      fs.rmSync(sock, { force: true });
+      for (const made of [file, sock]) fs.rmSync(made, { force: true });
     },
   };
 }

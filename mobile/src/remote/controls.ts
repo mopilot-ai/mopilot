@@ -247,6 +247,12 @@ export async function archiveChat(request: Owned, chatId: string) {
   if (r?.archived !== true) bad('the archive');
 }
 
+/** Brings an archived chat back, as the sidebar's Restore does. */
+export async function restoreChat(request: Owned, chatId: string) {
+  const r = rec(await request('chats.archive', { chatId, archived: false }));
+  if (r?.archived !== false) bad('the archive');
+}
+
 /** Starts the Mac's side chat from a chat (a temporary fork of it); resolves the new chat's id. A harness without one is refused with the Mac's own words. */
 export async function sideChat(request: Owned, chatId: string): Promise<string> {
   return str(rec(await request('chat.sideChat', { chatId }))?.chatId) ?? bad('the side chat');

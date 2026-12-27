@@ -58,7 +58,13 @@ test('an unmeasured window fits both', () => {
 });
 
 test('a panel shows when chosen and it fits, or when the user opened it at this width anyway', () => {
-  const s = { sidebarOpen: true, summaryOpen: true, shellFit: { sidebar: true, summary: false }, shellForced: {} };
+  const s = {
+    sidebarOpen: true,
+    summaryOpen: true,
+    shellFit: { sidebar: true, summary: false },
+    shellForced: {},
+    diffPanel: { open: false },
+  };
   assert.equal(panelShown(s, 'sidebar'), true);
   assert.equal(panelShown(s, 'summary'), false);
   assert.equal(panelShown({ ...s, shellForced: { summary: true } }, 'summary'), true);
@@ -67,7 +73,13 @@ test('a panel shows when chosen and it fits, or when the user opened it at this 
 });
 
 test("showing a panel that does not fit forces it; hiding sets the user's choice and drops the force", () => {
-  const s = { sidebarOpen: true, summaryOpen: true, shellFit: { sidebar: true, summary: false }, shellForced: {} };
+  const s = {
+    sidebarOpen: true,
+    summaryOpen: true,
+    shellFit: { sidebar: true, summary: false },
+    shellForced: {},
+    diffPanel: { open: false },
+  };
   assert.deepEqual(panelChange(s, 'summary', true), { summaryOpen: true, shellForced: { summary: true } });
   assert.deepEqual(panelChange(s, 'sidebar', true), { sidebarOpen: true, shellForced: { sidebar: false } });
   assert.deepEqual(panelChange({ ...s, shellForced: { summary: true } }, 'summary', false), {
@@ -88,6 +100,18 @@ test('the controls act on what is on screen: a hidden summary opens on the first
   assert.equal(st().sidebarOpen, false);
   showPanel('sidebar', true);
   assert.deepEqual([st().sidebarOpen, st().shellForced.sidebar], [true, false]);
+});
+
+test('with the side pane over it the summary is not on screen, and asking for it closes the pane', () => {
+  store.useStore.setState({ summaryOpen: true, shellFit: { sidebar: true, summary: true }, diffPanel: { open: true } });
+  assert.equal(panelShown(st(), 'summary'), false, 'the button offers to show it');
+  assert.equal(panelShown({ ...st(), sidebarOpen: true }, 'sidebar'), true);
+  togglePanel('summary');
+  assert.equal(st().diffPanel.open, false);
+  assert.equal(panelShown(st(), 'summary'), true);
+  store.useStore.setState({ diffPanel: { open: true } });
+  showPanel('summary', false);
+  assert.equal(st().diffPanel.open, true, 'hiding it leaves the pane');
 });
 
 test('split view panes count beside the chat: the summary gives way to them too', () => {

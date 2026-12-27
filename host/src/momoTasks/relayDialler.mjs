@@ -109,6 +109,7 @@ export function createRelayDialler({ credentialOf, prim = createNodePrimitives()
       const relay = new RelayClient({
         url: () => url.toString(),
         getToken: async () => `mh1.${link.home}.${own.secret}`,
+        fixedCredential: true,
         // undefined: Node's own WebSocket (the client's default)
         createSocket,
       });

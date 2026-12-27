@@ -9,6 +9,7 @@ import {
   pullRequestUrl,
 } from '../../shared/pullRequest.mjs';
 import { pullRequestReplies, responsePullRequests, type ResponseTurn } from './responsePullRequest';
+import { restingCaches, saysNone, type Freshness } from './pullRequestRest';
 import { GATE_STATUS, pullRequestDetails, type PullRequestDetails } from './pullRequestIndicator';
 import { findVerifiedMergeUrls, githubMergeOid, type MergeCandidate } from './verifiedMergeReport';
 export { pullRequestUrl } from '../../shared/pullRequest.mjs';
@@ -226,26 +227,7 @@ export function savedReplies(
 /** Shared across sidebar rows: coalesce reads and limit GitHub processes to three at once. */
 export function createPullRequestReader(deps: Dependencies) {
   const now = deps.now ?? Date.now;
-  /** `final`: a settled value that never changes again (a merged PR), kept for good, even for a fresh read. */
-  function cache<T>(read: (key: string) => Promise<T>, final: (value: T) => boolean = () => false, ttl = TTL) {
-    const entries = new Map<string, { until: number; value: Promise<T> }>();
-    return (key: string, fresh = false) => {
-      const entry = entries.get(key);
-      if (entry && (entry.until === Infinity || (!fresh && entry.until > now()))) return entry.value;
-      const next = { until: Infinity, value: Promise.resolve().then(() => read(key)) };
-      entries.set(key, next);
-      // the entry expires a TTL after it settles either way; callers get its rejection from next.value
-      void next.value.then(
-        (value) => {
-          next.until = final(value) ? Infinity : now() + ttl;
-        },
-        () => {
-          next.until = now() + ttl;
-        },
-      );
-      return next.value;
-    };
-  }
+  const cache = restingCaches(now, TTL);
   const legacy = cache(async () => legacyPullRequests(await deps.legacy()));
   // the login never changes while the app runs; an unknown one (gh signed out) is asked again after the TTL
   const login = cache(
@@ -258,10 +240,11 @@ export function createPullRequestReader(deps: Dependencies) {
   const waiting: (() => void)[] = [];
   const missing = new WeakSet<ThreadPullRequest>();
   const mergeCommits = new WeakMap<ThreadPullRequest, string>();
-  const read = async (url: string | null, cwd: string, head?: string): Promise<ThreadPullRequest | null> => {
+  const read = async (url: string | null, cwd: string, head?: string, none?: () => void): Promise<ThreadPullRequest | null> => {
     const unavailable = url ? { url, number: Number(url.split('/').at(-1)), state: 'unknown' as const } : null;
     try {
       const response = await deps.gh(url, cwd, head);
+      if (saysNone(response) || (response.ok && response.stdout.trim() === 'null')) none?.();
       if (!response.ok) {
         if (
           unavailable &&
@@ -328,11 +311,11 @@ export function createPullRequestReader(deps: Dependencies) {
       return unavailable;
     }
   };
-  const limitedRead = async (url: string | null, cwd: string, head?: string) => {
+  const limitedRead = async (url: string | null, cwd: string, head?: string, none?: () => void) => {
     if (active >= 3) await new Promise<void>((resolve) => waiting.push(resolve));
     else active++;
     try {
-      return await read(url, cwd, head);
+      return await read(url, cwd, head, none);
     } finally {
       const next = waiting.shift();
       if (next) next();
@@ -340,20 +323,27 @@ export function createPullRequestReader(deps: Dependencies) {
     }
   };
   // A merged PR stays cached once GitHub has supplied the commit needed for verification.
+  const done = (pr: ThreadPullRequest | null) => pr?.state === 'merged' || pr?.state === 'closed';
   const status = cache(
-    (url) => limitedRead(url, ''),
+    async (url, rest) => {
+      const pr = await limitedRead(url, '');
+      if (done(pr)) rest();
+      return pr;
+    },
     (pr) => pr?.state === 'merged' && mergeCommits.has(pr),
   );
   const headOf = cache((cwd) => deps.head(cwd), undefined, HEAD_TTL);
   // Resolve the branch again on each refresh: a worktree can change branches between turns.
   const knownBranches = new Map<string, ThreadPullRequest>();
-  const branch = cache(async (key) => {
+  const branch = cache(async (key, rest) => {
     const [cwd, head] = JSON.parse(key) as [string, string];
-    const result = await limitedRead(null, cwd, head);
+    let none = false;
+    const result = await limitedRead(null, cwd, head, () => (none = true));
     // gh resolves upstream/fork ownership itself. Discard a snapshot if checkout changed meanwhile.
     if ((await deps.head(cwd)) !== head) return null;
     if (result) knownBranches.set(key, result);
     const known = knownBranches.get(key);
+    if (done(result) || (none && !known)) rest();
     return result ?? (known ? { url: known.url, number: known.number, state: 'unknown' as const } : null);
   });
   /** When GitHub couldn't give a status, use the reply about this exact PR. */
@@ -368,17 +358,26 @@ export function createPullRequestReader(deps: Dependencies) {
     urls: string[],
     reported: ThreadPullRequest[],
     limit: number,
+    fresh: Freshness,
+    asked: number,
   ): Promise<ThreadPullRequest> => {
     const all = [...new Set([primary.url, ...urls])].slice(0, limit);
     if (all.length < 2) return primary;
     const entries = await Promise.all(
       // the others refresh on the cache's minute, not on every focus of the window
-      all.map((u) => (u === primary.url ? primary : status(u).then((r) => withReport(r, reported)))),
+      all.map((u) => (u === primary.url ? primary : status(u, fresh === 'poll' && 'kept', asked).then((r) => withReport(r, reported)))),
     );
     return { ...primary, entries: entries.filter((e): e is ThreadPullRequest => !!e) };
   };
   /** version: names what the chat's saved replies were read at (historyVersion), so they are read again only when it changed */
-  const thread = async (id: string, cwd = '', fresh = false, version?: string, limit = MAX_ENTRIES): Promise<ThreadPullRequest | null> => {
+  const thread = async (
+    id: string,
+    cwd = '',
+    fresh: Freshness = false,
+    version?: string,
+    limit = MAX_ENTRIES,
+  ): Promise<ThreadPullRequest | null> => {
+    const asked = cache.mark();
     let url: string | null = null;
     let latest = -Infinity;
     /** every PR attached to the chat, with when */
@@ -421,7 +420,7 @@ export function createPullRequestReader(deps: Dependencies) {
     // Older Codex attachments can still identify a second PR at a reused URL, even if another source supplies the primary.
     const legacyLinks =
       !url || isMopilotPullRequestUrl(url) || attached.some((attachment) => isMopilotPullRequestUrl(attachment.url))
-        ? await legacy('', !url && fresh).then(
+        ? await legacy('', !url && fresh === true).then(
             (records) => records[id] ?? [],
             () => [],
           )
@@ -438,33 +437,35 @@ export function createPullRequestReader(deps: Dependencies) {
     const reports = responsePullRequests(responses, url, attachments, mergeCandidates);
     const reportedUrls = reports.filter((r) => r.state !== 'unknown').map((r) => r.url);
     const others = [...attachments, ...(url ? [url] : []), ...reportedUrls];
-    const verified = await findVerifiedMergeUrls(mergeCandidates, others, limit, (link) => status(link, fresh), mergeCommits);
+    const verified = await findVerifiedMergeUrls(mergeCandidates, others, limit, (link) => status(link, fresh, asked), mergeCommits);
     others.push(...verified);
     const primaryUrl = url ?? reports[0]?.url ?? verified[0];
     if (primaryUrl) {
       // a read of a known link always answers, with unknown status at worst
-      const result = (await status(primaryUrl, fresh))!;
+      const result = (await status(primaryUrl, fresh, asked))!;
       // An undated binding is still authoritative while its URL can name a PR. When GitHub confirms the PR is
       // absent, show the verified moved PR when it is the chat's only reference for that number in these repositories.
       const moved = missing.has(result) ? movedMopilotPullRequestUrl(primaryUrl) : primaryUrl;
       const independentReports = moved === primaryUrl ? reports : responsePullRequests(responses, null, attachments);
       const namedIndependently = () => attachments.includes(primaryUrl) || independentReports.some((r) => r.url === primaryUrl);
       if (moved !== primaryUrl && others.includes(moved) && !namedIndependently()) {
-        const recovered = (await status(moved, fresh))!;
+        const recovered = (await status(moved, fresh, asked))!;
         if (recovered.state !== 'unknown')
           return withEntries(
             recovered,
             others.filter((u) => u !== primaryUrl),
             independentReports,
             limit,
+            fresh,
+            asked,
           );
       }
-      return withEntries(withReport(result, independentReports)!, others, independentReports, limit);
+      return withEntries(withReport(result, independentReports)!, others, independentReports, limit, fresh, asked);
     }
     if (!cwd) return null;
     try {
       const head = await headOf(cwd);
-      const result = head ? await branch(JSON.stringify([cwd, head]), fresh) : null;
+      const result = head ? await branch(JSON.stringify([cwd, head]), fresh, asked) : null;
       return withReport(result, responsePullRequests(responses, result?.url));
     } catch {
       return null;
@@ -473,7 +474,7 @@ export function createPullRequestReader(deps: Dependencies) {
   /** each chat's latest settled read, so a menu or row mounted later shows it at once instead of waiting on GitHub */
   const settled = new Map<string, { sequence: number; cwd: string; version?: string; pr: ThreadPullRequest | null; at: number }>();
   let sequence = 0;
-  const recorded = async (id: string, cwd = '', fresh = false, version?: string) => {
+  const recorded = async (id: string, cwd = '', fresh: Freshness = false, version?: string) => {
     const started = ++sequence;
     const pr = await thread(id, cwd, fresh, version);
     // an older read settling after a newer one cannot replace its answer

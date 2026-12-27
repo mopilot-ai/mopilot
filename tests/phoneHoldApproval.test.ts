@@ -69,7 +69,8 @@ test('a short tap on a held Allow sends nothing, felt at once, and says "Hold to
     }),
   );
   const allow = v.button('Allow once');
-  assert.match(allow.textContent, /Hold to confirm/);
+  // the 44 pt button has no room for a caption: its label says to hold
+  assert.match(allow.textContent, /Hold to allow/);
   const finish = await pressIn(allow);
   assert.deepEqual(g.__haptics, ['impact:light'], 'the press is felt at touch-down');
   assert.deepEqual(g.__phoneTimings.at(-1), {
@@ -92,7 +93,7 @@ test('a short tap on a held Allow sends nothing, felt at once, and says "Hold to
     await act(async () => allow.__press.onPressIn());
     await act(async () => allow.__press.onPressOut());
     await act(async () => t.mock.timers.tick(HINT_MS));
-    assert.match(allow.textContent, /Hold to confirm/);
+    assert.match(allow.textContent, /Hold to allow/);
   } finally {
     t.mock.timers.reset();
   }
@@ -111,7 +112,7 @@ test('a full hold answers once with a success haptic, the card says Sending…, 
   assert.deepEqual(g.__haptics, ['impact:light', 'notification:success']);
   assert.match(v.host.textContent!, /Sending…/);
   await act(async () => allow.__press.onPressOut());
-  assert.doesNotMatch(allow.textContent, /Hold to allow/);
+  assert.equal(allow.getAttribute('aria-label'), 'Allow once', 'the card keeps its own label for a screen reader');
   // a refusal from the Mac gives the buttons back and drops the line
   await act(async () => settle(false));
   await flush();

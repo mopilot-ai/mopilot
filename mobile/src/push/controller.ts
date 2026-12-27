@@ -54,6 +54,8 @@ interface Deps {
   };
   /** Show a local notification that proves this phone can display one (the fixed "needs you" title, no chat). */
   showTest?(): Promise<void>;
+  /** The ids of the chats in the list this phone keeps of that computer: a tap on one of them opens it with no computer asked. */
+  knownChats?(user: string, pairId: string): Promise<string[]>;
   /** Subscribe to taps on a notification (also the one that launched the app). */
   taps(listener: (payload: PushPayload, reply?: string) => void): () => void;
   directMomo?(payload: PushPayload, user: string): Promise<DirectMomoPush | null>;
@@ -274,7 +276,9 @@ export function createPushController(d: Deps) {
       return; // A Host push never navigates to a desktop as a fallback.
     }
     const target = await locateTarget(payload, {
-      pairs: s.pairs.map((p) => p.pairId),
+      // the computer on screen first: it is the one that is waited for
+      pairs: s.pairs.map((p) => p.pairId).sort((a, b) => Number(b === s.selectedPair) - Number(a === s.selectedPair)),
+      known: async (pairId) => (await d.knownChats?.(user, pairId).catch(() => [])) ?? [],
       chatIds: (pairId, found) => chatIds(d.runtime, pairId, () => serial === tapSerial, found),
       channelIds: (pairId) => channelIds(d.runtime, pairId, () => serial === tapSerial),
       current: () => serial === tapSerial && signedIn(),

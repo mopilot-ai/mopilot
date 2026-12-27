@@ -78,7 +78,7 @@ test('a pass adds MoMo-inferred facts, updates and supersedes its own, and keeps
 
 test("a pass never touches the user's facts, skips duplicates and unknown ops, and changes at most a fifth of the facts", async () => {
   const { s } = store();
-  await s.save({ text: 'My name is Du', source: 'user' });
+  await s.save({ text: 'My name is Jo', source: 'user' });
   for (let i = 0; i < 9; i++) await s.save({ text: `fact ${i}`, source: src });
   // 10 in use: a budget of 2 changes to existing facts
   const { change, skipped } = await s.applyPass(
@@ -99,7 +99,7 @@ test("a pass never touches the user's facts, skips duplicates and unknown ops, a
     ['written by the user', 'duplicate', 'no such fact', 'duplicate', 'unknown op', 'over the change limit'],
   );
   assert.equal(change.items.length, 3, 'one update, one supersede (old and new)');
-  assert.equal(s.list().facts.find((f: any) => f.id === 'f1').text, 'My name is Du');
+  assert.equal(s.list().facts.find((f: any) => f.id === 'f1').text, 'My name is Jo');
   // a replaced fact is not in use any more: a second pass can't change it
   const again = await s.applyPass([{ op: 'update', id: 'f3', text: 'again' }], { source: src });
   assert.deepEqual(again.skipped, [{ op: 'update', id: 'f3', reason: 'not in use' }]);

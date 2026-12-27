@@ -10,7 +10,7 @@ export const DRAFT_SAVE_MS = 400;
 
 const hasAudio = (d: Draft | undefined) => !!d?.attachments.some((a) => a.kind === 'audio');
 /** A draft with nothing in it: sending clears the composer, and a restart must not bring the sent message back. */
-const cleared = (d: Draft) => !d.text.trim() && !d.attachments.length && !d.goal;
+export const cleared = (d: Draft) => !d.text.trim() && !d.attachments.length && !d.goal;
 const NONE: Draft = { text: '', attachments: [] };
 
 /** Quick Chat keeps its drafts for its own run: its new-chat draft must not turn up in a main window after a restart. */
@@ -134,17 +134,18 @@ export async function restorePreviews(
 
 /** The drafts this window takes back at boot: its typed ones (none in Quick Chat) and its audio ones; a failed read is shown. */
 export async function readSavedDrafts(quickChat: boolean, show: (text: string) => void): Promise<Record<string, Draft>> {
-  const audio = await native.speech.drafts().catch((error: unknown) => {
+  const audioRead = native.speech.drafts().catch((error: unknown) => {
     show(`Could not restore audio drafts: ${errorText(error)}`);
     return {};
   });
   // Quick Chat takes back no typed drafts: a main window's would vanish into it (boot stops it keeping any)
-  const typed = quickChat
+  const typedRead = quickChat
     ? {}
-    : ((await native.speech.textDrafts().catch((error: unknown) => {
+    : native.speech.textDrafts().catch((error: unknown) => {
         show(`Could not restore unsent drafts: ${errorText(error)}`);
         return {};
-      })) ?? {});
+      });
+  const [audio, typed] = await Promise.all([audioRead, typedRead]);
   // a key holds one store's draft at a time; audio's wins if both somehow have one
   return { ...typed, ...audio };
 }

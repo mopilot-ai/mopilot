@@ -29,7 +29,7 @@ let taskAnswer: any;
 stubStore(
   {
     useStore: store.useStore,
-    // a chat link's ⌥-click (session/openChat.ts)
+    getState: store.get,
     openInSplit: () => {},
     chatKind: () => 'codex',
     giveBackToComposer: (...args: any[]) => calls.push(['draft', ...args]),
@@ -288,9 +288,9 @@ test('an offer whose call waits: found by its title, answered in that call, by i
   await flush();
   assert.deepEqual(calls.splice(0), [['task', 't9', 'here']], 'the waiting call took it: nothing is sent');
   await armed();
-  for (const className of ['popover-layer', 'tooltip interactive']) {
-    const popup = document.createElement('div');
-    popup.className = className;
+  for (const className of ['popover-layer', 'tooltip interactive', 'full-window']) {
+    const popup = Object.assign(document.createElement('div'), { className });
+    if (className === 'full-window') popup.setAttribute('aria-modal', 'true'); // a window over the card
     document.body.append(popup);
     await key({ key: 'Escape' });
     await key({ key: 'Enter', metaKey: true });

@@ -1,4 +1,4 @@
-// Add a computer's steps page: the Mac steps name the account and their button opens the camera; the Host tab, only with Host access, waits for the Mac to push a machine it did not list at the tap, the first Host included, and only while the Mac is connected.
+// Add a computer's steps page: the Mac steps name the account and their button opens the camera; the Host tab, only with Host access and once the phone can pair with a machine itself, leads to the direct code.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, click, createElement, createRoot, flush, inputText } from './support/phone/component-kit';
@@ -6,113 +6,49 @@ import { deferred } from './support/async-scenarios.ts';
 
 // by a path in a variable, so the node typecheck does not take in the app's DOM types
 const stepsPath = '../mobile/src/components/AddComputerSteps';
-const linkPath = '../mobile/src/macLink';
+const pairPath = '../mobile/src/components/StandaloneHostPair';
 const { AddComputerSteps } = await import(stepsPath);
-const { MacLinkProvider } = await import(linkPath);
 
-const local = { id: 'local', name: 'Studio Mac', status: 'online', line: 'This Mac', tone: 'ok', agents: [] };
-const box = (id: string, name: string) => ({ id, name, status: 'online', line: 'Online', tone: 'ok', agents: [] });
-const ONLINE = {
-  phase: 'online',
-  generation: 1,
-  selectedPair: 'p',
-  pairs: [{ pairId: 'p', macId: 'm', name: 'Studio Mac' }],
-  presence: {},
-  user: { id: 'u', email: 'du@example.com' },
-};
-
-function mount(props: Record<string, unknown>, list: unknown[] = [local], state: any = ONLINE) {
-  const listeners = new Set<(m: any) => void>();
-  const runtime: any = {
-    request: async (method: string) => (method === 'machine.hello' ? { capabilities: { machines: true } } : { machines: list }),
-    onEvent: (f: (m: any) => void) => (listeners.add(f), () => listeners.delete(f)),
-  };
+function mount(props: Record<string, unknown>) {
   const calls = { look: 0, done: 0 };
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  const render = (s: any) =>
+  const render = () =>
     act(async () =>
-      root.render(
-        createElement(
-          MacLinkProvider,
-          { state: s, runtime },
-          createElement(AddComputerSteps, {
-            host: false,
-            lookForMac: () => calls.look++,
-            done: () => calls.done++,
-            ...props,
-          }),
-        ),
-      ),
+      root.render(createElement(AddComputerSteps, { host: false, lookForMac: () => calls.look++, done: () => calls.done++, ...props })),
     );
-  const push = (machines: unknown[]) => act(async () => listeners.forEach((f) => f({ ev: 'machines.changed', machines })));
   const button = (name: string) => host.querySelector(`button[aria-label="${name}"]`) as HTMLButtonElement | null;
   const unmount = async () => {
     await act(async () => root.unmount());
     host.remove();
   };
-  return { host, render, push, button, calls, unmount, state };
+  return { host, render, button, calls, unmount };
 }
 
 test('the Mac steps name the account, no Host tab without Host access, and the button opens the camera', async () => {
-  const v = mount({ account: 'du@example.com' });
-  await v.render(ONLINE);
+  const v = mount({ account: 'jo@example.com' });
+  await v.render();
   await flush();
   assert.match(v.host.textContent!, /Add a computer/);
   assert.match(v.host.textContent!, /Do this at the computer you want to add\./);
-  assert.match(v.host.textContent!, /1Open MoPilot on your Mac, signed in as du@example\.com\./);
+  assert.match(v.host.textContent!, /1Open MoPilot on your Mac, signed in as jo@example\.com\./);
   assert.match(v.host.textContent!, /3Scan the code it shows\./);
   assert.equal(v.host.querySelector('[role=tablist]'), null, 'no Mac | Host switch');
   await click('Look for my computer');
   assert.equal(v.calls.look, 1);
   await v.unmount();
   const anon = mount({});
-  await anon.render(ONLINE);
+  await anon.render();
   assert.match(anon.host.textContent!, /signed in with this account\./);
   await anon.unmount();
 });
 
-test('the Host tab waits for a pushed machine that was not there at the tap, then says it is ready', async () => {
-  const v = mount({ host: true }, [local, box('h1', 'Old box')]);
-  await v.render(ONLINE);
-  await flush();
-  assert.ok(v.button('Mac'));
-  const steps = v.host.querySelector('[data-entering="FadeIn"]')!;
-  await click('Host, a machine your Mac runs chats on');
-  assert.match(v.host.textContent!, /Click Add a machine, and follow the steps there\./);
-  assert.notEqual(
-    v.host.querySelector('[data-skip-entering="true"] [data-entering="FadeIn"]'),
-    steps,
-    'the other tab’s steps are a new view that fades in',
-  );
-  await click('Look for my machine');
-  assert.equal(v.button('Look for my machine')?.disabled, true, 'one wait at a time');
-  assert.match(v.host.textContent!, /Waiting for you to allow it on your Mac…/);
-  await v.push([local, box('h1', 'Old box')]);
-  assert.match(v.host.textContent!, /Waiting for you/, 'a machine it already listed is not the new one');
-  await v.push([local, box('h1', 'Old box'), box('h2', 'Build box')]);
-  assert.match(v.host.textContent!, /Build box is ready\./);
-  await click('Done');
-  assert.equal(v.calls.done, 1);
-  await click('Mac');
-  assert.doesNotMatch(v.host.textContent!, /is ready|Waiting for you/, 'the Mac tab has its own steps only');
+test('there is no Host tab until the phone can pair with a machine itself', async () => {
+  const v = mount({ host: true, direct: null });
+  await v.render();
+  assert.equal(v.host.querySelector('[role=tablist]'), null);
   assert.ok(v.button('Look for my computer'));
-  await v.unmount();
-});
-
-test("the first Host is found too: a Mac that lists only itself counts as none, and the wait can't start while it is away", async () => {
-  const v = mount({ host: true }, [local]);
-  await v.render({ ...ONLINE, phase: 'offline' });
-  await flush();
-  await click('Host, a machine your Mac runs chats on');
-  assert.equal(v.button('Look for my machine')?.disabled, true, 'away from the Mac, a reconnect would make old machines read as new');
-  await v.render(ONLINE);
-  await flush();
-  assert.equal(v.button('Look for my machine')?.disabled, false);
-  await click('Look for my machine');
-  await v.push([local, box('h1', 'First box')]);
-  assert.match(v.host.textContent!, /First box is ready\./);
   await v.unmount();
 });
 
@@ -133,10 +69,10 @@ test('direct Host setup needs no Mac, reports failed creation and replies, and r
       },
     },
   };
-  const v = mount({ host: true, direct }, []);
+  const v = mount({ host: true, direct });
   const clipboard = globalThis as any;
   try {
-    await v.render({ ...ONLINE, phase: 'offline', selectedPair: null, pairs: [] });
+    await v.render();
     await click('Host, connect directly');
     assert.match(v.host.textContent!, /mopilot-host enroll-phone/);
     assert.equal(v.button('Look for my machine'), null);
@@ -152,6 +88,7 @@ test('direct Host setup needs no Mac, reports failed creation and replies, and r
     await click('Copy one-time code');
     assert.equal(clipboard.__clipboard, 'phone-code');
     assert.doesNotMatch(v.host.textContent!, /Could not copy the pairing code/);
+    assert.ok(v.button('Copied'), 'a copy that worked says so');
     await inputText('Paste Host reply', '  host-reply  ');
     await click('Connect directly');
     assert.match(v.host.textContent!, /Could not connect/);
@@ -162,6 +99,29 @@ test('direct Host setup needs no Mac, reports failed creation and replies, and r
     assert.equal(v.calls.done, 1);
   } finally {
     clipboard.__clipboardFails = false;
+    await v.unmount();
+  }
+});
+
+test('a copy that ends after a newer code was made says nothing about that code', async () => {
+  let codes = 0;
+  const direct = { phones: { beginStandalonePair: async () => ({ code: `code-${++codes}`, accept: async () => {} }) } };
+  const v = mount({ host: true, direct });
+  try {
+    await v.render();
+    await click('Host, connect directly');
+    await click('Make a pairing code');
+    let copied = () => {};
+    (globalThis as any).__clipboardSlow = new Promise<void>((resolve) => (copied = resolve));
+    await click('Copy one-time code');
+    await click('Make a new code');
+    await act(async () => copied());
+    assert.equal((globalThis as any).__clipboard, 'code-1');
+    assert.equal(v.button('Copied'), null);
+    await click('Copy one-time code');
+    assert.equal((globalThis as any).__clipboard, 'code-2');
+    assert.ok(v.button('Copied'));
+  } finally {
     await v.unmount();
   }
 });
@@ -183,14 +143,14 @@ test('a replacement direct transport retires the old pairing even if its accepte
   const props = { host: true, direct: oldDirect as unknown, done: () => done++ };
   const v = mount(props);
   try {
-    await v.render(ONLINE);
+    await v.render();
     await click('Host, connect directly');
     await click('Make a pairing code');
     await inputText('Paste Host reply', 'old-reply');
     await click('Connect directly');
     assert.equal(v.button('Make a new code')?.disabled, true);
     props.direct = newDirect;
-    await v.render(ONLINE);
+    await v.render();
     assert.equal(oldSignal?.aborted, true);
     await click('Make a pairing code');
     await act(async () => accepted.resolve());
@@ -224,11 +184,11 @@ test('a retired code-generation failure cannot clear a replacement attempt or sh
   };
   const v = mount(props);
   try {
-    await v.render(ONLINE);
+    await v.render();
     await click('Host, connect directly');
     await click('Make a pairing code');
     props.direct = { phones: { beginStandalonePair: () => replacement.promise } };
-    await v.render(ONLINE);
+    await v.render();
     assert.equal(signal?.aborted, true);
     await click('Make a pairing code');
     await act(async () => old.reject(new Error('old connection closed')));
@@ -265,7 +225,7 @@ test('rapid pairing taps neither create two codes nor submit the reply twice', a
       element.click();
     });
   try {
-    await v.render(ONLINE);
+    await v.render();
     await click('Host, connect directly');
     // Leaving these instructions without starting a code cannot cancel work or affect the Mac option.
     await click('Mac');
@@ -290,4 +250,19 @@ test('rapid pairing taps neither create two codes nor submit the reply twice', a
   } finally {
     await v.unmount();
   }
+});
+
+test('a direct reply that does not connect says why and what to do', async () => {
+  const { hostPairFailure } = await import(pairPath);
+  const cases: [string, RegExp][] = [
+    ['This pairing code expired. Make a new one.', /code expired/],
+    ['This pairing ended. Make a new pairing code.', /pairing ended/],
+    ['This pairing is already in use.', /already used/],
+    ['The target Host has not connected to the relay yet.', /MoPilot Host is running there/],
+    ['This is not the reply to this pairing code.', /Copy the whole reply/],
+    ['Invalid Host reply.', /Copy the whole reply/],
+    ['socket hang up', /Check the reply/],
+  ];
+  for (const [said, shown] of cases) assert.match(hostPairFailure(new Error(said)), shown);
+  assert.match(hostPairFailure('not an error'), /Check the reply/);
 });

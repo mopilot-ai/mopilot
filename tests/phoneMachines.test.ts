@@ -105,10 +105,11 @@ test('the agents a Host reports reach the phone with their logins end to end: wh
 
 test('a chat on a Host while the Mac is away says where it runs', () => {
   const machines = parseMachines({ machines: [local, host] });
-  assert.equal(hostOfflineLine(machines, 'h1'), 'Running on Studio · Your Mac is offline');
-  assert.equal(hostOfflineLine(null, 'h1'), 'Running on another machine · Your Mac is offline');
-  assert.equal(hostOfflineLine(machines, null), null, 'a chat on this Mac has no such line');
-  assert.equal(hostOfflineLine(machines, undefined), null);
+  assert.equal(hostOfflineLine(machines, 'h1', 'offline'), 'Running on Studio · Your Mac is offline');
+  assert.equal(hostOfflineLine(null, 'h1', 'asleep'), 'Running on another machine · Your Mac is asleep');
+  assert.equal(hostOfflineLine(machines, 'h1', null), null, 'nothing is known to be away');
+  assert.equal(hostOfflineLine(machines, null, 'offline'), null, 'a chat on this Mac has no such line');
+  assert.equal(hostOfflineLine(machines, undefined, 'offline'), null);
 });
 
 function fakeRuntime(hello: unknown = { capabilities: { machines: true } }) {
@@ -122,6 +123,7 @@ function fakeRuntime(hello: unknown = { capabilities: { machines: true } }) {
       runtime.calls++;
       return new Promise((resolve, reject) => reads.push({ resolve, reject }));
     },
+    snapshot: () => ({ phase: 'online', relinks: 0 }),
     onEvent: (f: (m: any) => void) => (listeners.add(f), () => listeners.delete(f)),
   };
   const emit = (m: any) => listeners.forEach((f) => f(m));

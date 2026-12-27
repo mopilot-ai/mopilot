@@ -310,3 +310,11 @@ test('a scheduled task a chat makes takes another harness only from the user wor
   assert.equal(named.harness, 'claude');
   assert.equal(named.ignored, undefined);
 });
+
+test('the scheduler starts a run with its "Only run if" command decided first; Run now does not', async (t) => {
+  const s = setup(t, fakeDesktop({ installed: false }));
+  const h = entrypoint(t, s.store);
+  const task = { ...base, id: 'gated', precheck: 'true' };
+  assert.equal(await h.scheduler.run(task), 'run-chat');
+  assert.deepEqual(h.runs.at(-1), [task, { unattended: true, gate: true }]);
+});

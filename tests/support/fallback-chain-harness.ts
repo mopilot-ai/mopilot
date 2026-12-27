@@ -36,6 +36,8 @@ export async function chain(o: Opts = {}) {
     accounts: { ...(o.accounts ?? {}) } as Record<string, string[]>,
     pinned: {} as Record<string, string>,
     unfit: new Set<string>(),
+    /** logins (loginKey) the user paused from automatic switching */
+    paused: new Set<string>(),
     /** fraction of usage left per harness */
     left: {} as Record<string, number | null>,
     resetAt: null as number | null,
@@ -86,6 +88,7 @@ export async function chain(o: Opts = {}) {
     chats: h.chats,
     rests,
     steps: () => world.on,
+    paused: (key: string) => world.paused.has(key),
     eligible: () => world.eligible,
     pinnedOf: () => world.pinned[h.c.ref(CHAT).kind] ?? null,
     loginOf: () => account(h.c.ref(CHAT).kind),

@@ -237,7 +237,7 @@ test('tray: macOS template icon, menu actions, and the controlling chat on top',
   const menu = tray.menu.template;
   assert.deepEqual(
     menu.map((i: any) => i.label ?? i.type),
-    [`Show ${edition.desktop.name}`, 'New Chat', 'Open Quick Chat', 'separator', `Quit ${edition.desktop.name}`],
+    [`Show ${edition.desktop.name}`, 'New Chat', 'Open Quick Chat', 'separator', 'Prevent sleep', `Quit ${edition.desktop.name}`],
   );
   const w = h.windows[0];
   h.emitIpc('window:ready', w.webContents);
@@ -255,7 +255,7 @@ test('tray: macOS template icon, menu actions, and the controlling chat on top',
   h.inst.computerUse[0].opts.onControlling('c1');
   assert.equal(tray.tooltip, 'Using (Fix)');
   tray.menu.template[0].click();
-  assert.equal(h.inst.computerUse[0].cu.stop.mock.callCount(), 1);
+  assert.equal(h.inst.computerUse[0].stopByPerson.mock.callCount(), 1);
   await h.invoke('app:setTray', false);
   assert.equal(tray.destroyed, false, 'still controlling');
   h.inst.computerUse[0].opts.onControlling(null);
@@ -388,7 +388,6 @@ test('the macOS menu sends each command to the focused window', async () => {
     'settings',
     'logout',
     'new-chat',
-    'quick-chat',
     'new-standalone',
     'temporary-chat',
     'open-folder',
@@ -415,7 +414,7 @@ test('the macOS menu sends each command to the focused window', async () => {
   ])
     assert.ok(sent.includes(cmd), cmd);
   assert.equal(w.webContents.on_('app:command').length, 0);
-  assert.equal(h.windows.length, before + 1, 'New Window');
+  assert.equal(h.windows.length, before + 2, 'New Window, and Quick Chat opened by main itself');
   assert.equal(h.one('Updater').check.mock.callCount(), 1);
   assert.deepEqual(calls(h.electron.shell.openExternal).flat(), [
     'https://developers.openai.com/codex',
@@ -428,7 +427,7 @@ test('the macOS menu sends each command to the focused window', async () => {
     .find((i) => i.label === 'Command Menu…')
     .click();
   assert.deepEqual(w.webContents.on_('app:command'), [['shortcut', { id: 'command-menu' }]]);
-  // no window at all: one opens for the command, and gets it once its page listens
+  // no window at all: one opens for the command, and gets it once its page listens (Settings is shown, never closed)
   for (const x of [...h.windows]) x.close();
   const count = h.windows.length;
   items(template)
@@ -438,7 +437,7 @@ test('the macOS menu sends each command to the focused window', async () => {
   const opened = h.windows.at(-1);
   h.emitIpc('window:ready', opened.webContents);
   await flush();
-  assert.deepEqual(opened.webContents.on_('app:command'), [['shortcut', { id: 'settings' }]]);
+  assert.deepEqual(opened.webContents.on_('app:command'), [['settings', 'reveal']]);
 });
 
 test('saved keybindings rebuild the menu only when they change; notification prefs follow', async () => {

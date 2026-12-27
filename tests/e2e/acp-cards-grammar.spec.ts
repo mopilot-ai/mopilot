@@ -8,9 +8,6 @@ import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const transcript = (page: Page) => page.getByRole('main');
 const card = (page: Page) => page.locator('.approval-card');
@@ -95,6 +92,12 @@ test.describe('approval cards and a new file', () => {
       .click();
     await expect(transcript(page).locator('.step-stat').last()).toHaveText('+2 -0');
     await page.screenshot({ path: test.info().outputPath('new-file-diff.png') });
+  });
+
+  test('the + menu’s terminal row starts that agent in a terminal', async ({ page }) => {
+    await page.getByRole('button', { name: 'Add files and more' }).click();
+    await page.locator('.add-panel-item', { hasText: /^opencode$/ }).click();
+    await expect(page.locator('.xterm').first()).toBeVisible();
   });
 
   test('terminal agents start from the + menu with the registry label, not the harness list; Auto names the harness', async ({ page }) => {

@@ -357,3 +357,14 @@ button.step-file-link {
   margin-right: 4px;
   vertical-align: -3px;
 }
+
+/* a copy button asking for its second click while private details are hidden (session/hiddenCopy.tsx): as wide as its words. Named
+   by its class too, as every size of icon button has a fixed width of its own (.icon-btn.xs, .message-actions .icon-btn) */
+button:has(> .copy-hidden),
+button.icon-btn:has(> .copy-hidden) {
+  width: auto;
+}
+.copy-hidden {
+  white-space: nowrap;
+  padding: 0 4px;
+}

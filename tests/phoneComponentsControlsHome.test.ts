@@ -78,7 +78,7 @@ test('a pinned chat stays in its place in the list, says so to a screen reader, 
   assert.doesNotMatch(label(host, 'Open chat First')!.getAttribute('aria-valuetext')!, /Pinned/);
   lacks(host, /Pinned/);
   await click('Open menu');
-  has(host, /Pinned○SecondRecents○First/);
+  has(host, /PinnedSecondComputers/);
 });
 
 test('the scheduled list opens from the home screen, reads the Mac’s tasks and goes back', async () => {
@@ -143,14 +143,14 @@ test('the model pill opens the chat’s settings over its messages, and another 
   assert.deepEqual(calls.find((c) => c[0] === 'options.get')![1], { chatId: 'claude:1' });
   await click('Dismiss');
   lacks(host, /Select model/);
-  has(host, /Message this chat|No messages yet/);
+  has(host, /No messages yet/);
   await click('Back to chats');
   assert.ok(label(host, 'Open chat Second'), 'back at the list');
   // another chat starts at its messages, not at the settings of the one left
   await act(async () => label(host, 'Open chat Second')!.click());
   await flush();
   lacks(host, /Select model/);
-  has(host, /Message this chat|No messages yet/);
+  has(host, /No messages yet/);
 });
 
 test('a tapped notification takes the person out of the scheduled list and into its chat', async () => {
@@ -173,5 +173,5 @@ test('a tapped notification takes the person out of the scheduled list and into 
   await act(async () => listeners.forEach((f) => f()));
   await flush();
   lacks(host, /Change schedules on your computer/);
-  has(host, /Message this chat|No messages yet/);
+  has(host, /No messages yet/);
 });

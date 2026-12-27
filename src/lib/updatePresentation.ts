@@ -5,12 +5,16 @@ import { downloadProgress } from './updateProgress';
 export const rollbackAction = (st: UpdateState) =>
   st.available?.rollback ? (st.manual ? 'Download rollback' : 'Restart to roll back') : null;
 
+export const waitingFor = (st: UpdateState) => (st.waiting === 'power' ? 'Waiting for power' : 'Waiting for Wi-Fi');
+
 export function updateDescription(st: UpdateState) {
   switch (st.status) {
     case 'unsupported':
       return 'Updates are only available in release builds.';
     case 'checking':
       return 'Checking for updates…';
+    case 'waiting':
+      return `Version ${st.available?.version} · ${waitingFor(st)}`;
     case 'downloading': {
       const version = st.progress?.version ? `version ${st.progress.version}` : 'an update';
       if (st.preparing) return `Preparing ${version}…`;

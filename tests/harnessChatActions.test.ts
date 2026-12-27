@@ -115,7 +115,7 @@ test('/goal on Claude goes out as typed; clear and show without a chat say so', 
   assert.deepEqual(called('sendMessage').at(-1), [null, '/goal ship', [], { human: true }]);
   // a temporary chat can't set one
   fx.state.threads[chat] = { ephemeral: true };
-  await runGoalCommand(chat, 'ship');
+  assert.equal(await runGoalCommand(chat, 'ship'), false, 'refused: the composer gives the typed line back');
   assert.deepEqual(called('toast').at(-1), ["Temporary chats can't have goals", 'error']);
 });
 

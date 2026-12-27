@@ -1,0 +1,16 @@
+export const GATE_TIMEOUT_MS: number;
+export const GATE_MAX_COMMAND: number;
+export const GATE_MAX_OUTPUT: number;
+export function gateOf(a: unknown): string;
+export function gateWantsOutput(a: unknown): boolean;
+export function gateProblem(command: unknown): string | null;
+export function gateSkipReason(code: number): string;
+export function gateSkipCode(reason: unknown): number | null;
+export function gateFailure(r: { kind: string; message?: string }): string;
+export function gateOutputText(output: string): string;
+export function promptWithGate(a: { prompt?: unknown; precheck?: unknown; precheck_output?: unknown }, output: string): string;
+export function gateSkipWords(code: number): string;
+export function foldKey(r: { status?: string; reason?: unknown }): string | null;
+export function foldStart<R extends { status?: string; reason?: unknown }>(r: R): R & { count: number; gate?: true };
+export const GATE_UNTRUSTED: string;
+export function gateUntrusted(a: unknown): boolean;

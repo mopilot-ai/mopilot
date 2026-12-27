@@ -3,8 +3,13 @@
 // adapter (electron/harness/codexConnection.cjs) ends a pending start whose initialize timed out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { codexNotInstalled } from '../shared/codexStart.mjs';
 import { AppServer, CodexAdapter, settle } from './support/codex-harness/fixture';
 import { deferred } from './support/async-scenarios.ts';
 const { guardSend } = createRequire(import.meta.url)('../electron/session/contract/inputGuard.cjs');
@@ -179,9 +184,11 @@ test('a failed lookup reports an error, drops the writes and lets the next start
   lookups[1].reject('raw');
   await settle();
   assert.deepEqual(events.at(-1), { kind: 'error', error: 'raw' });
+  assert.equal(server.startError, 'raw');
   server.start();
   lookups[2].resolve('/x/codex');
   await settle();
+  assert.equal(server.startError, null, 'a process came of it');
   assert.equal(spawned.length, 1);
   assert.deepEqual(spawned[0].proc.written, []);
   assert.equal(server.status, 'running');
@@ -197,6 +204,32 @@ test('a spawn that throws once the lookup answers is given up on as an error', a
   assert.equal(server.pending, null);
   assert.equal(server.proc, null);
   assert.deepEqual(events, [{ kind: 'error', error: 'spawn EACCES' }]);
+});
+
+test('a binary that is there but can’t be run, or is gone, is why the last start gave no process; an error of one that runs is not', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-cant-run-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'codex');
+  fs.writeFileSync(file, '', { mode: 0o644 });
+  // real spawns: the words are the system's own
+  for (const [bin, code] of [
+    [file, 'EACCES'],
+    [path.join(dir, 'none'), 'ENOENT'],
+  ]) {
+    const server = new AppServer({ findBin: () => bin, env: () => ({}), spawn });
+    const heard = new Promise<any>((resolve) => server.listeners.add((e: any) => resolve([e, server.startError])));
+    server.start();
+    const [event, startError] = await heard;
+    assert.deepEqual(event, { kind: 'error', error: `spawn ${bin} ${code}` });
+    assert.equal(startError, event.error, 'known before anyone hears of it');
+    assert.equal(codexNotInstalled(startError), true);
+  }
+  const { server, lookups, spawned } = pendingServer();
+  server.start();
+  lookups[0].resolve('/x/codex');
+  await settle();
+  spawned[0].proc.emit('error', new Error('kill EPERM'));
+  assert.equal(server.startError, null);
 });
 
 test('a spawn that throws part way is ended with its process, so the next start spawns afresh', async () => {

@@ -47,19 +47,24 @@ export function BrowserUseSettings() {
   const grantsRevision = useRef(0);
   useEffect(() => {
     let live = true;
-    const revision = grantsRevision.current;
     native.browserUse.state().then(
       (s) => live && setCodex(s),
       (e) => live && setCodex({ file: 'browser/config.toml', error: errorText(e) }),
     );
     // each browser's own table (D4); a table saved meanwhile is newer than what this read
-    for (const { id } of SITE_BROWSERS)
+    const read = (id: SiteBrowser) => {
+      const revision = grantsRevision.current;
       native.browser.sites(id).then(
         (g) => live && revision === grantsRevision.current && setGrants((all) => ({ ...all, [id]: g })),
         (e) => live && revision === grantsRevision.current && setGrantsError(errorText(e)),
       );
+    };
+    for (const { id } of SITE_BROWSERS) read(id);
+    // Your Chrome's sites can be revoked on the extension's own settings page too
+    const off = native.availability.onChanged(() => read('chrome'));
     return () => {
       live = false;
+      off();
     };
   }, []);
   /** A Codex change: the answer is the file as saved; a refusal keeps what is shown. */

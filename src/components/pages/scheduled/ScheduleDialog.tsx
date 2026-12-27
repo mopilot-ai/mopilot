@@ -18,11 +18,14 @@ import { type Automation } from '../../../lib/automations';
 import { modelLabel, effortLabel } from '../../../lib/format';
 import { X, ChevronDown, ChevronUp } from '../../ui/icons';
 import { imeComposing } from '../../../lib/focus';
+import { native } from '../../../lib/native';
+import { ignoring } from '../../../lib/ignored';
 import { useHostMachines } from '../../../lib/hostMachines';
 import { THIS_MAC, agentIdOf, machineRunWith } from '../../../lib/scheduleMachine';
 import { SchedSelect, Toggle } from './controls';
 import { RunsOnField } from './RunsOnField';
 import { TriggerField } from './TriggerField';
+import { GateField } from './GateField';
 import { STARTS_CHOICES, cleanTrigger, draftProblem, startsOf, type Starts } from '../../../lib/triggerDraft';
 import type { Trigger } from '../../../../shared/trigger.mjs';
 
@@ -93,6 +96,11 @@ export function ScheduleDialog({
   const [starts, setStarts] = useState<Starts>(startsOf(initial));
   const [trigger, setTrigger] = useState<Trigger>(initial.trigger ?? { kind: 'github.check-failed' });
   const triggerProblem = starts === 'schedule' ? null : draftProblem(trigger);
+  // "Only run if": on this Mac, and on a machine whose Host says it knows the check. Where it can't be used the field stays, disabled with the reason, and a saved command is kept, never dropped
+  const [gate, setGate] = useState(initial.precheck ?? '');
+  const [gateOutput, setGateOutput] = useState(initial.precheck_output === true);
+  const hasGate = gate.trim() !== '';
+  const gateReason = onMachine && machine?.scheduleGate !== true ? 'Not available on this machine yet.' : null;
   const [harness, setHarness] = useState<RunWith>(runWithOf(initial));
   const [computer, setComputer] = useState(computerAllowed(initial));
   const [onApproval, setOnApproval] = useState<OnApproval>(approvalOf(initial));
@@ -107,14 +115,7 @@ export function ScheduleDialog({
   const [local, setLocal] = useState((initial.execution_environment ?? 'local') === 'local');
   const [newChat, setNewChat] = useState(initial.id ? initial.kind !== 'heartbeat' : false);
   // the model list is the chosen harness's; switching harness picks that harness's default
-  const src = {
-    codexModels,
-    claudeModels,
-    codexModel: config?.model,
-    codexEffort: config?.model_reasoning_effort,
-    basics,
-    basicDefaults,
-  };
+  const src = { codexModels, claudeModels, codexModel: config?.model, codexEffort: config?.model_reasoning_effort, basics, basicDefaults };
   const choices = modelsFor(harness, src, modelLabel).picks;
   // modelsFor always names a model ('' when the harness lists none)
   const [model, setModel] = useState(initial.model ?? modelsFor(harness, src, modelLabel).model);
@@ -141,6 +142,17 @@ export function ScheduleDialog({
   // a task moved back from a machine runs in its project's folder here (none: the home folder)
   const projectRoot = savedProjects.find((p) => p.id === initial.project_id)?.roots[0]?.path;
   const localCwds = initialHost === THIS_MAC ? initial.cwds : projectRoot ? [projectRoot] : undefined;
+  // a folder that is not a Git repository can't have a worktree: the run would work in the folder itself
+  const folder = onMachine ? undefined : localCwds?.[0];
+  const [plain, setPlain] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setPlain(false);
+    if (folder) void native.git.info(folder).then((g) => live && setPlain(!g), ignoring('see whether a task folder can have a worktree'));
+    return () => {
+      live = false;
+    };
+  }, [folder]);
   const projectId = localCwds?.[0] ? (savedProjects.find((p) => p.roots.some((r) => r.path === localCwds[0]))?.id ?? undefined) : undefined;
   const h = Math.floor(time / 60);
   const m = time % 60;
@@ -158,6 +170,19 @@ export function ScheduleDialog({
   const efforts = picked?.efforts ?? [];
   // a basic harness names its thought levels itself; Codex and Claude Code levels go by effortLabel
   const effortNames = picked?.effortNames ?? {};
+  // checks every run nobody asked for, a scheduled time and an event alike (Run now ignores it)
+  const gateField = (
+    <GateField
+      command={gate}
+      withOutput={gateOutput}
+      folder={onMachine ? hostFolder : (localCwds?.[0] ?? '')}
+      machine={onMachine ? runsOn : ''}
+      disabled={gateReason}
+      untrusted={initial.precheck_trusted === false && gate.trim() === initial.precheck}
+      onCommand={setGate}
+      onWithOutput={setGateOutput}
+    />
+  );
   const save = () =>
     onSave({
       ...initial,
@@ -170,6 +195,10 @@ export function ScheduleDialog({
       execution_environment: local ? 'local' : 'worktree',
       model: model || undefined,
       reasoning_effort: effort || undefined,
+      precheck: hasGate ? gate.trim() : undefined,
+      precheck_output: hasGate && gateOutput ? true : undefined,
+      // saving here is the person's word for the command shown: it runs from now on (main signs it)
+      precheck_confirmed: hasGate ? true : undefined,
       harness,
       computer_control: computer,
       on_approval: onApproval,
@@ -274,8 +303,10 @@ export function ScheduleDialog({
             )}
           </div>
         )}
-        <div className="sched-card">
-          {(machines.length > 0 || onMachine) && (
+        <div className="sched-card">{gateField}</div>
+        {/* no card at all when there is no other machine: an empty one would draw as a line above Advanced */}
+        {(machines.length > 0 || onMachine) && (
+          <div className="sched-card">
             <RunsOnField
               machines={machines}
               runsOn={runsOn}
@@ -285,8 +316,8 @@ export function ScheduleDialog({
               onRunsOn={pickRunsOn}
               onFolder={setHostFolder}
             />
-          )}
-        </div>
+          </div>
+        )}
         <button className="sched-advanced" onClick={() => setAdvanced((x) => !x)} aria-label="Advanced">
           Advanced {advanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
@@ -309,9 +340,10 @@ export function ScheduleDialog({
             {!onMachine && (
               <div className="sched-card single">
                 <div className="sched-field">
-                  <span>Run on this computer</span>
-                  <Toggle on={local} onChange={setLocal} label="Run on this computer" />
+                  <span>Run in a new worktree</span>
+                  <Toggle on={!local && !plain} onChange={(on) => setLocal(!on)} disabled={plain} label="Run in a new worktree" />
                 </div>
+                {plain && <div className="sched-field sched-where-note">Needs a Git repository.</div>}
               </div>
             )}
             <div className="sched-card single">

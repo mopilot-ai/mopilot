@@ -206,6 +206,12 @@ test('Tasks and Files buttons: one panel at a time, 420 pt, the same button or C
     window.dispatchEvent(e);
   });
   assert.ok(r.host.querySelector('aside'), 'an Esc something else took stays that one’s');
+  const dialog = window.document.createElement('div');
+  dialog.className = 'sketch-backdrop';
+  window.document.body.appendChild(dialog);
+  await key('Escape', { cancelable: true });
+  assert.ok(r.host.querySelector('aside'), 'an Esc over a dialog is the dialog’s');
+  dialog.remove();
   await r.unmount();
   await key('Escape');
 });

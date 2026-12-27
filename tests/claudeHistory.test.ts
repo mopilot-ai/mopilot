@@ -137,6 +137,24 @@ test('a page read passes its options through and its closed tail is a turn like 
   assert.equal((await readClaudeTurns(ID, ID, '/w')).closedTail, null);
 });
 
+test('a closed tail holding only its message was cut off by the quit: it reads interrupted with no end, one with a reply stays completed (#6462)', async () => {
+  const user = { id: 'u', type: 'userMessage', content: [] };
+  const cut = { id: 'h-t', status: 'completed', completedAt: 5, durationMs: 0, items: [user] };
+  for (const [tail, status] of [
+    [cut, 'interrupted'],
+    [{ ...cut, items: [user, { id: 'a', type: 'agentMessage', text: 'hi' }] }, 'completed'],
+    [{ ...cut, items: [] }, 'completed'],
+    [{ ...cut, status: 'failed' }, 'failed'],
+    // something was recorded after the message (a reply that shows nothing, a command's empty output): the turn ran
+    [{ ...cut, durationMs: 5000 }, 'completed'],
+  ] as const) {
+    fx.native.claude = { turns: async () => pageBytes({ turns: [], olderCursor: null, closedTail: tail }) };
+    const read = (await readClaudeTurns(ID, ID, '/w', { closedTail: true })).closedTail;
+    assert.equal(read?.status, status);
+    if (status === 'interrupted') assert.deepEqual([read?.completedAt, read?.durationMs], [null, null]);
+  }
+});
+
 test("a turn's saved diff lies on it, on the page and on its closed tail", async () => {
   const turn = (id: string) => ({ id, status: 'completed', items: [] });
   const page = { turns: [turn('h-a'), turn('h-b')], olderCursor: null, closedTail: turn('h-t') };
@@ -189,7 +207,7 @@ test('a turn another app was writing reads closed once no other app is running t
   fx.native.session.snapshot = async () => ({ turn: 'idle', runningElsewhere: false });
   await f.refreshFollowed(ID);
   assert.deepEqual(ids(fx.state.runtime[ID].turns), ['h-p0', 'h-p1', 'h-p2']);
-  assert.equal(fx.state.runtime[ID].turns.at(-1).status, 'completed');
+  assert.equal(fx.state.runtime[ID].turns.at(-1).status, 'interrupted');
   assert.equal(fx.state.elsewhere[ID], undefined);
 });
 
@@ -322,11 +340,11 @@ test("a turn main's translator hasn't named keeps its transcript id, with nothin
   assert.equal(rt.activeTurnId, 'h-p1');
 });
 
-test('a chat reopened right after its own turn ended shows that turn ended, not left running (#2332)', async () => {
+test('a chat reopened right after its own turn ended shows that turn ended, not left running (#2332); one holding only its message reads cut off (#6462)', async () => {
   // the transcript's last prompt was written a moment ago: read with a live tail it comes back open
   const fresh = () => [...chat(1), prompt('p1', new Date().toISOString())];
   for (const [snapshot, status] of [
-    [async () => ({ turn: 'idle', runningElsewhere: false }), 'completed'],
+    [async () => ({ turn: 'idle', runningElsewhere: false }), 'interrupted'],
     // another app writing it, no answer from main, or a failed read: the tail stays a running turn, as the follow reads it
     [async () => ({ turn: 'idle', runningElsewhere: true }), 'inProgress'],
     [async () => null, 'inProgress'],
@@ -357,7 +375,7 @@ test('a blank terminal assistant reply is idle even while the recent-tail heuris
     {
       type: 'assistant',
       uuid: 'a1',
-      timestamp: now,
+      timestamp: new Date(Date.parse(now) + 2000).toISOString(),
       message: { id: 'm-a1', role: 'assistant', content: [{ type: 'text', text: '' }], stop_reason: 'end_turn' },
     },
   ];
@@ -412,7 +430,7 @@ test('a writer that starts and ends during successive reads leaves the tail clos
     options.map((o) => o.open === true),
     [false, true, false],
   );
-  assert.equal(fx.state.runtime[ID].turns.at(-1).status, 'completed');
+  assert.equal(fx.state.runtime[ID].turns.at(-1).status, 'interrupted');
 });
 
 test('a retired open never rereads the transcript after the writer changes', async () => {

@@ -10,8 +10,6 @@ const { createPhoneUpdate, ANSWER_MS } = require('../electron/host/phoneUpdate.c
 const { createHostPhone } = require('../electron/app/hostPhone.cjs');
 const { machinesOf, phoneMachine } = require('../electron/remote/phoneMachines.cjs');
 
-const flagPath = '../mobile/src/ui/support/supportFlag.ts';
-const { bindSupportFlag } = await import(flagPath);
 const screenPath = '../mobile/src/screens/SettingsMachine';
 const { SettingsMachine } = await import(screenPath);
 const machinesPath = '../mobile/src/remote/machines';
@@ -131,7 +129,6 @@ async function mount(node: unknown) {
   return host;
 }
 test.afterEach(async () => {
-  bindSupportFlag(() => false);
   for (const m of mounted.splice(0)) await act(async () => m.root.unmount()), m.host.remove();
 });
 
@@ -149,54 +146,50 @@ const runtime = (answer: () => Promise<unknown>) => {
 const button = (host: Element, words: string) =>
   [...host.querySelectorAll('[role="button"], button')].find((e) => e.textContent?.includes(words)) as HTMLElement | undefined;
 
-for (const v2 of [false, true]) {
-  test(`the machine page (${v2 ? 'new' : 'classic'}) offers Update computer, asks the Mac once, and shows its refusal with a retry`, async () => {
-    bindSupportFlag(() => v2);
-    let reject!: (e: unknown) => void;
-    const m = runtime(() => new Promise((_resolve, r) => (reject = r)));
-    const host = await mount(
-      createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined, runtime: m.runtime as never }),
-    );
-    assert.match(host.textContent!, /Host is out of date/);
-    await click('Update computer');
-    assert.deepEqual(
-      m.asked.filter(([method]) => method === 'machines.update'),
-      [['machines.update', { id: 'h1' }]],
-    );
-    assert.match(host.textContent!, /Updating…/);
-    assert.equal(button(host, 'Update computer'), undefined);
-    await act(async () => reject(new Error("Box isn't reachable.")));
-    await flush();
-    assert.match(host.textContent!, /Update failed/);
-    assert.match(host.textContent!, /Box isn't reachable\./);
-    assert.ok(button(host, 'Try again'));
-  });
+test('the machine page offers Update computer, asks the Mac once, and shows its refusal with a retry', async () => {
+  let reject!: (e: unknown) => void;
+  const m = runtime(() => new Promise((_resolve, r) => (reject = r)));
+  const host = await mount(
+    createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined, runtime: m.runtime as never }),
+  );
+  assert.match(host.textContent!, /Host is out of date/);
+  await click('Update computer');
+  assert.deepEqual(
+    m.asked.filter(([method]) => method === 'machines.update'),
+    [['machines.update', { id: 'h1' }]],
+  );
+  assert.match(host.textContent!, /Updating…/);
+  assert.equal(button(host, 'Update computer'), undefined);
+  await act(async () => reject(new Error("Box isn't reachable.")));
+  await flush();
+  assert.match(host.textContent!, /Update failed/);
+  assert.match(host.textContent!, /Box isn't reachable\./);
+  assert.ok(button(host, 'Try again'));
+});
 
-  test(`the machine page (${v2 ? 'new' : 'classic'}) shows nothing of it for a Mac that offers none, and clears a press that was taken`, async () => {
-    bindSupportFlag(() => v2);
-    const m = runtime(async () => ({ state: 'started' }));
-    const none = await mount(
-      createElement(SettingsMachine, { machine: listed(undefined), back: () => undefined, runtime: m.runtime as never }),
-    );
-    assert.doesNotMatch(none.textContent!, /Update computer|out of date/);
-    const unasked = await mount(createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined }));
-    assert.doesNotMatch(unasked.textContent!, /Update computer/);
-    const taken = await mount(
-      createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined, runtime: m.runtime as never }),
-    );
-    await click('Update computer');
-    await flush();
-    assert.ok(button(taken, 'Update computer'));
-    const running = await mount(
-      createElement(SettingsMachine, {
-        machine: listed({ state: 'running', percent: 55 }),
-        back: () => undefined,
-        runtime: m.runtime as never,
-      }),
-    );
-    assert.match(running.textContent!, /Updating… 55%/);
-  });
-}
+test('the machine page shows nothing of it for a Mac that offers none, and clears a press that was taken', async () => {
+  const m = runtime(async () => ({ state: 'started' }));
+  const none = await mount(
+    createElement(SettingsMachine, { machine: listed(undefined), back: () => undefined, runtime: m.runtime as never }),
+  );
+  assert.doesNotMatch(none.textContent!, /Update computer|out of date/);
+  const unasked = await mount(createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined }));
+  assert.doesNotMatch(unasked.textContent!, /Update computer/);
+  const taken = await mount(
+    createElement(SettingsMachine, { machine: listed({ state: 'available' }), back: () => undefined, runtime: m.runtime as never }),
+  );
+  await click('Update computer');
+  await flush();
+  assert.ok(button(taken, 'Update computer'));
+  const running = await mount(
+    createElement(SettingsMachine, {
+      machine: listed({ state: 'running', percent: 55 }),
+      back: () => undefined,
+      runtime: m.runtime as never,
+    }),
+  );
+  assert.match(running.textContent!, /Updating… 55%/);
+});
 
 const failedRow = { state: 'failed', error: 'This machine is out of disk space.' };
 test('a failure the Mac reports shows its cause on the phone', async () => {

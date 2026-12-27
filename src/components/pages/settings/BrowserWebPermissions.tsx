@@ -6,6 +6,8 @@ import { ownTable } from '../../../../shared/ownTable.mjs';
 import { useEffect, useState } from 'react';
 import { native, type WebPermissionSite } from '../../../lib/native';
 import { toast } from '../../../store/core';
+import { useBrowserProfiles } from '../../../store/browserProfiles';
+import { errorText } from '../../../lib/ignored';
 import { Group, Row } from '../Settings';
 
 const LABELS: Record<WebPermissionSite['permissions'][number], string> = ownTable({
@@ -18,29 +20,52 @@ const LABELS: Record<WebPermissionSite['permissions'][number], string> = ownTabl
 /** What a site may use, as one line ("Camera, Microphone"). */
 export const permissionsText = (site: WebPermissionSite) => site.permissions.map((p) => LABELS[p] ?? p).join(', ');
 
+/** A site's permissions in one profile; no profile id: the shared one. */
+type Allowed = WebPermissionSite & { profile?: { id: string; name: string } };
+
+const inProfile = (list: WebPermissionSite[], profile?: Allowed['profile']): Allowed[] =>
+  (Array.isArray(list) ? list : []).map((site) => ({ ...site, ...(profile ? { profile } : {}) }));
+
 export function BrowserWebPermissions() {
-  const [sites, setSites] = useState<WebPermissionSite[] | null>(null);
+  const { profiles } = useBrowserProfiles();
+  const [sites, setSites] = useState<Allowed[] | null>(null);
+  // a list that couldn't be read says so: "No sites" would hide permissions that are still granted
+  const [failed, setFailed] = useState<string | null>(null);
+  const [reads, setReads] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `reads` only says to read again
   useEffect(() => {
     let live = true;
-    native.browser.webPermissions().then(
-      (s) => live && setSites(Array.isArray(s) ? s : []),
-      () => live && setSites([]),
+    setFailed(null);
+    Promise.all([
+      native.browser.webPermissions().then((s) => inProfile(s)),
+      ...profiles.map((p) => native.browser.webPermissions(p.id).then((s) => inProfile(s, p))),
+    ]).then(
+      (lists) => live && setSites(lists.flat()),
+      (e: unknown) => live && setFailed(errorText(e)),
     );
     return () => {
       live = false;
     };
-  }, []);
-  const remove = async (origin: string) => {
+  }, [reads, profiles]);
+  const remove = async ({ origin, profile }: Allowed) => {
     try {
-      const left = await native.browser.forgetWebPermission(origin);
-      setSites(Array.isArray(left) ? left : []);
+      const left = profile
+        ? await native.browser.forgetWebPermission(origin, profile.id)
+        : await native.browser.forgetWebPermission(origin);
+      setSites((all) => [...all!.filter((s) => s.profile?.id !== profile?.id), ...inProfile(left, profile)]);
     } catch {
       toast("Couldn't remove the site permission. Please try again.", 'error');
     }
   };
   return (
     <Group title="Site permissions" desc="Sites you chose “Always allow” for in the built-in browser. Removing one makes it ask again.">
-      {sites === null ? null : (
+      {failed ? (
+        <Row title="Couldn't read site permissions" desc={failed}>
+          <button className="btn-pill soft" onClick={() => setReads((n) => n + 1)}>
+            Retry
+          </button>
+        </Row>
+      ) : sites === null ? null : (
         <Row
           title={sites.length === 0 ? 'No sites' : 'Always allowed'}
           desc={
@@ -50,11 +75,16 @@ export function BrowserWebPermissions() {
           {sites.length > 0 && (
             <ul className="web-permission-sites">
               {sites.map((site) => (
-                <li key={site.origin}>
+                <li key={`${site.profile?.id} ${site.origin}`}>
                   <span>
                     {site.origin} · {permissionsText(site)}
+                    {site.profile ? ` · ${site.profile.name}` : ''}
                   </span>
-                  <button className="btn-pill soft" aria-label={`Remove ${site.origin}`} onClick={() => remove(site.origin)}>
+                  <button
+                    className="btn-pill soft"
+                    aria-label={`Remove ${site.origin}${site.profile ? ` in ${site.profile.name}` : ''}`}
+                    onClick={() => remove(site)}
+                  >
                     Remove
                   </button>
                 </li>

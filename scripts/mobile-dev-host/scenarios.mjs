@@ -3,6 +3,7 @@
 import { momoScenarios } from './scenariosMomo.mjs';
 import { TABLE_REPLY } from './fakeData.mjs';
 import { historyScenarios } from './scenarioHistory.mjs';
+import { realScenarios } from './scenarioReal.mjs';
 import { pushScenarios } from './scenariosPush.mjs';
 import { surfaceScenario } from './scenarioSurface.mjs';
 import { projectsScenario } from './scenarioProjects.mjs';
@@ -201,6 +202,7 @@ export function createScenarios({ app, now = Date.now, after = (ms, fn) => setTi
       },
     },
     ...historyScenarios(app, chatFor, toNumber),
+    ...realScenarios(app, chatFor, toNumber),
     'answered-elsewhere': {
       usage: 'answered-elsewhere [seconds=20]',
       about: 'an approval the Mac answers while the phone is looking at it',
@@ -308,7 +310,8 @@ export function createScenarios({ app, now = Date.now, after = (ms, fn) => setTi
     },
     'ask-question': {
       usage: 'ask-question',
-      about: 'a question card with a single choice, a multiple choice and a free answer; what the phone sends back is said in the chat',
+      about:
+        'a question card with a single choice, a multiple choice (your own words are taken for both, as for Claude Code’s) and a free answer; what the phone sends back is said in the chat',
       run() {
         const chat = chatFor('questions', 'Ask me what you need to know before you change the rounding.');
         void app.enqueue(chat, async (t) => {
@@ -321,6 +324,7 @@ export function createScenarios({ app, now = Date.now, after = (ms, fn) => setTi
                   id: 'where',
                   header: 'Rounding',
                   question: 'Where should the discount round?',
+                  isOther: true,
                   options: [{ label: 'Per item' }, { label: 'At the end' }],
                 },
                 {
@@ -328,6 +332,7 @@ export function createScenarios({ app, now = Date.now, after = (ms, fn) => setTi
                   header: 'Checks',
                   question: 'Which checks should run?',
                   multiSelect: true,
+                  isOther: true,
                   options: [{ label: 'Unit' }, { label: 'End to end' }],
                 },
                 { id: 'extra', header: 'Anything else', question: 'Anything else I should know?', isOther: true, options: [] },

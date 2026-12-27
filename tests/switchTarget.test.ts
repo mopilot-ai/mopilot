@@ -81,3 +81,18 @@ test('a switch that throws, or one replaced meanwhile, still ends the mark', asy
   await settleSwitch(replaced.c, 'chat', { text: 'hi', opts: {} }, PS, () => false);
   assert.deepEqual(replaced.patches.at(-1), { switching: null });
 });
+
+test("earlier pictures a switch sends again go in the message's options for the agent, never among the user's attachments", async () => {
+  const { c } = controller(async () => ({ ready: true, images: ['/p/a.png', '/p/b.png'] }));
+  const own = [{ kind: 'image', path: '/p/b.png' }];
+  const first = await settleSwitch(c, 'chat', { text: 'hi', attachments: own, opts: {} }, PS, () => false);
+  assert.deepEqual(first.item.attachments, own, "the user's own attachments are not touched");
+  assert.deepEqual(first.item.opts.handoffImages, ['/p/a.png', '/p/b.png']);
+  // a retry sets the same list again, never a longer one
+  const retry = await settleSwitch(c, 'chat', first.item, PS, () => false);
+  assert.deepEqual(retry.item.opts.handoffImages, ['/p/a.png', '/p/b.png']);
+  const none = controller(async () => ({ ready: true }));
+  const plain = await settleSwitch(none.c, 'chat', { text: 'hi', opts: {} }, PS, () => false);
+  assert.equal(plain.item.opts.handoffImages, undefined);
+  assert.equal(plain.item.attachments?.length ?? 0, 0);
+});

@@ -155,7 +155,7 @@ test('a ragged table keeps its columns, and a very long cell stops at a column w
   const all = cells(v.host);
   assert.equal(all.length, 3 + 1 + 3, 'a short row has the cells it was written with');
   assert.equal(style(all[3]).width, 240, 'a long cell is as wide as a column goes');
-  assert.equal(style(all[1]).width, 72, 'a short column is as narrow as one goes');
+  assert.equal(style(all[1]).width, 88, 'a short column is as narrow as one goes');
   await v.done();
 });
 

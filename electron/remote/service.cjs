@@ -14,6 +14,7 @@ const { RemoteError, RefusalError } = require('./serviceErrors.cjs');
 const { HOST_METHODS, directOf, directSignature, machinesOf, machinesSignature } = require('./phoneMachines.cjs');
 const { CardLedger } = require('./cardLedger.cjs');
 const { viewOf, changesCards } = require('./sessionView.cjs');
+const { RowFacts } = require('./rowFacts.cjs');
 const { Mirrors } = require('./mirrors.cjs');
 const { fitEvent } = require('./fitFrame.cjs');
 const { createEventBudget } = require('./eventBudget.cjs');
@@ -125,6 +126,7 @@ class RemoteService {
     this.mirror = new Mirrors(this);
     /** a phone's chat list is kept live by one event for a burst of changes (chatsChanged.cjs) */
     this.listChanged = createChatsChanged({ send: () => this.#chatsChanged() });
+    this.rowFacts = new RowFacts({ cardsOf: (id) => this.ops.cardsOf(id), late: () => this.listChanged.changed(this.now()) });
     /** @type {Map<string, Promise<unknown>>} chat -> its last follow-up send */
     this.sends = new Map();
     /** @type {Map<string, object>} chat -> who owns its pending sends (a Stop retires them) */
@@ -196,11 +198,10 @@ class RemoteService {
     if (HOST_METHODS.includes(method) && !this.hostAllowed())
       throw new RemoteError('forbidden', "Remote machines aren't available for this account.");
     if (!this.permitted(client, method)) throw new RemoteError('forbidden', "This Mac doesn't allow that from this device.");
-    return METHODS[method](
-      this,
-      client,
-      ownedMessageParams(client, method, parseParams(method, client.kind === 'phone' ? withoutTab(params) : params)),
-    );
+    const p = ownedMessageParams(client, method, parseParams(method, client.kind === 'phone' ? withoutTab(params) : params));
+    // a chat its list showed, which MoPilot has not opened yet
+    if (p.chatId) this.ops.adopt?.(p.chatId);
+    return METHODS[method](this, client, p);
   }
 
   /** Serves the paired devices on a transport; replaces an earlier one. */
@@ -345,10 +346,7 @@ class RemoteService {
     return seen;
   }
 
-  /**
-   * A chat as chat.follow starts it: its SessionState at a rev, the cards up and the last `n` items. The items are halved until
-   * the snapshot fits one frame (a last item that is too large is shortened), so a chat with long messages still opens instead of failing every time.
-   */
+  /** A chat as chat.follow starts it: its SessionState at a rev, the cards up and the last `n` items, halved until the snapshot fits one frame (a last item that is too large is shortened): a chat with long messages still opens. */
   async snapshot(/** @type {string} */ chatId, /** @type {number} */ n, /** @type {() => boolean} */ may = () => true) {
     const transport = this.transport;
     const epoch = this.cardUpdates.epoch;
@@ -375,6 +373,7 @@ class RemoteService {
   /** A change to a chat's SessionState (SessionStore's publish): followers get it as session.patch, in rev order. */
   onSessionPatch(/** @type {{ chatId: string, rev: number, patch: Record<string, any> }} */ { chatId, rev, patch }) {
     // the list shows each chat's state: any chat's change may move a row, followed or not
+    this.rowFacts.note(chatId, patch, this.now());
     this.listChanged.changed(this.now());
     if (changesCards(patch)) this.cardUpdates.retire(chatId);
     if (!this.followers(chatId).length) return;

@@ -66,13 +66,12 @@ test('the lib: refusals become short notices, a repository names its folder, pat
     'git@github.com: Permission denied (publickey).',
     'fatal: unable to access x: The requested URL returned error: 403',
     'fatal: repository not found',
-    'Host key verification failed.',
   ])
     assert.equal(cloneSaid(said), 'This machine can’t sign in to that repository.', said);
   assert.equal(cloneSaid('fatal: unable to access x: Could not resolve host: x'), 'This machine can’t reach that address.');
   assert.equal(
     cloneSaid('fatal: could not create work tree dir: Permission denied'),
-    'could not create work tree dir: Permission denied',
+    'This machine can’t write to that folder.',
     'a local failure is not a sign-in',
   );
   assert.equal(cloneSaid('error: copy-fd: No space left on device'), 'This machine is out of disk space.');
@@ -88,6 +87,8 @@ test('the lib: refusals become short notices, a repository names its folder, pat
   assert.equal(repoFolderName(' git@github.com:org/tool.git/ '), 'tool');
   assert.equal(repoFolderName('ssh://host/org/plain'), 'plain');
   assert.equal(repoFolderName(''), '');
+  // the folder it would be made in would become a repository of whoever made this one
+  assert.equal(repoFolderName('https://example.com/x/.git.git'), '');
   assert.equal(joinRemote('/home/u/', 'app'), '/home/u/app');
   assert.equal(joinRemote('/', 'app'), '/app');
   assert.equal(parentRemote('/home/u/app'), '/home/u');
@@ -153,8 +154,9 @@ test('a listing that fails on the first read shows why and leaves Use this folde
   const p = usePicker(t, { fsList: async () => refused('x', 'directory_missing') });
   const { host, unmount } = await render(p.el);
   await flush();
-  assert.equal(notice(host), 'That folder is not on this machine.');
-  assert.equal(host.querySelector('.host-picker-path')!.textContent, 'Loading…');
+  assert.equal(notice(host), 'That folder is not on this machine.Try again');
+  assert.equal(host.querySelector('.host-picker-path')!.textContent, '', 'a failed read is not still loading');
+  assert.ok(button(host, 'Try again'));
   assert.equal(button(host, 'Use this folder').disabled, true);
   assert.equal(button(host, 'Clone repository…').disabled, true);
   await unmount();
@@ -289,5 +291,48 @@ test('Escape and the close button close the dialog', async (t) => {
   await flush();
   await click(button(host, 'Close'));
   assert.equal(p.closed(), 1);
+  await unmount();
+});
+
+test('a first listing that failed is asked again by Try again, which goes once the folders show', async (t) => {
+  let away = true;
+  const p = usePicker(t, { fsList: async () => (away ? refused('Could not reach the machine.', 'offline') : ok(HOME)) });
+  const { host, unmount } = await render(p.el);
+  await flush();
+  away = false;
+  await click(button(host, 'Try again'));
+  await flush();
+  assert.equal(host.querySelector('.host-picker-path')!.textContent, '/home/u');
+  assert.equal(button(host, 'Try again'), undefined);
+  assert.equal(notice(host), '');
+  await unmount();
+});
+
+test('Enter in the clone and worktree fields does what the form’s button does, and nothing while a field is empty', async (t) => {
+  const asked: any[] = [];
+  const p = usePicker(t, {
+    clone: async (_id: string, q: any) => (asked.push(['clone', q.url, q.dest]), ok({ path: q.dest, existed: false })),
+    worktree: async (_id: string, q: any) => (asked.push(['worktree', q.repo, q.branch]), ok({ path: `${q.repo}-wt`, existed: false })),
+  });
+  const { host, unmount } = await render(p.el);
+  await flush();
+  const enter = (label: string) =>
+    act(async () => void field(host, label).dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  await click(button(host, 'Clone repository…'));
+  await enter('Repository address');
+  assert.equal(asked.length, 0, 'nothing typed yet');
+  await type(field(host, 'Repository address'), 'https://example.com/org/app.git');
+  await enter('Folder name');
+  await flush();
+  await click(button(host, 'Cancel'));
+  await click(button(host, 'Worktree…'));
+  await enter('Branch');
+  await type(field(host, 'Branch'), 'feature');
+  await enter('Branch');
+  await flush();
+  assert.deepEqual(asked, [
+    ['clone', 'https://example.com/org/app.git', '/home/u/app'],
+    ['worktree', '/home/u/app', 'feature'],
+  ]);
   await unmount();
 });

@@ -9,6 +9,7 @@ const { noteIgnored } = require('../ignored.cjs');
 const { LedgerRollup } = require('./rollup.cjs');
 const { LedgerImport, liveSpans, addSpans } = require('./backfill.cjs');
 const { usageRows, pricedRows } = require('../../shared/costSummary.mjs');
+const { ChatUsage, ownChats, keepOwnChat } = require('./chatUsage.cjs');
 
 const FILE_RE = /^(\d{4})-(\d{2})-(\d{2})\.jsonl$/;
 /** How much of the newest files one read of the log looks through, so a narrow filter never parses the whole month. */
@@ -93,6 +94,8 @@ class RequestLedger {
     this.imports = new LedgerImport({ dir: () => this.dir, dayOf, fsp: this.fsp });
     /** a past day's reading, kept while its file is unchanged @type {Map<string, { stamp: string, read: any }>} */
     this.dayRows = new Map();
+    /** @type {InstanceType<typeof ChatUsage> | null} made at the first ask by chat */
+    this.chatUsage = null;
   }
 
   /** Queues the line for `r`; false when the ledger is off or `r` is not a valid record. */
@@ -294,7 +297,8 @@ class RequestLedger {
    * ledger folder that cannot be listed rejects. The usage imported from sessions run outside MoPilot (backfill.cjs) is added on every
    * day it falls on; `imported` says whether it could be read.
    * @param {{ from?: string, to?: string }} [range]
-   * @returns {Promise<{ rows: import('../../shared/costSummary.mjs').PricedRow[], rollup: 'ok' | 'unreadable', unread: string[], imported: 'ok' | 'unreadable' }>}
+   * `partial` says an import was stopped or cut short, so usage from sessions outside MoPilot is missing.
+   * @returns {Promise<{ rows: import('../../shared/costSummary.mjs').PricedRow[], rollup: 'ok' | 'unreadable', unread: string[], imported: 'ok' | 'unreadable', partial?: true }>}
    */
   async summary(range = {}) {
     await this.flush();
@@ -304,7 +308,7 @@ class RequestLedger {
     const rows = [];
     const raw = new Set();
     const unread = [];
-    /** what MoPilot recorded itself, over every raw day, for the import to leave out @type {import('./backfill.cjs').LiveIndex} */
+    /** what MoPilot recorded itself, over every raw day, for the import to leave out @type {import('./importIndex.cjs').LiveIndex} */
     const live = { keys: new Set(), spans: new Map() };
     const listed = await this.daysOnDisk({ strict: true });
     // the rollup holds only days before the oldest raw file: a range that starts there or later needs none of its days
@@ -346,9 +350,11 @@ class RequestLedger {
       // without the rollup's live sessions an import could count what MoPilot recorded: it is left out until it can be read
       imported = 'unreadable';
     }
+    let partial = false;
     if (imported === 'ok')
       try {
         rows.push(...(await this.imports.rows({ from, to, oldest: this.oldestKept() }, live)));
+        partial = !(await this.imports.union()).complete;
         // an import store set aside as unreadable held history the transcripts may no longer have, up to the day it was set aside
         const aside = await this.imports.setAside();
         if (aside && from <= aside) imported = 'unreadable';
@@ -356,7 +362,30 @@ class RequestLedger {
         noteIgnored("read the request ledger's imported usage", error);
         imported = 'unreadable';
       }
-    return { rows: pricedRows(rows), rollup, unread, imported };
+    return { rows: pricedRows(rows), rollup, unread, imported, ...(partial ? { partial: /** @type {const} */ (true) } : {}) };
+  }
+
+  /** The chats never shown by chat whose records are gone. */
+  ownChats() {
+    return this.dir ? ownChats(this.dir) : [];
+  }
+
+  /** @param {string} id */
+  keepOwnChat(id) {
+    keepOwnChat(this.dir, id);
+  }
+
+  /** Usage by chat from the raw day files from `from` to `to` (chatUsage.cjs). @param {{ from?: string, to?: string }} [range] */
+  async chats(range = {}) {
+    await this.flush();
+    const listed = await this.daysOnDisk({ strict: true });
+    this.chatUsage ??= new ChatUsage({ fsp: this.fsp, file: (day) => this.file(day), parse: parseLines });
+    const from = range.from ?? '';
+    const to = range.to ?? '9999';
+    return this.chatUsage.rows(
+      listed.filter((day) => day >= from && day <= to),
+      listed,
+    );
   }
 
   /**
@@ -365,10 +394,22 @@ class RequestLedger {
    * summary reads it, so it is never counted twice.
    * @param {{ claude: string, codex: string[] }} roots Claude Code's transcripts folder and the folders of the user's CODEX_HOME that
    *   hold its rollouts
+   * @param {(status: import('./importProgress.cjs').ImportStatus) => void} [tell] how far it is, at most once a second
    */
-  async importOutside(roots) {
+  async importOutside(roots, tell) {
     if (!this.enabled()) return { refused: 'off' };
+    this.imports.onProgress = tell;
     return this.imports.importOutside(roots, this.enabled);
+  }
+
+  /** How far the running import is, or how the last one ended. */
+  importStatus() {
+    return this.imports.status();
+  }
+
+  /** The person's Stop: the running import ends, and what it finished is kept. */
+  stopImport() {
+    this.imports.stop('stop');
   }
 
   /**

@@ -97,6 +97,8 @@ class TurnSnapshots {
     if (cwd) this.folders.set(key, cwd);
     cwd = this.folders.get(key);
     if (!cwd) return;
+    // main's own compaction of an idle chat changes no file: it leaves no card of changes and no stale base for the next turn
+    if (this.state.has(chatId) && this.state.get(chatId).activeTurn?.silent) return;
     this.turns.set(chatId, { key, turnId, timer: null, reading: false, again: false, shown: false, sent: null });
     // the prompt goes out alongside it: a tool call that starts before it is taken leaves the turn to its items
     this.changes.begin(key, cwd).catch((error) => noteIgnored("snapshot a turn's folder", error));

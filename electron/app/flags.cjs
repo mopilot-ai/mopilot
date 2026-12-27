@@ -9,12 +9,17 @@ const { coreLoaded } = require('../platform/core.cjs');
 const { recomputeMomoAccess } = require('../momo/access.cjs');
 const { recomputeHostAccess } = require('../host/access.cjs');
 const { recomputePhoneAccess } = require('../remote/phoneAccess.cjs');
+const { createLabsChoices } = require('../platform/labsChoices.cjs');
+const { registerLabs } = require('./labs.cjs');
 
 /**
  * @param {import('../main.cjs').FlagsDeps} deps what main.cjs passes in; `live` reads main's late-bound services
  */
 function openFlags({ app, ipcMain, broadcastAll, capsChanged, chromeState, live }) {
+  // the person's Labs choices (Settings > Labs), kept on this Mac
+  const choices = createLabsChoices({ file: path.join(app.getPath('userData'), 'labs.json') });
   const flags = initFlags({
+    choices,
     file: path.join(app.getPath('userData'), 'flags.json'),
     url: FLAGS_URL,
     channel: () => live.updater.channel,
@@ -28,6 +33,8 @@ function openFlags({ app, ipcMain, broadcastAll, capsChanged, chromeState, live 
       live.computerAccess?.sync();
       live.menuStatus?.sync();
       broadcastAll('flags:changed', snap);
+      // Bots follow their switch at once: stores and connections close or open, pages read again (electron/app/ipc/molly.cjs)
+      live.mollyFollow?.();
       // the MoMo kill switch (electron/momo/access.cjs)
       recomputeMomoAccess();
       // and Host's (electron/host/access.cjs)
@@ -52,6 +59,7 @@ function openFlags({ app, ipcMain, broadcastAll, capsChanged, chromeState, live 
     },
   });
   registerFlags(ipcMain, flags);
+  registerLabs(ipcMain, { flags, choices });
   // the performance probe runs while its switch is on (electron/perf/probe.cjs)
   syncProbe(isEnabled('shared.perf.probe'), app.getPath('userData'), coreLoaded);
   // the cached switches may already have MoMo or Host off before any change is fetched

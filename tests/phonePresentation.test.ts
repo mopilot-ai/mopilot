@@ -10,7 +10,7 @@ test('normalizes history rows and shared items produced by each harness', () => 
     text: 'Hello',
   });
   assert.deepEqual(row({ type: 'agentMessage', text: 'Reply' }, 'items'), { role: 'assistant', text: 'Reply' });
-  assert.deepEqual(row({ type: 'commandExecution', command: 'ls' }, 'items'), { role: 'step', text: 'ls', kind: 'run', ms: null });
+  assert.deepEqual(row({ type: 'commandExecution', command: 'ls' }, 'items'), { role: 'step', text: 'Ran ls', kind: 'run', ms: null });
 });
 test('applies item replacements, streamed text and versioned session patches', () => {
   let t = snapshot({
@@ -58,12 +58,9 @@ test('handles optional content and bounds on streamed fields', () => {
   assert.deepEqual(row({}, 'rows'), { role: 'step', text: '', kind: 'other', ms: null });
   assert.equal(row({ type: 'userMessage' }, 'items').text, '');
   assert.equal(row({ type: 'agentMessage' }, 'items').text, '');
-  assert.equal(row({ text: 'activity' }, 'items').text, 'activity');
-  assert.equal(row({ summary: ['one', 'two'] }, 'items').text, 'one\ntwo');
-  assert.equal(row({ description: 'activity' }, 'items').text, 'activity');
-  assert.equal(row({ type: 'tool' }, 'items').text, 'tool');
-  assert.equal(row({}, 'items').text, 'Activity');
-  assert.equal(row({ command: ['ls'] }, 'items').text, '["ls"]');
+  // a kind of item this phone does not know gives no row, as in the saved history
+  for (const item of [{ text: 'activity' }, { summary: ['one', 'two'] }, { type: 'tool' }, { command: ['ls'] }, {}])
+    assert.deepEqual(row(item, 'items'), { role: 'aside', text: '' });
 });
 
 test('snapshot watermark rejects duplicated buffered updates while session revisions stay independent', () => {
@@ -119,7 +116,7 @@ test('live activity with a matching stable id is omitted and unknown identities 
   const rows = displayRows(t);
   assert.equal(rows.length, 3);
   // a live step carries the call it stands for, so its picture can be read from the Mac
-  assert.deepEqual(rows.at(-1), { role: 'live', text: 'Same', kind: 'run', ms: null, callId: 'unknown' });
+  assert.deepEqual(rows.at(-1), { role: 'live', text: 'Ran Same', kind: 'run', ms: null, callId: 'unknown' });
   const empty = snapshot({
     rev: 0,
     feedSeq: 0,
@@ -128,7 +125,7 @@ test('live activity with a matching stable id is omitted and unknown identities 
     history: [],
     items: [{ id: 'x', type: 'commandExecution' }],
   });
-  assert.equal(displayRows(empty)[0].text, 'commandExecution');
+  assert.equal(displayRows(empty)[0].text, 'Ran a command');
 });
 
 test('new turn retires its prior preview while preserving the completed conversation', () => {
@@ -280,7 +277,7 @@ test('two replies in one live turn are two rows around their step, not one joine
     [
       ['user', 'Check the tests still pass'],
       ['preview', 'I will check the repository first.'],
-      ['live', 'git status --short'],
+      ['live', 'Ran git status --short'],
       ['preview', 'git status lists 3 changed entries.'],
     ],
   );
@@ -346,7 +343,7 @@ const FLOW = [
   { id: 'c', rowId: 'r-c', type: 'userMessage', content: [{ type: 'text', text: 'C' }] },
   { id: 't4', rowId: 'r-t4', type: 'agentMessage', text: 'T4' },
 ];
-const EXPECTED = ['A', 'T1', 'step one', 'T2', 'step two', 'B', 'T3', 'step three', 'C', 'T4'];
+const EXPECTED = ['A', 'T1', 'Ran step one', 'T2', 'Ran step two', 'B', 'T3', 'Ran step three', 'C', 'T4'];
 
 test('a live turn with steers renders in order with each text once, fully live', () => {
   const t = snapshot({ rev: 1, feedSeq: 1, session: {}, itemsShape: 'items', history: [{ role: 'user', text: 'Earlier' }], items: FLOW });
@@ -407,13 +404,29 @@ test('the next turn keeps saved rows as they are and adds the live ones by ident
     [
       ['user', 'A'],
       ['assistant', 'T1'],
-      ['step', 'step one'],
+      ['step', 'Ran step one'],
       ['assistant', 'T2'],
     ],
   );
   // the saved copy of a retired live row arrives later: it is not shown twice
   const later = { ...t, items: FLOW.slice(1, 4) };
   assert.equal(displayRows(later).filter((r) => r.text === 'T1').length, 1);
+});
+
+test('a message of yours is shown once when its two rows share only the id its sender gave it', () => {
+  const read = (clientId: string) =>
+    displayRows(
+      snapshot({
+        rev: 1,
+        feedSeq: 1,
+        session: {},
+        itemsShape: 'items',
+        history: [{ role: 'user', text: 'Go on', id: 'saved-1', clientId: 'c-1' }],
+        items: [{ type: 'userMessage', id: 'live-1', clientId, content: [{ type: 'text', text: 'Go on' }] }],
+      }),
+    ).map((r) => [r.role, r.id]);
+  assert.deepEqual(read('c-1'), [['user', 'saved-1']]);
+  assert.equal(read('c-2').length, 2, 'the same words sent again are another message');
 });
 
 test('a live item without an id still shows (it has nothing to match a saved row by)', () => {
@@ -427,6 +440,25 @@ test('a live item without an id still shows (it has nothing to match a saved row
   });
   assert.deepEqual(
     displayRows(t).map((r) => [r.role, r.text]),
-    [['live', 'ls']],
+    [['live', 'Ran ls']],
+  );
+});
+
+test('an item with nothing to say draws no row: a note without words, a kind the phone does not know', () => {
+  const t = snapshot({
+    rev: 1,
+    session: { cards: [] },
+    itemsShape: 'items',
+    feedSeq: 0,
+    history: [],
+    items: [
+      { id: 'n', type: 'statusNote', text: '' },
+      { id: 's', type: 'somethingNew' },
+      { id: 'a', type: 'agentMessage', text: 'Hi' },
+    ],
+  });
+  assert.deepEqual(
+    displayRows(t).map((r) => r.text),
+    ['Hi'],
   );
 });

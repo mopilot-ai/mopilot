@@ -4,8 +4,6 @@ import fs from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures/app';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-
 const model = (name: string, value: string) => ({
   id: 'model',
   name: 'Model',

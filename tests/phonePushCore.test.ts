@@ -12,7 +12,7 @@ import { openSealedTitle, titleAad } from '../mobile/src/push/sealedTitle';
 import { buildNotification, withdrawn } from '../mobile/src/push/dataMessage';
 import { CHANNELS, channelFor, channelIdsExcept, channelSpecs } from '../mobile/src/push/channels';
 import { DEFAULT_PREFS, audible, inQuietHours, isClock, parsePrefs } from '../mobile/src/push/prefs';
-import { CATEGORY_SPECS, MAX_REPLY, categoryId, replyDraft } from '../mobile/src/push/actions';
+import { categorySpecs, MAX_REPLY, categoryId, replyDraft } from '../mobile/src/push/actions';
 import { createTitleKeys } from '../mobile/src/push/titleKeys';
 
 const require = createRequire(import.meta.url);
@@ -301,17 +301,18 @@ test('the lock-screen choice picks its own channel variants and ignores unknown 
 });
 
 test('iOS actions: categories name the relay category ids, and only a typed Reply becomes a bounded draft', () => {
+  const specs = categorySpecs(true);
   assert.deepEqual(
-    CATEGORY_SPECS.map((c) => c.id),
+    specs.map((c) => c.id),
     ['mopilot.needsYou', 'mopilot.momoNeedsYou', 'mopilot.done'],
   );
   assert.equal(categoryId('done'), 'mopilot.done');
   assert.deepEqual(
-    CATEGORY_SPECS.map((c) => c.actions.map((a) => a.identifier).join()),
+    specs.map((c) => c.actions.map((a) => a.identifier).join()),
     ['open,allow,deny,reply', 'open,reply', 'open,reply'],
   );
-  assert.equal(CATEGORY_SPECS[2].actions[0].buttonTitle, 'Open');
-  assert.equal(CATEGORY_SPECS[0].actions[3].textInput?.submitButtonTitle, 'Open chat');
+  assert.equal(specs[2].actions[0].buttonTitle, 'Open');
+  assert.equal(specs[0].actions[3].textInput?.submitButtonTitle, 'Open chat');
   assert.equal(replyDraft('reply', '  looks good  '), 'looks good');
   assert.equal(replyDraft('reply', 'x'.repeat(MAX_REPLY + 50))?.length, MAX_REPLY);
   assert.equal(replyDraft('reply', '   '), null);

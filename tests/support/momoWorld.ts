@@ -97,11 +97,11 @@ export function world(o: { prefs?: any; dir?: string; chatsDir?: string } = {}) 
     });
   w.unusable = new Set<string>();
   w.kinds = ['claude', 'codex', 'acp:opencode'];
-  w.logins = ['du@work', 'du@home'];
+  w.logins = ['jo@work', 'jo@home'];
   w.lanes = {
-    'du@work': 'subscription',
-    'du@home': 'subscription',
-    'du@api': 'api',
+    'jo@work': 'subscription',
+    'jo@home': 'subscription',
+    'jo@api': 'api',
     'cx-work': 'chatgpt',
     'cx-home': 'chatgpt',
     'cx-gone': 'chatgpt',

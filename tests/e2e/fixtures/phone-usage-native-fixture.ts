@@ -64,11 +64,8 @@ export const runtime: any = {
   },
 };
 export const media: any = {
-  recent: async () => ({ access: 'full', photos: [] }),
-  manageLimited: async () => {},
   library: async () => ({ picked: [], refused: [] }),
   camera: async () => null,
-  photos: async () => [],
   files: async () => [],
   startRecording: async () => {},
   stopRecording: async () => ({ base64: '', mime: 'audio/wav' }),

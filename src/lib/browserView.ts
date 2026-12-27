@@ -2,6 +2,9 @@
 import type { BrowserViewApi, BrowserViewEvent, BrowserViewState } from './native';
 import { noteIgnored } from './ignored';
 
+/** A window event: the pane's saved logins may differ now (one was saved, or a page got its view). */
+export const LOGINS_CHANGED = 'browser-logins-changed';
+
 export interface Rect {
   x: number;
   y: number;
@@ -15,7 +18,7 @@ export interface Rect {
  * page on every hover or notice would flash it.
  */
 export const OVERLAY_SELECTOR =
-  '.popover-layer, .menu, .dialog, .palette-backdrop, .sketch-backdrop, .sched-dialog-backdrop, [role="dialog"], [role="alertdialog"], [role="menu"]';
+  '.popover-layer, .menu, .dialog, .recent-switcher, .palette-backdrop, .sketch-backdrop, .sched-dialog-backdrop, [role="dialog"], [role="alertdialog"], [role="menu"]';
 /** Bands over the top or bottom edge of the page (Annotate's bar, full view's floating composer): the page is laid out around them. */
 export const BAND_SELECTOR = '.browser-annotate-bar, .pane-float-composer';
 

@@ -1,5 +1,5 @@
 // A chat's row in the sidebar (status, pin, archive, inline rename), its chat menu, and the drag handle that reorders chats.
-import { memo, useState, useRef, useEffect, useId, type CSSProperties, type ReactNode } from 'react';
+import { memo, useState, useRef, useEffect, useId, type CSSProperties, type DragEvent, type ReactNode } from 'react';
 import { useStore, threadTitle, toast } from '../../store/core';
 import { renameThread } from '../../store/actions';
 import { ThreadHarnessBadge } from '../harnessPicker/HarnessPicker';
@@ -8,6 +8,9 @@ import { SidebarInboxCount } from './SidebarInboxCount';
 import { GoalMark } from '../thread/GoalBar';
 import { Tooltip, useAnchor } from '../ui/Popover';
 import { ThreadMenu } from './ThreadMenu';
+import { SelectionMenu } from './SectionMenu';
+import { clearChatSelection, shiftSelect, useChatSelection } from '../../store/chatSelection';
+import { fileable } from '../../session/sectionActions';
 export { ThreadMenu } from './ThreadMenu';
 import { ChevronRight, Ellipsis } from '../ui/icons';
 import { openChat, openChatWhere } from '../../session/openChat';
@@ -19,6 +22,7 @@ import { errorText } from '../../lib/ignored';
 import { useRowDrag } from '../../lib/rowDrag';
 import { useOrchestrationSelect } from '../../lib/sideSessions';
 import { useSidebarNests } from './useSidebarNests';
+import { useRowFileDrop } from './useRowFileDrop';
 import { setNestedHidden, useNestedHidden, type NestedView } from '../../lib/nestedHidden';
 import { titleIfClipped } from '../../lib/clippedTitle';
 import { useChatRowState } from '../../session/useChatRowState';
@@ -30,6 +34,21 @@ import { usePullRequestFolder } from '../../lib/chatMachine';
 import { ThreadMachineLine, useRowMachineLine } from './ThreadMachineLine';
 import { HostMark } from '../ui/HostMark';
 import { onMachineHint } from '../../lib/machineFolder';
+import { ThreadBackMark, ThreadLimitedMark, ThreadSnoozedMark } from './TriageMarks';
+
+/** Selects by the rows as the screen has them; nested sessions follow their chat and are never picked. */
+function shiftSelectRow(row: HTMLElement) {
+  const idOf = (r: Element) => r.getAttribute('data-sidebar-chat')!;
+  const drawn = [...row.closest('.sidebar-scroll, body')!.querySelectorAll('[data-sidebar-chat]')];
+  const can = new Set(fileable([...new Set(drawn.map(idOf))]));
+  const rows = drawn.filter((r) => can.has(idOf(r)));
+  const to = rows.indexOf(row);
+  if (to < 0) return;
+  shiftSelect(
+    rows.map((r) => ({ id: idOf(r), key: r, open: r.getAttribute('aria-current') === 'page' })),
+    to,
+  );
+}
 
 /** Memoized: opening a chat re-renders the two rows whose `active` changed, not every row of the sidebar. */
 export const ThreadRow = memo(function ThreadRow({
@@ -56,6 +75,7 @@ export const ThreadRow = memo(function ThreadRow({
 }) {
   const pinned = useStore((s) => !!s.pinned[thread.id]);
   const showHarness = useStore((s) => s.prefs.showChatHarness ?? false);
+  const selected = useChatSelection((s) => s.ids.includes(thread.id));
   const [editing, setEditing] = useState(false);
   const more = useAnchor();
   const [contextAnchor, setContextAnchor] = useState<{ x: number; y: number } | null>(null);
@@ -108,11 +128,18 @@ export const ThreadRow = memo(function ThreadRow({
   };
 
   // a plain click (or Enter) opens it here, ⌥-click in split view, ⌘-click in a new window (src/session/openChat.ts)
-  const open = (e?: { altKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+  // ⇧-click selects the rows from the open chat (or the last ⇧-click) to this one instead (store/chatSelection.ts)
+  const open = (e?: { altKey: boolean; metaKey: boolean; ctrlKey: boolean; shiftKey?: boolean }) => {
     if (editing) return;
+    const where = e ? openChatWhere(e) : 'here';
+    if (where === 'here' && e?.shiftKey) return shiftSelectRow(rowRef.current!);
+    if (where === 'here') clearChatSelection();
     onOpen?.(thread.id);
-    openChat(thread.id, e ? openChatWhere(e) : 'here');
+    openChat(thread.id, where);
   };
+  const files = useRowFileDrop(thread.id, () => open());
+  // the menu of a row among several selected acts on all of them
+  const batch = more.open && selected ? fileable(useChatSelection.getState().ids) : [];
   return (
     // a row, not a <button>: it holds buttons of its own (its menu, nested-family caret and tasks)
     <div
@@ -125,6 +152,8 @@ export const ThreadRow = memo(function ThreadRow({
         word && 'has-sub',
         machineLine?.away && 'machine-away',
         more.open && 'menu-open',
+        selected && 'multi-selected',
+        files.over,
       ]
         .filter(Boolean)
         .join(' ')}
@@ -134,9 +163,19 @@ export const ThreadRow = memo(function ThreadRow({
       aria-describedby={description ? describedBy : undefined}
       tabIndex={0}
       aria-current={active ? 'page' : undefined}
+      aria-pressed={selected || undefined}
+      // a ⇧-click selects rows, not the text between them
+      onMouseDown={(e) => {
+        if (e.shiftKey) e.preventDefault();
+      }}
       onClick={open}
       onKeyDown={onActivate(() => open())}
-      onDoubleClick={() => setEditing(true)}
+      onDragOver={files.onDragOver}
+      onDragLeave={files.onDragLeave}
+      onDrop={files.onDrop}
+      onDoubleClick={(e) => {
+        if (!e.shiftKey) setEditing(true);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setContextAnchor({ x: e.clientX, y: e.clientY });
@@ -203,6 +242,9 @@ export const ThreadRow = memo(function ThreadRow({
             Queued
           </span>
         )}
+        <ThreadLimitedMark threadId={thread.id} />
+        <ThreadSnoozedMark threadId={thread.id} />
+        <ThreadBackMark threadId={thread.id} />
         <ThreadVoiceIndicator threadId={thread.id} />
       </span>
       <SidebarChatShortcut row={rowRef} />
@@ -227,7 +269,8 @@ export const ThreadRow = memo(function ThreadRow({
         </Tooltip>
       </span>
       <span className="row-menu" role="presentation" onClick={(e) => e.stopPropagation()}>
-        {more.open && (
+        {more.open && batch.length > 1 && <SelectionMenu ids={batch} anchor={contextAnchor ?? more.anchor} onClose={more.close} />}
+        {more.open && batch.length < 2 && (
           <ThreadMenu
             thread={thread}
             anchor={contextAnchor ?? more.anchor}
@@ -268,7 +311,8 @@ export function DraggableChat({
   id: string;
   orderKey: string;
   ids: string[];
-  reorder: ReorderChat;
+  /** without it the row only drags: its list has an order of its own, and a drop on it belongs to what is around it */
+  reorder?: ReorderChat;
   children: ReactNode;
 }) {
   const [over, setOver] = useState(false);
@@ -283,24 +327,28 @@ export function DraggableChat({
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/x-codex-thread', id);
       }}
-      onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('text/x-codex-thread')) return;
-        e.preventDefault();
-        e.stopPropagation();
-        e.dataTransfer.dropEffect = 'move';
-        setOver(true);
-        const bounds = e.currentTarget.getBoundingClientRect();
-        setAfter(e.clientY > bounds.top + bounds.height / 2);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDragEnd={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        setOver(false);
-        const bounds = e.currentTarget.getBoundingClientRect();
-        reorder(orderKey, ids, e.dataTransfer.getData('text/x-codex-thread'), id, e.clientY > bounds.top + bounds.height / 2);
-      }}
+      {...(reorder && {
+        onDragOver: (e: DragEvent<HTMLDivElement>) => {
+          if (!e.dataTransfer.types.includes('text/x-codex-thread')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = 'move';
+          setOver(true);
+          const bounds = e.currentTarget.getBoundingClientRect();
+          setAfter(e.clientY > bounds.top + bounds.height / 2);
+        },
+        onDragLeave: () => setOver(false),
+        onDragEnd: () => setOver(false),
+        onDrop: (e: DragEvent<HTMLDivElement>) => {
+          // files dropped between rows name no chat
+          if (!e.dataTransfer.getData('text/x-codex-thread')) return e.preventDefault();
+          e.preventDefault();
+          e.stopPropagation();
+          setOver(false);
+          const bounds = e.currentTarget.getBoundingClientRect();
+          reorder(orderKey, ids, e.dataTransfer.getData('text/x-codex-thread'), id, e.clientY > bounds.top + bounds.height / 2);
+        },
+      })}
     >
       {children}
     </div>

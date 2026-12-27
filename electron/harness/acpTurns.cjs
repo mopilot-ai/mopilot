@@ -10,6 +10,7 @@ const { buildInput, provisionalTitle } = require('./codex.cjs');
 const { momoContextFor, forgetMomoSent } = require('../momo/contract/context.cjs');
 const { botContextFor, forgetBotSent } = require('../molly/contract/context.cjs');
 const { acpBlocks } = require('./acp/blocks.cjs');
+const { handoffImageAttachments } = require('../../shared/handoffImages.mjs');
 const { isAuthError } = require('./acp/signin.cjs');
 const { AcpGoals } = require('./acp/goals.cjs');
 const { landTitle } = require('./autoTitle.cjs');
@@ -147,7 +148,8 @@ class AcpTurns {
         : (botContextFor(chatId, { session: key, query: text }) ?? momoContextFor(chatId, { session: key, query: text }));
       const blocks = await acpBlocks(
         opts.prefix ? `${opts.prefix}\n\n${text}` : text,
-        attachments,
+        // the earlier pictures a switch sends again go to the model beside the user's own, and are never shown as theirs
+        [...attachments, ...handoffImageAttachments(opts)],
         this.readImage,
         this.pluginSkills,
         momo,

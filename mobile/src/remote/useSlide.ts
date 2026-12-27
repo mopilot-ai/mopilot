@@ -1,4 +1,4 @@
-// The keyboard's slide as the chat's JS side sees it (#5686): when it holds the clamp and the end-follow off, when the layouts that come in every frame of it wait for its end, and which offsets are the lift's own.
+// The keyboard's slide as the chat's JS side sees it (#5686): when it holds the clamp and the end-follow off, when the layouts that come in every frame of it wait for its end, and which offsets are the lift's own. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { useMemo, useRef } from 'react';
 
 /** How far (points) from the offsets a lift takes the view a report may be and still be the lift's. */

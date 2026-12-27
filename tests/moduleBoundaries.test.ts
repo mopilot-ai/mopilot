@@ -212,10 +212,8 @@ test('a platform module named only as a type loads nothing and is not counted; a
   assert.deepEqual(importsOf('electron/session/a.cjs', loads, dir).platform, ['node:fs', 'electron', 'node:child_process']);
 });
 
-test('onlyNewestCommit: a shallow clone or a parentless HEAD has no base; a HEAD with a parent does', (t) => {
-  // git's own answers: a shallow clone is decided before its HEAD is read
+test('onlyNewestCommit: a parentless HEAD has no base, nor has a shallow clone that does not reach back to it; any other checkout does', (t) => {
   const answers = (shallow: string, parents: string) => (args: string[]) => (args[0] === 'rev-parse' ? shallow : parents);
-  assert.equal(onlyNewestCommit(answers('true\n', 'never read')), true);
   assert.equal(onlyNewestCommit(answers('false\n', 'aaa\n')), true);
   assert.equal(onlyNewestCommit(answers('false\n', 'bbb aaa\n')), false);
   assert.equal(onlyNewestCommit(answers('false\n', 'ccc bbb aaa\n')), false);
@@ -229,6 +227,29 @@ test('onlyNewestCommit: a shallow clone or a parentless HEAD has no base; a HEAD
   assert.equal(onlyNewestCommit(git), true);
   git([...identity, 'commit', '-q', '--no-verify', '--allow-empty', '-m', 'second']);
   assert.equal(onlyNewestCommit(git), false);
+  // a branch two commits ahead of its base, the third commit, and one behind main
+  const commit = (message: string) => git([...identity, 'commit', '-q', '--no-verify', '--allow-empty', '-m', message]);
+  commit('third');
+  git(['checkout', '-q', '-b', 'work']);
+  commit('work one');
+  commit('work two');
+  git(['checkout', '-q', 'main']);
+  commit('fourth');
+  /** A shallow clone on the branch that knows main, `depth` commits deep on each of the two. */
+  const clone = (depth: number) => {
+    const to = path.join(dir, `clone-${depth}`);
+    git(['clone', '-q', '--no-single-branch', '-b', 'work', '--depth', String(depth), `file://${dir}`, to]);
+    const at = (args: string[]) => execFileSync('git', args, { cwd: to, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    assert.equal(at(['rev-parse', '--is-shallow-repository']).trim(), 'true');
+    assert.ok(at(['rev-parse', '--verify', 'origin/main']));
+    return at;
+  };
+  assert.equal(onlyNewestCommit(clone(1)), true, 'its newest commit alone');
+  assert.equal(onlyNewestCommit(clone(2)), true, 'the branch’s own commits, but not the one it left main at');
+  const three = clone(3);
+  assert.equal(onlyNewestCommit(three), false, 'the base is there: one deep fetch makes a developer’s whole clone shallow');
+  three(['update-ref', '-d', 'refs/remotes/origin/main']);
+  assert.equal(onlyNewestCommit(three), true, 'a runner’s checkout that does not know main');
 });
 
 test('baseTree reads nothing when the base has none of the trees, and leaves no folder behind when git fails', (t) => {

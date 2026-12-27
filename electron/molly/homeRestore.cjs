@@ -77,11 +77,11 @@ function createBotHomes({ fsOps, root, store, onError, chats, bots }) {
 
   /**
    * The folder a bot chat always works in, its bot's home, even when its session forgot it; null for any other chat, a
-   * request chat (each works in a folder of its own that only its session knows) or a chat whose bot is gone or off.
+   * request chat or a worker (each works in a folder of its own that only its session knows) or a chat whose bot is gone or off.
    */
   function workspaceOf(chatId) {
     const of = chatBot(chatId);
-    return of && of.role !== 'ask' ? folderOf(of.bot) : null;
+    return of && of.role !== 'ask' && of.role !== 'worker' ? folderOf(of.bot) : null;
   }
 
   return { folderOf, restore, restoreChat, workspaceOf, addTemplateSkills };

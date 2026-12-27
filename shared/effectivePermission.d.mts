@@ -13,3 +13,19 @@ export function effectivePermission(
   fallback?: string | null,
   session?: PermissionSession | null,
 ): EffectivePermission;
+
+/** The mode a chat stands in for what comes next: the one last confirmed, but not a Plan switched off since. */
+export function standingMode(session?: PermissionSession | null): string | null;
+/** Whether a message leaves it to its chat how the turn runs: it names neither Plan nor a permission, and is no goal or compaction. */
+export function namesNoMode(opts: {
+  plan?: boolean;
+  permission?: string | null;
+  goal?: unknown;
+  goalRestart?: unknown;
+  acpGoalRun?: unknown;
+  compact?: unknown;
+}): boolean;
+export function standingPermission(
+  prefs: { permission?: string | null; planBasePermission?: string | null },
+  config?: { permission?: string | null; planBasePermission?: string | null } | null,
+): string | null | undefined;

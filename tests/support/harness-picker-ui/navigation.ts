@@ -172,13 +172,15 @@ export function registerKeyboard() {
       fire(document.activeElement!, new (window as any).KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
     const lists = () => $$('.popover-layer [role=menu]');
     // the active row of the list that has focus
-    const active = () => document.activeElement!.querySelector('.kbd-active')?.textContent;
+    const active = () => document.activeElement!.closest('[data-menu-keyboard]')!.querySelector('.kbd-active')?.textContent;
     await openPicker();
     await flush();
     assert.equal(document.activeElement, $('.effort-pop'), 'its arrows and Tab work without the mouse');
     await openHarnesses();
     const harnesses = lists().find((l) => l.textContent!.includes('‹ Harness'))!;
-    assert.equal(document.activeElement, harnesses);
+    // the search field has focus inside the list, so the arrows work from it
+    assert.equal(document.activeElement, $('input[aria-label="Search models"]'));
+    assert.equal(document.activeElement!.closest('[data-menu-keyboard]'), harnesses);
     assert.ok(
       lists().some((l) => l.getAttribute('aria-label') === 'Codex'),
       "the current harness's models show beside it",
@@ -213,7 +215,7 @@ export function registerKeyboard() {
     assert.equal(active(), 'Old');
     await press('ArrowLeft');
     await flush();
-    assert.equal(document.activeElement, harnesses, 'back to the harness list');
+    assert.equal(document.activeElement!.closest('[data-menu-keyboard]'), harnesses, 'back to the harness list');
     assert.ok(!lists().some((l) => l.getAttribute('aria-label') === 'Codex'));
     assert.match(active()!, /^Codex/, 'its row stays active through the re-render that closed the models');
     await press('ArrowRight');

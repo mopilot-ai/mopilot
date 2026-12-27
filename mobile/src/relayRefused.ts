@@ -1,39 +1,28 @@
-// What a relay refusal means to the phone runtime: the words and the wait when a socket is closed with one, the refusal in a failed connect, and the reconnector's outcome for it.
-import { REFUSAL_TEXT, RelayRefused, refusalWait, type RelayRefusal } from '../../shared/remote/relayRefusal.mjs';
-import { isPassingRefusal, isTransient, type ReconnectOutcome } from './reconnect';
+// What a failed connection means to the phone runtime: the relay's refusal in it, and the line a person reads.
+import { RelayRefused, type RelayRefusal } from '../../shared/remote/relayRefusal.mjs';
 import { RemoteCryptoError } from '../../shared/remote/crypto.mjs';
 import { PAIR_LOST_LINE } from './pairLost';
+import { NotJoined } from './linkErrors';
 
 export type { RelayRefusal };
 
 /** The relay's refusal in a failed connect, or null for any other failure. */
 export const refusalIn = (error: unknown): RelayRefusal | null => (error instanceof RelayRefused ? error.refusal : null);
 
-/**
- * How long the phone waits before it asks again by itself after a refusal that passes (a full relay, the account's device limit). A
- * switched-off account, like no refusal, has no wait of its own: the next try asks the account service, which says whether it still holds.
- */
-export const refusedWait = (refusal: RelayRefusal | null, random: () => number = Math.random) =>
-  refusal && refusal !== 'disabled' ? refusalWait(0, random()) : undefined;
+/** The phone could not read or write its own store: SQLite's words for a full disk (13, 14, "database or disk is full") and the system's. */
+const NO_ROOM = /database or disk is full|unable to open database file|disk I\/O error|no space left on device|NSFileWriteOutOfSpaceError/i;
+export const NO_ROOM_LINE = 'This phone is out of storage. Free some space, then open MoPilot again.';
 
-/**
- * A closed relay socket as the runtime's lost-connection path takes it: what the person reads, the wait, and the refusal. The relay client
- * rejects a refused connect and reports the close in the same turn, so the wait is decided here, before the connect's own failure is handled.
- */
-export const closedBy = (refusal?: RelayRefusal | null): [error: string, delayMs: number | undefined, refusal: RelayRefusal | null] => [
-  refusal ? REFUSAL_TEXT[refusal] : 'Relay disconnected',
-  refusedWait(refusal ?? null),
-  refusal ?? null,
-];
+/** A pairing that ended at the computer (removed there, or revoked from the account) says so, with the way back. */
+const REMOVED = 'To add it again, open Connect your phone there and scan the code.';
+export const removedLine = (name?: string | null) => `${name?.trim() || 'This computer'} is no longer paired with this phone. ${REMOVED}`;
+/** That line stands until the person does something: a connection to another computer must not wipe it. */
+export const isRemovedLine = (line: string | null | undefined) => !!line?.endsWith(REMOVED);
 
-/** What the reconnector does after a failed attempt: wait the refusal's time, wait the usual time, or stop. */
-export const outcomeOf = (error: unknown): ReconnectOutcome =>
-  isPassingRefusal(error) ? 'refused' : isTransient(error) ? 'retry' : 'stop';
-
-/** The line an error shows on the home screen: the catch-up failure (a computer too far ahead) says what to do, any other keeps its own words. */
-export const errorLine = (error: unknown) =>
-  error instanceof RemoteCryptoError && error.code === 'lost'
-    ? PAIR_LOST_LINE
-    : error instanceof Error
-      ? error.message
-      : 'Operation failed';
+/** The line an error shows on the home screen: one the person can do something about says what (a computer too far ahead, a full phone), any other keeps its own words. */
+export function errorLine(error: unknown) {
+  if (error instanceof RemoteCryptoError && error.code === 'lost') return PAIR_LOST_LINE;
+  if (!(error instanceof Error)) return 'Operation failed';
+  if (error instanceof NotJoined) return removedLine((error as NotJoined).computer);
+  return NO_ROOM.test(error.message) ? NO_ROOM_LINE : error.message;
+}

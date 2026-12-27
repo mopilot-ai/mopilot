@@ -216,8 +216,12 @@ test('the drawer destination appears only when offered and online, and opening a
   await act(async () => root.render(createElement(Probe, { runtime: s.runtime, online: true })));
   await flush();
   assert.equal(typeof latest.open, 'function');
+  (globalThis as any).__safeAreaInsets = { top: 59, bottom: 34, left: 0, right: 0 };
   await act(async () => latest.open());
   await flush();
+  delete (globalThis as any).__safeAreaInsets;
+  const page = JSON.parse((host.querySelector('[role="dialog"] [data-style]') as HTMLElement).dataset.style!);
+  assert.deepEqual([page.paddingTop, page.paddingBottom], [59, 34], 'a full page keeps clear of the clock and the home indicator itself');
   assert.match(host.textContent!, /Molly/);
   await click('Molly');
   await click('Home Chat');

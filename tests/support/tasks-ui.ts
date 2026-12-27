@@ -17,9 +17,9 @@ const rec =
 stubStore({
   useStore: app.useStore,
   setState: app.setState,
-  closePaneTab: rec('closePaneTab'),
   stopAllTasks: rec('stopAllTasks'),
 });
+stubSlice('src/store/paneTabPins.ts', { askClosePaneTab: rec('askClosePaneTab') });
 stubSlice('src/store/panes.ts', {
   popPaneView: rec('popPaneView'),
   openAgentPage: rec('openAgentPage'),

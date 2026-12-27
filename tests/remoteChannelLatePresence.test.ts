@@ -67,6 +67,18 @@ test('absent phone, a turn streams, a frame from the phone opens: present, one m
   assert.equal(ctrOf(r), 2);
 });
 
+test('frames the relay connection had to give up: the phone is told to read again, each time, also right after another notice', async () => {
+  const { r, pair } = await wired();
+  r.relay.emit('event', { ev: 'peer', pair, online: true });
+  r.relay.emit('missed', 'p_unknown');
+  r.relay.emit('missed', pair);
+  await until(() => r.relay.sent.length === 1);
+  assert.equal(evs(r)[0].ev, 'live.missed');
+  r.relay.emit('missed', pair);
+  await until(() => r.relay.sent.length === 2);
+  assert.equal(evs(r)[1].ev, 'live.missed');
+});
+
 test('two frames in a row send one marker', async () => {
   const { r } = await wired();
   r.relay.emit('frame', wireOf(r.phone, heard('a')));

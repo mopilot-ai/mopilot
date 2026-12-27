@@ -16,8 +16,8 @@ const write = (dir: string, doc: unknown) => {
 };
 const ACCOUNT = {
   oauthAccount: {
-    displayName: 'Meggie',
-    fullName: 'Meggie R',
+    displayName: 'Morgan',
+    fullName: 'Morgan R',
     emailAddress: 'someone@example.test',
     accountUuid: 'acc-1',
     organizationUuid: 'org-1',
@@ -29,10 +29,10 @@ const ACCOUNT = {
 
 test('the record names the account and its plan, and carries nothing that identifies or authenticates it', () => {
   const home = write(path.join(base, 'a'), ACCOUNT);
-  assert.deepEqual(claudeLoginRecord({ env: { HOME: home } }), { name: 'Meggie', plan: 'Ultra' });
+  assert.deepEqual(claudeLoginRecord({ env: { HOME: home } }), { name: 'Morgan', plan: 'Ultra' });
   // the plan falls back to the organization's type, the name to the full name
-  const bare = write(path.join(base, 'b'), { oauthAccount: { fullName: 'Meggie R', organizationType: 'claude_max' } });
-  assert.deepEqual(claudeLoginRecord({ env: { HOME: bare } }), { name: 'Meggie R', plan: 'claude_max' });
+  const bare = write(path.join(base, 'b'), { oauthAccount: { fullName: 'Morgan R', organizationType: 'claude_max' } });
+  assert.deepEqual(claudeLoginRecord({ env: { HOME: bare } }), { name: 'Morgan R', plan: 'claude_max' });
   // an account with a plan and no name still says which plan, and one with neither says nothing
   assert.deepEqual(claudeLoginRecord({ env: { HOME: write(path.join(base, 'c'), { oauthAccount: { planDisplayName: 'Pro' } }) } }), {
     plan: 'Pro',
@@ -80,11 +80,11 @@ test('Claude Code’s row on a Host carries it, no other agent’s does, and the
     env: { HOME: home },
   } as any;
   const claude: any = await reportedHarness({ id: 'claude', detected: true, signedIn: true }, io);
-  assert.deepEqual(claude.loginAccount, { name: 'Meggie', plan: 'Ultra' });
+  assert.deepEqual(claude.loginAccount, { name: 'Morgan', plan: 'Ultra' });
   assert.equal('loginAccount' in (await reportedHarness({ id: 'codex', detected: true, signedIn: true }, io)), false);
   // a Claude Code that is not installed has no login to name
   assert.equal('loginAccount' in (await reportedHarness({ id: 'claude', detected: false, signedIn: false }, io)), false);
   const [agent] = agentsOf([claude], 'mini');
-  assert.deepEqual(agent.loginAccount, { name: 'Meggie', plan: 'Ultra' });
+  assert.deepEqual(agent.loginAccount, { name: 'Morgan', plan: 'Ultra' });
   assert.equal('loginAccount' in agentsOf([{ id: 'claude', detected: true, signedIn: true }], 'mini')[0], false, 'an older Host says none');
 });

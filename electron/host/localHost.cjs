@@ -86,9 +86,13 @@ function createLocalChannel({ env = () => process.env, timeoutMs = COMMAND_MS } 
 
 /** @typedef {(destination: string, command: string, input?: Buffer, control?: { signal?: AbortSignal, onBytes?: (done: number, total: number) => void }) => Promise<{ code: number, stdout: string, stderr: string }>} Channel */
 
-/** A channel that sends a local address to this Mac and any other to `remote`; the `control` of a command (its abort and its upload's bytes, which an add's Cancel and progress ride on) goes with it. @param {Channel} remote @param {Channel} local @returns {Channel} */
-const routeChannel = (remote, local) => (destination, command, input, control) =>
-  (isLocal(destination) ? local : remote)(destination, command, input, control);
+/** A channel that sends a local address to this Mac and any other to `remote`; the `control` of a command (its abort and its upload's bytes, which an add's Cancel and progress ride on) goes with it. Once `closed()` (the app quit) no command starts: a step that goes on after the quit would leave an ssh nobody ends. @param {Channel} remote @param {Channel} local @param {() => boolean} [closed] @returns {Channel} */
+const routeChannel =
+  (remote, local, closed = () => false) =>
+  (destination, command, input, control) =>
+    closed()
+      ? Promise.resolve({ code: -1, stdout: '', stderr: 'The app is closing.' })
+      : (isLocal(destination) ? local : remote)(destination, command, input, control);
 
 /** The tunnel of a local machine: the Host's own socket, always online, with the shape every tunnel has (pathTunnel.cjs Tunnel). @param {string} socket */
 const localTunnel = (socket) => ({
@@ -103,7 +107,7 @@ const localTunnel = (socket) => ({
 
 /**
  * A tunnel pool that reaches a local machine's socket directly and hands every other target to `pool`.
- * @template {{ get: (target: any) => any, closeAll?: () => void }} P
+ * @template {{ get: (target: any) => any, closeAll?: () => void, end?: () => void }} P
  * @param {P} pool
  * @returns {P}
  */
@@ -114,6 +118,8 @@ function localPool(pool) {
       get: (/** @type {{ destination: string, remoteSocket: string }} */ target) =>
         isLocal(target.destination) ? localTunnel(target.remoteSocket) : pool.get(target),
       closeAll: () => pool.closeAll?.(),
+      // the quit is final where losing access is not; a pool that knows only closeAll gets that
+      end: () => (pool.end ? pool.end() : pool.closeAll?.()),
     })
   );
 }

@@ -43,8 +43,10 @@ const { createPanelMentions } = require('./chromePanelMentions.cjs');
 const { browserSettings } = require('./chromeBrowserSettings.cjs');
 const { createPanelDictation } = require('./chromePanelDictate.cjs');
 const { shapeStart, startChat, chatFolder } = require('./chromePanelShape.cjs');
+const { giveOwnAccess } = require('./chromePanelCap.cjs');
 const { typed } = require('./chromePanelInput.cjs');
 const { carryInputGuard } = require('../session/contract/inputGuard.cjs');
+const { RUNS_ELSEWHERE } = require('../session/contract/reconcile.cjs');
 const { panelIdentity } = require('./chromePanelIdentity.cjs');
 const { createRecentList } = require('./chromePanelRecent.cjs');
 const { readPhoneUsage } = require('../remote/usage.cjs');
@@ -120,9 +122,9 @@ function createChromePanel({
     if (!k) return null;
     return k.basic ? (live.acpAdmission?.list().find((h) => h.id === k.basic)?.label ?? k.basic) : HARNESS_LABEL[k.family];
   };
-  /** A chat the panel may open, write to or mention: one main knows (a record, or one started a moment ago with none yet), never one of MoMo's (kept apart from the coding side: electron/momo/contract/toolIsolation.cjs). */
+  /** A chat the panel may open, write to or mention: one main knows (a record, or one started a moment ago with none yet), never one of MoMo's (kept apart from the coding side: electron/momo/contract/toolIsolation.cjs) nor a paired device's. */
   const reachable = (/** @type {string} */ chatId) =>
-    live.chats.records.has(chatId) ? readable(live.chats, chatId) : live.controller.state.has(chatId);
+    live.chats.records.has(chatId) ? readable(live.chats, chatId) : live.controller.state.has(chatId) && !live.remoteOwners?.get(chatId);
   /** A panel request's own chat, when it names one: refused unless reachable (a request for a new chat names none). @type {<P extends { chatId?: string | null }>(p: P) => P} */
   const ownChat = (p) => {
     if (p?.chatId && !reachable(p.chatId)) throw new Error("That chat isn't in MoPilot.");
@@ -134,10 +136,7 @@ function createChromePanel({
   /** How a card names the chat's agent. */
   const agentOf = (/** @type {string} */ chatId, approval = null) =>
     labelOf(approvalHarness(approval, kindOf(chatId)) ?? null) ?? 'The agent';
-  /**
-   * A card's answer through the harness that asked, as the window's goes (src/store/notifications.ts sendAnswer): true
-   * once the harness took it, false when the card was gone already.
-   */
+  /** A card's answer through the harness that asked, as the window's goes (src/store/notifications.ts sendAnswer): true once the harness took it, false when the card was gone already. */
   function deliver(/** @type {any} */ a, /** @type {any} */ result) {
     const id = a.id;
     if (String(a.method).startsWith('sage/')) return !!live.computerUse?.broker.answer(id, result);
@@ -259,7 +258,7 @@ function createChromePanel({
   const slash = createPanelCommands({ live, claude, prefs, kindOf, cwdOf, home });
   const mentions = createPanelMentions({
     peerRuntime: { readReference: (id, assistantOnly) => live.peerRuntime.readReference(id, assistantOnly) },
-    known: reachable,
+    known: (id) => reachable(id) || recent.adopt(id),
   });
   /** A saved project's folder, by its id (a new chat's / menu reads it). */
   const projectPath = (/** @type {string | null | undefined} */ id) => (id ? (projectsOf().find((p) => p.id === id)?.path ?? null) : null);
@@ -299,8 +298,9 @@ function createChromePanel({
     },
     sendCheck: (id) => live.controller.stopCheck?.(id),
     recent: recent.read,
+    adopt: recent.adopt,
     invalidateRecent: recent.invalidate,
-    browserSettings: (p) => browserSettings({ setup: live.chromeRelay, grants: live.chromeGrants }, p),
+    browserSettings: (p) => browserSettings({ setup: live.chromeRelay, grants: live.chromeGrants, broadcast }, p),
     projects: () => phoneProjects(projectsOf()),
     scheduled,
     pin: (chatId, pinned) => {
@@ -343,9 +343,11 @@ function createChromePanel({
       attachments,
       skills: names,
       tab,
+      mentions: tabsMentioned,
       deadline,
       retainOnError,
       permission,
+      cap,
       account,
       worktree,
       nativeMessageId,
@@ -363,12 +365,12 @@ function createChromePanel({
       if (!made.ok) throw new Error(`Couldn't create the chat folder: ${made.error}`);
       // Explicit picks belong to the chat before it is listed, followed or sent to. An omitted pick keeps the starter's defaults.
       const chatId = await startChat(starts, shaped, made.path, { ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
-      // Set the chat's mode before its first message can run.
-      if (permission !== undefined) await menus.permit({ chatId, value: permission });
-      // filed under its project, as one started in the project from the app
-      if (project) live.chats.patchMeta(chatId, { projectId: project.id });
+      // the chat's mode before its first message runs; `cap` (the command line's own) is the chat's alone, no default moves
+      if (cap) await giveOwnAccess({ live, chatId, kind: shaped.kind, cwd: made.path, cap });
+      else if (permission !== undefined) await menus.permit({ chatId, value: permission });
+      if (project) live.chats.patchMeta(chatId, { projectId: project.id }); // filed there, as from the app
       const stopped = live.controller.stopCheck?.(chatId);
-      const prepared = await preparePanelTab(live, chatId, text, tab, deadline);
+      const prepared = await preparePanelTab(live, chatId, text, tab, deadline, tabsMentioned);
       let deliveryWarning;
       try {
         stopped?.();
@@ -415,12 +417,14 @@ function createChromePanel({
     send: async (p, assertCurrent, admit) => {
       const { chatId } = p;
       if (!reachable(chatId)) throw new Error("That chat isn't in MoPilot.");
+      // a chat still running in a terminal, say: the message stays with its sender, as the window holds it (app/transcriptWatchers.cjs)
+      if (await live.runsElsewhere?.(chatId)) throw new Error(RUNS_ELSEWHERE);
       // Validate attached input before moving a tab; sending starts only after its exact handoff settles.
       files.take(p.attachments);
       const skills = await slash.skills(p.skills, { chatId });
       const references = await mentions.references(p.text);
       assertCurrent?.();
-      const prepared = await preparePanelTab(live, chatId, p.text, p.tab, p.deadline);
+      const prepared = await preparePanelTab(live, chatId, p.text, p.tab, p.deadline, p.mentions);
       assertCurrent?.();
       admit?.();
       const deliveryWarning = await delivered(
@@ -472,9 +476,8 @@ function createChromePanel({
     },
   }).follow(live.controller);
   const watch = new PanelWatch({ chatOf: (key) => live.controller.chatOf(key), push: (event) => panel.push(event) });
-  // every harness's live events, for the chats a panel shows (session/controllerEvents.cjs)
-  // a failure here is the panel's: the controller always goes on with the event
-  // beside the others' (the orchestrator reads a linked session's edits, app/orchestration.cjs)
+  // every harness's live events, for the chats a panel shows (session/controllerEvents.cjs), beside the others' (the orchestrator
+  // reads a linked session's edits, app/orchestration.cjs); a failure here is the panel's: the controller always goes on with the event
   addHook(live.controller, 'onLiveEvent', (family, e) => {
     try {
       watch.event(family, e);

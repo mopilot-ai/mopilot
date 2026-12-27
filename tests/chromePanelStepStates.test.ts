@@ -33,6 +33,16 @@ test('a browser or desktop call has a line for each state; the failed ones are C
   assert.deepEqual(lines(mcp('read_page')), ['Reading the page', 'Read the page', 'Couldn’t read the page']);
   assert.deepEqual(lines(mcp('tabs_create')), ['Opening a new tab', 'Opened a new tab', 'Couldn’t open a new tab']);
   assert.deepEqual(lines(mcp('javascript_tool')), ['Running a script on the page', 'Ran a script on the page', 'Couldn’t run the script']);
+  // a script or a batch of MoPilot's own Chrome tools, by its short name (Claude Code) and its Registry name (Codex, ACP)
+  const script = ['Running a script on the page', 'Ran a script on the page', 'Couldn’t run the script'];
+  const batch = ['Taking several steps', 'Took several steps', 'Couldn’t take the steps'];
+  for (const [tool, want] of [
+    ['browser_script', script],
+    ['chrome_browser_script', script],
+    ['browser_batch', batch],
+    ['chrome_browser_batch', batch],
+  ] as const)
+    assert.deepEqual(lines(mcp(tool)), want, tool);
   assert.deepEqual(lines(mcp('computer')), ['Using the browser', 'Used the browser', 'Couldn’t use the browser']);
 });
 

@@ -204,3 +204,15 @@ test("a setup the harness's quirks name (dsh's key) offers Set up, which opens i
   fx.state.basicHarnesses = [dsh({ reason: 'Sign in to dsh first' })];
   assert.equal(authRecovery('acp:dsh:n1', 'dsh: Sign in to dsh first')!.label, 'Sign in');
 });
+
+test('Codex’s own lapsed sign-in leads to Accounts; an account from the list has the banner instead', () => {
+  const lapsed = 'Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again.';
+  fx.state.accounts = { active: null, accounts: [] };
+  const recovery = authRecovery('codex-1', lapsed)!;
+  assert.equal(recovery.label, 'Sign in');
+  recovery.signIn();
+  assert.deepEqual(called('navigate').at(-1), [{ name: 'settings', section: 'accounts' }]);
+  assert.equal(authRecovery('codex-1', 'disk full'), null);
+  fx.state.accounts = { active: 'acct-1', accounts: [] };
+  assert.equal(authRecovery('codex-1', lapsed), null);
+});

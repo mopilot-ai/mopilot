@@ -31,10 +31,14 @@ function fail(code, message = code) {
  * @returns {{ title: string, prompt: string | null, background: string | null, name: string | null, initiation: string,
  *             context: 'fork' | 'fresh', useWorktree: boolean | undefined, harness: string | null, paths: string[] | null,
  *             needs: string[], after: string[], excerptFrom?: string, restartOf?: string, folderIfNoWorktree?: boolean,
- *             model?: string, effort?: string, permission?: string, userSelected?: boolean }}
+ *             model?: string, effort?: string, permission?: string, userSelected?: boolean, inFolder?: string, botItem?: number,
+ *             shareFolder?: boolean }}
  *   harness "auto": main picks it (autoHarness.cjs); after: the sessions it waits for (dependants.cjs); excerptFrom and
  *   restartOf: only main's own restart offers carry them, never the model; folderIfNoWorktree: only a start the user
- *   asked for (a proposal, "always a new session"), which runs in the folder where no worktree can be made
+ *   asked for (a proposal, "always a new session"), which runs in the folder where no worktree can be made. Main's own
+ *   start of a bot's worker adds inFolder (where it works), botItem (its item) and shareFolder (the bot's own home, where
+ *   workers write beside each other) to the checked arguments (molly/workers.cjs);
+ *   no argument of the model reaches either.
  */
 function startArgs(a) {
   const text = (v, max) => (typeof v === 'string' && v.trim() && Buffer.byteLength(v) <= max ? v.trim() : null);
@@ -136,11 +140,12 @@ async function makeChild(orch, parentId, args) {
       fail('harness_unavailable', `${kind} isn't available now: it is not installed, not signed in, or switched off`);
     check();
     if (!route) requireNeeds(orch, kind, needs);
-    const parentCwd = await o.projectOf(parentId);
+    // a folder main chose for the start (a bot's worker, bots/workers.cjs) stands in for the parent's own
+    const parentCwd = args.inFolder ?? (await o.projectOf(parentId));
     check();
     if (!parentCwd) fail('no_folder', "This chat's folder isn't known, so a session can't be started from it");
-    const useWorktree = worktreeFor(orch, parentId, parentCwd, args.useWorktree);
-    if (!useWorktree) checkScope(orch, parentId, parentCwd, args.paths); // writeScope.cjs
+    const useWorktree = args.inFolder ? args.useWorktree !== false : worktreeFor(orch, parentId, parentCwd, args.useWorktree);
+    if (!useWorktree && !args.shareFolder) checkScope(orch, parentId, parentCwd, args.paths); // writeScope.cjs
     let cwd = parentCwd;
     let worktreeOf = null;
     if (useWorktree) {
@@ -154,11 +159,11 @@ async function makeChild(orch, parentId, args) {
       check();
       if (wt && 'path' in wt) {
         cwd = wt.path;
-        worktreeOf = o.chats.records.get(parentId)?.meta?.worktreeOf ?? parentCwd;
+        worktreeOf = (args.inFolder ? null : o.chats.records.get(parentId)?.meta?.worktreeOf) ?? parentCwd;
       } else if (wt && args.folderIfNoWorktree) {
         // a folder that can't hold one: a start the user asked for (a proposal, "always a new session") runs in the
         // folder, as a new chat does, and the result says where (worktree: false); any other failure is refused
-        checkScope(orch, parentId, parentCwd, args.paths);
+        if (!args.shareFolder) checkScope(orch, parentId, parentCwd, args.paths);
       } else
         fail(
           'worktree_failed',
@@ -261,7 +266,9 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
         chatId: String(args.reservedChatId),
         kind: existing.harness,
         cwd: existing.cwd,
-        worktreeOf: existing.useWorktree ? (o.chats.records.get(parentId)?.meta?.worktreeOf ?? (await o.projectOf(parentId))) : null,
+        worktreeOf: existing.useWorktree
+          ? (existing.from ?? o.chats.records.get(parentId)?.meta?.worktreeOf ?? (await o.projectOf(parentId)))
+          : null,
         fallback: existing.contextFallback,
         options: existing.settings,
         notesRoot: existing.notesRoot,
@@ -280,7 +287,7 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
     : null;
   await requireCurrentChild(orch, made, args);
   try {
-    if (!made.worktreeOf) checkScope(orch, parentId, made.cwd, args.paths, made.chatId);
+    if (!made.worktreeOf && !args.shareFolder) checkScope(orch, parentId, made.cwd, args.paths, made.chatId);
   } catch (error) {
     await discardPrepared(orch, made, !!existing);
     throw error;
@@ -315,6 +322,9 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
         useWorktree: !!made.worktreeOf,
         harness: made.kind,
         cwd: made.cwd,
+        // the folder it was started from, when that is not its parent's own (a bot's worker)
+        ...(args.inFolder ? { from: args.inFolder } : {}),
+        ...(args.shareFolder ? { shared: true } : {}),
         ...(args.paths && !made.worktreeOf ? { paths: args.paths } : {}),
         // one the user started: no limit of this chat's ever holds what is sent to it (runningCap.cjs)
         ...(unheld ? { byUser: true } : {}),
@@ -367,6 +377,14 @@ async function startChild(orch, parentId, args, initiation = args.initiation) {
     throw error;
   }
   o.starter.retainWorktree?.(made.cwd);
+  // a bot's worker belongs to its item from its first moment (bots/workers.cjs)
+  if (args.botItem) {
+    try {
+      o.workerStarted?.(parentId, made.chatId, args.botItem);
+    } catch (error) {
+      noteIgnored("link a bot's worker to its item", error);
+    }
+  }
   const placed = {
     chat_id: made.chatId,
     name,

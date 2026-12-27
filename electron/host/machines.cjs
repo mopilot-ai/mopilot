@@ -6,6 +6,7 @@ const { createRegistry } = require('./registry.cjs');
 const { createConnectionWatch } = require('./proofWatch.cjs');
 const { createHostStarter } = require('./startHost.cjs');
 const started = require('./started.cjs');
+const { runAll } = require('./quitSteps.cjs');
 const { createInstaller, createSshChannel } = require('./install.cjs');
 const { createRuntimeCache } = require('./nodeRuntime.cjs');
 const { bundleOnce } = require('./bundle.cjs');
@@ -73,7 +74,6 @@ function ownedReader(dir) {
     return owners.get(chatId).hostId !== LOCAL_HOST_ID;
   };
 }
-
 /**
  * @param {object} o
  * @param {string} o.dir the user data dir: the registry, the client key and the forwarded sockets live under it
@@ -86,7 +86,7 @@ function ownedReader(dir) {
  * @param {ReturnType<typeof createInstaller>} [o.installer] for tests
  * @param {(destination: string, command: string, input?: Buffer) => Promise<{ code: number, stdout: string, stderr: string }>} [o.channel] one command on a machine for the default installer (for tests); defaults to the user's `ssh`
  * @param {string} [o.root] the app's own files, which the Host tarball is built from (default: this checkout or app)
- * @param {{ get: (t: any) => { acquire: () => { socketPath: string, ready: Promise<boolean>, release: () => void } }, closeAll?: () => void }} [o.pool] for tests
+ * @param {{ get: (t: any) => { acquire: () => { socketPath: string, ready: Promise<boolean>, release: () => void } }, closeAll?: () => void, end?: () => void }} [o.pool] for tests
  * @param {(record: any, method: string, params?: object) => Promise<any>} [o.call] one request to a machine (for tests); defaults to the tunnel
  * @param {(socketPath: string) => import('node:net').Socket} [o.connect]
  * @param {(record: any, onEvent?: (event: Record<string, any>) => void) => Promise<{ call: (method: string, params?: object, opts?: { timeoutMs?: number }) => Promise<any>, close: () => void }>} [o.session] an authenticated connection to a machine (for tests); defaults to one through its tunnel
@@ -137,8 +137,9 @@ function createMachines({
   chats = {},
   safeStorage = null,
 }) {
+  let disposed = false;
   // this Mac's own background Host (localHost.cjs) is reached by local commands and its socket directly; every other machine as before
-  const channel = routeChannel(givenChannel, createLocalChannel({ env }));
+  const channel = routeChannel(givenChannel, createLocalChannel({ env }), () => disposed);
   const sshPool = localPool(givenPool ?? createTunnelPool({ dir: path.join(dir, 'host-tunnels'), env, allowed, watch }));
   // with a relay, each machine's tunnel is its SSH tunnel joined with its relay tunnel (pathTunnel.cjs)
   const pool = relay ? relay.pool(sshPool, path.join(dir, 'host-tunnels')) : sshPool;
@@ -158,7 +159,6 @@ function createMachines({
     });
   const bundle = bundleOnce({ root, outDir: path.join(dir, 'host-bundle') });
   const runtime = createRuntimeCache({ dir: path.join(dir, 'host-runtime') });
-  let disposed = false;
   let /** @type {ReturnType<typeof loadIdentity> | null} */ identity = null;
   const key = () => (identity ??= loadIdentity(path.join(dir, 'host-client-key.json'), safeStorage));
   const installer = givenInstaller ?? createInstaller({ channel, registry, bundle, updateKey: () => key().publicKey, runtime, keyAccess }); // the machine takes updates from this app
@@ -209,12 +209,12 @@ function createMachines({
         localNetwork: r.status === 'offline' ? 'unknown' : r.localNetwork, // what its Host last said, while it answers; with waitingForLogin: an offline machine nobody is signed in on
         waitingForLogin: r.waitingForLogin,
         ...(r.hostStopped && { hostStopped: true }), // ssh answers, the Host does not
-        // where it is reached and the app version that built its Host, for the Details dialog
-        address: isLocal(r.address) || r.address.startsWith('relay:') ? '' : r.address,
+        address: isLocal(r.address) || r.address.startsWith('relay:') ? '' : r.address, // where it is reached; with the app version that built its Host, for the Details dialog
         ...require('./compatFields.cjs').releaseRow(r),
         startsAtBoot: r.startup.atBoot, // what the Host last said of starting at boot (Keep running after restart), FileVault and its system
         ...(r.cloud && { cloud: r.cloud, cloudState: r.status === 'offline' ? null : r.cloudState }),
         fileVault: r.startup.fileVault,
+        ...(r.scheduleGate === true && { scheduleGate: true }),
         ...(r.status !== 'offline' && r.pushSkipped > 0 && { pushSkipped: r.pushSkipped }), // waiting cards its Host found no phone for
         platform: r.platform,
         ...autoUpdate.decorate(r, updates.rowFor(r.id, r.hostBuild, r.lastHeartbeat !== null, r.hostAppVersion)), // the Host older than this app's, an update under way, waiting or failed
@@ -279,11 +279,10 @@ function createMachines({
       if (open) onRemoteEnd?.(id);
     }
   }
-
   const refuseUnlessAllowed = () => {
+    if (disposed) throw refusal('The app is closing.', 'host_unreachable');
     if (!allowed()) throw refusal('Host is not available for this account.', 'not_allowed');
   };
-  // signing in to and installing the agents on a machine
   const agents = createMachineAgents({ registry, hostFor: (id) => hostFor(id), openExternal, onSignin, onInstall, refuseUnlessAllowed });
   /** Heartbeats run while Host access is open, and stop when it is lost. */
   const follow = (/** @type {boolean} */ ok) => {
@@ -299,7 +298,6 @@ function createMachines({
   };
   watch(follow);
   if (allowed()) registry.start();
-
   /** An authenticated connection to a paired machine through its tunnel, held until it is closed. @param {any} record @param {(event: Record<string, any>) => void} [onEvent] */
   async function openPaired(record, onEvent) {
     if (givenSession) return givenSession(record, onEvent);
@@ -326,7 +324,6 @@ function createMachines({
       throw e;
     }
   }
-
   /** Register this app with a machine using the code its Host printed. @param {string} id @param {unknown} code */
   async function pair(id, code) {
     refuseUnlessAllowed();
@@ -482,16 +479,19 @@ function createMachines({
     },
     dispose() {
       disposed = true;
-      chatIndex.dispose();
-      dropHosts();
-      offChange();
-      boot.dispose();
-      autoUpdate.dispose();
-      viaRelay.dispose();
-      agents.dispose();
-      registry.dispose();
-      pool.closeAll?.(); // a lease the heartbeat or a pairing still holds would keep its ssh alive past the app
-      started.stopAll(); // and so would a Bonjour browse, an install step or ssh-keygen still running
+      // every step runs whatever one does; the pool's end is final (unlike losing access) and the tracked programs stop with it: an ssh must not outlive the app
+      runAll([
+        () => chatIndex.dispose(),
+        dropHosts,
+        offChange,
+        () => boot.dispose(),
+        () => autoUpdate.dispose(),
+        () => viaRelay.dispose(),
+        () => agents.dispose(),
+        () => registry.dispose(),
+        () => pool.end?.(),
+        started.stopAll,
+      ]);
     },
   };
   return service;

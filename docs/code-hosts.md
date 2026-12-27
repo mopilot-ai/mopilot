@@ -70,11 +70,41 @@ GitHub has them (`codeHost/github/page.cjs`).
 |---|---|
 | `readPullRequestPage(run, cwd, url)` | `{ ok, page }`: header fields, description, reviewers, conversation, inline review threads, checks and files, in a host-neutral shape (`src/lib/native/codePages.ts`) |
 | `readPullRequestDiff(run, cwd, url)` | `{ ok, diff }`: the unified diff |
+| `actOnPullRequest(run, cwd, url, action)` | `{ ok, done }` for the user's own click on the page: a review (approve, request changes, comment), mark ready, merge, a thread reply or resolve |
+| `readMergeOptions(run, cwd, url)` | `{ ok, options }`: the merge methods the repository allows, its default, and whether it can merge when checks pass |
+| `readLinkPeek(run, cwd, url)` | `{ ok, peek }`: the facts on the hover card over a pull request or issue link |
+
+The actions run only from the page's buttons, with the user's GitHub sign-in; no agent tool reaches `codePages:act`.
+Merge asks once, naming the branch and the method, and goes with `--match-head-commit` for the head the page showed; a
+head that moved since is refused before gh merges and the page refreshes. A refusal carries GitHub's own sentence. The
+hover card (a GitHub pull request or issue link in a message or in the terminal, `shared/linkPeek.mjs`) reads only once
+the pointer has rested on the link, keeps an answer five minutes, and shows nothing for a link the account cannot read.
+
+The Issues page (same flag) reads the account's open issues. GitHub's come from two more optional operations
+(`codeHost/github/issues.cjs`); Linear's and Jira's from the connections in Settings → Connectors
+(`platform/trackerIssues.cjs`), which stay the only owners of their keys. Rows carry label colors, a due date (Linear,
+Jira), a blocked mark (Linear relations, Jira links, and GitHub dependencies, read for the whole list in one GraphQL call
+together with each issue's sub-issue count) and a group (repository, team or project) the list can be narrowed to; the
+issue's page adds why an issue closed. Every tracker's page shows its newest 30 comments, oldest first, with a line when
+older ones are left out (`platform/issueComments.cjs`), or one line when the connection cannot read them. A list read in
+the last minute is not read again when its tab is picked; Refresh always reads. The page reads only. It opens from the
+sidebar header menu, the search palette and a pasted issue link in its search (Enter opens it; a pasted GitHub link that
+is a pull request opens that pull request's page); a click on a link in a chat opens what it always opened. "Start in new
+worktree" turns the new chat's own Worktree switch on for that draft.
+
+| Operation | What it answers |
+|---|---|
+| `listIssues(run, cwd, scope)` | `{ ok, issues, more }`: the 50 most recently updated open issues `assigned`, `created` or `mentioned` |
+| `readIssuePage(run, cwd, url)` | `{ ok, issue }`: one issue with its text and comments, or `{ ok, pullRequest }` when GitHub's answer for the number is a pull request's link |
+
+"Start in new chat" is the branch picker's pick, made from the page: main resolves the issue in the project's folder
+(`startSource`), and its text travels quoted with the user's own first message. A GitHub issue needs a project whose
+folder is a checkout of its repository.
 
 A refusal is `{ ok: false, reason, error }` with `reason` one of `signed_out`, `no_cli`, `not_found`, `rate_limited`,
-`unsupported` or `failed`. Review threads that can't be read leave the rest of the page, with `threadsError`.
+`unsupported`, `not_connected` (a tracker) or `failed`. Review threads that can't be read leave the rest of the page, with `threadsError`.
 
-The window sends a link only (`ipc/codePages.cjs`); both reads are read only. A page with a running check is read
+The window sends a link only (`ipc/codePages.cjs`); the reads change nothing, and the actions are the user's click. A page with a running check is read
 again every 20 s while the window shows; a merged or closed pull request is not polled. "In new chat" actions name
 the pull request by its link and number, never by its title, comments or check names. The page's check and merge
 verdicts are copied from Orca (`shared/vendor/orca-pages/`).
@@ -111,7 +141,8 @@ link is on: a provider refuses a link to another host by name.
 ## Hosts reached with the user's own token
 
 A host with no standard CLI is reached through its REST API with a token the user pastes in Settings → Connectors →
-Code hosts. A provider says so by exporting a `connection` (`{ host, user, token, help, key(host), verify(input) }`):
+Apps. A provider says so by exporting a `connection` (`{ host, user, token, help, link, key(host), verify(input) }`,
+`help` being the one line on the scopes to choose and `link` the page where a token is made):
 `codeHost/connections.cjs` offers every provider that has one, checks the token with the host (`verify`) before it is
 kept, and gives the window only the account's key, user, name and the token's last four characters.
 
@@ -123,6 +154,10 @@ kept, and gives the window only the account's key, user, name and the token's la
   otherwise, never retried. A failure is a `HostError` with the host's status (0: no answer) and its own words, never
   the token.
 - A provider sends the token only to its own API: a list's next-page link on another host is refused, not followed.
+- The PR monitor leaves out a chat whose folder is not on this Mac (its transcript or worktree is gone): it looks for
+  the folder again after 1, 2, 4 … and at most 60 minutes, and within a minute after a turn, a changed setting, Retry
+  or a harness switch. A Codex chat is looked for at least every 4 minutes, as Codex may only not have answered. Refresh
+  reads at once.
 - The PR monitor reads every minute, so a provider keeps what does not change between reads in a bounded
   `codeHost/answerCache.cjs` (a head's full hash; for three minutes a diff's conflicts for the same head and
   destination commit, since the destination can move without the pull request changing; and for ten minutes the

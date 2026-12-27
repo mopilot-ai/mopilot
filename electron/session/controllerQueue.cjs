@@ -15,6 +15,7 @@ const {
 } = require('./compactionQueue.cjs');
 const { promoteReady } = require('./queueJournal.cjs');
 const { canSteerItem } = require('./planTurn.cjs');
+const { joinRun, mergeRun } = require('./queueMerge.cjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
 
@@ -119,6 +120,22 @@ class ControllerQueue extends ControllerEvents {
         return { status: queued ? 'queued' : 'failed', error: result?.error || 'The harness did not accept the message.' };
       });
     return true;
+  }
+
+  /**
+   * "Send all": the queue's joinable messages become one, in order with every attachment, and that one is sent now. The
+   * rows are replaced by it in one state change, so none can be sent twice or dropped; it stays queued if its send
+   * isn't taken. `{status: 'nothing'}` when fewer than two can join, or the queue is a machine's. @this {ChatController}
+   * @param {string} chatId @param {number | null} [origin]
+   */
+  sendAllQueued(chatId, origin) {
+    if (this.remote.owns?.(chatId)) return { status: 'nothing' };
+    const { queue } = this.state.get(chatId);
+    const run = joinRun(queue);
+    if (run.length < 2) return { status: 'nothing' };
+    const { merged, queue: next } = mergeRun(queue, run);
+    this.state.patch(chatId, { queue: next });
+    return this.sendNow(chatId, merged.id, origin, true);
   }
 
   /** Another session's message to this chat: a steer where its harness takes one, else queued with the reason (familyDelivery.cjs). @this {ChatController} */

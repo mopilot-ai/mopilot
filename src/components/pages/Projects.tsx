@@ -2,6 +2,7 @@
 
 import { selectLocalProject } from '../../store/localProjectDraft';
 import { abbreviateHome } from '../../lib/paths';
+import { fileManager } from '../../lib/platform';
 import { useState } from 'react';
 import { onActivate } from '../../lib/focus';
 import { navigate } from '../../store/panes';
@@ -10,8 +11,10 @@ import { createProject } from '../../store/projects';
 import { deleteProjectGroup } from '../../session/projectGroupActions';
 import { showInFinder } from '../../session/open';
 import { native } from '../../lib/native';
+import { openClone } from '../../store/cloneDialog';
 import { useProjectGroups } from '../sidebar/Sidebar';
-import { Folder, Plus, Search, Ellipsis } from '../ui/icons';
+import { ProjectMuteItem } from '../sidebar/MuteMenuItem';
+import { Folder, GitBranch, Plus, Search, Ellipsis } from '../ui/icons';
 import { Menu, MenuItem, MenuSeparator, useAnchor } from '../ui/Popover';
 import { relativeTime } from '../../lib/format';
 import type { Thread } from '../../store/types';
@@ -34,9 +37,14 @@ export function Projects() {
       <div className="settings-inner">
         <div className="projects-head">
           <h1 className="settings-title">Projects</h1>
-          <button className="btn-pill" onClick={add}>
-            <Plus size={14} /> New project
-          </button>
+          <div className="projects-add">
+            <button className="btn-pill" onClick={() => openClone()}>
+              <GitBranch size={14} /> Clone a repository
+            </button>
+            <button className="btn-pill" onClick={add}>
+              <Plus size={14} /> New project
+            </button>
+          </div>
         </div>
         <div className="pill-search wide projects-search">
           <Search size={14} strokeWidth={1.7} />
@@ -88,7 +96,8 @@ function ProjectRow({ g }: { g: { id: string; name: string; path: string; thread
         {/* inside the control: a click in the menu (a portal) bubbles through React here, not to the row */}
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} placement="bottom-end" width={200}>
           <MenuItem onSelect={open}>New chat in project</MenuItem>
-          <MenuItem onSelect={() => showInFinder(g.path)}>Open in Finder</MenuItem>
+          <MenuItem onSelect={() => showInFinder(g.path)}>Open in {fileManager()}</MenuItem>
+          <ProjectMuteItem group={g} />
           <MenuSeparator />
           <MenuItem
             danger

@@ -3,6 +3,7 @@ const { chatShownIn, shownBy } = require('../session/viewing.cjs');
 const { blockAppShortcutInput } = require('../capabilities/browser/browserShortcuts.cjs');
 const { noteIgnored } = require('../ignored.cjs');
 const { defaultPalette } = require('../../shared/defaultPalette.mjs');
+const { NO_FOCUS_FEATURE } = require('../../shared/framePage.mjs');
 const { countBroadcast, countIpc, countRaw } = require('../perf/probe.cjs');
 const { wakeWatcher } = require('../platform/processTree.cjs');
 const path = require('node:path');
@@ -18,6 +19,14 @@ const { appMenus } = require('./contextMenu.cjs');
 
 const APP_PAGE = path.join(__dirname, '..', '..', 'dist', 'index.html');
 const PRELOAD = path.join(__dirname, '..', 'preload.cjs');
+const APP_PREFS = {
+  preload: PRELOAD,
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: false,
+  spellcheck: false,
+  enableBlinkFeatures: NO_FOCUS_FEATURE, // a page the window shows in a frame can't take the keyboard
+};
 const isMac = process.platform === 'darwin';
 /** Broadcasts about chats as a whole: every chat's pending text goes out before them. */
 const CHAT_WIDE = new Set(['chats:deleted', 'chats:reset']);
@@ -183,19 +192,21 @@ function createWindows({
       backgroundColor: defaultPalette(nativeTheme.shouldUseDarkColors).bg,
       vibrancy: undefined,
       show: false,
-      webPreferences: {
-        preload: PRELOAD,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: false,
-        spellcheck: false,
-        webviewTag: true,
-      },
+      webPreferences: { ...APP_PREFS, webviewTag: true },
     });
     windows.add(win);
     // Linux draws its own frame: nothing to place (setWindowButtonPosition is macOS's alone)
     zoom.attach(win, isWin ? 'overlay' : isMac ? 'buttons' : null);
     const windowId = win.webContents.id;
+    // the Mac's swipe between pages, where the system setting turns it on (src/session/movingAround.ts)
+    // where the pointer is goes with it: a page in the browser pane is a native view the renderer gets no hover from
+    win.on('swipe', (_event, direction) => {
+      const pointer = screen.getCursorScreenPoint();
+      const content = win.getContentBounds();
+      const factor = win.webContents.getZoomFactor();
+      const at = { direction, x: (pointer.x - content.x) / factor, y: (pointer.y - content.y) / factor };
+      win.webContents.send('app:command', 'swipe', at);
+    });
     win.webContents.on('did-start-loading', () => {
       windowReadiness.forget(windowId);
       // the page starts over (a reload): its next view report is a new view, whose chats count as opened again
@@ -317,7 +328,7 @@ function createWindows({
       fullscreenable: false,
       hasShadow: true,
       show: false,
-      webPreferences: { preload: PRELOAD, contextIsolation: true, sandbox: false, spellcheck: false },
+      webPreferences: APP_PREFS,
     });
     mini = quickWindow;
     windows.add(quickWindow);

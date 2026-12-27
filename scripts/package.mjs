@@ -53,6 +53,7 @@ import { buildCodePairApprove } from './build-code-pair-approve.mjs';
 import { buildDisclaim } from './build-disclaim.mjs';
 import { buildUpdateInstall } from './build-update-install.mjs';
 import { buildPasskeys } from './build-passkeys.mjs';
+import { downloadTo } from './download.mjs';
 import { fetchRipgrep } from './fetch-vendor.mjs';
 import { autoRoutePackaging } from './auto-route/packaging.mjs';
 import { stripChromiumLocales } from './chromium-locales.mjs';
@@ -312,19 +313,18 @@ export async function packageApp(
     dir: '.',
     name: desktop.name,
     appBundleId: desktop.appId,
-    // Windows version resources take one to four numbers, so a prerelease tag (0.4.0-dogfood.2) is left out
-    // there: ProductVersion 0.4.0, FileVersion 0.4.0.<build>. Packager also writes appVersion into the app's
-    // package.json, so beforeAsar below puts the full version back for app.getVersion().
+    // Windows version resources take one to four numbers, so a prerelease tag (0.4.0-dogfood.2) is left out there: ProductVersion 0.4.0,
+    // FileVersion 0.4.0.<build>. Packager also writes appVersion into the app's package.json; beforeAsar puts the full one back.
     appVersion: win ? numericVersion : pkg.version,
     buildVersion: win ? [numericVersion, env.BUILD_NUMBER].filter(Boolean).join('.') : env.BUILD_NUMBER || pkg.version,
     appCopyright: `© ${new Date().getFullYear()} MoPilot`,
     arch,
     platform: /** @type {'darwin'|'win32'|'linux'} */ (platform),
+    download: { downloader: { download: downloadTo } },
     executableName,
     icon: win ? 'build/icon.ico' : mac ? 'build/icon.icns' : 'build/icon.png',
-    // macOS: afterCopy runs on the staged Electron.app, before packager writes the asar integrity digest and
-    // before osx-sign: flipping fuses rewrites the Electron Framework binary, so it must precede signing.
-    // buildPath is <Electron.app>/Contents/Resources/app. (Windows flips them on the finished exe below.)
+    // macOS: afterCopy runs on the staged Electron.app, before packager writes the asar integrity digest and before osx-sign: flipping fuses
+    // rewrites the Electron Framework binary. buildPath is <Electron.app>/Contents/Resources/app. (Windows flips them on the finished exe below.)
     // a release build is marked first, on both platforms (buildPath is the app folder, before it becomes the asar)
     afterCopy: [
       ...(releaseBuild ? [async ({ buildPath }) => markRelease(buildPath)] : []),

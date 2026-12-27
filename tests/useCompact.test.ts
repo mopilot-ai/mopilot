@@ -85,6 +85,19 @@ test('a queued or refused receipt cannot claim a later empty turn as its own com
   }
 });
 
+test('a compaction that fails on its own request ends the pending state and reports no receipt', async () => {
+  reset();
+  const failing = deferred<void>();
+  ctx.compactWait = failing.promise;
+  const r = await render(h(Probe));
+  await act(() => action.compact());
+  assert.equal(action.compacting, true);
+  await act(() => failing.reject(new Error('refused')));
+  await settle(act);
+  assert.equal(action.compacting, false);
+  await r.unmount();
+});
+
 for (const oldOutcome of ['success', 'failure', 'queued', 'refused']) {
   test(`an old ${oldOutcome} cannot clear another chat's pending compaction`, async () => {
     reset();
@@ -112,3 +125,56 @@ for (const oldOutcome of ['success', 'failure', 'queued', 'refused']) {
     await r.unmount();
   });
 }
+
+test('compactAndWait answers true only when the compaction started or was queued, and says why when it was refused', async () => {
+  const cases: [unknown, boolean, string | null][] = [
+    [{ action: 'started', id: 'c' }, true, null],
+    [{ action: 'queued', id: 'c' }, true, null],
+    [{ action: 'failed', id: 'c', error: 'The harness is busy.' }, false, 'The harness is busy.'],
+    [{ action: 'queued', id: 'c', error: 'Kept for retry.' }, false, 'Kept for retry.'],
+    [{ action: 'discarded', id: 'c' }, false, "Compaction didn't start."],
+    [undefined, false, "Compaction didn't start."],
+    [false, false, "Compaction didn't start."],
+  ];
+  for (const [receipt, took, why] of cases) {
+    reset();
+    ctx.compactReceipt = receipt;
+    const r = await render(h(Probe));
+    let answer: boolean | undefined;
+    await act(async () => {
+      answer = await action.compactAndWait();
+    });
+    assert.equal(answer, took, JSON.stringify(receipt));
+    assert.equal(action.refused, why, JSON.stringify(receipt));
+    await r.unmount();
+  }
+});
+
+test('compactAndWait answers false, with the reason, when the request throws or the chat cannot compact; the next ask clears it', async () => {
+  reset();
+  ctx.compactWait = Promise.reject(new Error('transport down'));
+  ctx.compactWait.catch(() => undefined);
+  const r = await render(h(Probe));
+  let answer: boolean | undefined;
+  await act(async () => {
+    answer = await action.compactAndWait();
+  });
+  assert.equal(answer, false);
+  assert.equal(action.refused, 'Error: transport down');
+  ctx.compactWait = Promise.resolve();
+  await act(async () => {
+    answer = await action.compactAndWait();
+  });
+  assert.equal(answer, true);
+  assert.equal(action.refused, null);
+  // blocked: nothing is asked, and nothing is said of a refusal
+  ctx.blocked = 'Unavailable';
+  await r.rerender(h(Probe));
+  ctx.compacted.length = 0;
+  await act(async () => {
+    answer = await action.compactAndWait();
+  });
+  assert.equal(answer, false);
+  assert.deepEqual(ctx.compacted, []);
+  await r.unmount();
+});

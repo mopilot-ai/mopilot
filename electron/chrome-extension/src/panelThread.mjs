@@ -81,10 +81,10 @@ export const LIVE_MS = 100;
 
 export class PanelThread {
   /**
-   * @param {{ document: any, request: (method: string, params?: object) => Promise<any>, onError: (text: string, retry?: () => unknown) => void,
+   * @param {{ document: any, request: (method: string, params?: object) => Promise<any>, onError: (text: string, retry?: () => unknown) => void, onOver?: (text: string) => void,
    *           onOpen: (chatId: string) => void, onTurn?: () => void, onRetry?: (text: string) => void,
    *           timers?: { setTimeout: (f: () => void, ms: number) => any, clearTimeout: (t: any) => void } }} o
-   *   request: one panel request to MoPilot (rejects with the line to show); onOpen: the chat in MoPilot;
+   *   request: one panel request to MoPilot (rejects with the line to show); onOver: what an error said is over; onOpen: the chat in MoPilot;
    *   timers: the window's
    */
   constructor(o) {
@@ -100,6 +100,8 @@ export class PanelThread {
     this.chatId = null;
     this.reading = false;
     this.again = false;
+    /** what the last read failed with, until one works */
+    this.problem = '';
     /** all the text the chat's turn streamed; the preview (live) is what of it no read has as rows yet */
     this.reply = '';
     this.live = '';
@@ -289,12 +291,12 @@ export class PanelThread {
         this.turn(r.state, false, r.state === 'idle' ? endedAs(rows, r.turn) : null);
       this.loaded = true;
       this.loading(null);
+      this.o.onOver?.(this.problem);
+      this.problem = '';
     } catch (e) {
+      this.problem = String(/** @type {Error} */ (e).message);
       // a read the transport lost offers Retry on the banner, the same path as Try again
-      this.o.onError(
-        String(/** @type {Error} */ (e).message),
-        /** @type {any} */ (e)?.code === CONNECTION_LOST ? () => this.tryAgain() : undefined,
-      );
+      this.o.onError(this.problem, /** @type {any} */ (e)?.code === CONNECTION_LOST ? () => this.tryAgain() : undefined);
       // a first read that failed offers Try again at once
       if (!this.loaded && this.chatId === chatId) this.loading('failed');
     } finally {

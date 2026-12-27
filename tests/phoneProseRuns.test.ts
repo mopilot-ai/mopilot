@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseMarkdown } from '../shared/markdownParse.mjs';
-import { BLOCK_GAP, groupRuns, inRun, ITEM_GAP, LINE_BREAK, LIST_INDENT, proseRuns } from '../mobile/src/presentation/proseRuns';
+import { groupRuns, inRun, LINE_BREAK, proseRuns } from '../mobile/src/presentation/proseRuns';
+import { BLOCK_GAP, HEADING_GAP, ITEM_GAP, markIndent } from '../mobile/src/presentation/replyLayout';
 
-const COLORS = { ink: '#111111', link: '#1864df', codeBg: '#eeeeee' };
+const COLORS = { ink: '#111111', link: '#1864df' };
 const blocksOf = (markdown: string) => (parseMarkdown(markdown) as any).children as any[];
 /** The runs of the first stretch of run blocks, as a reply's renderer hands them over. */
 const runsOf = (markdown: string, scale = 1) => proseRuns(blocksOf(markdown).filter(inRun), COLORS, scale);
@@ -17,14 +18,17 @@ test('a paragraph is body text, each style a run of its own, with the marks it s
   assert.deepEqual(by('bold ').b, '1');
   assert.equal(by('bold ').i, undefined);
   assert.deepEqual([by('and italic').b, by('and italic').i], ['1', '1']);
-  assert.deepEqual([by('code').c, by('code').bg, by('code').b], ['1', '#eeeeee', undefined]);
-  assert.equal(by('code').cs, '13', 'inline code is at the footnote size, as the React renderer draws it');
+  assert.deepEqual([by('code').c, by('code').b], ['1', undefined]);
+  assert.equal(by('code').cs, '15', 'inline code is two points under the text, as the React renderer draws it');
   assert.equal(by('Plain ').cs, undefined);
   assert.deepEqual([by('a link').u, by('a link').col], ['https://a.io', '#1864df']);
   assert.equal(by('Plain ').col, '#111111');
-  for (const r of runs.filter((r) => !r.c)) assert.deepEqual([r.fs, r.lh], ['17', '26'], 'the reply’s body size and leading');
-  // a line of inline code only is as tall as the code's own line height, as React Native draws it
-  assert.deepEqual([by('code').fs, by('code').lh], ['17', '18'], 'inline code carries the footnote’s leading');
+  for (const r of runs)
+    assert.deepEqual(
+      [r.fs, r.lh],
+      ['17', '24'],
+      'the reply’s body size and leading, inline code’s too: a line of code is as tall as any other',
+    );
 });
 
 test('a paragraph after the first of a list item starts where the item’s text does', () => {
@@ -37,44 +41,21 @@ test('a paragraph after the first of a list item starts where the item’s text 
   assert.equal(code.fh, code.hi);
 });
 
-test('the break after a paragraph of inline code only takes the height of that line, as the break after text takes the body’s', () => {
-  const runs = runsOf('`only code`\n\nafter\n\nmore');
-  const breaks = runs.filter((r) => r.t === '\n');
-  assert.deepEqual(
-    breaks.map((r) => r.lh),
-    ['18', '26'],
-  );
-});
-
-test('a line break before a line of inline code starts a paragraph of its own (the code line keeps its own height); the one it ends has no space after it, and an item’s second line sits where its text does', () => {
-  // as React Native draws "text\n`code`": TextKit would take the code line's height from the text's first character if a separator joined them
-  const runs = runsOf('text words\n`only code`');
-  const broken = runs.find((r) => r.t === 'text words\n')!;
-  assert.ok(broken, 'the break is a "\\n" there, not a line separator');
-  assert.equal(broken.ps, '0', 'no space between the two lines');
-  assert.equal(runs.find((r) => r.c === '1')!.ps, String(BLOCK_GAP), 'the space after the block comes after its last line');
-  // the same break between two lines of the same height stays a separator (no second paragraph, no spacing)
-  assert.equal(text(runsOf('one\ntwo words')), `one${LINE_BREAK}two words`);
-  // in a list item: the mark leads the first paragraph, and the second starts at the item's text
-  const item = runsOf('- item words\n`only code`');
-  assert.deepEqual(
-    item.map((r) => [r.t, r.ps, r.fh]),
-    [
-      ['•\t', '0', '0'],
-      ['item words\n', '0', '0'],
-      ['only code', String(BLOCK_GAP), '20'],
-    ],
-  );
-  // a hard break before code is the same
-  assert.equal(runsOf('one  \n`code`').find((r) => r.c === '1')!.ps, String(BLOCK_GAP));
-  assert.ok(runsOf('one  \n`code`').some((r) => r.t.endsWith('\n') && r.ps === '0'));
+test('a line of inline code is a line like any other: a break before it stays inside the paragraph, with one line height through it', () => {
+  // the code once had a line height of its own: such a break had to end the paragraph, and the code's line moved when the native view took over from React's
+  for (const markdown of ['text words\n`only code`', 'one  \n`code`', '- item words\n`only code`']) {
+    const runs = runsOf(markdown);
+    assert.ok(text(runs).includes(LINE_BREAK), markdown);
+    assert.ok(!text(runs).includes('\n'), markdown);
+    assert.deepEqual([...new Set(runs.map((r) => r.lh))], ['24'], markdown);
+  }
 });
 
 test('an item with nothing in it is its mark alone on a line (it is not left out, which would pull the next item up)', () => {
   const runs = runsOf('- one\n-\n- three');
   assert.equal(text(runs), '•\tone\n•\t\n•\tthree');
   const empty = runs.filter((r) => r.t === '•\t')[1];
-  assert.deepEqual([empty.lh, empty.ps], ['26', String(ITEM_GAP)]);
+  assert.deepEqual([empty.lh, empty.ps], ['24', String(ITEM_GAP)]);
   // the last item of the last block has no break after it, as any last paragraph
   assert.equal(text(runsOf('- one\n-')), '•\tone\n•\t');
   // and inside a list that is not the last block, the list's gap follows it
@@ -84,7 +65,7 @@ test('an item with nothing in it is its mark alone on a line (it is not left out
 
 test('the size and leading follow the system text scale, as React Native scales both', () => {
   const [run] = runsOf('Words', 1.4);
-  assert.deepEqual([run.fs, run.lh], [String(17 * 1.4), String(26 * 1.4)]);
+  assert.deepEqual([run.fs, run.lh], [String(17 * 1.4), String(24 * 1.4)]);
 });
 
 test('a hard break is a line break inside the paragraph, an empty image reads as nothing, raw html as its text', () => {
@@ -123,18 +104,21 @@ test('blocks are a gap apart: each paragraph but the last ends in a line break t
   assert.equal(runs.at(-1)!.t, 'Third.');
 });
 
-test('a heading is its own size and leading in semibold, then the gap', () => {
-  const runs = runsOf('# Big\n\nBody\n\n### Small');
-  const [big, , body, , small] = runs;
-  assert.deepEqual([big.t, big.fs, big.lh, big.b], ['Big', '22', '28', '1']);
+test('a heading is its own size and leading in semibold, closer to what it heads than to what is above it', () => {
+  const runs = runsOf('# Big `code`\n\nBody\n\n### Small');
+  const [big, code, under, body, above, small] = runs;
+  assert.deepEqual([code.c, code.b, code.cs], ['1', '1', '18'], 'code in a heading is as heavy as it, two points under its size');
+  assert.equal(under.ps, String(HEADING_GAP));
+  assert.equal(above.ps, String(BLOCK_GAP));
+  assert.deepEqual([big.t, big.fs, big.lh, big.b], ['Big ', '20', '26', '1']);
   assert.deepEqual([body.fs, body.b], ['17', undefined]);
-  assert.deepEqual([small.fs, small.lh, small.b], ['17', '23', '1']);
+  assert.deepEqual([small.fs, small.lh, small.b], ['17', '24', '1']);
 });
 
 test('a bullet list is items led by a bullet, indented, an item gap apart, then the block gap', () => {
   const runs = runsOf('- one\n- two\n- three\n\nAfter.');
   assert.equal(text(runs), '•\tone\n•\ttwo\n•\tthree\nAfter.');
-  const hi = String(LIST_INDENT);
+  const hi = String(markIndent('•'));
   const mark = runs.filter((r) => r.t === '•\t');
   assert.equal(mark.length, 3);
   assert.ok(mark.every((r) => r.hi === hi && r.fh === '0'));
@@ -163,11 +147,11 @@ test('a list’s bullet and number are drawn in the mark colour when it is given
   assert.equal(words.col, COLORS.ink, 'the words keep the ink');
 });
 
-test('a numbered list keeps its first number, and a list inside another is one level further in', () => {
+test('a numbered list keeps its first number, and a list inside another starts where the item’s text does', () => {
   const runs = runsOf('3. three\n4. four\n   - nested\n5. five');
   assert.equal(text(runs), '3.\tthree\n4.\tfour\n•\tnested\n5.\tfive');
   const nested = runs.find((r) => r.t === 'nested')!;
-  assert.deepEqual([nested.hi, nested.fh], [String(LIST_INDENT * 2), String(LIST_INDENT)]);
+  assert.deepEqual([nested.hi, nested.fh], [String(markIndent('4.') + markIndent('•')), String(markIndent('4.'))]);
 });
 
 test('an item with several paragraphs and a nested list ends each with the right space, the last block of the run with none', () => {
@@ -176,11 +160,37 @@ test('an item with several paragraphs and a nested list ends each with the right
   assert.equal(runs.at(-1)!.t, 'tail item');
 });
 
+test('a longer number has more room, and a tenth item moves none of the nine above it', () => {
+  const nine = Array.from({ length: 9 }, (_, n) => `${n + 1}. item`).join('\n');
+  const leads = (markdown: string) => runsOf(markdown).filter((r) => /^\d+\.\t$/.test(r.t));
+  assert.deepEqual(
+    leads(`${nine}\n10. item`)
+      .slice(0, 9)
+      .map((r) => r.hi),
+    leads(nine).map((r) => r.hi),
+  );
+  assert.ok(Number(leads(`${nine}\n10. item`)[9].hi) > Number(leads(nine)[8].hi));
+});
+
+test('the indents grow with the system text size, as the marks do', () => {
+  const [mark] = runsOf('- one', 2);
+  assert.equal(mark.hi, String(2 * markIndent('•')));
+});
+
+test('a task is led by its box, open or ticked, and its brackets are not in the text', () => {
+  assert.equal(text(runsOf('- [ ] open\n- [x] done\n- [X] also\n- [y] no task')), '☐\topen\n☑\uFE0E\tdone\n☑\uFE0E\talso\n•\t[y] no task');
+});
+
+test('a paragraph under a nested list stays under it', () => {
+  assert.equal(text(runsOf('- first\n  - child\n\n  after the child\n- next')), '•\tfirst\n•\tchild\nafter the child\n•\tnext');
+});
+
 test('what can share a view: paragraphs, headings and lists of paragraphs; a code block, a table, a quote, a rule, html and a list with code in it cannot', () => {
   const kinds = (markdown: string) => blocksOf(markdown).map(inRun);
   assert.deepEqual(kinds('p\n\n# h\n\n- a\n\n1. b'), [true, true, true, true]);
   assert.deepEqual(kinds('```\ncode\n```\n\n| a |\n|---|\n| 1 |\n\n> quote\n\n---\n\n<div>x</div>'), [false, false, false, false, false]);
   assert.deepEqual(kinds('- a\n  ```\n  code\n  ```'), [false]);
+  assert.deepEqual(kinds('- - b'), [false], 'an item that opens with a list has two marks on one line, which only React draws');
   assert.deepEqual(kinds('- a\n  - b\n    ```\n    code\n    ```'), [false]);
 });
 

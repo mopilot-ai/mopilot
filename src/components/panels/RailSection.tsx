@@ -87,7 +87,8 @@ export function RailSection({
         onDragStart={(e) => {
           dragged = id;
           e.dataTransfer.effectAllowed = 'move';
-          e.dataTransfer.setData('text/plain', title);
+          // a type of its own: as text, a section dropped on the composer would paste its title there
+          e.dataTransfer.setData('text/x-mopilot-rail-section', id);
         }}
         onDragEnd={() => {
           dragged = null;

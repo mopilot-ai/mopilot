@@ -13,12 +13,13 @@
 //   with its first tab) and closes with session.close (the chat was deleted: its tabs leave the group).
 // - Every command carries its turn as well as its chat (frameFields), and session.advance tells the extension
 //   when the chat's turn ended, so a command already on its way when the turn ended is refused there too.
-// - When the extension isn't connected, the first call waits connectMs for it. When it isn't paired yet (or,
-//   after GRACE_MS, when a paired one still hasn't connected: Chrome may be closed, or the extension may have
-//   lost its code), its options page opens in the user's Chrome with a one-time claim code (the user presses
-//   Pair there). The page's URL is passed to Chrome on its command line, where other local processes can read
-//   it, so it never carries the secret: the extension trades the claim code for the pairing code over the
-//   socket, once, in time (chromePairOffers.cjs). The error at the end of the wait says how to install or reconnect it.
+// - When the extension isn't connected, the first call waits connectMs for it. When it isn't paired yet (or, once
+//   a paired one has been away for GRACE_MS: Chrome may be closed, or have unloaded the extension's profile with its
+//   last window (#6646), or the extension may have lost its code), its options page opens in the user's Chrome: for the
+//   native host to hand it a one-time claim code, or with that code, and the user presses Connect there
+//   (chromePairPage.cjs). The page's URL is passed to Chrome on its command line, where other local processes can read it,
+//   so it never carries the secret: the extension trades the claim code for the pairing code over the socket, once, in
+//   time (chromePairOffers.cjs). The error at the end of the wait says how to install or reconnect it.
 // - Messages from a connection that was replaced are dropped: only the current connection's reach the chats.
 const http = require('node:http');
 const { listenLoopback } = require('../../platform/listenLoopback.cjs');
@@ -27,14 +28,13 @@ const { ToolError } = require('../contract/registry.cjs');
 const { acceptWebSocket } = require('./wsServer.cjs');
 const { unguarded } = require('../contract/actionGuard.cjs');
 const { ChromeRelay, ChromeLink } = require('./chromeRelay.cjs');
-const { PREFERRED_PORT } = require('./chromePairing.cjs');
+const { firstPort } = require('./chromePairing.cjs');
 const {
   ExtensionPeer,
   ChatPort,
   proofOf,
   pairingCode,
   claimUrl,
-  hostPairUrl,
   EXTENSION_ID,
   EXTENSION_ORIGIN,
   OPTIONS_PAGE,
@@ -43,6 +43,8 @@ const {
 const { allowedOrigin, STORE_EXTENSION_ID } = require('./chromeExtensionIds.cjs');
 const { adminBlock } = require('../../chrome-extension/src/adminBlocks.mjs');
 const { PairOffers } = require('./chromePairOffers.cjs');
+const { PairPage } = require('./chromePairPage.cjs');
+const { notConnected } = require('./chromeNotConnected.cjs');
 /** @typedef {InstanceType<typeof ExtensionPeer>} ExtensionPeer */
 
 const SOCKET_PATH = '/mopilot-chrome';
@@ -57,7 +59,7 @@ class ChromeExtensionChannel extends ChromeRelay {
    *                      forPort: (port: number) => { secret: string, port: number, paired: boolean }, markPaired: () => void },
    *           openPage: (url: string, chatId: string | null) => unknown,
    *           clientName?: (chatId: string) => string, installHint?: string, installed?: () => 'on' | 'off' | 'missing' | null,
-   *           pageId?: () => string, storeId?: string | null, hostRoute?: () => boolean,
+   *           pageId?: () => string, storeId?: string | null, hostRoute?: () => boolean, silentMs?: number,
    *           connectMs?: number, commandMs?: number, authMs?: number, openMs?: number, graceMs?: number, port?: number, panel?: (m: any, reply: (message: object) => void) => unknown,
    *           createServer?: () => import('node:http').Server }} o
    *   pairing: the saved pairing (ChromePairing); openPage: opens a URL in the user's Chrome (the pairing page);
@@ -65,8 +67,8 @@ class ChromeExtensionChannel extends ChromeRelay {
    *   profile the pairing page would open in (chromeProfileExtension.cjs); pageId: the id whose pairing page opens (the
    *   one installed there, chromeExtensionIds.cjs extensionInProfileOf; the dev key's when not given); storeId: the
    *   Web Store's id, accepted beside the dev key's (STORE_EXTENSION_ID when not given); hostRoute: the native host is
-   *   installed (chromeNativeHost.cjs), so the page opens without the claim code and the host hands it over; port: the
-   *   port to try first
+   *   installed (chromeNativeHost.cjs), so the page opens without the claim code and the host hands it over; silentMs: how
+   *   long that may take before a page with the code opens (chromePairPage.cjs); port: the port to try first
    */
   constructor(o) {
     super({
@@ -100,9 +102,18 @@ class ChromeExtensionChannel extends ChromeRelay {
     /** chats deleted while the extension was away: their sessions close once it is back */
     this.closing = new Set();
     this.graceMs = o.graceMs ?? GRACE_MS;
+    /** when the extension's connection ended, on this clock; null until it was there in this run */
+    this.goneAt = /** @type {number | null} */ (null);
+    this.now = () => performance.now();
     /** the one-time claim code offered, and "Allow Chrome to connect?" (chromePairOffers.cjs) */
     this.offers = new PairOffers();
-    this.offers.on('change', (asking) => this.emit('ask', asking));
+    this.offers.on('change', (asking, pressed) => this.emit('ask', asking, pressed));
+    this.page = new PairPage({
+      ...o,
+      openPage: (url) => o.openPage(url, null),
+      offer: (user) => this.offers.offer(user),
+      onSilent: () => this.emit('silent'),
+    });
     // every chat waiting for the extension listens for it: more than ten chats may wait at once
     this.setMaxListeners(0);
   }
@@ -136,7 +147,7 @@ class ChromeExtensionChannel extends ChromeRelay {
     /** @type {number} */
     let port;
     try {
-      const want = this.x.port ?? this.x.pairing.get()?.port ?? PREFERRED_PORT;
+      const want = this.x.port ?? this.x.pairing.get()?.port ?? firstPort();
       try {
         port = await listenLoopback(server, want, abort.signal);
       } catch (error) {
@@ -172,7 +183,13 @@ class ChromeExtensionChannel extends ChromeRelay {
       ws.close(4401, 'not paired');
       return;
     }
-    const peer = new ExtensionPeer(ws, pairing.secret, this.authMs, (token) => this.#claimed(token));
+    const peer = new ExtensionPeer(
+      ws,
+      pairing.secret,
+      this.authMs,
+      (token) => this.#claimed(token),
+      () => !!this.peer?.open,
+    );
     peer.once('ready', () => this.#adoptPeer(peer));
     // only the connection the chat's port is on: a replaced one's late answers would match the new link's ids
     peer.on('chat', (chatId, text) => {
@@ -202,12 +219,14 @@ class ChromeExtensionChannel extends ChromeRelay {
     // the administrator's blocked sites hold until the next connection says otherwise
     this.adminPatterns = peer.policy;
     this.offers.reset();
+    this.page.heard();
     this.emit('peer', peer);
   }
 
   #peerGone(peer) {
     if (this.peer !== peer) return;
     this.peer = null;
+    this.goneAt = this.now();
     this.#dropPorts();
     this.emit('peerGone');
   }
@@ -235,28 +254,9 @@ class ChromeExtensionChannel extends ChromeRelay {
     } catch (error) {
       noteIgnored('read the Chrome extension pairing', error);
     }
-    return { paired, connected: !!this.peer?.open, version: this.peer?.version ?? null, asking: this.offers.asking };
-  }
-
-  /** The not_connected error at the end of the wait: what the user does next. */
-  #notConnected(paired) {
-    const install = this.x.installHint ? ` ${this.x.installHint}` : '';
-    if (this.absent === 'missing')
-      return new ToolError(
-        `Your Chrome isn't connected: MoPilot's Chrome extension isn't installed in the Chrome profile MoPilot uses, so there is nothing to pair yet. Install it there, then try again.${install}`,
-        'not_connected',
-      );
-    if (this.absent === 'off')
-      return new ToolError(
-        "Your Chrome isn't connected: MoPilot's Chrome extension is turned off in the Chrome profile MoPilot uses. Turn it on in chrome://extensions, then try again.",
-        'not_connected',
-      );
-    return new ToolError(
-      paired
-        ? `Your Chrome isn't connected: MoPilot's Chrome extension did not connect within ${Math.round(this.connectMs / 1000)} s. Make sure Chrome is open and the MoPilot extension is turned on in chrome://extensions, then try again.${install}`
-        : `Your Chrome isn't connected: MoPilot's Chrome extension isn't paired. MoPilot opened the extension's page in Chrome, which connects by itself. The user only has to click Allow in MoPilot's "Allow Chrome to connect?" dialog, which comes to the front, not in Chrome; once they have, try again. If Chrome showed no such page, the extension isn't installed.${install}`,
-      'not_connected',
-    );
+    // host: the extension pairs through its native host, with an Allow in MoPilot; else with Connect on the page it opens
+    const { host } = this.page;
+    return { paired, connected: !!this.peer?.open, version: this.peer?.version ?? null, asking: this.offers.asking, host };
   }
 
   /** The pairing code for the one-time claim code the pairing page was opened with: once, and only in time. */
@@ -277,34 +277,27 @@ class ChromeExtensionChannel extends ChromeRelay {
   #offer(wait) {
     this.absent = this.#absence();
     const pairing = this.x.pairing.get();
-    if (!pairing || this.absent || this.offeredBy) return;
+    if (!pairing || this.absent || this.offeredBy || this.offers.refused(pairing)) return;
     this.offeredBy = wait;
     if (this.offers.userOffer()) return;
-    this.#openClaim(pairing, false).catch((error) => noteIgnored("open MoPilot's Chrome extension pairing page", error));
-  }
-
-  /**
-   * Opens the pairing page with a new one-time claim code, which replaces any earlier one. Where the native host is
-   * installed the page's URL carries no code: the extension asks the host for it (hostClaim).
-   */
-  #openClaim(/** @type {{ port: number }} */ pairing, /** @type {boolean} */ user) {
-    const token = this.offers.offer(user);
-    const id = this.x.pageId?.();
-    const url = this.x.hostRoute?.() ? hostPairUrl(id) : claimUrl(pairing.port, token, id);
-    return Promise.resolve().then(() => this.x.openPage(url, null));
+    const wanted = () => this.offeredBy === wait;
+    this.page.open(pairing, { user: false, wanted }).catch((error) => noteIgnored("open MoPilot's Chrome extension pairing page", error));
   }
 
   /**
    * The claim code a pairing offered (Settings' Pair, the Allow card or a chat's wait), while it is still good, for the
    * native host to hand the extension (#1632); null when none is open. A request the extension made by itself (`auto`)
-   * gets only an offer the user made: otherwise, while the extension isn't connected, it raises "Allow MoPilot to
-   * use this Chrome?" and gets PENDING, so it asks again. A claim is still traded over the socket, once (#claimed).
-   * @param {{ auto?: boolean }} [o]
+   * gets only an offer the user made: otherwise it raises "Allow Chrome to connect?" and gets PENDING, so it asks again,
+   * unless the extension is connected or has the code for this very port (`port`), with which it comes by itself.
+   * `by`: the user pressed Connect, or the page MoPilot opened asks.
+   * @param {{ auto?: boolean, port?: unknown, by?: 'user' | 'page' }} [o]
    * @returns {string | { pending: true } | null}
    */
-  hostClaim({ auto = false } = {}) {
+  hostClaim({ auto = false, port, by } = {}) {
+    this.page.heard();
     const pairing = this.x.pairing.get();
-    return pairing ? this.offers.forHost({ auto, port: pairing.port, connected: !!this.peer?.open }) : null;
+    if (!pairing) return null;
+    return this.offers.forHost({ auto, by, tried: port, port: pairing.port, paired: pairing.paired, connected: !!this.peer?.open });
   }
 
   /** "Allow Chrome to connect?" answered: Allow offers the claim the extension's next ask takes, no page. */
@@ -316,7 +309,8 @@ class ChromeExtensionChannel extends ChromeRelay {
    * The user pressed Pair in Settings → Browser (#1632): opens the pairing page now, with a new claim code, unless the
    * extension is connected already or isn't on in the Chrome profile (the page would be blocked there). Rejects when
    * the channel can't serve or the page can't be opened.
-   * @returns {Promise<'opened' | 'connected' | 'missing' | 'off' | 'unreadable'>} unreadable: the saved pairing can't be read
+   * @returns {Promise<'opened' | 'offered' | 'connected' | 'missing' | 'off' | 'unreadable'>} offered: opened with a code, so
+   *   the user goes on in Chrome; unreadable: the saved pairing can't be read
    */
   async pair() {
     await this.start();
@@ -327,8 +321,7 @@ class ChromeExtensionChannel extends ChromeRelay {
     if (absent) return absent;
     const pairing = this.x.pairing.get();
     if (!pairing) return 'unreadable';
-    await this.#openClaim(pairing, true);
-    return 'opened';
+    return this.page.open(pairing, { user: true });
   }
 
   /** Whether the extension is missing or turned off in the profile the pairing page would open in; null when on or unreadable. */
@@ -345,34 +338,35 @@ class ChromeExtensionChannel extends ChromeRelay {
 
   /**
    * The extension's connection, waiting connectMs for it. The pairing page opens at once when it isn't paired, and
-   * after graceMs when a paired one hasn't connected (opening it also starts Chrome and wakes the extension).
+   * once a paired one has been away for graceMs (opening it also starts Chrome and wakes the extension): from now on
+   * when it hasn't connected in this run, else since its connection ended, however many steps have come since.
    */
   #awaitPeer() {
     if (this.peer?.open) return Promise.resolve(this.peer);
-    const paired = !!this.x.pairing.get()?.paired;
+    const comesBack = () => this.offers.comesBack(this.x.pairing.get());
+    const paired = comesBack();
     const wait = {};
     // a paired wait reads the profile at its grace offer: until then no earlier wait's reading speaks for it
     if (paired) this.absent = null;
     else this.#offer(wait);
     return new Promise((resolve, reject) => {
-      const grace = paired ? setTimeout(() => this.#offer(wait), this.graceMs) : null;
+      const away = this.goneAt === null ? 0 : this.now() - this.goneAt;
+      const grace = paired ? setTimeout(() => this.#offer(wait), Math.max(0, this.graceMs - away)) : null;
       grace?.unref?.();
-      const ended = () => {
-        clearTimeout(/** @type {any} */ (grace));
+      const end = (/** @type {() => void} */ then) => {
+        for (const t of [grace, timer]) clearTimeout(/** @type {any} */ (t));
+        this.off('peer', on).off('ask', said);
         if (this.offeredBy === wait) this.offeredBy = null;
+        then();
       };
-      const timer = setTimeout(() => {
-        ended();
-        this.off('peer', on);
-        reject(this.#notConnected(paired));
-      }, this.connectMs);
+      const failed = () => end(() => reject(notConnected(this, comesBack())));
+      const timer = setTimeout(failed, this.connectMs);
       timer.unref?.();
-      const on = (peer) => {
-        ended();
-        clearTimeout(timer);
-        resolve(peer);
-      };
-      this.once('peer', on);
+      const on = (peer) => end(() => resolve(peer));
+      // the user said Not now: the step ends with that, not after the whole wait
+      const said = () => this.offers.refused(this.x.pairing.get()) && failed();
+      this.on('peer', on).on('ask', said);
+      said();
     });
   }
 
@@ -395,7 +389,7 @@ class ChromeExtensionChannel extends ChromeRelay {
     port.once('close', () => {
       if (this.ports.get(chatId) === port) this.ports.delete(chatId);
     });
-    const link = new ChromeLink(chatId, port, this.commandMs, { memberships: peer.memberships });
+    const link = new ChromeLink(chatId, port, this.commandMs, { memberships: peer.memberships, capabilities: peer.capabilities });
     /** @type {any} */
     let timer;
     const ready = new Promise((resolve, reject) => {
@@ -476,6 +470,7 @@ class ChromeExtensionChannel extends ChromeRelay {
     this.ports.clear();
     // a wait still pending from before the stop holds back no page after a restart
     this.offeredBy = null;
+    this.page.heard();
     this.serveAbort?.abort();
     this.serveAbort = null;
     this.extServer?.close();

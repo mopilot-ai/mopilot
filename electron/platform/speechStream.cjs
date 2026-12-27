@@ -76,8 +76,9 @@ function createSpeechStreams(o) {
      * Starts streaming `capture`'s audio on `engine`; throws when it can't (this Mac: no grant yet, no model, an older
      * helper; ChatGPT: not signed in, no connection).
      * @param {string} [engine]
+     * @param {string[]} [hints] words to expect; only this Mac's stream takes them
      */
-    async start(owner, capture, language, send, engine = 'local') {
+    async start(owner, capture, language, send, engine = 'local', hints = []) {
       if (engine === 'chatgpt') return startRemote(owner, capture, language, send);
       if (engine !== 'local') throw new Error('This dictation service has no stream');
       const helper = o.helper();
@@ -87,7 +88,7 @@ function createSpeechStreams(o) {
       const s = { owner, session: crypto.randomUUID(), send, chain: Promise.resolve(), failed: null };
       streams.set(capture, s);
       try {
-        await helper.call('speech.stream.start', { session: s.session, language }, { timeoutMs: 10_000 });
+        await helper.call('speech.stream.start', { session: s.session, language, hints }, { timeoutMs: 10_000 });
       } catch (e) {
         if (streams.get(capture) === s) streams.delete(capture);
         throw e;

@@ -60,7 +60,8 @@ const SHAPES = [RESCAN, SPLIT, READLINE];
 
 /**
  * Sources that still cut lines in JS, each with why, for their own port: none is a harness's or a tool's JSON stream (Stage
- * 4.2 moved those). The test fails when one stops matching, so the list only shrinks.
+ * 4.2 moved those). The test fails when one stops matching, so the list only shrinks. A Claude transcript, a file at rest, is gone through
+ * a chunk at a time in one place, electron/platform/claudeTranscriptLines.cjs (the transcript crate's to take).
  */
 const NOT_YET: Record<string, string> = {
   'host/src/server.mjs': "the Host's control socket for its CLI, whose line limit changes once a client is paired",
@@ -69,8 +70,6 @@ const NOT_YET: Record<string, string> = {
   'host/src/login.mjs': "a sign-in's prose output, read for links and codes with its unended last line",
   'host/src/agentInstall.mjs': "npm's output, cut at a lone CR too for its progress, with its unended last line",
   'electron/platform/searchText.cjs': "ripgrep's output, whose unended last line is read at its close",
-  'electron/platform/claudeCompactedHistory.cjs': "a Claude transcript file read line by line (the transcript crate's to take)",
-  'electron/platform/claudeTranscriptNotices.cjs': "a Claude transcript file read line by line (the transcript crate's to take)",
   'host/src/cliLogin.mjs': "a person's typed answer at a terminal",
 };
 const frames = (text: string) => SHAPES.some((shape) => shape.test(text));

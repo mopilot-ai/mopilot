@@ -92,6 +92,7 @@ test('#2139: each request that opens a thread is listed here with why it never o
     'electron/harness/codexPrewarm.cjs': 'a composer’s thread: never warmed for isolated params (key is null)',
     'electron/harness/bindings.cjs': 'capability names a window may ask for, not requests',
     'electron/harness/versions.cjs': 'the methods the version probe knows',
+    'electron/harness/codexWrite.cjs': 'the writing helper: a hidden read-only thread, never started for an isolated chat',
     'electron/harness/codexConnection.cjs': 'checks isolation before preparing the request for dispatch',
     'electron/harness/codexOutgoing.cjs': 'decorates the gate’s request and keeps its isolation marker through dispatch',
     'electron/harness/codexIsolation.cjs': 'the gate that marks resume and fork',

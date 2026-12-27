@@ -146,3 +146,31 @@ test('main serves the links on claude:desktopLineage from one reader', async (t)
   session(appData, { sessionId: 'local_k', cliSessionId: 'cli-k', createdAt: 4, spawnedFrom: { sessionId: 'local_p' } });
   assert.deepEqual(await handler(), { 'cli-k': { parentId: 'cli-p', createdAt: 4 } });
 });
+
+test('the next launch parses no unchanged file, and keeps ids only', async (t) => {
+  const appData = tmp(t);
+  const data = tmp(t);
+  const { appWriter } = require('../electron/platform/statCache.cjs');
+  session(appData, { sessionId: 'local_p', cliSessionId: 'cli-p', title: 'a private title' });
+  session(appData, {
+    sessionId: 'local_k',
+    cliSessionId: 'cli-k',
+    initialMessage: 'a private prompt',
+    spawnedFrom: { sessionId: 'local_p' },
+  });
+  session(appData, { sessionId: 'local_x', cliSessionId: 'cli-x' });
+  fs.writeFileSync(path.join(appData, 'claude-code-sessions', 'acct', 'org', 'local_none.json'), '[]');
+  let reads = 0;
+  const fsp = { ...fs.promises, readFile: (...a: any[]) => (reads++, (fs.promises.readFile as any)(...a)) };
+  const make = () => createDesktopLineage({ appData: () => appData, dir: () => data, fsp });
+  const first = await make().read();
+  assert.equal(reads, 4);
+  await appWriter.flush();
+  const file = path.join(data, 'claude-desktop-lineage.json');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /private/);
+  assert.deepEqual(await make().read(), first);
+  assert.equal(reads, 4);
+  fs.writeFileSync(file, 'damaged');
+  assert.deepEqual(await make().read(), first);
+  assert.equal(reads, 8);
+});

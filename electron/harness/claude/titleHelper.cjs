@@ -3,6 +3,7 @@
 // A MoMo chat's title is never written here: queries.cjs title answers null for an isolated chat before asking it.
 const { clock } = require('../../platform/ports/clock.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
+const { redactor } = require('../../../shared/secretRedact.cjs');
 
 /** How long a helper no chat asked for a title stays up. */
 const IDLE_MS = 5 * 60_000;
@@ -78,7 +79,7 @@ function createTitleHelper({ sdk, options, sig = () => '', idleMs = IDLE_MS }) {
       const q = await helperFor(account, binOverride).h.q;
       if (typeof q?.generateSessionTitle !== 'function') return null;
       const title = await q.generateSessionTitle(String(text), { persist: false });
-      return typeof title === 'string' && title.trim() ? title : null;
+      return typeof title === 'string' && title.trim() ? redactor.text(title) : null;
     },
     /** Let every helper go (the app quits). */
     closeAll() {

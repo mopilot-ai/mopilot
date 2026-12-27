@@ -19,7 +19,7 @@ import { basicMachineModel, DEFAULT_NAME, effortOnChip, isBasicDefault, levelNam
 import { hostModelSelection, modelDefaultEffort, type HostModelPick } from '../../../shared/host/models.mjs';
 import { newChatEffortOf } from '../../harness/newChatEffort';
 import { effortLabel } from '../../lib/format';
-import { effortLevels, ultraZone } from '../../harness/effortBar';
+import { effortLevels, ULTRA, ultraZone } from '../../harness/effortBar';
 import { needsSignin, shownWithWanted } from '../../lib/machineAgents';
 import {
   accountLine,
@@ -40,10 +40,12 @@ import { EffortPanel } from '../harnessPicker/EffortPanel';
 import { BasicHarnessIcon, HarnessIcon } from '../harnessPicker/badges';
 import { HostMissingFix } from './HostMissingFix';
 import { useComposerCommandOpen } from '../ui/useComposerCommandOpen';
+import { useEffortKeys } from '../ui/useEffortKeys';
 import { AccountChoiceRow, HarnessRowView, ModelRowsView } from '../harnessPicker/pickerViews';
 import { AccountLine } from '../harnessPicker/AccountLine';
 import { AccountAvatar } from '../accounts/presentation';
 import type { MachineModel } from '../../../shared/host/models.mjs';
+import { ModelSearch, type AgentNote, type PickerModel } from '../harnessPicker/ModelSearch';
 import { HostPickerSignin, useHostPickerSignin } from './HostPickerSignin';
 
 /** An agent's mark: Claude Code's and Codex's own, any other agent's logo or initial. */
@@ -127,18 +129,37 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
     },
   });
   const [hover, setHover] = useState<{ id: string; el: HTMLElement; byKey?: boolean } | null>(null);
+  // the search field has text: its results stand where the agent rows were, so no flyout hangs off one
+  const [searching, setSearching] = useState(false);
+  // text typed on the first view: it opens the harness list with the search field already holding it
+  const [seed, setSeed] = useState('');
+  const typeToSearch = (text: string) => {
+    setSeed(text);
+    setList(true);
+  };
   // the pointer on Manage harnesses… or the back row closes the flyout beside another row
   const flyoutHide = useFlyoutHide(hover && !hover.byKey ? () => setHover(null) : null);
   const rows = useRef<Record<string, HTMLElement | null>>({});
   useEffect(() => {
-    if (!list) setHover(null);
-    else if (agent?.state === 'ready' && rows.current[harness]) setHover({ id: harness, el: rows.current[harness]! });
+    if (!list) {
+      setHover(null);
+      setSeed('');
+    } else if (agent?.state === 'ready' && rows.current[harness]) setHover({ id: harness, el: rows.current[harness]! });
   }, [list, harness, agent?.state]);
   const save = (pick: HostModelPick) => {
     if (threadId) setChatConfig(threadId, { hostSelection: pick });
     else set((s) => (s.newChatHost?.id === hostId ? { newChatHost: { ...s.newChatHost, agent: pick.harness, selection: pick } } : {}));
   };
   const pickEffort = (effort: string) => selected.model && save({ hostId, harness, model: selected.model.id, effort });
+  // the effort keys: the model's own levels, nothing while it is unavailable
+  useEffortKeys({
+    anchor: a.anchor,
+    open: () => (setList(false), a.setOpen(true)),
+    levels: selected.unavailable ? [] : effortLevels(selected.model?.efforts ?? []),
+    current: selected.effort ?? null,
+    beyond: selected.effort === ULTRA,
+    pick: pickEffort,
+  });
   // a basic harness that offers its own default: the bar's first stop, kept apart from the levels (its model's own effort)
   const ownDefault = acp && selected.model?.defaultEffort != null && isBasicDefault(selected.model.defaultEffort);
   // A new chat whose model or effort is not the Host's own default (the machine's last one, the remembered effort, or the shared rule for a Host that reports none): keep it as the pick, so the Host runs what the chip says.
@@ -189,6 +210,47 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
     save({ hostId, harness: id, model: m.id, effort });
     setList(false);
   };
+  // the search lists every ready agent's models, and the signed-out ones as a row with their sign-in
+  const searchable: PickerModel[] = agents.flatMap((x) => {
+    if (x.state !== 'ready') return [];
+    const names = machineChoices(modelsOf(x.id, x.models), name);
+    return names.choices.map((c) => ({
+      agent: x.id,
+      agentLabel: x.label,
+      id: c.id,
+      label: c.label,
+      more: c.more,
+      icon: <AgentIcon id={x.id} size={16} />,
+      current: x.id === harness && names.currentOf(selected.model?.id) === c.id,
+      pick: () => choose(x.id, c),
+    }));
+  });
+  // what the search cannot list yet, said for the machine or the agent ("No models found" waits until every one has answered)
+  const notes: AgentNote[] = [
+    ...(machine?.connecting
+      ? [{ key: 'machine', text: `Connecting to ${name}` }]
+      : machine?.status === 'offline'
+        ? [{ key: 'machine', text: `${name} is offline` }]
+        : []),
+    ...agents.flatMap((x): AgentNote[] => {
+      if (x.unsure)
+        return [
+          { key: x.id, text: `Couldn't load ${x.label} models`, retry: { label: `Check ${x.label} again`, run: () => void recheck() } },
+        ];
+      const checking = x.state === 'signin' && /^Checking/.test(x.reason);
+      const empty = x.state === 'ready' && !machineChoices(modelsOf(x.id, x.models), name).choices.length;
+      return checking || empty ? [{ key: x.id, text: `Loading ${x.label} models` }] : [];
+    }),
+  ];
+  const signedOut = agents
+    .filter((x) => needsSignin(x))
+    .map((x) => ({
+      agent: x.id,
+      label: x.label,
+      icon: <AgentIcon id={x.id} size={16} />,
+      signInLabel: 'Sign in',
+      signIn: () => signIn(x.id, x.label),
+    }));
   const flyout = hover ? agents.find((x) => x.id === hover.id && x.state === 'ready') : undefined;
   const flyoutNames = flyout ? machineChoices(modelsOf(flyout.id, flyout.models), name) : null;
   const accounts = flyout ? loginRows(flyout) : [];
@@ -230,6 +292,7 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
           }
           modelTitle={head}
           onBack={() => setList(true)}
+          onType={typeToSearch}
           onEffort={pickEffort}
           before={
             // the agent's own value (not a constant): the turn's config must carry what it listed
@@ -288,84 +351,86 @@ function MachinePicker({ threadId, hostId }: PickerOwner) {
               <HostUpdateAction hostId={hostId} text={refused} />
             </div>
           )}
-          {agents.map((x) => {
-            const row = agentRow(x, name);
-            return (
-              <HarnessRowView
-                key={x.id}
-                icon={<AgentIcon id={x.id} size={18} />}
-                title={x.label}
-                badge={row.badge}
-                usage={row.usage}
-                usageTone={row.usageTone}
-                extra={
-                  <>
-                    {/* a missing agent's hint keeps to one line (its badge already says Not installed); the whole hint stays in its title */}
-                    {row.why && (
-                      <span
-                        className={x.state === 'missing' ? 'menu-desc hp-why one-line' : 'menu-desc hp-why'}
-                        title={x.state === 'missing' ? row.why : undefined}
-                      >
-                        {row.why}
-                      </span>
-                    )}
-                    {x.state === 'missing' && machine && (
-                      <HostMissingFix machine={machine} agentId={x.id} label={x.label} onTerminal={a.close} />
-                    )}
-                    {x.unsure && (
-                      <span className="hp-actions">
-                        <MenuRow
-                          bare
-                          className="hp-mini"
-                          aria-disabled={false}
-                          aria-label={`Check ${x.label} again`}
-                          onClick={() => void recheck()}
+          <ModelSearch models={searchable} signedOut={signedOut} notes={notes} seed={seed} onSearching={setSearching}>
+            {agents.map((x) => {
+              const row = agentRow(x, name);
+              return (
+                <HarnessRowView
+                  key={x.id}
+                  icon={<AgentIcon id={x.id} size={18} />}
+                  title={x.label}
+                  badge={row.badge}
+                  usage={row.usage}
+                  usageTone={row.usageTone}
+                  extra={
+                    <>
+                      {/* a missing agent's hint keeps to one line (its badge already says Not installed); the whole hint stays in its title */}
+                      {row.why && (
+                        <span
+                          className={x.state === 'missing' ? 'menu-desc hp-why one-line' : 'menu-desc hp-why'}
+                          title={x.state === 'missing' ? row.why : undefined}
                         >
-                          Retry
-                        </MenuRow>
-                      </span>
-                    )}
-                    {needsSignin(x) && (
-                      <span className="hp-actions">
-                        <MenuRow
-                          bare
-                          className="hp-mini primary"
-                          aria-disabled={false}
-                          aria-label={`Sign in to ${x.label}`}
-                          onClick={() => signIn(x.id, x.label)}
-                        >
-                          Sign in
-                        </MenuRow>
-                      </span>
-                    )}
-                  </>
-                }
-                disabled={row.disabled}
-                actions={x.state === 'missing' || needsSignin(x) || x.unsure === true}
-                current={x.id === harness}
-                hovered={hover?.id === x.id}
-                onOpen={(el, byKey) => setHover({ id: x.id, el, byKey })}
-                rowRef={(el) => (rows.current[x.id] = el)}
-              />
-            );
-          })}
-          {!agents.length && <NoModelsNote machine={machine} hostId={hostId} name={name} />}
-          <div className="menu-sep" role="separator" />
-          <MenuRow
-            onClick={() => {
-              a.close();
-              navigate({ name: 'settings', section: 'harnesses' });
-            }}
-          >
-            <span className="menu-label">
-              <span className="menu-title hp-more">Manage harnesses…</span>
-            </span>
-          </MenuRow>
+                          {row.why}
+                        </span>
+                      )}
+                      {x.state === 'missing' && machine && (
+                        <HostMissingFix machine={machine} agentId={x.id} label={x.label} onTerminal={a.close} />
+                      )}
+                      {x.unsure && (
+                        <span className="hp-actions">
+                          <MenuRow
+                            bare
+                            className="hp-mini"
+                            aria-disabled={false}
+                            aria-label={`Check ${x.label} again`}
+                            onClick={() => void recheck()}
+                          >
+                            Retry
+                          </MenuRow>
+                        </span>
+                      )}
+                      {needsSignin(x) && (
+                        <span className="hp-actions">
+                          <MenuRow
+                            bare
+                            className="hp-mini primary"
+                            aria-disabled={false}
+                            aria-label={`Sign in to ${x.label}`}
+                            onClick={() => signIn(x.id, x.label)}
+                          >
+                            Sign in
+                          </MenuRow>
+                        </span>
+                      )}
+                    </>
+                  }
+                  disabled={row.disabled}
+                  actions={x.state === 'missing' || needsSignin(x) || x.unsure === true}
+                  current={x.id === harness}
+                  hovered={hover?.id === x.id}
+                  onOpen={(el, byKey) => setHover({ id: x.id, el, byKey })}
+                  rowRef={(el) => (rows.current[x.id] = el)}
+                />
+              );
+            })}
+            {!agents.length && <NoModelsNote machine={machine} hostId={hostId} name={name} />}
+            <div className="menu-sep" role="separator" />
+            <MenuRow
+              onClick={() => {
+                a.close();
+                navigate({ name: 'settings', section: 'harnesses' });
+              }}
+            >
+              <span className="menu-label">
+                <span className="menu-title hp-more">Manage harnesses…</span>
+              </span>
+            </MenuRow>
+          </ModelSearch>
         </MenuList>
       </Popover>
       <Popover
         anchor={hover?.el ?? null}
-        open={!!hover && list && a.open}
+        open={!!hover && list && a.open && !searching}
         onClose={() => setHover(null)}
         placement="right-start"
         offset={8}

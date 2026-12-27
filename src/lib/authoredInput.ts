@@ -24,6 +24,16 @@ export function authoredFor(
   return null;
 }
 
+/** Whether a turn is main's own compaction of an idle chat: the command it sent, which no one sees, and at most the line that says so. */
+export function quietTurn(
+  inputs: Record<string, Record<string, AuthoredInput>> | undefined,
+  chatId: string,
+  turn: { items: readonly { type?: string; id?: string; clientId?: string | null }[] },
+): boolean {
+  const said = turn.items.filter((item) => item.type !== 'contextCompaction');
+  return said.length > 0 && said.every((item) => item.type === 'userMessage' && !!authoredFor(inputs, chatId, item)?.hidden);
+}
+
 /**
  * A user message with no record (its record was dropped, or its chat was read back from a harness's history) is still
  * never shown as MoMo's framing for the model: the mark its text starts with (shared/modelFraming.mjs) gives its

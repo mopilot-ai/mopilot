@@ -4,6 +4,7 @@
 // A usage limit it retries would hold the prompt until the limit resets, so MoPilot ends that turn as the limit it is.
 const { clock } = require('../../platform/ports/clock.cjs');
 const { isLimitError, isHardLimitError } = require('../../../shared/acpStop.mjs');
+const { inbound } = require('../../../shared/secretInbound.cjs');
 
 /**
  * How long a rate limit may keep a prompt from getting anywhere before it counts as the account's limit. opencode retries
@@ -87,7 +88,7 @@ function promptingChat(host, agent, sessionId) {
 function watchProviderErrors(host, agent, parse) {
   const report = (/** @type {{ sessionId?: string | null, text: string } | null} */ found) => {
     if (!found || typeof found.text !== 'string') return;
-    const text = found.text.trim();
+    const text = inbound.value(found.text.trim());
     if (!text) return;
     const chat = promptingChat(host, agent, found.sessionId ?? null);
     // a prompt already stopped is ending: what its harness still logs is not shown or charged
@@ -138,7 +139,7 @@ function stopRun(run) {
 /**
  * How a prompt ended, as AcpHost.finish records it: a cancelled prompt may answer with an error and was still a cancel
  * (unless the agent never stopped: forced); one its usage limit stopped failed for that limit, however the agent answers
- * the cancel, unless the reply had finished anyway (end_turn).
+ * the cancel, unless the reply had finished anyway (end_turn). An error is the agent's words: a saved secret in it is covered.
  * @param {{ cancelled?: boolean, limitStop?: string }} run @param {string | null} stopReason @param {string | null} error @param {boolean} forced
  */
 function runEnd(run, stopReason, error, forced) {
@@ -147,7 +148,7 @@ function runEnd(run, stopReason, error, forced) {
       ? { reason: stopReason, error, cancel: false }
       : { reason: 'error', error: run.limitStop, cancel: false };
   const cancel = !!run.cancelled && !forced;
-  return { reason: cancel ? 'cancelled' : (stopReason ?? 'error'), error: cancel ? null : error, cancel };
+  return { reason: cancel ? 'cancelled' : (stopReason ?? 'error'), error: cancel ? null : inbound.value(error), cancel };
 }
 
 /** The timers a prompt holds: its Stop's escalation and its rate-limit window. */

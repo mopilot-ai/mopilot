@@ -65,3 +65,15 @@ test('split, close and focus keys reach the terminal’s owner by id; a terminal
     true,
   );
 });
+
+test('Find in terminal opens on ⌘F, and off macOS on Ctrl+Shift+F though Full view shares it, leaving Ctrl+F to the shell', () => {
+  const ran: string[] = [];
+  const press = (init: any, platform: string) =>
+    terminalShortcut(new window.KeyboardEvent('keydown', { cancelable: true, ...init }) as any, {}, (id) => ran.push(id), platform);
+  assert.equal(press({ key: 'f', code: 'KeyF', metaKey: true }, 'darwin'), false);
+  for (const platform of ['linux', 'win32']) {
+    assert.equal(press({ key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true }, platform), false);
+    assert.equal(press({ key: 'f', code: 'KeyF', ctrlKey: true }, platform), true);
+  }
+  assert.deepEqual(ran, ['terminal-find', 'terminal-find', 'terminal-find']);
+});

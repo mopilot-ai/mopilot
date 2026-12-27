@@ -198,3 +198,17 @@ test('the app hears the network from Electron: offline shows the link waiting, o
   await until('the link', () => rcEvents(t).at(-1)?.state === 'on');
   await t.call('claude:control', key, 'close');
 });
+
+test('Resources asks before it ends a CLI whose Remote Control link is on', async () => {
+  const t = load();
+  bridging('res');
+  const key = 'claude:res1';
+  await t.claude.send(key, { bin, sessionId: 'res1', cwd: '/work/app' }, user('hi'));
+  await until('the reply', () => !t.claude.ownBusy(key));
+  const row = async () => (await t.claude.routeProcesses.agents()).find((a: any) => a.id === `claude:${key}`);
+  assert.equal((await row()).remote, undefined);
+  await t.call('claude:control', key, 'remoteControl', { on: true });
+  assert.equal((await row()).remote, 'until-message');
+  await t.call('claude:control', key, 'close');
+  await flush();
+});

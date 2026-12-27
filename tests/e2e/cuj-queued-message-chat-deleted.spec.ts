@@ -12,7 +12,7 @@ import {
   sidebar,
   startStandbyChild,
 } from './fixtures/linkedFamily';
-import { archiveSidebarChat } from './fixtures/sidebar';
+import { archiveSidebarChat, goToChat } from './fixtures/sidebar';
 import { settingsEntry } from './fixtures/settings';
 
 const journal = journalOf;
@@ -28,8 +28,8 @@ test('a message queued for a session the user is archived and then deleted stays
 
   // the worker runs a long turn with a harness switch pending (it cannot take a steer), then its parent messages it: the message queues
   await startStandbyChild(page, harness, 'Queued worker', 'Stand by', 'worker');
-  await childRow(page).click();
-  await holdOnSwitch(page);
+  await goToChat(page, childRow(page));
+  await holdOnSwitch(page, harness);
   await backToParent(page);
   await send(page, `CUCALL send_message ${JSON.stringify({ to: 'worker', message: 'Please also check the schema' })}`);
   await expect.poll(() => messages(harness).length, { timeout: 60_000 }).toBe(1);

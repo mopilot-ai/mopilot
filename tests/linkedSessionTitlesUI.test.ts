@@ -14,7 +14,12 @@ const m = (file: string, exports: Record<string, unknown>) => mock.module(new UR
 m('../src/components/sidebar/ThreadMenu.tsx', { ThreadMenu: nil });
 m('../src/components/sidebar/ThreadPullRequestBadge.tsx', { ThreadPullRequestBadge: nil });
 m('../src/components/sidebar/SidebarInboxCount.tsx', { SidebarInboxCount: nil });
-m('../src/components/sidebar/ThreadIndicators.tsx', { ThreadActivityIndicator: nil, ThreadForkIndicator: nil, ThreadVoiceIndicator: nil });
+m('../src/components/sidebar/ThreadIndicators.tsx', {
+  ThreadActivityIndicator: nil,
+  ThreadForkIndicator: nil,
+  ThreadVoiceIndicator: nil,
+  RowDot: nil,
+});
 m('../src/components/harnessPicker/HarnessPicker.tsx', { ThreadHarnessBadge: nil });
 m('../src/components/thread/GoalBar.tsx', { GoalMark: nil });
 m('../src/session/sidebarShortcuts.tsx', { SidebarChatShortcut: nil });

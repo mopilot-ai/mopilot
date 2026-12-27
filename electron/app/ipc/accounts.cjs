@@ -3,7 +3,9 @@ const os = require('node:os');
 const { usageReason } = require('../../identity/contract/usageRefresh.cjs');
 const { createMicAccess } = require('../../platform/micAccess.cjs');
 const { dictationSwitch, DICTATION_SETTINGS } = require('../../platform/dictationSwitch.cjs');
+const { tabsGoBack } = require('../../capabilities/browser/chromeTabDrafts.cjs');
 const { environmentRepository } = require('../../../shared/sidebarRepository.mjs');
+const { withHeldTabs } = require('../../../shared/tabMentions.mjs');
 
 /**
  * @param {import('electron').IpcMain} ipcMain
@@ -121,9 +123,13 @@ function register(ipcMain, deps) {
     // the CLI reads a prompt of just "-" from stdin, which nothing here writes: it would wait out the timeout
     if (String(prompt).trim() === '-') return { ok: false, id: null, output: 'Describe the task: "-" alone is not a prompt.' };
     // after "--", a prompt starting with "-" (a Markdown list, "-v") is the prompt, not an option
-    const r = await cloud(['exec', '--env', env, '--attempts', String(attempts), '--', prompt], undefined, claim && { ...claim, id: env });
+    // a tab of this Mac's Chrome does not go along: its chip keeps the title and address alone
+    const text = withHeldTabs(prompt, () => null);
+    const r = await cloud(['exec', '--env', env, '--attempts', String(attempts), '--', text], undefined, claim && { ...claim, id: env });
     const id = /(task_[A-Za-z0-9_-]+)/.exec(r.stdout + r.stderr)?.[1] || null;
-    return { ok: r.ok && !!id, id, output: (r.stdout || r.stderr).trim() };
+    const ok = r.ok && !!id;
+    if (ok) tabsGoBack(live, prompt);
+    return { ok, id, output: (r.stdout || r.stderr).trim() };
   });
   ipcMain.handle('cloud:list', async (_e, env) => {
     const r = await cloud(['list', '--json', '--limit', '20', ...(env ? ['--env', env] : [])]);

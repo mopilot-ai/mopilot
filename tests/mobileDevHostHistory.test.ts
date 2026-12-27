@@ -103,7 +103,7 @@ test('usage-limit makes a Claude chat that ends on a limit note, and its snapsho
   const phoneThread = '../mobile/src/presentation/thread';
   const { snapshot, displayRows } = await import(phoneThread);
   const last = displayRows(snapshot({ rev: 1, session: { turn: 'idle' }, ...snap })).at(-1);
-  assert.equal(last?.usageLimit, true, 'the phone takes the note as a usage limit');
+  assert.equal(last?.role, 'limit', 'the phone takes the note as a usage limit');
   assert.equal(last?.resetsAt, snap.limit.resetsAt);
   const none = await r.ops.items(r.chatIn(r.run('usage-limit', ['0'])), 50);
   assert.equal('limit' in none, false, 'hours 0 names no time');

@@ -11,7 +11,7 @@ export function useSettleSent(
   sent: Sent[],
   thread: Thread | null,
   rows: RowLike[],
-  queued: { id: string }[],
+  queued: Pick<QueuedSend, 'id' | 'status' | 'attempted' | 'uncertain'>[],
 ) {
   // the sends as this render saw them: read by the effect, which must not run again for them
   const seen = useRef(sent);
@@ -28,7 +28,7 @@ export function useSettleSent(
 /** Both queues and the retained send use one native identity during acknowledgement/record overlap. */
 export function pendingMessages(sent: Sent[], thread: Thread | null, rows: RowLike[], queued: QueuedSend[]) {
   const held = heldOf(thread?.session);
-  const linked = linkHeld(sent, held);
+  const linked = linkHeld(sent, held, queued);
   const visibleQueue = unrecordedQueue(queued, linked, rows).filter(
     (q) => !linked.some((s) => s.id === q.id && held.some((h) => h.id === s.remoteId)),
   );

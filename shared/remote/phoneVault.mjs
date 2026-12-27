@@ -2,6 +2,7 @@
 import { RemoteCryptoError, createCrypto } from './crypto.mjs';
 import { fromBase64, fromHex, toBase64, toHex } from './envelope.mjs';
 import { aad, copy, createRowFormat, entryOf, higher, own, ratchetAad, ratchetTag, snapshot } from './phoneVaultRow.mjs';
+import { dropWaiting, waitingMessages } from './phoneVaultWaiting.mjs';
 
 /** How many send counters one durable write reserves. A crash skips at most this many (the receiver walks gaps, far below its bound) and never reuses one. */
 export const TX_RESERVE = 64;
@@ -335,7 +336,7 @@ export function createPhoneVault(o) {
         delete s.pairs[id];
         // the computer is not the one to resume any more, and what was typed for it goes with it
         if (s.lastPair === id) s.lastPair = null;
-        if (s.outbox) s.outbox.items = s.outbox.items.filter((item) => item?.pairId !== id);
+        dropWaiting(s, 'outbox', id);
         return true;
       }),
     pairs: () => view((s) => Object.values(s.pairs)),
@@ -378,6 +379,7 @@ export function createPhoneVault(o) {
       mutate((s) => {
         if (expectedHostId !== undefined && s.hosts?.[machineId]?.hostId !== expectedHostId) return false;
         if (s.started) delete s.started[machineId];
+        dropWaiting(s, 'hostOutbox', machineId);
         if (!s.hosts || !Object.prototype.hasOwnProperty.call(s.hosts, machineId)) return false;
         delete s.hosts[machineId];
         return true;
@@ -389,12 +391,7 @@ export function createPhoneVault(o) {
       mutate((s) => {
         s.lastPair = id ?? null;
       }),
-    /** The messages typed for a chat and not yet accepted by a computer, with the account they belong to; null when there are none. */
-    getOutbox: () => view((s) => s.outbox ?? null),
-    setOutbox: (outbox) =>
-      mutate((s) => {
-        s.outbox = outbox ? copy(outbox) : null;
-      }),
+    ...waitingMessages(view, mutate),
     /**
      * Seals one message with the send chain of a pair. `fn` gets the chain's `{ ctr, chain }` and returns the chain after the message and the value to give
      * back; it runs only when the counter it will use is already durable (a block of them is reserved first), and it moves the chain in memory only.
@@ -483,6 +480,7 @@ export function createPhoneVault(o) {
           s.refreshClaim = null;
           // the messages typed under the other account, and its computers, are not this one's
           s.outbox = null;
+          s.hostOutbox = null;
           s.lastPair = null;
           s.hosts = {};
           s.started = {};

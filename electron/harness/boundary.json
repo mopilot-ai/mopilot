@@ -10,6 +10,7 @@
     "acp/cardAnswer.cjs",
     "acp/inheritedPermission.cjs",
     "acp/nativeFork.cjs",
+    "acp/settings.cjs",
     "bindings.cjs",
     "claude/accounts.cjs",
     "claude/desktopLineage.cjs",

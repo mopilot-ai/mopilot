@@ -2,6 +2,7 @@
 const { ControllerSends } = require('./controllerSends.cjs');
 const { busy } = require('./controllerEvents.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { redactor } = require('../../shared/secretRedact.cjs');
 const { publishApproval, approvalHarness } = require('../../shared/approvalOrigin.mjs');
 
 /** @typedef {InstanceType<typeof import('./controller.cjs').ChatController>} ChatController */
@@ -16,14 +17,15 @@ class ControllerApprovals extends ControllerSends {
     if (s.approvals.some((x) => x.id === a.id)) return;
     // read before the patch, which may update this same state object
     const waited = s.approvals.length > 0;
-    const { source, approval } = publishApproval(a);
+    const { source, approval } = publishApproval(redactor.value(a));
     if (source) this.rt(chatId).approvalOwners.set(a.id, source);
     // a running turn now waits on the user (the session store derives the turn from its approvals)
     this.state.patch(chatId, { approvals: [...s.approvals, approval] });
     // a linked session that waits on the user lets its parent's wake be checked again (orchestration/reportRoute.cjs)
     if (busy(s)) this.onAwaitingUser?.(chatId);
     // a scheduled task set to skip doesn't wait for anyone: its run stops here
-    if (s.scheduled?.unattended && s.scheduled.onApproval === 'skip') {
+    // a secret card waits for the person even in such a run
+    if (s.scheduled?.unattended && s.scheduled.onApproval === 'skip' && a.method !== 'sage/secretRequest') {
       // an unattended run is skipped either way, and onSkipped reports it
       this.stopChat(chatId).catch((error) => noteIgnored('stop a skipped scheduled run', error));
       this.onSkipped(chatId);

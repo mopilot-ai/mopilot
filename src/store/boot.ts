@@ -1,20 +1,25 @@
 // Boot, and persisting this window's state and its chat changes to main. @store-slice: tests' store stub replaces it whole (tests/support/stubs.ts).
 
+import './movedChatRows';
 import { restoreRepositoryDraft } from './repositoryDraft';
 import { restoreRemoteSidePanes } from './remoteSidePanes';
+import { keepPaneTabs } from './keptPaneTabs';
+import { asked, confirmAcpRows, listClaudeChats, readProjects, type SavedUiState } from './bootReads';
 import { acceptChatDeletion } from './deletionReceipts';
 import { deletionVisibility } from './deletionVisibility';
 import type { AppState } from './state';
 import { agentFromHash, threadFromHash } from '../lib/deepLink';
+import { chatRoute, readBotChatsFrom } from '../lib/botChatRoute';
 import { markWindowReady } from '../lib/windowReady';
 import { launchMark } from '../lib/launchMarks';
-import { confirmList, expectLists, seedThreads, settleList, startSnapshotWriter } from './sidebarSnapshot';
-import { isAcpThread } from '../harness/types';
+import { expectLists, seedThreads, settleList, startSnapshotWriter } from './sidebarSnapshot';
 import { codexThreadOf } from '../harness/family';
 import { native } from '../lib/native';
 import { errorText, ignoring, noteIgnored } from '../lib/ignored';
-import { applyChat, applyPrefsDelta, chatChanges, chatMapsOf, mapsFromSnapshot, prefsDelta } from '../lib/chatMeta';
-import { loadPrefs, defaultsPatch, rememberedNewChatHost, type Prefs } from './types';
+import { applyChat, applyPrefsDelta, chatChanges, chatMapsOf, mapsFromSnapshot, prefsDelta, setBotsOn } from '../lib/chatMeta';
+import { isEnabled } from '../lib/flags';
+import { loadPrefs, defaultsPatch, type Prefs } from './types';
+import { restoredNewChatHost, runOnMoved, runOnToSave } from './newChatRunOn';
 import { defaultHarnessPatch } from '../../shared/defaultHarness.mjs';
 import { sideChatUuid } from '../../shared/host/sideChats.mjs';
 import { codexWantedAtLaunch } from '../harness/launch';
@@ -27,6 +32,7 @@ import { wireAgentSurfaces } from './agentWiring';
 import { ensureSession, startSessions, useSessions } from './session/useSession';
 import { beginStoreBatch, endStoreBatch, get, useStore, set, setDraft, toast } from './core';
 import { keepTextDrafts, readSavedDrafts, restoreImages } from './draftSave';
+import { restoreStoredDrafts } from '../lib/composerActivity';
 import { followStreamFlush } from '../lib/streamFlush';
 import { migrationNotice, openSettings, startingHarness } from './chats';
 import { onCodexStatus, onCrashed, connect } from './connection';
@@ -45,6 +51,9 @@ import './unsentReport';
 import { startWindowLayout } from './windowLayout';
 import { focusedChat, primaryChat, visibleChats } from './split';
 import { runtime } from './runtime';
+
+// where a chat opens reads the bot chats from here (lib/botChatRoute.ts)
+readBotChatsFrom(() => get().botChats);
 
 /* ------------------------------------------------------------------ */
 /* persistence                                                         */
@@ -67,6 +76,7 @@ function persist() {
         newChatProjectId: s.newChatProjectId,
         newChatCloudEnv: s.newChatRepositoryGroup ? null : s.newChatCloudEnv,
         newChatRepositoryGroup: s.newChatRepositoryGroup,
+        newChatRunOn: runOnToSave(s),
         codexBin: s.codexBin,
         claudeUsage: s.claudeUsage,
         // last known Claude plan, usage and models, shown until detection finishes
@@ -110,6 +120,7 @@ useStore.subscribe((s, prev) => {
     s.summaryOpen !== prev.summaryOpen ||
     s.newChatCwd !== prev.newChatCwd ||
     s.newChatProjectId !== prev.newChatProjectId ||
+    runOnMoved(s, prev) ||
     s.newChatCloudEnv !== prev.newChatCloudEnv ||
     s.newChatRepositoryGroup !== prev.newChatRepositoryGroup ||
     s.codexBin !== prev.codexBin ||
@@ -149,11 +160,13 @@ const MAP_FIELDS = [
   'unread',
   'worktreeOf',
   'chatProject',
+  'chatSection',
   'claudeArchived',
   'claudeChats',
   'chatNotes',
   'chatConfig',
   'navigationBookmarks',
+  'readingPlaces',
   'chatForkOf',
   'segments',
 ] as const;
@@ -191,53 +204,6 @@ export function windowView(s: AppState): {
 /* ------------------------------------------------------------------ */
 /* boot                                                                */
 /* ------------------------------------------------------------------ */
-/** This window's ui-state keys as persist() writes them; prefs is what older builds kept here. */
-type SavedUiState = Partial<
-  Pick<
-    AppState,
-    | 'projects'
-    | 'collapsedProjects'
-    | 'sidebarOpen'
-    | 'summaryOpen'
-    | 'newChatCwd'
-    | 'newChatProjectId'
-    | 'newChatCloudEnv'
-    | 'newChatRepositoryGroup'
-    | 'codexBin'
-    | 'claudeUsage'
-  >
-> & {
-  prefs?: Partial<Prefs>;
-  claudeCache?: AppState['claude'];
-  /** the sidebar's chats as the last run knew them (store/sidebarSnapshot.ts) */
-  sidebarSnapshot?: unknown;
-};
-/** The saved projects, asked for at once; null when main cannot list them (the list is asked for again once boot is done). */
-async function readProjects() {
-  try {
-    return await native.projects.list();
-  } catch (error) {
-    noteIgnored('list the projects at startup', error);
-    return null;
-  }
-}
-/** The Claude Code chats are files on disk: listed now, not after the CLI's status check and model probe (detection lists again). */
-async function listClaudeChats() {
-  try {
-    await runtime().loadClaudeThreads();
-  } catch (error) {
-    noteIgnored('list the Claude Code chats at startup', error);
-  }
-}
-/** Basic-tier chats are read by main's list: the saved ones are checked against it here, as the other harnesses' are by their loaders. */
-async function confirmAcpRows() {
-  try {
-    const rows = await native.acp.list();
-    confirmList({ listed: rows.map((c) => c.id), owns: isAcpThread, complete: true });
-  } catch (error) {
-    noteIgnored('check the saved basic-tier chats against their list', error);
-  }
-}
 export async function boot(options: { quickChat?: boolean } = {}) {
   quickChatSurface = !!options.quickChat;
   // before anything is typed: Quick Chat keeps no typed drafts (draftSave.ts)
@@ -245,23 +211,15 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   launchMark('boot:start', undefined, true);
   // asked at once, so the projects are in the store with the saved chats at the first frame
   const projectsRead = readProjects();
-  // Subscribe before any await. A later snapshot only adds terminals, never clears a receipt already observed.
-  native.chats.onDeleted((receipt) => applyRemote(() => acceptChatDeletion(receipt)));
-  for (const receipt of await native.chats.deletions()) applyRemote(() => acceptChatDeletion(receipt));
+  // Every listener is there before the first question: what changes while main answers is kept, and applied after it.
+  // A later snapshot only adds terminals, never clears a receipt already observed.
+  const offDeleted = native.chats.onDeleted((receipt) => applyRemote(() => acceptChatDeletion(receipt)));
   const pendingPrefs: Parameters<Parameters<typeof native.prefs.onChanged>[0]>[0][] = [];
   let prefsLive = false;
   const offPrefs = native.prefs.onChanged((delta) => {
     if (prefsLive) applyRemote(() => set((st) => ({ prefs: applyPrefsDelta(st.prefs, delta) })));
     else pendingPrefs.push(delta);
   });
-  const stopPrefsRead = (error: unknown): never => {
-    offPrefs();
-    throw error;
-  };
-  pendingPrefs.length = 0;
-  const saved = ((await native.state.read().catch(stopPrefsRead)) || {}) as SavedUiState;
-  const savedDrafts = await readSavedDrafts(quickChatSurface, (text) => toast(text, 'error'));
-  // Subscribe at the snapshot boundary; buffer live changes until the initial maps have been installed.
   let chatPhase: 'buffering' | 'live' | 'stopped' = 'buffering';
   const pendingChats: (() => void)[] = [];
   const hearChat = (apply: () => void) => {
@@ -275,22 +233,50 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   const offReset = native.chats.onReset((next) =>
     hearChat(() => applyRemote(() => (Object.entries(next.chats).forEach(([id, c]) => noteChat(id, c)), set(mapsFromSnapshot(next))))),
   );
-  const stopChatRead = (error: unknown): never => {
+  // Bots switched on or off while the app runs: their worker and side chats hide or show as ordinary chats, so the maps are read again
+  setBotsOn(() => isEnabled('molly'));
+  let botsWere = isEnabled('molly');
+  const offFlags = native.flags.onChanged(() => {
+    const now = isEnabled('molly');
+    if (now === botsWere) return;
+    botsWere = now;
+    native.chats
+      .snapshot()
+      .then((next) => hearChat(() => applyRemote(() => set(mapsFromSnapshot(next)))))
+      .catch(ignoring('read the chats again for the Bots switch'));
+  });
+  // the system theme can change after main answered app:info and before every answer is in
+  let pushedDark: boolean | null = null;
+  const offTheme = native.app.onThemeChanged((dark) => {
+    pushedDark = dark;
+    set({ dark });
+  });
+  const stopRead = (error: unknown): never => {
     chatPhase = 'stopped';
     pendingChats.length = 0;
-    offChanges();
-    offReset();
-    return stopPrefsRead(error);
+    for (const off of [offDeleted, offPrefs, offChanges, offReset, offFlags, offTheme]) off();
+    throw error;
   };
-  // A bridge's synchronous catch-up predates this request, whose snapshot already contains it.
+  // A bridge's synchronous catch-up predates these requests, whose answers already contain it.
+  pendingPrefs.length = 0;
   pendingChats.length = 0;
-  const snap = await native.chats.snapshot().catch(stopChatRead);
+  // All asked at once; the answers are taken in this order, so what is applied first and which error shows do not
+  // depend on which answer came first.
+  const deletionsRead = asked(native.chats.deletions());
+  const stateRead = asked(native.state.read());
+  const draftsRead = readSavedDrafts(quickChatSurface, (text) => toast(text, 'error'));
+  const snapshotRead = asked(native.chats.snapshot());
+  const infoRead = asked(native.app.info());
+  for (const receipt of await deletionsRead.catch(stopRead)) applyRemote(() => acceptChatDeletion(receipt));
+  const saved = ((await stateRead.catch(stopRead)) || {}) as SavedUiState;
+  const savedDrafts = await draftsRead;
+  const snap = await snapshotRead.catch(stopRead);
   for (const [id, c] of Object.entries(snap.chats)) noteChat(id, c);
   const chats = mapsFromSnapshot(snap);
   // the chats the last run listed: drawn at once, checked against each list as it answers (a chat archived or deleted since stays out)
   const seed = seedThreads(saved.sidebarSnapshot, (id) => deletionVisibility.has(id) || !!chats.claudeArchived[id]);
   const projectList = await projectsRead;
-  const info = await native.app.info().catch(stopChatRead);
+  const info = await infoRead.catch(stopRead);
   const defaults = defaultsPatch(saved.prefs, {
     home: info.home,
     codexHome: info.codexHome,
@@ -306,13 +292,13 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   const repository = quickChatSurface ? undefined : restoreRepositoryDraft(saved.newChatRepositoryGroup);
   const host =
     !quickChatSurface && !repository && !saved.newChatCloudEnv && !cwd && (projectId === null || projectId === 'none')
-      ? rememberedNewChatHost(prefs)
+      ? restoredNewChatHost(prefs, saved.newChatRunOn, savedDrafts.home)
       : null;
   set({
     home: info.home,
     drafts: { ...savedDrafts, ...get().drafts },
     systemUsername: info.username ?? null,
-    dark: info.dark,
+    dark: pushedDark ?? info.dark,
     projects: saved.projects ?? [],
     collapsedProjects: saved.collapsedProjects ?? {},
     prefs,
@@ -321,6 +307,7 @@ export async function boot(options: { quickChat?: boolean } = {}) {
     newChatCwd: quickChatSurface ? null : cwd,
     newChatProjectId: quickChatSurface ? 'none' : host ? null : projectId,
     newChatHost: host,
+    newChatOnThisMac: saved.newChatRunOn?.id === 'local',
     newChatCloudEnv: quickChatSurface || repository ? null : (saved.newChatCloudEnv ?? null),
     newChatRepositoryGroup: repository,
     ...chats,
@@ -340,6 +327,8 @@ export async function boot(options: { quickChat?: boolean } = {}) {
         }
       : {}),
   });
+  // main hears what this window's boxes hold, also when it is nothing: until then it takes the window to be writing in every chat
+  restoreStoredDrafts(get().drafts);
   pendingPrefs.length = 0;
   prefsLive = true;
   native.host.onMachineRemoved((id) => applyRemote(() => dropGoneHostPick([id])));
@@ -374,7 +363,6 @@ export async function boot(options: { quickChat?: boolean } = {}) {
     .catch(ignoring("read the chats' migration status"));
   // the window keeps the system theme until the next change sets it
   native.app.setTheme(get().prefs.theme).catch(ignoring('apply the theme at startup'));
-  native.app.onThemeChanged((dark) => set({ dark }));
   native.win.onFocus((focused) => set({ focused }));
   native.win.onFullscreen((fullscreen) => set({ fullscreen }));
   native.win
@@ -386,7 +374,6 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   startClaudeSignIn();
   // main's window tools (open_session_in, close_split) arrange this window's split view
   startWindowLayout();
-
   // Projects come from projects.json, with or without Codex.
   loadProjects().catch(ignoring('list the projects at startup'));
   native.projects.onChanged((snap) => set({ savedProjects: snap.projects.map(fromLocal) }));
@@ -445,10 +432,11 @@ export async function boot(options: { quickChat?: boolean } = {}) {
   const hashThread = quickChatSurface ? null : threadFromHash(location.hash);
   const needsCodex = hashThread && codexThreadOf(get().segments[hashThread], hashThread);
   if (hashThread) {
-    set({ route: { name: 'thread', id: hashThread } });
+    set({ route: chatRoute(hashThread) });
     if (!needsCodex) showThread(hashThread);
   }
   if (!quickChatSurface) await restoreRemoteSidePanes();
+  if (!quickChatSurface) keepPaneTabs();
   // ...and one opened on a sub-agent shows its page at full width
   const hashAgent = hashThread ? agentFromHash(location.hash) : null;
   if (hashThread && hashAgent) {

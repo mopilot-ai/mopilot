@@ -33,11 +33,25 @@ function identityOf(cfg) {
   };
 }
 
-/** A .claude.json, or null when it is missing or unreadable (then it names no account). */
+/** Each config as it was last parsed, with what its file was then: reading it again costs a stat, not a parse (#6575). */
+const parsed = new Map();
+
+/**
+ * A .claude.json, or null when it is missing or unreadable (then it names no account). The same object until the file
+ * changes, so it is frozen.
+ */
 function readConfigFile(f) {
   try {
-    return JSON.parse(fs.readFileSync(f, 'utf8'));
+    // before the content: a write in between leaves a mark that no longer fits, and the next call reads again
+    const { ino, size, mtimeMs, ctimeMs } = fs.statSync(f);
+    const mark = [ino, size, mtimeMs, ctimeMs].join();
+    const held = parsed.get(f);
+    if (held?.mark === mark) return held.config;
+    const config = Object.freeze(JSON.parse(fs.readFileSync(f, 'utf8')));
+    parsed.set(f, { mark, config });
+    return config;
   } catch (error) {
+    parsed.delete(f);
     // a login not signed in yet has none; one being written reads again at the next view
     if (/** @type {any} */ (error)?.code !== 'ENOENT') noteIgnored("read a Claude Code login's account", error);
     return null;

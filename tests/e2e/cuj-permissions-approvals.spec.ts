@@ -4,6 +4,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, type Harness } from './fixtures/app';
 import { openHarnessList } from './fixtures/harnessPicker';
+import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 
 const home = (page: Page) => page.getByRole('heading', { name: 'What should we build?' });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
@@ -33,7 +34,7 @@ const codexDecisions = (h: Harness) =>
     .filter((e) => e.method === null && e.response?.result?.decision !== undefined)
     .map((e) => e.response!.result.decision);
 
-test.use({ harnesses: 'both' });
+test.use({ harnesses: 'both', seed: { uiState: SYSTEM_THEME } });
 
 test('Codex saves Full access during a turn without changing that turn or requiring another send', async ({ page, harness }) => {
   await expect(home(page)).toBeVisible();
@@ -83,8 +84,9 @@ test('permissions-approvals on Codex: Full access banner, approve and deny a com
   await send(page, 'APPROVECMD first');
   await expect(card(page)).toContainText('Allow Codex to run this command?');
   await expect(card(page).locator('.approval-cmd')).toHaveText('npm test');
-  // the card names the computer and the folder under the command (flag chat.approvalTarget, on here with every flag in development)
+  // the card names the computer and the folder under the command (flag chat.approvalTarget)
   await expect(card(page).locator('.approval-runs-on')).toHaveText(/^This (Mac|computer) · .+/);
+  await shootBoth(page, harness.app, 'approval-target');
   await card(page)
     .getByRole('button', { name: /Allow once/ })
     .click();

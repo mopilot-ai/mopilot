@@ -33,7 +33,8 @@ export async function waitForRecordedProcess({
       const birth = watch.births.get(pid);
       if (birth) return { pid, birth };
     }
-    assert.ok(now() < deadline, 'the controlled writer publishes its recorded identity');
+    const missing = pid === undefined ? 'no PID was published' : `no birth of ${pid} was recorded`;
+    assert.ok(now() < deadline, `the controlled writer publishes its recorded identity (${missing})`);
     await wait();
   }
 }

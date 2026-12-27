@@ -6,9 +6,6 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { completePanelFirstRun } from './fixtures/nativePanelWelcome';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 // an upload form as X's composer has it: a visible "Add media" button that clicks the file input for the person
 const PAGE = `<!doctype html><title>Compose a post</title>
 <button id="add" style="position:absolute;left:40px;top:40px;width:160px;height:48px">Add media</button>

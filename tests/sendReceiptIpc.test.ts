@@ -135,7 +135,7 @@ test('unobserved renderer input receives the same actual receipt without peer ta
 test('real session registration keeps every direct fixture consumer in the contract inventory', () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const consumers = [...(reverseGraph(root).get('electron/app/ipc/sessions.cjs') ?? [])].sort();
-  // harnessNamedCopy only reads the source text of electron/app/ipc for its copy scan; it registers nothing. Three name
+  // harnessNamedCopy and signedOutKeepsTheWayIn only read the source text of electron/app/ipc; they register nothing of it. Three name
   // the electron/app folder that holds the IPC handlers (module resolution, boundary fixtures) and load none of them.
   assert.deepEqual(consumers, [
     'tests/acpFormWiring.test.ts',
@@ -147,7 +147,9 @@ test('real session registration keeps every direct fixture consumer in the contr
     'tests/moduleBoundaries.test.ts',
     'tests/opencodeNativeRewind.test.ts',
     'tests/planAcceptanceIpc.test.ts',
+    'tests/planModeAlignment.test.ts',
     'tests/sendReceiptIpc.test.ts',
+    'tests/signedOutKeepsTheWayIn.invariant.test.ts',
   ]);
 });
 

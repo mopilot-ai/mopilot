@@ -5,7 +5,7 @@ const os = require('node:os');
 const { adapterSettings } = require('../session/adapterSettings.cjs');
 const { TranscriptWriter } = require('../platform/transcriptWriter.cjs');
 const { SessionStore } = require('../session/state.cjs');
-const { mainQueueJournal } = require('../session/queueJournal.cjs');
+const { openRestartRecords } = require('../session/restartRecords.cjs');
 const { localHostFor, remoteRoutes, capsFollowHost } = require('../host/wiring.cjs');
 const { createLazyContinueInbox } = require('../host/continueInbox.cjs');
 const { remoteNotice } = require('./computerAccess.cjs');
@@ -44,7 +44,7 @@ const { pathStatus } = require('../platform/userTools.cjs');
 const { openAdmission, NO_SAGE_MCP } = require('./acpAdmission.cjs');
 const { createPeerAvailability } = require('./peerAvailability.cjs');
 const { createTemporarySegment } = require('./temporarySegments.cjs');
-const { terminalCwdReader } = require('../harness/terminal/chats.cjs');
+const { terminalCwdReader } = require('../harness/terminal/view.cjs');
 const { ItemsLog } = require('../platform/chats.cjs');
 const { turnLedger } = require('../capabilities/turnEnd.cjs');
 const { callTurnThread } = require('../capabilities/contract/turnTokens.cjs');
@@ -60,6 +60,7 @@ const { openHarnessTaps, tellSessionPatch } = require('./harnessTaps.cjs');
 const { observeSession } = require('../../shared/observations.cjs');
 const { carryName } = require('./chatTitles.cjs');
 const { acpSteering } = require('./acpSteering.cjs');
+const { handoffSwitchOptions } = require('./handoffSwitchWiring.cjs');
 
 /**
  * @param {import('../main.cjs').ChatSessionsDeps} deps what main.cjs passes in; `live` reads main's late-bound services
@@ -197,8 +198,7 @@ function createChatSessions({
       return null;
     }
   }
-  // what each chat holds, on every surface, whichever harness took it: its turn end sweeps them all (each bounded),
-  // and a switch's handoff record lists them
+  // what each chat holds on every surface and harness: turn end sweeps it all (bounded), a switch's record lists it
   const targetLeases = new TargetLeases({
     surfaces: [
       {
@@ -229,9 +229,9 @@ function createChatSessions({
   const turnEnds = turnLedger({
     steps: [...targetLeases.steps, (chatId) => live.capabilities?.turnEnded(chatId)],
     abortChat: (chatId, why, segmentId) => live.capabilities?.abortChat(chatId, why, segmentId),
-    // the turn's (chat, turn) tokens: the helper, Your Chrome and the in-app browser refuse what it still sends. A
-    // Codex thread's end retires only that thread's; a Codex chat's own end its current thread's; a Claude Code or
-    // ACP chat's the chat's; a crash every thread's (electron/capabilities/contract/turnTokens.cjs)
+    // the turn's (chat, turn) tokens: executors refuse what it still sends. A Codex thread's end retires that thread's, a Codex chat's own end
+    // its current thread's, a Claude Code or ACP chat's the chat's, a crash every thread's; the next turn's calls wait for the let-go (turnTokens.cjs)
+    lettingGo: (chatId, done) => live.capabilities?.turns.lettingGo(chatId, done),
     retire: (chatId, thread) => live.capabilities?.turns.retireTurn(chatId, thread),
     retireAll: (chatId) => live.capabilities?.turns.retire(chatId),
     chatOf: (id) => controller.chatOf(id),
@@ -255,7 +255,7 @@ function createChatSessions({
   function openSessions() {
     // a quit sends what the chats streamed last, and writes the request ledger's last lines and the context snapshots
     app.on('before-quit', () => (streams.flushAll(), taps.flush(), turnChanges.flush()));
-    const queueJournal = mainQueueJournal(app.getPath('userData'), live, () => controller, temporarySegment);
+    const restartRecords = openRestartRecords(app.getPath('userData'), live, () => controller, temporarySegment);
     sessions = new SessionStore({
       ownGoal: (chatId) => codex?.ownGoalStatus(chatId),
       publish: (p) => {
@@ -265,7 +265,7 @@ function createChatSessions({
           () => controller.ref(p.chatId),
         );
         broadcastAll('session:patch', p);
-        queueJournal.sessionPatch(p);
+        restartRecords.sessionPatch(p);
         tellSessionPatch(live, taps, p);
         // ChatController.onFinished is taken over by PeerRuntime, so a turn's end is read from the patches
         turnEnds.sessionPatch(p);
@@ -360,8 +360,7 @@ function createChatSessions({
       // a harness with its own steering extension (opencode's _session/steering) takes a message into its running prompt
       ...acpSteering(acpQuirks, acpHost),
     });
-    // Claude in Chrome's link per chat (electron/harness/claude/chromeLink.cjs), kept to the chat's current segment: the
-    // status strip and the credential route read it; a switch's segment end below hands the chat the new segment's
+    // Claude in Chrome's link per chat (claude/chromeLink.cjs), kept to the current segment; a switch hands over the new one's
     const chromeLinks = chromeLinkScope({ sessions, ref: (chatId) => controller.ref(chatId), linkOf: (key) => claude.chromeLinkOf(key) });
     // Settings counts, reconnects and moves only the sessions a chat's current segment runs (not a switched chat's leftover CLI)
     claude.setChromeScope((chatId, key) => chromeLinkApplies(() => controller.ref(chatId), key));
@@ -380,6 +379,7 @@ function createChatSessions({
     // a Claude CLI's Claude in Chrome is fixed when the process starts
     claude.setProcessListener((chatId, key) => controllerPlans.loaded(key, chatId));
     switchRunner = new SwitchRunner({
+      ...handoffSwitchOptions(live, app),
       flag: isFlagEnabled,
       continues: createLazyContinueInbox(app, 'host-inbox'),
       chats: live.chats,
@@ -449,7 +449,7 @@ function createChatSessions({
         }),
     });
     new TurnSnapshots({ changes: turnChanges, state: sessions, ...appWindows.turnDiffSink }).attach(controller);
-    queueJournal.restoreInto(controller);
+    restartRecords.restoreInto(controller);
     live.host = localHostFor({ live, controller, sessions, claudeTurns });
     capsService = new CapsService({
       ref: (chatId) => controller.ref(chatId),
@@ -505,6 +505,7 @@ function createChatSessions({
         state: (id) => sessions.get(id),
         goalStatus: (id) => sessions.goalStatus(id),
         remote: controller.remote,
+        elsewhere: (id) => runsElsewhere(id),
         ref: (id) => controller.ref(id),
         availability: async (ref, record) => killedReason(ref.kind, isFlagEnabled) || byFamily(PEER_AVAILABILITY, ref.kind)(ref, record),
       }),
@@ -526,14 +527,14 @@ function createChatSessions({
     return isTemporary(ref);
   }
   const PEER_AVAILABILITY = createPeerAvailability({ live, claudeTurns: () => claudeTurns, admission: () => acpAdmission });
-  const { peerProject, chatProject } = createChatProjects({
+  const { peerProject, chatProject } = (live.chatProjects = createChatProjects({
     chats: () => live.chats,
     codexCwd: (id) => codex.folderOf(id),
     claudeCwd: (ref) => claudeTurns.cwdOf(ref),
     acpCwd: (key) => acpTurns.sessions.get(key)?.cwd,
     acpHistory: (key) => acpHost.history(key),
     terminalCwd: terminalCwdReader(live),
-  });
+  }));
   function peerNativeReader() {
     return createPeerNativeReader({
       projectOf: peerProject,
@@ -545,7 +546,7 @@ function createChatSessions({
   async function readPeerTranscript(chatId, options = {}) {
     return readPeerHistory(live.chats.records.get(chatId), options, peerNativeReader());
   }
-  const { watchRollout, unwatchRollout, reconcileClaude, forgetClaude, rolloutWatchers } = createTranscriptWatchers({
+  const { watchRollout, unwatchRollout, reconcileClaude, forgetClaude, runsElsewhere, rolloutWatchers } = createTranscriptWatchers({
     broadcast: broadcastAll,
     claude,
     live: {
@@ -560,6 +561,7 @@ function createChatSessions({
       },
     },
   });
+  live.runsElsewhere = runsElsewhere;
 
   return {
     openAcp,
@@ -621,9 +623,7 @@ function createChatSessions({
     get acpAdmission() {
       return acpAdmission;
     },
-    get rolloutWatchers() {
-      return rolloutWatchers;
-    },
+    rolloutWatchers,
   };
 }
 

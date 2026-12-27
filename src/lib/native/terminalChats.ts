@@ -64,6 +64,10 @@ declare module '../native' {
       resize(key: string, cols: number, rows: number): void;
       stop(key: string): Promise<boolean>;
       rename(key: string, title: string): Promise<boolean>;
+      /** running terminals of `agent` still on an earlier account than the one picked now */
+      oldAccount(agent: string): Promise<{ count: number; working: number; startOver: number }>;
+      /** restart those; `error` says why one could not start */
+      restartOnAccount(agent: string): Promise<{ restarted: number; error: string | null }>;
       onState(cb: (view: TerminalView) => void): () => void;
       /** `end` is the terminal's output length after this chunk */
       onData(cb: (e: { key: string; data: string; end: number }) => void): () => void;

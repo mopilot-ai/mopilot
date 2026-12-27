@@ -55,6 +55,16 @@ test("the window applies main's items and translates nothing itself", () => {
   onEvent({ kind: 'turnFailed', key: chat, error: 'no' });
   onEvent({ kind: 'closed', key: chat });
   assert.equal(called('applyNotification').length, before, 'the window translated nothing itself');
+
+  // a turn main started on its own (an idle chat's compaction) moves the chat nowhere; the person's own turn does
+  fx.state.threads[chat].name = 'named';
+  const want = { model: null, effort: null, permission: 'default', fast: false, account: 'default' };
+  const started = (extra: object, text: string) =>
+    onEvent({ kind: 'turnStarted', key: chat, chatId: chat, clientId: 'c', text, want, elsewhere: [], ...extra });
+  started({ silent: true }, '/compact');
+  assert.deepEqual(called('touchChat'), []);
+  started({}, 'my message');
+  assert.deepEqual(called('touchChat'), [[chat, { text: 'my message' }]]);
 });
 
 test('a chat opened mid-turn keeps the copy streaming here, or adds to the read what streamed meanwhile', async () => {

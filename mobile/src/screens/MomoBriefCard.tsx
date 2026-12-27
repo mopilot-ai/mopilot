@@ -2,12 +2,12 @@
 import { Text, View } from 'react-native';
 import type { BriefCard as Card } from '../../../shared/momoBriefNote.mjs';
 import { Icon } from '../components/Icon';
-import { Spark } from '../components/Spark';
 import { useTheme } from '../theme';
 import { typo } from '../typography';
 import { useTranslation } from '../ui/i18n';
 import type { BriefState } from '../momo/useBriefStates';
 import { Pill } from './MomoPill';
+import { radii } from '../ui/ds/tokens';
 
 export type BriefAction = 'hide' | 'start';
 
@@ -31,7 +31,7 @@ export function BriefCard({
         backgroundColor: theme.surface,
         borderWidth: 1,
         borderColor: theme.line,
-        borderRadius: 20,
+        borderRadius: radii.surface,
         padding: 14,
         marginBottom: 14,
         gap: 8,
@@ -45,7 +45,7 @@ export function BriefCard({
         style={{ gap: 8 }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Spark size={14} />
+          <Icon name="sparkles" glyph="✦" size={14} color={theme.ink2} />
           <Text style={{ ...typo.calloutSemibold, color: theme.ink }}>{card.title}</Text>
         </View>
         {!!card.source && <Text style={{ ...typo.subhead, color: theme.ink2 }}>{card.source}</Text>}

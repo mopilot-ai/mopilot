@@ -85,6 +85,13 @@ test('W3: a failed clone removes the partial folder and reports git’s last lin
     (e: any) => e.code === 'clone_failed' && /not found/.test(e.message),
   );
   assert.ok(!fs.readdirSync(root).some((n) => n.includes('clone') || n === 'c'));
+  // the line that tells why, not git's advice after it
+  const advice =
+    'ssh: Could not resolve hostname x\nfatal: Could not read from remote repository.\n\nPlease make sure\nand the repository exists.\n';
+  const told = createHostGit({ hostFs, run: fakeGit({ cloneFails: advice }).run });
+  await assert.rejects(told.clone({ key: 'key-fail-003', url: URL, dest: path.join(root, 'c') }), {
+    message: 'ssh: Could not resolve hostname x',
+  });
   const silent = createHostGit({ hostFs, run: fakeGit({ cloneFails: '' }).run });
   await refusal(silent.clone({ key: 'key-fail-002', url: URL, dest: path.join(root, 'c') }), 'clone_failed');
 });
@@ -120,6 +127,9 @@ test('E: dest outside the roots, missing parent, or a path trick is refused befo
   await refusal(g.clone({ key: 'key-esc-0004', url: URL, dest: `${root}/..` }), 'invalid_path');
   await refusal(g.clone({ key: 'key-esc-0005', url: URL, dest: 5 as any }), 'invalid_path');
   await refusal(g.clone({ key: 'key-esc-0006', url: URL, dest: '/' }), 'invalid_path');
+  // `.git` would make the folder around it a repository of whoever made the cloned one
+  for (const [n, name] of ['.git', '.GIT', '.git.'].entries())
+    await refusal(g.clone({ key: `key-esc-01${n}0`, url: URL, dest: path.join(root, name) }), 'invalid_path');
   assert.equal(f.calls.length, 0);
 });
 

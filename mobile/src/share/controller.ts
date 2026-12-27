@@ -3,6 +3,7 @@ import { chatPage } from '../chatPages';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { computerAway, connectionLost, upload } from '../remote/upload';
 import { requestForOneJob } from '../remote/client';
+import { onRelinked } from '../remote/relinked';
 import { sendLost } from '../outbox';
 import { createSendIdLearner } from '../remote/sendIdLearner';
 import { MAX_TARGETS, mergeTargets, ownerKey, parseTargets, targetsText, withoutRemoved } from './contract';
@@ -151,6 +152,11 @@ export function createShare(o: {
     },
     start() {
       const offRuntime = o.runtime.subscribe(follow);
+      // the computer may be another version by now, and what the gap interrupted goes on
+      const offRelinked = onRelinked(o.runtime, () => {
+        connection = -1;
+        void queue.drain();
+      });
       const offForeground = o.foreground(() => {
         list(o.runtime.snapshot(), true);
         void queue.drain();
@@ -158,6 +164,7 @@ export function createShare(o: {
       follow();
       return () => {
         offRuntime();
+        offRelinked();
         offForeground();
       };
     },

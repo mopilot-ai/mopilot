@@ -66,14 +66,26 @@ export function openMoPilotPage(pathname: string): void {
   native.mopilot.openWeb(pathname).catch(toastFailure("Couldn't open the MoPilot page"));
 }
 
-/** Open web links in the app unless the click explicitly requests the system browser (a failure is a toast). */
-export function openUrl(url: string, external = false): void {
-  if (!external && /^https?:\/\//i.test(url)) openPaneTab('browser', { url, title: url });
-  else openLink(url);
+/** A site served by this Mac: "Open local sites in" decides for it, "Open web links in" for the rest. */
+function isLocalSite(url: string): boolean {
+  const host = URL.canParse(url) ? new URL(url).hostname : '';
+  return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
+}
+
+/**
+ * Open a web link where Settings → Browser says, a modified click in the other one. Any other link goes to the system (a
+ * failure is a toast).
+ */
+export function openUrl(url: string, modified = false): void {
+  if (!/^https?:\/\//i.test(url)) return openLink(url);
+  const { prefs } = useStore.getState();
+  const destination = isLocalSite(url) ? prefs.localUrlDestination : prefs.webLinkDestination;
+  if ((destination === 'default') !== modified) openLink(url);
+  else openPaneTab('browser', { url, title: url });
 }
 
 /** Files with no preview in the file pane: archives, installers, binaries and the office formats it cannot render. */
-const NO_PREVIEW = /\.(zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|pkg|iso|key|numbers|pages|rtf|odt|ods|odp|exe|dll|so|dylib|bin)$/i;
+const NO_PREVIEW = /\.(zip|tar|gz|tgz|bz2|xz|7z|rar|dmg|pkg|iso|key|numbers|pages|odp|exe|dll|so|dylib|bin)$/i;
 
 /** Where a plain click on a local file goes (ChatGPT's routing): a page in the browser, no preview in Finder, the rest in the file pane. */
 export function fileOpenRoute(path: string, span: LineSpan = {}): 'browser' | 'finder' | 'pane' {
@@ -137,7 +149,7 @@ export async function openMessagePath(path: string, cwd?: string | null, span: L
   openPaneTab('file', { path: found.path, line: span.line, endLine: span.endLine, cwd: cwd ?? undefined, title: basename(found.path) });
 }
 
-/** Message links open beside the conversation; Cmd-click (Ctrl elsewhere) opens externally. */
+/** A message's link opens where Settings says (a file beside the conversation); Cmd-click (Ctrl elsewhere) in the other place. */
 export function openMessageLink(href: string, cwd?: string | null, event?: { metaKey: boolean; ctrlKey: boolean }, asUrl = false) {
   const external = event ? modKey(event) : false;
   const target = linkTarget(href, cwd, asUrl);

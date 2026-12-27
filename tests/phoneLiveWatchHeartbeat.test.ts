@@ -268,3 +268,61 @@ test('coming to the front before the first rows are shown asks for nothing, and 
   assert.equal(r.shown.length, 1);
   r.feed.stop();
 });
+
+test('a chat nothing happens in is not sent again: the re-read names what is shown and the rows stay', async () => {
+  const idle = (over: object = {}) => snap({ session: { turn: 'idle' }, mark: 'm1', ...over });
+  const same = { chatId: 'c', unchanged: true };
+  const before = counts();
+  const r = rig([idle(), same, same, idle({ mark: 'm2' }), same]);
+  r.feed.start();
+  await r.settle();
+  await r.tick(8000);
+  await r.tick(12_000);
+  assert.deepEqual(r.have, [undefined, 'm1', 'm1']);
+  assert.deepEqual(r.shown.at(-1).thread.items, r.shown[0].thread.items);
+  assert.deepEqual(since(before), { missed: 0, quiet: 2 }, 'a net read like any other');
+  // a live event changed what is shown, so the next read wants every row
+  r.event(live(1));
+  await r.tick(8000);
+  assert.deepEqual(r.have.slice(3), [undefined]);
+  await r.tick(12_000);
+  assert.deepEqual(r.have.slice(4), ['m2']);
+  // Refresh is the person's: every row, whatever is shown
+  r.feed.refresh();
+  await r.settle();
+  assert.deepEqual(r.have.slice(5), [undefined]);
+  r.feed.stop();
+});
+
+test('events that come while the short answer is on its way are shown, and the next read wants every row', async () => {
+  let answer!: (value: unknown) => void;
+  const r = rig([
+    snap({ session: { turn: 'idle' }, mark: 'm1' }),
+    new Promise((done) => (answer = done)),
+    snap({ session: { turn: 'idle' } }),
+  ]);
+  r.feed.start();
+  await r.settle();
+  await r.tick(8000);
+  r.event(live(1));
+  answer({ chatId: 'c', unchanged: true });
+  await r.settle();
+  const { history, items } = r.shown.at(-1).thread;
+  assert.deepEqual(
+    [...history, ...items].map((item: any) => item.id),
+    ['a', 'i1'],
+  );
+  await r.tick(20_000);
+  assert.deepEqual(r.have, [undefined, 'm1', undefined]);
+  r.feed.stop();
+});
+
+test('a computer that puts no mark on its answer is asked for the rows each time', async () => {
+  const r = rig([snap({ session: { turn: 'idle' } })]);
+  r.feed.start();
+  await r.settle();
+  await r.tick(8000);
+  await r.tick(12_000);
+  assert.deepEqual(r.have, [undefined, undefined, undefined]);
+  r.feed.stop();
+});

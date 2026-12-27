@@ -52,20 +52,7 @@ test('a tab token round-trips its title, address, tab and browser, and survives 
     '[Docs \\[beta\\] (v2)](mopilot-tab://chrome?tabId=42&url=https%3A%2F%2Fdocs.test%2Fa%3Fb%3D1%26c%3D%28x%29&browserId=ext-1)',
   );
   const [m] = tabMentions(`see ${token} now`);
-  assert.deepEqual(
-    { ...m, token: undefined },
-    {
-      token: undefined,
-      title: 'Docs [beta] (v2)',
-      where: 'chrome',
-      url: chromeTab.url,
-      tabId: '42',
-      browserId: 'ext-1',
-      native: false,
-      start: 4,
-      end: 4 + token.length,
-    },
-  );
+  assert.deepEqual(m, { token, ...chromeTab, held: null, later: false, native: false, start: 4, end: 4 + token.length });
   // a title-less tab is named by its address; absent ids are left out
   assert.equal(
     tabToken({ where: 'app', title: '', url: 'https://x.test/' }),

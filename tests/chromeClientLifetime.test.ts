@@ -5,9 +5,11 @@ import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { test } from 'node:test';
 import { deferred, controlledReads } from './support/async-scenarios.ts';
-import { client, FakeWs, handshake, tick, webcrypto, SECRET } from './support/extension-background/fixture.ts';
+import { client, FakeWs, handshake, tick, webcrypto, SECRET, RETRY_MS } from './support/extension-background/fixture.ts';
 import { extensionWorld, loopbackWebSocket } from './support/chrome-extension-kit.ts';
 import { rawConnect, until } from './support/chrome-relay-kit.ts';
+
+const { HANDSHAKE_MS }: any = await import('../electron/chrome-extension/src/client.mjs');
 
 for (const replacementFirst of [false, true]) {
   test(`reset retires delayed pairing with replacement first=${replacementFirst}`, async () => {
@@ -244,6 +246,25 @@ test('synchronous disposal on connected status leaves no keepalive behind', asyn
   assert.equal(w.sess.peerGone.mock.callCount(), 1);
 });
 
+const waits = (w: ReturnType<typeof client>) => w.timers.timeouts.map((t) => t.ms);
+
+test('a program that takes the connection and never answers is let go when the handshake has had its time, and tried again', async () => {
+  const w = client();
+  await w.c.connect();
+  assert.equal(w.c.status, 'connecting');
+  assert.deepEqual(waits(w), [HANDSHAKE_MS]);
+  w.timers.timeouts[0].f();
+  assert.equal(FakeWs.all[0].closed, 1);
+  FakeWs.all[0].onclose({ code: 1006 });
+  assert.equal(w.c.status, 'offline');
+  assert.deepEqual(waits(w), [RETRY_MS[0]]);
+  // MoPilot answers: the connection may last
+  await w.c.connect();
+  await handshake(FakeWs.all[1]);
+  assert.equal(w.c.status, 'connected');
+  assert.deepEqual(waits(w), []);
+});
+
 for (const source of ['closed', 'constructor failure']) {
   for (const reaction of ['dispose', 'reset']) {
     test(`${source}: synchronous ${reaction} on offline status retires the old retry`, async () => {
@@ -266,8 +287,10 @@ for (const source of ['closed', 'constructor failure']) {
       if (source === 'closed') FakeWs.all[0].onclose();
       else await w.c.connect();
       await tick();
-      assert.equal(w.timers.timeouts.length, 0, 'retired close/failure cannot create a retry');
-      assert.equal(w.c.retryTimer, null);
+      // the new connection has the time of its handshake; a retry of the old one would stand beside it
+      const own = reaction === 'dispose' ? [] : [HANDSHAKE_MS];
+      assert.deepEqual(waits(w), own, 'retired close/failure cannot create a retry');
+      assert.equal(w.c.retryTimer, w.timers.timeouts[0]?.id ?? null);
       assert.equal(w.c.status, reaction === 'dispose' ? 'offline' : 'connecting');
       assert.equal(w.c.ws, reaction === 'dispose' ? null : FakeWs.all.at(-1));
     });

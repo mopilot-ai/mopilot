@@ -21,6 +21,12 @@ test('the new chat is on the same machine, in the chat’s folder, on its agent,
   assert.deepEqual(drafts, [['new-chat', { text: 'carry me', attachments: [{ kind: 'image' }] }]]);
 });
 
+test('a message the command line wrote is drafted without its mark: in the box it is the person’s', async () => {
+  drafts.length = 0;
+  await newChatWithMessage(refusal, { ...message, text: 'carry me\n\n[Sent from the command line]' });
+  assert.deepEqual(drafts, [['new-chat', { text: 'carry me', attachments: [{ kind: 'image' }] }]]);
+});
+
 test('no chat started (it told why): nothing is drafted; a chat with no known folder or agent is asked for them by the creator', async () => {
   started.length = 0;
   drafts.length = 0;

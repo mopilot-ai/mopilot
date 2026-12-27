@@ -96,7 +96,7 @@ class AccountTokens extends AccountLimits {
         if (!onPlan) this.state.active = next.id;
         this.applied = next.id;
         this.changed();
-        if (!onPlan) this.notice({ kind: 'switched', reason: 'expired', from: cur?.email ?? null, to: next.email });
+        if (!onPlan) this.notice({ kind: 'switched', reason: 'expired', from: this.labelOf(cur), to: this.labelOf(next) });
         return respond({ accessToken: tok.accessToken, chatgptAccountId: tok.chatgptAccountId, chatgptPlanType: next.planType ?? null });
       } catch (error) {
         if (!current()) return retired();

@@ -7,6 +7,7 @@ import {
   ok,
   fail,
   git,
+  native,
   h,
   act,
   LangIcon,
@@ -105,7 +106,8 @@ export function registerActions() {
       act(async () => {
         input().dispatchEvent(new (window as any).KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       });
-    assert.equal(button().disabled, true);
+    // an empty message is written for the user, so the button is ready
+    assert.equal(button().disabled, false);
     await act(async () => typeInto(input(), '   '));
     await enter();
     assert.equal(calls.filter((c) => c[0] === 'git').length, 0, 'a blank message commits nothing');
@@ -133,6 +135,33 @@ export function registerActions() {
     ]);
     assert.deepEqual(store.calls.at(-1), ['toast', 'Committed changes', 'success']);
     assert.equal(input().value, '');
+  });
+
+  test('with everything committed the pane says so and its button goes on to the push; a read that failed offers nothing', async () => {
+    const state = native.prMonitor.finishState;
+    native.prMonitor.finishState = async () => ({
+      branch: 'feat',
+      defaultBranch: 'main',
+      upstream: 'origin/feat',
+      ahead: 1,
+      behind: 0,
+      hasRemote: true,
+    });
+    try {
+      git.diff = async () => '';
+      git.run = (args) => (args[0] === 'rev-parse' && args[1] === '--show-toplevel' ? ok('/repo\n') : ok(''));
+      const r = await mount({ scope: 'uncommitted' });
+      assert.match(r.host.textContent!, /No changes/);
+      assert.equal(one(r.host, '.cp-commit button').textContent?.trim(), 'Push');
+      assert.equal(r.host.querySelector('.cp-commit input'), null);
+      git.diff = async () => {
+        throw new Error('git is gone');
+      };
+      const failed = await mount({ scope: 'uncommitted' });
+      assert.equal(failed.host.querySelector('.cp-commit'), null);
+    } finally {
+      native.prMonitor.finishState = state;
+    }
   });
 
   test('unticking files commits only the ticked ones, says how many, and keeps the ticks for the next commit', async () => {

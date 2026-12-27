@@ -166,7 +166,7 @@ test('without MoPilot or system identity the avatar shows N/A without a harness 
 });
 
 test('system identity remains stable across chats and harness switches', async () => {
-  reset({ systemUsername: 'binwang', route: { name: 'thread', id: 'claude:7' }, harness: 'claude' });
+  reset({ systemUsername: 'birdsey', route: { name: 'thread', id: 'claude:7' }, harness: 'claude' });
   ownAccount = { id: 'b' };
   accounts = {
     claude: { accounts: [{ id: 'b', email: 'bob@x.dev' }], active: { id: 'b', email: 'bob@x.dev', plan: 'Max' } },
@@ -174,7 +174,7 @@ test('system identity remains stable across chats and harness switches', async (
   };
   const { host, unmount } = await render(createElement(SidebarFooter));
   assert.equal(avatar(host).firstChild!.textContent, 'BI');
-  assert.equal(name(host), 'binwang');
+  assert.equal(name(host), 'birdsey');
   assert.equal(host.querySelector('.account-btn-meta')!.textContent, 'Max', 'the plans in use under the name');
   assert.ok(host.querySelector('.account-avatar-warn'));
   await act(async () => store.setState({ harness: 'codex', route: { name: 'home' } }));

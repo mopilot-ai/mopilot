@@ -1,4 +1,5 @@
 // Each chat's last settled sidebar PR, kept in local storage so a reloaded or relaunched window shows it while its first read runs.
+import type { Freshness } from './pullRequestRest';
 import { noteIgnored } from './ignored';
 import type { PullRequestDetails } from './pullRequestIndicator';
 import type { createPullRequestReader, PullRequestState, ThreadPullRequest } from './threadPullRequest';
@@ -158,7 +159,7 @@ type Reader = ReturnType<typeof createPullRequestReader>;
  */
 export function rememberedReader(read: Reader, memory: PullRequestMemory, complete: () => boolean = () => true, now = Date.now): Reader {
   const readHere = new Set<string>();
-  const remembered = async (id: string, cwd = '', fresh = false, version?: string) => {
+  const remembered = async (id: string, cwd = '', fresh: Freshness = false, version?: string) => {
     const full = complete();
     const pr = await read(id, cwd, fresh, version);
     readHere.add(id);

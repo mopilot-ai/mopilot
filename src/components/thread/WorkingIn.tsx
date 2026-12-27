@@ -12,8 +12,9 @@ import { refusedApps } from '../../lib/controlRefusal';
 import type { AppControlEntry } from '../../store/session/sessionState';
 import { AppWindow, ArrowUpRight, Ban, CircleAlert, CircleCheck, CircleStop, Spinner } from '../ui/icons';
 
-/** How often a working card asks main for a fresh thumbnail (main also holds it to one a second). */
+/** How often a working card asks main for a fresh thumbnail, and an opened live view for its picture (main holds each to the same pace). */
 export const THUMB_POLL_MS = 1000;
+export const LIVE_POLL_MS = 500;
 
 /** A card's state: the turn's, its latest action failed, or computer use refused the app itself (#1724). */
 type CardStatus = WorkingStatus | 'refused';
@@ -52,9 +53,9 @@ function Badge({ status }: { status: CardStatus }) {
 type ThumbSize = 'card' | 'large';
 
 /**
- * The app's window from main, asked once and then once a second while the turn works (main holds it to one a
- * second per size): the card's thumbnail, or the larger picture of the live view a person opened. A failed or
- * empty read keeps the last picture; an answer that lands after the card closed or went is dropped.
+ * The app's window from main, asked once and then again while the turn works: the card's thumbnail once a second, or the
+ * larger picture of the live view a person opened, twice. A failed or empty read keeps the last picture; an answer that
+ * lands after the card closed or went is dropped.
  */
 function usePolledWindow(threadId: string, app: string, turnId: string, status: WorkingStatus, size: ThumbSize, enabled: boolean) {
   const [thumb, setThumb] = useState<string | null>(null);
@@ -88,8 +89,8 @@ function usePolledWindow(threadId: string, app: string, turnId: string, status: 
     // once more when the turn ends: the card keeps the window as it was left (cannot reject: pull keeps the
     // last picture when a read fails)
     void pull();
-    const stop =
-      status === 'working' ? visiblePoll(`working-in:${threadId}:${app}`, THUMB_POLL_MS, () => void pull(), { wake: false }) : null;
+    const every = size === 'large' ? LIVE_POLL_MS : THUMB_POLL_MS;
+    const stop = status === 'working' ? visiblePoll(`working-in:${threadId}:${app}`, every, () => void pull(), { wake: false }) : null;
     return () => {
       gone = true;
       stop?.();
@@ -123,7 +124,7 @@ function WorkingCard({
   onToggle: () => void;
 }) {
   const { name, icon } = useAppIdentity(a.app);
-  // an open view's larger picture also fills the header: one capture a second, not two
+  // an open view's larger picture also fills the header: one capture at a time, not two
   const small = usePolledWindow(threadId, a.app, turnId, status, 'card', !a.refused && !open);
   const large = usePolledWindow(threadId, a.app, turnId, status, 'large', open && !a.refused);
   const image = a.refused ? null : (live?.thumbnail ?? large.thumb ?? small.thumb ?? a.shot);

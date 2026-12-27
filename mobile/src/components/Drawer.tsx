@@ -1,4 +1,4 @@
-// Claude for iOS's drawer: destinations (Chats, MoMo, Scheduled), then Pinned and Recents, your initials (Settings) and New chat at the bottom; the page slides right with a rounded corner.
+// The drawer behind Chats (design-v2 6.8): MoPilot, Pinned chats, Computers with Add, More (Usage, Scheduled, Bots, MoMo) and your avatar with Settings over a fade; the page slides right with a rounded corner.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { Tap } from '../ui/ds/Tap';
@@ -12,111 +12,167 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { spring } from '../motion';
-import { serifFamily } from '../fonts';
 import { useTheme } from '../theme';
 import { useHardwareBack } from '../useHardwareBack';
-import { Capsule, GlassCircle } from './Glass';
-import { Icon } from './Icon';
+import { useLargeText } from '../useLargeText';
+import { fadeGradient } from '../ui/ds/Fade';
+import { size } from '../ui/ds/tokens';
 import { useScreenInsets } from './ui';
-import { StatusGlyph, type SessionState } from './SessionRow';
-import { typo, typoWeight } from '../typography';
+import { typo } from '../typography';
 
-/** How much of the screen the drawer takes, and the corner the page gets while it is pushed aside (measured on Claude for iOS: 75.4 %; the baseline's 44 pt corner). */
+/** How much of the screen the drawer takes (measured on Claude for iOS: 75.4 %), and the corner the page gets while it is pushed aside (the sheet radius, design-v2 section 4). */
 export const DRAWER_WIDTH = 0.754;
-export const PAGE_CORNER = 44;
-export type DrawerDestination = { key: string; title: string; icon: ReactNode; onPress: () => void };
-export type DrawerChat = { id: string; title: string; state: SessionState };
+export const PAGE_CORNER = 36;
+/** A row of the drawer, its side edge and the height of the fade over the bottom. */
+const ROW = 44;
+const EDGE = 24;
+const BOTTOM_FADE = 24;
+/** The fade from the drawer's end up: full where Settings stands, gone above it. */
+const FOOT_FADE = 136;
+/** How much the page beside the open drawer is dimmed (design-v2 6.8: 12 %): the scrim token is 40 % black, so it is drawn at this share of itself. */
+export const PAGE_DIM = 0.12 / 0.4;
+/** The accent dot of a chat that needs you. */
+const DOT = 8;
+export type DrawerChat = { id: string; title: string; waiting?: boolean };
+/** A computer: its name and its state in one word ("Online", "Asleep"). */
+export type DrawerComputer = { id: string; name: string; word: string; open: () => void };
+/** A destination under More; `value` is its grey figure ("42%"). */
+export type DrawerMore = { key: string; title: string; value?: string; onPress: () => void };
+
+/** One row: the name (one line, cut with an ellipsis, never a letter a line) and, at the right, a grey word that is cut first; at large text the word goes under. */
+function Row({
+  title,
+  value,
+  onPress,
+  dot = false,
+  label,
+}: {
+  title: string;
+  value?: string;
+  onPress: () => void;
+  dot?: boolean;
+  label?: string;
+}) {
+  const theme = useTheme();
+  const large = useLargeText();
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={label ?? [title, value].filter(Boolean).join(', ')}
+      onPress={onPress}
+      feel="row"
+      rowColor={theme.fill}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: ROW }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={large ? 3 : 1} style={{ ...typo.body, color: theme.ink }}>
+          {title}
+        </Text>
+        {large && !!value && <Text style={{ ...typo.footnote, color: theme.ink2 }}>{value}</Text>}
+      </View>
+      {dot && (
+        <View accessibilityElementsHidden style={{ width: DOT, aspectRatio: 1, borderRadius: DOT / 2, backgroundColor: theme.accent }} />
+      )}
+      {!large && !!value && (
+        <Text numberOfLines={1} style={{ ...typo.footnote, color: theme.ink2, flexShrink: 1, maxWidth: '45%' }}>
+          {value}
+        </Text>
+      )}
+    </Tap>
+  );
+}
 
 /** The drawer's own column, without the page. */
 export function DrawerPanel({
-  destinations,
-  current,
   pinned,
-  recents,
+  computers,
+  more,
   openChat,
+  addComputer,
   initials,
   settings,
-  newChat,
-  search,
 }: {
-  destinations: DrawerDestination[];
-  current: string;
   pinned: DrawerChat[];
-  recents: DrawerChat[];
+  computers: DrawerComputer[];
+  more: DrawerMore[];
   openChat: (id: string) => void;
+  /** Absent while there is no way to pair. */
+  addComputer?: () => void;
   initials: string;
   settings: () => void;
-  newChat?: () => void;
-  search?: () => void;
 }) {
   const theme = useTheme();
-  const row = (chat: DrawerChat) => (
-    <Tap
-      key={chat.id}
-      accessibilityRole="button"
-      accessibilityLabel={chat.title}
-      onPress={() => openChat(chat.id)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 46 }}
-    >
-      <View style={{ width: 22, alignItems: 'center' }}>
-        <StatusGlyph state={chat.state} small />
-      </View>
-      <Text numberOfLines={1} style={{ flex: 1, ...typo.body, color: theme.ink }}>
-        {chat.title}
-      </Text>
-    </Tap>
-  );
   const label = (text: string) => (
-    <Text accessibilityRole="header" style={{ ...typo.subhead, color: theme.ink2, paddingTop: 16, paddingBottom: 6 }}>
+    <Text accessibilityRole="header" style={{ ...typo.footnoteSemibold, color: theme.ink2, paddingTop: 20, paddingBottom: 6 }}>
       {text}
     </Text>
   );
+  const bottom = size.disc + BOTTOM_FADE + 16;
   return (
-    <View style={{ flex: 1, backgroundColor: theme.drawer }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 56, paddingLeft: 24, paddingRight: 16 }}>
-        <Text style={{ flex: 1, ...typo.title1, fontFamily: serifFamily(), color: theme.ink }}>MoPilot</Text>
-        {search && (
-          <GlassCircle label="Search chats" onPress={search}>
-            <Icon name="magnifyingglass" glyph="⌕" size={20} color={theme.ink} />
-          </GlassCircle>
-        )}
-      </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 24 }}>
-        {destinations.map((d) => (
-          <Tap
-            key={d.key}
-            accessibilityRole="button"
-            accessibilityLabel={d.title}
-            accessibilityState={{ selected: d.key === current }}
-            onPress={d.onPress}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 50 }}
-          >
-            <View style={{ width: 22, alignItems: 'center' }}>{d.icon}</View>
-            <Text style={{ ...typo.body, color: theme.ink, fontWeight: d.key === current ? typoWeight.semibold : typoWeight.regular }}>
-              {d.title}
-            </Text>
-          </Tap>
-        ))}
+    <View style={{ flex: 1, backgroundColor: theme.sheet }}>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: EDGE, paddingBottom: bottom }}>
+        <Text accessibilityRole="header" style={{ ...typo.calloutSemibold, color: theme.ink, paddingTop: 12, paddingBottom: 4 }}>
+          MoPilot
+        </Text>
         {pinned.length > 0 && label('Pinned')}
-        {pinned.map(row)}
-        {recents.length > 0 && label('Recents')}
-        {recents.map(row)}
+        {pinned.map((chat) => (
+          <Row
+            key={chat.id}
+            title={chat.title}
+            dot={chat.waiting}
+            label={chat.waiting ? `${chat.title}, needs you` : chat.title}
+            onPress={() => openChat(chat.id)}
+          />
+        ))}
+        {(computers.length > 0 || addComputer) && label('Computers')}
+        {computers.map((item) => (
+          <Row key={item.id} title={item.name} value={item.word} onPress={item.open} />
+        ))}
+        {addComputer && <Row title="Add a computer" onPress={addComputer} />}
+        {more.length > 0 && label('More')}
+        {more.map((item) => (
+          <Row key={item.key} title={item.title} value={item.value} onPress={item.onPress} />
+        ))}
       </ScrollView>
+      {/* no opaque patch: the list fades out under the avatar */}
       <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: 24,
-          paddingTop: 12,
-          paddingBottom: 36,
-        }}
+        pointerEvents="none"
+        style={
+          {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            // nothing is left of the list where Settings stands
+            height: FOOT_FADE,
+            backgroundImage: fadeGradient(theme.sheet, 'bottom', 1),
+          } as object
+        }
+      />
+      <Tap
+        accessibilityRole="button"
+        accessibilityLabel="Settings"
+        onPress={settings}
+        feel="none"
+        style={{ position: 'absolute', left: 16, bottom: 16, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: size.disc }}
       >
-        <GlassCircle label="Settings" onPress={settings}>
-          <Text style={{ ...typo.calloutSemibold, color: theme.ink }}>{initials}</Text>
-        </GlassCircle>
-        {newChat && <Capsule title="New chat" icon={<Icon name="plus" glyph="+" size={16} color={theme.ink} />} onPress={newChat} />}
-      </View>
+        <View
+          accessibilityElementsHidden
+          style={{
+            width: size.disc,
+            height: size.disc,
+            borderRadius: size.disc / 2,
+            backgroundColor: theme.fill,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text allowFontScaling={false} style={{ ...typo.calloutSemibold, color: theme.ink }}>
+            {initials}
+          </Text>
+        </View>
+        <Text style={{ ...typo.body, color: theme.ink }}>Settings</Text>
+      </Tap>
     </View>
   );
 }
@@ -142,8 +198,7 @@ export const settlesOpen = (progress: number, vx: number) => {
 /** A drag of the page runs on the UI thread; these keep it from starting a drag it should not (a vertical scroll, a drag in the middle of a closed page). */
 export const OFFSET = 10;
 const FAR = 1e6;
-/** How dark the drawer's own layer is when the page covers it: Claude's is 0.38 × (1 − how far the page has moved), measured on two takes (0.66 of its final brightness at a tenth of the way, 0.89 at three quarters). */
-export const DIM = 0.38;
+/** The drawer's own layer starts under the scrim and clears as the page moves away. */
 
 /** Sends the shared value to an end on the drawer's spring, with the finger's velocity (fractions of the drawer per second); closed ends tell the owner the drawer's content can go. Runs on either thread. */
 const settleTo = (progress: SharedValue<number>, to: 0 | 1, velocity: number, reduce: boolean, hide: () => void) => {
@@ -251,7 +306,8 @@ export function DrawerFrame({
       runOnJS(land)(to);
     },
   });
-  const dim = useAnimatedStyle(() => ({ opacity: DIM * (1 - progress.value) }));
+  const dim = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
+  const pageDim = useAnimatedStyle(() => ({ opacity: progress.value * PAGE_DIM }));
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: progress.value * span }],
     borderRadius: progress.value * PAGE_CORNER,
@@ -269,7 +325,7 @@ export function DrawerFrame({
           {/* the drawer's own layer starts dim and clears as the page moves away */}
           <Animated.View
             pointerEvents="none"
-            style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#000000' }, dim]}
+            style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: theme.scrim }, dim]}
           />
         </View>
         <Animated.View
@@ -278,8 +334,6 @@ export function DrawerFrame({
               flex: 1,
               backgroundColor: theme.bg,
               overflow: 'hidden',
-              // the baseline's lift on the pushed page's edge, so its corner reads against the drawer (off screen while closed)
-              boxShadow: '-8px 0px 24px rgba(0, 0, 0, 0.18)',
             },
             slide,
           ]}
@@ -288,6 +342,11 @@ export function DrawerFrame({
         >
           {/* set back in on a view of its own: the page's floating footer is placed from this view's edges, not the slide's */}
           <View style={{ flex: 1, ...inset }}>{children}</View>
+          {/* the dim sits over the page itself, inside its rounded corner */}
+          <Animated.View
+            pointerEvents="none"
+            style={[{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: theme.scrim }, pageDim]}
+          />
         </Animated.View>
         {open && (
           // the visible strip of the page closes the drawer, as a tap on Claude's does

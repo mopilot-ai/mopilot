@@ -5,6 +5,7 @@ import { window } from './support/dom.ts';
 import { controlledReads } from './support/async-scenarios.ts';
 import { installNativeStub } from './support/ports/native.ts';
 
+await import('../src/lib/native/availability.ts');
 const { act, createElement, StrictMode } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const f = {
@@ -203,6 +204,48 @@ test('availability: refresh-mode replacement retires old reads and focus/channel
   } finally {
     await m.close();
   }
+});
+
+test('availability: an extension said to be missing or off is looked for again, five times after each return (#6654)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  reset();
+  const m = await mount('status', false);
+  const answer = (reasonCode?: string) => flush(() => f.status.requests.at(-1)!.resolve({ extension: { reasonCode } }));
+  const wait = (ms: number) => flush(() => t.mock.timers.tick(ms));
+  const reads = () => f.status.requests.length;
+  try {
+    for (let i = 1; i <= 5; i++) {
+      await answer(i % 2 ? 'chrome.install' : 'chrome.extensionOff');
+      await wait(2_999);
+      assert.equal(reads(), i);
+      await wait(1);
+      assert.equal(reads(), i + 1);
+    }
+    // nobody added it: the page doesn't ask for ever
+    await answer('chrome.installEnhanced');
+    await wait(60_000);
+    assert.equal(reads(), 6);
+    // back from the store: Chrome writes the new extension down a little later, and the row follows it by itself
+    await flush(() => window.dispatchEvent(new window.Event('focus')));
+    await answer('chrome.install');
+    await wait(3_000);
+    await answer('chrome.connect');
+    assert.equal(m.value().extension.reasonCode, 'chrome.connect');
+    await wait(60_000);
+    assert.equal(reads(), 8, 'found: nothing more to look for');
+    // a change main reports in between takes the place of the next look, not beside it
+    await flush(() => f.listeners.status[0]());
+    await answer('chrome.install');
+    await flush(() => f.listeners.status[0]());
+    await answer('chrome.install');
+    await wait(3_000);
+    assert.equal(reads(), 11);
+    await answer('chrome.install');
+  } finally {
+    await m.close();
+  }
+  await wait(60_000);
+  assert.equal(reads(), 11, 'the page closed: its last look goes with it');
 });
 
 test('Chrome links: disabling hides stored links, retires reads and reopening can retry', async () => {

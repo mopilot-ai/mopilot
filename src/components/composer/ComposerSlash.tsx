@@ -1,6 +1,6 @@
 // Reactive composer slash-menu entries and compatibility exports for command execution.
 
-import { selectLocalProject } from '../../store/localProjectDraft';
+import { startWithoutProject } from '../../store/newChatDraft';
 import { useFolderHere } from '../../lib/chatMachine';
 import { useEffect, useState } from 'react';
 import { ownGet, ownTable } from '../../../shared/ownTable.mjs';
@@ -182,7 +182,7 @@ export function useSlashItems(
       desc: "Don't work in a project",
       icon: <MessageCircle {...I} />,
       run: () => {
-        selectLocalProject('none');
+        startWithoutProject(true);
         navigate({ name: 'home' });
       },
     },

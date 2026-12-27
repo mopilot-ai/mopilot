@@ -94,6 +94,7 @@ export function enroll({
   const relay = new RelayClient({
     url: () => input.relayUrl,
     getToken: async () => `mh1.${input.hostId}.${input.secret}`,
+    fixedCredential: true,
     createSocket,
   });
   return new Promise((resolve, reject) => {

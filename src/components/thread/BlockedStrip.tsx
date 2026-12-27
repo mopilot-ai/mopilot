@@ -18,9 +18,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore, toast, toastFailure } from '../../store/core';
 import { sendMessage } from '../../store/send';
 import { chatOf, chatBasicHarness } from '../../store/chats';
-import { navigate } from '../../store/panes';
+import { navigate, openPaneTab } from '../../store/panes';
 import { askAgainMessage, choiceLabel, followUpFor, latestBlocked, type Blocked, type BlockedChoice } from '../../lib/blockedChoices';
 import { chatAgentTabs } from '../../lib/agentTabs';
+import { onMachineNow } from '../../lib/hostChats';
 import { native, type ChromeState } from '../../lib/native';
 import { AlertTriangle, X } from '../ui/icons';
 import { errorText } from '../../lib/ignored';
@@ -135,6 +136,12 @@ export function BlockedStrip({ threadId }: { threadId: string }) {
     if (choice === 'siteSettings') return navigate({ name: 'settings', section: 'browser' });
     // the composer's permission menu (either picker listens); the user's next message goes on in the new mode
     if (choice === 'changeMode') return void window.dispatchEvent(new Event('open-permission-picker'));
+    // A refused visit left nothing of the agent's on that site: it opens for the user, with no hold to hand back. A chat
+    // on a machine keeps the take over, as this Mac's pane is not where its browser is
+    if (choice === 'takeOver' && b.reason === 'site_permission_denied' && b.origin && !onMachineNow(chatOf(threadId))) {
+      openPaneTab('browser', { url: b.origin, ownerChat: threadId });
+      return setWaiting({ id: b.id, threadId, blocked: b, choice: 'doItMyself' });
+    }
     // the tab may have closed or its turn ended since the strip showed: nothing was taken over, so it isn't "Your turn"
     if (choice === 'takeOver') {
       if (!(await liveAction(native.browser.takeOver(tabKey(), null, true)))) return;

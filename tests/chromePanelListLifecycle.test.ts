@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { createMemoryLink } from '../shared/remote/transport.mjs';
 import { setup } from './support/controller/fixture.ts';
+import { settle } from './support/remote-kit.ts';
 import { waitFor } from './support/waitFor.ts';
 
 const require = createRequire(import.meta.url);
@@ -11,6 +13,8 @@ const { createChromePanel, projectsFileOf } = require('../electron/app/chromePan
 const { PANEL } = require('../electron/remote/service.cjs');
 const { createPhoneSources } = require('../electron/app/phoneListSources.cjs');
 const { createRecentList } = require('../electron/app/chromePanelRecent.cjs');
+const { chatSources } = require('../electron/app/ipc/chatList.cjs');
+const { CodexApi } = require('../electron/harness/codexApi.cjs');
 
 function fixture(t: any, read: () => Promise<any[]>) {
   const h = setup();
@@ -28,6 +32,68 @@ function fixture(t: any, read: () => Promise<any[]>) {
     open: () => {},
   });
 }
+
+test('a chat only its harness knows opens from the list that shows it, on the panel and a phone, and has its record from then on (#6607)', async (t) => {
+  const h = setup();
+  t.after(() => fs.rmSync(h.chats.dir, { recursive: true, force: true }));
+  const history = async () => ({
+    turns: [{ id: 't1', items: [{ id: 'a1', type: 'agentMessage', text: 'From the terminal' }] }],
+    earlierContentOmitted: false,
+  });
+  const readHistory = Object.assign(history, { recent: history });
+  const sent: any[] = [];
+  const panel = createChromePanel({
+    live: { chats: h.chats, controller: h.c, peerRuntime: { readHistory, readReference: history } },
+    claude: {},
+    sources: {
+      codex: async (archived: boolean) => [
+        { key: 'on-panel', title: 'On the panel', at: 3 },
+        { key: 'on-phone', title: 'On a phone', at: 2 },
+        { key: 'mentioned', title: 'Mentioned', at: 1 },
+        ...(archived ? [{ key: 'put-away', title: 'Put away', at: 4, archived: true }] : []),
+      ],
+    },
+    home: h.chats.dir,
+    projectsFile: projectsFileOf(h.chats.dir),
+    prefs: () => ({}),
+    usable: async () => true,
+    starter: {},
+    send: async (chatId: string, item: any) => (sent.push([chatId, item]), { action: 'started', id: 'x' }),
+    open: () => {},
+  });
+  const ask = (method: string, params: any = {}) => panel.service.call(PANEL, method, params);
+  const saved = () => ['on-panel', 'on-phone', 'mentioned', 'put-away', 'nobody'].filter((id) => h.chats.saved(id));
+  const textsOf = (rows: any[]) => rows.map((r) => r.text);
+  // no list has shown it: an id is not enough
+  await assert.rejects(ask('chat.read', { chatId: 'on-panel' }), /That chat isn't in MoPilot/);
+  assert.deepEqual(
+    (await ask('chats.recent')).chats.map((c: any) => c.id),
+    ['on-panel', 'on-phone', 'mentioned'],
+  );
+  assert.deepEqual(saved(), [], 'a list writes nothing');
+  assert.deepEqual(textsOf((await ask('chat.read', { chatId: 'on-panel' })).rows), ['From the terminal']);
+  assert.deepEqual(saved(), ['on-panel'], 'as the app’s window makes one when it opens the chat');
+  // the archive's own page, and a chat its message @ mentions
+  await ask('chats.recent', { archived: true });
+  assert.deepEqual(textsOf((await ask('chat.read', { chatId: 'put-away' })).rows), ['From the terminal']);
+  await ask('chat.send', { chatId: 'on-panel', text: 'See [Mentioned](session://mentioned)' });
+  assert.match(JSON.stringify(sent), /From the terminal/);
+  // a phone, by the same list
+  const link = createMemoryLink();
+  link.addPair('p1');
+  panel.service.attach(link.mac);
+  t.after(() => panel.service.detach());
+  const phone = link.phone('p1');
+  const answers: any[] = [];
+  phone.onMessage((m: any) => answers.push(m));
+  await phone.send({ id: 'r1', t: 1, kind: 'request', method: 'chat.follow', params: { chatId: 'on-phone' } });
+  await settle();
+  const snapshot = answers.find((m) => m.inReplyTo === 'r1');
+  assert.equal(snapshot.ok, true, JSON.stringify(snapshot.error));
+  assert.deepEqual(textsOf(snapshot.result.items), ['From the terminal']);
+  assert.deepEqual(saved(), ['on-panel', 'on-phone', 'mentioned', 'put-away']);
+  await assert.rejects(ask('chat.read', { chatId: 'nobody' }), /That chat isn't in MoPilot/);
+});
 
 test('constructing panel services never starts a harness or consumes its pagination', async (t) => {
   let reads = 0;
@@ -206,4 +272,66 @@ test('the extracted recent-list entrypoint hides current and previous MoMo chats
     ['visible'],
   );
   assert.deepEqual(await recent.read(200, true), []);
+});
+
+test('a page for a caller told nothing later waits for a slow harness, and names one whose chats it lacks (#6568)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let come: (list: any[]) => void = () => undefined;
+  const slow = new Promise<any[]>((resolve) => (come = resolve));
+  const down = () => Promise.reject(new Error('app server down'));
+  const chat = (kind: string, meta: any = {}) => ({ segments: [{ kind }], meta });
+  const listOf = (codex: () => Promise<any[]>, ...records: any[]) =>
+    createRecentList({
+      sources: { claude: () => slow, codex, acp: async () => [] },
+      live: { chats: { records: new Map(records.map((r, i) => [`chat-${i}`, r])) } },
+      home: '/home/test',
+      projects: () => [],
+      prefs: () => ({}),
+      changed: () => undefined,
+    });
+  const tick = () => new Promise((r) => setImmediate(r));
+  const missing = async (recent: any, archived = false) => {
+    const unavailable: any[] = [];
+    await recent.read(200, archived, 0, '', { waitMs: 60_000, unavailable });
+    return unavailable;
+  };
+  const lost = [{ harness: 'codex', error: 'app server down' }];
+  const unavailable: any[] = [];
+  const page = listOf(down).read(200, false, 0, '', { waitMs: 60_000, unavailable });
+  await tick();
+  // longer than a phone waits for a first list
+  t.mock.timers.tick(5_000);
+  await tick();
+  come([{ key: 'claude:1', title: 'One', at: 1 }]);
+  assert.deepEqual(
+    (await page).map((c: any) => c.id),
+    ['claude:1'],
+  );
+  assert.deepEqual(unavailable, lost, 'also with no chat of it in MoPilot: the user may have some from its own app');
+  // Codex isn't installed: nothing is missing, unless MoPilot has chats on it from before
+  const gone = () => Promise.reject(Object.assign(new Error('app server down'), { notInstalled: true }));
+  assert.deepEqual(await missing(listOf(gone)), []);
+  assert.deepEqual(await missing(listOf(gone, chat('claude'), chat('a kind of a newer build'), { segments: [] })), []);
+  assert.deepEqual(await missing(listOf(gone, chat('codex', { momo: 'main' }))), [], "MoMo's chats are in no list");
+  assert.deepEqual(await missing(listOf(gone, chat('claude'), { segments: [{ kind: 'claude' }, { kind: 'codex' }] })), lost);
+  const archive = listOf(gone, chat('codex', { archived: 5 }));
+  assert.deepEqual([await missing(archive), await missing(archive, true)], [[], lost]);
+});
+
+test('Codex’s failed list says when it isn’t installed, and only then (#6568)', async () => {
+  const failed = (notInstalled?: () => boolean) => {
+    const threadList = async () => {
+      throw new Error('spawn codex ENOENT');
+    };
+    return chatSources({ codex: { notInstalled, threadList } }, {})
+      .codex(false)
+      .catch((e: any) => [e.message, e.notInstalled]);
+  };
+  assert.deepEqual(await failed(() => true), ['spawn codex ENOENT', true]);
+  for (const installed of [() => false, undefined]) assert.deepEqual(await failed(installed), ['spawn codex ENOENT', undefined]);
+  // the adapter's own word: its last start found no binary it could run, as the interface has it
+  const { notInstalled } = CodexApi.prototype;
+  const after = (startError: string | null) => notInstalled.call({ server: { startError } });
+  for (const error of ['spawn codex ENOENT', 'spawn /x/my codex EACCES', 'spawn EFTYPE']) assert.equal(after(error), true, error);
+  for (const error of [null, 'spawn codex EMFILE', 'Codex app-server exited (1).\nENOENT']) assert.equal(after(error), false);
 });

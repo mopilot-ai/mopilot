@@ -123,12 +123,17 @@ test('a folder that is not on the machine is refused with its reason; the form a
   await dialog.getByRole('button', { name: 'Switch host', exact: true }).click();
   // the changes are asked about first; going without them reaches the machine, which refuses the folder
   await expect(dialog.getByText(/uncommitted changes/)).toBeVisible({ timeout: 30_000 });
+  // Back keeps what was typed, and the question is asked again
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(dialog.getByLabel('Folder on the host')).toHaveValue(path.join(ROOT, 'nope'));
+  await dialog.getByRole('button', { name: 'Switch host', exact: true }).click();
+  await expect(dialog.getByText(/uncommitted changes/)).toBeVisible({ timeout: 30_000 });
   await dialog.getByRole('button', { name: 'Continue without changes' }).click();
   await expect(dialog.getByRole('alert')).toHaveText("That folder doesn't exist on box.");
   await expect(dialog.getByLabel('Folder on the host')).toHaveValue(path.join(ROOT, 'nope'));
   await shootBoth(page, harness.app, 'switch-host-refused');
   expect(calls().filter((c) => c.method === 'chat.prepareContinue')).toHaveLength(1);
-  await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Host: This Mac/ })).toBeVisible();
 });

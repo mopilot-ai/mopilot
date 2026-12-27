@@ -3,7 +3,7 @@ const path = require('node:path');
 const { OriginGrants } = require('../capabilities/browser/origins.cjs');
 const { SiteRisk, remoteLookup } = require('../capabilities/browser/siteRisk.cjs');
 const { chatAnchorOf } = require('../capabilities/anchor.cjs');
-const { usesSavedSites } = require('./computerAccess.cjs');
+const { usesSavedSites, harnessOf } = require('./computerAccess.cjs');
 const { thisMacControl } = require('../capabilities/contract/thisMacControl.cjs');
 
 /** The sensitive actions (siteRisk.cjs) a phone never approves: money moving and a password changing are confirmed on the Mac. */
@@ -55,7 +55,7 @@ function siteTables({ live, dir, prefs, isFlagEnabled }) {
       chatId,
       'browserOrigin',
       {
-        harness: live.controller.ref(chatId).kind,
+        harness: harnessOf(live)(chatId),
         browser,
         origin,
         level: need,
@@ -100,7 +100,7 @@ function siteTables({ live, dir, prefs, isFlagEnabled }) {
       chatId,
       'computerConfirm',
       {
-        harness: live.controller.ref(chatId).kind,
+        harness: harnessOf(live)(chatId),
         browser,
         app: { bundleId: origin, name: origin },
         verb: sensitive ? sensitive.verb : 'act on a high-risk site',
@@ -174,7 +174,7 @@ const confirmCall =
       chatId,
       'computerConfirm',
       {
-        harness: live.controller.ref(chatId).kind,
+        harness: harnessOf(live)(chatId),
         browser,
         app: { bundleId: origin, name: origin },
         verb: tool === 'JavaScript' ? 'run JavaScript' : 'upload files',

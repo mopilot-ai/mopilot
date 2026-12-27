@@ -22,19 +22,29 @@ for (const fontSize of [14, 24]) {
       await expect(band.getByRole('heading', { name: 'Molly' })).toBeVisible();
       // the bar is the band's alone: no second one on the page below it
       await expect(page.getByRole('navigation', { name: 'Bot' })).toHaveCount(1);
+      // the chats' own sidebar slides away for a moment: the picture shows the page at rest
+      await expect(page.locator('.sidebar')).toHaveCount(1);
       await page.screenshot({ path: testInfo.outputPath(`molly-title-band-font${fontSize}.png`) });
 
       const titlebar = (await page.locator('.titlebar').boundingBox())!;
       const right = (await page.locator('.titlebar-right').boundingBox())!;
       const pills = (await tabs.boundingBox())!;
       const pen = (await band.getByRole('button', { name: 'New chat' }).boundingBox())!;
-      // the bot's name, its purpose and its tabs all fit the band's height, at the largest font too
-      const name = (await band.getByRole('heading', { name: 'Molly' }).boundingBox())!;
-      const purpose = (await band.getByText('Your coding work, delegated.').boundingBox())!;
-      for (const box of [pills, name, purpose]) {
+      // the bot's name and its tabs fit the band's height, at the largest font too
+      const heading = band.getByRole('heading', { name: 'Molly' });
+      const name = (await heading.boundingBox())!;
+      const line = (await heading.locator('..').boundingBox())!;
+      for (const box of [pills, name, line]) {
         expect(box.y).toBeGreaterThanOrEqual(titlebar.y);
         expect(box.y + box.height).toBeLessThanOrEqual(titlebar.y + titlebar.height);
       }
+      // the purpose follows the name on that one line; left with room for less than a few words it wraps below the line,
+      // which the line clips (bots.module.css): never half a line in the band
+      const purpose = (await band.getByText('Your coding work, delegated.').boundingBox())!;
+      const onTheLine = purpose.y + purpose.height <= titlebar.y + titlebar.height;
+      const clippedAway = purpose.y >= line.y + line.height - 1;
+      expect(onTheLine || clippedAway).toBe(true);
+      if (fontSize === 14) expect(onTheLine).toBe(true);
       // New chat on the same line as the side pane button, and left of it
       expect(Math.abs(pen.y + pen.height / 2 - (right.y + right.height / 2))).toBeLessThanOrEqual(2);
       expect(pen.x + pen.width).toBeLessThanOrEqual(right.x);

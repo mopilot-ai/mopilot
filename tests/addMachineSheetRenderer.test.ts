@@ -23,9 +23,9 @@ const { renderMachines } = await import('./support/addMachineView.ts');
 const FOUND = [
   {
     source: 'network',
-    name: 'Du’s Mac mini',
+    name: 'Jo’s Mac mini',
     destination: 'mac-mini-test',
-    detail: 'Dus-Mac-mini.local · mac-mini-test in SSH config',
+    detail: 'Jos-Mac-mini.local · mac-mini-test in SSH config',
     address: '192.168.86.151',
     alias: 'mac-mini-test',
     added: false,
@@ -126,10 +126,10 @@ test('nothing is looked for until the sheet opens; one field, no tabs, and this 
     [...list.querySelectorAll('.add-machine-picker-title')].map((e) => e.textContent),
     ['On your network', 'Tailscale', 'SSH config'],
   );
-  assert.deepEqual(names(view.host), ['Du’s Mac mini', 'Studio', 'Studio iMac', 'gpu-box', 'oci', 'lab']);
+  assert.deepEqual(names(view.host), ['Jo’s Mac mini', 'Studio', 'Studio iMac', 'gpu-box', 'oci', 'lab']);
   assert.equal(option(view.host, 'Studio').disabled, true);
   assert.match(text(option(view.host, 'Studio')), /Added$/);
-  assert.match(text(option(view.host, 'Du’s Mac mini')), /Dus-Mac-mini\.local · mac-mini-test in SSH configAdd$/);
+  assert.match(text(option(view.host, 'Jo’s Mac mini')), /Jos-Mac-mini\.local · mac-mini-test in SSH configAdd$/);
   assert.ok(option(view.host, 'Studio iMac').querySelector('.machine-dot.warn'));
   assert.match(text(option(view.host, 'Studio iMac')), /Remote Login is off/);
 });
@@ -333,8 +333,9 @@ test('Start a chat on it: from Settings the machine becomes the next chat’s an
   const { AddMachineSheet } = await import('../src/components/pages/settings/AddMachineSheet.tsx');
   const { createElement: h } = await import('react');
   responses['host.add'] = () => Promise.resolve({ ok: true, paired: true, id: 'ssh:me@box', steps: [], error: '' });
+  let closed = 0;
   const added = async (props: object) => {
-    const view = await render(h(AddMachineSheet, { open: true, onOpen: () => undefined, onClose: () => undefined, ...props }));
+    const view = await render(h(AddMachineSheet, { open: true, onOpen: () => undefined, onClose: () => void closed++, ...props }));
     t.after(() => view.unmount());
     await setValue(field(view.host), 'me@box');
     await click(button(view.host, 'Add'));
@@ -348,6 +349,7 @@ test('Start a chat on it: from Settings the machine becomes the next chat’s an
     ['pickNewChatHost', { id: 'ssh:me@box', name: 'me@box' }],
     ['navigate', { name: 'home' }],
   ]);
+  assert.equal(closed, 1, 'the sheet must not stay on top of the new chat');
   calls.length = 0;
   const took: unknown[] = [];
   await added({ onStartChat: (m: unknown) => took.push(m) });

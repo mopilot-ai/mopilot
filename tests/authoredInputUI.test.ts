@@ -185,3 +185,17 @@ test('a message whose record is gone is still never shown as MoMo’s framing fo
   assert.equal(markedInputFor({ type: 'userMessage', content: [{ type: 'text', text: '[x, not from the user] y' }] })?.by, 'mopilot');
   await setup.unmount();
 });
+
+test('a command main sent for the person (the /compact of an idle chat) draws nothing, live and read back, and leaves the other rows', async () => {
+  S.useStore.setState({ authoredInputs: { c: { hid1: { by: 'mopilot', title: 'Compacted while idle', hidden: true, at: 1 } } } } as any);
+  // live: the client id main gave it; read back from the transcript: the same id on the harness's own item
+  for (const item of [{ id: 'live', clientId: 'hid1' }, { id: 'hid1' }]) {
+    const m = await mount(message('c', { ...item, content: [{ type: 'text', text: '/compact' }] }));
+    assert.equal(m.host.innerHTML, '', JSON.stringify(item));
+    await m.unmount();
+  }
+  // the person's own message in the same chat is still theirs
+  const own = await mount(message('c', { id: 'typed', clientId: 'typed-c', content: [{ type: 'text', text: 'hello' }] }));
+  assert.ok(own.host.querySelector('.user-message'));
+  await own.unmount();
+});

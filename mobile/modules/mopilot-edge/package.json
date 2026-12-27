@@ -1,0 +1,8 @@
+{
+  "name": "mopilot-edge",
+  "version": "0.1.0",
+  "description": "The system's scroll edge effect (iOS 26): the soft blur and fade where a list slides under a header or a composer.",
+  "license": "UNLICENSED",
+  "author": "MoPilot",
+  "homepage": "https://mopilot.ai"
+}

@@ -104,3 +104,24 @@ test('stepIndex: menus wrap, filtered lists stop at their ends, and no active ro
   assert.equal(stepIndex('prev', 0, 3, false), 0);
   assert.equal(stepIndex('prev', 2, 3, false), 1);
 });
+
+test('typedText: a bare letter or digit outside a field starts a search; shortcuts, an input method, other keys and fields do not', () => {
+  const { typedText } = focus;
+  const on = (key: string, init: Record<string, unknown> = {}, tag = 'DIV') => typedText({ key, target: { tagName: tag } as any, ...init });
+  assert.equal(on('o'), 'o');
+  assert.equal(on('7'), '7');
+  assert.equal(on('é'), 'é');
+  assert.equal(on('你'), '你');
+  assert.equal(on('o', { ctrlKey: true }), null);
+  assert.equal(on('o', { metaKey: true }), null);
+  assert.equal(on('o', { altKey: true }), null);
+  assert.equal(on('o', { isComposing: true }), null);
+  assert.equal(on('Process', { keyCode: 229 }), null);
+  assert.equal(on('ArrowRight'), null);
+  assert.equal(on(' '), null);
+  assert.equal(on('ab'), null);
+  assert.equal(on('o', {}, 'INPUT'), null);
+  assert.equal(on('o', {}, 'TEXTAREA'), null);
+  assert.equal(typedText({ key: 'o', target: { tagName: 'DIV', isContentEditable: true } as any }), null);
+  assert.equal(typedText({ key: 'o', target: null }), 'o');
+});

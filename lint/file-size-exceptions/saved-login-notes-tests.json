@@ -1,0 +1,12 @@
+{
+  "exceptions": {
+    "tests/accountsLoginCoverage.test.ts": {
+      "maxLines": 559,
+      "reason": "Codex sign-in scenarios share one fake app-server, staging folder and auth fixtures; the case that a sign-in is worded by the login's given name continues the sign-in-again scenario on them (eight lines)."
+    },
+    "tests/claudeHarnessParts.test.ts": {
+      "maxLines": 504,
+      "reason": "Claude Code's page parts share one mounted store and bridge stub; the lapsed-sign-in banner calling logins by their given names reuses that mount, and the notes stub is a few lines."
+    }
+  }
+}

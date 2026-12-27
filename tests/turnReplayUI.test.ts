@@ -1,7 +1,7 @@
 // Replay on a turn (src/lib/turnTrace.ts, TurnReplay.tsx): which trace is a turn's, frames and steps on the scrubber, playing, and the button only with the flag and a trace.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { h, render, settle, native } from './support/thread-view/fixture.ts';
+import { h, render, settle, native, impl, callsTo, moduleCalls } from './support/thread-view/fixture.ts';
 
 const { MessageActions } = await import('../src/components/thread/view/MessageActions.tsx');
 const { ReplayDialog } = await import('../src/components/thread/view/TurnReplay.tsx');
@@ -88,16 +88,22 @@ test('the Replay button shows only with the flag on and a trace for the turn, an
   const flags: Record<string, boolean> = { 'shared.browser.turnTrace': false };
   native.flags.isEnabled = (k: string) => !!flags[k];
   native.flags.onChanged = () => () => undefined;
+  native.browser.watchTrace = async () => undefined;
   let saved: ((s: any) => void) | null = null;
   native.browser.onTraceSaved = (cb: any) => {
     saved = cb;
+    return () => undefined;
+  };
+  let deleted: (() => void) | null = null;
+  native.browser.onTracesDeleted = (cb: any) => {
+    deleted = cb;
     return () => undefined;
   };
   let traces: any[] = [];
   let lists = 0;
   native.browser.turnTraces = async () => (lists++, traces);
   const actions = (threadId = 'c1', startedAt = 100) =>
-    h(MessageActions, { text: 'Done', threadId, turnId: 't', startedAt, completedAt: 104 });
+    h(MessageActions, { text: 'Done', threadId, turnId: 't', itemId: 'item', startedAt, completedAt: 104 });
   let v = await render(actions());
   assert.equal(v.$('[aria-label="Replay"]'), null, 'flag off');
   await v.unmount();
@@ -115,14 +121,22 @@ test('the Replay button shows only with the flag on and a trace for the turn, an
   await settle(() => undefined);
   const button = v.$('[aria-label="Replay"]') as HTMLButtonElement;
   assert.ok(button);
-  await settle(() => button.click());
+  // Delete all replays: the chat's list is read again, and the button goes with its trace
+  traces = [];
+  await settle(() => (deleted as any)());
+  await settle(() => undefined);
+  assert.equal(v.$('[aria-label="Replay"]'), null, 'its trace was deleted');
+  traces = [trace()];
+  await settle(() => (saved as any)({ chatId: 'c1', id: 't1', startedAt: 100_500, endedAt: 104_000 }));
+  await settle(() => undefined);
+  await settle(() => (v.$('[aria-label="Replay"]') as HTMLButtonElement).click());
   assert.ok(v.$('[aria-label="Frame"]'));
   assert.match(String(v.host.textContent), /7 requests · 2 console \(1 errors\)/);
   await settle(() => (v.$('[aria-label="Close"]') as HTMLButtonElement).click());
   assert.equal(v.$('[aria-label="Frame"]'), null);
   await v.unmount();
   // a quick turn whose time overlaps the trace's start but that ended long before it shows none
-  v = await render(h(MessageActions, { text: 'hi', threadId: 'c1', turnId: 'q', startedAt: 99, completedAt: 100 }));
+  v = await render(h(MessageActions, { text: 'hi', threadId: 'c1', turnId: 'q', itemId: 'item', startedAt: 99, completedAt: 100 }));
   await settle(() => undefined);
   assert.equal(v.$('[aria-label="Replay"]'), null);
   await v.unmount();
@@ -138,7 +152,11 @@ test('the Replay button shows only with the flag on and a trace for the turn, an
 
 test('the dialog scrubs, plays to the end and back, jumps to a step, and marks a failed one', async () => {
   const t = trace();
-  const v = await render(h(ReplayDialog, { trace: t, onClose: () => undefined }));
+  // main is told which trace is on screen while the dialog is open, and that none is when it closes
+  const watched: any[] = [];
+  native.browser.watchTrace = async (chatId: string, id: string | null) => void watched.push([chatId, id]);
+  const v = await render(h(ReplayDialog, { trace: t, chatId: 'c1', onClose: () => undefined }));
+  assert.deepEqual(watched, [['c1', 't1']]);
   const range = () => v.$('[aria-label="Frame"]') as HTMLInputElement;
   const img = () => v.$('img') as HTMLImageElement;
   assert.equal(img().getAttribute('src'), frameUrl(t, 0));
@@ -174,10 +192,54 @@ test('the dialog scrubs, plays to the end and back, jumps to a step, and marks a
   assert.equal(steps[0].getAttribute('aria-current'), 'step');
   assert.match(steps[1].className, /failed/);
   await v.unmount();
+  assert.deepEqual(watched.at(-1), ['c1', null]);
+  // a refused tell changes nothing in the dialog
+  native.browser.watchTrace = async () => {
+    throw new Error('ipc');
+  };
   // a trace with no frames
-  const empty = await render(h(ReplayDialog, { trace: trace({ frames: [], console: [], actions: [] }), onClose: () => undefined }));
+  const empty = await render(
+    h(ReplayDialog, { trace: trace({ frames: [], console: [], actions: [] }), chatId: 'c1', onClose: () => undefined }),
+  );
   assert.match(String(empty.host.textContent), /No frames/);
   assert.match(String(empty.host.textContent), /0\/0/);
-  assert.match(String(empty.host.textContent), /7 requests · 0 console$/);
+  assert.match(String(empty.host.textContent), /7 requests · 0 consoleSave as GIF$/);
   await empty.unmount();
+});
+
+test('Save as GIF asks main for the trace’s GIF and says so, says when it failed, says nothing when cancelled, and needs frames', async () => {
+  impl['store:toastFailure'] = (what: string) => (e: Error) => moduleCalls.push(['store:toast', [`${what}: ${e.message}`, 'error']]);
+  const toasts = () => callsTo('store:toast').map((c: any[]) => c[0]);
+  native.browser.watchTrace = async () => undefined;
+  const asked: any[] = [];
+  let result: any = { file: '/x/replay.gif', frames: 3, bytes: 10 };
+  native.browser.saveTraceGif = async (chatId: string, id: string) => {
+    asked.push([chatId, id]);
+    if (result instanceof Error) throw result;
+    return result;
+  };
+  const v = await render(h(ReplayDialog, { trace: trace(), chatId: 'c1', onClose: () => undefined }));
+  const save = () => [...v.host.querySelectorAll('button')].find((b) => b.textContent === 'Save as GIF') as HTMLButtonElement;
+  await settle(() => save().click());
+  await settle(() => undefined);
+  assert.deepEqual(asked, [['c1', 't1']]);
+  assert.ok(toasts().includes('Saved GIF'));
+  // cancelled in the dialog: no notice
+  result = null;
+  const before = toasts().length;
+  await settle(() => save().click());
+  await settle(() => undefined);
+  assert.equal(toasts().length, before);
+  // a failure says what happened
+  result = new Error('disk full');
+  await settle(() => save().click());
+  await settle(() => undefined);
+  assert.ok(toasts().includes("Couldn't save the GIF: disk full"));
+  await v.unmount();
+  const none = await render(h(ReplayDialog, { trace: trace({ frames: [], actions: [] }), chatId: 'c1', onClose: () => undefined }));
+  assert.equal(
+    ([...none.host.querySelectorAll('button')].find((b) => b.textContent === 'Save as GIF') as HTMLButtonElement).disabled,
+    true,
+  );
+  await none.unmount();
 });

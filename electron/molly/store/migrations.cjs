@@ -2,7 +2,7 @@
 
 class StoreNewerError extends Error {
   constructor(found, known) {
-    super(`The Molly database is from a newer app (schema ${found}, this app knows ${known}). It was left untouched.`);
+    super(`The bots database is from a newer app (schema ${found}, this app knows ${known}). It was left untouched.`);
     this.name = 'StoreNewerError';
   }
 }
@@ -223,6 +223,25 @@ const MIGRATIONS = [
         at INTEGER NOT NULL
       );
       CREATE INDEX group_messages_group ON group_messages(group_id, id);
+    `),
+  // 5: a fact the bot remembers with bot_memory_add is recorded in History as 'remember'
+  (db) =>
+    db.exec(`
+      CREATE TABLE memory_history_v3 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        bot_id TEXT NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+        action TEXT NOT NULL CHECK(action IN ('forget','putback','restore','tidy','remember')),
+        fact TEXT NOT NULL,
+        line_index INTEGER NOT NULL DEFAULT -1,
+        data TEXT,
+        at INTEGER NOT NULL,
+        undone_at INTEGER
+      );
+      INSERT INTO memory_history_v3 (id, bot_id, action, fact, line_index, data, at, undone_at)
+        SELECT id, bot_id, action, fact, line_index, data, at, undone_at FROM memory_history;
+      DROP TABLE memory_history;
+      ALTER TABLE memory_history_v3 RENAME TO memory_history;
+      CREATE INDEX memory_history_bot ON memory_history(bot_id, at DESC);
     `),
 ];
 

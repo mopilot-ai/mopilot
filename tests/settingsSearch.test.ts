@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { searchSettings, highlight, KEYWORDS } = await import('../src/lib/settingsSearch.ts');
+const { searchSettings, highlight, KEYWORDS, keywordsOn } = await import('../src/lib/settingsSearch.ts');
 const { NAV } = await import('../src/lib/settingsNav.ts');
 
 const items = [
@@ -53,6 +53,28 @@ test('every sidebar page has words of its own, and the default words are used', 
   assert.deepEqual(
     searchSettings(NAV, 'cloud provider').map((h) => h.item.id),
     ['claude'],
+  );
+});
+
+test('a setting that a system does not draw is not found there, and every other word is found everywhere', () => {
+  const pages = (query: string, platform: string) => searchSettings(NAV, query, keywordsOn(platform)).map((h) => h.item.id);
+  const systems = ['darwin', 'linux', 'win32'];
+  for (const word of ['Quick Actions', 'Services menu'])
+    assert.deepEqual(
+      systems.map((s) => pages(word, s)),
+      [['general'], [], []],
+      word,
+    );
+  for (const word of ['mopilot command', 'Command line tool'])
+    assert.deepEqual(
+      systems.map((s) => pages(word, s)),
+      [['general'], ['general'], []],
+      word,
+    );
+  const count = (words: Readonly<Record<string, readonly string[]>>) => Object.values(words).flat().length;
+  assert.deepEqual(
+    systems.map((s) => count(KEYWORDS) - count(keywordsOn(s))),
+    [0, 2, 4],
   );
 });
 

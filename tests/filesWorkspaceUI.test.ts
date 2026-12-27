@@ -170,6 +170,42 @@ test('Reveal in file tree opens the folders to the file, scrolls to it and clear
   await r.unmount();
 });
 
+test('a right-click on any row of the tree, or of what a search found, offers that file’s or folder’s menu', async () => {
+  const r = await panel();
+  const items = () => [...r.host.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent);
+  const menuOf = async (row: Element) => {
+    await act(async () => row.dispatchEvent(new (window as any).MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    const first = items()[0];
+    await click(one(r.host, '[role="menuitem"]', 'Copy path'));
+    return [
+      first,
+      ...calls
+        .filter((c) => c[0] === 'copyText')
+        .at(-1)!
+        .slice(1),
+    ];
+  };
+  const row = (text: string) => one(r.host, '.files-tree .file-node', text);
+  assert.deepEqual(await menuOf(row('a.ts')), ['Open file', '/repo/a.ts']);
+  assert.deepEqual(await menuOf(row('src')), ['Open folder', '/repo/src']);
+  await click(row('src'));
+  await settle(act);
+  assert.deepEqual(await menuOf(row('deep.ts')), ['Open file', '/repo/src/deep.ts']);
+  // a file found by its name, and one found by what is in it: its heading and each line
+  const filter = one(r.host, '.files-filter input') as HTMLInputElement;
+  fx.nameSearch = ['src/deep.ts'];
+  await act(async () => typeInto(filter, 'deep'));
+  await act(async () => new Promise((done) => setTimeout(done, 200)));
+  fx.nameSearch = [];
+  assert.deepEqual(await menuOf(row('src/deep.ts')), ['Open file', '/repo/src/deep.ts']);
+  fx.textSearch = async () => ({ matches: [{ path: 'src/deep.ts', line: 2, column: 1, text: 'needle' }], truncated: false });
+  await act(async () => typeInto(filter, '?needle'));
+  await act(async () => new Promise((done) => setTimeout(done, 300)));
+  assert.deepEqual(await menuOf(one(r.host, '.files-text-file')), ['Open file', '/repo/src/deep.ts']);
+  assert.deepEqual(await menuOf(one(r.host, '.files-text-line')), ['Open file', '/repo/src/deep.ts']);
+  await r.unmount();
+});
+
 test('? searches the files’ contents and a matching line opens its file there', async () => {
   fx.textSearch = async () => ({
     matches: [
@@ -262,5 +298,20 @@ test('a reveal acts once: folders shown again later stay as the user leaves them
   } finally {
     Date.now = now;
   }
+  await r.unmount();
+});
+
+test('Escape clears a typed search; with nothing typed it is left to the app', async () => {
+  const r = await panel();
+  const box = one(r.host, '.files-filter input') as HTMLInputElement;
+  const escape = async () => {
+    const e = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    await act(async () => void box.dispatchEvent(e));
+    return e.defaultPrevented;
+  };
+  await act(async () => typeInto(box, 'ab'));
+  assert.equal(await escape(), true);
+  assert.equal(box.value, '');
+  assert.equal(await escape(), false);
   await r.unmount();
 });

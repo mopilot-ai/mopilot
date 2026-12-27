@@ -20,6 +20,11 @@ the [harness matrix](harness-matrix.md#terminal-tier).
   chosen login (`CLAUDE_CONFIG_DIR`), or the key or gateway it bills when one is set. Codex gets the chosen login's
   `CODEX_HOME`. Other agents have no MoPilot account and sign in on their own. A failure to read the account starts the
   agent on its own login.
+- **After a switch.** Each start keeps a hash of the account environment it spawned with (memory only). When the person
+  switches the Claude Code or Codex login, a toast counts the running terminals on this Mac whose hash differs and offers
+  Restart (`electron/harness/terminal/accountRestart.cjs`): the click recomputes, restarts each at its size with its
+  scrollback, and resumes the conversation only when the new account has it. A terminal that has named no session yet
+  (Codex names its thread when a turn completes) has nothing to reopen and is counted as starting over.
 - **Ownership.** Main owns the pty (`electron/harness/terminal/chats.cjs`). It outlives any window, and every window
   attaches to the same one through `terminalChats:*` IPC. A view replays the kept output, then takes each later chunk
   exactly once, using the output length every data event carries (`src/session/harness/terminal.ts`

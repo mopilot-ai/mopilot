@@ -47,3 +47,14 @@ export function fakeSession(defaultSession: any) {
   };
   return { session, partitions };
 }
+
+/** The clipboard, recorded: its text, and each item written with the types it carries. */
+export const fakeClipboard = () => ({
+  clipboard: { writeText: mock.fn(), readText: mock.fn(() => ''), write: mock.fn(async () => undefined) },
+  ClipboardItem: class {
+    types: Record<string, string>;
+    constructor(types: Record<string, string>) {
+      this.types = types;
+    }
+  },
+});

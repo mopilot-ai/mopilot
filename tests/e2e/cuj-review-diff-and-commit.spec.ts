@@ -92,7 +92,6 @@ async function reviewAndCommit(page: Page, repo: string, who: string, fake: stri
   await expect(pane.locator('.cp-scope')).toContainText('Uncommitted');
   await expect(pane.locator('.cp-file-head', { hasText: 'hello.txt' })).toBeVisible();
   const commit = pane.getByRole('button', { name: 'Commit', exact: true });
-  await expect(commit).toBeDisabled();
   await pane.getByPlaceholder('Commit message').fill('Add hello file');
   await commit.click();
   await expect(page.getByText('Committed changes')).toBeVisible();
@@ -131,7 +130,7 @@ async function replyLinks(page: Page, h: Harness, repo: string, fake: string) {
   await answer.getByRole('link', { name: 'the file', exact: true }).click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Copy path', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Open with default app', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Reveal in Finder', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^(Reveal in Finder|Show in (Explorer|folder))$/ }).click();
   await expect.poll(() => h.app.evaluate(() => (globalThis as any).__revealed)).toEqual([path.join(repo, 'hello.txt')]);
   // the path opens beside the conversation
   await file.click();

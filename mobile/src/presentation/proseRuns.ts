@@ -1,5 +1,6 @@
 // A reply's prose as the styled runs of one native text view (#4837): which top-level blocks can share one view (paragraphs, headings and lists of paragraphs), and the runs that draw them with the sizes, spacing and indents the React Native renderer uses.
 import { typo, typoHeading } from '../typography';
+import { codeSize, gapAfter, ITEM_GAP, markIndent, markOf, taskOf } from './replyLayout';
 
 type Node = {
   type: string;
@@ -12,17 +13,16 @@ type Node = {
   children?: Node[];
 };
 
-/** One styled stretch: `t` its text, and as strings `fs` size, `lh` line height, `col` and `bg` colours (#rrggbb), `b` `i` `c` `d` flags, `u` a link's URL, `ps` the space after its paragraph, `hi` and `fh` its head and first-line indents. */
+/** One styled stretch: `t` its text, and as strings `fs` size, `lh` line height, `col` colour (#rrggbb), `b` `i` `c` `d` flags, `u` a link's URL, `ps` the space after its paragraph, `hi` and `fh` the indent of its lines and of the first one. */
 export type ProseRun = {
   t: string;
   fs: string;
   lh: string;
   col: string;
-  bg?: string;
   b?: '1';
   i?: '1';
   c?: '1';
-  /** an inline code run's size, as a string: the footnote size at the system text scale, as the React renderer sets it */
+  /** an inline code run's own size, as a string: a little under the text's, at the system text scale, as the React renderer sets it */
   cs?: string;
   d?: '1';
   u?: string;
@@ -34,20 +34,15 @@ export type ProseRun = {
 };
 
 /** `mark` is the colour of a list's bullet or number (the React list draws it softer than the text); it is the ink where it is not given. */
-export type ProseColors = { ink: string; link: string; codeBg: string; mark?: string };
+export type ProseColors = { ink: string; link: string; mark?: string };
 
-/** The space between blocks of a reply, and between the items of a list, as the React Native renderer lays them (Markdown.tsx). */
-export const BLOCK_GAP = 12;
-export const ITEM_GAP = 4;
-/** How far a list's text is indented per level: the bullet or number and its space. */
-export const LIST_INDENT = 20;
 /** A line break inside a paragraph (U+2028): TextKit keeps it in the paragraph, as a "\n" would end it. */
 export const LINE_BREAK = '\u2028';
 
-/** Whether a list can be one run: each item holds paragraphs (and lists of the same kind), nothing else. */
+/** Whether a list can be one run: each item opens with a paragraph (or holds nothing) and goes on with paragraphs and lists of the same kind. */
 const plainList = (node: Node): boolean =>
   node.children!.every((item) =>
-    item.children!.every((child) => child.type === 'paragraph' || (child.type === 'list' && plainList(child))),
+    item.children!.every((child, k) => child.type === 'paragraph' || (k > 0 && child.type === 'list' && plainList(child))),
   );
 
 /** Whether a top-level block is drawn inside a native text run: paragraphs, headings and lists of paragraphs. The rest (code, tables, quotes, rules, raw html) keep their own views. */
@@ -78,10 +73,8 @@ function inline(nodes: Node[], marks: Marks, frame: Frame, colors: ProseColors, 
       return {
         t,
         fs: frame.fs,
-        // a line of inline code only is as tall as the code's own line height, as React Native draws it
-        lh: m.c ? String((typo.footnote.lineHeight! * Number(frame.cs)) / typo.footnote.fontSize!) : frame.lh,
+        lh: frame.lh,
         col: m.u ? colors.link : colors.ink,
-        ...(m.c && { bg: colors.codeBg }),
         ...((m.b || frame.heavy) && { b: '1' as const }),
         ...(m.i && { i: '1' as const }),
         ...(m.c && { c: '1' as const, cs: frame.cs }),
@@ -106,100 +99,70 @@ function inline(nodes: Node[], marks: Marks, frame: Frame, colors: ProseColors, 
   }
 }
 
-/**
- * A line break before a line of another height (a line of inline code after text, a first line that is the code's own) ends its paragraph, as
- * React Native's "\n" does: TextKit takes a paragraph's line height from its first character, so a separator would draw the code's line at the
- * text's height. The paragraph that ends has no space after it (the block's space comes after the last one), and the one that starts is indented
- * where the item's text is, not where its mark is.
- */
-function splitAtHeights(runs: ProseRun[], frame: Frame): ProseRun[] {
-  const out = runs.map((run) => ({ ...run }));
-  let first = 0;
-  out.forEach((run, i) => {
-    const next = out[i + 1];
-    if (!next || !run.t.endsWith(LINE_BREAK) || next.lh === out[first].lh) return;
-    run.t = `${run.t.slice(0, -1)}\n`;
-    for (let k = first; k <= i; k++) out[k].ps = '0';
-    first = i + 1;
-    if (frame.hi) next.fh = frame.hi;
-  });
-  return out;
-}
-
 /** One paragraph's runs, closed by its line break (the last paragraph of a run has none), with `ps` the space after it; `lead` is a list item's mark. */
 function paragraph(children: Node[], frame: Frame, colors: ProseColors, last: boolean, lead: ProseRun[] = []): ProseRun[] {
-  const body: ProseRun[] = [];
-  inline(children, {}, frame, colors, body);
-  const out = splitAtHeights([...lead, ...body], frame);
-  if (!last)
-    out.push({
-      t: '\n',
-      fs: frame.fs,
-      // the break takes the height of the line it ends: a line of inline code only is not made taller by it
-      lh: [{ lh: frame.lh }, ...out].at(-1)!.lh,
-      col: colors.ink,
-      ps: frame.ps,
-      ...(frame.hi && { hi: frame.hi }),
-      ...(frame.fh && { fh: frame.fh }),
-    });
+  const out = [...lead];
+  inline(children, {}, frame, colors, out);
+  if (!last) out.push(plainRun('\n', frame, colors.ink));
   return out;
 }
 
-/** A list's items as paragraphs led by their mark ("•" or "3."), indented one level further for each list inside another. */
+/** A run with no mark of its own: a line break, or a list item's bullet or number. */
+const plainRun = (t: string, frame: Frame, col: string): ProseRun => ({
+  t,
+  fs: frame.fs,
+  lh: frame.lh,
+  col,
+  ps: frame.ps,
+  ...(frame.hi && { hi: frame.hi }),
+  ...(frame.fh && { fh: frame.fh }),
+});
+
+/** A list's items as paragraphs led by their mark ("•" or "3."), from `at` points in; a list inside an item starts where the item's text does. `gap` is the space after the list. */
 function list(
   node: Node,
-  level: number,
-  base: { fs: number; lh: number },
+  at: number,
+  base: { fs: number; lh: number; scale: number },
   colors: ProseColors,
-  gapAfter: number,
+  gap: number,
   last: boolean,
 ): ProseRun[] {
   const out: ProseRun[] = [];
   const items = node.children!;
   items.forEach((item, n) => {
+    const task = taskOf(item);
+    const mark = markOf(node, n, task?.ticked);
+    const inset = at + markIndent(mark) * base.scale;
+    const children = task?.children ?? item.children!;
     const lastItem = n === items.length - 1;
-    const hi = LIST_INDENT * (level + 1);
-    const frame: Frame = {
+    const frame = (after: number, first: boolean): Frame => ({
       fs: String(base.fs),
-      cs: String((typo.footnote.fontSize! * base.fs) / typo.reply.fontSize!),
+      cs: String(codeSize(typo.reply.fontSize!) * base.scale),
       lh: String(base.lh),
       heavy: false,
-      ps: String(ITEM_GAP),
-      hi: String(hi),
-      fh: String(hi - LIST_INDENT),
-    };
-    const mark = node.ordered ? `${node.start! + n}.` : '•';
-    const paragraphs = item.children!.filter((child) => child.type === 'paragraph');
-    const nested = item.children!.filter((child) => child.type === 'list');
+      ps: String(after),
+      hi: String(inset),
+      // the first line holds the mark; a paragraph after it has none, so its first line stands where the item's text does
+      fh: String(first ? at : inset),
+    });
+    const lead = (own: Frame) => plainRun(`${mark}\t`, own, colors.mark ?? colors.ink);
     // an item with nothing in it is its mark alone on a line, as the React renderer draws it (not left out, with the item after it taking its place)
-    if (paragraphs.length === 0 && nested.length === 0) {
-      const ps = String(lastItem ? gapAfter : ITEM_GAP);
-      const bullet: ProseRun = {
-        t: `${mark}\t`,
-        fs: frame.fs,
-        lh: frame.lh,
-        col: colors.mark ?? colors.ink,
-        ps,
-        hi: frame.hi,
-        fh: frame.fh,
-      };
-      out.push(bullet);
-      if (!(lastItem && last)) out.push({ ...bullet, t: '\n' });
+    if (children.length === 0) {
+      const own = frame(lastItem ? gap : ITEM_GAP, true);
+      out.push(lead(own));
+      if (!(lastItem && last)) out.push(plainRun('\n', own, colors.ink));
       return;
     }
-    paragraphs.forEach((child, k) => {
-      const lastHere = lastItem && last && k === paragraphs.length - 1 && nested.length === 0;
-      // the space after a paragraph of an item: the list's gap after its last paragraph, an item's gap otherwise
-      const ps = String(lastItem && k === paragraphs.length - 1 && nested.length === 0 ? gapAfter : ITEM_GAP);
-      // a paragraph after the first of an item has no mark: its first line sits where the item's text does
-      const own = { ...frame, ps, ...(k > 0 && { fh: frame.hi }) };
-      const lead: ProseRun[] =
-        k === 0 ? [{ t: `${mark}\t`, fs: own.fs, lh: own.lh, col: colors.mark ?? colors.ink, ps, hi: own.hi, fh: own.fh }] : [];
-      out.push(...paragraph(child.children!, own, colors, lastHere, lead));
+    children.forEach((child, k) => {
+      const closes = lastItem && k === children.length - 1;
+      const after = closes ? gap : ITEM_GAP;
+      if (child.type === 'list') {
+        out.push(...list(child, inset, base, colors, after, closes && last));
+        return;
+      }
+      const own = frame(after, k === 0);
+      out.push(...paragraph(child.children!, own, colors, closes && last, k === 0 ? [lead(own)] : []));
     });
-    nested.forEach((child, k) =>
-      out.push(...list(child, level + 1, base, colors, lastItem ? gapAfter : ITEM_GAP, lastItem && last && k === nested.length - 1)),
-    );
   });
   return out;
 }
@@ -209,28 +172,28 @@ function list(
  * React Native applies to both), headings at their own, lists indented, blocks a gap apart. No run after the last block ends in a line break.
  */
 export function proseRuns(blocks: Node[], colors: ProseColors, scale = 1): ProseRun[] {
-  const body = { fs: typo.reply.fontSize! * scale, lh: typo.reply.lineHeight! * scale };
+  const body = { fs: typo.reply.fontSize! * scale, lh: typo.reply.lineHeight! * scale, scale };
   const out: ProseRun[] = [];
   blocks.forEach((block, n) => {
     const last = n === blocks.length - 1;
     if (block.type === 'list') {
-      out.push(...list(block, 0, body, colors, BLOCK_GAP, last));
+      out.push(...list(block, 0, body, colors, gapAfter(block.type), last));
       return;
     }
     const heading = block.type === 'heading' ? typoHeading[block.depth!] : null;
     const frame: Frame = {
       fs: String((heading?.fontSize ?? typo.reply.fontSize!) * scale),
-      cs: String(typo.footnote.fontSize! * scale),
+      cs: String(codeSize(heading?.fontSize ?? typo.reply.fontSize!) * scale),
       lh: String((heading?.lineHeight ?? typo.reply.lineHeight!) * scale),
       heavy: heading !== null,
-      ps: String(BLOCK_GAP),
+      ps: String(gapAfter(block.type)),
     };
     out.push(...paragraph(block.children!, frame, colors, last));
   });
   return out;
 }
 
-/** A table cell's runs: the footnote size the React cell draws, semibold in the header, aligned as its column says, no space after it. */
+/** A table cell's runs: the size the React cell draws, semibold in the header, aligned as its column says, no space after it. */
 export function cellRuns(
   cell: Node,
   header: boolean,
@@ -238,8 +201,14 @@ export function cellRuns(
   colors: ProseColors,
   scale = 1,
 ): ProseRun[] {
-  const size = String(typo.footnote.fontSize! * scale);
-  const frame: Frame = { fs: size, lh: String(typo.footnote.lineHeight! * scale), cs: size, heavy: header, ps: '0' };
+  const { fontSize, lineHeight } = typo.subhead;
+  const frame: Frame = {
+    fs: String(fontSize! * scale),
+    lh: String(lineHeight! * scale),
+    cs: String(codeSize(fontSize!) * scale),
+    heavy: header,
+    ps: '0',
+  };
   const out: ProseRun[] = [];
   inline(cell.children!, {}, frame, colors, out);
   const al = align === 'center' ? 'c' : align === 'right' ? 'r' : undefined;

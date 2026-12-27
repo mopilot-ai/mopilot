@@ -4,6 +4,8 @@ const { routeProcessesFor, codexChatsBusy } = require('../../harness/routeProces
 const { codexRecycler } = require('../../harness/codexRecycle.cjs');
 const { systemPressure } = require('../../platform/memoryPressure.cjs');
 const { codexBackground } = require('../../platform/exitGate.cjs');
+const { resourceAgents } = require('../../harness/resourceAgents.cjs');
+const resources = require('./resources.cjs');
 
 function register(ipcMain, deps) {
   const { app, live, server, claude, shellEnv, broadcastAll, shell } = deps;
@@ -26,18 +28,21 @@ function register(ipcMain, deps) {
     recycler.stop();
     for (const fn of unwatch) fn();
   });
+  const adapters = {
+    server: serverOf,
+    codex: codexOf,
+    accounts: () => live.accounts,
+    acpHost: () => live.acpHost,
+    claude: claude.routeProcesses,
+    background: codexBackground,
+    sessions: sessionsOf,
+    controller: controllerOf,
+  };
+  // the Resources page reads and ends the same adapters' processes
+  resources.register(ipcMain, deps, { agents: resourceAgents(adapters) });
   const routes = createRoutes({
     env: () => shellEnv.childEnv(),
-    processes: routeProcessesFor({
-      server: serverOf,
-      codex: codexOf,
-      accounts: () => live.accounts,
-      acpHost: () => live.acpHost,
-      claude: claude.routeProcesses,
-      background: codexBackground,
-      sessions: sessionsOf,
-      controller: controllerOf,
-    }),
+    processes: routeProcessesFor(adapters),
     onChange: (list) => broadcastAll('routes:changed', list),
   });
   void routes.refreshAll();

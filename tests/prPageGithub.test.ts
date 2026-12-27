@@ -174,7 +174,7 @@ test('each failure is said by name', async () => {
     [{ ok: false, code: 'ENOENT' }, 'no_cli', /isn’t installed/],
     [{ ok: false, stderr: 'To get started with GitHub CLI, please run:  gh auth login' }, 'signed_out', /not signed in/],
     [{ ok: false, stderr: 'API rate limit exceeded' }, 'rate_limited', /limiting/],
-    [{ ok: false, stderr: 'GraphQL: Could not resolve to a PullRequest' }, 'not_found', /no such pull request/],
+    [{ ok: false, stderr: 'GraphQL: Could not resolve to a PullRequest' }, 'not_found', /can’t find this pull request/],
     [{ ok: false, stderr: 'boom' }, 'failed', /couldn’t read/],
     [{ ok: false }, 'failed', /did not answer/],
     [ok({}), 'failed', /incomplete/],
@@ -235,7 +235,7 @@ test('the IPC checks the window and the flag, and reads through the link’s cod
   );
   const call = (c: string, url: string, e = 'window') => handlers.get(c)!(e, url) as any;
   assert.throws(() => call('codePages:pullRequest', URL_, 'other'), /not a window/);
-  assert.equal(call('codePages:pullRequest', URL_).error, 'Pull request pages are turned off.');
+  assert.equal(call('codePages:pullRequest', URL_).error, 'These pages are turned off.');
   flag = true;
   assert.equal((await call('codePages:pullRequest', URL_)).ok, true);
   assert.equal((await call('codePages:diff', URL_)).ok, true);
@@ -246,7 +246,15 @@ test('the IPC checks the window and the flag, and reads through the link’s cod
   assert.equal(typeof providerOfUrl(URL_).readPullRequestPage, 'function');
   assert.deepEqual(
     Object.values(bridge).map((m: any) => m.channel),
-    ['codePages:pullRequest', 'codePages:diff'],
+    [
+      'codePages:pullRequest',
+      'codePages:diff',
+      'codePages:mergeOptions',
+      'codePages:peek',
+      'codePages:act',
+      'codePages:issues',
+      'codePages:issue',
+    ],
   );
 });
 

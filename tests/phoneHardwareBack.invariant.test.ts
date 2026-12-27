@@ -16,14 +16,14 @@ const nativeModalBack = (code: string) =>
     names.split(',').some((name) => name.trim() === 'Modal'),
   ) && /<Modal\b[^>]*\bonRequestClose\s*=\s*\{\s*(back|close|home)\s*\}/.test(code);
 
-/** Source files with a way back that neither draw BackLink, ChatHeader, ScreenHeader or BottomSheet, nor call useChatHeader (which listen), nor call the hook with a callback. */
+/** Source files with a way back that neither draw BackLink, ChatHeader, ScreenHeader, SettingsFrame or BottomSheet, nor call useChatHeader (which listen), nor call the hook with a callback. */
 export function screensWithoutHardwareBack(sources: Record<string, string>): string[] {
   return Object.entries(sources)
     .map(([file, source]) => [file, withoutComments(source)] as const)
     .filter(([, code]) => /\b(back|close|home)\??: \(\) => void\b/.test(code) || /\baccessibilityViewIsModal\b/.test(code))
     .filter(
       ([, code]) =>
-        !/<(BackLink|ChatHeader|ScreenHeader|BottomSheet)\b/.test(code) &&
+        !/<(BackLink|ChatHeader|ScreenHeader|SettingsFrame|BottomSheet)\b/.test(code) &&
         !nativeModalBack(code) &&
         !/\buseChatHeader\(/.test(code) &&
         !/\buseHardwareBack\([^)\s]/.test(code),
@@ -45,6 +45,8 @@ test('the scan names a screen with a way back and no listener, and passes one wi
   assert.deepEqual(screensWithoutHardwareBack({ 'a.tsx': 'type P = { home: () => void };' }), ['a.tsx']);
   assert.deepEqual(screensWithoutHardwareBack({ 'a.tsx': `${bare}\nuseHardwareBack(back);` }), []);
   assert.deepEqual(screensWithoutHardwareBack({ 'a.tsx': `${bare}\n<BackLink onPress={back} />` }), []);
+  // a Settings page answers it through its frame
+  assert.deepEqual(screensWithoutHardwareBack({ 'a.tsx': `${bare}\n<SettingsFrame title="x" back={back} />` }), []);
   // a screen that draws its header from useChatHeader answers it through the hook
   assert.deepEqual(screensWithoutHardwareBack({ 'a.tsx': `${bare}\nconst header = useChatHeader({ back });` }), []);
   // a sheet drawn in a BottomSheet answers the back button through it

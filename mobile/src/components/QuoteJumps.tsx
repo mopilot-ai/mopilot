@@ -10,7 +10,7 @@ type Measured = { measureLayout?: (to: never, done: (x: number, y: number) => vo
 /** The chat's list as far as a jump uses it. */
 export type JumpScroller = { getInnerViewRef?: () => unknown; scrollTo(to: { y: number; animated: boolean }): void };
 type Row = { text: string; role: 'you' | 'agent'; node: Measured };
-type Jumps = { rows: Map<string, Row>; jump(from: string, quote: string): void };
+type Jumps = { rows: Map<string, Row>; jump(from: string, quote: string, attempt?: number): void };
 
 const JumpContext = createContext<Jumps | null>(null);
 const RowContext = createContext<string | null>(null);
@@ -18,39 +18,38 @@ const RowContext = createContext<string | null>(null);
 export const QUOTE_NOT_SHOWN = 'It isn’t among the messages shown. Show earlier messages, then try again.';
 /** How far under the top of the list the message a quote goes to rests. */
 const REST = 16;
+/** How long (ms) a page that was just mounted is given to lay out before the jump looks for its row again, and how many times it does. */
+const MOUNT_WAIT = 80;
+const MOUNT_TRIES = 8;
 
 /** `order` names the rows from the oldest down, as the list draws them now. */
 export function QuoteJumps({
   order,
   scroller,
   owner,
-  blocks,
-  jump: toIndex,
+  held,
+  mount,
   children,
 }: {
   order: string[];
   scroller: RefObject<unknown> | undefined;
   owner: string;
-  /** With `jump`: the blocks of a recycled list, whose rows are not all mounted: the quote is found in their words and the list goes to its index. */
-  blocks?: readonly Block[];
-  jump?: (index: number) => void;
+  /** Every block the phone holds, and the way to mount the page a row is in; a quote of a row that is held and not mounted mounts it, then goes. */
+  held?: () => readonly Block[];
+  mount?: (key: string) => void;
   children: ReactNode;
 }) {
-  const latest = useRef({ order, scroller, owner, blocks, toIndex });
-  latest.current = { order, scroller, owner, blocks, toIndex };
-  const value = useMemo<Jumps>(() => {
+  const latest = useRef({ order, scroller, owner, held, mount });
+  latest.current = { order, scroller, owner, held, mount };
+  const value: Jumps = useMemo<Jumps>(() => {
     const rows = new Map<string, Row>();
     let intent = 0;
     const missing = () => Alert.alert('Quoted message', QUOTE_NOT_SHOWN);
     return {
       rows,
-      jump(from, quote) {
+      jump(from, quote, attempt = 0) {
         const ticket = ++intent;
-        const { order: keys, scroller: list, owner: original, blocks: held, toIndex: go } = latest.current;
-        if (go && held) {
-          const target = quoteTarget(held, from, quote);
-          return target ? go(target.index) : missing();
-        }
+        const { order: keys, scroller: list, owner: original, held, mount } = latest.current;
         const above = keys.slice(0, Math.max(0, keys.indexOf(from))).flatMap((key) => {
           const row = rows.get(key);
           return row ? [{ key, row }] : [];
@@ -65,6 +64,15 @@ export function QuoteJumps({
           ];
         const view = list?.current as JumpScroller | null | undefined;
         const content = view?.getInnerViewRef?.();
+        // try again once the page has laid out, unless another tap came first
+        const later = () => setTimeout(() => intent === ticket && value.jump(from, quote, attempt + 1), MOUNT_WAIT);
+        // the message it quotes is the newest one that holds the quote among all the phone holds: when that one is not drawn (not mounted, or in a page far from the reader)
+        // the jump mounts its page and waits for the row, and does not settle for an older message that says the same
+        const target = held && mount && attempt < MOUNT_TRIES ? quoteTarget(held(), from, quote) : null;
+        if (target && found?.key !== target.key) {
+          if (attempt === 0) mount!(target.key);
+          return later();
+        }
         if (!found?.row.node.measureLayout || !view || !content) return missing();
         const current = () =>
           intent === ticket &&
@@ -78,7 +86,8 @@ export function QuoteJumps({
             if (current()) view.scrollTo({ y: Math.max(0, y - REST), animated: true });
           },
           () => {
-            if (current()) missing();
+            // a page mounted a moment ago may not have a place yet
+            if (current()) return attempt > 0 && attempt < MOUNT_TRIES ? later() : missing();
           },
         );
       },

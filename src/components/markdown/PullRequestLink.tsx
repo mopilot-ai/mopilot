@@ -9,6 +9,7 @@ import { pullRequestPresentation } from '../../lib/pullRequestIndicator';
 import { lastGood } from '../../lib/prLastAnswer';
 import { PullRequestIcon } from './PullRequestIcon';
 import { pullRequestParts } from '../../../shared/pullRequest.mjs';
+import { peekTarget } from '../../../shared/linkPeek.mjs';
 
 /** How often a shown PR's status is read again; focus also refreshes, and merged PRs remain cached. */
 export const REFRESH_MS = 60_000;
@@ -74,7 +75,8 @@ export function PullRequestLink({
     <a
       className={`md-pr-chip ${pr ? state : 'loading'}`}
       href={href}
-      title={`${status} · ${href}`}
+      /* a link with a hover card has no tooltip over it; its aria-label is its name */
+      title={peekTarget(href) ? undefined : `${status} · ${href}`}
       aria-label={`Pull request ${ref} · ${status}${pr?.title ? ` · ${pr.title}` : ''}`}
       onClick={(e) => {
         e.preventDefault();

@@ -88,4 +88,8 @@ test('Codex expired and exhausted toasts stay quiet under Global Auto or another
   fireBoth();
   assert.equal(st().toasts.length, 2);
   useSessions.setState({ sessions: {} });
+  // a paused login with usage left: not every account is out
+  set({ ...base, route: { name: 'thread', id: 'x1' }, chatConfig: {} } as any);
+  onAccountsEvent({ type: 'event', kind: 'exhausted', paused: true } as any);
+  assert.equal(st().toasts.at(-1)!.text, 'Usage limit reached. A paused account still has usage left.');
 });

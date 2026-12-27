@@ -9,6 +9,7 @@ import { openChatWhere } from '../../session/openChat';
 import { openMachineChat } from '../../session/openMachineChat';
 import { machineRoute } from '../../lib/connectionsRoute';
 import type { HostChatRow } from '../../lib/native/hostChats';
+import { useRowFileDrop } from './useRowFileDrop';
 
 const STATE = {
   running: { status: 'working', label: 'Working' },
@@ -55,9 +56,14 @@ export function MachineChatRow({
   };
   // a state the machine said while it answered is not shown as live once it does not
   const mark = row.state === 'idle' || !live ? null : STATE[row.state];
+  // no record of this chat here, so no message box to hand files to until it is opened
+  const files = useRowFileDrop(null);
   return (
     <div
-      className={`side-row thread-row machine-chat-row${live ? '' : ' not-live'}`}
+      className={`side-row thread-row machine-chat-row${live ? '' : ' not-live'} ${files.over}`}
+      onDragOver={files.onDragOver}
+      onDragLeave={files.onDragLeave}
+      onDrop={files.onDrop}
       role="button"
       aria-label={live ? title : offline ? `${title}, ${machineName} is offline` : `${title}, list out of date`}
       aria-busy={opening || undefined}

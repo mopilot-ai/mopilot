@@ -9,6 +9,7 @@ import { currentFamily, firstTierOf } from '../../harness/family';
 import { firstTierKind } from '../../harness/ownership';
 import { harnessInfo, hostFamilyLabel } from '../../harness/registry';
 import { HARNESS_LABEL, type HarnessId, type UsageReason, type UsageWindow } from '../../harness/types';
+import type { SpendSource } from '../../lib/costView';
 import { useHostMachines } from '../../lib/hostMachines';
 import { noteIgnored } from '../../lib/ignored';
 import { activeLogin } from '../../harness/machinePicker';
@@ -42,8 +43,12 @@ export type ComposerPlanUsage = {
   machine?: string;
 };
 
-/** The plan to draw, and a key that changes with whose it is (never with whether there is one), so an open panel is not carried over to another's. */
-export type ComposerPlan = { plan: ComposerPlanUsage | null; owner: string };
+/**
+ * The plan to draw, and a key that changes with whose it is (never with whether there is one), so an open panel is not carried
+ * over to another's. `spend`: the ledger's name for a harness that bills per use (an API key, an agent with no plan), whose
+ * spend today the panel shows instead of limits.
+ */
+export type ComposerPlan = { plan: ComposerPlanUsage | null; owner: string; spend?: SpendSource | null };
 
 export function refreshComposerUsage(harness: HarnessKind, reason: UsageReason) {
   const basic = parseKind(harness)?.basic;
@@ -71,7 +76,14 @@ export function useComposerPlan(threadId: string | null, selection: HarnessKind 
   const own = useBasicUsage(basic, false);
   const account = first ? view.account : null;
   const owner = identityKey(basic ?? first, account?.id ?? null, account?.email ?? null, account?.kind ?? null);
-  const of = (plan: ComposerPlanUsage | null) => ({ plan, owner });
+  // what a key or an agent with no plan spends is told by the request ledger (the ledger names a basic agent by its id)
+  const spend: SpendSource | null =
+    !first && basic && !own?.windows.length
+      ? { harness: basic, noPlan: true }
+      : first && account?.kind === 'apiKey' && account.plan !== MOPILOT_PLAN
+        ? { harness: first, noPlan: false }
+        : null;
+  const of = (plan: ComposerPlanUsage | null) => ({ plan, owner, spend });
   if (basic && own) {
     return of({
       harness: `acp:${basic}`,

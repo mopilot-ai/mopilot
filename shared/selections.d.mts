@@ -1,3 +1,6 @@
 import type { DiffCommentRange } from './diffComments.mjs';
-export type SelectedContext = string | { text?: string; annotation?: string; annotationId?: string; diff?: DiffCommentRange };
+import type { FileQuoteRange } from './fileQuotes.mjs';
+export type SelectedContext =
+  | string
+  | { text?: string; annotation?: string; annotationId?: string; diff?: DiffCommentRange; quote?: FileQuoteRange };
 export function withSelections(prompt: string, selections: SelectedContext[]): string;

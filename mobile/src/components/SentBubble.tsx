@@ -2,12 +2,15 @@
 import { MessageBubble } from './MessageBubble';
 import { RiseIn } from './RiseIn';
 import { useSentReport } from '../remote/sentPlace';
+import { ChatMark } from '../chat/ChatSurface';
+import { YOURS_ABOVE } from './YourBubble';
 
 /** Replace the body with the sent-message enter motion; it leaves without a fade because the computer's copy is drawn in the same frame. */
-export function SentBubble({ id, text, pictures }: { id: string; text: string; pictures?: string[] }) {
+export function SentBubble({ id, text, pictures, mark }: { id: string; text: string; pictures?: string[]; mark?: string }) {
   const sent = useSentReport();
   return (
-    <RiseIn onLayout={(event) => sent.say(event.nativeEvent.layout.y)}>
+    <RiseIn style={{ marginTop: YOURS_ABOVE }} onLayout={(event) => sent.say(event.nativeEvent.layout.y)}>
+      {mark && <ChatMark id={mark} />}
       <MessageBubble id={id} role="user" text={text} pictures={pictures} />
     </RiseIn>
   );

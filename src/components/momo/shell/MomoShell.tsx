@@ -132,7 +132,7 @@ export function MomoShell({
           beside={rail ? sizing.width : 0}
           close={close}
           channel={channel}
-          onNew={() => askForTask({ tab, feed })}
+          onNew={() => askForTask({ tab, feed, chatId })}
         />
       ) : null}
     </div>

@@ -5,9 +5,9 @@ import { dismissPhoneBanner, openConnectPhone, phoneBannerDismissed, usePhoneEnt
 import { SideBanner } from './SideBanner';
 
 export function PhoneBanner() {
-  const { available, paired } = usePhoneEntry();
+  const { available, signedIn, paired } = usePhoneEntry();
   const [dismissed, setDismissed] = useState(phoneBannerDismissed);
-  if (!available || paired > 0 || dismissed) return null;
+  if (!available || !signedIn || paired > 0 || dismissed) return null;
   return (
     <SideBanner
       tone="ask"

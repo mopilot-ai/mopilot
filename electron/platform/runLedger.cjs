@@ -13,8 +13,10 @@ const { scheduleTime } = require('../../shared/schedule.mjs');
 const { parseJsonRecord } = require('../../shared/jsonRecord.mjs');
 
 // Keep the newest records and the last scheduled occurrence, so manual runs cannot erase the scheduler watermark.
-/** How many recent records a task keeps; older ones are removed after a claim. */
+/** How many recent runs (started, starting, failed, needing approval) a task keeps; older ones are removed after a claim. */
 const KEEP = 200;
+/** How many recent skips it keeps besides: a check every few minutes adds hundreds a day, and they must never push a run that started out of the history. */
+const KEEP_SKIPS = 500;
 /** Only a written run state can supersede the previous run; a claimed file may still be empty. */
 const RUN_STATUSES = new Set(['starting', 'started', 'failed', 'needs-approval']);
 
@@ -38,13 +40,15 @@ class RunLedger {
    * @param {string} o.dir the ledger folder (~/.mopilot/automation-runs)
    * @param {object} [o.by] who claims: {pid, app, version, profile}
    * @param {() => number} [o.now]
-   * @param {number} [o.keep]
+   * @param {number} [o.keep] how many runs a task keeps
+   * @param {number} [o.keepSkips] how many skips it keeps besides
    */
   constructor(o) {
     this.dir = o.dir;
     this.by = o.by ?? { pid: process.pid };
     this.now = o.now ?? Date.now;
     this.keep = o.keep ?? KEEP;
+    this.keepSkips = o.keepSkips ?? KEEP_SKIPS;
     /** the ledger's baseline, once read */
     this.started = 0;
   }
@@ -144,16 +148,24 @@ class RunLedger {
     return (await this.times(taskId)).find((time) => time >= 0) ?? 0;
   }
 
-  /** A task's records, newest first; a record still being written reads as just its time. */
-  async list(taskId, limit = 20) {
-    const out = [];
-    for (const t of (await this.times(taskId)).slice(0, limit)) {
-      out.push({
+  /** A task's records, newest first, one at a time (a reader that needs only the newest few stops early); a record still being written reads as just its time. */
+  async *each(taskId) {
+    for (const t of await this.times(taskId)) {
+      yield {
         taskId: String(taskId),
         scheduledFor: Math.abs(t),
         ...(t < 0 ? { manual: true } : {}),
         ...(await readRecord(this.fileOf(taskId, t))),
-      });
+      };
+    }
+  }
+
+  /** A task's newest `limit` records, newest first. */
+  async list(taskId, limit = 20) {
+    const out = [];
+    for await (const record of this.each(taskId)) {
+      if (out.length >= limit) break;
+      out.push(record);
     }
     return out;
   }
@@ -250,13 +262,21 @@ class RunLedger {
     await fs.promises.rm(path.join(this.dir, folderOf(taskId)), { recursive: true, force: true });
   }
 
+  /**
+   * Removes the oldest records beyond what a task keeps: the newest KEEP runs and the newest KEEP_SKIPS skips stay (so old skips go first, and a check that skips every few
+   * minutes never pushes a run that started or failed out), and so do the last scheduled occurrence and the last run, whatever else goes.
+   */
   async prune(taskId) {
     const times = await this.times(taskId);
     if (times.length <= this.keep) return;
     const scheduled = times.find((time) => time >= 0);
     // the scheduler checks whether the last run is still going, however many skips came after it
     const last = (await this.lastRunEntry(taskId))?.key;
-    for (const t of times.slice(this.keep)) {
+    let runs = 0;
+    let skips = 0;
+    for (const t of times) {
+      const skipped = (await readRecord(this.fileOf(taskId, t))).status === 'skipped';
+      if (skipped ? ++skips <= this.keepSkips : ++runs <= this.keep) continue;
       if (t !== scheduled && t !== last) await fs.promises.rm(this.fileOf(taskId, t), { force: true });
     }
   }
@@ -274,4 +294,4 @@ async function readRecord(file, strict = false) {
   }
 }
 
-module.exports = { RunLedger, KEEP };
+module.exports = { RunLedger, KEEP, KEEP_SKIPS };

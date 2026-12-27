@@ -124,7 +124,7 @@ test('+ panel: files, project, goal, plan and sketch, by mouse and keyboard', as
     await click($('[aria-label="Add files and more"]'));
     assert.deepEqual(
       $$('.add-panel-title').map((x) => x.textContent),
-      ['Files and folders', 'Work in a project', 'Goal', 'Plan mode', 'Computer History', 'Record a skill', 'Sketch'],
+      'Files and folders|Chrome tab|Work in a project|Goal|Plan mode|Computer History|Record a skill|Sketch|Add a secret'.split('|'),
     );
     await click(item('Files and folders'));
     await settle();
@@ -149,6 +149,7 @@ test('+ panel: files, project, goal, plan and sketch, by mouse and keyboard', as
     await key('ArrowDown');
     await key('ArrowDown');
     await key('ArrowDown');
+    await key('ArrowDown');
     // an input method's Enter confirms its candidate in the composer; it doesn't pick a row
     await fire(window, new W.KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }));
     // a held Enter doesn't pick either
@@ -162,11 +163,12 @@ test('+ panel: files, project, goal, plan and sketch, by mouse and keyboard', as
     assert.ok(item('Plan mode').querySelector('.add-panel-check'));
     assert.equal(item('Plan mode').querySelector('.add-panel-desc')!.textContent, 'Turn plan mode off');
     for (let i = 0; i < 9; i++) await key('ArrowDown');
-    assert.match(item('Sketch').className, /sel/);
+    assert.match(item('Add a secret').className, /sel/);
     await key('x');
     await fire(document.body, new W.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     assert.ok(!$('.add-panel'));
     await click($('[aria-label="Add files and more"]'));
+    await key('ArrowDown');
     await key('ArrowDown');
     await key('Enter');
     assert.ok($('.stub-project-menu'));
@@ -210,6 +212,7 @@ test('+ panel: Goal is greyed where goals are off, for mouse and keyboard', asyn
     assert.ok($('.add-panel'));
     await key('ArrowDown');
     await key('ArrowDown');
+    await key('ArrowDown');
     await key('Enter');
     assert.ok($('.add-panel'));
     assert.equal(m.text, '');
@@ -246,7 +249,7 @@ test('+ panel: installed Codex plugins, ChatGPT apps first, without bundled or d
     await settle();
     assert.deepEqual(
       $$('.add-panel-title')
-        .slice(7)
+        .slice(9)
         .map((x) => x.textContent),
       ['Slack', 'Git Hub Tools'],
     );
@@ -270,7 +273,7 @@ test('+ panel: installed Codex plugins, ChatGPT apps first, without bundled or d
   try {
     await click($('[aria-label="Add files and more"]'));
     await settle();
-    assert.equal($$('.add-panel-item').length, 7, 'the built-in items only');
+    assert.equal($$('.add-panel-item').length, 9, 'the built-in items only');
   } finally {
     await m2.unmount();
   }
@@ -281,7 +284,7 @@ test('+ panel: installed Codex plugins, ChatGPT apps first, without bundled or d
   try {
     await click($('[aria-label="Add files and more"]'));
     await settle();
-    assert.equal($$('.add-panel-item').length, 7, 'the built-in items only');
+    assert.equal($$('.add-panel-item').length, 9, 'the built-in items only');
     // a failed listing says so, rather than looking like no plugins are installed
     assert.equal($('.add-panel-error').textContent, "Couldn't list your plugins: offline");
   } finally {
@@ -303,7 +306,7 @@ test('+ panel: installed Codex plugins, ChatGPT apps first, without bundled or d
       answer();
       await settle();
       await click($('[aria-label="Add files and more"]'));
-      assert.equal($$('.add-panel-item').length, 7, 'nothing from the closed panel');
+      assert.equal($$('.add-panel-item').length, 9, 'nothing from the closed panel');
       assert.equal($('.add-panel-error'), null);
     } finally {
       await m5.unmount();
@@ -315,7 +318,7 @@ test('+ panel: installed Codex plugins, ChatGPT apps first, without bundled or d
   try {
     await click($('[aria-label="Add files and more"]'));
     await settle();
-    assert.equal($$('.add-panel-item').length, 7, 'the built-in items only');
+    assert.equal($$('.add-panel-item').length, 9, 'the built-in items only');
   } finally {
     await m4.unmount();
   }

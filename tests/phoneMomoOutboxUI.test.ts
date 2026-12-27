@@ -18,7 +18,7 @@ const base = (extra: Record<string, any> = {}) => ({
   'momo.card.answer': () => ({}),
   ...extra,
 });
-test('a sent message shows at once and clears the draft, waits in the queue while the Mac is slow, and a refusal keeps it with Retry and Cancel', async () => {
+test('a sent message shows at once and clears the draft, waits in the queue while the Mac is slow, and a refusal keeps it with Send again and Delete', async () => {
   let release: (v?: unknown) => void = () => {};
   let refuse = false;
   const m = momoRuntime(
@@ -34,7 +34,7 @@ test('a sent message shows at once and clears the draft, waits in the queue whil
   await flush();
   const once = (word: string) => view.text().split(word).length - 1;
   assert.equal(once('plan my day'), 1, 'taken by the Mac: the line stays, once, until the chat records it (#4821)');
-  assert.doesNotMatch(view.text(), /Sends when|Sending…/, 'and it no longer reads as queued');
+  assert.doesNotMatch(view.text(), /Sends after|Sending/, 'and it no longer reads as queued');
   await act(async () =>
     m.emit({
       kind: 'event',
@@ -49,8 +49,8 @@ test('a sent message shows at once and clears the draft, waits in the queue whil
   await click('Send');
   await flush();
   assert.match(view.text(), /second try/);
-  assert.match(view.text(), /Not sent: Mac is busy/);
-  await click('Cancel');
+  assert.match(view.text(), /Not sent\. Mac is busy/);
+  await click('Delete');
   assert.doesNotMatch(view.text(), /second try/);
   await view.unmount();
 });
@@ -101,7 +101,7 @@ test('disconnect retains the original pair’s failed MoMo message beside a newe
   await act(async () => m.set({ selectedPair: 'p', phase: 'online' }));
   const reopened = await mountMomo(m);
   assert.match(reopened.text(), /original words/);
-  await click('Cancel');
+  await click('Delete');
   assert.doesNotMatch(reopened.text(), /original words/);
   await reopened.unmount();
 });
@@ -123,7 +123,7 @@ test('a message the Mac holds for a running turn stays on screen, without Cancel
   );
   const view = await mountMomo(m);
   assert.match(view.text(), /second one/, 'the Mac holds it: it shows');
-  assert.match(view.text(), /Sends when this turn ends/);
+  assert.match(view.text(), /Sends after this reply/);
   assert.doesNotMatch(view.text(), /someone else's/);
   assert.equal(buttonNamed('Cancel this message'), undefined, 'MoMo has no call to take a queued message back');
   await view.unmount();
@@ -159,7 +159,7 @@ test('a turn that waits for your answer is still open: its queued message says i
     }),
   );
   const view = await mountMomo(m);
-  assert.match(view.text(), /Sends when this turn ends/);
+  assert.match(view.text(), /Sends after this reply/);
   assert.doesNotMatch(view.text(), /On hold after Stop/);
   await view.unmount();
 });

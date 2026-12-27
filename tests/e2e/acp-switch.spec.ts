@@ -48,7 +48,7 @@ test('Codex → OpenCode → Kimi → OpenCode → Claude → Codex keeps one ch
   await pick(page, 'opencode');
   // Options shows the sheet again; closing it keeps the switch
   await page.locator('.switch-chip').getByRole('button', { name: 'Options', exact: true }).click();
-  await expect(page.locator('.switch-sheet')).toContainText('Your conversation and workspace carry over.');
+  await expect(page.locator('.switch-sheet')).toContainText('Your conversation and workspace are sent; older turns may be shortened.');
   await expect(page.getByRole('button', { name: 'New chat with summary', exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('acp-switch-confirmation.png') });
   await page.locator('.switch-sheet').getByRole('button', { name: 'Cancel', exact: true }).click();

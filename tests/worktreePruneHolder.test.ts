@@ -283,7 +283,7 @@ test('a holder whose worktree git cannot remove is logged as kept, not pruned', 
       { path: path.join(other, 'app'), createdAt: 2 },
     ];
     const { pruneWorktrees } = createPruner({
-      git: async () => ({ ok: true, stdout: '' }),
+      git: async (args: string[]) => ({ ok: true, stdout: args.includes('--git-path') ? 'none\n' : '' }),
       listWorktrees: () => list,
       removeWorktree: async () => false,
       marker: '.m',

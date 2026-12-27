@@ -27,6 +27,9 @@ checkKeptJson();
 // domains it owns have no JS copy to fall back on, and a test of how a caller handles the core injects its fake
 const CORE_BUILDS: Record<string, string> = { darwin: 'libmopilot_core.dylib', linux: 'libmopilot_core.so', win32: 'mopilot_core.dll' };
 process.env.MOPILOT_CORE ??= fileURLToPath(new URL(`../../core/target/release/${CORE_BUILDS[process.platform]}`, import.meta.url));
+// and loading the electron package, which outside Electron only names its binary, never downloads that binary: where none is
+// installed the package does so the first time it is loaded, and a download that failed was a failed test
+process.env.ELECTRON_OVERRIDE_DIST_PATH ??= '/electron-is-not-downloaded-for-unit-tests';
 
 /**
  * What the core answers here without acting: tests that pretend to be on Windows use made-up pids, and proc.kill would

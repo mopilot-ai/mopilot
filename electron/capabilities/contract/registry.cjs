@@ -9,7 +9,7 @@ const { noteIgnored, messageOf } = require('../../ignored.cjs');
 const { guarded } = require('./actionGuard.cjs');
 const callPhases = require('./callPhases.cjs');
 const { localBrowserRefusal, protectBrowserResult } = require('./localBrowserData.cjs');
-const { HostScope, toolNeeds } = require('./hostScope.cjs');
+const { HostScope, toolNeedsOf, surfaceNeedOf, actsOnSurface } = require('./hostScope.cjs');
 const { TurnTokens, callTurnThread } = require('./turnTokens.cjs');
 const { CallSurfaces } = require('./callSurfaces.cjs');
 const { OperationLog } = require('./operationLog.cjs');
@@ -17,9 +17,6 @@ const { TaintLedger } = require('./taintLedger.cjs');
 const { ClosedTools } = require('./closedTools.cjs');
 const { checkArgs } = require('./checkArgs.cjs');
 const { untrustedScreen, sourceOf } = require('./untrustedScreen.cjs');
-
-/** The surface a tool needs from its chat's Host: its own `needs` (null: none), else by its name. */
-const toolNeedsOf = (tool) => (tool.needs === undefined ? toolNeeds(tool.name) : tool.needs);
 
 /** What the race against an abort answers when the call was aborted. */
 const ABORTED = Symbol('aborted');
@@ -93,7 +90,7 @@ class Registry {
     this.abortListeners = new Set();
     this.surfaces = new CallSurfaces(
       (chatId) => this.running.get(chatId) ?? [],
-      (tool) => (toolNeedsOf(tool) === 'desktop' ? 'cu' : toolNeedsOf(tool)), // a Host's own desktop is computer use to the person too
+      surfaceNeedOf,
       (error) => noteIgnored("tell a listener that a chat's tool calls changed", error),
     );
     /** every call's `(chat, turn)` token, retired when its chat's turn ends or its calls are stopped (./turnTokens.cjs) */
@@ -323,14 +320,15 @@ class Registry {
    * instead of running the tool again. Never throws: failures come back as {ok: false, error}.
    * `signal`: the harness's own cancel for this one call (the Agent SDK's, on Claude's channel); it aborts the run.
    * `meta`: what the harness said about the call (an MCP call's `_meta`); the turnThread rule reads the thread from it.
+   * `lookOnly`, `refuses`: main's limits on the call, never in a model's arguments (./stepRules.cjs CallLimits).
    * @param {string} chatId
    * @param {string} segmentId
    * @param {string} toolName
    * @param {any} args
-   * @param {{ lookOnly?: { origins: string[] } | null, callId?: string | null, signal?: AbortSignal | null, meta?: unknown }} [opts]
+   * @param {{ callId?: string | null, signal?: AbortSignal | null, meta?: unknown } & import('./stepRules.cjs').CallLimits} [opts]
    * @returns {Promise<{ chatId: string, segmentId: string, tool: string, callId: string | null, ok: boolean, content: any[], endsTurn?: true, error?: { code: string, message: string } }>}
    */
-  invoke(chatId, segmentId, toolName, args, { callId = null, signal = null, meta = null, lookOnly = null } = {}) {
+  invoke(chatId, segmentId, toolName, args, { callId = null, signal = null, meta = null, ...limits } = {}) {
     const key = callId != null ? identityKey(chatId, segmentId, String(callId)) : null;
     const request = { chatId, segmentId, tool: toolName, callId };
     const refused = localBrowserRefusal(this.hostScope, request);
@@ -339,7 +337,7 @@ class Registry {
     if (key && this.calls.has(key)) return this.calls.get(key).then(protect);
     // the call's time spans (./callPhases.cjs) are collected for its operation log entry
     const phases = {};
-    const p = callPhases.within(phases, () => this.#run(chatId, segmentId, toolName, args ?? {}, callId, signal, meta, lookOnly, phases));
+    const p = callPhases.within(phases, () => this.#run(chatId, segmentId, toolName, args ?? {}, callId, signal, meta, limits, phases));
     if (key) {
       this.calls.set(key, p);
       if (this.calls.size > this.maxCalls) this.calls.delete(this.calls.keys().next().value);
@@ -347,7 +345,7 @@ class Registry {
     return p.then(protect);
   }
 
-  async #run(chatId, segmentId, toolName, args, callId, signal, meta, /** @type {{ origins: string[] } | null} */ lookOnly, phases) {
+  async #run(chatId, segmentId, toolName, args, callId, signal, meta, /** @type {import('./stepRules.cjs').CallLimits} */ limits, phases) {
     const started = this.now();
     const base = { chatId, segmentId, tool: toolName, callId };
     const tool = this.tools.get(toolName);
@@ -419,8 +417,8 @@ class Registry {
       segmentId,
       callId,
       signal: ac.signal,
-      // a routine's replay (routineReplay.cjs): main's choice, never in a model's arguments; a tool that can act refuses to
-      ...(lookOnly ? { lookOnly } : {}),
+      ...(limits.lookOnly ? { lookOnly: limits.lookOnly } : {}),
+      ...(limits.refuses ? { refuses: limits.refuses } : {}),
     });
     let set = this.running.get(chatId);
     if (!set) this.running.set(chatId, (set = new Set()));
@@ -455,13 +453,14 @@ class Registry {
           onNoGo: (r) => this.onNoGo?.(chatId, r),
         },
         () => {
-          const handle = () => tool.handler(args, handlerCtx);
+          const act = (onStep) => tool.handler(args, onStep ? Object.assign(handlerCtx, { onStep }) : handlerCtx);
+          const handle = (onStep) => (actsOnSurface(tool) ? this.turns.afterLetGo(chatId, () => act(onStep)) : act(onStep));
           if (!gate) return handle();
-          return gate({ chatId, segmentId, tool: toolName, policy: tool.policy, args, signal: ac.signal }, async () => {
+          return gate({ chatId, segmentId, tool: toolName, policy: tool.policy, args, signal: ac.signal }, async (onStep) => {
             const refused = await approval();
             // refused before the handler: nothing was sent (the gate records it so)
             if (refused) throw Object.assign(refused, { notSent: true });
-            return handle();
+            return handle(onStep);
           });
         },
       );
@@ -499,11 +498,7 @@ class Registry {
  *             handler: (args: any, ctx: any) => any, authorizesItself?: boolean, visibleTo?: (chatId: string) => boolean, needs?: 'iab' | 'cu' | 'bu' | 'shell' | 'thisMac' | null }} ToolDef
  * `visibleTo`: the chats that may see and call the tool (Registry.servesChat); without it, every chat
  */
-/**
- * @typedef {(call: { chatId: string, segmentId: string, tool: string, policy: string, args: any, signal: AbortSignal },
- *            run: () => any) => Promise<any>} ChatGate runs one call of a chat kept apart: `run` asks the user's approval (an act the
- *            tool doesn't authorize itself), then runs the handler (setChatGate)
- */
+/** @typedef {import('./stepRules.cjs').ChatGate} ChatGate */
 /** @typedef {(call: { chatId: string, tool: string, args: any, content: any[], hints?: { hidden?: string[] | null } }) => any[] | Promise<any[]>} ResultScreen what a result's content becomes before the agent reads it (./untrustedScreen.cjs); it never throws */
 /** @typedef {Omit<ToolDef, 'handler' | 'authorizesItself' | 'visibleTo'>} ToolSpec a tool's definition before its handler is attached */
 /** @typedef {{ type: 'text', text: string } | { type: 'image', data: string, mimeType: string, from?: string, screenshotId?: string }} ToolContent one block of a tool result (an image's `from` and `screenshotId` are for the browser tools' screenshot ids, taken off before it leaves them) */

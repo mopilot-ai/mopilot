@@ -12,9 +12,11 @@ const { parse, stringify } = require('smol-toml');
 const { isTaskFolderId, canRememberChat, canonicalTask, storeHomeOf, desktopRuns, machineOf } = require('../../shared/scheduleTask.mjs');
 const { writeAtomic } = require('./fsutil.cjs');
 const { hasTrigger, triggerOf, triggerProblem } = require('../../shared/trigger.mjs');
+const { gateOf, gateProblem } = require('../../shared/scheduleGate.mjs');
+const { createGateTrust } = require('./scheduleGateTrust.cjs');
 
 /** Keys a listed task carries that describe it, not what the user set: never written to a file. */
-const DERIVED = ['home', 'native_app', 'runs_in', 'cron', 'fired_by'];
+const DERIVED = ['home', 'native_app', 'runs_in', 'cron', 'fired_by', 'precheck_trusted', 'precheck_confirmed', 'left_apps'];
 
 /** What Claude Desktop knows of a MoPilot Claude task (claude_desktop in its file). */
 const DESKTOP = {
@@ -48,7 +50,9 @@ async function readFolder(dir, onError, strictId) {
   try {
     names = await fs.promises.readdir(dir, { withFileTypes: true });
   } catch (error) {
-    if (strictId !== undefined && error?.code !== 'ENOENT') throw error;
+    if (error?.code === 'ENOENT') return [];
+    if (strictId !== undefined) throw error;
+    onError(`Couldn't read the scheduled tasks in ${dir}: ${error.message}`);
     return [];
   }
   const out = [];
@@ -81,8 +85,15 @@ const sorted = (v) =>
 
 /** Whether Claude Desktop runs the task too: a Claude Code task on this Mac, never one on a remote machine. */
 const isClaude = desktopRuns;
+/**
+ * What a signature covers: the task, the machine ('' for this Mac), the folder ('' for the home folder) and the command. Not covered, on purpose: the name, prompt, schedule, status and harness (what the command does and where it runs do not depend on them),
+ * and whether its output joins the prompt (the output reaches the model only as quoted data).
+ * @param {any} a @param {string} command
+ */
+const gateWhat = (a, command) => ({ id: String(a.id), machine: machineOf(a) ?? '', folder: a.cwds?.[0] || '', command });
+
 /** A task in the Codex app's folder that is the Codex app's own: Codex (or no harness) on this Mac with no trigger; migrate() moves out the rest. */
-const codexOwned = (a) => (a.harness === undefined || a.harness === 'codex') && !machineOf(a) && !hasTrigger(a);
+const codexOwned = (a) => (a.harness === undefined || a.harness === 'codex') && !machineOf(a) && !hasTrigger(a) && !gateOf(a);
 /** The folder a task's file lives in: the Codex app's for a Codex task on this Mac, else MoPilot's. */
 const dirOf = (store, a) => (storeHomeOf(a) === 'codex' ? store.o.codexDir() : store.o.mopilotDir());
 
@@ -114,9 +125,11 @@ class AutomationStore {
    * @param o.desktop nativeSchedulers claudeDesktop()
    * @param {(line: string) => void} [o.log]
    * @param {() => number} [o.now]
+   * @param {ReturnType<typeof createGateTrust>} [o.gateTrust] signs and checks "Only run if" commands (scheduleGateTrust.cjs); without it a key for this store only
    */
   constructor(o) {
     this.o = o;
+    this.trust = o.gateTrust ?? createGateTrust();
     this.log =
       o.log ??
       (() => {
@@ -204,10 +217,26 @@ class AutomationStore {
     const canonical = tasks.filter((a) => !transfers.has(String(a.id)) || transfers.get(String(a.id)) === a);
     return {
       tasks: canonical
-        .map((a) => ({ ...a, status: a.transfer_from ? a.transfer_status : a.status, runs_in: runsIn(a) }))
+        .map((a) => ({
+          ...a,
+          status: a.transfer_from ? a.transfer_status : a.status,
+          runs_in: runsIn(a),
+          ...this.gateTrustOf(a),
+        }))
         .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0)),
       errors,
     };
+  }
+
+  /**
+   * Whether a task's "Only run if" command is one MoPilot signed: only a file in MoPilot's own folder with MoPilot's signature of that very command. A file edited outside MoPilot,
+   * adopted from the Codex app's or Claude Desktop's folder, or signed for another command is listed as not trusted: it never runs until the person saves it in the dialog.
+   * @param {any} a
+   */
+  gateTrustOf(a) {
+    const command = gateOf(a);
+    if (!command) return {};
+    return { precheck_trusted: a.home === 'mopilot' && this.trust.verify(gateWhat(a, command), a.precheck_sig) };
   }
 
   /** One canonical task with this id, or null; unrelated storage owners cannot be addressed by id alone. */
@@ -254,6 +283,28 @@ class AutomationStore {
     else if (triggerProblem(task.trigger)) {
       if (!keptAsIs) throw new Error(String(triggerProblem(task.trigger)));
     } else task.trigger = triggerOf(task);
+    // "Only run if": a command (or none); a task keeps it only as text MoPilot can run
+    const gateWrong = gateProblem(task.precheck);
+    if (gateWrong) throw new Error(gateWrong);
+    const confirmed = task.precheck_confirmed === true;
+    if (!gateOf(task)) {
+      delete task.precheck;
+      delete task.precheck_output;
+      delete task.precheck_sig;
+    } else {
+      task.precheck = gateOf(task);
+      // a command that is new or changed here is vouched for by whoever saved it (the dialog, or a chat's call the person approved); one left as it was stays as trusted as it was, until the dialog confirms it: a trusted one moved to another folder or machine by a save is signed for its new place
+      // (a chat's call asks for that first), and an untrusted one that is moved stays untrusted
+      const vouched = confirmed || !prev || gateOf(prev) !== task.precheck || prev.precheck_trusted === true;
+      if (vouched) task.precheck_sig = this.trust.sign(gateWhat(task, task.precheck));
+    }
+    delete task.precheck_confirmed;
+    // the apps that ran this task until now and no longer do, because it has a command: told once, in the answer to this save
+    const leaving = [];
+    if (prev && gateOf(task) && !gateOf(prev)) {
+      if (prev.home === 'codex') leaving.push('codex-app');
+      if (prev.native_app === 'claude-desktop' || prev.claude_desktop) leaving.push('claude-desktop');
+    }
     const resumed = !!prev && prev.status !== 'ACTIVE' && task.status === 'ACTIVE';
     // a new schedule, or one resumed, counts from now: the times before it are not runs it missed
     if (!prev || prev.rrule !== task.rrule || resumed) task.schedule_from = now;
@@ -284,7 +335,8 @@ class AutomationStore {
       }
     }
     // as listed: where it lives and which apps run it
-    return this.get(id, current !== undefined);
+    const listed = await this.get(id, current !== undefined);
+    return leaving.length && listed ? { ...listed, left_apps: leaving } : listed;
   }
 
   /** A destination stays paused until every old runner is retired; the file carries its retry intent. */

@@ -1,15 +1,15 @@
-// A step row beyond its line: how far it got (running, failed), what it read or ran, its screenshot and where it worked; and the agent's bookkeeping steps the transcript leaves out or folds.
+// A step beyond its line: how far it got (running, failed), its screenshot and where it worked; and the agent's bookkeeping steps the transcript leaves out or folds.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, click, createElement, createRoot, flush } from './support/phone/component-kit';
 import { scripted } from './support/phone/m3';
 const stepRowsPath = '../mobile/src/presentation/stepRows';
 const threadPath = '../mobile/src/presentation/thread';
-const bubblePath = '../mobile/src/components/MessageBubble';
+const linePath = '../mobile/src/components/ToolLine';
 const picturePath = '../mobile/src/components/StepPicture';
 const { savedExtras, liveStep, tidySteps } = await import(stepRowsPath);
 const { row, update, snapshot, displayRows } = await import(threadPath);
-const { MessageBubble, StepRow, ToolRun } = await import(bubblePath);
+const { ToolLine } = await import(linePath);
 const { SMALL_WIDTH } = await import(picturePath);
 const appPath = '../mobile/src/MobileApp';
 const cachePath = '../mobile/src/presentation/threadCache';
@@ -31,7 +31,6 @@ async function mount(node: any) {
   };
 }
 const styleOf = (el: Element | null | undefined) => JSON.parse(el?.getAttribute('data-style') ?? '{}');
-const span = (host: HTMLElement, text: string) => [...host.querySelectorAll('span')].filter((n) => n.textContent === text).at(-1);
 const button = (host: HTMLElement, label: string) => host.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement;
 
 test('a saved step row keeps its state, detail, embedded screenshot and surface; anything else is left out', () => {
@@ -78,9 +77,16 @@ test('a live tool call reads as its saved row will: what it did, in each state, 
     row({ type: 'dynamicToolCall', tool: 'mcp__mopilot_browser__navigate', arguments: { url: 'https://example.com/a' } }, 'items').text,
     'Opened example.com',
   );
-  // other live steps keep their own line, with the state their status says
-  assert.deepEqual(liveStep({ type: 'commandExecution', status: 'failed' }, 'npm test'), { text: 'npm test', state: 'failed' });
-  assert.deepEqual(liveStep({ type: 'commandExecution', status: 'completed' }, 'npm test'), { text: 'npm test' });
+  // a command reads as its saved row will, too
+  assert.deepEqual(liveStep({ type: 'commandExecution', command: 'npm test', status: 'inProgress' }), {
+    text: 'Running npm test',
+    state: 'running',
+  });
+  assert.deepEqual(liveStep({ type: 'commandExecution', command: 'npm test', status: 'failed' }), {
+    text: 'npm test failed',
+    state: 'failed',
+  });
+  assert.deepEqual(liveStep({ type: 'commandExecution', command: 'npm test', status: 'completed' }), { text: 'Ran npm test' });
 });
 
 test('a tool line the phone cannot word reads as the item, rather than breaking the chat', () => {
@@ -95,7 +101,7 @@ test('a tool line the phone cannot word reads as the item, rather than breaking 
       arguments: { url: 'https://example.com' },
       status: 'inProgress',
     };
-    assert.deepEqual(liveStep(item, 'mcpToolCall'), { text: 'navigate', state: 'running' });
+    assert.deepEqual(liveStep(item), { text: 'navigate', state: 'running' });
   } finally {
     URL.canParse = canParse;
   }
@@ -185,35 +191,11 @@ test('loading more tools reads "Loaded tools", once for a run of loads, whicheve
   );
 });
 
-test('a running step reads darker, a failed one red, a step in Chrome says so; a tap shows what it read or ran', async () => {
-  const v = await mount(
-    createElement('div', null, [
-      createElement(StepRow, { key: 'r', text: 'Clicking', state: 'running' }),
-      createElement(StepRow, { key: 'f', text: 'Click failed', state: 'failed', detail: 'Input (preview)\n{"x":1}' }),
-      createElement(StepRow, { key: 'c', text: 'Scrolled', surface: 'chrome' }),
-      createElement(StepRow, { key: 'o', text: 'Read the page', surface: 'elsewhere' }),
-    ]),
-  );
-  const ink = styleOf(span(v.host, 'Clicking')).color;
-  const failed = styleOf(span(v.host, 'Click failed')).color;
-  assert.notEqual(ink, failed);
-  assert.notEqual(ink, styleOf(span(v.host, 'Scrolled · Chrome')).color);
-  assert.ok(button(v.host, 'Activity: Scrolled, in Chrome'), 'the place is read out too');
-  assert.ok(button(v.host, 'Activity: Read the page'), 'a place the phone does not know is not named');
-  assert.doesNotMatch(v.host.textContent!, /\{"x":1\}/, 'the detail waits for a tap');
-  await act(async () => button(v.host, 'Activity: Click failed').click());
-  const detail = span(v.host, 'Input (preview)\n{"x":1}');
-  assert.ok(detail);
-  assert.equal(styleOf(detail).fontFamily, 'Menlo');
-  await act(async () => button(v.host, 'Activity: Click failed').click());
-  assert.equal(span(v.host, 'Input (preview)\n{"x":1}'), undefined);
-  await v.done();
-});
-
-test("a step's screenshot shows small under it, full width on a tap and small again on another", async () => {
-  const v = await mount(createElement(MessageBubble, { role: 'step', text: 'Took a screenshot', thumbnail: PNG, surface: 'chrome' }));
-  const img = v.host.querySelector('img')!;
-  assert.equal(img.getAttribute('src'), PNG);
+test("a step's screenshot shows small under its line, full width on a tap and small again on another", async () => {
+  const steps = [{ key: 's', role: 'step', text: 'Took a screenshot', thumbnail: PNG, surface: 'chrome' }];
+  const v = await mount(createElement(ToolLine, { steps }));
+  assert.match(v.host.textContent!, /Took a screenshot · Chrome/);
+  assert.equal(v.host.querySelector('img')!.getAttribute('src'), PNG);
   assert.equal(styleOf(button(v.host, 'Show the screenshot larger')).alignSelf, 'flex-start');
   await act(async () => button(v.host, 'Show the screenshot larger').click());
   assert.equal(styleOf(button(v.host, 'Show the screenshot smaller')).alignSelf, 'stretch');
@@ -223,31 +205,20 @@ test("a step's screenshot shows small under it, full width on a tap and small ag
   await v.done();
 });
 
-test('a folded run shows its latest screenshot under its line; opened, each step shows its own and its state', async () => {
+test('a run shows its latest screenshot under its line; its sheet shows the one of each step', async () => {
   const steps = [
-    { key: 'a', role: 'step', text: 'Took a screenshot', thumbnail: 'data:image/png;base64,AAAA' },
-    { key: 'b', role: 'step', text: 'Click failed', state: 'failed', detail: 'Result (preview)\nno target' },
-    { key: 'c', role: 'step', text: 'Zoomed in', thumbnail: PNG, surface: 'chrome' },
+    { key: 'a', role: 'step', text: 'Took a screenshot', kind: 'other', thumbnail: 'data:image/png;base64,AAAA' },
+    { key: 'b', role: 'step', text: 'Click failed', kind: 'other', state: 'failed', detail: 'Result (preview)\nno target' },
+    { key: 'c', role: 'step', text: 'Zoomed in', kind: 'other', thumbnail: PNG, surface: 'chrome' },
   ];
-  const v = await mount(createElement(ToolRun, { steps, summary: '3 steps', running: false }));
-  assert.deepEqual(
-    [...v.host.querySelectorAll('img')].map((i) => i.getAttribute('src')),
-    [PNG],
-  );
-  await act(async () => button(v.host, '3 steps').click());
-  assert.deepEqual(
-    [...v.host.querySelectorAll('img')].map((i) => i.getAttribute('src')),
-    ['data:image/png;base64,AAAA', PNG],
-  );
-  assert.ok(button(v.host, 'Activity: Zoomed in, in Chrome'));
-  await act(async () => button(v.host, 'Activity: Click failed').click());
-  assert.ok(span(v.host, 'Result (preview)\nno target'));
+  const pictures = (host: HTMLElement) => [...host.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+  const v = await mount(createElement(ToolLine, { steps }));
+  assert.deepEqual(pictures(v.host), [PNG]);
+  await act(async () => button(v.host, '3 steps, 1 failed').click());
+  assert.deepEqual(pictures(v.host).sort(), ['data:image/png;base64,AAAA', PNG, PNG].sort());
+  await act(async () => button(v.host, 'Click, failed').click());
+  assert.match(v.host.textContent!, /no target/);
   await v.done();
-  const plain = await mount(
-    createElement(ToolRun, { steps: [steps[1], { key: 'd', role: 'step', text: 'Clicked' }], summary: '2 steps', running: false }),
-  );
-  assert.equal(plain.host.querySelector('img'), null);
-  await plain.done();
 });
 
 test('a chat leaves its bookkeeping steps out on screen, and its offline cache keeps only what the cache draws', async () => {
@@ -296,7 +267,7 @@ test('a chat leaves its bookkeeping steps out on screen, and its offline cache k
   // the cache's rows draw role and text only: the screenshot and the detail stay with the live chat
   assert.deepEqual(recentRows(JSON.stringify(['u', 'p', 'c1'])), [
     { key: JSON.stringify([JSON.stringify(['user', 'Look at the page']), 0]), role: 'user', text: 'Look at the page' },
-    { key: JSON.stringify([JSON.stringify(['step', 'Took a screenshot']), 0]), role: 'step', text: 'Took a screenshot' },
+    { key: `run:${JSON.stringify([JSON.stringify(['step', 'Took a screenshot']), 0])}`, role: 'step', text: 'Took a screenshot · Chrome' },
     {
       key: JSON.stringify([JSON.stringify(['assistant', 'It shows a login form.']), 0]),
       role: 'assistant',

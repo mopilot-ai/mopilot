@@ -1,4 +1,4 @@
-// A jump to a row (the recycled list's Find or quote) borrows the view from the follow hook: while it holds it nothing the chat does moves the view, whatever the reader or a send asks for next takes it back, and the one place it lands is cut to the content.
+// A jump to a row (Find or a quote) borrows the view from the follow hook: while it holds it nothing the chat does moves the view, whatever the reader or a send asks for next takes it back, and the one place it lands is cut to the content. It serves the platforms without the native chat surface (Android, the web preview, the older-path switch).
 import { type ComponentRef, type MutableRefObject, useMemo, useRef } from 'react';
 import type { ScrollView } from 'react-native';
 

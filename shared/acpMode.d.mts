@@ -49,6 +49,11 @@ export declare function acpPlanOn(
   acp: { modes?: unknown; configOptions?: unknown; plan?: AcpPlanMarker | null } | null | undefined,
   marker?: AcpPlanMarker | null,
 ): boolean;
+/** Whether the session can be put in the plan mode its quirks mark. */
+export declare function acpPlanOffered(
+  acp: { modes?: unknown; configOptions?: unknown } | null | undefined,
+  marker: AcpPlanMarker | null | undefined,
+): boolean;
 /** Whether the session is in the agent's plan mode (quirks marker or "plan"). */
 export declare function acpInPlanMode(
   acp: { modes?: unknown; configOptions?: unknown; plan?: AcpPlanMarker | null } | null | undefined,

@@ -8,6 +8,7 @@ import { test, expect, type Harness } from './fixtures/app';
 import { HOME, installThisMac, removeHostFiles, startChatOnThisMac, thisMacRow } from './fixtures/hostLocal';
 import { send } from './fixtures/mm3Journey';
 import { answerTheQuestion, fakeAgentBins, logged, pickerOffersOnly } from './fixtures/hostQuestion';
+import { pickMachineAgent } from './fixtures/remoteHost';
 
 test.skip(process.platform !== 'darwin', 'the Host runs as a launchd agent on macOS');
 test.skip(!process.env.GITHUB_ACTIONS && !process.env.MOPILOT_ACCEPT_VM, 'a runner or an isolated VM only: it installs a launch agent');
@@ -38,7 +39,7 @@ test('J4 on Claude Code, on This Mac · keeps running: the agent asks, the card 
   const page = harness.page;
   await installThisMac(harness);
   await agentReady(harness, 'claude');
-  await startChatOnThisMac(harness, 'ASKMULTI now');
+  await startChatOnThisMac(harness, 'ASKMULTI now', { beforeSend: () => pickMachineAgent(page, 'Claude Code') });
   await answerTheQuestion(page, agents.claudeLog, hostLog);
   await expect(page.getByRole('main').getByText(/\[answers: /)).toBeVisible({ timeout: 60_000 });
   expect(JSON.stringify(logged(agents.claudeLog).filter((e) => e.kind === 'question')), 'the agent got the answer').toContain('a.ts');

@@ -1,16 +1,19 @@
 // Shared mobile controls and calm, readable visual tokens.
 import React from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedKeyboard, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { Tap } from '../ui/ds/Tap';
 import { ActionMenuHost } from './ActionMenu';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dark, light, useTheme, type Theme } from '../theme';
+import { Switch } from '../ui/ds/Switch';
 import { typo, typoEyebrow } from '../typography';
 import { ComposerGrowthContext, FrameLift } from '../remote/frameLift';
 import { lifted } from '../remote/keyboardLift';
+import { useChatHasLift } from '../chat/keyboardOwner';
 import { PerfFrame } from './PerfProbe';
 import { HoldPress } from './HoldPress';
+import { TextInput } from '../ui/ds/TextInput';
 const makeStyles = (colors: Theme) =>
   StyleSheet.create({
     page: { flex: 1, backgroundColor: colors.bg },
@@ -32,11 +35,11 @@ const makeStyles = (colors: Theme) =>
       color: colors.ink,
     },
     button: {
-      minHeight: 46,
-      paddingHorizontal: 16,
+      minHeight: 48,
+      paddingHorizontal: 20,
       paddingVertical: 12,
       backgroundColor: colors.btn,
-      borderRadius: 14,
+      borderRadius: 24,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -83,8 +86,9 @@ export function ScreenFrame({ children }: { children: React.ReactNode }) {
  */
 function KeyboardLift({ children, bottom }: { children: React.ReactNode; bottom: number }) {
   const keyboard = useAnimatedKeyboard();
+  const handed = useChatHasLift();
   // one value per frame: the padding below and a chat's offset (useChatLift) are both made of it
-  const lift = useDerivedValue(() => lifted(keyboard.height.value, bottom));
+  const lift = useDerivedValue(() => (handed ? 0 : lifted(keyboard.height.value, bottom)));
   const style = useAnimatedStyle(() => ({ paddingBottom: lift.value }));
   return (
     <FrameLift.Provider value={lift}>
@@ -269,17 +273,10 @@ export function ToggleRow({
   disabled?: boolean;
 }) {
   const styles = useStyles();
-  const colors = useTheme();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 }}>
       <Text style={[styles.text, { flex: 1 }]}>{label}</Text>
-      <Switch
-        accessibilityLabel={label}
-        value={value}
-        disabled={disabled}
-        onValueChange={onChange}
-        trackColor={{ true: colors.ok, false: colors.sunken }}
-      />
+      <Switch accessibilityLabel={label} value={value} disabled={disabled} onValueChange={onChange} />
     </View>
   );
 }

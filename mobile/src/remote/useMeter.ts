@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react';
 import type { Media } from '../platform/media';
 
-/** How many bars the picture holds, and how often a bar is added. */
-export const BARS = 28;
+/** How many bars the picture holds (more than the widest iPhone draws: the oldest are past its left edge), and how often a bar is added. */
+export const BARS = 64;
 export const EVERY_MS = 100;
 
 /** Each bar has the number of the moment it was taken at, so it keeps its identity as the picture moves left. */
@@ -11,7 +11,7 @@ export type Bar = { at: number; level: number };
 export type Meter = { ms: number; levels: Bar[] };
 const EMPTY: Meter = { ms: 0, levels: [] };
 
-export function useMeter(media: Media, recording: boolean): Meter {
+export function useMeter(media: Pick<Media, 'level'>, recording: boolean): Meter {
   const [meter, setMeter] = useState<Meter>(EMPTY);
   useEffect(() => {
     if (!recording) return setMeter(EMPTY);

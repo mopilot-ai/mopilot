@@ -654,7 +654,7 @@ test('plan mode: the chip turns it off; a blocked harness refuses to turn it on'
     await m2.type('go');
     await m2.key('Enter');
     await settle();
-    assert.deepEqual(defined(last('send'))[4], { plan: true, human: true });
+    assert.deepEqual(defined(last('send'))[4], { plan: true, human: true, typed: true });
   } finally {
     await m2.unmount();
   }

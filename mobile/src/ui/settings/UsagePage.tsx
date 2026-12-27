@@ -2,7 +2,7 @@
 import { Text, View } from 'react-native';
 import Animated, { Easing, FadeIn, LinearTransition } from 'react-native-reanimated';
 import { Group, GroupItem, GroupLabel } from '../../components/Grouped';
-import { SheetFrame } from '../../components/SheetFrame';
+import { SettingsFrame } from '../../components/SettingsFrame';
 import { ErrorLine } from '../../components/ui';
 import { useTranslation } from '../i18n';
 import { metrics, motion, Switch, text, typo, useTokens } from './settingsAdapters';
@@ -33,7 +33,7 @@ function Window({ w }: { w: WindowView }) {
   );
 }
 
-const statusColor = (theme: Theme, tone: Tone) => (tone === 'bad' ? theme.bad : tone === 'warn' ? theme.warn : theme.ok);
+const statusColor = (theme: Theme, tone: Tone) => (tone === 'bad' ? theme.bad : theme.ink2);
 
 function Account({ a }: { a: AccountView }) {
   const theme = useTokens();
@@ -127,7 +127,7 @@ export function UsagePage({
   // the page draws again when the language changes
   useTranslation();
   return (
-    <SheetFrame title={text('usage.title')} onClose={back} back>
+    <SettingsFrame title={text('usage.title')} back={back}>
       <Text style={{ ...typo.footnote, color: theme.ink2, paddingHorizontal: 16, paddingBottom: 12 }}>
         {computers ? macName : `${macName} · ${text('usage.scope')}`}
       </Text>
@@ -173,6 +173,6 @@ export function UsagePage({
           </Group>
         </>
       )}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }

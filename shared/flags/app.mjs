@@ -12,18 +12,18 @@ export const DEFS = [
   kill('data.legacyMirror', 'app state is also mirrored to the legacy files (electron/app/appState.cjs)'),
   {
     key: 'ui.emptyHints',
-    default: false,
+    default: true,
     owner: 'platform',
     remove: '2027-06-30',
-    mode: 'toggle',
+    mode: 'kill',
     description: 'With no chat yet, the new-chat page says the next step under its composer: type a task, or connect a phone',
   },
   {
     key: 'app.menuStatus',
-    default: false,
+    default: true,
     owner: 'platform',
     remove: '2027-03-31',
-    mode: 'toggle',
+    mode: 'kill',
     description:
       'The menu-bar item lists chats that need you, running chats with Stop and plan usage per account, with basic harnesses that have a plan reader (#6151); off, no rows are added',
   },

@@ -54,6 +54,15 @@ mock.module('../electron/updates/updater.cjs', {
     },
   },
 });
+const installs: { runs: unknown[]; broken: boolean } = { runs: [], broken: false };
+mock.module('../electron/app/ipc/harnessRuns.cjs', {
+  namedExports: {
+    runsFor: () => {
+      if (installs.broken) throw new Error('no runs');
+      return { list: () => installs.runs };
+    },
+  },
+});
 const { createUpdates } = await import('../electron/app/updates.cjs');
 
 function load(
@@ -73,7 +82,9 @@ function load(
   };
   const shown: { w: any } = { w: main };
   const focus = { focused: false, fullScreen: false };
+  const hidden = { n: 0 };
   const win = {
+    hideAll: () => void hidden.n++,
     mainWindow: () => shown.w,
     viewedBy: new Map([[7, { visible: ['chat:2', 'chat:1'], primary: 'chat:1', focused: 'chat:2' }]]),
     anyFocused: () => focus.focused,
@@ -93,7 +104,7 @@ function load(
     windowReadiness: { has: () => true },
   } as any);
   updates.openUpdates();
-  return { updates, file: path.join(userData, 'restart-view.json'), shown, main, focus, live, on, sent };
+  return { updates, file: path.join(userData, 'restart-view.json'), shown, main, focus, live, on, sent, hidden };
 }
 
 test('when the previous version comes back after activation, About reports the missed update', () => {
@@ -252,4 +263,24 @@ test('a user who wants to be asked on every quit is never restarted silently', a
   summary = { turns: [1], background: 0, goals: [] };
   assert.equal(await stealthOpts.quiet(), false, '"never ask" still never stops running work');
   summary = { turns: [], background: 0, goals: [] };
+});
+
+test('a confirmed quit hides the windows; a restart to update and a quit that waits for an install keep them', () => {
+  const { hidden, live } = load();
+  gateOpts.committed('update');
+  assert.equal(hidden.n, 0);
+  installs.runs = [{ state: 'running', checked: true }];
+  gateOpts.committed('quit');
+  installs.runs = [];
+  live.acpAdmission = { registry: { inflight: new Map([[1, 1]]) } };
+  gateOpts.committed('quit');
+  assert.equal(hidden.n, 0);
+  delete live.acpAdmission;
+  gateOpts.committed('quit');
+  assert.equal(hidden.n, 1);
+  // what cannot be asked about does not stop the quit
+  installs.broken = true;
+  gateOpts.committed('quit');
+  installs.broken = false;
+  assert.equal(hidden.n, 1);
 });

@@ -311,6 +311,30 @@ test('a thread start in Auto never sends the renderer marker to Codex', () => {
   assert.equal(bare.params.modelProvider, 'openai');
 });
 
+test("only a moved chat's fork is trusted in its folder, as a new thread is; the mark never goes to Codex", async () => {
+  const { outgoingRequest } = require('../electron/harness/codexOutgoing.cjs');
+  const adapter = { server: { threadConfig: null }, threadProvider: () => null, keptProviders: () => ({}), userTrust: {}, tools: null };
+  const fork = (params: object) => outgoingRequest(adapter, { id: 1, method: 'thread/fork', params }, false, () => {}).params;
+  const moved = fork({ threadId: 't', cwd: '/w', trustFolder: true });
+  assert.deepEqual(moved.config.projects, { '/w': { trust_level: 'trusted' } });
+  assert.equal('trustFolder' in moved, false);
+  assert.equal(fork({ threadId: 't' }).config?.projects, undefined);
+  // a linked session that continues a copy of a chat names its folder too, which nobody trusted
+  const { ChatStarter } = require('../electron/platform/chatStart.cjs');
+  const sent: any[] = [];
+  const starter = new ChatStarter({
+    prefs: () => ({}),
+    chats: { patchMeta: () => true },
+    started() {},
+    codexFork: async (p: object) => (sent.push(fork(p)), { id: 'child' }),
+  });
+  for (const permission of ['read-only', 'default']) await starter.forkCodex('parent', '/w', null, { permission });
+  assert.deepEqual(
+    sent.map((p) => p.config?.projects),
+    [undefined, undefined],
+  );
+});
+
 test('pickFor with nothing healthy keeps a ChatGPT login, and never a key', async (t) => {
   const { a } = await pool(t, { pool: 'single' });
   // the app is on a ChatGPT login, and every login is out of usage

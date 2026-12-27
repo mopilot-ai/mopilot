@@ -64,6 +64,23 @@ test('a folder outside git: no Worktree switch or / entry, and a session propose
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const row = page.locator('.suggest-row', { hasText: 'PLAINWT docs' });
   await expect(row.locator('.suggest-row-place')).toHaveText('In this folder');
+  // the card comes once the reply above it is written out, and stays where it was first seen (#6523)
+  const moved = await row.evaluate(
+    (el) =>
+      new Promise<number>((done) => {
+        const first = el.getBoundingClientRect().top;
+        const end = performance.now() + 1000;
+        let most = 0;
+        const look = () => {
+          most = Math.max(most, Math.abs(el.getBoundingClientRect().top - first));
+          if (performance.now() >= end) done(most);
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+  );
+  expect(moved).toBeLessThanOrEqual(2);
+  await expect(page.locator('.assistant-message').last()).toContainText('without changing the parent task.');
   // where the row runs opens its start options
   await row.getByRole('button', { name: 'In this folder' }).click();
   const options = page.getByRole('dialog', { name: 'Session start options', exact: true });

@@ -26,16 +26,17 @@ function leftOf(limits, now) {
 }
 
 /** One accounts.cjs record as an instance; `limited`: the pool counts it out of usage (Accounts.limited). */
-function codexInstance(a, activeId, limited = false, now = Date.now()) {
+function codexInstance(a, activeId, limited = false, now = Date.now(), paused = false) {
   const kind = a.kind || 'chatgpt';
   const base = {
     harness: 'codex',
     account: a.id,
-    label: a.email ?? null,
+    label: a.name ?? a.email ?? null,
     status: a.status === 'expired' ? 'expired' : 'ok',
     limited,
     limitedUntil: a.limits?.resetsAt ? a.limits.resetsAt * 1000 : undefined,
     active: a.id === activeId,
+    paused,
   };
   if (a.mopilot) return instance({ ...base, provider: PROVIDERS.mopilot, kind: 'sageKey', billing: 'credits', label: 'MoPilot credits' });
   if (kind === 'apiKey')
@@ -61,9 +62,16 @@ class CodexDriver {
     this.harness = 'codex';
     this.accounts = accounts;
   }
+  /** The record with the name the user gave it, so an instance is labelled by it. */
+  named(a) {
+    const name = this.accounts.meta?.get('codex', a.id)?.name;
+    return name ? { ...a, name } : a;
+  }
   instances() {
     const act = this.accounts.active();
-    return this.accounts.state.accounts.map((a) => codexInstance(a, act?.id ?? null, this.accounts.limited(a)));
+    return this.accounts.state.accounts.map((a) =>
+      codexInstance(this.named(a), act?.id ?? null, this.accounts.limited(a), Date.now(), this.accounts.isPaused(a)),
+    );
   }
   /** How a limit or expired login is handled: 'replay' through the relay, else switch and 'continue'. */
   get failover() {
@@ -80,7 +88,7 @@ class CodexDriver {
   chatInstance(threadId) {
     const pin = threadId ? this.accounts.pins.get(threadId) : null;
     const a = (pin && this.accounts.get(pin.id)) || this.accounts.active();
-    return a ? codexInstance(a, this.accounts.active()?.id ?? null) : null;
+    return a ? codexInstance(this.named(a), this.accounts.active()?.id ?? null) : null;
   }
   /** The usage windows of the login serving a thread (its own reading, never another login's), or null when that cannot be told. */
   chatLimits(threadId) {

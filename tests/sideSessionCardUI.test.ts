@@ -361,3 +361,18 @@ test('a card says what a session may be stalled on, and offers Start now to one 
   assert.ok(folded.host.textContent!.includes('Stalled: same step 6 times'));
   await folded.unmount();
 });
+
+test('while private details are hidden, a brief’s copy button asks before it copies', async () => {
+  const { SideSessionCard } = await import('../src/components/thread/SideSessionCard.tsx');
+  const prefs = S.useStore.getState().prefs;
+  S.useStore.setState({ prefs: { ...prefs, hidePrivateDetails: true } });
+  const written: string[] = [];
+  impl['clipboard.write'] = async (t: string) => void written.push(t);
+  const delivery = { kind: 'brief', chatId: 'kid', from: 'top', title: 'T', body: 'b', task: 'mail a@b.io', context: '', at: 1 };
+  const m = await mount(h(SideSessionCard, { delivery } as any));
+  await click(m.host.querySelector('[aria-label="Task actions"]'));
+  assert.deepEqual(written, []);
+  assert.equal(m.host.querySelector('[aria-label="Copy with hidden details"]')?.textContent, 'Copy with hidden details');
+  await m.unmount();
+  S.useStore.setState({ prefs });
+});

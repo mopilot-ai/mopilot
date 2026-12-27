@@ -18,7 +18,7 @@ test('switching the harness leaves a queued message from another session queued,
   // the parent runs a long turn and its harness switch is pending (it cannot take a steer), then its child messages it
   await claudeProject(page, harness, 'queue-project');
   await startStandbyChild(page, harness, 'Queue worker');
-  await holdOnSwitch(page);
+  await holdOnSwitch(page, harness);
   await childMessagesParent(page, 'Blocked on the schema');
   await expect.poll(() => messages(harness).length, { timeout: 60_000 }).toBe(1);
   await backToParent(page);

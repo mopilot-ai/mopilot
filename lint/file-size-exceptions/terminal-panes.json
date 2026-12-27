@@ -1,8 +1,8 @@
 {
   "exceptions": {
     "shared/model/window.d.ts": {
-      "maxLines": 506,
-      "reason": "Holds the window state types, PaneTab among them. A terminal tab's split layout and focused pane are PaneTab fields with the layout's node type beside it; splitting PaneTab out of the window model is a separate change."
+      "maxLines": 518,
+      "reason": "Holds the window state types, PaneTab among them. A terminal tab's split layout and focused pane are PaneTab fields with the layout's node type beside it; splitting PaneTab out of the window model is a separate change. AuthoredInput's `hidden` field, for the command main sends for an idle compaction. The chats put off until a time (`chatSnooze`), three lines beside the other per-chat records. A pane tab's `pinned` and `arranged`, and the strip's `order` a chat parks. A chat's filed sidebar section (`chatSection`), two lines beside the other per-chat records."
     }
   }
 }

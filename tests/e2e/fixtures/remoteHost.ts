@@ -252,7 +252,21 @@ export async function connectRemote(page: Page, remote: RemoteHost, agent: strin
     .toMatch(new RegExp(`"id":"${agent}"[^}]*"state":"ready"`));
 }
 
-/** A new chat in the folder on the machine, started on the machine's agent (the local row picked names it, and a name the machine has not ready falls to its first ready agent), and its first message. */
+/**
+ * In a new chat on a machine, pick `label` ("Claude Code") among the machine's agents. A local agent the machine lacks gives way to Codex
+ * first (shared/harnessStart.mjs), so a chat that must run on another one picks it, as a person does. For startRemoteChat's `beforeSend`.
+ */
+export async function pickMachineAgent(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Select model' }).click();
+  const toList = page.getByRole('button', { name: 'Select harness and model' });
+  if (await toList.isVisible().catch(() => false)) await toList.click();
+  await page.locator('.hp-row', { has: page.locator('.hp-title', { hasText: new RegExp(`^${label}$`) }) }).hover();
+  await page.getByRole('menuitemradio').first().click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.popover-layer .menu-title')).toHaveCount(0);
+}
+
+/** A new chat in the folder on the machine, started on the machine's agent (the local row picked names it; one the machine has not ready gives way to Codex, then Claude Code, then its first ready agent), and its first message. */
 export async function startRemoteChat(page: Page, localRow: string, message: string, another = false, beforeSend?: () => Promise<void>) {
   if (another) await page.getByRole('button', { name: 'New chat' }).first().click();
   fs.mkdirSync(REMOTE_FOLDER, { recursive: true });

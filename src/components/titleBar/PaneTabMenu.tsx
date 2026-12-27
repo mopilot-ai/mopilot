@@ -1,11 +1,13 @@
 // A pane tab's context menu, as ChatGPT's tab strip has it: a browser tab's page actions, then Close / Close other tabs /
-// Close tabs to the right on every tab; also a browser tab's inline rename and Duplicate's retry notice.
+// Close tabs to the right / Reopen closed tab on every tab; also a browser tab's inline rename and Duplicate's retry notice.
 import { useState, type HTMLAttributes, type MouseEvent } from 'react';
 import { Menu, MenuItem, MenuSeparator } from '../ui/Popover';
-import { Plus, RotateCw, Copy, Link, ExternalLink, Pencil, Volume2, VolumeOff, X } from '../ui/icons';
+import { Plus, RotateCw, Copy, Link, ExternalLink, Pencil, Volume2, VolumeOff, X, Pin, PinOff, Undo2 } from '../ui/icons';
+import { askClosePaneTab, pinPaneTab } from '../../store/paneTabPins';
+import { canReopenTab, reopenClosedTab } from '../../store/closedPaneTabs';
 import { browserDuplication } from '../../store/browserDuplicate';
 import { PaneNotice } from '../panels/browserPanel/PaneNotice';
-import { closePaneTab, closeOtherPaneTabs, openBrowserTabAfter, renamePaneTab } from '../../store/panes';
+import { closeOtherPaneTabs, openBrowserTabAfter, renamePaneTab } from '../../store/panes';
 import { toast, toastFailure } from '../../store/core';
 import type { PaneTab } from '../../store/state';
 import { browserTabPage } from '../../session/browserTabPage';
@@ -110,7 +112,10 @@ export function PaneTabMenu({
           </>
         )}
         {arrangement && <ToolArrangementItems tabId={tab.id} arrangement={arrangement} />}
-        <MenuItem icon={<X {...icon} />} onSelect={() => closePaneTab(tab.id)}>
+        <MenuItem icon={tab.pinned ? <PinOff {...icon} /> : <Pin {...icon} />} onSelect={() => pinPaneTab(tab.id, !tab.pinned)}>
+          {tab.pinned ? 'Unpin tab' : 'Pin tab'}
+        </MenuItem>
+        <MenuItem icon={<X {...icon} />} onSelect={() => askClosePaneTab(tab.id)}>
           Close
         </MenuItem>
         <MenuItem icon={<X {...icon} />} disabled={!hasOthers} onSelect={() => closeOtherPaneTabs(tab.id, 'others')}>
@@ -118,6 +123,9 @@ export function PaneTabMenu({
         </MenuItem>
         <MenuItem icon={<X {...icon} />} disabled={!hasRight} onSelect={() => closeOtherPaneTabs(tab.id, 'right')}>
           Close tabs to the right
+        </MenuItem>
+        <MenuItem icon={<Undo2 {...icon} />} disabled={!anchor || !canReopenTab()} onSelect={reopenClosedTab}>
+          Reopen closed tab
         </MenuItem>
       </Menu>
     </>

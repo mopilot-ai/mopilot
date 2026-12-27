@@ -1,0 +1,50 @@
+/* One item's row on a bot's Items tab (BotHome) and what opening it shows. */
+/* a group's name sits close to its first item, in the one list all groups share */
+.itemHead {
+  margin-bottom: -10px;
+}
+/* an item row: closed to its title, status and a mark when it needs the owner */
+.itemRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  text-align: left;
+  transition: background-color var(--dur) ease, color var(--dur) ease, border-color var(--dur) ease, opacity var(--dur) ease, box-shadow var(--dur) ease;
+}
+.itemRow:hover {
+  background: var(--row-hover);
+}
+.itemTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+/* an opened item says its whole title */
+.itemTitleOpen {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.itemMark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.itemOpen {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+  border-top: 1px solid var(--card-border);
+}
+/* the words for an item and their buttons are one height */
+.say > * {
+  align-self: stretch;
+}

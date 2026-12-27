@@ -1,25 +1,33 @@
-// The search palette: chats (local and each harness's), quick actions and Settings entries, or files in files mode.
-import { selectLocalProject } from '../../store/localProjectDraft';
+// The search palette: chats (local and each harness's), actions (every app action and the open chat's own, all of them after '>') and Settings entries, the last searches with nothing typed, or files in files mode.
 import { useDeletionVisibility } from '../../store/useDeletionVisibility';
 import { deletionVisibility } from '../../store/deletionVisibility';
 import { useShortcutHint } from '../../session/shortcutHints';
 
 import { shortcutLabel } from '../../lib/platform';
 import { cancelOnEscape } from '../../lib/focus';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useEffectOn } from '../../lib/effects';
 import { SECTIONS } from '../pages/Settings';
 import { useStore, set as setState, threadTitle } from '../../store/core';
 import { navigate } from '../../store/panes';
-import { projectForThread, createProject, currentCwdForNewChat } from '../../store/projects';
+import { ProjectMark } from '../sidebar/ProjectMark';
+import { projectForThread, currentCwdForNewChat } from '../../store/projects';
 import { searchThreads } from '../../store/connection';
-import { clearNewChatProject } from '../../store/chats';
 import { native } from '../../lib/native';
 import { canSelectChatSearch, mergeChatSearch } from '../../lib/chatSearch';
-import { SquarePen, FolderOpen, FileSearch, FileText, MessageSquare, Search } from '../ui/icons';
+import { sectionNameOf, type SidebarSection } from '../../lib/chatSections';
+import { CircleDot, Clock, FileText, MessageSquare, Search, X, Zap } from '../ui/icons';
+import { useFlag } from '../../lib/flags';
+import { issueLinkOf } from '../../lib/issuesPage';
+import { openIssue } from '../pages/issues/state';
 import { MenuRow, useListbox } from '../ui/MenuList';
 import { errorText } from '../../lib/ignored';
 import { openFile } from '../../session/open';
+import { paletteActions, actionMatches, type PaletteAction } from '../../session/actionCatalog';
+import { compactReason } from '../../session/compactReason';
+import { onMachineNow } from '../../lib/hostChats';
+import { focusedChat } from '../../store/split';
+import { forgetSearch, rememberSearch, useRecentSearches } from '../../lib/recentSearches';
 
 interface Entry {
   id: string;
@@ -27,11 +35,25 @@ interface Entry {
   icon?: React.ReactNode;
   title: string;
   sub?: string;
+  /** drawn before `sub`, as a project's mark */
+  subMark?: ReactNode;
   right?: string;
   external?: boolean;
   run: () => void;
   canRun?: () => boolean;
+  /** a row the field keeps open for (a recent search fills the field) */
+  keepOpen?: boolean;
+  /** an action that can't run now: dimmed, the reason is its text */
+  off?: boolean;
+  /** a recent search can be removed */
+  remove?: () => void;
 }
+
+const NO_SECTIONS: SidebarSection[] = [];
+const NO_PLACES: Record<string, string> = {};
+
+/** With nothing typed, the quick actions of the first palette (their rows come from the action catalog). */
+const QUICK = ['app-new-chat', 'app-open-folder', 'app-search-files'];
 
 // Settings entries follow the Settings navigation order (as in the official palette).
 const SETTINGS: [string, string, React.ReactNode, boolean?][] = SECTIONS.map((x) => [x.id, x.label, x.icon, x.external]);
@@ -44,6 +66,7 @@ export function SearchPalette() {
 function SearchPaletteBody() {
   useDeletionVisibility();
   const shortcut = useShortcutHint();
+  const issuesPage = useFlag('shared.codeHost.pages');
   const mode = useStore((s) => s.searchMode);
   const threads = useStore((s) => s.threads);
   const initialTitles = useStore((s) => s.chatInitialTitles);
@@ -54,7 +77,29 @@ function SearchPaletteBody() {
   const segments = useStore((s) => s.segments);
   const momoChats = useStore((s) => s.momoChats);
   const botChats = useStore((s) => s.botChats);
+  const sections = useStore((s) => s.prefs.sidebarSections ?? NO_SECTIONS);
+  const chatSection = useStore((s) => s.chatSection ?? NO_PLACES);
   const cwd = useStore(() => currentCwdForNewChat());
+  const recents = useRecentSearches();
+  const chatId = useStore((s) => focusedChat(s));
+  const pinned = useStore((s) => !!chatId && !!s.pinned[chatId]);
+  // a chat on a machine has its folder there, not here
+  const folder = chatId && !onMachineNow(chatId) ? (threads[chatId]?.cwd ?? '') : '';
+  const [compactWhy, setCompactWhy] = useState<{ chatId: string; why: string | null } | null>(null);
+  useEffect(() => {
+    if (!chatId) return;
+    let live = true;
+    compactReason(chatId).then(
+      (why) => live && setCompactWhy({ chatId, why }),
+      () => live && setCompactWhy(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [chatId]);
+  // '>' lists only actions, as the command menus of editors do
+  const actionsOnly = mode === 'all' && q.trimStart().startsWith('>');
+  const query = actionsOnly ? q.trimStart().slice(1).trim() : q.trim();
   const ownerCwd = mode === 'files' ? cwd : '';
   const [result, setResult] = useState<{
     query: string;
@@ -74,7 +119,7 @@ function SearchPaletteBody() {
 
   useEffect(() => {
     setResult(null);
-    if (!q.trim()) {
+    if (!q.trim() || actionsOnly) {
       return;
     }
     // Results always belong to the current query: a failed search shows none and says it failed, and an
@@ -102,7 +147,7 @@ function SearchPaletteBody() {
       live = false;
       clearTimeout(t);
     };
-  }, [q, mode, ownerCwd]);
+  }, [q, mode, ownerCwd, actionsOnly]);
 
   const close = () => setState({ searchOpen: false, searchMode: 'all' });
 
@@ -116,20 +161,33 @@ function SearchPaletteBody() {
         sub: f.path,
         run: () => openFile(`${f.root}/${f.path}`),
       }));
-    const ql = q.trim().toLowerCase();
+    const ql = query.toLowerCase();
     const local = order.map((id) => threads[id]).filter((t) => t && !t.ephemeral && !t.parentThreadId);
-    const pool = mergeChatSearch({
-      ...deletionVisibility.sources({ local, ...(ql ? (remote ?? {}) : {}) }),
+    // what every hit must pass, by title or by section
+    const rules = {
       archived: archivedAt,
       segments,
       knownChats: threads,
-      excluded: (id) => deletionVisibility.has(id),
+      excluded: (id: string) => deletionVisibility.has(id),
       momoChats,
       botChats,
-      titleOf: (thread) => threadTitle(thread, initialTitles),
-      term: ql,
-      limit: ql ? 20 : 5,
-    });
+      titleOf: (thread: (typeof local)[number]) => threadTitle(thread, initialTitles),
+    };
+    const pool = actionsOnly
+      ? []
+      : mergeChatSearch({
+          ...deletionVisibility.sources({ local, ...(ql ? (remote ?? {}) : {}) }),
+          ...rules,
+          term: ql,
+          limit: ql ? 20 : 5,
+        });
+    const sectionName = (id: string) => sectionNameOf(sections, chatSection, id);
+    // a section's name lists the chats filed in it too: never archived or deleted ones
+    const filed =
+      ql && !actionsOnly
+        ? mergeChatSearch({ ...rules, local: local.filter((t) => sectionName(t.id)?.toLowerCase().includes(ql)), term: '', limit: 20 })
+        : [];
+    const found = [...pool, ...filed.filter((t) => !pool.some((hit) => hit.id === t.id))];
     const canPick = (id: string) => {
       const current = useStore.getState();
       return canSelectChatSearch(
@@ -144,56 +202,85 @@ function SearchPaletteBody() {
         [...(remote?.codex ?? []), ...(remote?.claude ?? []), ...(remote?.sage ?? [])],
       );
     };
-    const chats: Entry[] = pool.map((t) => ({
-      id: t.id,
-      section: 'Chats',
-      canRun: () => canPick(t.id),
-      icon: <MessageSquare size={15} strokeWidth={1.6} />,
-      title: threadTitle(t, initialTitles),
-      sub: projectForThread(t, projects)?.name,
-      run: () => {
-        if (!canPick(t.id)) return;
-        // a hit the window has not loaded yet (past the sidebar's pages): known, but not in the list
-        if (!useStore.getState().threads[t.id]) setState({ threads: { ...useStore.getState().threads, [t.id]: t } });
-        navigate({ name: 'thread', id: t.id });
-      },
-    }));
-    const actions: Entry[] = [
-      {
-        id: 'a-new',
-        section: 'Quick actions',
-        icon: <SquarePen size={15} strokeWidth={1.6} />,
-        title: 'New chat',
-        right: shortcut('new-chat'),
-        run: () => {
-          clearNewChatProject(true);
-          navigate({ name: 'home' });
-        },
-      },
-      {
-        id: 'a-folder',
-        section: 'Quick actions',
-        icon: <FolderOpen size={15} strokeWidth={1.6} />,
-        title: 'Open folder',
-        right: shortcut('open-folder'),
-        run: async () => {
-          const p = await native.dialog.openFolder();
-          if (p) {
-            const id = await createProject(p);
-            if (id) selectLocalProject(id);
-            navigate({ name: 'home', cwd: p });
-          }
-        },
-      },
-      {
-        id: 'a-files',
-        section: 'Quick actions',
-        icon: <FileSearch size={15} strokeWidth={1.6} />,
-        title: 'Search files',
-        right: shortcut('search-files'),
-        run: () => setTimeout(() => setState({ searchOpen: true, searchMode: 'files' }), 0),
-      },
-    ];
+    const chats: Entry[] = actionsOnly
+      ? []
+      : found.map((t, _at, _all, project = projectForThread(t, projects)) => ({
+          id: t.id,
+          section: 'Chats',
+          canRun: () => canPick(t.id),
+          icon: <MessageSquare size={15} strokeWidth={1.6} />,
+          title: threadTitle(t, initialTitles),
+          sub: [project?.name, sectionName(t.id)].filter(Boolean).join(' · ') || undefined,
+          subMark: project && <ProjectMark ids={[project.id]} name={project.name} />,
+          run: () => {
+            if (!canPick(t.id)) return;
+            // a hit the window has not loaded yet (past the sidebar's pages): known, but not in the list
+            if (!useStore.getState().threads[t.id]) setState({ threads: { ...useStore.getState().threads, [t.id]: t } });
+            navigate({ name: 'thread', id: t.id });
+          },
+        }));
+    // with nothing typed the first palette's three quick actions; otherwise every action, by heading
+    const quick = !query && !actionsOnly;
+    const toEntry = (a: PaletteAction): Entry => ({
+      id: a.id,
+      section: a.section === 'Chat' ? 'Chat actions' : a.section === 'Appearance' ? 'Appearance' : quick ? 'Quick actions' : 'Actions',
+      icon: <Zap size={15} strokeWidth={1.6} />,
+      title: a.title,
+      sub: a.unavailable ?? undefined,
+      right: a.shortcutId ? shortcut(a.shortcutId) : undefined,
+      off: a.unavailable !== null,
+      canRun: () => a.unavailable === null,
+      run: a.run,
+    });
+    // a chat's actions without a chat show (dimmed, with why) only when asked for with '>'
+    const catalog = paletteActions({
+      chatId,
+      pinned,
+      folder,
+      compactBlocked: compactWhy?.chatId === chatId ? compactWhy.why : null,
+    })
+      .filter((a) => actionsOnly || !a.needsChat || chatId)
+      .map(toEntry);
+    const actions: Entry[] = quick ? QUICK.flatMap((id) => catalog.filter((e) => e.id === id)) : catalog;
+    const recent: Entry[] =
+      query || actionsOnly || mode !== 'all'
+        ? []
+        : recents.map((text) => ({
+            id: `r-${text}`,
+            section: 'Recent searches',
+            icon: <Clock size={15} strokeWidth={1.6} />,
+            title: text,
+            keepOpen: true,
+            run: () => setQ(text),
+            remove: () => forgetSearch(text),
+          }));
+    // the Issues page, and a pasted issue link straight to its issue
+    const link = issuesPage && !actionsOnly ? issueLinkOf(q) : null;
+    const issues: Entry[] = !issuesPage
+      ? []
+      : [
+          ...(link
+            ? [
+                {
+                  id: 'a-issue-link',
+                  section: 'Quick actions',
+                  icon: <CircleDot size={15} strokeWidth={1.6} />,
+                  title: `Open ${link.ref}`,
+                  run: () => {
+                    openIssue(link);
+                    navigate({ name: 'issues' });
+                  },
+                },
+              ]
+            : []),
+          {
+            id: 'a-issues',
+            section: 'Quick actions',
+            icon: <CircleDot size={15} strokeWidth={1.6} />,
+            title: 'Issues',
+            run: () => navigate({ name: 'issues' }),
+          },
+        ];
     const settings: Entry[] = SETTINGS.map(([id, title, icon, external]) => ({
       id: 's-' + id,
       section: 'Settings',
@@ -202,15 +289,26 @@ function SearchPaletteBody() {
       external,
       run: () => (id === 'plugins' ? navigate({ name: 'plugins' }) : navigate({ name: 'settings', section: id })),
     }));
-    const filt = (e: Entry) => !ql || e.title.toLowerCase().includes(ql);
-    return [...chats, ...actions.filter(filt), ...settings.filter(filt)];
+    const filt = (e: Entry) => actionMatches(e.title, query);
+    return [
+      ...recent,
+      ...chats,
+      ...(link && !actionsOnly ? issues.slice(0, 1) : []),
+      ...[...actions, ...issues.slice(link && !actionsOnly ? 1 : 0)].filter(filt),
+      ...settings.filter(filt),
+    ];
   })();
 
-  const box = useListbox(entries.length, (i) => {
-    if (entries[i].canRun?.() === false) return;
+  // a row that can't run does nothing; a recent search fills the field; the rest close the palette first, and a search that
+  // led to a result is remembered
+  const pick = (en: Entry) => {
+    if (en.canRun?.() === false) return;
+    if (en.keepOpen) return void en.run();
+    if (!actionsOnly && mode === 'all' && !en.id.startsWith('r-')) rememberSearch(q);
     close();
-    entries[i].run();
-  });
+    en.run();
+  };
+  const box = useListbox(entries.length, (i) => pick(entries[i]));
   const { index: idx, setIndex: setIdx } = box;
 
   // Switching the palette to another mode starts over: no frame shows the last search.
@@ -249,7 +347,10 @@ function SearchPaletteBody() {
             aria-label={mode === 'files' ? 'Search files' : 'Search chats'}
             {...box.field}
             onKeyDown={(e) => {
-              if (!cancelOnEscape(e, close)) box.field.onKeyDown(e);
+              if (cancelOnEscape(e, close)) return;
+              // Delete forgets the selected recent search
+              if (e.key === 'Delete' && !q && entries[idx]?.remove) return void entries[idx].remove?.();
+              box.field.onKeyDown(e);
             }}
           />
         </div>
@@ -266,29 +367,46 @@ function SearchPaletteBody() {
             const head = en.section !== lastSection ? en.section : null;
             lastSection = en.section;
             return (
-              <div key={en.id} role="none">
+              <Fragment key={en.id}>
                 {head && (
                   <div className="palette-section" role="presentation">
                     {head}
                   </div>
                 )}
-                <MenuRow
-                  bare
-                  className={`palette-item ${i === idx ? 'sel' : ''}`}
-                  {...box.option(i)}
-                  onMouseMove={() => setIdx(i)}
-                  onClick={() => {
-                    if (en.canRun?.() === false) return;
-                    close();
-                    en.run();
-                  }}
-                >
-                  <span className="palette-icon">{en.icon}</span>
-                  <span className="palette-title">{en.title}</span>
-                  {en.sub && <span className="palette-sub">{en.sub}</span>}
-                  {en.right && <span className="palette-right">{shortcutLabel(en.right)}</span>}
-                </MenuRow>
-              </div>
+                <div role="none" className="palette-row">
+                  <MenuRow
+                    bare
+                    className={`palette-item ${i === idx ? 'sel' : ''} ${en.off ? 'off' : ''}`}
+                    {...box.option(i)}
+                    onMouseMove={() => setIdx(i)}
+                    aria-disabled={en.off || undefined}
+                    onClick={() => pick(en)}
+                  >
+                    <span className="palette-icon">{en.icon}</span>
+                    <span className="palette-title">{en.title}</span>
+                    {en.sub && (
+                      <span className="palette-sub">
+                        {en.subMark}
+                        {en.sub}
+                      </span>
+                    )}
+                    {en.right && <span className="palette-right">{shortcutLabel(en.right)}</span>}
+                  </MenuRow>
+                  {en.remove && (
+                    <button
+                      type="button"
+                      className="palette-remove"
+                      aria-label={`Remove search ${en.title}`}
+                      tabIndex={-1}
+                      // the field keeps the focus: the next key still searches, and Escape still closes
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={en.remove}
+                    >
+                      <X size={13} strokeWidth={1.8} />
+                    </button>
+                  )}
+                </div>
+              </Fragment>
             );
           })}
         </div>
@@ -303,6 +421,11 @@ function SearchPaletteBody() {
           <span>
             <kbd>esc</kbd> Close
           </span>
+          {mode === 'all' && (
+            <span>
+              <kbd>&gt;</kbd> Actions
+            </span>
+          )}
         </div>
       </div>
     </div>

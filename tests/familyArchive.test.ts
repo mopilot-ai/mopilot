@@ -46,7 +46,7 @@ test('a family choice scopes the second call to exactly the shown children; canc
     const host = document.createElement('div');
     document.body.append(host);
     const root = createRoot(host);
-    let pending!: Promise<void>;
+    let pending!: Promise<boolean>;
     try {
       await act(async () => {
         root.render(createElement(ArchiveFamilyDialog));

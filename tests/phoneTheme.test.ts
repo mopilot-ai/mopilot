@@ -5,7 +5,7 @@ import { act, createElement, createRoot } from './support/phone/component-kit';
 
 const themePath = '../mobile/src/theme';
 const uiPath = '../mobile/src/components/ui';
-const { light, dark, themes, useTheme } = await import(themePath);
+const { light, dark, themes, contrastThemes, useTheme } = await import(themePath);
 const { Heading } = await import(uiPath);
 
 const luminance = (hex: string) => {
@@ -19,11 +19,15 @@ const contrast = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-test('light and dark define the same tokens, each a #rrggbb colour', () => {
+// the translucent keys (the hairline, glass, the scrim) are rgba(); every other token is a #rrggbb colour that code may tint by string
+const TRANSLUCENT = ['line', 'glass', 'glassText', 'glassFill', 'glassEdge', 'scrim'];
+test('light and dark define the same tokens, each a #rrggbb colour or a translucent rgba', () => {
   assert.deepEqual(Object.keys(light).sort(), Object.keys(dark).sort());
   assert.equal(themes.light, light);
   assert.equal(themes.dark, dark);
-  for (const palette of [light, dark]) for (const value of Object.values(palette)) assert.match(value as string, /^#[0-9a-f]{6}$/);
+  for (const palette of [light, dark])
+    for (const [key, value] of Object.entries(palette))
+      assert.match(value as string, TRANSLUCENT.includes(key) ? /^rgba\(/ : /^#[0-9a-f]{6}$/i, key);
 });
 
 // text on the surface it is drawn on, at the small sizes the phone uses (AA, 4.5:1)
@@ -47,7 +51,6 @@ const pairs: Array<[string, string]> = [
   ['accentInk', 'accent'],
   ['bad', 'surface'],
   ['bad', 'badSoft'],
-  ['warn', 'warnSoft'],
   ['ok', 'okSoft'],
   ['info', 'infoSoft'],
   ['claude', 'claudeSoft'],
@@ -89,8 +92,15 @@ test('useTheme returns the palette of the device colour scheme', async () => {
     assert.deepEqual(colours, [light.ink, dark.ink]);
     assert.equal(seen[0], light);
     assert.equal(seen.at(-1), dark);
+    // Increase Contrast swaps in the 7:1 palette of the scheme
+    await act(async () => (globalThis as any).__phoneDarkerColorsChange(true));
+    assert.equal(seen.at(-1), contrastThemes.dark);
+    (globalThis as any).__phoneDark = false;
+    await act(async () => root.render(createElement(Probe, { key: 'light again' })));
+    assert.equal(seen.at(-1), contrastThemes.light);
   } finally {
     delete (globalThis as any).__phoneDark;
+    await act(async () => (globalThis as any).__phoneDarkerColorsChange(false));
     await act(async () => root.unmount());
     host.remove();
   }

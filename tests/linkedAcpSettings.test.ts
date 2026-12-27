@@ -128,3 +128,19 @@ test('prompt dispatch refuses overlap, normalizes empty payloads and preserves n
   await Promise.resolve();
   assert.equal(finished.at(-1)[2], 'native failure');
 });
+
+test('the refusal is coded and the chosen mode is returned, so a caller can tell the user what the session ended on', async () => {
+  const f = fixture();
+  assert.equal(await applyLinkedPermission(f.host, f.chat, 'read-only'), 'plan');
+  assert.equal(await applyLinkedPermission(f.host, f.chat, undefined), null);
+  f.chat.state = { modes: { currentModeId: 'unknown', availableModes: [{ id: 'unknown' }] } };
+  await assert.rejects(
+    () => applyLinkedPermission(f.host, f.chat, 'auto-review'),
+    (e: any) => e.code === 'permission_unknown',
+  );
+  f.chat.state = {};
+  await assert.rejects(
+    () => applyLinkedPermission(f.host, f.chat, 'auto-review'),
+    (e: any) => e.code === 'permission_unknown',
+  );
+});

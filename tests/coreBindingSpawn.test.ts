@@ -378,11 +378,12 @@ test('long output with nothing reading stops at a bound, and all of it comes onc
 });
 
 test('a paused stream holds the child back, and its exit is told all the same; what is unread is flushed', { skip }, async () => {
-  const child = node(`process.stdout.write(Buffer.alloc(8 << 20, 'x'))`);
-  child.stderr.resume();
+  const child = node(`process.stderr.write('up'); process.stdout.write(Buffer.alloc(8 << 20, 'x'))`);
   let got = 0;
   child.stdout.on('data', (chunk: Buffer) => (got += chunk.length));
   child.stdout.pause();
+  // the wait is for the write: a busy machine may take longer than that to start the child
+  await new Promise((resolve) => child.stderr.once('data', resolve));
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(child.exitCode, null, 'it can’t finish a write nobody takes');
   const done = closed(child);

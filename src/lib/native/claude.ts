@@ -198,8 +198,9 @@ declare module '../native' {
       /**
        * turnUuid: the prompt that starts the turn to fork after (its last message is kept); none forks the whole chat.
        * discardable: the fork may go again with discardFork until a chat takes it (one part of a switched chat's fork)
+       * cwd: the folder the new session is placed in and runs in (a moved chat's fork); else the source's
        */
-      fork(sessionId: string, turnUuid?: string | null, discardable?: boolean): Promise<{ sessionId: string }>;
+      fork(sessionId: string, turnUuid?: string | null, discardable?: boolean, cwd?: string): Promise<{ sessionId: string }>;
       /** user messages with a file checkpoint → the chain entry before each (null for the first) */
       checkpoints(sessionId: string): Promise<Record<string, string | null>>;
       rewind(

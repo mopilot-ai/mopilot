@@ -68,7 +68,8 @@ for (const fontSize of [14, 24]) {
         await main.getByRole('button', { name: 'Send', exact: true }).click();
         const source = main.locator('.assistant-message > [data-selection-source]').last();
         await expect(source).toContainText('Keep every word');
-        await main.getByRole('button', { name: 'Fork chat from here', exact: true }).last().waitFor();
+        // the reply's own buttons come when its turn has ended (Fork only where the agent can fork)
+        await main.getByRole('button', { name: 'Good response', exact: true }).last().waitFor();
         await selectWholeReply(source);
         const transcript = main.locator('.thread-scroll');
         const toolbar = page.locator('.selection-toolbar').filter({ has: page.getByRole('group', { name: 'Selected text actions' }) });

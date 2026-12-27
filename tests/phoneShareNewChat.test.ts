@@ -10,7 +10,7 @@ import { mount } from './support/phone/newChatSheet';
 const { clearHandoff, handOff, heldHandoff } = await import(new URL('../mobile/src/share/handoff.ts', import.meta.url).href);
 const { forgetShareStart, shareStartMessage } = await import(new URL('../mobile/src/share/startReceipt.ts', import.meta.url).href);
 
-const prompt = 'Describe a task or ask a question';
+const prompt = 'Describe a task';
 const draft = (host: HTMLElement) => host.querySelector<HTMLInputElement>(`input[placeholder="${prompt}"]`)?.value;
 
 test('a late start receipt only consumes its own share and still lists the chat', async () => {
@@ -31,7 +31,7 @@ test('a late start receipt only consumes its own share and still lists the chat'
   const nextShare = { owner: 'u', text: 'Next share', files: [], sent: () => void sent.push('next') };
   try {
     handOff(firstShare);
-    await click('New session');
+    await click('Start a new chat');
     assert.equal(draft(v.host), firstShare.text);
     await tap(chip(v.host, 'Project'));
     await row('Other folder…');
@@ -60,19 +60,19 @@ test('dismissing and sending shared drafts do not change the ordinary draft or s
   const v = await mount((method) => (method === 'chat.start' ? { chatId: 'next' } : undefined), { media: fakeMedia().media });
   const item = (text: string) => ({ owner: 'u', text, files: [], sent: () => {} });
   try {
-    await click('New session');
+    await click('Start a new chat');
     await inputText(prompt, 'Private draft');
     await click('Swipe back');
     handOff(item('Abandoned share'));
-    await click('New session');
+    await click('Start a new chat');
     assert.equal(draft(v.host), 'Abandoned share');
     await click('Swipe back');
     handOff(item('Next share'));
-    await click('New session');
+    await click('Start a new chat');
     assert.equal(draft(v.host), 'Next share');
     await click('Start chat');
     await click('Back to chats');
-    await click('New session');
+    await click('Start a new chat');
     assert.equal(draft(v.host), 'Private draft');
   } finally {
     clearHandoff();
@@ -94,7 +94,7 @@ test('retrying an unconfirmed shared start after reconnect reuses its upload and
     sent: () => void receipts++,
   });
   try {
-    await click('New session');
+    await click('Start a new chat');
     await click('Start chat');
     await v.change({ phase: 'offline', generation: 2, selectedPair: null });
     await act(async () => lost.reject(new Error('Connection closed')));
@@ -121,7 +121,7 @@ test('a start refusal is retryable, but a receipt cut off by switching connectio
     const v = await mount((method) => (method === 'chat.start' ? reply.promise : undefined), { media: fakeMedia().media });
     handOff({ owner: 'u', itemId: 'cutoff', text: 'Share', files: [], sent: () => assert.fail('never acknowledged') });
     try {
-      await click('New session');
+      await click('Start a new chat');
       await click('Start chat');
       v.s.state.snap = { ...v.s.state.snap, ...patch };
       if (Object.keys(patch).length) {

@@ -6,15 +6,26 @@
 //
 // pageAgent is serialized with Function.prototype.toString, so it must not close over anything: its parameters, the bot-check
 // test (botCheck.cjs, #1615), the consent test (consent.cjs, #1619), the label joiner (labelText.mjs) and the closed shadow
-// roots and ref re-binding (pageAgentShadow.cjs, #3571) and action memory's anchors (pageAgentAnchor.cjs, G4) go beside it.
+// roots and ref re-binding (pageAgentShadow.cjs, #3571), action memory's anchors (pageAgentAnchor.cjs, G4), the page's text
+// (pageAgentText.cjs) and the hit test (pageAgentLanding.cjs) go beside it.
 const { botCheckIn } = require('./botCheck.cjs');
 const { consentIn, CONSENT_SOURCE } = require('./consent.cjs');
 const { labelText } = require('../../../shared/labelText.mjs');
 const { shadowKit } = require('./pageAgentShadow.cjs');
 const { anchorKit } = require('./pageAgentAnchor.cjs');
+const { textKit } = require('./pageAgentText.cjs');
+const { landingKit } = require('./pageAgentLanding.cjs');
 
 /* eslint-disable no-restricted-globals */
-function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labelText, shadows = shadowKit, anchors = anchorKit) {
+function pageAgent(
+  botCheck = botCheckIn,
+  consent = consentIn,
+  joinLabels = labelText,
+  shadows = shadowKit,
+  anchors = anchorKit,
+  texts = textKit,
+  landings = landingKit,
+) {
   const G = globalThis;
   if (G.__mopilotAgent) return G.__mopilotAgent;
   const kit = shadows();
@@ -530,7 +541,7 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
       if (root) walk(root, 0);
       flush(0);
     }
-    return { lines, frames, truncated };
+    return { lines, frames, truncated, credential: !ref && asksSignin() };
   }
 
   /** Up to `limit` elements whose line (role, name, value, text) contains every word of the query. */
@@ -577,18 +588,6 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
     };
     if (document.documentElement) visit(document.documentElement);
     return { lines: out, frames };
-  }
-
-  /** Visible text, the main content first when the page marks one. */
-  function text({ maxChars = 50000 } = {}) {
-    const main = /** @type {HTMLElement | null} */ (document.querySelector('main, [role="main"], article'));
-    const mainText = main ? String(main.innerText || '').trim() : '';
-    const body = document.body ? String(document.body.innerText || '') : '';
-    const t = mainText.length > 200 ? mainText : body;
-    const truncated = t.length > maxChars;
-    // never half of an emoji at the cut: the result goes on to the model as JSON (prefixUnits, inlined: this runs in the page)
-    const cut = truncated ? t.slice(0, maxChars).replace(/[\uD800-\uDBFF]$/, '') : t;
-    return { text: cut, truncated, title: document.title, url: location.href };
   }
 
   /* ---------------------------------------------------------------- */
@@ -970,12 +969,7 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
   function atPoint(x, y) {
     let doc = document;
     for (;;) {
-      let el = doc.elementFromPoint(x, y);
-      while (el && kit.shadowOf(el) && typeof kit.shadowOf(el).elementFromPoint === 'function') {
-        const inner = kit.shadowOf(el).elementFromPoint(x, y);
-        if (!inner || inner === el) break;
-        el = inner;
-      }
+      const el = topAt(doc, x, y);
       if (!el || (el.localName !== 'iframe' && el.localName !== 'frame')) return el;
       const r = el.getBoundingClientRect();
       x -= r.left + el.clientLeft;
@@ -1116,12 +1110,6 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
     return { ok: true, values: picked.map((o) => o.value) };
   }
 
-  /** Whether `t` (what is under the point) is `el`, inside it (shadow-including), or a label for it. */
-  function hits(el, t) {
-    for (let n = t; n; n = n.parentNode || n.host) if (n === el) return true;
-    return t.localName === 'label' && t.control === el;
-  }
-
   /** Viewport geometry of a ref: its center, in the top frame's CSS pixels as far as this frame knows. */
   /** @param {{ ref?: string, scroll?: boolean, hit?: boolean }} [o] */
   function locate({ ref, scroll = true, hit = false } = {}) {
@@ -1162,19 +1150,8 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
       name,
     };
     if (nameError) out.nameError = nameError;
-    if (hit) {
-      // what would take a click at the center (in this frame's own viewport): another element covering it?
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      let t = el.ownerDocument.elementFromPoint(cx, cy);
-      while (t && kit.shadowOf(t) && typeof kit.shadowOf(t).elementFromPoint === 'function') {
-        const inner = kit.shadowOf(t).elementFromPoint(cx, cy);
-        if (!inner || inner === t) break;
-        t = inner;
-      }
-      out.cover = t && !hits(el, t) ? describe(t) : null;
-    }
-    return out;
+    // what a click at the center would reach
+    return hit ? { ...out, ...landing(el, r.left + r.width / 2, r.top + r.height / 2) } : out;
   }
 
   /** @param {{ ref?: string }} [o] */
@@ -1366,11 +1343,14 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
   }
 
   const { anchor } = anchors({ roleOf, styleOf, nameOf, clean, run, deref, atPoint, frameOf, isSecret });
+  const { text, hasText, asksSignin } = texts({ clean, under, frameDoc, refAny, isPasswordLike, visible, styleOf });
+  const { topAt, landing } = landings({ shadowOf: kit.shadowOf, describe, enabled });
   const ops = {
     anchor,
     tree,
     find,
     text,
+    hasText,
     locate,
     scrollTo,
     formInput,
@@ -1462,6 +1442,6 @@ function pageAgent(botCheck = botCheckIn, consent = consentIn, joinLabels = labe
   return agent;
 }
 
-const PAGE_AGENT_SOURCE = `(${pageAgent.toString()})(${botCheckIn.toString()}, ${CONSENT_SOURCE}, ${labelText.toString()}, ${shadowKit.toString()}, ${anchorKit.toString()})`;
+const PAGE_AGENT_SOURCE = `(${pageAgent.toString()})(${botCheckIn.toString()}, ${CONSENT_SOURCE}, ${labelText.toString()}, ${shadowKit.toString()}, ${anchorKit.toString()}, ${textKit.toString()}, ${landingKit.toString()})`;
 
 module.exports = { pageAgent, PAGE_AGENT_SOURCE };

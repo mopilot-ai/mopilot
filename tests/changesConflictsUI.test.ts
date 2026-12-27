@@ -50,6 +50,7 @@ const sources = [
     name: 'this Mac',
     // the files a commit could take, the conflicted one left out, with the other one unticked
     label: 'Commit 1 of 2',
+    title: '',
     other: 'new.py',
     open: async () => {
       void DIFF;
@@ -59,6 +60,8 @@ const sources = [
   {
     name: 'a machine',
     label: 'Commit 0 of 1',
+    // why the steps after a commit are not offered there
+    title: 'Push and pull requests on box are not built yet; Commit works',
     other: 'top.md',
     open: async () => {
       store.set({ diffPanel: { scope: 'uncommitted' }, runtime: { t1: { turns: [] } }, prefs: {}, drafts: {} });
@@ -130,7 +133,7 @@ for (const source of sources) {
     await settle(act);
     assert.equal(r.host.querySelectorAll('.cp-file-badge.conflicted').length, 0);
     assert.equal(commitButton(r.host).disabled, false);
-    assert.equal(commitButton(r.host).title, '');
+    assert.equal(commitButton(r.host).title, source.title);
     await act(async () => commitButton(r.host).click());
     await settle(act);
     assert.equal(commits.length, 1);

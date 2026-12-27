@@ -4,10 +4,10 @@ import assert from 'node:assert/strict';
 import { act, createElement, createRoot } from './support/phone/component-kit';
 const viewerPath = '../mobile/src/ui/cards/ImageViewer';
 const i18nPath = '../mobile/src/ui/i18n';
-const { pullToDismiss, dismisses, ImageViewer, doubleTapRect, pageAt } = await import(viewerPath);
+const { pullToDismiss, dismisses, ImageViewer, doubleTapRect, pageAt, DOUBLE_TAP_MS } = await import(viewerPath);
 const classicPath = '../mobile/src/components/ImageViewer';
 const classic = await import(classicPath);
-const DOUBLE = 300;
+const DOUBLE = DOUBLE_TAP_MS;
 const { showLocale } = await import(i18nPath);
 
 test('a pull down far or fast closes the picture; a short pull, a zoomed one or a pull up does not', () => {
@@ -109,6 +109,13 @@ test('two quick taps zoom in at the tap, a slow second tap is a first one, and a
     mock.timers.tick(100);
     await tapAt();
     assert.deepEqual(g.__zoomedTo[2], { ...doubleTapRect(false, 195, 400, 390, 800), animated: true });
+    // a busy app heard of the second tap late: the touches say how far apart they were, as far as iOS lets two taps be
+    const endedAt = (timestamp: number) =>
+      act(async () => picture().dispatchEvent(Object.assign(new MouseEvent('click', { bubbles: true }), { timestamp })));
+    await endedAt(5000);
+    mock.timers.tick(3 * DOUBLE);
+    await endedAt(5440);
+    assert.equal(g.__zoomedTo.length, 4);
     assert.equal(closed, 0);
   } finally {
     mock.timers.reset();

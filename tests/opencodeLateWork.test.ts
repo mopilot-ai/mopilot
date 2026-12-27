@@ -12,9 +12,9 @@ import { useFakeClock } from './support/ports/clock.ts';
 
 const require = createRequire(import.meta.url);
 const Q = require('../electron/harness/quirks/index.cjs');
-const { recordSessionUpdate } = require('../electron/harness/acp/sessionUpdates.cjs');
+const { recordSessionUpdate, endLate } = require('../electron/harness/acp/sessionUpdates.cjs');
 const { requestPermission } = require('../electron/harness/acp/permission.cjs');
-const { endLate, QUIET_MS } = require('../electron/harness/acp/lateWork.cjs');
+const { QUIET_MS } = require('../electron/harness/acp/lateWork.cjs');
 
 /** A host enough for recordSessionUpdate and requestPermission: what it records, publishes and calls unattended. */
 function fixture(harness: string) {

@@ -11,14 +11,25 @@ const { readPasswordsCsv } = require('./passwordCsv.cjs');
 const { ImportError } = require('./errors.cjs');
 
 /**
- * @param {{ userData: () => string, data: ReturnType<typeof import('../data.cjs').createBrowserData>, logins: () => InstanceType<typeof import('../credentialStore.cjs').CredentialStore>, session: () => any, broadcast: (channel: string, payload: any) => void, home?: string, platform?: NodeJS.Platform, execFile?: Function }} o
+ * @param {{ userData: () => string, data: ReturnType<typeof import('../data.cjs').createBrowserData>, logins: () => InstanceType<typeof import('../credentialStore.cjs').CredentialStore>, session: () => any, target?: (profile: string) => { session: () => any, logins: () => any, ledger: any } | null, broadcast: (channel: string, payload: any) => void, home?: string, platform?: NodeJS.Platform, execFile?: Function }} o
  *   userData: the app's user data folder (the ledger lives there)
+ *   target: where an import into a named profile writes (browserProfilesWiring.cjs)
  *   data: the history and bookmark stores
  *   logins: MoPilot's own login store, where imported passwords go
  *   session: the shared profile's Electron session
  *   execFile: runs the keychain command (tests give a fake)
  */
-function createImporter({ userData, data, logins, session, broadcast, home = os.homedir(), platform = process.platform, execFile }) {
+function createImporter({
+  userData,
+  data,
+  logins,
+  session,
+  target = undefined,
+  broadcast,
+  home = os.homedir(),
+  platform = process.platform,
+  execFile,
+}) {
   return new BrowserImporter({
     sources: () => listSources({ home, platform }),
     readers: {
@@ -44,6 +55,7 @@ function createImporter({ userData, data, logins, session, broadcast, home = os.
     bookmarks: data.bookmarks,
     session,
     logins,
+    target,
     ledger: new ImportLedger({ file: path.join(userData(), 'browser-import.json') }),
     broadcast,
   });

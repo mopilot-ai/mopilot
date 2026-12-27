@@ -15,7 +15,7 @@ const plain = (v, max) =>
  * @param {{ broadcastAll: (channel: string, payload: unknown) => void, live?: any }} o.deps main's window broadcast and live services (the notifier, the chats this Mac has, their ownership)
  * @param {() => boolean} o.allowed whether Host access is open
  * @param {() => { chatIndex: () => any[], row: (id: string) => { name?: string } | undefined }} o.service the machines service
- * @returns {{ onChange: () => void, notify: (machineId: string, kind: 'turnEnded' | 'attention', row: { chatId: string, title: string }) => void }}
+ * @returns {{ onChange: () => void, notify: (machineId: string, kind: 'turnEnded' | 'attention', row: { chatId: string, title: string, folder?: string }) => void }}
  */
 function chatIndexHooks({ deps, allowed, service }) {
   return {
@@ -36,9 +36,14 @@ function chatIndexHooks({ deps, allowed, service }) {
       live.notifier?.notify(
         kind === 'turnEnded' ? 'turn' : 'approval',
         chatId,
-        kind === 'turnEnded'
-          ? { title, chatTitle: title, body: `Finished on ${where}` }
-          : { title, chatTitle: title, body: `Needs you on ${where}` },
+        // the machine and folder it is on: its machine or project may be muted, and this Mac keeps no record of it
+        {
+          title,
+          chatTitle: title,
+          machineId,
+          folder: row.folder,
+          body: kind === 'turnEnded' ? `Finished on ${where}` : `Needs you on ${where}`,
+        },
       );
     },
   };

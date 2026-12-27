@@ -1,9 +1,12 @@
 // The sidebar's shared ellipsis and right-click menu: everyday chat actions, with menu-local letter shortcuts.
 import { useChatMachine, useFolderHere, usePullRequestFolder } from '../../lib/chatMachine';
 import { useEffect, useState, type ComponentProps } from 'react';
-import { archiveThread, deleteThread, forkThread } from '../../store/actions';
+import { deleteThread } from '../../store/actions';
+import { archiveChat, forkChat, markChatUnread, pinChat } from '../../session/chatMenuActions';
 import { nativeOf } from '../../store/chats';
-import { set as setState, toastFailure, useStore } from '../../store/core';
+import { openMoveChat } from '../../store/moveChat';
+import { isTerminalThread } from '../../harness/types';
+import { toastFailure, useStore } from '../../store/core';
 import type { Thread } from '../../store/types';
 import { openChat, OPEN_IN } from '../../session/openChat';
 import { openLink } from '../../session/open';
@@ -16,6 +19,9 @@ import { Menu, MenuItem, MenuSeparator, SubMenu, type Placement } from '../ui/Po
 import { OpenInItems } from '../titleBar/OpenInApps';
 import { MenuLetters } from '../ui/MenuLetters';
 import { HandToBotMenu } from '../bots/HandToBot';
+import { SnoozeMenuItems } from './SnoozeMenu';
+import { ChatMuteItem } from './MuteMenuItem';
+import { ChatSectionItem } from './SectionMenu';
 
 export function ThreadMenu({
   thread,
@@ -35,6 +41,7 @@ export function ThreadMenu({
   placement?: Placement;
 }) {
   const nativeId = useStore(() => nativeOf(thread.id));
+  const unread = useStore((s) => !!s.unread[thread.id]);
   const completed = useStore((s) => s.runtime[thread.id]?.turns?.findLast((turn) => turn.status === 'completed'));
   // the turn structure, not updatedAt: a running turn's deltas must not re-read its whole history while the menu is open
   const version = useStore((s) =>
@@ -70,6 +77,7 @@ export function ThreadMenu({
       ? result.pr
       : null;
   const page = usePullRequestPages()(pr?.url);
+  const movable = !machine && !machinePending && !isTerminalThread(thread.id);
   return (
     <Menu anchor={anchor} open={open} onClose={onClose} placement={placement} width={220}>
       <MenuLetters>
@@ -84,23 +92,33 @@ export function ThreadMenu({
           <MenuItem onSelect={() => openChat(thread.id, 'window')}>{OPEN_IN.window}</MenuItem>
           <MenuSeparator />
           <OpenInItems path={folder} machine={machine} />
+          {movable && (
+            <>
+              <MenuSeparator />
+              <MenuItem onSelect={() => openMoveChat(thread.id)}>Move to project…</MenuItem>
+            </>
+          )}
+          <ChatSectionItem threadId={thread.id} separated={movable} />
         </SubMenu>
         <MenuSeparator />
-        <LetterItem letter="P" onSelect={() => setState((s) => ({ pinned: { ...s.pinned, [thread.id]: !s.pinned[thread.id] } }))}>
+        <LetterItem letter="P" onSelect={() => pinChat(thread.id)}>
           {pinned ? 'Unpin' : 'Pin'}
         </LetterItem>
-        <LetterItem letter="U" onSelect={() => setState((s) => ({ unread: { ...s.unread, [thread.id]: true } }))}>
-          Mark as unread
+        <LetterItem letter="U" onSelect={() => markChatUnread(thread.id, !unread)}>
+          {unread ? 'Mark as read' : 'Mark as unread'}
         </LetterItem>
+        <SnoozeMenuItems threadId={thread.id}>
+          <ChatMuteItem chatId={thread.id} />
+        </SnoozeMenuItems>
         <LetterItem letter="R" onSelect={onRename}>
           Rename
         </LetterItem>
-        <LetterItem letter="F" onSelect={() => forkThread(thread.id).catch(toastFailure("Couldn't fork the chat"))}>
+        <LetterItem letter="F" onSelect={() => forkChat(thread.id)}>
           Fork
         </LetterItem>
         <HandToBotMenu thread={thread} />
         <MenuSeparator />
-        <LetterItem letter="A" onSelect={() => archiveThread(thread.id).catch(toastFailure("Couldn't archive the chat"))}>
+        <LetterItem letter="A" onSelect={() => archiveChat(thread.id)}>
           Archive
         </LetterItem>
         <LetterItem

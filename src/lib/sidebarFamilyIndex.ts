@@ -16,17 +16,18 @@ type Entry = {
   momo: unknown;
   bot: unknown;
   rewoundAt?: Record<string, number>;
+  absent?: ReadonlySet<string>;
   value: Families;
 };
 
-const cache: Partial<Record<FamilyOrder | 'activity:rewinds', Entry>> = {};
+const cache: Partial<Record<string, Entry>> = {};
 /** How many times the index was rebuilt; tests assert it does not grow with unrelated store writes. */
 export const familyBuilds = { count: 0 };
 
 /**
  * Families of the listed chats that belong to no assistant (MoMo or a bot). Recomputed only when one of its inputs
  * changes identity; `orderBy` sorts a copy by last activity or date created, while `listed` keeps the stored order.
- * Every row shares the result.
+ * Every row shares the result. `absent` are the chats the sidebar's lists leave out (listedChats.ts).
  */
 export function familiesOf(
   view: OrchestrationView,
@@ -36,10 +37,12 @@ export function familiesOf(
   botChats: Readonly<Record<string, string>> | undefined,
   orderBy: FamilyOrder,
   rewoundAt?: Record<string, number>,
+  absent?: ReadonlySet<string>,
 ): Families {
   // Only the activity order reads rewinds; a created order ignores them.
   const activity = orderBy === 'activity' ? rewoundAt : undefined;
-  const key = activity ? 'activity:rewinds' : orderBy;
+  // the sidebar's lists and other readers keep an entry each, so neither rebuilds the other's
+  const key = `${activity ? 'activity:rewinds' : orderBy}${absent ? ':listed' : ''}`;
   const hit = cache[key];
   if (
     hit &&
@@ -48,16 +51,17 @@ export function familiesOf(
     hit.threads === threads &&
     hit.momo === momoChats &&
     hit.bot === botChats &&
-    hit.rewoundAt === activity
+    hit.rewoundAt === activity &&
+    hit.absent === absent
   )
     return hit.value;
-  const ids = order.filter((id) => !!threads[id] && !isOwnChat(momoChats, botChats, id));
+  const ids = order.filter((id) => !!threads[id] && !isOwnChat(momoChats, botChats, id) && !absent?.has(id));
   if (orderBy !== 'listed') {
     const rows = withChatRewinds(threads, activity);
     ids.sort(orderBy === 'created' ? (a, b) => byCreated(rows[a], rows[b]) : (a, b) => byActivity(rows[a], rows[b]));
   }
   familyBuilds.count += 1;
   const value = sidebarFamilies(view, ids);
-  cache[key] = { view, order, threads, momo: momoChats, bot: botChats, rewoundAt: activity, value };
+  cache[key] = { view, order, threads, momo: momoChats, bot: botChats, rewoundAt: activity, absent, value };
   return value;
 }

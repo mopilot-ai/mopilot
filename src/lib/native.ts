@@ -46,6 +46,7 @@ export type {
   BrowserUseDecision,
   BrowserUsePref,
   BrowserUseState,
+  ChromePick,
   ChromeState,
   BrowserSuggestion,
   BrowserBookmark,

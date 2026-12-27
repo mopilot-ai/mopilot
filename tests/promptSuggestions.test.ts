@@ -222,3 +222,14 @@ test('ACP gates suggestions on the prompt reply, even when the reply and update 
   c.onAcpEvent({ key, kind: 'turnEnd', turnId: 't2', stopReason: 'end_turn' });
   assert.equal(s(id).promptSuggestion, null);
 });
+
+test('with suggestions off, Codex is not asked for one', async () => {
+  const { setSuggestionPolicy } = createRequire(import.meta.url)('../electron/session/promptSuggestions.cjs');
+  let asked = 0;
+  const { c, state } = setup({ ctl: { codex: { promptSuggestion: async () => (asked++, 'x') } } });
+  setSuggestionPolicy(c, () => false);
+  state.step('cx1', 'start', { turnId: 't', human: true });
+  c.onCodexMessage({ method: 'turn/completed', params: { threadId: 'cx1', turn: { id: 't', status: 'completed' } } });
+  await tick();
+  assert.equal(asked, 0);
+});

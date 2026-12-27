@@ -31,7 +31,7 @@ test('chats group by project in the order the computer listed them, a waiting ch
   );
 });
 
-test('a search matches the title or the project name, ignoring case and spaces around it, and an untitled chat by "Untitled chat"', () => {
+test('a search matches the title or the project name, ignoring case and spaces around it, and an untitled chat by "New chat"', () => {
   assert.deepEqual(
     groupChats(chats, '  LOGIN ').projects.map((g: any) => [g.name, g.chats.map((c: any) => c.id)]),
     [['App', ['1']]],
@@ -41,7 +41,7 @@ test('a search matches the title or the project name, ignoring case and spaces a
     ['Backend'],
   );
   assert.deepEqual(
-    groupChats(chats, 'untitled').projects[0].chats.map((c: any) => c.id),
+    groupChats(chats, 'new chat').projects[0].chats.map((c: any) => c.id),
     ['4'],
   );
   // nothing listed is no section and no sub-session (the function that names a project is not data)

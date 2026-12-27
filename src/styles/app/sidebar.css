@@ -199,6 +199,10 @@
   color: var(--text-4);
   pointer-events: none;
 }
+/* the row takes no pointer, but what a note offers does (a failed list's Retry) */
+.side-row.empty-note :is(button, a) {
+  pointer-events: auto;
+}
 /* a note can be a sentence (Code Review's "To get started with GitHub CLI…"): it wraps instead of running off */
 .side-row.empty-note {
   height: auto;

@@ -39,8 +39,8 @@ module.exports = {
   sites: invoke('browser:sites', 1),
   setSite: invoke('browser:setSite', 3),
   allowSiteInChat: invoke('browser:allowSiteInChat', 4),
-  webPermissions: invoke('browser:webPermissions'),
-  forgetWebPermission: invoke('browser:forgetWebPermission', 1),
+  webPermissions: invoke('browser:webPermissions', 1),
+  forgetWebPermission: invoke('browser:forgetWebPermission', 2),
   configure: invoke('browser:configure', 1),
   claudeInChrome: invoke('browser:claudeInChrome', (on) => [on === true]),
   chromeState: invoke('browser:chromeState'),
@@ -51,6 +51,10 @@ module.exports = {
   // the turn trace (Replay on a turn): a chat's saved traces, and each one saved
   turnTraces: invoke('browser:turnTraces', 1),
   onTraceSaved: on('browser:traceSaved'),
+  watchTrace: invoke('browser:watchTrace', 2),
+  saveTraceGif: invoke('browser:saveTraceGif', 2),
+  deleteTraces: invoke('browser:deleteTraces'),
+  onTracesDeleted: on('browser:tracesDeleted'),
   focusPopup: invoke('browser:focusPopup', 1),
   closePopup: invoke('browser:closePopup', 1),
   cancelPasskey: invoke('browser:cancelPasskey', 2),
@@ -74,6 +78,17 @@ module.exports = {
   setChromeToken: invoke('browser:setChromeToken', 1),
   testChrome: invoke('browser:testChrome'),
   // agent control of the pane's tabs (electron/capabilities/browser/agentTabs.cjs)
+  // named profiles (electron/app/ipc/browserProfiles.cjs)
+  profiles: {
+    state: invoke('browser:profiles', 1),
+    create: invoke('browser:createProfile', 1),
+    rename: invoke('browser:renameProfile', 2),
+    clear: invoke('browser:clearProfile', 1),
+    remove: invoke('browser:removeProfile', 1),
+    reset: invoke('browser:resetProfiles'),
+    pickChat: invoke('browser:pickProfile', 2),
+    onChanged: on('browser:profilesChanged'),
+  },
   agentTabs: invoke('browser:agentTabs'),
   onAgentTabs: on('browser:agentTabsChanged'),
   // whether the shared profile is signed in to claude.ai (electron/capabilities/browser/claudeSite.cjs)
@@ -83,6 +98,12 @@ module.exports = {
   stopAgent: invoke('browser:stopAgent', 1),
   paneHidden: invoke('browser:paneHidden', 1),
   signinDone: invoke('browser:signinDone', 3),
+  signinOpen: invoke('browser:signinOpen', 2),
+  // "Chrome tab" in the composer: the user picks one of their open tabs in Chrome (electron/app/ipc/browserChromePick.cjs)
+  pickChromeTab: invoke('browser:pickChromeTab', 2),
+  chromePickAtOnce: invoke('browser:chromePickAtOnce'),
+  cancelChromePick: invoke('browser:cancelChromePick', 1),
+  giveBackChromeTab: invoke('browser:giveBackChromeTab', 1),
   // a chat's "Allow messages for this errand" sites in either browser, and Revoke (electron/app/ipc/browserErrands.cjs)
   errands: invoke('browser:errands', 1),
   revokeErrand: invoke('browser:revokeErrand', 3),
@@ -102,7 +123,7 @@ module.exports = {
   removeBookmark: invoke('browser:removeBookmark', 1),
   onBookmarksChanged: on('browser:bookmarksChanged'),
   // the key button: the page's saved logins (user names only) and filling one in (electron/capabilities/browser/userFill.cjs)
-  logins: invoke('browser:logins', 1),
+  logins: invoke('browser:logins', 2),
   fillLogin: invoke('browser:fillLogin', 2),
   // the in-page dropdown's failed fills and "Save password?" offers, and the user's answer (loginAssist.cjs)
   onLoginAssist: on('browser:loginAssist'),

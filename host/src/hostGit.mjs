@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { noteIgnored } from '../../electron/ignored.cjs';
 import { CarryRefusal, applyCarry, dropCarry, planCarry, pushCarry } from '../../shared/host/codeCarry.mjs';
+import { cloneReason } from '../../shared/cloneSource.mjs';
 import { inspectRepo, repoKey } from '../../shared/host/codeTransfer.mjs';
 import { readSidebarOrigin } from '../../shared/sidebarRepository.mjs';
 import { decodeGitPath, parseGitPathLine } from '../../shared/gitPathLine.mjs';
@@ -188,7 +189,9 @@ export function createHostGit({ hostFs, run = runGit, onProgress = noProgress, l
   async function placeOf(/** @type {unknown} */ dest) {
     if (typeof dest !== 'string') throw new HostRefusal('invalid_path', 'Pick a folder by its full path.');
     const name = path.basename(dest);
-    if (!name || name === '.' || name === '..') throw new HostRefusal('invalid_path', 'Pick a name for the new folder.');
+    // `.git` would make the folder around it a repository of whoever made the cloned one, whose settings name programs git runs
+    if (!name || name === '.' || name === '..' || /^\.git\.*$/i.test(name))
+      throw new HostRefusal('invalid_path', 'Pick a name for the new folder.');
     const place = path.join(await hostFs.requireDirectory(path.dirname(dest)), name);
     // a new folder is no place in the Host's own folders either, even by a name that does not exist yet
     await hostFs.refuseDenied(place);
@@ -247,7 +250,7 @@ export function createHostGit({ hostFs, run = runGit, onProgress = noProgress, l
       );
       if (!r.ok) {
         await fs.promises.rm(partial, { recursive: true, force: true });
-        const said = r.stderr.trim().split('\n').pop() || 'The clone failed.';
+        const said = cloneReason(r.stderr) || 'The clone failed.';
         // git does not echo a helper's answer, but nothing that reaches the ledger or the wire may carry it by any path
         throw new HostRefusal('clone_failed', credential ? said.split(credential.password).join('***') : said);
       }

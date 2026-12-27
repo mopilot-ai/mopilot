@@ -48,6 +48,25 @@ class ContextStore {
     return this.loaded().get(owner) ?? null;
   }
 
+  /**
+   * The window a harness's newest report for `model` named, tokens, in any chat: nothing else says how big a model's window is
+   * (the model lists of Claude Code and Codex carry no size). Null when no chat ran that model on that harness.
+   * @param {string} harness @param {string} model @returns {number | null}
+   */
+  windowFor(harness, model) {
+    const rows = [...this.loaded().values()].reverse();
+    for (const s of rows) {
+      const window = s.window ?? 0;
+      if (s.model !== model || !(window > 0)) continue;
+      try {
+        if (JSON.parse(s.owner)?.[1] === harness) return window;
+      } catch (error) {
+        noteIgnored('read a stored context owner', error); // an owner that is no key is not a chat's
+      }
+    }
+    return null;
+  }
+
   /** @param {ContextSnapshot} s */
   put(s) {
     const map = this.loaded();

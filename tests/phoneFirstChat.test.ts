@@ -94,7 +94,7 @@ test('in the app, a pairing ends on the new-chat page for that computer with the
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  const field = () => host.querySelector('input[placeholder="Describe a task or ask a question"]');
+  const field = () => host.querySelector('input[placeholder="Describe a task"]');
   try {
     await act(async () => root.render(createElement(MobileApp, { runtime: s.runtime, media: fakeMedia().media })));
     await flush();
@@ -108,9 +108,9 @@ test('in the app, a pairing ends on the new-chat page for that computer with the
     await flush();
     assert.ok(field(), 'the new-chat page');
     assert.equal(field()!.getAttribute('data-auto-focus'), 'true', 'with the keyboard up');
-    await click('Back');
+    await click('Close');
     assert.equal(field(), null);
-    await click('New chat');
+    await click('Start a new chat');
     assert.equal(field()?.getAttribute('data-auto-focus'), 'false', 'a New chat of its own is ordinary');
   } finally {
     await act(async () => root.unmount());

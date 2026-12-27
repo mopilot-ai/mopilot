@@ -73,6 +73,11 @@ class CodexRemoteControl {
     return { ...this.view, retrying: this.wanted && (status === 'errored' || (status === 'connecting' && error != null)) };
   }
 
+  /** Whether the link is asked for, up or on its way: stopping the app-server takes it down, and nothing turns it on again. */
+  holds() {
+    return this.wanted || this.view.status === 'connecting' || this.view.status === 'connected';
+  }
+
   /** The app-server's stderr as it arrives: its remote-control warnings become the failure's detail. */
   onStderr(chunk) {
     const lines = (this.partial + chunk).split('\n');

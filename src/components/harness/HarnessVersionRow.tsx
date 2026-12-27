@@ -11,6 +11,7 @@ import { revealPath } from '../../session/open';
 import { installLine, installSource, sourceOfBin, type InstallLike, type OffPathFields } from '../../lib/cliSource';
 import { useVersionOf } from '../../harness/harnessUpdates';
 import { OffPathNote } from './OffPathNote';
+import { AgentUpdatesRow } from './AgentUpdatesRow';
 import { revealLabel } from '../../lib/platform';
 import { DIRECTORY_LABEL, DIRECTORY_PATH } from '../../lib/registryCopy';
 
@@ -58,7 +59,7 @@ export function HarnessVersionRow({
   const checked = info && bin && info.bin === bin ? info : null;
   const source = sourceOfBin(bin, { installs, manual, checked });
   const many = installs.length > 1;
-  return (
+  const row = (
     <Row
       title="Version"
       desc={
@@ -116,5 +117,11 @@ export function HarnessVersionRow({
         </>
       )}
     </Row>
+  );
+  return (
+    <>
+      {row}
+      {checked && !managed && <AgentUpdatesRow kind={kind} label={label} info={checked} />}
+    </>
   );
 }

@@ -26,7 +26,9 @@ import { useFittedMenuWidth } from './menuFit';
 import { WebLink } from '../ui/WebLink';
 import { isEnter, listKey } from '../../lib/focus';
 import { errorText } from '../../lib/ignored';
-import { Plus, PenLine, Paperclip, Folder, Check, Target, Lightbulb, Send, Mic, SquareTerminal } from '../ui/icons';
+import { Plus, PenLine, Paperclip, Lock, Folder, Check, Target, Lightbulb, Send, Mic, SquareTerminal, Globe } from '../ui/icons';
+import { addChromeTab } from '../../store/chromePick';
+import { useChromePickOffer } from './useChromePickOffer';
 import { useTerminalOffers } from '../terminalChat/TerminalRows';
 import { SketchPad } from './SketchPad';
 import { Circle, History } from 'lucide-react';
@@ -74,6 +76,7 @@ export function AttachMenu({
   threadId = null,
   momo = false,
   onAudioMessage,
+  onSecret,
 }: {
   /** the first-tier harness, or null on a basic harness (it lists no Codex plugins) */
   harness: HarnessId | null;
@@ -100,6 +103,8 @@ export function AttachMenu({
   momo?: boolean;
   /** records an audio message for an agent that takes audio (its audioInput capability); absent elsewhere */
   onAudioMessage?: () => void;
+  /** opens "Add a secret"; absent for a chat on another machine */
+  onSecret?: () => void;
 }) {
   const a = useAnchor();
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
@@ -111,6 +116,7 @@ export function AttachMenu({
   const [recording, setRecording] = useState(false);
   const proj = useAnchor();
   const terminals = useTerminalOffers(a.open, !threadId && !momo);
+  const chromeTab = useChromePickOffer(threadId, { momo, menuOpen: a.open });
   useEffect(() => {
     // /sketch reaches the focused pane's composer alone
     const sk = (event: Event) => {
@@ -160,6 +166,8 @@ export function AttachMenu({
       live = false;
     };
   }, [a.open, plusHarness, momo, attachmentOff]);
+  // a row that can't be used says why where its description goes, like Goal and Plan: a tooltip alone reads as a dead button
+  const memoryOff = (why: string) => (historyCap?.state === 'native' || historyCap?.state === 'sage' ? undefined : why);
   const items: AddItem[] = [
     {
       key: 'files',
@@ -167,6 +175,18 @@ export function AttachMenu({
       title: 'Files and folders',
       run: onPickFiles,
     },
+    ...(chromeTab
+      ? [
+          {
+            key: 'chrome',
+            icon: <Globe size={16} strokeWidth={1.7} />,
+            title: 'Chrome tab',
+            desc: chromeTab.off ?? (chromeTab.later ? 'Pick a tab after you send' : 'Share a tab you have open'),
+            disabled: chromeTab.off ?? undefined,
+            run: () => void addChromeTab(threadId),
+          },
+        ]
+      : []),
     {
       key: 'project',
       icon: <Folder size={16} strokeWidth={1.7} />,
@@ -194,19 +214,30 @@ export function AttachMenu({
       key: 'history',
       icon: <History size={16} strokeWidth={1.7} />,
       title: 'Computer History',
-      desc: 'Share what you were working on',
-      disabled: historyCap?.state === 'native' || historyCap?.state === 'sage' ? undefined : "This chat can't take shared memories",
+      desc: memoryOff("This chat can't take shared memories") ?? 'Share what you were working on',
+      disabled: memoryOff("This chat can't take shared memories"),
       run: () => setShare(true),
     },
     {
       key: 'record',
       icon: <Circle size={16} strokeWidth={1.7} />,
       title: 'Record a skill',
-      desc: 'Show a task once to make it repeatable',
-      disabled: historyCap?.state === 'native' || historyCap?.state === 'sage' ? undefined : "This chat can't take a recording",
+      desc: memoryOff("This chat can't take a recording") ?? 'Show a task once to make it repeatable',
+      disabled: memoryOff("This chat can't take a recording"),
       run: () => setRecording(true),
     },
     { key: 'sketch', icon: <PenLine size={16} strokeWidth={1.7} />, title: 'Sketch', desc: 'Draw a sketch', run: () => setSketch(true) },
+    ...(onSecret
+      ? [
+          {
+            key: 'secret',
+            icon: <Lock size={16} strokeWidth={1.7} />,
+            title: 'Add a secret',
+            desc: 'Keep it out of the chat',
+            run: onSecret,
+          },
+        ]
+      : []),
     ...(onAudioMessage
       ? [
           {

@@ -71,8 +71,8 @@ test('an empty composer is one line high at every size and grows with what is ty
   };
   const normal = await high(1);
   const largest = await high(LARGEST);
-  assert.equal(normal.height, 39);
-  assert.equal(largest.height, 88);
+  assert.equal(normal.height, 40);
+  assert.equal(largest.height, 91);
   assert.equal(normal.maxHeight, 120);
   g.__phoneFontScale = 1;
   const m = await mount();

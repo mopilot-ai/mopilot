@@ -15,7 +15,16 @@ import type { Segment } from '../../../harness/types';
 import { HARNESS_LABEL } from '../../../harness/types';
 import { acpLabelOf } from '../../../session/harness/acp';
 import { isFirstTier } from '../../../harness/adapter';
-import { MAX_KEY_CHOICES, approvalKey, approvesOnEnter, cardOwnsKey, denialWith, isTypingTarget, sourceLabel } from '../approvalLogic';
+import {
+  MAX_KEY_CHOICES,
+  approvalKey,
+  approvesOnEnter,
+  cardAutoFocus,
+  cardOwnsKey,
+  denialWith,
+  isTypingTarget,
+  sourceLabel,
+} from '../approvalLogic';
 import { isEnter } from '../../../lib/focus';
 import { withKeys } from '../../../lib/listKeys';
 import { errorText } from '../../../lib/ignored';
@@ -199,7 +208,12 @@ export function AllowSplit({
   return (
     <>
       <div className="ap-split">
-        <button className={`ap-btn allow ${holding ? 'holding' : ''}`} title={title} autoFocus={autoFocus} onClick={click(onAllow)}>
+        <button
+          className={`ap-btn allow ${holding ? 'holding' : ''}`}
+          title={title}
+          ref={autoFocus ? cardAutoFocus : undefined}
+          onClick={click(onAllow)}
+        >
           {label} {kbd && <kbd>{kbd}</kbd>}
         </button>
         {menu && (

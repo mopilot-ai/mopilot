@@ -4,6 +4,7 @@ import { useFlag } from '../../lib/flags';
 import { native } from '../../lib/native';
 import { errorText, ignoring } from '../../lib/ignored';
 import { toast } from '../../store/core';
+import { rememberMolly } from '../../lib/mollyNow';
 import type { MollyBot, MollyItem, MollyState } from '../../../shared/model/molly';
 
 export interface MollySnapshot {
@@ -17,6 +18,7 @@ let started = false;
 
 function publish(next: MollySnapshot) {
   snapshot = next;
+  rememberMolly(next.state);
   for (const listener of listeners) listener();
 }
 

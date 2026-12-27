@@ -14,7 +14,7 @@ test('a phone scans the QR, both sides show the same safety number, and a reques
   assert.match(String(shown), /\d/, 'the phone shows a safety number while the Mac asks');
   await until(() => mac.confirms.length === 1, 'the Mac to ask');
   assert.equal(mac.confirms[0].safetyNumber, shown, 'the Mac shows the number the phone shows');
-  assert.equal(mac.confirms[0].device.name, 'Du’s iPhone');
+  assert.equal(mac.confirms[0].device.name, 'Jo’s iPhone');
 
   await until(() => phone.snap().pairs.length === 1 && phone.snap().safetyNumber === null, 'the pair to commit');
   const [pair] = phone.snap().pairs;
@@ -123,4 +123,22 @@ test('a phone that leaves and pairs the same computer again gets new keys, and t
   assert.notEqual(second.rx.chain, firstChains[1]);
   await phone.runtime.connect(second.pairId);
   assert.equal((await phone.ask('machine.hello')).app, '1.2.3');
+});
+
+test('a computer that removes the phone leaves its list with a word why, and the same code page pairs it again', async () => {
+  const relay = await startRelay();
+  const mac = await startMac(relay);
+  const phone = await startPhone(relay);
+  await phone.pair(await mac.qr());
+  await until(() => phone.snap().phase === 'online', 'the phone to connect');
+  const device = mac.remote.devices.list()[0];
+  await mac.remote.pairing.unpair(device.id, device.pairId);
+  await until(() => /no longer paired with this phone/.test(phone.snap().error ?? ''), 'the phone to say why');
+  assert.deepEqual(phone.snap().pairs, []);
+  assert.match(phone.snap().error!, /open Connect your phone there and scan the code/);
+
+  await phone.pair(await mac.qr());
+  await until(() => phone.snap().phase === 'online', 'the pairing again to connect');
+  assert.equal(phone.snap().error, null, 'pairing again clears the line about the removal');
+  assert.equal(mac.remote.devices.list().length, 1);
 });

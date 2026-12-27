@@ -5,7 +5,7 @@ const { isJsonRecord } = require('../../shared/jsonRecord.mjs');
 /**
  * Meta keys only main writes: which chats are MoMo's, the routine (or the topic of a chat an older build made) a MoMo background chat runs for (electron/momo/mainChat.cjs
  * startBackground), the model and effort its brain names (#2304), how an input no human wrote is shown (electron/session/authoredInput.cjs),
- * a linked session's initial task title, a move along the fallback order, and a confirmed native rewind's timestamp are never a window's to change.
+ * a linked session's initial task title, a move along the fallback order, a confirmed native rewind's timestamp, a snooze and a usage limit are never a window's to change.
  */
 const MAIN_META_KEYS = [
   'momo',
@@ -19,6 +19,8 @@ const MAIN_META_KEYS = [
   'rewoundAt',
   'fallback',
   'autoRoutes',
+  'snooze',
+  'limited',
 ];
 
 /**

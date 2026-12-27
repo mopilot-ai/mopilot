@@ -20,11 +20,21 @@ const act$ =
     return true;
   };
 installNativeStub({ harnessUpdates: { updateAll: act$('updateAll'), cancelAll: act$('cancelAll') } });
-stubStore({ toast: (...a: any[]) => calls.push(['toast', ...a]) });
+stubStore({
+  toast: (...a: any[]) => calls.push(['toast', ...a]),
+  toastFailure: (what: string) => (e: Error) => calls.push(['toast', `${what}: ${e.message}`, 'error']),
+  useStore: (sel: any) => sel({ prefs }),
+});
+let prefs: any = {};
 mock.module('../src/harness/harnessUpdates.ts', {
   namedExports: {
     useHarnessUpdates: state,
     checkHarnessUpdates: async (force?: boolean) => calls.push(['check', force]),
+    checkNow: async () => {
+      calls.push(['checkNow']);
+      if (fail) throw fail;
+      return 'Every harness is up to date.';
+    },
     updatableCount: (s: any) => s.harnesses.filter((x: any) => x.updatable).length,
   },
 });
@@ -107,9 +117,27 @@ test('the foot: when it last checked, and Check for updates (spinning, and off, 
   const v = await render(h(HarnessUpdatesFoot));
   assert.equal(v.host.querySelector('.hupd-foot > span'), null);
   await click(byText(v.host, 'Check for updates'));
-  assert.deepEqual(calls, [['check', true]]);
+  fail = new Error('offline');
+  await click(byText(v.host, 'Check for updates'));
+  fail = null;
+  await act(async () => undefined);
+  assert.deepEqual(calls, [
+    ['checkNow'],
+    ['toast', 'Every harness is up to date.'],
+    ['checkNow'],
+    ['toast', "Couldn't check for updates: offline", 'error'],
+  ]);
   await set({ checkedAt: Date.now(), checking: true });
   assert.equal(v.host.querySelector('.hupd-foot > span')!.textContent, 'Last checked just now');
   assert.ok((byText(v.host, 'Check for updates') as HTMLButtonElement).disabled);
   await v.unmount();
+});
+
+test('an agent set to "Off" is not counted in the banner', async () => {
+  prefs = { agentUpdates: { claude: 'off' } };
+  await set({ harnesses: [row('claude'), row('codex')], all: null });
+  const v = await render(h(HarnessUpdatesBanner));
+  assert.equal(v.host.innerHTML, '');
+  await v.unmount();
+  prefs = {};
 });

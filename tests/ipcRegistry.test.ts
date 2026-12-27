@@ -142,9 +142,14 @@ test('window.native is the preload-owned keys and one namespace per electron/bri
   assert.match(preload, /\.\.\.buildApi\(loadBridge\(\), electron\)/);
   // it requires its own files, which a sandboxed preload cannot: every window that loads it runs it unsandboxed
   const windows = fs.readFileSync(path.join(ROOT, 'electron', 'app', 'windows.cjs'), 'utf8');
-  const preloaded = windows.match(/preload: PRELOAD[^}]*\}/g) ?? [];
-  assert.equal(preloaded.length, 2);
-  for (const prefs of preloaded) assert.match(prefs, /contextIsolation: true[^}]*sandbox: false/, prefs);
+  const preloaded = windows.match(/const APP_PREFS = \{\s+preload: PRELOAD[^}]*\}/g) ?? [];
+  assert.equal(windows.match(/preload: PRELOAD/g)?.length, 1);
+  assert.match(preloaded[0] ?? '', /contextIsolation: true[^}]*nodeIntegration: false[^}]*sandbox: false/);
+  // the app's windows and the quick window take those options, and neither changes one of them
+  assert.deepEqual(windows.match(/webPreferences: .*APP_PREFS.*/g), [
+    'webPreferences: { ...APP_PREFS, webviewTag: true },',
+    'webPreferences: APP_PREFS,',
+  ]);
 });
 
 test('every declared call, its argument mapping included, reaches the channel and kind it declares', async () => {

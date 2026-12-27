@@ -196,12 +196,17 @@ class AccountProviders {
   /**
    * What becomes active when `left` stops being it (removed, signed out, MoPilot signed out), or stands in for an
    * unknown active id: another subscription only. A signed-in one before a lapsed one (which asks to sign in again),
-   * one not out of usage first, then the one the user last chose, then the least used. Never an API key or credits,
+   * one not out of usage first, then the one the user last chose, then the least used; a paused one after all of these. Never an API key or credits,
    * which bill per use and are the user's choice (shared/switch.mjs). Null: nothing to take up on its own.
    * @this {Accounts}
    */
   fallbackFor(left) {
-    const rank = (a) => Number(a.status !== 'ok') * 4 + Number(this.limited(a)) * 2 - Number(a.id === this.state.lastSubscription);
+    // a paused login comes last (the user keeps it out of automatic picks), but is taken when nothing else is left
+    const rank = (a) =>
+      Number(this.isPaused(a)) * 8 +
+      Number(a.status !== 'ok') * 4 +
+      Number(this.limited(a)) * 2 -
+      Number(a.id === this.state.lastSubscription);
     return (
       this.subscriptions()
         .filter((a) => a !== left && !this.removing.has(a.id))

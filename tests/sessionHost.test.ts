@@ -15,7 +15,7 @@ const { registerSessionManagement } = require('../electron/app/sessionManagement
 
 const KINDS: Record<string, string> = { cx: 'codex', cl: 'claude', ap: 'acp:kimi' };
 
-function setup(o: { downloads?: string; context?: any; instances?: any; history?: any } = {}) {
+function setup(o: { downloads?: string; context?: any; instances?: any; history?: any; said?: string } = {}) {
   const fam = family();
   const calls: any[] = [];
   const records = new Map<string, any>(
@@ -68,7 +68,7 @@ function setup(o: { downloads?: string; context?: any; instances?: any; history?
                 {
                   id: 't1',
                   items: [
-                    { type: 'userMessage', content: [{ type: 'text', text: 'hi there' }] },
+                    { type: 'userMessage', content: [{ type: 'text', text: o.said ?? 'hi there' }] },
                     { type: 'agentMessage', text: 'hello' },
                   ],
                 },
@@ -359,6 +359,15 @@ test('exportTranscript writes a Markdown file to Downloads without overwriting a
   s.live.codex.chatName = () => '###';
   s.live.controller.ref = () => ({ kind: 'codex', id: 'n', key: 'k' });
   assert.match(path.basename((await s.host.exportTranscript('###')).file), /^session-chat\.md$/);
+});
+
+test("an exported transcript, which a linked chat may ask for and read, names no saved secret's file", async (t) => {
+  const file = `/u/secrets/files/${'d'.repeat(24)}/API_KEY`;
+  const s = setup({ said: `Saved secret API_KEY is in the file "${file}".` });
+  t.after(() => fs.rmSync(s.dir, { recursive: true, force: true }));
+  const text = fs.readFileSync((await s.host.exportTranscript('ap')).file, 'utf8');
+  assert.ok(!text.includes('d'.repeat(24)));
+  assert.match(text, /in the file "\/u\/secrets\/files\/\(hidden\)"/);
 });
 
 test('noteChapter saves a note the windows show among the turns, and tells them', async () => {

@@ -1,7 +1,8 @@
 # Menu-bar status
 
-Behind `app.menuStatus` (off by default), MoPilot's menu-bar item also says what the chats and plans are doing. It adds
-rows to the item; it does not change when the item exists (`electron/app/menu.cjs`).
+MoPilot's menu-bar item also says what the chats and plans are doing. It adds
+rows to the item; it does not change when the item exists (`electron/app/menu.cjs`). The server can switch the rows off
+with the `app.menuStatus` flag.
 
 | Section | Rows | A click |
 |---|---|---|

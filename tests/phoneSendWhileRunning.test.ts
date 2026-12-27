@@ -7,8 +7,12 @@ import { fakeDraft } from './support/phone/drafts';
 
 const threadPath = '../mobile/src/screens/Thread';
 const queuePath = '../mobile/src/components/MacQueue';
+const linkPath = '../mobile/src/macLink';
+const { MacLinkProvider } = await import(linkPath);
 const { Thread } = await import(threadPath);
-const { MacQueue, heldOf, WAITING_LINE, HELD_LINE } = await import(queuePath);
+const { MacQueue, heldOf } = await import(queuePath);
+const WAITING_LINE = 'Sends after this reply';
+const HELD_LINE = 'On hold after Stop';
 
 const mounted: any[] = [];
 async function mount(node: any) {
@@ -203,10 +207,11 @@ test('an offline Mac still takes the follow-up: it waits on the phone, says so, 
     status: 'queued',
     error: null,
   };
-  const host = await mount(view(s, { draft: 'one more', offline: true, queued: [waiting] }));
+  const state = { phase: 'offline', selectedPair: 'p', pairs: [{ pairId: 'p', name: 'Studio' }], presence: { p: { state: 'gone' } } };
+  const host = await mount(createElement(MacLinkProvider, { state }, view(s, { draft: 'one more', offline: true, queued: [waiting] })));
   assert.match(host.textContent!, /typed offline/);
   assert.match(host.textContent!, /Will send when your computer reconnects/);
-  assert.doesNotMatch(host.textContent!, /held on the Mac|Sends when this turn ends/, 'the Mac is away: its queue is not known');
+  assert.doesNotMatch(host.textContent!, /On hold|Sends after/, 'the Mac is away: its queue is not known');
   await click('Send message');
   assert.deepEqual(s.sent, [['c', 'one more']], 'the outbox takes it and waits for the Mac');
   assert.equal(named(host, 'Edit this message').length, 1, 'the phone’s own waiting message keeps its own Edit and Cancel');
@@ -216,7 +221,8 @@ test('the queue’s props answer for messages the Mac no longer holds: retry doe
   const calls: string[] = [];
   const runtime = { request: async (m: string) => (calls.push(m), { removed: false }) };
   let draft = 'typed';
-  const element = MacQueue({
+  let element: any;
+  const props = {
     runtime,
     chatId: 'c1',
     session: { queue: [{ id: 'q1', text: 'held', mine: true, attached: 0 }] },
@@ -224,11 +230,12 @@ test('the queue’s props answer for messages the Mac no longer holds: retry doe
     draft: () => draft,
     setDraft: (t: string) => (draft = t),
     fail: () => {},
-  });
-  const props = element.props;
-  assert.equal(props.retry('q1'), undefined);
-  assert.equal(props.canTakeBack('gone'), false, 'a message the Mac dropped has nothing attached to give back');
-  props.takeBack('gone');
+  };
+  const Probe = () => ((element = MacQueue(props)), null);
+  await mount(createElement(Probe));
+  assert.equal(element.props.retry('q1'), undefined);
+  assert.equal(element.props.canTakeBack('gone'), false, 'a message the Mac dropped has nothing attached to give back');
+  element.props.takeBack('gone');
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(calls, ['chat.queue.cancel']);
   assert.equal(draft, 'typed', 'the Mac had already dropped it, so nothing is put in front of what is typed');

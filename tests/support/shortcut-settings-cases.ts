@@ -1,12 +1,14 @@
-// Leaving Settings from the keyboard (⌘, again, Esc off a field), registered against the real App fixture.
+// Leaving Settings from the keyboard (⌘, again, Esc off a field), and the keys that move between chats and prompts, registered against the real App fixture.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act } from 'react';
+import { registerComposerFlowCases } from './shortcut-composer-cases';
 import { window as domWindow } from './dom.ts';
 const window = domWindow as unknown as Window & typeof globalThis;
 
 export function registerSettingsExitCases(fx: any) {
-  const { reset, mount, cmd, key, calls, unmount, getState } = fx;
+  registerComposerFlowCases(fx);
+  const { reset, mount, cmd, set, key, calls, unmount, getState } = fx;
   const left = () => calls.filter((c: unknown[]) => c[0] === 'leaveSettings').length;
   const escOn = (el: Element) =>
     act(async () => {
@@ -56,5 +58,37 @@ export function registerSettingsExitCases(fx: any) {
       dialog.remove();
       await unmount();
     }
+  });
+
+  test('the recent-chat and prompt keys, their palette runs and a swipe reach their owners', async () => {
+    window.sessionStorage.clear();
+    reset({ route: { name: 'thread', id: 'a' } });
+    await mount();
+    const asked: unknown[] = [];
+    const onStep = (e: Event) => asked.push((e as CustomEvent).detail);
+    window.addEventListener('step-prompt', onStep);
+    await cmd('shortcut', 'prev-prompt');
+    await cmd('shortcut', 'next-prompt');
+    window.removeEventListener('step-prompt', onStep);
+    assert.deepEqual(asked, [
+      { threadId: 'a', down: false },
+      { threadId: 'a', down: true },
+    ]);
+    await cmd('shortcut', 'recent-chat-next');
+    await cmd('shortcut', 'recent-chat-prev');
+    await cmd('swipe', 'up');
+    assert.equal(getState().route.id, 'a', 'nothing visited, nowhere to go');
+    // each modifier the switcher can be held with, and a key with none
+    await set({ prefs: { fontSize: 14, codeFontSize: 12, keybindings: { 'recent-chat-next': 'F6', 'next-pane': '⌥ArrowUp' } } });
+    for (const init of [
+      { key: 'Tab', code: 'Tab', ctrlKey: true, shiftKey: true },
+      { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, altKey: true },
+      { key: 'ArrowUp', code: 'ArrowUp', altKey: true },
+      { key: 'F6', code: 'F6' },
+    ])
+      await act(async () => {
+        window.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+      });
+    await unmount();
   });
 }

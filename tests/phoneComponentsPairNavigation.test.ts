@@ -1,7 +1,17 @@
 // The pairing form is left for the safety-number screen and does not come back when the pairing finishes.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, createElement, createRoot, flush, click, inputText, openCodeEntry, openScanner } from './support/phone/component-kit';
+import {
+  act,
+  createElement,
+  createRoot,
+  flush,
+  click,
+  inputText,
+  openCodeEntry,
+  openScanner,
+  sheetGone,
+} from './support/phone/component-kit';
 const phoneModulePath = '../mobile/src/MobileApp';
 const { MobileApp } = await import(phoneModulePath);
 
@@ -23,7 +33,8 @@ const base: any = {
 
 for (const finish of ['commit', 'immediate']) {
   test(`a finished pairing returns to the home list, not the pairing form (${finish})`, async () => {
-    let listener = () => {};
+    const listeners = new Set<() => void>();
+    const listener = () => listeners.forEach((fn) => fn());
     let state: any = base;
     const host = document.createElement('div');
     document.body.append(host);
@@ -31,8 +42,8 @@ for (const finish of ['commit', 'immediate']) {
     const runtime: any = {
       snapshot: () => state,
       subscribe: (fn: () => void) => {
-        listener = fn;
-        return () => {};
+        listeners.add(fn);
+        return () => listeners.delete(fn);
       },
       start: async () => {},
       request: async () => ({}),
@@ -40,12 +51,13 @@ for (const finish of ['commit', 'immediate']) {
     try {
       await act(async () => root.render(createElement(MobileApp, { runtime })));
       await flush();
-      await click('Add a computer');
+      // signed in with no computer: the pairing page opened by itself
       await openScanner();
       assert.match(host.textContent!, /Scan the code on your computer/);
       if (finish === 'commit') {
         state = { ...state, phase: 'pairing', pendingPair: true, safetyNumber: '123599' };
         await act(async () => listener());
+        await sheetGone();
         await click('Check the number');
         assert.match(host.textContent!, /123\D?599/);
       }
@@ -62,7 +74,8 @@ for (const finish of ['commit', 'immediate']) {
 }
 
 test('a computer removed from the Mac while the form is open does not close it or drop the typed code', async () => {
-  let listener = () => {};
+  const listeners = new Set<() => void>();
+  const listener = () => listeners.forEach((fn) => fn());
   let state: any = { ...base, pairs: [{ pairId: 'p1', macId: 'm1', name: 'Studio Mac' }] };
   const host = document.createElement('div');
   document.body.append(host);
@@ -70,8 +83,8 @@ test('a computer removed from the Mac while the form is open does not close it o
   const runtime: any = {
     snapshot: () => state,
     subscribe: (fn: () => void) => {
-      listener = fn;
-      return () => {};
+      listeners.add(fn);
+      return () => listeners.delete(fn);
     },
     start: async () => {},
     request: async () => ({}),
@@ -88,7 +101,7 @@ test('a computer removed from the Mac while the form is open does not close it o
     state = { ...state, pairs: [] };
     await act(async () => listener());
     await flush();
-    assert.match(host.textContent!, /Paste the code you copied from MoPilot on your computer/, 'the form is still open');
+    assert.match(host.textContent!, /open Connect your phone and press Copy code/, 'the form is still open');
     const field = host.querySelector('textarea, input') as HTMLTextAreaElement;
     assert.equal(field.value, 'half-typed-code');
   } finally {
@@ -98,7 +111,7 @@ test('a computer removed from the Mac while the form is open does not close it o
 });
 
 for (const paired of [false, true]) {
-  test(`with nothing connected, the phone says "this computer is offline" nowhere, and and says the Mac is offline (one line, no banner) only when one is paired (${paired})`, async () => {
+  test(`with nothing connected, the phone says "this computer is offline" nowhere, and says that chats wait for the Mac (one line, no banner) only when one is paired (${paired})`, async () => {
     const state: any = { ...base, phase: 'offline', pairs: paired ? [{ pairId: 'p1', macId: 'm1', name: 'Studio Mac' }] : [] };
     const host = document.createElement('div');
     document.body.append(host);
@@ -112,7 +125,7 @@ for (const paired of [false, true]) {
       await flush();
       assert.equal(/This computer is offline/.test(host.textContent!), false, 'with no computer paired there is no computer to be offline');
       assert.equal(
-        /Your computer is offline/.test(host.textContent!),
+        /Your chats show here once your computer is connected again/.test(host.textContent!),
         paired,
         'one line for a paired Mac that is away, nothing without one',
       );

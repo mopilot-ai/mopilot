@@ -557,7 +557,7 @@ test('git:worktreePrune: nothing under the limit; dirty or failing status is kep
       if (holder === 'h1') return { stdout: ' M file\n' };
       return { stdout: '' };
     }
-    return {};
+    return args.includes('--git-path') ? { stdout: 'none\n' } : {};
   };
   const removed = await call('git:worktreePrune', undefined, 1, [path.join(root, 'h2', 'app'), 5]);
   assert.deepEqual(removed, []);

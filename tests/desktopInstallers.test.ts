@@ -18,7 +18,7 @@ const {
   confirmStarted,
   HEALTH_FILE,
 } = require('../electron/updates/desktopStage.cjs');
-const { windowsInstaller, authenticode, checkSigner } = require('../electron/updates/windowsInstaller.cjs');
+const { windowsInstaller, checkSigner } = require('../electron/updates/windowsInstaller.cjs');
 const { linuxInstaller, debData, unpackDeb, HELPER: LINUX_HELPER } = require('../electron/updates/linuxInstaller.cjs');
 // this edition's names, as its installers and packages carry them
 const { name: NAME, linuxExecutable: EXE, artifactPrefix: PREFIX } = require('../shared/edition.json').desktop;
@@ -54,13 +54,9 @@ test('a package installs only with the checksum the feed names, and only when th
   await assert.rejects(verifyPackage(file, { ...good, sha256: 'c'.repeat(64) }), /did not match its published checksum/);
 });
 
-const scripts: string[] = [];
 /** Fakes PowerShell's Authenticode answer for the installer and the running app. */
-const signatures =
-  (answer: string | Error) => (_cmd: string, args: string[], _o: object, cb: (error: Error | null, out?: string) => void) => {
-    scripts.push(args.at(-1) as string);
-    return answer instanceof Error ? cb(answer) : cb(null, answer);
-  };
+const signatures = (answer: string) => (_cmd: string, _args: string[], _o: object, cb: (error: Error | null, out?: string) => void) =>
+  cb(null, answer);
 
 test('a staged helper starts detached only for a restart, once, and a cancelled stage removes its scratch folder', async () => {
   const scratch = path.join(tmp(), 'scratch');
@@ -192,16 +188,6 @@ test('the new version confirms it started only to the helper waiting for that ve
 test('Authenticode: the installer must be validly signed by the same signer as the signed running app', async () => {
   const subject = 'CN=MoPilot LLC, O=MoPilot LLC, C=US';
   const files = ["C:\\Users\\O'Neil\\setup.exe", 'C:\\app.exe'];
-  assert.deepEqual(await authenticode(files, signatures(`Valid|${subject}\r\nValid|${subject}\r\n`)), [
-    { status: 'Valid', subject },
-    { status: 'Valid', subject },
-  ]);
-  // a quote in a path stays inside its PowerShell literal
-  assert.match(scripts.at(-1) as string, /-LiteralPath 'C:\\Users\\O''Neil\\setup\.exe'; .* -LiteralPath 'C:\\app\.exe'; /);
-  await assert.rejects(authenticode(files, signatures(new Error('timed out'))), /Could not read the update's signature: timed out/);
-  await assert.rejects(authenticode(files, signatures('Valid|x')), /Could not read the update's signature\.$/);
-  await assert.rejects(authenticode(files, signatures('Valid|x\nnonsense')), /Could not read the update's signature\.$/);
-
   await checkSigner(...files, 'https://u', signatures(`Valid|${subject}\nValid|${subject}`));
   await assert.rejects(checkSigner(...files, 'https://u', signatures(`Valid|${subject}\nNotSigned|`)), (error: any) => {
     // an unsigned build is offered the package instead

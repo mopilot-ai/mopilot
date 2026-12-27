@@ -3,6 +3,7 @@ const { originOf } = require('../capabilities/browser/originPolicy.cjs');
 const fs = require('node:fs');
 const { phoneHostImage } = require('./phoneHostImages.cjs');
 const { AppIdentity } = require('../capabilities/appIdentity.cjs');
+const { browserHostEntries } = require('../capabilities/browser/browserHostList.cjs');
 
 /** The surface a call needs (capabilities/contract/hostScope.cjs) as a phone names it. */
 const KIND = /** @type {const} */ ({ iab: 'iab', bu: 'chrome', cu: 'desktop', desktop: 'desktop' });
@@ -157,12 +158,16 @@ function createPhoneSteps({ live, images = () => require('electron').nativeImage
       const cards = [];
       for (const view of live.credentialHandoff?.list() ?? [])
         if (view.chatId === chatId) cards.push(waitingCard(`mac-login:${view.id}`, `sign in to ${hostOf(String(view.origin))}`));
-      for (const tab of live.browserTabs?.list(chatId) ?? []) {
+      // every browser host's held tabs (this Mac's, a Host's, the user's Chrome): one list
+      for (const tab of browserHostEntries(live).flatMap(([, tabs]) => tabs.list(chatId))) {
         const signin = tab.signin;
         if (!signin) continue;
         const check = !signin.credential && CHECK.test(String(signin.reason));
         cards.push(waitingCard(`mac-signin:${tab.id}`, check ? `complete the check on ${signin.site}` : `sign in to ${signin.site}`));
       }
+      // the agent asked for a tab in the user's Chrome (chromeTabRequest.cjs): the user picks it on the Mac
+      for (const [, tabs] of browserHostEntries(live))
+        for (const id of tabs?.shares?.waiting(chatId) ?? []) cards.push(waitingCard(`mac-share:${id}`, 'share a tab in Chrome'));
       return cards;
     },
     /**

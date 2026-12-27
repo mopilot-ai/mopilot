@@ -1,12 +1,10 @@
 // The GitHub provider's pull request page: one read of a pull request (description, reviews, comments, inline threads, checks, files) and its diff, through GitHub CLI, answered in the page's host-neutral shape.
 const { githubPullRequestUrl } = require('../../../../shared/pullRequest.mjs');
 const { REVIEW_THREADS_QUERY, parseReviewThreads } = require('../../../../shared/prReviewThreads.mjs');
-const { signInProblem, SIGN_IN } = require('../../prCreate.cjs');
+const { ghRefusal, parsed, str, count, list, login, link, refuse } = require('./answers.cjs');
 const { noteIgnored } = require('../../../ignored.cjs');
 
 /** @typedef {import('../../prCreate.cjs').Run} Run */
-/** @typedef {'signed_out' | 'no_cli' | 'not_found' | 'rate_limited' | 'unsupported' | 'failed'} Reason */
-/** @typedef {{ ok: false, reason: Reason, error: string }} Refusal */
 
 const GH_MS = 30_000;
 /** A diff longer than this is read on GitHub: the window draws every line it is sent. */
@@ -23,39 +21,6 @@ const VERDICTS = {
 const NOT_A_PR = 'Enter a GitHub pull request link.';
 /** A link with plain names only: the page's "in new chat" requests write it, and the repository's name, into commands. */
 const PLAIN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
-
-/** @returns {Refusal} */
-const refuse = (/** @type {Reason} */ reason, /** @type {string} */ error) => ({
-  ok: false,
-  reason,
-  error,
-});
-
-/**
- * Why gh couldn't answer, in words for the window; gh's own go to the log.
- * @param {{ code?: unknown, stdout: string, stderr: string }} r
- * @param {string} what
- * @returns {Refusal}
- */
-function ghRefusal(r, what) {
-  if (r.code === 'ENOENT') return refuse('no_cli', 'GitHub CLI isn’t installed. Install gh, then retry.');
-  const said = `${r.stderr}\n${r.stdout}`.trim();
-  if (signInProblem(said)) return refuse('signed_out', SIGN_IN);
-  if (/rate limit/i.test(said)) return refuse('rate_limited', 'GitHub is limiting requests right now. Try again in a few minutes.');
-  if (/could not resolve to a (repository|pullrequest)|no pull requests? found|HTTP 404/i.test(said))
-    return refuse('not_found', 'GitHub has no such pull request, or this account can’t see it.');
-  if (/too_large|diff exceeded|HTTP 406/i.test(said)) return refuse('failed', 'This diff is too large to show here. Open it on GitHub.');
-  console.warn(`[prPage] ${what} failed: ${said}`);
-  return refuse('failed', said ? 'GitHub CLI couldn’t read this. Try again.' : 'GitHub CLI did not answer. Try again.');
-}
-
-const record = (/** @type {unknown} */ v) => (v && typeof v === 'object' && !Array.isArray(v) ? /** @type {any} */ (v) : null);
-const str = (/** @type {unknown} */ v) => (typeof v === 'string' && v ? v : null);
-const count = (/** @type {unknown} */ v) => (Number.isSafeInteger(v) && /** @type {number} */ (v) >= 0 ? /** @type {number} */ (v) : 0);
-const list = (/** @type {unknown} */ v) => (Array.isArray(v) ? v.map(record).filter(Boolean) : []);
-const login = (/** @type {any} */ who) => str(record(who)?.login) ?? 'ghost';
-/** Only a web link is ever offered to open. */
-const link = (/** @type {unknown} */ v) => (typeof v === 'string' && /^https?:\/\//i.test(v) ? v : null);
 
 /** One status rollup entry (a check run, or a commit status) as the page lists it; null for one that names nothing. */
 function checkOf(/** @type {any} */ c) {
@@ -173,16 +138,6 @@ function pageOf(pr, url) {
     comments: commentsOf(pr),
     checks: list(pr.statusCheckRollup).map(checkOf).filter(Boolean),
   };
-}
-
-/** GitHub's JSON, or null (and a note in the log) for anything else. */
-function parsed(/** @type {string} */ text, /** @type {string} */ what) {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    noteIgnored(what, error);
-    return null;
-  }
 }
 
 /**

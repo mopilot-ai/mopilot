@@ -151,6 +151,12 @@ class AppVisibility {
     this.cursor?.cancel(chatId);
   }
 
+  /** The window the chat works in now, in an app it holds in the background; null for any other app. */
+  windowOf(chatId, bundleId) {
+    const k = String(bundleId).toLowerCase();
+    return this.sessions.get(chatId)?.appControl?.apps.find((e) => e.bundleId.toLowerCase() === k)?.windowId ?? null;
+  }
+
   /** The chat's turn ended: its cursor is gone and the next turn's first action comes in from the default start. */
   turnEnded(chatId) {
     this.cursor?.forgetPositions(chatId);

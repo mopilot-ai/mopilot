@@ -163,7 +163,8 @@ export function fakeChrome() {
     attached: new Set<number>(),
     cdp: {} as Record<string, any>,
     log: [] as any[],
-    handle(method: string, params: any[]) {
+    /** `ext`: the connection that asked, whose tab's events go back on it. */
+    handle(method: string, params: any[], ext?: FakeExtension) {
       chrome.log.push([method, params]);
       switch (method) {
         case 'chrome.tabs.create': {
@@ -184,7 +185,7 @@ export function fakeChrome() {
           const [, m, p] = params;
           const r = chrome.cdp[m];
           if (r === NO_ANSWER) return NO_ANSWER;
-          if (typeof r === 'function') return r(p, params[0]);
+          if (typeof r === 'function') return r(p, params[0], ext);
           if (r instanceof Error) throw r;
           return r ?? {};
         }
@@ -209,7 +210,7 @@ export function playExtension(chrome = fakeChrome(), { initialize = true, connec
     const u = new URL(url);
     const relayUrl = u.searchParams.get('mcpRelayUrl') as string;
     const socket = await rawConnect(relayUrl);
-    const ext = new FakeExtension(socket, (m, p) => chrome.handle(m, p));
+    const ext: FakeExtension = new FakeExtension(socket, (m, p) => chrome.handle(m, p, ext));
     connections.push(ext);
     if (connectTab) {
       const tab = { id: chrome.nextTab++, url, title: 'Playwright Extension' };
@@ -239,8 +240,7 @@ export function pageChrome(x: ReturnType<typeof playExtension>) {
     String(p.expression).includes('navigator.userAgent')
       ? { result: { value: 'Chrome/140' } }
       : { result: { value: { value: { quietMs: 1000, visibility: 'visible' }, seq: 0 } } };
-  c['Page.navigate'] = (p: any, t: any) => {
-    const ext = x.connections.at(-1) as any;
+  c['Page.navigate'] = (p: any, t: any, ext: FakeExtension) => {
     setTimeout(() => {
       const frame = `T${t.tabId}`;
       ext.event('chrome.debugger.onEvent', { tabId: t.tabId }, 'Page.frameStartedLoading', { frameId: frame });

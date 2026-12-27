@@ -23,7 +23,7 @@ mock.module('../src/harness/controllerChanges.ts', { namedExports: { useControll
 mock.module('../src/harness/registry.ts', { namedExports: { harnessInfo: () => (vendor ? { vendor } : null) } });
 mock.module('../src/session/harness/acp.ts', { namedExports: { basicLabel: (id: string) => id } });
 mock.module('../src/session/harness/switch.ts', { namedExports: { targetLabel() {} } });
-// the chat's access after the switch (#6336 A1): off by default, matching the flag's own shipped default
+// the chat's access after the switch (#6336 A1): the flag reads off here; the access decision has its own coverage
 mock.module('../src/lib/flags.ts', { namedExports: { useFlag: () => false } });
 let access: any = null;
 // the decision itself (src/session/switchAccess.ts) has its own coverage (tests/support/harness-picker-ui/badges.ts);
@@ -59,7 +59,7 @@ test('first-tier → ACP confirms in place, offers summary, and carries queued-m
     }),
   );
   assert.match(m.host.textContent!, /Continue on opencode/);
-  assert.match(m.host.textContent!, /Your conversation and workspace carry over/);
+  assert.match(m.host.textContent!, /Your conversation and workspace are sent/);
   assert.doesNotMatch(m.host.textContent!, /goal|Effort|multiple/i);
   assert.match(m.host.textContent!, /Chrome stays/);
   assert.match(m.host.textContent!, /sent to Anomaly/);

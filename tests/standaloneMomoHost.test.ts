@@ -41,6 +41,7 @@ test('the terminal limits pasted messages and the phone refuses a sealed reply w
   assert.equal(offer.name, 'Phone');
   assert.throws(() => readHostPairOffer('x'.repeat(MAX_HOST_PAIR_TEXT + 1)), /Invalid phone pairing code/);
   assert.throws(() => pair.open('x'.repeat(MAX_HOST_PAIR_TEXT + 1)), /Invalid Host reply/);
+  assert.throws(() => pair.open('half a paste'), /not the reply/);
   const key = Buffer.from(prim.x25519Base(prim.randomBytes(32))).toString('base64');
   for (const fields of [{ hostEphPub: '' }, { hostPub: '' }, { name: '' }, { hostKey: 'not-a-host' }]) {
     const reply = sealHostPairReply(prim, offer, {

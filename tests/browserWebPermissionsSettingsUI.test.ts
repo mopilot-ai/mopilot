@@ -86,7 +86,7 @@ test('lists each always-allowed site with what it may use; Remove forgets it and
   await act(async () => root.unmount());
 });
 
-test('no sites, or a list that could not be read, shows the empty row; an unmounted view ignores a late answer', async () => {
+test('no sites shows the empty row; a list that could not be read says so and retries; an unmounted view ignores a late answer', async () => {
   f.sites = [];
   let view = await render();
   assert.deepEqual(view.rows(), [
@@ -95,6 +95,10 @@ test('no sites, or a list that could not be read, shows the empty row; an unmoun
   await act(async () => view.root.unmount());
   f.list = () => Promise.reject(new Error('gone'));
   view = await render();
+  assert.deepEqual(view.rows(), [["Couldn't read site permissions", 'gone']]);
+  f.list = () => Promise.resolve([]);
+  await act(async () => (view.container.querySelector('button') as any).click());
+  await flush();
   assert.equal(view.rows()[0][0], 'No sites');
   await act(async () => view.root.unmount());
   // nothing shows until the list arrives; an answer after unmount changes nothing

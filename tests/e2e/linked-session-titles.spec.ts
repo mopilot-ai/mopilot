@@ -29,7 +29,7 @@ const start = (args: object) =>
 
 for (const reloadHarness of ['codex', 'claude', 'acp:kimi']) {
   test(`fanout titles precede every first turn, including the open ${reloadHarness} chat after reload`, async ({ page, harness }, info) => {
-    test.skip(process.platform !== 'darwin', 'ACP admission needs the macOS sage-mcp build');
+    test.skip(process.platform !== 'darwin', 'it opens a window with a ⌘-click, #6574');
     await page.setViewportSize({ width: 1024, height: 682 });
     const composer = page.getByRole('textbox', { name: 'Message', exact: true });
     const sidebar = page.getByRole('complementary');

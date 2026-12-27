@@ -15,7 +15,8 @@ const { OriginGrants } = require('../electron/capabilities/browser/origins.cjs')
 const { chatAnchorOf } = require('../electron/capabilities/anchor.cjs');
 const { setupComputerUse } = require('../electron/capabilities/computerUse.cjs');
 const { Registry } = require('../electron/capabilities/contract/registry.cjs');
-const { createComputerAccess, stopOwnerOrChat, usesSavedSites } = require('../electron/app/computerAccess.cjs');
+const { createComputerAccess, stopOwnerOrChat, usesSavedSites, harnessOf, chatModelOf } = require('../electron/app/computerAccess.cjs');
+const { siteTables } = require('../electron/app/browserSiteTables.cjs');
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => fs.rmSync(d, { recursive: true, force: true })));
@@ -29,7 +30,7 @@ const SITE = 'https://shop.example';
 
 /** An owner for a device's chat, as the host enters one for a call. */
 function owner(owners: any, o: any = {}) {
-  return owners.enter({ deviceId: 'dev1', deviceName: 'Du’s MacBook', clientChat: 'chat-1', hostAnchor: 'full', ...o });
+  return owners.enter({ deviceId: 'dev1', deviceName: 'Jo’s MacBook', clientChat: 'chat-1', hostAnchor: 'full', ...o });
 }
 
 test('a remote owner runs under the stricter of its chat and this Mac, and never above Ask (every site asks)', () => {
@@ -209,12 +210,46 @@ test('anchor: a remote owner reads its own anchor; a chat reads its mode as befo
   assert.equal(chatAnchorOf('local', { ...deps, remote: undefined }), 'full');
 });
 
+test('browser: a card for a remote owner names the harness its chat runs on, and its screenshots are sized for its model', async () => {
+  const owners = new RemoteOwners();
+  const o = owner(owners, { harness: 'claude', model: 'claude-opus-5-5', human: true });
+  const cards: any[] = [];
+  const live: any = {
+    remoteOwners: owners,
+    sessions: { get: () => ({ permission: 'default', activeTurn: { id: 't' } }) },
+    // no chat here has that id, so it reads as a Codex thread
+    controller: { ref: () => ({ kind: 'codex' }), adapterOf: () => ({}) },
+    chats: { record: () => ({ segments: [{ model: 'gpt-local' }] }) },
+    computerUse: {
+      broker: { ask: async (_chat: string, kind: string, p: any) => (cards.push([kind, p.harness]), { decision: 'allow', scope: 'once' }) },
+    },
+  };
+  const { browserGrants } = siteTables({ live, dir: tmp(), prefs: () => ({}), isFlagEnabled: () => false });
+  for (const chatId of [o.id, 'local']) {
+    await browserGrants.require(SITE, 'read', { chatId });
+    await browserGrants.act(SITE, { chatId }, { sensitive: { verb: 'delete' } });
+  }
+  assert.deepEqual(cards, [
+    ['browserOrigin', 'claude'],
+    ['computerConfirm', 'claude'],
+    ['browserOrigin', 'codex'],
+    ['computerConfirm', 'codex'],
+  ]);
+  const modelOf = chatModelOf(live, () => ({}));
+  assert.deepEqual([modelOf(o.id), modelOf('local')], ['claude-opus-5-5', 'gpt-local']);
+  // without computer access wired in, and with a chat store without lazy records
+  assert.equal(harnessOf({ controller: live.controller })('local'), 'codex');
+  assert.equal(chatModelOf({ controller: live.controller, chats: {} }, () => ({ model: 'gpt-default' }))('local'), 'gpt-default');
+});
+
 test('computer use: a remote owner is described by its client chat and gets its grants, not a chat record here', async () => {
   const dir = tmp();
   const owners = new RemoteOwners();
   const o = owner(owners, { harness: 'acp:opencode', model: 'claude-sonnet-5-5', anchor: 'ask' });
   const records: string[] = [];
+  const notices: string[] = [];
   const runtime = setupComputerUse({
+    notifyKind: (_kind: string, _chat: string, n: any) => void notices.push(n.title),
     ipcMain: { handle: () => {} },
     registry: new Registry(),
     flags: { isEnabled: () => true },
@@ -257,9 +292,20 @@ test('computer use: a remote owner is described by its client chat and gets its 
     stop: async () => {},
   });
   // the overlay names a remote owner's device; a chat here (or no computer access at all) names its agent, as the pill does
-  assert.equal(runtime.indicator.labelFor(o.id), 'Du’s MacBook is using your computer · Esc to stop');
+  assert.equal(runtime.indicator.labelFor(o.id), 'Jo’s MacBook is using your computer · Esc to stop');
   assert.equal(runtime.indicator.labelFor('local'), 'The agent is using your computer · Esc to stop');
   assert.equal(plain.indicator.labelFor('local'), 'The agent is using your computer · Esc to stop');
+  // and so do the notices that it works in an app
+  for (const id of [o.id, 'local']) {
+    runtime.notes.started(id, 'Notes', { background: true });
+    runtime.notes.finished(id, 'Notes');
+  }
+  assert.deepEqual(notices, [
+    'Jo’s MacBook is using your computer',
+    'Jo’s MacBook is done using your computer',
+    'The agent is using your computer',
+    'The agent is done using your computer',
+  ]);
   await plain.desktop.modelOf('another');
   assert.deepEqual(records, ['local']);
 });

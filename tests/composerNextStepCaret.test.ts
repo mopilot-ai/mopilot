@@ -6,6 +6,7 @@ import { mountComposer, reset, setSessionState } from './support/composer-setup.
 import { act } from 'react';
 import { caretOffset } from '../src/lib/composerEditorDocument.ts';
 
+const { setPrefs } = await import('../src/store/core.ts');
 beforeEach(() => reset());
 
 test('Tab takes the suggestion with the caret at its end, and a key typed next goes after it', async () => {
@@ -27,5 +28,29 @@ test('Tab takes the suggestion with the caret at its end, and a key typed next g
     assert.equal(m.text, 'Run the tests again');
   } finally {
     await m.unmount();
+  }
+});
+
+test('a click on "Tab" takes the suggestion, typing removes the button, and Off shows no suggestion', async () => {
+  setSessionState('t1', { turn: 'idle', promptSuggestion: 'Run the tests' });
+  const m = await mountComposer({ threadId: 't1' });
+  try {
+    const take = () => document.querySelector('button.next-step-take') as HTMLButtonElement | null;
+    await act(async () => take()!.click());
+    assert.equal(m.text, 'Run the tests');
+    assert.equal(take(), null);
+  } finally {
+    await m.unmount();
+  }
+  reset();
+  setSessionState('t1', { turn: 'idle', promptSuggestion: 'Run the tests' });
+  await act(async () => setPrefs({ nextStepSuggestions: 'off' }));
+  const off = await mountComposer({ threadId: 't1' });
+  try {
+    assert.equal(document.querySelector('button.next-step-take'), null);
+    assert.equal(await off.key('Tab'), false);
+  } finally {
+    await off.unmount();
+    await act(async () => setPrefs({ nextStepSuggestions: undefined }));
   }
 });

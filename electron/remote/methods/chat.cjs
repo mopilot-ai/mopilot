@@ -5,6 +5,7 @@ const { RemoteError } = require('../serviceErrors.cjs');
 const { UPDATE_EXTENSION } = require('../../../shared/remote/schema.mjs');
 const { beforeSend } = require('../sendLedger.cjs');
 const { ledgerOf, payloadOf, sendKey } = require('../sendIdentity.cjs');
+const { markSnapshot } = require('../snapshotMark.cjs');
 
 /** A send under an id already used for other text or files is a different message, not a retry; the deadline is not part of what was asked. */
 // the native id is derived from the pair, chat and send id, so it says nothing more about the message and never changes its fingerprint
@@ -73,7 +74,7 @@ module.exports = {
     // a phone that follows (again) mid-turn starts its count for the turn from zero
     svc.budget.forget(client.pairId, p.chatId);
     try {
-      return await svc.snapshot(p.chatId, p.items, current);
+      return markSnapshot(await svc.snapshot(p.chatId, p.items, current), p.have);
     } catch (error) {
       if (client.follows.requests.get(p.chatId) === follow.request) client.follows.delete(p.chatId);
       throw error;

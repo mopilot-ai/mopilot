@@ -1,4 +1,5 @@
-// Per-turn file changes: Git tree snapshots of a thread's working folder at turn start and end, and the diff between them.
+// Per-turn file changes: Git tree snapshots of a thread's working folder at turn start and end, and the diff between them, which is
+// kept and shown with a saved secret as its name and dots (Undo puts the value back: app/ipc/files.cjs).
 
 const { proc } = require('../platform/ports/proc.cjs');
 const { promisify } = require('node:util');
@@ -7,6 +8,7 @@ const os = require('node:os');
 const { overlappingDirectories } = require('./workspaceOverlap.cjs');
 const { normalizeDiffCache } = require('../platform/turnDiffCache.cjs');
 const { noteIgnored } = require('../ignored.cjs');
+const { redactor } = require('../../shared/secretRedact.cjs');
 const shellEnv = require('../platform/env.cjs');
 /**
  * execFile as a promise, through the port as it is when called.
@@ -189,7 +191,7 @@ class TurnChanges {
         Promise.resolve()
           .then(() => this.checkpoints?.keep(baseline.scope, threadId, turnId, baseline.tree))
           .catch((error) => noteIgnored("keep a turn's file checkpoint", error));
-      const diff = await this.compare(baseline.scope, baseline.tree, after, { before: baseline.head, after: head });
+      const diff = redactor.value(await this.compare(baseline.scope, baseline.tree, after, { before: baseline.head, after: head }));
       if (baseline.shared || !this.scopeCurrent(baseline)) return undefined;
       if (turnId) {
         const turns = /** @type {Record<string, string>} */ (this.turnsOf(threadId, true));
@@ -217,7 +219,7 @@ class TurnChanges {
       const now = await this.capture(baseline.scope);
       const head = await this.head(baseline.scope);
       if (!usable()) return undefined;
-      const diff = await this.compare(baseline.scope, baseline.tree, now, { before: baseline.head, after: head });
+      const diff = redactor.value(await this.compare(baseline.scope, baseline.tree, now, { before: baseline.head, after: head }));
       return usable() && this.scopeCurrent(baseline) ? diff : undefined;
     } catch {
       // a failed read leaves the live view as it was; the final snapshot still runs
@@ -243,13 +245,20 @@ class TurnChanges {
     }
     return turns;
   }
+  /** The saved diffs of `from`'s turns, kept for `to` too: a session copied to another folder keeps its turns' ids. */
+  async copy(from, to) {
+    // the last turn's may still be being read
+    await Promise.all([...this.finishing].filter((b) => b.threadId === from).map((b) => b.done));
+    const saved = this.turnsOf(from);
+    if (saved) this.store?.write(to, Object.assign(/** @type {Record<string, string>} */ (this.turnsOf(to, true)), saved));
+  }
   /** Write what the store still holds (a quit). */
   flush() {
     this.store?.flushSync?.();
   }
   /** The saved diff of one of the thread's turns, or undefined. */
   saved(threadId, turnId) {
-    return this.turnsOf(threadId)?.[turnId];
+    return redactor.value(this.turnsOf(threadId)?.[turnId]);
   }
   abort(threadId) {
     this.baselines.delete(threadId);
@@ -262,7 +271,7 @@ class TurnChanges {
   restore(threadId, turns) {
     const saved = this.turnsOf(threadId);
     return turns.map((turn) => {
-      const diff = saved?.[turn.id];
+      const diff = redactor.value(saved?.[turn.id]);
       return diff === undefined ? turn : { ...turn, diff };
     });
   }

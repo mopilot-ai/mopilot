@@ -4,9 +4,11 @@ import type { ChatCache } from '../presentation/chatCache';
 import type { PagedChatCache } from './pageCache';
 import { earlierRow } from './earlier';
 import { afterTransition } from '../transition';
+import { known as keptKnown, readKnown, restore, takeUnsaved } from './lastKnown';
 import {
   CACHE_ROWS,
   forgetRow,
+  keptRow,
   recentChanges,
   recentRows,
   recentWorking,
@@ -14,7 +16,9 @@ import {
   type CachedRow,
   type SavedChanges,
 } from '../presentation/threadCache';
+import { keptRunKey } from '../presentation/cachedBlocks';
 import type { fold } from '../presentation/toolRuns';
+import { runText } from '../presentation/toolWords';
 
 /** The saved older rows shown above the first paint while the Mac does not answer: the newest this many of those that join it. */
 export const ASLEEP_OLDER = 200;
@@ -61,7 +65,12 @@ export function useChatRows(
     const cancel = afterTransition(() => {
       rowCache
         .loadChat(historyKey)
-        .then((chat) => live && setSaved({ key: historyKey, ...chat }))
+        .then((chat) => {
+          if (!live) return;
+          // what the header and composer last showed comes up with the rows
+          if (chat.known) restore(historyKey, readKnown(chat.known));
+          setSaved({ key: historyKey, ...chat });
+        })
         .catch(() => undefined);
     });
     return () => {
@@ -78,10 +87,7 @@ export function useChatRows(
     const cancel = afterTransition(() => {
       pages.load(historyKey).then(
         (copy) => {
-          const rows = (copy?.rows ?? []).map((r) => {
-            const item = earlierRow(r);
-            return { key: item.key, role: item.role, text: item.text };
-          });
+          const rows = (copy?.rows ?? []).map((r) => keptRow(earlierRow(r)));
           if (live) setOlder({ key: historyKey, rows });
         },
         () => undefined,
@@ -98,7 +104,10 @@ export function useChatRows(
   flushLast.current = () => {
     const kept = keep.current;
     keep.current = null;
-    if (kept && rowCache) void rowCache.save(kept.key, kept.rows, kept.changes, kept.working).catch(() => undefined);
+    if (kept && rowCache) {
+      takeUnsaved(kept.key);
+      void rowCache.save(kept.key, kept.rows, kept.changes, kept.working, keptKnown(kept.key)).catch(() => undefined);
+    }
   };
   // (no key keeps nothing: nothing is ever remembered under '')
   const key = historyKey ?? '';
@@ -122,9 +131,7 @@ export function useChatRows(
     // only what the cached rows draw: a step's screenshot stays with the live chat
     const rows = view.blocks
       .slice(-CACHE_ROWS)
-      .map((b) =>
-        b.type === 'run' ? { key: `run:${b.key}`, role: 'step', text: b.summary } : { key: b.row.key, role: b.row.role, text: b.row.text },
-      );
+      .map((b) => (b.type === 'run' ? { key: keptRunKey(b.key), role: 'step', text: runText(b.steps, b.running) } : keptRow(b.row)));
     const chip = JSON.parse(changesKey) as SavedChanges | null;
     rememberRows(historyKey, rows, chip, turnKept);
     keep.current = { key: historyKey, rows, changes: chip, working: turnKept };

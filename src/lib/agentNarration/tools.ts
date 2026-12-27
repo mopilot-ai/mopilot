@@ -39,8 +39,13 @@ function browserAction(action: string, a: ToolArgs, result: string): Tenses {
       return ['Took a screenshot', 'Taking a screenshot'];
     case 'zoom':
       return ['Zoomed in on the page', 'Zooming in on the page'];
-    case 'wait':
+    case 'wait': {
+      // a wait for something names it, not the seconds it took
+      if (a.until_text) return [`Waited for ${quoted(a.until_text)}`, `Waiting for ${quoted(a.until_text)}`];
+      if (a.until_text_gone) return [`Waited for ${quoted(a.until_text_gone)} to go`, `Waiting for ${quoted(a.until_text_gone)} to go`];
+      if (a.until_url) return ['Waited for the page address', 'Waiting for the page address'];
       return [`Waited ${seconds(a.duration)}`, `Waiting ${seconds(a.duration)}`];
+    }
     default:
       return ['Used the browser', 'Using the browser'];
   }
@@ -72,6 +77,8 @@ export function browserStep(name: string, a: ToolArgs, result: string): Tenses {
       return ['Kept a tab open for you', 'Keeping a tab open for you'];
     case 'request_signin':
       return ['Handed the tab to you', 'Handing the tab to you'];
+    case 'request_tab':
+      return ['Asked you to share a tab', 'Asking you to share a tab'];
     case 'tabs':
       return ['Managed tabs', 'Managing tabs'];
     case 'read_page':

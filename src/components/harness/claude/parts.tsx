@@ -26,8 +26,11 @@ import {
 } from '../../../session/harness/claude';
 import { applyClaudeKey, useClaudeKey, payWithMoPilotCredits } from '../../../session/harness/billing';
 import { useComposerFamily, useHarnessStatus } from '../../../session/harness/select';
+import { useAccountMeta } from '../../../session/harness/accountMeta';
+import { metaKey } from '../../../../shared/accountMeta.mjs';
 import { claudeSignedOut, signInAccountFor } from '../../../harness/accounts';
 import { AlertTriangle } from '../../ui/icons';
+import { IdleCompactRow } from './IdleCompactRow';
 import { endpointLabel, type BillingProps } from '../../pages/settings/BillingRow';
 import { Group, Row, Toggle } from '../../pages/Settings';
 import type { HarnessParts } from '../parts';
@@ -162,6 +165,7 @@ export function ClaudeRows({ status: st }: { status: import('../../../harness/ty
       </Row>
       <ArtifactsRow />
       <RemoteControlRow />
+      <IdleCompactRow />
       {st.state === 'missing' && (
         <Row title="Install Claude Code">
           <button className="btn-pill" onClick={() => openLink('https://code.claude.com/docs/en/setup')}>
@@ -183,7 +187,11 @@ function SignedOutBanner() {
   const composer = useComposerFamily(chatId);
   const family = useStore((s) => noticeFamily(chatId, composer, s));
   const out = family === 'claude' ? claudeSignedOut(st, pool, chats, chatId) : null;
+  const notes = useAccountMeta();
   if (!out) return null;
+  // each login by the name the user gave it, else its email
+  const called = (id: string, email: string | null) => notes[metaKey('claude', id)]?.name ?? email;
+  const who = called(out.login, out.email);
   const recheck = () => {
     void refreshClaudeAccounts();
     return recheckClaude();
@@ -194,18 +202,18 @@ function SignedOutBanner() {
       <AlertTriangle size={14} />
       <span className="acct-banner-text">
         Your <b>Claude Code</b> sign-in
-        {out.email ? (
+        {who ? (
           <>
             {' '}
-            for <b>{out.email}</b>
+            for <b>{who}</b>
           </>
         ) : null}{' '}
         has expired.
       </span>
       <span className="acct-banner-actions">
         {out.others.map((o) => (
-          <button key={o.id} className="btn-pill" title={o.email ?? o.id} onClick={() => use(o.id)}>
-            {out.others.length > 1 ? `Use ${o.email ?? o.id}` : 'Use another account'}
+          <button key={o.id} className="btn-pill" title={called(o.id, o.email) ?? o.id} onClick={() => use(o.id)}>
+            {out.others.length > 1 ? `Use ${called(o.id, o.email) ?? o.id}` : 'Use another account'}
           </button>
         ))}
         <button className="btn-pill" onClick={recheck}>

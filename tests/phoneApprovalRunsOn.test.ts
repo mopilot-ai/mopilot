@@ -88,8 +88,8 @@ for (const on of [false, true])
     const r = rig({ pending });
     const begun = r.kit.begin('claude');
     pending.push(wire('r1', 'permission', begun.chatId));
-    await r.kit.start('m1', begun, { text: 'hello', cwd: '/Users/du/api' });
-    assert.equal(r.sent[0].cwd, '/Users/du/api', 'the new chat still starts where the user chose');
+    await r.kit.start('m1', begun, { text: 'hello', cwd: '/Users/jo/api' });
+    assert.equal(r.sent[0].cwd, '/Users/jo/api', 'the new chat still starts where the user chose');
     const snap: any = await r.runtime.request('chat.follow', { chatId: begun.chatId });
     assert.equal(snap.session.cards[0].runsOn, on ? 'Studio' : undefined, 'the chat cwd is not the approval action cwd');
   });

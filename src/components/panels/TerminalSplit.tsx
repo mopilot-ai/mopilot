@@ -3,11 +3,14 @@
 import { useEffect, useRef } from 'react';
 import type { Terminal } from '@xterm/xterm';
 import { TermView, type Tab } from './TerminalPanel';
+import { startPaneDrag, type PaneMoves } from './paneDrag';
+import { closeTerminals, noteEnded } from '../../lib/terminalClose';
 import {
   clampRatio,
   closePane,
   isLeaf,
   leaf,
+  movePane,
   paneRects,
   panesOf,
   setRatio,
@@ -16,6 +19,7 @@ import {
   type PaneBox,
   type PaneDivider,
   type PaneNode,
+  type PaneSide,
 } from '../../lib/terminalLayout';
 import { startEdgeDrag } from '../../lib/edgeDrag';
 
@@ -28,6 +32,10 @@ export const SPLIT_ACTIONS = new Set([
   'close-terminal-pane',
   'next-terminal-pane',
   'prev-terminal-pane',
+  'move-terminal-pane-left',
+  'move-terminal-pane-right',
+  'move-terminal-pane-up',
+  'move-terminal-pane-down',
 ]);
 
 /** The terminal's own lines (not a full-screen program's screen), as plain text, the last KEPT_LINES of them. */
@@ -89,6 +97,11 @@ export function applyPaneAction(
       const before = all[all.indexOf(pane) - 1];
       return { layout: rest, focused: before && panesOf(rest).includes(before) ? before : panesOf(rest)[0] };
     }
+    case 'move-terminal-pane-left':
+    case 'move-terminal-pane-right':
+    case 'move-terminal-pane-up':
+    case 'move-terminal-pane-down':
+      return { layout: movePane(layout, pane, id.slice('move-terminal-pane-'.length) as PaneSide), focused: pane };
     default:
       return { layout, focused: stepPane(layout, pane, id === 'prev-terminal-pane' ? -1 : 1) };
   }
@@ -125,6 +138,7 @@ export function TerminalSplit({
   onClose,
   restored,
   onTerminal,
+  moves,
 }: {
   tab: Tab;
   layout?: PaneNode;
@@ -132,7 +146,7 @@ export function TerminalSplit({
   visible: boolean;
   /** the tab's new layout and focused pane */
   onLayout: (layout: PaneNode, focused: string) => void;
-  /** the last pane's shell exited */
+  /** the last pane's shell exited, and its command leaves nothing to read (Tab.keep) */
   onExit: (code: number) => void;
   /** any pane's shell exited, the last one's included (a sign-in tab's first pane may end while the tab stays split) */
   onPaneExit?: (pane: string) => void;
@@ -141,17 +155,29 @@ export function TerminalSplit({
   /** each restored pane's text (restoredText), by pane id */
   restored?: Record<string, string>;
   onTerminal?: (pane: string, term: Terminal | null) => void;
+  /** its surface's tabs, for a pane dragged by its handle (none: no handle) */
+  moves?: PaneMoves;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const stopDrag = useRef<(() => void) | null>(null);
   useEffect(() => () => stopDrag.current?.(), []);
+  // a pane's drag ends with its tab's panes only if they go; it outlives a switch to another tab
+  const stopMove = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopMove.current?.(), []);
   const now = useRef({ layout, focused });
   now.current = { layout, focused };
   const act = (id: string) => {
     const next = applyPaneAction(now.current.layout, now.current.focused, id);
+    // the last pane takes the tab with it: its owner asks about a running command
     if (next === 'close') return onClose();
-    now.current = next;
-    onLayout(next.layout, next.focused);
+    const apply = () => {
+      now.current = next;
+      onLayout(next.layout, next.focused);
+    };
+    if (id !== 'close-terminal-pane') return apply();
+    // the pane that has focus is the one that goes
+    const ids = panesOf(now.current.layout);
+    void closeTerminals([ids.includes(now.current.focused) ? now.current.focused : ids[0]], apply);
   };
   const actRef = useRef(act);
   actRef.current = act;
@@ -171,8 +197,10 @@ export function TerminalSplit({
   const focus = (pane: string) => {
     if (pane !== now.current.focused) onLayout(now.current.layout, pane);
   };
-  const paneExited = (pane: string, code: number) => {
+  const paneExited = (pane: string, code: number, kept: boolean) => {
     onPaneExit?.(pane);
+    // a command that leaves its lines keeps its pane, beside others too, until it is closed
+    if (kept) return noteEnded(pane);
     const rest = closePane(now.current.layout, pane);
     // the last pane keeps its exited shell on screen, as a tab of one pane does
     if (!rest) return onExit(code);
@@ -208,7 +236,7 @@ export function TerminalSplit({
   };
 
   return (
-    <div className="term-split" ref={box} style={{ display: visible ? 'block' : 'none' }}>
+    <div className="term-split" data-surface={moves?.surface} data-tab={tab.id} ref={box} style={{ display: visible ? 'block' : 'none' }}>
       {ids.map((pane) => {
         const b = panes[pane];
         return (
@@ -221,15 +249,28 @@ export function TerminalSplit({
             onPointerDownCapture={() => focus(pane)}
             onFocusCapture={() => focus(pane)}
           >
+            {moves && (
+              <button
+                type="button"
+                className="term-grip"
+                aria-label="Move terminal pane"
+                tabIndex={-1}
+                onPointerDown={(e) => {
+                  // the shell in focus keeps it
+                  e.preventDefault();
+                  stopMove.current = startPaneDrag(e, moves, tab.id, pane);
+                }}
+              />
+            )}
             <TermView
               tab={paneTab(tab, pane)}
               visible={visible}
               focused={pane === focused}
               restored={restored?.[pane]}
-              onExit={(code) => paneExited(pane, code)}
+              onExit={(code, kept) => paneExited(pane, code, kept)}
               onTerminal={onTerminal && ((term) => onTerminal(pane, term))}
               onShortcut={(id) => actRef.current(id)}
-              takesShortcut={(id) => split || (id !== 'next-terminal-pane' && id !== 'prev-terminal-pane')}
+              takesShortcut={(id) => split || !/^(next|prev|move)-terminal-pane/.test(id)}
             />
           </div>
         );

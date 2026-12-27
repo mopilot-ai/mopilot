@@ -39,7 +39,7 @@ test('the copied words point at MoPilot tools and carry no Orca product names', 
   const { BOT_TOOLS_TEXT, BOT_RULES_TEXT } = await import('../shared/molly/vendor/orca/preamble.mjs');
   const text = `${BOT_TOOLS_TEXT}\n${BOT_RULES_TEXT}`;
   assert.match(text, /bot_item_list/);
-  assert.match(text, /start_session/);
+  assert.match(text, /bot_worker_start/);
   assert.doesNotMatch(text, /\bOrca\b/i);
   assert.doesNotMatch(text, /orca-cli|orcad/i);
 });

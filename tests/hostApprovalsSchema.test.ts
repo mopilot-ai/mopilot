@@ -40,9 +40,9 @@ test('optionKindOf and principalOf', () => {
   assert.equal(A.optionKindOf('reject_once'), 'deny');
   assert.equal(A.optionKindOf('x'), 'other');
   assert.equal(A.optionKindOf(3), 'other');
-  assert.deepEqual(A.principalOf({ fingerprint: 'ab', name: 'Du phone', kind: 'phone', extra: 1 }), {
+  assert.deepEqual(A.principalOf({ fingerprint: 'ab', name: 'Jo phone', kind: 'phone', extra: 1 }), {
     fingerprint: 'ab',
-    name: 'Du phone',
+    name: 'Jo phone',
     kind: 'phone',
   });
   for (const bad of [null, [], 'x', { fingerprint: 'ab', name: 'n' }, { fingerprint: '', name: 'n', kind: 'k' }])

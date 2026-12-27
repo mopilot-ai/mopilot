@@ -7,9 +7,6 @@ import type { Page } from '@playwright/test';
 import { test, expect, pairWithAllow } from './fixtures/chromePairing';
 import { injectForeignFrame, dismissForeignFrame } from './fixtures/foreignFrame.mjs';
 
-// needs a Mac, so the PR check runs it on its macOS runner (scripts/e2e-select.mjs MAC_ONLY_SPEC)
-test.skip(process.platform !== 'darwin', 'the harness reaches MoPilot’s tools through sage-mcp, which builds only on macOS');
-
 const FRAME_EXTENSION = path.join(__dirname, 'fixtures', 'frame-extension');
 const LOGIN = '<!doctype html><title>Sign in</title><h1>Sign in</h1><form><input name="user"><input type="password" name="pw"></form>';
 let server: http.Server;

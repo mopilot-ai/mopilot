@@ -5,7 +5,6 @@ import type { DiffFile, LineNote } from '../diff/DiffView';
 import { relPath } from '../../lib/paths';
 import { useFindingsWalk } from './useFindingsWalk';
 import { firstTierOf } from '../../harness/family';
-import type { ChangesScope } from '../../lib/turnDiff';
 import { askFixes, dismissFinding, focusFinding, setUnanchored, widenFindingsWalk } from '../../store/reviews';
 import { chatFamily, chatHarnessLabel } from '../../store/chats';
 import { useStore } from '../../store/core';
@@ -24,7 +23,7 @@ export function useFindingNotes({
   reveal,
 }: {
   chatId: string | null;
-  scope: ChangesScope;
+  scope: string;
   files: DiffFile[] | null;
   fileCwd: string;
   listRef: RefObject<HTMLDivElement | null>;

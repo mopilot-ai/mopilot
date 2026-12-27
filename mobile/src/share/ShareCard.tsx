@@ -2,7 +2,12 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { MobileRuntime, MobileSnapshot } from '../contracts';
-import { Button, Card, ErrorLine, Heading, useStyles } from '../components/ui';
+import { HOME_EDGE, SectionTitle, Separator } from '../components/HomeSections';
+import { ErrorLine } from '../components/ui';
+import { Tap } from '../ui/ds/Tap';
+import { useTranslation } from '../ui/i18n';
+import { useTheme } from '../theme';
+import { typo } from '../typography';
 import { handOff, isShareSelection, nextShareSelection } from './handoff';
 import { forgetShareStart, shareStartMessage } from './startReceipt';
 import { ShareContext } from './context';
@@ -22,7 +27,8 @@ export function entryLine(entry: ShareEntry, state: Pick<MobileSnapshot, 'pairs'
 }
 
 function Items({ share, state, runtime, newChat }: { share: Share; state: MobileSnapshot; runtime: MobileRuntime; newChat?: () => void }) {
-  const styles = useStyles();
+  const theme = useTheme();
+  const { t } = useTranslation();
   const [entries, setEntries] = useState(share.entries);
   const [error, setError] = useState<string | null>(null);
   const current = useRef<{ share: Share; state: MobileSnapshot; newChat?: () => void } | null>(null);
@@ -76,28 +82,52 @@ function Items({ share, state, runtime, newChat }: { share: Share; state: Mobile
   };
   const owner = state.user?.id;
   if (!owner || !entries.length) return null;
+  // one small accent word under the row's fact: what a tap on that item does
+  const action = (title: string, onPress: () => void, secondary = false) => (
+    <Tap
+      key={title}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      hitSlop={8}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+    >
+      <Text style={{ ...typo.subheadSemibold, color: secondary ? theme.ink2 : theme.accent }}>{title}</Text>
+    </Tap>
+  );
   return (
-    <Card>
-      <Heading>Shared to MoPilot</Heading>
-      <ErrorLine text={error} />
-      {entries.map((entry) => (
-        <View key={entry.id} style={{ gap: 6 }}>
-          <Text numberOfLines={1} style={styles.text}>
-            {entryTitle(entry)}
-          </Text>
-          <Text style={styles.muted}>{entryLine(entry, state)}</Text>
-          {entry.status === 'newChat' && newChat && <Button title="Start chat" onPress={() => void start(owner, entry.id)} />}
-          {entry.status === 'failed' && !entry.final && <Button title="Retry" onPress={() => void share.retry(entry.id)} />}
-          {entry.status === 'waiting' && state.phase === 'online' && state.selectedPair === entry.pairId && (
-            <Button title="Send now" onPress={() => void share.drain()} />
-          )}
-          {entry.status === 'waiting' && state.phase !== 'online' && entry.pairId && (
-            <Button secondary title="Connect" onPress={() => void runtime.connect(entry.pairId!).catch(() => undefined)} />
-          )}
-          <Button secondary title="Discard" onPress={() => void discard(owner, entry.id)} />
+    <View>
+      <SectionTitle title={t('homeList.sending')} />
+      {!!error && (
+        <View style={{ paddingHorizontal: HOME_EDGE }}>
+          <ErrorLine text={error} />
+        </View>
+      )}
+      {entries.map((entry, i) => (
+        <View key={entry.id}>
+          {i > 0 && <Separator />}
+          <View style={{ minHeight: 64, justifyContent: 'center', paddingVertical: 8, paddingHorizontal: HOME_EDGE }}>
+            <Text numberOfLines={1} style={{ ...typo.callout, color: theme.ink }}>
+              {entryTitle(entry)}
+            </Text>
+            <Text style={{ ...typo.subhead, color: entry.status === 'failed' ? theme.bad : theme.ink2 }}>{entryLine(entry, state)}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 }}>
+              {entry.status === 'newChat' && newChat && action('Start chat', () => void start(owner, entry.id))}
+              {entry.status === 'failed' && !entry.final && action('Retry', () => void share.retry(entry.id))}
+              {entry.status === 'waiting' &&
+                state.phase === 'online' &&
+                state.selectedPair === entry.pairId &&
+                action('Send now', () => void share.drain())}
+              {entry.status === 'waiting' &&
+                state.phase !== 'online' &&
+                entry.pairId &&
+                action('Connect', () => void runtime.connect(entry.pairId!).catch(() => undefined), true)}
+              {action('Discard', () => void discard(owner, entry.id), true)}
+            </View>
+          </View>
         </View>
       ))}
-    </Card>
+    </View>
   );
 }
 

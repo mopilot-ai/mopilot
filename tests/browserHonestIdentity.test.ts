@@ -69,6 +69,28 @@ test('sets the session (with the OS languages) and the page once, and leaves hon
   ]);
 });
 
+// #6583: on Linux Electron lists GLib's names for the locale, every spelling of it, and not the languages a person set
+test('a site is asked for each language once and for languages only, whatever the system lists', () => {
+  const askedFor = (system: string[]) => {
+    const calls: unknown[][] = [];
+    const wc = {
+      getUserAgent: () => HONEST,
+      setUserAgent: () => assert.fail('the page is already honest'),
+      session: { getUserAgent: () => DEFAULT, setUserAgent: (...a: unknown[]) => void calls.push(a) },
+    };
+    applyHonestIdentity(wc, () => system);
+    assert.equal(calls.length, 1);
+    return calls[0][1];
+  };
+  assert.equal(askedFor(['c']), undefined, 'the C locale names no language: the browser asks for its own');
+  assert.equal(askedFor(['posix']), undefined);
+  assert.equal(askedFor(['en-US', 'en-US', 'en', 'en']), 'en-US,en');
+  assert.equal(askedFor(['de-DE@currency=EUR', 'de-DE', 'de', 'c']), 'de-DE,de');
+  // as macOS and Windows list them: unchanged
+  assert.equal(askedFor(['zh-Hans-CN', 'sr-Latn-RS', 'es-419', 'fil']), 'zh-Hans-CN,sr-Latn-RS,es-419,fil');
+  assert.equal(askedFor(['en-GB-u-rg-uszzzz']), 'en-GB-u-rg-uszzzz', 'a tag with an extension is a tag');
+});
+
 test('a pane page registered with the browser asks sites for the OS languages main hands it, and none keeps the session’s', () => {
   for (const [languages, expected] of [
     [['ja-JP', 'en-US'], 'ja-JP,en-US'],

@@ -1,116 +1,52 @@
-// The pairing wait in the new UI: the safety number to compare with the Mac, a pairing that is finishing, or one left unfinished; the handshake and number stay with the runtime.
-import { useState } from 'react';
-import { Text, View } from 'react-native';
-import { Pressable } from '../ds';
-import { groupSafety, speakSafety } from '../../../../shared/remote/safetyNumber.mjs';
-import { monoFamily } from '../../fonts';
-import { t, typo, useLanguage, useAppear, useTokens } from './adapters';
-import Animated from 'react-native-reanimated';
+// The pairing wait as a full page: "Waiting for your computer" with the safety number a tap away, a pairing that is finishing, or one that failed, with its reason; the handshake and number stay with the runtime.
+import { View } from 'react-native';
+import { PageBack, Hero, HeroGlyph, PageButton } from '../../components/FirstRunParts';
+import { PageHeader } from '../../components/PageHeader';
+import { SafetyDetail } from '../../components/SafetyDetail';
+import { useStyles } from '../../components/ui';
+import { useTranslation } from '../i18n';
 
 export type PairingVM = {
-  phase: 'confirm' | 'finishing' | 'unfinished';
+  phase: 'confirm' | 'finishing' | 'failed';
   safetyNumber: string | null;
   busy: boolean;
+  /** Why it brought no computer (declined there, timed out), in words for the person. */
+  why?: string | null;
 };
 
-function Pill({
-  title,
-  onPress,
-  danger = false,
-  disabled = false,
-}: {
-  title: string;
-  onPress: () => void;
-  danger?: boolean;
-  disabled?: boolean;
-}) {
-  const tk = useTokens();
+/** `onCancel` lets the attempt go, whatever became of it; `onAgain` does that and opens the camera for the next code. */
+export function PairingConfirm({ vm, onCancel, onAgain }: { vm: PairingVM; onCancel: () => void; onAgain: () => void }) {
+  const styles = useStyles();
+  const { t } = useTranslation();
+  const confirm = vm.phase === 'confirm';
+  const laptop = <HeroGlyph name="laptopcomputer" glyph="▭" />;
   return (
-    <Pressable
-      label={title}
-      onPress={onPress}
-      disabled={disabled}
-      style={{
-        minHeight: 48,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: 24,
-        backgroundColor: tk.sunken,
-      }}
-    >
-      <Text style={{ ...typo.callout, color: danger ? tk.bad : tk.ink }}>{title}</Text>
-    </Pressable>
-  );
-}
-
-export function PairingConfirm({ vm, onCancel }: { vm: PairingVM; onCancel: () => void }) {
-  useLanguage();
-  const tk = useTokens();
-  const appear = useAppear(0);
-  const [open, setOpen] = useState(false);
-  if (vm.phase === 'finishing')
-    return (
-      <Animated.View
-        accessibilityLiveRegion="polite"
-        entering={appear}
-        style={{ borderRadius: 22, backgroundColor: tk.surface, padding: 20 }}
-      >
-        <Text style={{ ...typo.title3, color: tk.ink }}>{t('pair.finishing')}</Text>
-      </Animated.View>
-    );
-  if (vm.phase === 'unfinished')
-    return (
-      <Animated.View
-        entering={appear}
-        style={{
-          borderRadius: 22,
-          backgroundColor: tk.surface,
-          padding: 20,
-          gap: 12,
-        }}
-      >
-        <Text style={{ ...typo.title3, color: tk.ink }}>{t('pair.unfinished')}</Text>
-        <Text style={{ ...typo.subhead, color: tk.ink2 }}>{t('pair.unfinishedBody')}</Text>
-        <Pill title={t('pair.remove')} disabled={vm.busy} onPress={onCancel} />
-      </Animated.View>
-    );
-  return (
-    <Animated.View
-      entering={appear}
-      style={{
-        borderRadius: 22,
-        backgroundColor: tk.surface,
-        padding: 20,
-        gap: 12,
-      }}
-    >
-      <Text style={{ ...typo.title3, color: tk.ink }}>{t('pair.title')}</Text>
-      <Text style={{ ...typo.subhead, color: tk.ink2 }}>{t('pair.body')}</Text>
-      {vm.safetyNumber ? (
-        <View style={{ gap: 4 }}>
-          <Pressable
-            label={t('pair.check')}
-            onPress={() => setOpen(!open)}
-            style={{ alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' }}
-          >
-            <Text style={{ ...typo.subhead, color: tk.accent }}>{`${t('pair.check')} ${open ? '▴' : '▾'}`}</Text>
-          </Pressable>
-          {open && (
-            <>
-              <Text
-                accessibilityLabel={t('pair.safety', {
-                  spoken: speakSafety(vm.safetyNumber),
-                })}
-                style={{ ...typo.title2, fontFamily: monoFamily(), color: tk.ink }}
-              >
-                {groupSafety(vm.safetyNumber)}
-              </Text>
-              <Text style={{ ...typo.footnote, color: tk.ink2 }}>{t('pair.same')}</Text>
-            </>
-          )}
-        </View>
-      ) : null}
-      <Pill title={t('pair.cancel')} danger onPress={onCancel} />
-    </Animated.View>
+    <View style={styles.page}>
+      {/* back is Cancel while the computer has not answered; one that is finishing has no such control, and one that failed has its two ways on below */}
+      <PageHeader left={confirm ? <PageBack onPress={onCancel} /> : undefined} />
+      <View style={{ flex: 1, paddingHorizontal: 16, paddingTop: 86 }}>
+        {vm.phase === 'finishing' && <Hero glyph={laptop} title={t('firstRun.pair.finishing')} />}
+        {vm.phase === 'failed' && <Hero glyph={laptop} title={t('firstRun.pair.failed')} line={vm.why || t('firstRun.pair.failedBody')} />}
+        {confirm && (
+          <>
+            <Hero glyph={laptop} title={t('firstRun.pair.waiting')} line={t('firstRun.pair.waitingBody')} />
+            {!!vm.safetyNumber && (
+              <View style={{ paddingTop: 48 }}>
+                <SafetyDetail number={vm.safetyNumber} />
+              </View>
+            )}
+          </>
+        )}
+      </View>
+      <View style={{ paddingHorizontal: 16, paddingBottom: 24, gap: 10 }}>
+        {confirm && <PageButton quiet title={t('firstRun.pair.cancel')} onPress={onCancel} />}
+        {vm.phase === 'failed' && (
+          <>
+            <PageButton title={t('firstRun.wait.tryAgain')} disabled={vm.busy} onPress={onAgain} />
+            <PageButton quiet title={t('firstRun.pair.done')} disabled={vm.busy} onPress={onCancel} />
+          </>
+        )}
+      </View>
+    </View>
   );
 }

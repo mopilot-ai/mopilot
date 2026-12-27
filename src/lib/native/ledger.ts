@@ -52,13 +52,26 @@ export interface LedgerSummary {
   unread?: string[];
   /** Whether the usage imported from sessions run outside MoPilot could be read. */
   imported?: 'ok' | 'unreadable';
+  /** An import of outside sessions was stopped or cut short: some of their usage is missing. */
+  partial?: true;
 }
 
 /** Files of one harness an import saw, those it read because they were new or changed, and those it could not read. */
 export type LedgerImportFound = { files: number; read: number; failed: number };
 
 /** How an import of outside sessions' usage went: Claude Code's transcripts and Codex's rollouts it found; or why it did not run. */
-export type LedgerImportResult = { claude: LedgerImportFound; codex: LedgerImportFound } | { refused: 'off' | 'not-started' };
+export type LedgerImportResult =
+  | { claude: LedgerImportFound; codex: LedgerImportFound; stopped?: true }
+  | { refused: 'off' | 'not-started' };
+
+/** How far an import is (`done` of `total` session files), or how the last one ended. */
+export interface LedgerImportStatus {
+  running: boolean;
+  done: number;
+  total: number;
+  result?: LedgerImportResult;
+  failed?: true;
+}
 
 export interface LedgerFilter {
   limit?: number;
@@ -68,6 +81,10 @@ export interface LedgerFilter {
   chat?: string;
 }
 
+/** What main says of a chat the window did not name: deleted, or its title and folder where it can read them. */
+export type LedgerChatInfo = { deleted?: true; title?: string; preview?: string; folder?: string; projectId?: string };
+export type LedgerChats = { rows: (Omit<LedgerUsageRow, 'usd'> & { chat: string })[]; chats: Record<string, LedgerChatInfo> };
+
 declare module '../native' {
   interface NativeApi {
     ledger: {
@@ -75,8 +92,15 @@ declare module '../native' {
       recent(filter?: LedgerFilter): Promise<LedgerLine[]>;
       /** Usage and cost at list price from `from` to `to` (local day stems, both included; either open). */
       summary(range?: { from?: string; to?: string }): Promise<LedgerSummary>;
+      /** Usage by chat over the same days, from the raw lines; `known` are the chats the window has, the rest are described. */
+      chats(range: { from?: string; to?: string }, known: string[]): Promise<LedgerChats>;
       /** Imports the usage of Claude Code and Codex sessions that ran outside MoPilot from their own transcripts and rollouts. */
       importOutside(): Promise<LedgerImportResult>;
+      importStatus(): Promise<LedgerImportStatus>;
+      /** Ends the running import; what it finished is kept, and the next one goes on from there. */
+      stopImport(): Promise<void>;
+      /** How far the running import is, at most once a second. */
+      onImporting(cb: (status: LedgerImportStatus) => void): () => void;
       /** Opens the folder the ledger's day files are in. */
       reveal(): Promise<{ ok: boolean; error?: string }>;
     };

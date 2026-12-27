@@ -3,7 +3,12 @@ const { invoke, on } = require('./spec.cjs');
 
 module.exports = {
   list: invoke('gateway:list'),
-  add: invoke('gateway:add', 1),
+  /** a command is added only with the exact line the window showed (electron/gateway/review.cjs) */
+  add: invoke('gateway:add', 2),
+  setEnabled: invoke('gateway:setEnabled', 2),
+  setAgent: invoke('gateway:setAgent', 3),
+  importList: invoke('gateway:importList'),
+  import: invoke('gateway:import', 1),
   remove: invoke('gateway:remove', 1),
   connect: invoke('gateway:connect', 2),
   disconnect: invoke('gateway:disconnect', 1),

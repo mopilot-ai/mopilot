@@ -1,4 +1,5 @@
-// Arrival animations in a thread (arrival.tsx): which rows and replies fade in, history shown whole, and saved reveal positions.
+// Arrival animations in a thread (arrival.tsx): which rows and replies fade in, history shown whole, saved reveal positions, and
+// what stands below a reply waiting for its last word.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -16,7 +17,10 @@ import {
   timers,
   useArrived,
   useSmoothText,
+  useWrittenOut,
   window,
+  LONG,
+  PACE,
 } from './support/smoothText.ts';
 
 test('a remount resumes its prefix without replaying fades', async () => {
@@ -286,4 +290,80 @@ test('turns in the same chat can reuse item ids without sharing reveal positions
   } finally {
     await resumed.close();
   }
+});
+
+test('what stands below a reply comes after its last word, however busy the machine, and never waits for good', async () => {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host as any);
+  const Reply = ({ id, text, running }: any) => createElement('p', null, useSmoothText(id, text, true, running).text);
+  const Below = ({ reply, running }: any) => (useWrittenOut(running, reply) ? createElement('b', null, 'card') : null);
+  const show = (id: string | null, text: string, running: boolean, drawn = true) =>
+    act(() =>
+      root.render(
+        createElement(
+          ArrivalContext.Provider,
+          { value: { ready: true, turn: 'turn' } },
+          drawn ? createElement(Reply, { key: id, id, text, running }) : null,
+          createElement(Below, { key: `${id}:below`, reply: id && { id, text }, running }),
+        ),
+      ),
+    );
+  const card = () => host.querySelector('b') !== null;
+  /** A busy machine: whatever is due by now runs once, `late` ms after the last time. */
+  const busy = async (late: number) => {
+    clock.now += late;
+    const due = [...timers].filter(([, t]) => t.at <= clock.now);
+    await act(() => {
+      for (const [id, t] of due) {
+        timers.delete(id);
+        t.cb();
+      }
+    });
+  };
+  /** Whether the card is there once `ms` have gone by. */
+  const cardAfter = async (ms: number) => {
+    await run(clock.now + ms);
+    return card();
+  };
+  try {
+    clock.now = 0;
+    // most of the reply arrives in one piece as the turn ends, and each step of its reveal comes 60 ms after the last
+    await show('burst', 'It begins.', true);
+    await run(200);
+    assert.equal(card(), false);
+    await show('burst', LONG, false);
+    const ended = clock.now;
+    while (host.querySelector('p')!.textContent !== LONG) {
+      assert.equal(card(), false, `the card came ${clock.now - ended} ms after the turn, before the reply's last word`);
+      await busy(60);
+    }
+    assert.ok(clock.now - ended > PACE.finishMs, 'the machine was busy enough to tell');
+    assert.equal(await cardAfter(PACE.finishMs), true);
+
+    // the next turn starts, and ends with no reply at all
+    await show('burst', LONG, true);
+    assert.equal(card(), false);
+    await show(null, '', true);
+    await show(null, '', false);
+    assert.equal(await cardAfter(PACE.finishMs - 50), false, 'the work above it is still folding away');
+    assert.equal(await cardAfter(100), true);
+
+    // a reply that was never typed out here has nothing left to show
+    await show('whole', 'Read from disk.', true, false);
+    await show('whole', 'Read from disk.', false, false);
+    assert.equal(await cardAfter(PACE.finishMs + 50), true);
+
+    // a reveal that stopped half way, its row gone: the card still comes
+    await show('stuck', 'Half', true);
+    await run(clock.now + 1500);
+    await show('stuck', 'Half of a reply', true, false);
+    await show('stuck', 'Half of a reply', false, false);
+    assert.equal(await cardAfter(PACE.finishMs + 400), false);
+    assert.equal(await cardAfter(3000), true);
+  } finally {
+    await act(() => root.unmount());
+    host.remove();
+  }
+  assert.equal(timers.size, 0, 'nothing is left waiting');
 });

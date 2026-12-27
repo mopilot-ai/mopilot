@@ -6,7 +6,7 @@ import { openSideChat } from '../../store/actions';
 import { toastFailure, useStore } from '../../store/core';
 import type { Attachment } from '../../store/types';
 import { selectionRange, selectionSource } from '../../lib/selectionAnchor';
-import { annotationAttachment } from '../../lib/annotations';
+import { annotationAttachment, listedSelection } from '../../lib/annotations';
 import { attachToComposer, deleteComposerAnnotation, retainComposerAnnotation } from '../../session/composerAttach';
 import { AnnotationComment } from '../composer/AnnotationComment';
 import { messageBodyRange } from '../../lib/messageSelection';
@@ -196,7 +196,7 @@ export function SelectionToolbar({
     let frame = 0;
     const place = () => {
       const bounds = container.getBoundingClientRect();
-      const selections = (attachments ?? []).filter((a) => a.kind === 'selection');
+      const selections = (attachments ?? []).filter(listedSelection);
       // the effect runs again whenever the pending annotation changes
       const current = pending;
       for (const selection of selections) if (selection.annotationId) savedAnnotations.current.add(selection.annotationId);
@@ -233,7 +233,7 @@ export function SelectionToolbar({
       frame = requestAnimationFrame(place);
     };
     // annotation marks follow the transcript only while some exist; otherwise one read clears them
-    const marked = !!pending || (attachments ?? []).some((a) => a.kind === 'selection');
+    const marked = !!pending || (attachments ?? []).some(listedSelection);
     const stop = marked ? watchTranscript(container, schedule) : null;
     if (!marked) schedule();
     return () => {
@@ -321,6 +321,7 @@ export function SelectionToolbar({
       {pending && commentVisible && (
         <SelectionPopover rect={pending.rect} containerRef={containerRef} surfaceRef={commentRef} className="annotation-comment-toolbar">
           <AnnotationComment
+            threadId={threadId}
             key={pending.attachment.annotationId}
             initial={pending.attachment.annotation}
             onChange={(comment) => editComment(pending, comment)}

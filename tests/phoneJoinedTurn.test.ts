@@ -1,4 +1,4 @@
-// A turn the phone joined while it was running still ends with the line that offers Copy reply and Retry; it just gives no time, because the phone did not see the turn start.
+// A turn the phone joined while it was running ends as any other: with Copy reply and Retry under it, in the place that was there while it ran.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, createElement, createRoot, flush } from './support/phone/component-kit';
@@ -8,7 +8,7 @@ import { fakeDraft } from './support/phone/drafts';
 const threadPath = '../mobile/src/screens/Thread';
 const { Thread } = await import(threadPath);
 
-test('a reply with no steps, from a turn joined mid-run, ends with Worked, Copy reply and Retry and no time', async () => {
+test('a reply from a turn joined mid-run ends with Copy reply and Retry', async () => {
   let listener: (e: any) => void = () => {};
   const runtime: any = {
     snapshot: () => ({ selectedPair: 'p', generation: 1 }),
@@ -33,18 +33,17 @@ test('a reply with no steps, from a turn joined mid-run, ends with Worked, Copy 
   const root = createRoot(host);
   await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') })));
   await flush();
-  assert.equal(host.querySelector('button[aria-label="Retry"]'), null, 'no end line while the turn runs');
+  assert.equal(host.querySelector('button[aria-label="Retry"]'), null, 'nothing is offered while the turn runs');
   await act(async () => listener({ kind: 'event', chatId: 'c', ev: 'session.patch', rev: 2, patch: { turn: 'idle' } }));
   await flush();
-  assert.match(host.textContent!, /Worked/);
-  assert.doesNotMatch(host.textContent!, /Worked \d|Worked for/, 'no time: it did not see the turn start');
+  assert.doesNotMatch(host.textContent!, /Thinking|\d+s/);
   assert.ok(host.querySelector('button[aria-label="Copy reply"]'));
   assert.ok(host.querySelector('button[aria-label="Retry"]'), 'Retry is offered');
   await act(async () => root.unmount());
   host.remove();
 });
 
-test('a chat opened with its turn already over has no end line to show', async () => {
+test('a chat opened with its turn already over offers the same', async () => {
   const runtime: any = {
     snapshot: () => ({ selectedPair: 'p', generation: 1 }),
     onEvent: () => () => {},
@@ -68,12 +67,13 @@ test('a chat opened with its turn already over has no end line to show', async (
   const root = createRoot(host);
   await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') })));
   await flush();
-  assert.equal(host.querySelector('button[aria-label="Retry"]'), null);
+  assert.ok(host.querySelector('button[aria-label="Copy reply"]'));
+  assert.ok(host.querySelector('button[aria-label="Retry"]'));
   await act(async () => root.unmount());
   host.remove();
 });
 
-test('the end line stays in place when the turn ends: it is not taken away for a commit and drawn again (a 44 pt dip of the chat at the end of every reply, #4826)', async () => {
+test('the place under the last message stays when the turn ends: it is not taken away for a commit and drawn again (a dip of the chat at the end of every reply, #4826)', async () => {
   let listener: (e: any) => void = () => {};
   const runtime: any = {
     snapshot: () => ({ selectedPair: 'p', generation: 1 }),
@@ -98,19 +98,22 @@ test('the end line stays in place when the turn ends: it is not taken away for a
   const root = createRoot(host);
   await act(async () => root.render(createElement(Thread, { runtime, chatId: 'c', back: () => {}, drafts: fakeDraft('') })));
   await flush();
-  const working = host.querySelector('[aria-label="Responding"]');
-  assert.ok(working, 'the working line is drawn while the turn runs');
-  // every commit's mutations: the line's element must never leave the page, or the transcript is a line shorter for a frame
+  // empty while the reply grows, and as high as ever
+  const place = [...host.querySelectorAll('[data-style]')].find(
+    (n) => JSON.parse(n.getAttribute('data-style')!).minHeight === 48 && !n.textContent,
+  );
+  assert.ok(place, 'the place is there while the turn runs');
+  // every commit's mutations: the place must never leave the page, or the transcript is a line shorter for a frame
   const removed: string[] = [];
   const watch = new MutationObserver((records) => {
-    for (const r of records) for (const n of r.removedNodes) if (n === working || (n as Element).contains?.(working)) removed.push('line');
+    for (const r of records) for (const n of r.removedNodes) if (n === place || (n as Element).contains?.(place)) removed.push('place');
   });
   watch.observe(host, { childList: true, subtree: true });
   await act(async () => listener({ kind: 'event', chatId: 'c', ev: 'session.patch', rev: 2, patch: { turn: 'idle' } }));
   await flush();
   watch.disconnect();
-  assert.deepEqual(removed, [], 'the line stays mounted from the turn running to the turn ended');
-  assert.match(host.textContent!, /Worked/);
+  assert.deepEqual(removed, [], 'it stays mounted from the turn running to the turn ended');
+  assert.ok(place.querySelector('button[aria-label="Copy reply"]'), 'and holds what is offered then');
   await act(async () => root.unmount());
   host.remove();
 });

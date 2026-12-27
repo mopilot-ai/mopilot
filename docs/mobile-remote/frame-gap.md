@@ -31,7 +31,7 @@ Before this change a refused frame left the saved counter where it was, so the n
 
 ## What happens after a catch-up
 
-Frames inside the gap are gone, so the phone does not assume continuity. When the walk is done it brings the computer back by the path a computer that went away and returned takes (`connectionLost` then reconnect): the chat list and the open chat read again from what the computer now holds.
+Frames inside the gap are gone, so the phone does not assume continuity. This is so for the smallest gap too: one missing counter, which costs no walk, is told by `onHole` and read again like a `live.missed`. When the walk is done every screen reads again in place (`relinks`, see [the phone's connection](connection.md)): the chat list, the open chat and any page over it are read from what the computer now holds. The socket stays, no page closes, and what is on screen stays until the answer is there.
 
 ## The two directions
 
@@ -60,27 +60,25 @@ The relay sends its hello and then flushes the mailbox (`relay/src/hub.mjs`: `st
 
 Without these a stale frame would mark an absent phone present, the relay would never say offline again, event skipping would stop, the counter would grow unboundedly again (#5019) and a spurious `live.missed` would be sealed. The marker is sealed at most once a minute per pair.
 
-On `live.missed` for the selected pair the phone drops its connection and reconnects at once (`mobile/src/runtime.ts`, `connectionLost('Catching up with your computer…', 0)`), the same path a lost connection takes. Every screen then reads again (see the table). An older phone ignores the event: every listener filters by `ev` name or by `chatId` (`Thread.tsx` `event.chatId !== chatId`, `useChatList.ts:132`, `Terminal.tsx:48`, `Momo.tsx:115`, `useReviewEvents.ts:15`, `machines.ts:150`, `push/controller.ts:333`, `presentation/thread.ts` `update`, which acts only on named `ev` values), and `shared/remote/phoneSession.mjs` does not branch on `ev`.
-
-Side effect to know: a reconnect leaves `online`, so the Changes, Terminal and quick review screens close (`MobileApp.tsx:204-210`) and the chat list is read again on return (`MobileApp.tsx:212`). It happens only when the Mac wrongly thought the phone away.
+On `live.missed` for the chosen computer the phone counts a return (`runtimeConnect.ts` `missed()`, `relinks`) and every screen reads again in place, unless it already read on the same socket within the last 3 s. The connection is not touched, no page closes and nothing is said. An older phone ignores the event: every listener filters by `ev` name or by `chatId`, and `shared/remote/phoneSession.mjs` does not branch on `ev`.
 
 ### Skipped events and what restores each
 
 | Event | Phone-side read that restores it on return | Verified |
 | --- | --- | --- |
-| `items.append`, `items.replace`, `items.delta`, `turn.state`, `session.patch` | A followed chat reads itself again from the start: the Thread effect keyed on `offline` (`mobile/src/screens/Thread.tsx:177`, `if (offline) return;`, then `createFollowFeed({ read: chat.follow ... })`). The snapshot is the chat's items, turn state and session state. | Read in code. Not run on a device. |
-| `cards.changed` | Cards are part of the `chat.follow` snapshot (`thread?.session.cards`, `Thread.tsx:154`), so the same re-follow restores them. The quick review sheet follows the chat itself on open (`remote/useChatCards.ts`), and it closes when the phone leaves `online` (`MobileApp.tsx:206`). | Read in code. |
-| `chats.changed` | The chat list is read on every return to `online` (`MobileApp.tsx:212`, `list.read(true, ...)`) and again when a chat opens (`useOpenChatList`). The `chats.changed` listener only coalesces extra reads while online (`useChatList.ts:132`). | Read in code. |
-| `pty.data` | Terminal screen: `pty.open` replays from the offset the screen has (`Terminal.tsx:61`). While the screen stays open, the next live slice that starts beyond the screen's offset is a gap (`remote/mirror.ts:32`), which reopens from `state.at` (`Terminal.tsx:83-85`). After a reconnect the screen is closed (`MobileApp.tsx:209`) and a new open replays the stream. | Read in code, including the Mac's replay of the ring from `from` (`mirrorPty.cjs:106-111`). |
+| `items.append`, `items.replace`, `items.delta`, `turn.state`, `session.patch` | A followed chat is followed again (`remote/useFollowedTranscript.ts`): at once after a gap nobody was told of, and when the end of a told outage is told. The answer is the chat's items, turn state and session state. | Real app core and Mac side in tests (`tests/mobileStackGap.test.ts`, `mobileStackReconnect.test.ts`). |
+| `cards.changed` | Cards are part of the `chat.follow` answer, so the same follow restores them. The quick review sheet reads its cards again at each return (`remote/useChatCards.ts`). | Read in code. |
+| `chats.changed` | The chat list is read again at each return, and again when a chat opens (`MobileApp.tsx`, `useOpenChatList`). The `chats.changed` listener only coalesces extra reads. | Read in code. |
+| `pty.data` | The terminal reads on from the last byte on its screen, both at a return and when a live slice starts beyond that byte (`remote/useTerminal.ts`, `remote/mirror.ts`). The Mac replays its ring from that offset. After a restart of the computer the shell is a new one, and the screen says so. | Real app core and Mac side in tests (`tests/mobileStackMirror.test.ts`). |
 | `frames.frame` | No phone code uses it: no match in `mobile/src` or `shared/remote`, only the Mac emitter `mirrorFrames.cjs:74`. Nothing on the phone is stale. | Verified by search that no consumer exists. |
-| `machines.changed` (added to the skip list) | `followMachines` is keyed on `generation:selectedPair` and reads `machine.hello` and `machines.list` again on every new connection (`macLink.ts:84-91`, `remote/machines.ts:146-170`). | Read in code. |
+| `machines.changed` (added to the skip list) | `followMachines` reads `machine.hello` and `machines.list` again at each return (`macLink.ts`). | Read in code. |
 
 ### Events still sealed for an absent phone
 
 | Event | Why it stays sealed |
 | --- | --- |
-| `momo.changed` | Only `area: 'chat'` has a clear re-read (`useFollowedChat` follows again when `online`, `Momo.tsx:117`). The other areas only bump counters (`Momo.tsx:119-123`); that each one is read again on return was not verified. |
-| `review.changed` | The Review screen closes when the phone leaves `online`, but the Changes chip (`useChangeCounts.ts`, keyed on `request`, `chatId`, `offered`, `enabled`, `version`) is not verified to read again after a reconnect when `request` does not change. Not verified. |
+| `momo.changed` | Its volume is low. MoMo's pages read again at each return (`momo/useLoad.ts`, `momo/useFollowedChat.ts`), so skipping it would be possible; nothing needs it. |
+| `review.changed` | The Changes page reads again at each return (`screens/Review.tsx`). The Changes chip in the chat (`remote/useChangeCounts.ts`) does not: it reads again only on this event and at the end of a turn, so the event must arrive. |
 | `frames.state` | No phone consumer (as for `frames.frame`), so skipping it would lose nothing, but this was not needed and it carries on/off state, so it stays sealed. |
 | `pty.exit` | A stream that ended while the phone was away is only known if the replay carries the exit; `#resume` (`mirrorPty.cjs:106-111`) replays output only, so this was not verified. It is also sent once per terminal. |
 

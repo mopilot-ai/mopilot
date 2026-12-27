@@ -18,7 +18,6 @@ import {
   startRemoteHost,
 } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
 test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only (its user is `admin`): it turns on sshd and writes the ssh config');
 
 let remote: RemoteHost;
@@ -29,7 +28,7 @@ test.beforeAll(async () => {
   fs.writeFileSync(
     path.join(CONFIG, '.claude.json'),
     JSON.stringify({
-      oauthAccount: { displayName: 'Meggie', planDisplayName: 'Ultra', emailAddress: 'someone@example.test', organizationUuid: 'org-1' },
+      oauthAccount: { displayName: 'Morgan', planDisplayName: 'Ultra', emailAddress: 'someone@example.test', organizationUuid: 'org-1' },
     }),
   );
   sshToSelf();
@@ -123,7 +122,7 @@ test("a login the provider refuses: which login it is, the refusal said once wit
   // 1. before: the agent reads ready on the login its CLI records (a name and a plan, nothing that identifies the account)
   await expect
     .poll(() => claudeRow(page).then((a) => JSON.stringify(a?.loginAccount ?? null)), { timeout: 60_000 })
-    .toBe('{"name":"Meggie","plan":"Ultra"}');
+    .toBe('{"name":"Morgan","plan":"Ultra"}');
   const agents = await claudeRow(page);
   expect(JSON.stringify(agents)).not.toMatch(/someone@example|org-1/);
 
@@ -133,7 +132,7 @@ test("a login the provider refuses: which login it is, the refusal said once wit
     const claude = rows.filter({ hasText: 'Claude Code' });
     await expect(claude).not.toHaveAttribute('aria-disabled', 'true');
     // the account the line names: the login's own email when the machine lists one (as This Mac does), else the CLI's record of it (name · plan, kept in the unit test)
-    await expect(claude).toContainText(/Meggie · Ultra|@example\.test/);
+    await expect(claude).toContainText(/Morgan · Ultra|@example\.test/);
     await shootBoth(page, harness.app, 'refused-1-picker-ready');
     await pickAgent(page, 'Claude Code', 'refused-1-claude-picked');
   });

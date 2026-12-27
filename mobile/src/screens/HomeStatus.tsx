@@ -5,17 +5,19 @@ import type { MobileRuntime, MobileSnapshot } from '../contracts';
 import { Button, ErrorLine, Title, useStyles } from '../components/ui';
 import { ErrorRecovery } from '../components/ErrorRecovery';
 import { DevHostTag } from '../components/DevHostTag';
+import { isOutOfSpace } from '../components/DiskFullCard';
 import { traceLine } from '../launchTrace';
 import { Welcome } from './Welcome';
 import { NotificationsCard } from '../push/NotificationsCard';
 import type { PushController, PushUi } from '../push/controller';
-import { PairingCards } from '../components/PairingCards';
+import { PairingCards, SHEET_GONE_MS } from '../components/PairingCards';
 import { ConnectPaired, PairFirst, UnsentMessages } from '../components/ComputersSection';
 import { queueCalls } from '../components/QueuedMessages';
 import { awayFromMac } from '../macLink';
 import { plainError } from '../pairingLog';
 import { accountRecoveryMessage, accountRequiresSignIn } from '../accountRecovery';
 import { PAIR_LOST_LINE } from '../pairLost';
+import { isRemovedLine } from '../relayRefused';
 import { REFUSAL_TEXT } from '../../../shared/remote/relayRefusal.mjs';
 
 /** When the person last pressed Retry on a computer this phone cannot read, and how long that is remembered. */
@@ -67,26 +69,23 @@ export function HomeStatus({
     if (state.phase === 'error' && state.error !== PAIR_LOST_LINE) retriedAt = 0;
   }, [state.phase, state.error]);
   const tried = Date.now() - retriedAt < TRIED_FOR_MS;
-  const keepAccount = !!state.user && !accountRequiresSignIn(error ?? state.error);
+  const why = error ?? state.error;
+  const keepAccount = !!state.user && !accountRequiresSignIn(why);
   const retryPair = state.pairs.find((p) => p.pairId === state.selectedPair) ?? (state.pairs.length === 1 ? state.pairs[0] : undefined);
-  // the app's name heads the waiting states; an account with no computer has its own empty state instead, and a Mac that went away
-  // changes nothing on the page (its glyphs turn gray), so it is not a waiting state either
   const away = awayFromMac(state);
-  const connectable = !!state.user && state.phase === 'ready' && state.pairs.length > 0 && !state.pendingPair && !state.pairingCommit;
-  const named =
-    !(state.user && state.phase === 'online') &&
-    state.phase !== 'signedOut' &&
-    !(state.user && state.pairs.length === 0) &&
-    !away &&
-    !connectable;
-  // on the Chats list's own 24 pt margins; under the header the list starts right away, without it the page leaves room at the top
+  // while the phone connects by itself there is nothing to press: at every start the card stood over the kept list until the first word of the connection
+  const connectable =
+    !!state.user && state.phase === 'ready' && !state.resuming && state.pairs.length > 0 && !state.pendingPair && !state.pairingCommit;
+  // the app's name heads the waiting states, where no Chats header does; an account with no computer has its own empty state instead
+  const named = !headed(state) && state.phase !== 'signedOut' && !(state.user && state.pairs.length === 0);
+  // under the header what stands here is on the list's own 16 pt margins and starts right away; without it the page leaves room around
   return (
-    <View style={{ paddingHorizontal: 24, paddingTop: headed(state) ? 0 : 20, gap: 16 }}>
+    <View style={{ paddingHorizontal: headed(state) ? 16 : 24, paddingTop: headed(state) ? 0 : 20, gap: 16 }}>
       {named && <Title>MoPilot</Title>}
       {named && <Text style={styles.muted}>Your chats, connected to your computer.</Text>}
       {devEndpoints && <DevHostTag host={new URL(devEndpoints.accountOrigin).host} trace={traceLine()} />}
-      {/* while the Mac is away its reason is on its row in Settings › Computers, not on the home page */}
-      <ErrorLine text={away ? null : accountRecoveryMessage(plainError(error ?? state.error))} />
+      {/* while the Mac is away its reason is on its row in Settings › Computers, not on the home page, but a removed computer has no row left; a phone out of space has the home's card */}
+      <ErrorLine text={(away && !isRemovedLine(why)) || isOutOfSpace(why) ? null : accountRecoveryMessage(plainError(why))} />
       {state.phase === 'loading' && (
         <Text accessibilityLiveRegion="polite" style={styles.muted}>
           Loading your account…
@@ -98,7 +97,8 @@ export function HomeStatus({
         </Text>
       )}
       <ErrorRecovery
-        failed={state.phase === 'error'}
+        /* a removed computer is not a fault of this phone or its sign-in: the line above gives the way back */
+        failed={state.phase === 'error' && !isRemovedLine(why)}
         signedIn={!!state.user}
         busy={busy}
         preserveAccount={keepAccount}
@@ -148,18 +148,13 @@ export function HomeStatus({
             onPress={() => void run(() => runtime.connect(saved.pairId))}
           />
         ))}
-      {state.phase === 'signedOut' && (
-        <Welcome
-          busy={busy}
-          signIn={() => {
-            void run(() => runtime.signIn());
-          }}
-        />
-      )}
+      {state.phase === 'signedOut' && <Welcome busy={busy} signIn={() => run(() => runtime.signIn())} />}
       {push && <ErrorLine text={pushUi.notice} />}
       {/* asked once a computer is connected, when a notification can mean something; pairing comes first */}
       {push && state.user && state.phase === 'online' && pushUi.step === 'explain' && (
-        <NotificationsCard push={push} step={pushUi.step} busy={pushUi.busy} />
+        <View style={headed(state) && { paddingTop: 12 }}>
+          <NotificationsCard push={push} step={pushUi.step} busy={pushUi.busy} />
+        </View>
       )}
       <PairingCards
         state={state}
@@ -167,6 +162,13 @@ export function HomeStatus({
         cancel={() => {
           void run(() => runtime.cancelPairing());
         }}
+        again={() =>
+          void run(async () => {
+            await runtime.cancelPairing();
+            // the page closes first: the system drops a sheet opened in the middle of that, and this part of the home may be another by then
+            setTimeout(() => runtime.snapshot().user && pair(), SHEET_GONE_MS);
+          })
+        }
       />
       {state.user &&
         !state.pendingPair &&
@@ -197,7 +199,7 @@ export function HomeStatus({
         </Text>
       )}
       {away && !state.refusal && !listed && (
-        <Text style={[styles.muted, { paddingTop: 8 }]}>Your computer is offline. Your chats show here once it reconnects.</Text>
+        <Text style={[styles.muted, { paddingTop: 8 }]}>Your chats show here once your computer is connected again.</Text>
       )}
       <UnsentMessages state={state} runtime={runtime} queue={queueCalls(runtime)} />
     </View>

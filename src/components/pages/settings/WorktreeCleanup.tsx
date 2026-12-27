@@ -5,6 +5,7 @@ import { RefreshCw, Spinner } from '../../ui/icons';
 import { useEffectOn } from '../../../lib/effects';
 import { basename } from '../../../lib/paths';
 import { formatBytes } from '../../../lib/browserDownloads';
+import { followCleanups } from '../../../lib/worktreeCleanups';
 import { openFile } from '../../../session/open';
 import type { CleanupRow } from '../../../lib/native/git';
 import {
@@ -13,6 +14,7 @@ import {
   closeStep,
   confirmDelete,
   deleteAnyway,
+  dropCleaned,
   loadCleanup,
   lossesText,
   reviewSelected,
@@ -39,6 +41,7 @@ export function WorktreeCleanup({ root }: { root: string }) {
   useEffectOn([root], () => {
     void loadCleanup(root);
   });
+  useEffectOn([], () => followCleanups(dropCleaned, false));
   const total = (rows ?? []).reduce((n, r) => n + r.bytes, 0);
   const title = rows?.length ? `${count(rows.length)} · ${formatBytes(total)}` : rows && !error ? 'No worktrees yet' : 'Worktrees';
   return (

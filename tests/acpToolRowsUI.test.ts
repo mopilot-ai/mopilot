@@ -64,6 +64,7 @@ mock.module('../src/components/thread/PlanCard.tsx', { namedExports: { PlanCard:
 mock.module('../src/components/tasks/TaskEventCard.tsx', { namedExports: { TaskEventCard: () => null } });
 mock.module('../src/components/tasks/SessionsCount.tsx', { namedExports: { InlineCounts: () => null, StatusCounts: () => null } });
 mock.module('../src/components/thread/ReviewCard.tsx', { namedExports: { ReviewCard: () => null } });
+mock.module('../src/components/thread/items/AllowFullAccess.tsx', { namedExports: { AllowFullAccess: () => null } });
 mock.module('../src/components/thread/ScheduledTaskCard.tsx', { namedExports: { ScheduledTaskCard: () => null } });
 // These cases exercise native control steps only; linked-session cards have their own full UI matrix.
 mock.module('../src/components/thread/TaskProposalCard.tsx', {

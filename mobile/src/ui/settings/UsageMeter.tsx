@@ -14,7 +14,7 @@ export function UsageMeter({ left, tone }: { left: number | null; tone: Tone }) 
     fill.value = reduce ? to : withTiming(to, { duration: motion.fill, easing: Easing.bezier(...motion.curve) });
   }, [left, reduce, fill]);
   const style = useAnimatedStyle(() => ({ width: `${fill.value}%` }));
-  const color = tone === 'bad' ? theme.bad : tone === 'warn' ? theme.warn : tone === 'quiet' ? theme.ink3 : theme.accent;
+  const color = tone === 'bad' ? theme.bad : tone === 'quiet' ? theme.ink3 : theme.accent;
   return (
     <View
       accessibilityElementsHidden

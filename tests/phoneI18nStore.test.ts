@@ -23,10 +23,10 @@ test('the saved language is read from the keychain and shown; System follows the
   secure.set('language', 'zh-Hans');
   const control = createProductionLanguage();
   assert.equal(await control.read(), 'zh-Hans');
-  assert.equal(i18n.t('chats.title'), '聊天');
+  assert.equal(i18n.t('settings.usage'), '用量');
   await control.set('en');
   assert.equal(secure.get('language'), 'en');
-  assert.equal(i18n.t('chats.title'), 'Chats');
+  assert.equal(i18n.t('settings.usage'), 'Usage');
   // System: the phone's own language tag decides (this machine's is not Chinese or is: either is one of the two languages)
   await control.set('system');
   assert.equal(secure.get('language'), 'system');

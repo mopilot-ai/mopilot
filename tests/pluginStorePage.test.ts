@@ -288,3 +288,41 @@ test("a store that can't be read says why, with Retry; an empty one says how to 
   await r4.unmount();
   await flush();
 });
+
+test('an install or update that takes a while says so on its button, and a second press starts nothing', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let previews = 0;
+  let upgrades = 0;
+  const preview = fake.preview;
+  fake.preview = async (...a: unknown[]) => {
+    previews++;
+    await gate;
+    return preview(...a);
+  };
+  fake.marketplaceUpgrade = async () => {
+    upgrades++;
+    await gate;
+    return true;
+  };
+  const r = await mount(h(StorePage));
+  await flush();
+  await seg(r.host, 'discover');
+  const add = () => r.host.querySelector('[aria-label="Install Notes"]') as HTMLButtonElement;
+  await click(add());
+  await click(add());
+  await click(add().closest('.plugin-card'));
+  assert.equal(previews, 1);
+  assert.equal(add().disabled, true);
+  await seg(r.host, 'marketplaces');
+  const update = () => byText(r.host, 'button', /^Updat/) as HTMLButtonElement;
+  await click(update());
+  await click(update());
+  assert.equal(upgrades, 1);
+  assert.equal(update().textContent, 'Updating…');
+  await act(async () => release());
+  await flush();
+  assert.equal(update().textContent, 'Update');
+  assert.ok(toasts.some((t) => String(t[0]).startsWith('Updated acme')));
+  await r.unmount();
+});

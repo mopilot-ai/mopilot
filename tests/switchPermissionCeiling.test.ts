@@ -11,6 +11,7 @@ import { setup } from './support/acp-switch-world.ts';
 
 const require = createRequire(import.meta.url);
 const { carried, overCeiling } = require('../electron/session/switchPermission.cjs');
+const { SwitchRunner } = require('../electron/session/switch.cjs');
 
 // opencode's rows: plan is its read-only one
 const MODES = {
@@ -178,11 +179,49 @@ test('the Host hands its ceiling to the switch runner as the machine ceiling in 
     home: '/h',
     emit() {},
     settled() {},
+    dropped() {},
     told() {},
     log() {},
   };
   assert.equal(createHostSwitcher(base).prefs().permissionMax, undefined);
   assert.equal(createHostSwitcher({ ...base, ceiling: () => 'default' }).prefs().permissionMax, 'default');
+});
+
+test("a Host's agents have no MoPilot tools, so a switch writes their history to the file the Host keeps", () => {
+  const stub: any = new Proxy({}, { get: () => () => ({}) });
+  const historyFile = { pathOf: () => '/data/handoff-history/x/history.md', write: async () => true as const };
+  const runner = createHostSwitcher({
+    chats: stub,
+    controller: () => stub,
+    claude: stub,
+    codex: stub,
+    acpHost: stub,
+    home: '/h',
+    emit() {},
+    settled() {},
+    dropped() {},
+    told() {},
+    log() {},
+    historyFile,
+  });
+  assert.equal(runner.hasTools('claude'), false);
+  assert.equal(runner.historyFile, historyFile);
+  assert.equal(
+    createHostSwitcher({
+      chats: stub,
+      controller: () => stub,
+      claude: stub,
+      codex: stub,
+      acpHost: stub,
+      home: '/h',
+      emit() {},
+      settled() {},
+      dropped() {},
+      told() {},
+      log() {},
+    }).historyFile,
+    null,
+  );
 });
 
 test('an agent the quirks do not know has no anchored mode, so its session is over any ceiling below Full access', () => {
@@ -194,4 +233,42 @@ test('an agent the quirks do not know has no anchored mode, so its session is ov
   assert.match(overCeiling(r(undefined), 'ghost', prepared), /^ghost has no mode within/);
   assert.match(overCeiling(r({}), 'ghost', prepared), /^ghost has no mode within/);
   assert.equal(overCeiling(r({ anchors: { x: 'ask' } }), 'ghost', prepared), null);
+});
+
+test('a Host tells the divider of a settled switch with its receipt, and of a restart, which has none, without one', async () => {
+  const stub: any = new Proxy({}, { get: () => () => ({ kind: 'claude' }) });
+  const told: any[] = [];
+  const original = SwitchRunner.prototype.perform;
+  try {
+    // the Host binds the runner's perform when it is made, so the stand-in goes in first
+    const receipt = { mode: 'auto', turns: 1 };
+    SwitchRunner.prototype.perform = async (_c: string, ps: any) => ({
+      ready: true,
+      note: { text: ps.name, ...(ps.receipt ? { receipt } : {}) },
+    });
+    const runner = createHostSwitcher({
+      chats: stub,
+      controller: () => stub,
+      claude: stub,
+      codex: stub,
+      acpHost: stub,
+      home: '/h',
+      emit() {},
+      settled() {},
+      dropped() {},
+      told: (_chatId: string, item: any) => told.push(item),
+      log() {},
+    });
+    await runner.perform('c', { harness: 'codex', name: 'with', receipt: true });
+    await runner.perform('c', { harness: 'codex', name: 'restart' });
+  } finally {
+    SwitchRunner.prototype.perform = original;
+  }
+  assert.deepEqual(
+    told.map((i) => [i.text, 'receipt' in i]),
+    [
+      ['with', true],
+      ['restart', false],
+    ],
+  );
 });

@@ -1,7 +1,7 @@
 // e2e-runner: bench
 // e2e-covers: src/components/panels/SummaryPanel.tsx
 // #5045 on a real Host over real ssh: a chat that runs on a machine added over ssh has its terminal on that machine. The summary's ⋯ menu "Open terminal" opens a bottom tab titled with the machine's name that runs `ssh -t <target>` into the chat's folder there, and `pwd` typed into it answers that folder (the machine's, not a folder of this Mac). One test, one Host.
-// The isolated VM only (MOPILOT_ACCEPT_VM=1: it turns on sshd, and its user is `admin`). Named on the command line only.
+// A CI runner or the isolated VM (MOPILOT_ACCEPT_VM=1: it turns on sshd; the VM's user is `admin`, a runner's `runner`). Named on the command line only.
 import fs from 'node:fs';
 import os from 'node:os';
 import { test, expect } from './fixtures/app';
@@ -16,8 +16,10 @@ import {
   startRemoteHost,
 } from './fixtures/remoteHost';
 
-test.skip(process.platform !== 'darwin', 'a basic harness is admitted only with sage-mcp, which builds only on macOS');
-test.skip(!process.env.MOPILOT_ACCEPT_VM, 'the isolated VM only (its user is `admin`): it turns on sshd and writes the ssh config');
+test.skip(!process.env.GITHUB_ACTIONS && !process.env.MOPILOT_ACCEPT_VM, 'a runner or an isolated VM only: it turns on sshd');
+
+// spelled out, not asked of the OS: the registry seed is also read with nothing else defined (hostFixtureHeartbeat.invariant.test.ts)
+const ADDRESS = `${typeof process !== 'undefined' && process.env.MOPILOT_ACCEPT_VM ? 'admin' : 'runner'}@localhost`;
 
 let remote: RemoteHost;
 test.beforeAll(async () => {
@@ -41,10 +43,9 @@ test.use({
         version: 1,
         hosts: [
           {
-            // the VM's user is `admin`: the seed is read with nothing else defined, so it is spelled out
-            id: 'ssh:admin@localhost',
+            id: `ssh:${ADDRESS}`,
             name: 'localhost',
-            address: 'admin@localhost',
+            address: ADDRESS,
             socketPath: '/tmp/mm-remote-host/data/host.sock',
             capabilities: { shell: true },
             harnesses: [],

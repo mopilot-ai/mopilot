@@ -1,6 +1,11 @@
-// The last rows each chat showed, kept in memory so a chat whose computer goes away still shows what was there (cache-first, as in Cursor).
+// The last rows each chat showed, kept in memory so a chat whose computer goes away still shows what was there (cache-first, as in Cursor); forgetting a chat, a computer or the account forgets what its header last showed too.
+import type { QuotedPart } from '../../../shared/quotedContext.mjs';
+import { forgetKnown, forgetKnownPair } from '../remote/lastKnown';
 
-export type CachedRow = { key: string; role: string; text: string };
+/** `quoted`: what a message of yours quotes, so that a chat painted from here does not gain it when the computer answers. */
+export type CachedRow = { key: string; role: string; text: string; quoted?: QuotedPart[] };
+/** A row as it is kept. */
+export const keptRow = ({ key, role, text, quoted }: CachedRow): CachedRow => ({ key, role, text, ...(quoted?.length ? { quoted } : {}) });
 /** The lines a chat had changed when its rows were kept: the Changes chip under them, drawn again with them so the Mac's answer does not add it. */
 export type SavedChanges = { files: number; added: number; removed: number };
 
@@ -31,10 +36,16 @@ export const recentChanges = (key: string): SavedChanges | null => cache.get(key
 export const recentWorking = (key: string): boolean => cache.get(key)?.working ?? false;
 
 /** Forgets every chat: an account leaving the phone takes its history with it. */
-export const forgetRows = () => cache.clear();
+export function forgetRows() {
+  cache.clear();
+  forgetKnown();
+}
 
 /** Forgets one chat: it is gone from the computer. */
-export const forgetRow = (key: string) => void cache.delete(key);
+export function forgetRow(key: string) {
+  cache.delete(key);
+  forgetKnown(key);
+}
 
 /** The chat ids kept in memory under keys that start with `prefix` (an account and computer: `["u","p",`). */
 export const recentChatIds = (prefix: string): string[] =>
@@ -43,4 +54,5 @@ export const recentChatIds = (prefix: string): string[] =>
 /** Forgets every chat kept for one computer: it was removed from this phone. */
 export function forgetPairRows(pairId: string) {
   for (const key of [...cache.keys()]) if ((JSON.parse(key) as string[])[1] === pairId) cache.delete(key);
+  forgetKnownPair(pairId);
 }

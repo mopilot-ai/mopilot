@@ -1,10 +1,9 @@
-// Settings › Computers › one Mac: its state, and while it is offline the connection checks (where the path stops) with a report to share; Connect and Remove.
+// Settings › Computers › one Mac: its state, and while it is offline the connection checks (where the path stops) with a report to share; Connect, Troubleshoot, Connection log and Remove.
 import { useState } from 'react';
 import { Share, Text, View } from 'react-native';
 import type { MobileSnapshot } from '../contracts';
 import { Group, GroupItem, GroupLabel } from '../components/Grouped';
-import { Icon } from '../components/Icon';
-import { SheetFrame } from '../components/SheetFrame';
+import { SettingsFrame } from '../components/SettingsFrame';
 import { ErrorLine } from '../components/ui';
 import { explain } from '../remote/client';
 import { checkReport, checkSteps, STATE_WORD, stepMark, type StepState } from '../diagnostics';
@@ -13,33 +12,21 @@ import type { PushUi } from '../push/controller';
 import type { Machine } from '../remote/machines';
 import { AgentsGroup } from './SettingsMachine';
 import { useTheme } from '../theme';
-import { useHardwareBack } from '../useHardwareBack';
 import { typo } from '../typography';
 
-/** A computer's laptop with its state dot at the lower right, as the header glyph draws it: ink and green while connected, gray otherwise. */
-export function MacGlyph({ state }: { state: MacState }) {
-  const theme = useTheme();
-  return (
-    <View>
-      <Icon name="laptopcomputer" glyph="▭" size={18} color={state === 'connected' ? theme.ink : theme.ink3} />
-      <View style={{ position: 'absolute', right: -3, bottom: -2 }}>
-        <MacDot state={state} />
-      </View>
-    </View>
-  );
-}
-
-/** The state dot beside a computer: green while connected, gray otherwise. */
+/** The state dot beside a computer's words: a small grey dot (ink while connected), never a colour; the words carry the state. */
 export function MacDot({ state }: { state: MacState }) {
   const theme = useTheme();
   return (
     <View
       accessibilityElementsHidden
       importantForAccessibility="no"
-      style={{ width: 8, aspectRatio: 1, borderRadius: 4, backgroundColor: state === 'connected' ? theme.ok : theme.ink3 }}
+      style={{ width: DOT, aspectRatio: 1, borderRadius: DOT / 2, backgroundColor: state === 'connected' ? theme.ink2 : theme.ink3 }}
     />
   );
 }
+
+const DOT = 6;
 
 export function SettingsComputer({
   state,
@@ -52,6 +39,8 @@ export function SettingsComputer({
   back,
   connect,
   remove,
+  troubleshoot,
+  log,
   share = (message) => Share.share({ message }),
   now = Date.now,
 }: {
@@ -66,18 +55,20 @@ export function SettingsComputer({
   back: () => void;
   connect: () => void;
   remove: () => void;
+  /** The checklist page and the connection log, one tap from every computer. */
+  troubleshoot: () => void;
+  log: () => void;
   share?: (message: string) => Promise<unknown>;
   now?: () => number;
 }) {
-  useHardwareBack(back);
   const theme = useTheme();
   const [confirming, setConfirming] = useState(false);
   const [shareFailed, setShareFailed] = useState(false);
   const link = macLink(state, pairId);
   const steps = link.online ? [] : checkSteps(state, pushUi, now());
-  const tint: Record<StepState, string> = { ok: theme.ok, bad: theme.bad, wait: theme.ink2, na: theme.ink3 };
+  const tint: Record<StepState, string> = { ok: theme.ink2, bad: theme.bad, wait: theme.ink2, na: theme.ink3 };
   return (
-    <SheetFrame title={link.name} onClose={back} back>
+    <SettingsFrame title={link.name} back={back}>
       {/* a connection that failed reads as the reason a person can act on ("offline or asleep"), as the home banner once said */}
       <ErrorLine text={error === null ? null : explain(error)} />
       <Group>
@@ -132,6 +123,10 @@ export function SettingsComputer({
           onPress={busy ? undefined : connect}
         />
       </Group>
+      <Group>
+        <GroupItem key="troubleshoot" title="Troubleshoot" end="chevron" onPress={troubleshoot} />
+        <GroupItem key="log" title="Connection log" end="chevron" onPress={log} />
+      </Group>
       {confirming ? (
         <>
           <Text style={{ ...typo.subhead, color: theme.ink2, paddingHorizontal: 16, paddingBottom: 8 }}>
@@ -159,7 +154,7 @@ export function SettingsComputer({
           <GroupItem key="ask" title="Remove computer" tone="danger" onPress={busy ? undefined : () => setConfirming(true)} />
         </Group>
       )}
-    </SheetFrame>
+    </SettingsFrame>
   );
 }
 

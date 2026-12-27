@@ -8,14 +8,13 @@ const { createRemoteBrowserTransport } = require('../host/remoteBrowser.cjs');
  * @param {object} o
  * @param {any} o.live main's late-bound services
  * @param {{ createFromBuffer: (buf: Buffer) => any }} o.nativeImage Electron's, which decodes the screenshots
- * @param {(kind: string, record: unknown, prefs: unknown) => string | null} o.chatModel the chat's current model (it sizes the screenshots)
- * @param {() => unknown} o.uiPrefs
+ * @param {(chatId: string) => string | null} o.modelOf the chat's current model (it sizes the screenshots)
  * @param {any} o.hang the pages that stopped responding (browser/pageHang.cjs)
  * @param {(wc: null, command: string, arg: unknown) => boolean} o.tell an app:command to the focused (or main) window; false when there is none
  * @param {() => { webContents: { send: (channel: string, ...args: unknown[]) => void } }[]} o.windows every app window
  * @returns {(hostId: string, o: { onChange: (chatId: string) => void }) => ReturnType<typeof remoteBrowserTabs> | null}
  */
-function remoteBrowserFactory({ live, nativeImage, chatModel, uiPrefs, hang, tell, windows }) {
+function remoteBrowserFactory({ live, nativeImage, modelOf, hang, tell, windows }) {
   // the window's pane tab for a tab on a Host: opened and shown in the window the user is in, closed in every window
   const pane = {
     open: (/** @type {unknown} */ req) => tell(null, 'open-agent-browser-tab', req),
@@ -32,7 +31,7 @@ function remoteBrowserFactory({ live, nativeImage, chatModel, uiPrefs, hang, tel
       hostId,
       transport,
       images: { fromBuffer: (buf) => nativeImage.createFromBuffer(buf) },
-      modelOf: (chatId) => chatModel(live.controller.ref(chatId).kind, live.chats.record?.(chatId), uiPrefs()),
+      modelOf,
       onChange,
       hang,
       pane,

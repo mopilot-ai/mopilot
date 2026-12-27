@@ -92,14 +92,19 @@ function propose(orch, parentId, args, turn) {
   predecessorsOf(journal, parentId, args.after);
   const mine = Object.entries(journal.data.proposals).filter(([, p]) => p.parentId === parentId && p.turn === turn && p.kind === kind);
   // a suggestion still live stays the one card when a later turn suggests it again (the user's retry re-asks the agent)
-  const same =
-    mine.find(([, p]) => p.args.title === args.title) ??
-    (kind === 'own_initiative'
-      ? Object.entries(journal.data.proposals).find(
-          ([, p]) => p.parentId === parentId && p.kind === kind && p.args.title === args.title && LIVE.has(proposalStatus(p, now)),
+  // (a bot's worker is the same suggestion only for the same item in the same folder)
+  const alike = ([, p]) => p.args.title === args.title && p.args.botItem === args.botItem;
+  const placed = (entry) => alike(entry) && entry[1].args.inFolder === args.inFolder;
+  const live =
+    kind === 'own_initiative'
+      ? Object.entries(journal.data.proposals).filter(
+          ([, p]) => p.parentId === parentId && p.kind === kind && LIVE.has(proposalStatus(p, now)),
         )
-      : undefined);
+      : [];
+  const same = mine.find(placed) ?? live.find(placed);
   if (same) return { status: 'proposed', task_id: same[0], kind, title: args.title, repeated: true };
+  // the same work suggested for another folder replaces its card
+  for (const [old, p] of live.filter(alike)) if (p.status === 'open') closeProposal(orch, old, { status: 'dismissed' });
   const limit = suggestionLimit(orch, parentId);
   if (kind === 'own_initiative' && mine.length >= limit)
     fail('proposal_limit', `At most ${limit} suggestions per turn; mention any others in your reply`);
@@ -220,6 +225,9 @@ async function startProposal(orch, id, { by, parentId, options = null, brief = n
         if (!reserved) delete d.proposals[id].byUser;
       }),
     );
+    // the refusal is written for an agent, which can pass paths or a worktree; a click can only wait
+    if (by === 'click' && error.busy)
+      error.message = `“${p.args.title}” didn’t start: “${error.busy.join('”, “')}” is still working in this folder. Start it when that one is done.`;
     throw error;
   }
 }

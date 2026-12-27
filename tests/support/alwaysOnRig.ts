@@ -8,7 +8,9 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { createAlwaysOn } = require('../../electron/app/alwaysOn.cjs');
 
-export function rig(opts: { platform?: string; saved?: object; dock?: boolean; blocker?: boolean; flag?: boolean } = {}) {
+export function rig(
+  opts: { platform?: string; saved?: object; dock?: boolean; blocker?: boolean; flag?: boolean; working?: () => boolean } = {},
+) {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'always-on-'));
   if (opts.saved) fs.writeFileSync(path.join(userData, 'always-on.json'), JSON.stringify(opts.saved));
   const log: string[] = [];
@@ -108,6 +110,7 @@ export function rig(opts: { platform?: string; saved?: object; dock?: boolean; b
     ignored: (what: string) => void log.push(`ignored:${what}`),
     platform: opts.platform ?? 'darwin',
     flagOn: () => flag.on,
+    working: opts.working,
     refreshTray: () => void tray++,
     onChange: (s: unknown) => changes.push(s),
   });

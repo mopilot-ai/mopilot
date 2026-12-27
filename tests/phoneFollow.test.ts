@@ -91,3 +91,15 @@ test('a replacement connection follows immediately while a request on the closed
     await Promise.all([old, next]);
   }
 });
+
+test('a read again names the mark of what the phone still shows; a first follow and an unfollow name none', async () => {
+  const sent: unknown[] = [];
+  const runtime = {
+    snapshot: () => ({ selectedPair: 'p' }),
+    request: async (_method: string, params: unknown) => void sent.push(params),
+  } as unknown as MobileRuntime;
+  await followRequest(runtime, 'chat', 'chat.follow', 40, 'mark-1');
+  await followRequest(runtime, 'chat', 'chat.follow', 40);
+  await followRequest(runtime, 'chat', 'chat.unfollow', 40, 'mark-1');
+  assert.deepEqual(sent, [{ chatId: 'chat', items: 40, have: 'mark-1' }, { chatId: 'chat', items: 40 }, { chatId: 'chat' }]);
+});

@@ -9,7 +9,7 @@ import { parseUnifiedDiff, InlineDiff } from '../../diff/DiffView';
 import { GitPullRequestArrow, GitBranch, Spinner, ExternalLink, CircleCheck, CircleX, CircleDot } from '../../ui/icons';
 
 import { gh, type PR } from './state';
-import { startRepoChat } from '../pullRequest/prChat';
+import { startRepoChat, useChatStarting } from '../pullRequest/prChat';
 import { toast } from '../../../store/core';
 import { plainPullRequestLink, plainRepo } from '../../../lib/plainPullRequest';
 
@@ -135,14 +135,13 @@ export function PRView({ pr }: { pr: PR }) {
   };
   const files = useMemo(() => (diff ? parseUnifiedDiff(diff) : []), [diff]);
 
+  const reviewText = `Review pull request ${pr.url} (#${pr.number} in ${repo}). Use \`gh pr view ${pr.number} --repo ${repo}\` and \`gh pr diff ${pr.number} --repo ${repo}\` to read it. Find bugs, regressions, security issues and risky changes; list findings by severity with file and line references. Do not push or comment on GitHub.`;
+  const reviewing = useChatStarting(reviewText);
   const reviewChat = () => {
     // both go into commands the agent is asked to run, and both came from a pasted link or the host's answer
     if (!plainRepo(repo) || !plainPullRequestLink(pr.url) || !Number.isSafeInteger(pr.number))
       return toast('Can’t start a review from this link.', 'error');
-    return startRepoChat(
-      pr.repository.name,
-      `Review pull request ${pr.url} (#${pr.number} in ${repo}). Use \`gh pr view ${pr.number} --repo ${repo}\` and \`gh pr diff ${pr.number} --repo ${repo}\` to read it. Find bugs, regressions, security issues and risky changes; list findings by severity with file and line references. Do not push or comment on GitHub.`,
-    );
+    return startRepoChat(repo, reviewText);
   };
 
   return (
@@ -170,8 +169,8 @@ export function PRView({ pr }: { pr: PR }) {
           )}
         </div>
         <div className="pr-actions">
-          <button className="btn primary sm" onClick={reviewChat}>
-            <GitPullRequestArrow size={14} /> Review in a new chat
+          <button className="btn primary sm" onClick={reviewChat} disabled={reviewing} aria-busy={reviewing}>
+            {reviewing ? <Spinner size={14} /> : <GitPullRequestArrow size={14} />} {reviewing ? 'Starting…' : 'Review in a new chat'}
           </button>
           <button className="btn-pill" onClick={() => openLink(pr.url)}>
             Open on GitHub <ExternalLink size={12} />
@@ -233,7 +232,12 @@ export function PRView({ pr }: { pr: PR }) {
           <div className="settings-card">
             {checks.length === 0 && <div className="settings-pad settings-row-desc">No checks</div>}
             {withKeys(checks, (c) => JSON.stringify([c.name, c.link])).map(({ key, item: c }) => (
-              <button key={key} className="settings-row clickable" onClick={() => c.link && openLink(c.link)}>
+              <button
+                key={key}
+                className={`settings-row ${c.link ? 'clickable' : ''}`}
+                disabled={!c.link}
+                onClick={() => openLink(c.link!)}
+              >
                 {c.state === 'SUCCESS' ? (
                   <CircleCheck size={16} className="check-state ok" />
                 ) : c.state === 'FAILURE' ? (

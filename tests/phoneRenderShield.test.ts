@@ -98,6 +98,30 @@ test('B: a publish that changes the phase draws the root but not the open chat r
   await act(async () => root.unmount());
 });
 
+test('C: the words of the connection line change without drawing a row', async () => {
+  const { root, publish } = await mount();
+  await click('Open chat Build');
+  for (let i = 0; i < 4; i += 1) await wait();
+  const says = (kind: string | null, text = '') => ({ calm: { line: kind && { kind, text }, chip: null, announce: null } });
+  await publish(says(null));
+  await wait();
+  perf.start();
+  await publish(says('updating', 'Updating…'));
+  await wait();
+  assert.match(document.body.textContent!, /Updating…/, 'the title says it');
+  await publish(says(null));
+  await wait();
+  assert.equal(perf.report().renders.ChatRow ?? 0, 0, 'a line that comes and goes');
+  perf.end();
+  await publish({ phase: 'offline', ...says('reconnecting', 'Reconnecting…') });
+  await wait();
+  perf.start();
+  await publish(says('stillTrying', 'Still trying to reach MoPilot…'));
+  await wait();
+  assert.equal(perf.report().renders.ChatRow ?? 0, 0, 'one outage, other words');
+  await act(async () => root.unmount());
+});
+
 test('I: structural compare, the Mac link and the list flags', () => {
   assert.equal(sameValue({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }), true);
   assert.equal(sameValue({ a: [1] }, { a: [1, 2] }), false);
@@ -105,7 +129,7 @@ test('I: structural compare, the Mac link and the list flags', () => {
   assert.equal(sameValue([1], { 0: 1 }), false);
   assert.equal(sameValue(null, {}), false);
   assert.equal(sameBesidesOutbox({ ...online, outbox: [] } as any, { ...online, outbox: [{ id: 'x' }] } as any), true);
-  assert.equal(macLink(online as any).chip, 'Mac');
+  assert.deepEqual([macLink(online as any).name, macLink(online as any).line], ['Mac', null]);
   const status = createListStatus();
   let told = 0;
   const off = status.subscribe(() => (told += 1));

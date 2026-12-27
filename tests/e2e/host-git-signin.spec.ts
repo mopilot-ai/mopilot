@@ -14,6 +14,7 @@ import { SYSTEM_THEME, shootBoth } from './fixtures/shoot';
 import { openConnections } from './fixtures/settings';
 import { withPath } from './fixtures/nodeCommand';
 import { FAKE_SSH, FAKE_SSH_BIN, NO_HOST_HERE } from './fixtures/fakeSsh';
+import { captureExternal } from './fixtures/externalUrls';
 
 // its machine is this runner (fixtures/fakeSsh.ts NO_HOST_HERE)
 test.skip(process.platform === 'win32', NO_HOST_HERE);
@@ -65,6 +66,7 @@ const ENV = {
   FAKE_HOST_GIT_SIGNIN: 'no',
   FAKE_HOST_GIT_LOGIN_DONE: SIGNED_IN,
   FAKE_HOST_LOGIN_CODE: 'ABCD-1234',
+  FAKE_HOST_LOGIN_LINK: 'https://github.com/login/device',
   FAKE_HOST_HARNESSES: JSON.stringify([{ id: 'kimi', detected: true, signedIn: true }]),
   PATH: withPath([FAKE_SSH_BIN]),
 };
@@ -146,7 +148,11 @@ test('GitHub recovery shows the device code and leaves the draft in place after 
   await composer(page).fill('My unsent draft');
   await note.getByRole('button', { name: 'Sign in to GitHub', exact: true }).click();
   await expect(note.locator('code')).toHaveText('ABCD-1234');
-  await expect(note.getByRole('button', { name: 'Copy code', exact: true })).toBeVisible();
+  await note.getByRole('button', { name: 'Copy code', exact: true }).click();
+  await expect.poll(() => harness.app.evaluate(({ clipboard }) => clipboard.readText())).toBe('ABCD-1234');
+  const opened = await captureExternal(harness);
+  await note.getByRole('button', { name: 'Open GitHub', exact: true }).click();
+  await expect.poll(async () => (await opened()).join()).toContain('github.com');
   await expect(note.getByRole('textbox')).toHaveCount(0);
   await shootBoth(page, harness.app, 'git-signin-waiting');
   await note.getByRole('button', { name: 'Cancel', exact: true }).click();

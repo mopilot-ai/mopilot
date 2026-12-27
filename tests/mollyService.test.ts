@@ -71,6 +71,11 @@ function world({ enabled = true } = {}) {
   return { service, store, chats, sent, root, records };
 }
 
+test('a turn change is taken when no one says whether the app is closing', () => {
+  const w = world();
+  assert.doesNotThrow(() => w.service.turnChanged('no-bot-chat'));
+});
+
 test('while off nothing opens, lists or is made', () => {
   const w = world({ enabled: false });
   assert.deepEqual(w.service.state(), { ok: false, error: { code: 'off', message: 'Bots are off.' } });
@@ -79,7 +84,7 @@ test('while off nothing opens, lists or is made', () => {
   fs.rmSync(w.root, { recursive: true, force: true });
 });
 
-test('the first visit makes Molly, and more bots get their own folder and slug', () => {
+test('the first visit makes Molly, and more bots get their own folder and slug', async () => {
   const w = world();
   const state: any = w.service.state();
   assert.equal(state.ok, true);
@@ -102,7 +107,7 @@ test('the first visit makes Molly, and more bots get their own folder and slug',
   assert.equal(renamed.paused, true);
   assert.throws(() => w.service.updateBot(second.id, { permission: 'god' }), /Unknown permission/);
   assert.throws(() => w.service.updateBot('nope', { name: 'x' }), /No such bot/);
-  const removed = w.service.removeBot(second.id);
+  const removed = await w.service.removeBot(second.id);
   assert.equal(removed.name, 'Scout');
   assert.ok(fs.existsSync(path.join(w.root, 'molly-2', 'SOUL.md')));
   assert.equal(w.service.bot(second.id), null);
@@ -192,7 +197,7 @@ test('waits fire into the Home Chat once, and cancel when asked', async () => {
   fs.rmSync(w.root, { recursive: true, force: true });
 });
 
-test('a wait whose chat is gone is canceled, and a failing send is tried a few times', async () => {
+test('a wait whose chat is gone is told in a new Home Chat, and a failing send is tried a few times', async () => {
   const w = world();
   const bot = w.service.createBot({ name: 'Molly' });
   await w.service.openChat(bot.id, 'home');
@@ -200,21 +205,23 @@ test('a wait whose chat is gone is canceled, and a failing send is tried a few t
   w.store.db.prepare('UPDATE waits SET due_at = ? WHERE id = ?').run(now() - 1, gone.id);
   w.chats.records.delete(w.store.waits.get(gone.id).chatId);
   await w.service.tick();
-  assert.equal(w.store.waits.get(gone.id).status, 'canceled');
+  // a promise to the person, not to that chat: it is told in a Home Chat made for it
+  assert.equal(w.store.waits.get(gone.id).status, 'fired');
   fs.rmSync(w.root, { recursive: true, force: true });
 });
 
-test('suggestions are added once, dismissed, and started as an item', () => {
+test('suggestions are added once, dismissed, and started as an item', async () => {
   const w = world();
   const bot = w.service.createBot({ name: 'Molly' });
   const suggestion = w.service.suggest(bot.id, '  Fix the flaky test ');
   assert.equal(suggestion.text, 'Fix the flaky test');
   assert.equal(w.service.suggest(bot.id, 'fix the flaky test'), null);
   assert.throws(() => w.service.suggest(bot.id, '  '), /needs words/);
-  const started = w.service.startSuggestion(bot.id, suggestion.id);
+  const started = await w.service.startSuggestion(bot.id, suggestion.id);
   assert.equal(started.title, 'Fix the flaky test');
+  assert.equal(started.status, 'working', 'the bot was told, so it is under way');
   assert.equal(w.service.dismissSuggestion(bot.id, suggestion.id).dismissedAt !== null, true);
-  assert.throws(() => w.service.startSuggestion(bot.id, 'nope'), /No such suggestion/);
+  await assert.rejects(w.service.startSuggestion(bot.id, 'nope'), /No such suggestion/);
   const state: any = w.service.state();
   assert.equal(state.bots[0].suggestions.length, 0);
   assert.equal(state.bots[0].items.length, 1);

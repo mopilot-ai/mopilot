@@ -1,6 +1,6 @@
 // Find in a chat: "[ term ] 2/7 ^ v x" under the header. It searches the rows the phone holds and loads earlier messages on request, newest match first; the term and the matches are never written anywhere.
 import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { type ScrollView, Text, TextInput, View } from 'react-native';
+import { type ScrollView, Text, View } from 'react-native';
 import { type Found, findMatches, matchIndex } from '../presentation/findMatches';
 import type { KeyedRow } from '../presentation/toolRuns';
 import type { Thread } from '../presentation/thread';
@@ -9,8 +9,10 @@ import { useTheme } from '../theme';
 import { typo, typoWeight } from '../typography';
 import { Tap } from '../ui/ds/Tap';
 import { Icon, IconButton } from './Icon';
-import { FIND_LEAD } from './recycledJump';
+import { TextInput } from '../ui/ds/TextInput';
 
+/** Room left above the row a Find match is scrolled to. */
+export const FIND_LEAD = 96;
 /** Pages of earlier messages one request reads before it stops and can be asked again. */
 export const HUNT_PAGES = 10;
 
@@ -33,8 +35,6 @@ export function FindBar({
   canPageBack,
   reveal,
   scroller,
-  jumpTo,
-  dropJump,
 }: {
   find: ChatFind;
   /** every row the phone holds for this chat, oldest first */
@@ -46,10 +46,6 @@ export function FindBar({
   /** mounts the row, when the transcript's window starts after it */
   reveal: (key: string) => void;
   scroller: { current: ComponentRef<typeof ScrollView> | null };
-  /** A recycled list goes to the row by its index (the row is not mounted to be measured); true when it will, and it alone then moves the view. */
-  jumpTo?: (key: string) => boolean;
-  /** The recycled list's jump is not wanted any more: there is no match, or the bar is gone. */
-  dropJump?: () => void;
 }) {
   const theme = useTheme();
   const [term, setTerm] = useState('');
@@ -61,12 +57,9 @@ export function FindBar({
   const older = canPageBack && !!thread && earlier.more !== false;
   const wanted = useRef(false);
   const move = useRef(0);
-  const drop = useRef(dropJump);
-  drop.current = dropJump;
   useLayoutEffect(
     () => () => {
       move.current++;
-      drop.current?.();
     },
     [],
   );
@@ -76,9 +69,7 @@ export function FindBar({
     wanted.current = !!match;
     setAt(match ? { key: match.key, ordinal: match.ordinal } : null);
     find.setRow(match?.key ?? null);
-    if (!match) return dropJump?.();
-    if (jumpTo?.(match.key)) wanted.current = false;
-    else reveal(match.key);
+    if (match) reveal(match.key);
   }
   // the marker is in the list once the commit that moved it is done
   useEffect(() => {

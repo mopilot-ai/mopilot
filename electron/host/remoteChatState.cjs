@@ -4,6 +4,7 @@ const { isHostPermission } = require('../../shared/host/permissions.mjs');
 const { isHostFamily } = require('../../shared/host/chatIds.mjs');
 const { askedQuestions } = require('../../shared/hostAsked.mjs');
 const { agentLabel } = require('../../shared/host/agentReadiness.mjs');
+const { cleanReceipt } = require('../../shared/handoffReceipt.mjs');
 const { agentOfKind } = require('../../shared/host/chatIds.mjs');
 const { chatAcpOf } = require('../../shared/host/chatAcpView.mjs');
 
@@ -130,6 +131,7 @@ function createChatState({
       id: `switch-${item.turnId}`,
       kind: 'switch',
       text: item.text.slice(0, 300),
+      ...(cleanReceipt(item.receipt) ? { receipt: cleanReceipt(item.receipt) } : {}),
       turnId: item.turnId,
       turn: Number.MAX_SAFE_INTEGER,
       at,

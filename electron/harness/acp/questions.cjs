@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { parseAcpForm, validateAcpAnswer } = require('../../../shared/acpForm.mjs');
 const { askedAnswers } = require('../../../shared/hostAsked.mjs');
 const { formAsked, formAskedAnswer } = require('../../../shared/acpAsked.mjs');
+const { inbound } = require('../../../shared/secretInbound.cjs');
 const { RpcError } = require('./rpc.cjs');
 const { validId } = require('./incoming.cjs');
 const CANCELLED = { code: -32800, message: 'Question cancelled' };
@@ -45,9 +46,11 @@ class AcpQuestions {
       (params.toolCallId != null && (typeof params.toolCallId !== 'string' || params.toolCallId.length > 512))
     )
       throw new RpcError(-32602, 'Invalid tool context');
+    // the card shows a saved secret as its name and dots; the answer gives the agent back what it asked with
+    const shown = inbound.value({ message: params.message, schema: params.requestedSchema });
     let form;
     try {
-      form = parseAcpForm(params.requestedSchema, params.message);
+      form = parseAcpForm(shown.schema, shown.message);
     } catch {
       throw new RpcError(-32602, 'Unsupported form: check its schema and use a separate secure flow for credentials');
     }
@@ -61,13 +64,14 @@ class AcpQuestions {
     const entry = {
       chat,
       context,
+      params,
       view: {
         ...(asked ? { asked, fromForm: true } : {}),
         id: randomUUID(),
         kind: 'question',
         status: 'pending',
         harness: this.host.label(chat.harness),
-        message: params.message,
+        message: shown.message,
         toolCallId: params.toolCallId ?? null,
         form,
         error: null,
@@ -160,7 +164,7 @@ class AcpQuestions {
     }
     // Claim before any write or publication; reentrant and duplicate-window submissions cannot both win.
     entry.view.status = 'sending';
-    const result = entry.context.respond(encoded);
+    const result = entry.context.respond(inbound.reply(entry.params, encoded));
     entry.view = { ...entry.view, ...result, action: encoded.action };
     this.publish(entry);
     return result;

@@ -9,6 +9,7 @@ import { Group, Row, Select } from './Controls';
 import { startInstall } from '../../../lib/hostInstall';
 import { ActionButton, SigninRunning, currentSignin } from './MachineAgentActions';
 import { UpdateButton } from '../../host/UpdateButton';
+import { MachineLineActions } from './MachineLineActions';
 import { RUNNING, useHostSignins } from '../../../lib/hostSignin';
 
 /** "Direct" when it goes straight there, "Relay · 80 ms", "SSH"; nothing when this Mac has not said. */
@@ -24,7 +25,16 @@ const MODES: { value: HostPathMode; label: string }[] = [
   { value: 'relay', label: 'Relay' },
 ];
 
-export function MachineStatusSection({ machine, now }: { machine: HostMachineRow; now: number }) {
+export function MachineStatusSection({
+  machine,
+  now,
+  onRemove,
+}: {
+  machine: HostMachineRow;
+  now: number;
+  /** the row's Remove sheet, which takes the page's place */
+  onRemove?: () => void;
+}) {
   // the sign-in under way (or the last that ended) speaks in the line and shows its code field, Open page and Cancel, as in the machine's row
   const signins = useHostSignins();
   const signin = machine.status !== 'offline' ? currentSignin(machine.id, machine.agents, signins) : null;
@@ -41,6 +51,8 @@ export function MachineStatusSection({ machine, now }: { machine: HostMachineRow
         ) : (
           line.action?.kind === 'signin' && <ActionButton machine={machine} action={line.action} onInstall={startInstall} />
         )}
+        {/* the row's other fixes; Update keeps its own Host row below */}
+        <MachineLineActions machine={machine} line={{ ...line, update: undefined }} onRemove={onRemove} />
       </Row>
       {machine.path && (
         <Row title="Connection" desc={reach ?? undefined}>

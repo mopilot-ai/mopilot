@@ -1,5 +1,4 @@
-// Computer use in main: the helper (started on first use), the grant store, Sage's own approval
-// cards and the tools in the registry, all behind the remote switch shared.computerUse.enabled.
+// Computer use in main: the helper (started on first use), the grant store, MoPilot's own approval cards and the tools in the registry, all behind the remote switch shared.computerUse.enabled.
 const { noteIgnored } = require('../ignored.cjs');
 const { recordRefusal } = require('./contract/actionGuard.cjs');
 const path = require('node:path');
@@ -156,10 +155,15 @@ function setupComputerUse(o) {
   const cursor = new PhantomCursor({ electron: o.electron || null });
   const visibility = new AppVisibility({ sessions: o.sessions, cursor, helper });
   // the "working in" stack beside the composer: thumbnails (only with Screen Recording already granted), bring to front; app names and icons
-  const views = new WorkingInViews({ helper, enabled: () => !quitting && o.flags.isEnabled(FLAG), images: o.electron?.nativeImage });
+  const views = new WorkingInViews({
+    helper,
+    enabled: () => !quitting && o.flags.isEnabled(FLAG),
+    images: o.electron?.nativeImage,
+    windowOf: (chatId, bundleId) => visibility.windowOf(chatId, bundleId),
+  });
   const notes = new ControlNotifications({
     notify: (kind, chatId, opts) => o.notifyKind?.(kind, chatId, opts) ?? null,
-    agentName: (chatId) => o.agentName?.(chatId) ?? null,
+    agentName: (chatId) => o.remote?.get(chatId)?.deviceName ?? o.agentName?.(chatId) ?? null,
     chatName: (chatId) => o.chatName?.(chatId) ?? null,
     viewing: (chatId) => !!o.controller.viewing?.(chatId),
     appName: (app) => views.identity.label(app),
@@ -241,6 +245,7 @@ function setupComputerUse(o) {
     isSubagent: (threadId) => o.subagentThread?.(threadId) === true,
     onChange: () => syncIndicator(),
   });
+  cu.tainted = (chatId) => o.registry.taint.taintedBy(chatId).length > 0;
   // a tainted turn's irreversible-action cards quote the text that tried to instruct the agent (G3)
   const cards = quotingBroker(broker, () => o.registry.taint);
   desktop = new DesktopControl({
@@ -611,6 +616,7 @@ function setupComputerUse(o) {
 
   return {
     cu,
+    stopByPerson,
     desktop,
     apps,
     nativeHolds,

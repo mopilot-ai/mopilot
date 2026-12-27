@@ -151,6 +151,7 @@ test('Global Auto’s step runs after a beforeStart already there, scoring the h
   });
   installAutoRoute(lapsed.live, { orchestrator: lapsed.orchestrator, prefs: () => ({}), changed: () => {}, router: async () => null });
   await lapsed.controller.beforeStart({ chatId: 'a', item: { text: 'Fix the failing pytest', opts: {} } });
+  await lapsed.controller.onSwitchSettled({ chatId: 'a', ps: { harness: 'claude' }, dropped: false });
   assert.equal(lapsed.states.a.autoRoute.harness, 'claude');
   assert.match(lapsed.states.a.autoRoute.reason, /codex can’t take this turn now/);
   // MoPilot credits it runs on with no balance left
@@ -161,6 +162,7 @@ test('Global Auto’s step runs after a beforeStart already there, scoring the h
   });
   installAutoRoute(broke.live, { orchestrator: broke.orchestrator, prefs: () => ({}), changed: () => {}, router: async () => null });
   await broke.controller.beforeStart({ chatId: 'a', item: { text: 'Fix the failing pytest', opts: {} } });
+  await broke.controller.onSwitchSettled({ chatId: 'a', ps: { harness: 'claude' }, dropped: false });
   assert.equal(broke.states.a.autoRoute.harness, 'claude');
   assert.match(broke.states.a.autoRoute.reason, /codex can’t take this turn now \(not available, signed out, or out of usage or credits\)/);
 });
@@ -196,7 +198,7 @@ test('a Stop while Global Auto reads the harnesses keeps the chat where it is an
   const service = createAutoRoute({
     controller: c,
     chats: { records: c.chats.records, patchMeta: () => true },
-    settings: { catalogOf: async () => [], switchHarness: async (_id: string, w: any) => void switched.push(w.harness) },
+    settings: { catalogOf: async () => [], routeHarness: async (_id: string, w: any) => void switched.push(w.harness) },
     router: async () => null,
     scorer: {
       score: () => [

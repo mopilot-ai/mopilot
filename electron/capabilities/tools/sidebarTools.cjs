@@ -1,11 +1,13 @@
-// The sidebar's write tools (set_pinned, set_unread, list_sections, create_section, rename_section, delete_section,
+// The sidebar's write tools (rename_chat, archive_chat, snooze_chat from sidebarChatTools.cjs; set_pinned, set_unread, list_sections, create_section, rename_section, delete_section,
 // move_project), as Claude Desktop's ccd_sidebar ones mapped onto what MoPilot's sidebar really has: a pin and an
-// unread dot per chat (chat meta), and named sections that hold saved projects (prefs sidebarSections / projectSection).
+// unread dot per chat (chat meta), and named sections that hold saved projects (prefs sidebarSections / projectSection)
+// and chats (chat meta `section`, src/lib/chatSections.ts).
 // The same on Codex, Claude Code and admitted ACP harnesses. MoPilot has no session groups, no "mark completed"
 // (a row's dot follows the chat's own state) and no per-chat project move (a chat stays in the project of its folder),
 // so those tools are not offered. Renaming or deleting a section is the user's call: it asks first.
 const { ToolError } = require('../contract/registry.cjs');
 const { isOwnChatMeta } = require('../../../shared/molly/chat.mjs');
+const { chatTargets, registerChatRowTools } = require('./sidebarChatTools.cjs');
 
 const MAX_NAME = 80;
 const MAX_SECTIONS = 50;
@@ -28,12 +30,17 @@ function nameOf(raw) {
  * @param {() => { id: string, name: string, path: string }[]} o.projects the saved projects
  * @param {(chatId: string, summary: string, signal: AbortSignal | null) => Promise<boolean>} o.ask the user's answer to a consent card
  * @param {() => string} [o.newId] a new section's id
+ * @param {(id: string) => boolean} [o.deleted]
+ * @param {(id: string) => Promise<unknown>} [o.takeIn] gives a listed chat with no record yet its record
+ * @param {() => Promise<Map<string, string>>} [o.titles] chat id to title, for the consent cards
+ * @param {any} [o.chats] what the chat-row tools write through (sidebarChatWiring.cjs), read when a tool runs
  * @returns {() => void} removes the tools
  */
 function registerSidebarTools(
   registry,
-  { owner, records, patchMeta, prefs, patchPrefs, projects, ask, newId = () => Math.random().toString(36).slice(2, 8) },
+  { owner, records, patchMeta, prefs, patchPrefs, projects, ask, newId = () => Math.random().toString(36).slice(2, 8), ...rows },
 ) {
+  const targets = chatTargets({ records, deleted: rows.deleted, takeIn: rows.takeIn, titles: rows.titles });
   const sections = () => (Array.isArray(prefs()?.sidebarSections) ? prefs().sidebarSections : []);
   const placement = () => (prefs()?.projectSection && typeof prefs().projectSection === 'object' ? prefs().projectSection : {});
   const save = (set) => {
@@ -44,14 +51,6 @@ function registerSidebarTools(
     const found = sections().find((s) => s.id === String(id).trim());
     if (!found) throw new ToolError('No such section. Use list_sections for the ids.', 'not_found');
     return found;
-  };
-  /** The chat `id` names: this one ("self" or empty) or another chat that exists and is not MoMo's. */
-  const chatOf = (caller, id) => {
-    const wanted = String(id).trim();
-    if (!wanted || wanted.toLowerCase() === 'self') return caller;
-    const rec = records().get(wanted);
-    if (!rec || isOwnChatMeta(rec.meta)) throw new ToolError('No such chat. Use list_sidebar for the chat ids.', 'not_found');
-    return wanted;
   };
   const add = (name, description, properties, required, policy, handler) =>
     registry.register({
@@ -73,16 +72,21 @@ function registerSidebarTools(
   const chatId = { type: 'string', description: 'A chat id from list_sidebar, or "self" for this session' };
   const flag = (name, description, tool, done) =>
     add(tool, description, { session_id: chatId, [name]: { type: 'boolean' } }, ['session_id', name], 'act', async (args, caller, ctx) => {
-      const id = chatOf(caller, args.session_id);
-      // another chat's row is the user's to change: the card names what for
-      if (id !== caller)
-        await consent(caller, ctx, `${args[name] ? 'set' : 'clear'} ${name === 'pinned' ? 'the pin' : 'the unread dot'} of another chat`);
+      const id = await targets.resolve(caller, args.session_id);
+      // another chat's row is the user's to change: the card names it
+      if (id !== caller) {
+        const what = await targets.name(id);
+        const verb = { pinned: ['pin', 'unpin'], unread: ['mark', 'mark'] }[name][args[name] ? 0 : 1];
+        await consent(caller, ctx, `${verb} ${what}${name === 'unread' ? (args[name] ? ' unread' : ' read') : ''}`);
+        targets.check(id);
+      }
       // patchMeta-changes: false is reported to the model as 'changed: false', not an error
       const changed = patchMeta(id, { [name]: args[name] });
       return { session_id: id, [name]: args[name], changed, said: done(args[name]) };
     });
 
   const disposers = [
+    ...registerChatRowTools({ add, consent, targets, chats: rows.chats }),
     flag(
       'pinned',
       'Pin or unpin a chat in the sidebar ("self" for this session). A pinned chat is shown under Pinned and is kept out of automatic archiving.',
@@ -94,7 +98,7 @@ function registerSidebarTools(
     ),
     add(
       'list_sections',
-      "List the sidebar's sections in order: named groups of projects. Returns {id, name, projects} for each (project names). Projects in no section are listed under unsectioned.",
+      "List the sidebar's sections in order: named groups of projects and chats. Returns {id, name, projects, chats} for each (project names, and the ids of the chats filed in it). Projects in no section are listed under unsectioned.",
       {},
       [],
       'observe',
@@ -103,8 +107,10 @@ function registerSidebarTools(
         const all = projects();
         const inSection = (id) => all.filter((p) => place[p.id] === id).map((p) => p.name);
         const known = new Set(sections().map((s) => s.id));
+        const filed = [...records()].filter(([, rec]) => !rec.meta?.archived && !isOwnChatMeta(rec.meta));
+        const chatsIn = (id) => filed.filter(([, rec]) => rec.meta?.section === id).map(([chat]) => chat);
         return {
-          sections: sections().map((s) => ({ id: s.id, name: s.name, projects: inSection(s.id) })),
+          sections: sections().map((s) => ({ id: s.id, name: s.name, projects: inSection(s.id), chats: chatsIn(s.id) })),
           unsectioned: all.filter((p) => !known.has(place[p.id])).map((p) => p.name),
         };
       },
@@ -147,7 +153,7 @@ function registerSidebarTools(
     ),
     add(
       'delete_section',
-      'Delete a sidebar section. Its projects are not touched: they fall back to no section. The user is asked to approve each delete; only call it when they asked to remove that section.',
+      'Delete a sidebar section. Its projects and chats are not touched or archived: they fall back to no section. The user is asked to approve each delete; only call it when they asked to remove that section.',
       { section_id: { type: 'string', description: 'A section id from list_sections' } },
       ['section_id'],
       'irreversible',
@@ -157,7 +163,7 @@ function registerSidebarTools(
         const now = sectionOf(section.id);
         const place = Object.fromEntries(Object.entries(placement()).filter(([, sid]) => sid !== now.id));
         save({ sidebarSections: sections().filter((s) => s.id !== now.id), projectSection: place });
-        return { id: now.id, said: 'Deleted the section. Its projects are in no section now.' };
+        return { id: now.id, said: 'Deleted the section. Its projects and chats are in no section now.' };
       },
     ),
     add(

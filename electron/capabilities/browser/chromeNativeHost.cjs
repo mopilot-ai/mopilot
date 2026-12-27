@@ -15,18 +15,23 @@
 //   point the manifest or the launcher at its own program, or start Chrome with its own profile and extension, and so
 //   take a pending claim. The origin is the host's word, not Chrome's. Accepting an origin admits nothing more: the
 //   claim is still traded over the extension's socket, and every connection proves the pairing secret.
+// - On Windows the host is the Rust sage-mcp, found through the registry, on a loopback port instead of a socket in a
+//   private folder, and with checks of its own: chromeHostWindows.cjs.
 const { fs } = require('../../platform/ports/fs.cjs');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const net = require('node:net');
 const { proc } = require('../../platform/ports/proc.cjs');
 const { noteIgnored } = require('../../ignored.cjs');
 const { writeAtomic } = require('../../platform/fsutil.cjs');
 const { PrivateSocketListener } = require('../../platform/privateSocket.cjs');
+const { LoopbackListener } = require('../../platform/loopbackListener.cjs');
 const { core } = require('../../platform/core.cjs');
 const { peerHolds } = require('../mcp/socket.cjs');
 const { chromeUserData } = require('./chromeMigration.cjs');
 const { originOf } = require('./chromeExtensionIds.cjs');
 const { executableOf, startedByProcess, chromeParentLinux } = require('./chromeHostLinux.cjs');
+const { OTHER_BROWSER, hostNote, registerHost, startedUp, takeBackNote, verifyHostPeerWindows } = require('./chromeHostWindows.cjs');
 
 /** The host's name in every browser's NativeMessagingHosts folder and in the extension's sendNativeMessage. */
 const HOST_NAME = 'ai.mopilot.code.chrome';
@@ -65,22 +70,20 @@ function hostManifest({ launcher, ids }) {
 }
 
 /**
- * The NativeMessagingHosts folder to write: the Chrome folder MoPilot opens its pairing page in (the scratch one a
- * run was pointed at, MOPILOT_CHROME_RELAY_USER_DATA_DIR, else Google Chrome's own), when it exists. Never another
- * browser's: an extension there could take a claim offered for this Chrome. macOS, and Linux only for an E2E run
- * (`linuxE2E`, chromeHostLinux.cjs linuxHostEnabled) and only its scratch folder, never ~/.config/google-chrome: other
- * platforms register hosts elsewhere (the Windows registry) and pair through the page.
- * @param {{ env?: Record<string, string | undefined>, home?: string, platform?: string, exists?: (p: string) => boolean, linuxE2E?: boolean }} [o]
+ * The folder to write the manifest into, when the Chrome folder MoPilot opens its pairing page in exists (the scratch one a
+ * run was pointed at, MOPILOT_CHROME_RELAY_USER_DATA_DIR, else Google Chrome's own): that one's NativeMessagingHosts, never
+ * another browser's, since an extension there could take a claim offered for this Chrome. On Windows it is MoPilot's own
+ * (`own`), which the registry names to Chrome. On Linux only for an E2E run (`linuxE2E`, chromeHostLinux.cjs
+ * linuxHostEnabled) and only its scratch folder, never ~/.config/google-chrome: the user pairs through the page there.
+ * @param {{ env?: Record<string, string | undefined>, home?: string, platform?: string, exists?: (p: string) => boolean, linuxE2E?: boolean, own?: string }} [o]
  * @returns {string[]}
  */
-function hostFolders({ env = process.env, home, platform = process.platform, exists = fs.existsSync, linuxE2E = false } = {}) {
-  if (platform === 'linux') {
-    if (!linuxE2E || !env.MOPILOT_CHROME_RELAY_USER_DATA_DIR) return [];
-  } else if (platform !== 'darwin') return [];
-  const dir = env.MOPILOT_CHROME_RELAY_USER_DATA_DIR
-    ? path.resolve(env.MOPILOT_CHROME_RELAY_USER_DATA_DIR)
-    : chromeUserData({ home, platform });
-  return exists(dir) ? [path.join(dir, 'NativeMessagingHosts')] : [];
+function hostFolders({ env = process.env, home, platform = process.platform, exists = fs.existsSync, linuxE2E = false, own = '' } = {}) {
+  const scratch = env.MOPILOT_CHROME_RELAY_USER_DATA_DIR;
+  if (platform === 'linux' && (!linuxE2E || !scratch)) return [];
+  const dir = scratch ? path.resolve(scratch) : chromeUserData({ home, platform, env });
+  if (!exists(dir)) return [];
+  return [platform === 'win32' ? own : path.join(dir, 'NativeMessagingHosts')];
 }
 
 /**
@@ -136,6 +139,7 @@ async function verifyHostPeer({
   if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 1) return 'no pid';
   if (!ids.some((id) => origin === `${originOf(id)}/`)) return 'not an extension of MoPilot';
   if (platform === 'linux') return verifyHostPeerLinux({ socket, pid, binary, holds, linuxE2E, fs: linuxFs, uid: linuxUid, addon });
+  if (platform === 'win32') return verifyHostPeerWindows({ socket, pid, binary, holds, execFile: exec, addon });
   const exe = await executableOf(pid, addon);
   if (exe === null || exe !== binary) return `process ${pid} is not MoPilot's host`;
   const held = await holds({ socket, pid, addon });
@@ -179,27 +183,31 @@ async function verifyHostPeerLinux({ socket, pid, binary, holds, linuxE2E, fs: f
  */
 class ChromeNativeHostServer {
   /**
-   * @param {{ claim: (o: { auto: boolean }) => string | { pending: true } | null, open?: (what: unknown) => boolean | Promise<boolean>, ids: () => string[], binary: string, verify?: typeof verifyHostPeer,
-   *           lineMs?: number, onRefused?: (reason: string) => void, linuxE2E?: boolean }} o
+   * @param {{ claim: (o: { auto: boolean, port?: unknown, by?: 'user' | 'page' }) => string | { pending: true } | null, open?: (what: unknown) => boolean | Promise<boolean>, ids: () => string[], binary: string, verify?: typeof verifyHostPeer,
+   *           lineMs?: number, onRefused?: (reason: string) => void, linuxE2E?: boolean, platform?: string }} o
    *   claim: the claim code a pairing offered and that is still good (ChromeExtensionChannel.hostClaim; auto: the
-   *   extension asked by itself); ids: the extension ids the manifest allows; binary: sage-mcp's path; onRefused: a
+   *   extension asked by itself; by: the user pressed Connect, or the page MoPilot opened asks); ids: the extension ids the manifest allows; binary: sage-mcp's path; onRefused: a
    *   host failed the checks (the pairing page then carries the code again); linuxE2E: the Linux gate is open
    */
   constructor(o) {
     this.o = o;
-    this.listener = new PrivateSocketListener({
-      prefix: 'mpchr-',
-      createServer: () => net.createServer((socket) => this.#accept(socket)),
-    });
+    const createServer = () => net.createServer((socket) => this.#accept(socket));
+    const windows = (o.platform ?? process.platform) === 'win32';
+    // Node listens on no unix socket on Windows, and a port is anyone's once this run is gone: a verified host knows it by the key
+    this.key = windows ? crypto.randomBytes(24).toString('base64url') : null;
+    this.listener = windows ? new LoopbackListener({ createServer }) : new PrivateSocketListener({ prefix: 'mpchr-', createServer });
+    /** @type {() => void} what else ends with it (serveNativeHost) */
+    this.stopped = () => undefined;
   }
 
-  /** Serves; resolves with the socket's path. */
+  /** Serves; resolves with the socket's path (`127.0.0.1:<port>` on Windows). */
   start() {
     return this.listener.listen();
   }
 
   stop() {
     this.listener.close();
+    this.stopped();
   }
 
   #accept(socket) {
@@ -253,21 +261,61 @@ class ChromeNativeHostServer {
       ids: this.o.ids(),
       linuxE2E: this.o.linuxE2E === true,
     });
+    const key = this.key ? { key: this.key } : {};
+    // an extension in a browser that isn't Chrome (its host is ours): nothing is wrong with Chrome's own way, and asking again soon is no use
+    if (refused === OTHER_BROWSER) return { type: 'none', reason: refused, ...key };
     if (refused) {
       this.o.onRefused?.(refused);
       return { type: 'refused', reason: refused };
     }
     // the checks spoke of a connection that has gone (its descriptor may be another's by now): nothing is spent on it
     if (socket.destroyed) return { type: 'none', reason: 'The host went away' };
-    if (kind === 'open')
-      return (await this.o.open?.(m.request.what)) ? { type: 'opened' } : { type: 'none', reason: "MoPilot can't open that" };
-    // read after the checks: an offer made or used meanwhile is the one that counts
-    const code = this.o.claim({ auto: m.request.auto === true });
+    return { ...(kind === 'open' ? await this.#open(m.request.what) : this.#claim(m.request)), ...key };
+  }
+
+  async #open(what) {
+    return (await this.o.open?.(what)) ? { type: 'opened' } : { type: 'none', reason: "MoPilot can't open that" };
+  }
+
+  /** Read after the checks: an offer made or used meanwhile is the one that counts. */
+  #claim({ auto, port, by }) {
+    const code = this.o.claim({ auto: auto === true, port, by: by === 'user' || by === 'page' ? by : undefined });
     if (typeof code === 'string') return { type: 'claim', code };
     // the user is being asked in MoPilot (chromeAsk.cjs): the extension asks again
     if (code?.pending) return { type: 'none', pending: true, reason: 'Waiting for the user to allow it in MoPilot' };
     return { type: 'none', reason: 'MoPilot is not offering a pairing now' };
   }
+}
+
+/**
+ * Serves the native host and installs it for `ids`: the launcher on the socket's path, the manifest in each folder; on
+ * Windows the launcher is the note sage-mcp.exe reads, and the manifest, which names that program, goes into the registry.
+ * Resolves with whether Chrome can find it (the pairing page then opens without the claim code).
+ * @param {{ server: ChromeNativeHostServer, ids: string[], launcher: string, binary: string, app?: string | null,
+ *           folders: string[], install?: typeof installHost, register?: typeof registerHost, platform?: string }} o
+ *   app: the program that opens MoPilot, for a host on Windows that finds nobody (null in a developer build); folders: hostFolders
+ */
+async function serveNativeHost({
+  server,
+  ids,
+  launcher,
+  binary,
+  app = null,
+  folders,
+  install = installHost,
+  register = registerHost,
+  platform = process.platform,
+}) {
+  const socket = await server.start();
+  if (platform !== 'win32') {
+    const written = install({ launcher, script: launcherScript({ binary, socket }), manifest: hostManifest({ launcher, ids }), folders });
+    return written.length > 0;
+  }
+  const script = hostNote({ address: socket, key: server.key, pid: process.pid, app });
+  const [manifest] = install({ launcher, script, manifest: hostManifest({ launcher: binary, ids }), folders });
+  startedUp(path.dirname(launcher));
+  server.stopped = () => takeBackNote(launcher, app);
+  return manifest ? register({ name: HOST_NAME, manifest }) : false;
 }
 
 module.exports = {
@@ -279,4 +327,5 @@ module.exports = {
   installHost,
   verifyHostPeer,
   ChromeNativeHostServer,
+  serveNativeHost,
 };

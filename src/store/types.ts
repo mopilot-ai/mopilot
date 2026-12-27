@@ -10,6 +10,7 @@ import type { ThreadTokenUsage } from '../protocol/v2/ThreadTokenUsage';
 import type { Model } from '../protocol/v2/Model';
 import type { TurnPlanStep } from '../protocol/v2/TurnPlanStep';
 import { worktreeRootOf, projectlessFolderOf, inCodexWorktrees } from './prefFolders';
+import { favoritesOf } from '../harness/modelSearch';
 import type { AppState } from './state';
 import type { Prefs } from '../../shared/model/store';
 export type {
@@ -59,17 +60,26 @@ export const DEFAULT_PREFS: Prefs = {
   notifyQuietHours: null,
   showReasoning: true,
   wrapCode: false,
+  hidePrivateDetails: false,
   defaultTerminal: 'bottom',
   fontSize: 14,
   codeFontSize: 12,
+  lineHeight: 'normal',
+  chatWidth: 'normal',
+  readAloudRate: 1,
+  readAloudVoice: null,
   zoomLevel: 0,
   schedulerOff: false,
   newTaskPrompt: 'ask',
   autoArchiveDays: null,
+  reopenWhereLeft: false,
   autoApplyReviewFixes: false,
+  compactIdleChats: false,
+  idleCacheDismissedIn: [],
   autoContinueOnLimit: true,
   autoSwitchHarnessOnLimit: false,
   autoSwitchBilling: 'subscription',
+  keepFullAccessOnAutoSwitch: false,
   fallbackOn: false,
   fallbackChain: [],
   projectlessFolder: null,
@@ -99,7 +109,9 @@ export const DEFAULT_PREFS: Prefs = {
   connectionColors: {},
   sshIdentities: {},
   hostPicks: {},
+  modelFavorites: [],
   lastNewChatHost: null,
+  newChatMachine: null,
   voice: 'cove',
   miniShortcut: false,
   hideFullAccessBanner: false,
@@ -107,6 +119,9 @@ export const DEFAULT_PREFS: Prefs = {
   dictationLanguage: 'auto',
   interfaceLanguage: SYSTEM_LANGUAGE,
   dictationEngine: null,
+  dictationVocabulary: [],
+  dictationSilenceMs: 0,
+  dictationCleanup: false,
   localUrlDestination: 'in-app',
   browserFullUrl: false,
   browserTurnTrace: false,
@@ -190,7 +205,11 @@ export function loadPrefs(saved: unknown): Prefs {
     typeof host?.id === 'string' && host.id && host.id !== 'local' && typeof host.name === 'string'
       ? { id: host.id, name: host.name }
       : null;
+  const start = p.newChatMachine as Partial<NonNullable<Prefs['newChatMachine']>> | null | undefined;
+  p.newChatMachine =
+    typeof start?.id === 'string' && start.id && typeof start.name === 'string' ? { id: start.id, name: start.name } : null;
   p.hostPicks = hostPicksOf(p.hostPicks);
+  p.modelFavorites = favoritesOf(p.modelFavorites);
   p.branchPrefix = branchPrefixOf(p.branchPrefix, p.prefsVersion);
   return { ...DEFAULT_PREFS, ...p, shareUsageData: shareUsageDataEnabled(p.shareUsageData) } as Prefs;
 }
@@ -219,10 +238,13 @@ function hostPicksOf(saved: unknown): Prefs['hostPicks'] {
   return out;
 }
 
-/** A fresh draft starts on the last device picked in Run on, using the last folder there. */
+/** The machine a fresh draft starts on: Settings' choice, else the last Run on choice; `local` is this computer. */
+export const newChatStartMachine = (prefs: Prefs) => prefs.newChatMachine ?? prefs.lastNewChatHost;
+
+/** A fresh draft starts on that machine, using the last folder there. */
 export function rememberedNewChatHost(prefs: Prefs, path?: string): AppState['newChatHost'] {
-  const host = prefs.lastNewChatHost;
-  if (!host) return null;
+  const host = newChatStartMachine(prefs);
+  if (!host || host.id === 'local') return null;
   const folder = prefs.hostFolders?.[host.id];
   return {
     id: host.id,
